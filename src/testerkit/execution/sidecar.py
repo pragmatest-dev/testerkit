@@ -21,8 +21,19 @@ from testerkit.execution._state import (
     get_active_vector_params,
     get_current_context,
 )
-from testerkit.execution.limits import _apply_guardband, band_gap_error, evaluate_callable_limit
-from testerkit.models.capability import describe_values, describe_when, select_band
+from testerkit.execution.limits import (
+    _apply_guardband,
+    band_gap_error,
+    check_condition_names,
+    evaluate_callable_limit,
+    unsupplied_name_error,
+)
+from testerkit.models.capability import (
+    describe_values,
+    describe_when,
+    select_band,
+    unsupplied_when_name,
+)
 from testerkit.models.enums import Comparator
 from testerkit.models.test_config import (
     Limit,
@@ -66,8 +77,48 @@ def _window_limit(
     )
 
 
-def _part_characteristic(spec_ctx: Any, char_id: str) -> Any:
-    """The part's characteristic ``char_id``; a name the part lacks is a ``ConfigError``."""
+def _check_conditions(spec_ctx: Any, char_id: str, params: Mapping[str, Any]) -> None:
+    """:func:`check_condition_names` for a characteristic of the run's part."""
+    char = spec_ctx.part.characteristics[char_id]
+    check_condition_names(char, params, char_id=char_id, part_id=spec_ctx.part.id)
+
+
+def _check_band_names(
+    name: str | None, cfg: MeasurementLimitConfig, params: Mapping[str, Any]
+) -> None:
+    """Every `when:` name of a limit's own bands is among *params*."""
+    unsupplied = unsupplied_when_name(cfg.bands, params)
+    if unsupplied is not None:
+        raise unsupplied_name_error(
+            unsupplied,
+            field=f"limits.{name}.bands" if name else "bands",
+            of=f"the limit of `{name}`" if name else "a limit",
+            params=params,
+            fix=f"give `{unsupplied}` as a param or sweep of the test, or correct the name "
+            "in the limit",
+        )
+
+
+def check_limit_names(
+    name: str, cfg: MeasurementLimitConfig, part: Any, supplied: Mapping[str, Any]
+) -> None:
+    """What can be said of one limit entry before the run: every `when:` name it judges by,
+    its own bands' and those of the part characteristics it reads, is among *supplied*.
+
+    Raises:
+        ConfigError: one is not.
+    """
+    _check_band_names(name, cfg, supplied)
+    for char_id in sorted(limit_characteristics(name, cfg)) if part else ():
+        if char_id in part.characteristics:
+            check_condition_names(
+                part.characteristics[char_id], supplied, char_id=char_id, part_id=part.id
+            )
+
+
+def _part_characteristic(spec_ctx: Any, char_id: str, params: Mapping[str, Any]) -> Any:
+    """The part's characteristic ``char_id``; a name the part lacks is a ``ConfigError``, and
+    so is a condition name of its bands that *params* does not supply."""
     char = spec_ctx.part.characteristics.get(char_id)
     if char is None:
         available = ", ".join(sorted(spec_ctx.part.characteristics)) or "none"
@@ -75,6 +126,7 @@ def _part_characteristic(spec_ctx: Any, char_id: str) -> Any:
             problem=f"characteristic {char_id!r} is not on part {spec_ctx.part.id!r}",
             fix=f"use one of the part's characteristics: {available}",
         )
+    _check_conditions(spec_ctx, char_id, params)
     return char
 
 
@@ -86,7 +138,7 @@ def _tolerance_limit(
     params: Mapping[str, Any],
 ) -> Limit:
     """Derive nominal +/- tolerance from the characteristic's band at ``params``."""
-    char = _part_characteristic(spec_ctx, char_id)
+    char = _part_characteristic(spec_ctx, char_id, params)
     band = char.get_spec_at(dict(params))
     if band is None:
         raise band_gap_error(char, dict(params), char_id=char_id, part_id=spec_ctx.part.id)
@@ -116,6 +168,7 @@ def resolve_characteristic_limit(
     """
     if spec_ctx is None or name not in spec_ctx.part.characteristics:
         return None
+    _check_conditions(spec_ctx, name, params)
     return spec_ctx.get_limit(name, **dict(params))
 
 
@@ -136,6 +189,30 @@ def _inherit(parent: MeasurementLimitConfig, row: MeasurementLimitConfig) -> Mea
         update["tolerance_pct"] = parent.tolerance_pct
         update["tolerance_abs"] = parent.tolerance_abs
     return row.model_copy(update=update) if update else row
+
+
+def _named_characteristic(cfg: MeasurementLimitConfig, test_char: str | None) -> str | None:
+    """The characteristic an entry names, or takes from the test when it states no values."""
+    states_own = any(v is not None for v in (cfg.low, cfg.high, cfg.nominal))
+    return cfg.characteristic or (None if states_own or cfg.callable else test_char)
+
+
+def limit_characteristics(name: str, cfg: MeasurementLimitConfig) -> set[str]:
+    """The part characteristics whose bands the limit entry of measurement *name* reads, as far
+    as the entry alone says: the ones it or its bands name (unless they state their own
+    values), and *name* itself for an entry that states nothing to judge by."""
+    rows = [_inherit(cfg, band) for band in cfg.bands]
+    if not cfg.bands or cfg.has_direct_policy():
+        rows.append(cfg)
+    found: set[str] = set()
+    for row in rows:
+        char_id = _named_characteristic(row, None)
+        states_values = row.low is not None or row.high is not None or row.nominal is not None
+        if char_id is not None and not states_values:
+            found.add(char_id)
+    if not cfg.bands and not cfg.has_direct_policy():
+        found.add(name)
+    return found
 
 
 def _resolve_single(
@@ -170,9 +247,8 @@ def _resolve_single(
     The entry's own ``guardband_pct`` tightens whatever it resolves to.
     """
     states_edge = cfg.low is not None or cfg.high is not None
-    states_own = states_edge or cfg.nominal is not None
     states_tolerance = cfg.tolerance_pct is not None or cfg.tolerance_abs is not None
-    char_id = cfg.characteristic or (None if states_own or cfg.callable else test_char)
+    char_id = _named_characteristic(cfg, test_char)
 
     if states_edge or (cfg.nominal is not None and not states_tolerance):
         limit = cfg.to_limit()
@@ -191,7 +267,7 @@ def _resolve_single(
     elif char_id is not None:
         if spec_ctx is None:
             return None
-        _part_characteristic(spec_ctx, char_id)
+        _part_characteristic(spec_ctx, char_id, params)
         return spec_ctx.get_limit(
             char_id,
             guardband_pct=cfg.guardband_pct or 0.0,
@@ -237,6 +313,7 @@ def resolve_limit_config(
     Returns ``None`` when the resolved policy can't produce a Limit (no part,
     no policy declared), so the measurement records unchecked.
     """
+    _check_band_names(name, cfg, params)
     band = select_band(cfg.bands, dict(params)) if cfg.bands else None
     if band is not None:
         return _resolve_single(

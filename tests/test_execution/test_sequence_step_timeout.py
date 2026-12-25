@@ -546,3 +546,31 @@ def test_the_header_warns_on_every_3_13_release_only(
     version: tuple[int, int, int], warns: bool
 ) -> None:
     assert (skipped_finally_warning(version) is not None) == warns
+
+
+def test_null_in_a_profile_cancels_an_inherited_limit_and_stop(
+    pytester: pytest.Pytester,
+) -> None:
+    """A key written ``null`` is a clear, not an absent key: at the profile's top over the
+    sequence's default, and on a step over the step's own value."""
+    write(
+        pytester,
+        """
+  - {name: a, test: "tests/test_rail.py::test_half_a_second_then_misses"}
+  - {name: b, test: "tests/test_rail.py::test_half_a_second_then_misses", timeout_seconds: 0.3}
+  - {name: c, test: "tests/test_rail.py::test_ok"}
+""",
+        top="on_fail: stop\ntimeout_seconds: 0.3",
+    )
+    write_default_profile(
+        pytester,
+        """
+        sequence: buck
+        on_fail: null
+        timeout_seconds: null
+        steps:
+          b: {timeout_seconds: null}
+        """,
+    )
+    _, _, rows = run_all_steps(pytester, want=3)
+    assert outcomes(rows) == {"a": "failed", "b": "failed", "c": "passed"}

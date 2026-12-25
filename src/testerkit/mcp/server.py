@@ -390,7 +390,8 @@ def create_mcp_server() -> FastMCP:
           testerkit_project(action="save", type="part", id="tps54302",
                  content={...}, project="/path/to/project")
           content changes only what it states: a field left out stays, null removes
-          it, a list replaces the whole list. Over an existing file pass the version
+          it (on_fail, on_error and timeout_seconds keep a null, which cancels what is
+          inherited), a list replaces the whole list. Over an existing file pass the version
           that get returned. preview=True returns the diff and writes nothing.
 
         - read: Read project file or template

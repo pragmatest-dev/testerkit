@@ -127,6 +127,13 @@ limits:
 When the limit is pointed at a characteristic through `@pytest.mark.testerkit_limits(<name>={"characteristic": "<char_id>"})` (or a sequence step's `limits:`), TesterKit reads your active sweep conditions and uses the band whose `when:` clauses all hold. Bands may overlap only when one lies wholly inside the other, and the innermost wins, so the order of the list does not matter. Drive different conditions by adding `parametrize` / `testerkit_sweeps` axes, not by passing condition kwargs to `verify`.
 
 A bare `verify("output_voltage", value)` whose name is a characteristic of the part reads the same conditions. A test that sets no condition the bands need stops the step with a `ConfigError` naming the characteristic and the conditions it saw.
+
+Every `when:` name in a characteristic's bands needs a value from a param, sweep or `parametrize` of the test, also the names of rows that do not apply, and also when a wider band without `when:` would have held. A test is therefore never judged against a wider limit because of a misspelled name. `PartContext.get_limit` refuses it too when you pass it conditions; with none, it returns the band that has no `when:`. TesterKit reports the name as early as it can tell:
+
+- At load, and in `testerkit validate`, when a sequence step's own limit entry (in the step, in its test's `testerkit_limits` marker, or in a prompt step's `limit:`) reads the characteristic. A run also checks the entries its profile lays over a step. With several parts, `validate` fails only when none of the parts that have the characteristic fits, and prints `not judged:` for the others; a run checks against its own part.
+- When the run starts, before anything runs, for a plain pytest test's own `testerkit_limits` entry.
+- Otherwise when the measurement is taken, before the value is judged: a limit set at the top of the sequence, a marker on a class or module, or a `verify` that names the characteristic with no limit entry. The reading is recorded as errored and the step ends as errored.
+
 ## What ends up in the parquet row
 
 Every `verify` records:

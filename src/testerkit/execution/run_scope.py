@@ -1320,6 +1320,7 @@ class RunScope:
         outcome: Outcome = Outcome.DONE,
         allow_repeat: bool = False,
         unit: str | None = None,
+        refused: ConfigError | None = None,
     ) -> Measurement:
         """Record one measurement row.
 
@@ -1346,22 +1347,36 @@ class RunScope:
         step raise :class:`DuplicateMeasurementError` unless both opt in
         via ``allow_repeat=True``.
 
+        **A limit that cannot be resolved** (a condition with no value, no band that
+        holds) does not lose the reading: the row is recorded ``ERRORED``, then the
+        error is raised. A caller that already has that error passes it as ``refused``.
+
         Returns:
             The persisted :class:`Measurement` with the requested
             ``outcome`` (default DONE).
+
+        Raises:
+            ConfigError: the limit cannot be resolved; the row is recorded first.
         """
         # Accept dict literals at the call site (shared with ``verify``).
         limit_obj = coerce_limit(limit)
-        resolved_limit = _resolve_measurement_limit(
-            name,
-            inline_any=False,
-            low=None,
-            high=None,
-            nominal=None,
-            comparator=None,
-            limit=limit_obj,
-            unit=None,
-        )
+        resolved_limit = None
+        if refused is None:
+            try:
+                resolved_limit = _resolve_measurement_limit(
+                    name,
+                    inline_any=False,
+                    low=None,
+                    high=None,
+                    nominal=None,
+                    comparator=None,
+                    limit=limit_obj,
+                    unit=None,
+                )
+            except ConfigError as exc:
+                refused = exc
+        if refused is not None:
+            outcome = Outcome.ERRORED
 
         # Ensure a step exists *before* the dedup check — otherwise the
         # check runs against stale state and ``start_step`` (auto-called
@@ -1427,6 +1442,8 @@ class RunScope:
         # and passes PASSED / FAILED here; ``logger.measure`` callers
         # use the DONE default.
         self.log_measurement(measurement)
+        if refused is not None:
+            raise refused
         return measurement
 
     def _guard_duplicate(self, name: str, allow_repeat: bool) -> None:

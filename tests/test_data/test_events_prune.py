@@ -301,7 +301,7 @@ class TestPruneAllUsesTheSamePinnedSet:
     ) -> None:
         calls: list[list[Path]] = []
         monkeypatch.setattr(retention, "prune_events_index", lambda d, files: calls.append(files))
-        monkeypatch.setattr(retention, "_date_dir_is_forwarded", lambda *_: True)
+        monkeypatch.setattr(retention, "_why_events_kept", lambda *_: None)
         events = project_dir / "events"
         first = _events_file(events, date.today() - timedelta(days=91), GONE)
         second = _events_file(events, date.today() - timedelta(days=90), SPAN)
@@ -345,7 +345,7 @@ class TestPruneAllUsesTheSamePinnedSet:
     ) -> None:
         calls: list[list[Path]] = []
         monkeypatch.setattr(retention, "prune_events_index", lambda d, files: calls.append(files))
-        monkeypatch.setattr(retention, "_date_dir_is_forwarded", lambda *_: True)
+        monkeypatch.setattr(retention, "_why_events_kept", lambda *_: None)
         events = project_dir / "events"
         old = date.today() - timedelta(days=90)
         gone = _events_file(events, old, GONE)

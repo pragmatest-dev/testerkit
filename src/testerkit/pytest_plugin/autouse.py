@@ -151,7 +151,7 @@ def _scope_characteristics(
     return limit_chars
 
 
-def _limits_of(item: pytest.Item) -> tuple[dict[str, MeasurementLimitConfig], set[str]]:
+def limits_of(item: pytest.Item) -> tuple[dict[str, MeasurementLimitConfig], set[str]]:
     """The limits a test runs with, every layer merged, and the names a layer removed."""
     # Walk listchain root-to-leaf so later (more-specific) markers win
     # via ``update``. Within a node, ``own_markers`` preserves insertion
@@ -202,7 +202,7 @@ def warn_of_shared_loops(session: pytest.Session) -> None:
         ):
             continue
         try:
-            characteristics = _scope_characteristics(item, _limits_of(item)[0])
+            characteristics = _scope_characteristics(item, limits_of(item)[0])
             connections, owners = resolve_test_connections(characteristics, None, spec, fixture)
         except (ConfigError, ConnectionResolutionError, ValidationError):
             continue  # the step itself reports it
@@ -355,7 +355,7 @@ def _testerkit_push_limits(
     must use ``ctx.connections.for_characteristic(...)`` or
     ``verify(..., characteristic=...)`` to bind a char per measurement.
     """
-    merged, removed = _limits_of(request.node)
+    merged, removed = limits_of(request.node)
     set_active_limits(merged)
     set_removed_limits(frozenset(removed))
     chars = _scope_characteristics(request.node, merged)
