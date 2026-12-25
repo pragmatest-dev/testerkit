@@ -22,6 +22,7 @@ from testerkit.api.run_status import status_of_run
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import project_data_dir
+from testerkit.execution import lifeline
 from testerkit.execution.agent_launch import (
     REFUSAL_PROBLEM,
     STARTED_BY_AGENT,
@@ -48,6 +49,10 @@ logger = logging.getLogger(__name__)
 
 #: The status of a run that has been launched and has not ended.
 RUNNING: Final = "running"
+
+
+class ServerStopping(RuntimeError):
+    """A launch refused because the server is stopping."""
 
 
 def served_project_root() -> Path:
@@ -249,6 +254,7 @@ class RunInfo:
     message: str | None = None  # why the launch ended without a run
     inline_env: dict[str, str] = field(default_factory=dict)  # E1: paths of the inline files
     record: RunStatus | None = None  # the ended record, kept: an ended run never changes
+    lifeline: lifeline.Lifeline | None = None  # the pipe that stops the run's process
 
 
 class TestRunner:
@@ -260,6 +266,32 @@ class TestRunner:
         """*data_dir* overrides where runs are written; none = the launched project's data dir."""
         self.data_dir = Path(data_dir) if data_dir else None
         self.runs: dict[str, RunInfo] = {}
+        #: Who this process is to the runs it starts (``lifeline.SERVE`` or ``ASSISTANT``).
+        self.starter = lifeline.SERVE
+        self._stopping: str | None = None  # why, once every run has been asked to stop
+
+    def stop_all(self, reason: str) -> None:
+        """Ask every run started here to stop, with *reason*, and refuse new launches. Their
+        cleanup runs; :meth:`running` says which have not ended."""
+        if self._stopping is None:
+            self._stopping = reason
+        for info in self.running():
+            if info.lifeline is not None:
+                info.lifeline.stop(self._stopping)
+
+    def end_all_now(self) -> None:
+        """Ask every run started here to end now, without the rest of its cleanup."""
+        for info in self.running():
+            if info.lifeline is not None:
+                info.lifeline.now("")
+
+    def running(self) -> list[RunInfo]:
+        """The launches whose process has not ended (those about to start one included)."""
+        return [
+            info
+            for info in list(self.runs.values())
+            if info.status != "ended" and (info.process is None or info.process.returncode is None)
+        ]
 
     async def start(self, request: LaunchRequest, project_root: Path) -> RunLaunchResponse:
         """Start a test run in the project at *project_root*; answer at once with its run ID.
@@ -271,7 +303,10 @@ class TestRunner:
         Raises:
             NotADirectoryError: *project_root* is not a folder.
             ConfigError: the project's ``testerkit.yaml`` does not load.
+            ServerStopping: the server is stopping.
         """
+        if self._stopping is not None:
+            raise ServerStopping("testerkit serve is stopping: it starts no more runs")
         if not project_root.is_dir():
             raise NotADirectoryError(f"Project folder '{project_root}' does not exist")
         data_dir = self.data_dir or project_data_dir(project_root)
@@ -398,16 +433,27 @@ class TestRunner:
         else:
             env.pop(STARTED_BY_ENV, None)
 
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            # A run never reads its launcher's stdin (under the MCP server that is the protocol).
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            env=env,
-            cwd=str(run_info.project_root),
-        )
+        # The run's standard input is a pipe from this process, never its own stdin (under the
+        # MCP server that is the protocol): the run stops when this process is gone.
+        pipe = lifeline.Lifeline()
+        env[lifeline.LIFELINE_ENV] = self.starter
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdin=pipe.child_stdin,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                env=env,
+                cwd=str(run_info.project_root),
+            )
+        except BaseException:
+            pipe.close()
+            raise
+        pipe.spawned()
+        run_info.lifeline = pipe
         run_info.process = proc
+        if self._stopping is not None:  # the stop came while this run was starting
+            pipe.stop(self._stopping)
 
         # Read output lines
         if proc.stdout:
@@ -418,6 +464,7 @@ class TestRunner:
                 self._parse_output_line(run_info, decoded)
 
         await proc.wait()
+        pipe.close()
         run_info.returncode = proc.returncode
         run_info.status = "ended"
         run_info.message = _agent_refusal_in(run_info.output_lines) or _launch_ended_message(

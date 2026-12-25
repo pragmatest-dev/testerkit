@@ -34,9 +34,8 @@ from testerkit.data.models import Outcome
 from testerkit.execution._state import get_current_run_scope
 from testerkit.execution.site_runner import is_orchestrator_mode
 from testerkit.prompts import PromptCancelledError
-from testerkit.pytest_plugin.pytest_internals import make_output_tolerant
 from testerkit.pytest_plugin.sequence_levels import levels_of
-from testerkit.pytest_plugin.stop_signals import STOP_SIGNALS_KEY
+from testerkit.pytest_plugin.stop_signals import STOP_SIGNALS_KEY, stop_reason
 
 #: The name the plugin is registered under.
 CLEANUP_PLUGIN = "testerkit-sequence-cleanup"
@@ -157,7 +156,7 @@ class SequenceCleanup:
 
     def _noticed(self, item: pytest.Item | None, exc: BaseException) -> None:
         if self._stop is None:
-            self._stop = (_STOPPED, False)
+            self._stop = (stop_reason() or _STOPPED, False)
             self._on_stop(item, exc)
 
     def _raise_flag(self, session: pytest.Session) -> None:
@@ -244,7 +243,6 @@ class SequenceCleanup:
         # pytest is told no limit and ends the run itself when the cleanup steps are done.
         self._maxfail = session.config.option.maxfail
         session.config.option.maxfail = 0
-        make_output_tolerant(session.config)
         signals = session.stash.get(STOP_SIGNALS_KEY, None)
         if signals is not None:
             signals.gate = self

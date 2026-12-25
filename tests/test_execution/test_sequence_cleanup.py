@@ -1276,7 +1276,7 @@ def test_a_stopped_run_stays_terminated_and_names_the_cleanup_steps_that_broke(
     run_outcome, _ = bench.records()[0]
     assert run_outcome == "terminated", run_outcome
     message = bench.run_message() or ""
-    assert message.startswith("KeyboardInterrupt; "), message
+    assert message.startswith("stopped with Ctrl-C; "), message
     assert all(text in message for text in named), message
     text = bench.text()
     assert "cleanup did not finish cleanly" in text, text
@@ -1288,7 +1288,7 @@ def test_a_stop_with_clean_cleanup_keeps_its_message(bench: Bench) -> None:
     bench.reached("a")
     bench.send(signal.SIGINT)
     assert bench.finish() == 2, bench.text()
-    assert bench.run_message() == "KeyboardInterrupt"
+    assert bench.run_message() == "stopped with Ctrl-C"
     assert "cleanup did not finish cleanly" not in bench.text()
 
 
@@ -1325,7 +1325,7 @@ def test_a_stop_after_a_broken_cleanup_step_keeps_the_stop_first(bench: Bench) -
     bench.reached("off2")
     bench.send(signal.SIGINT)
     bench.finish()
-    assert bench.run_message() == "KeyboardInterrupt; cleanup step 'off1' errored"
+    assert bench.run_message() == "stopped with Ctrl-C; cleanup step 'off1' errored"
     assert bench.records()[0][0] == "terminated"
 
 
