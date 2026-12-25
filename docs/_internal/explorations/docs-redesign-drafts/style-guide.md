@@ -46,6 +46,10 @@ Read 2026-12-25 for how they explain, not how they look. Copy the technique, nev
 
 What we don't take: TofuPilot's pages often say what a setting does without saying why you'd want it, and list limits nobody asked about.
 
+### Names in an example
+
+Say what every name in the code is, where it's defined and who provides it, the first time it appears: `dmm` is a pytest fixture defined in `conftest.py`; `verify` is a fixture from TesterKit. When it's a pytest idea, explain it in one sentence and link to the pytest page on it. Open the file before writing the sentence. (Owner, 2026-12-25: "psu and dmm are fixtures that return your own drivers" was rejected as vague and inaccurate.)
+
 ### Forms to avoid
 
 The owner rejected these on 2026-12-25 because they undermine credibility. Most are listed in [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing).

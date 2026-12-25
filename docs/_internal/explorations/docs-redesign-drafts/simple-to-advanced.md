@@ -19,7 +19,24 @@ def test_rail_within_spec(psu, dmm):
     assert 3.2 <= v <= 3.4
 ```
 
-This is an ordinary pytest test. `psu` and `dmm` are fixtures that return your own drivers. TesterKit records the run, the unit's serial number and whether each test passed.
+This is an ordinary pytest test. `psu` is the power supply and `dmm` is the multimeter. Both are [pytest fixtures](https://docs.pytest.org/en/stable/how-to/fixtures.html): functions that prepare something a test needs. When a test has an argument named `dmm`, pytest runs the fixture with that name and passes in what it returns.
+
+They are defined in `conftest.py`, the file where pytest looks for [fixtures shared between test files](https://docs.pytest.org/en/stable/reference/fixtures.html#conftest-py-sharing-fixtures-across-multiple-files):
+
+```python
+# examples/01-vanilla/conftest.py
+@pytest.fixture(scope="session")
+def dmm(mock_instruments):
+    if mock_instruments:
+        return Mock(DMM, measure_dc_voltage=3.31, measure_dc_current=0.042)
+    return DMM(resource="TCPIP::192.168.1.102::INSTR")
+```
+
+`scope="session"` means that pytest runs it once and every test gets the same `dmm`. `DMM` is the driver: a Python class whose methods talk to the instrument. TesterKit doesn't provide drivers. The class in this example's `drivers` folder is an outline that you replace with a real driver.
+
+`mock_instruments` is a fixture from TesterKit that is true when the run uses simulated instruments, as the examples do. The test then gets a stand-in for the driver that always reads 3.31 V. Otherwise it gets a `DMM` with the instrument's address.
+
+TesterKit is a pytest plugin. It records the run, the serial number of the unit under test and whether each test passed.
 
 **What's missing:** the reading. `assert` gives pass or fail, so the run has no measurements:
 
@@ -30,7 +47,7 @@ Measurements: 0 (0 failed)
 
 ## Saved measurements
 
-`verify` replaces `assert`, and the limit gets a name:
+`verify` replaces `assert`. It is a fixture that TesterKit provides, so you don't define it in `conftest.py`:
 
 ```python
 # examples/03-inline-limits/tests/test_rail.py
@@ -41,13 +58,15 @@ def test_rail_within_spec(verify, psu, dmm):
     verify("v_rail", dmm.measure_dc_voltage())
 ```
 
+`v_rail` is the name you give the measurement. The line above the test is a [pytest marker](https://docs.pytest.org/en/stable/how-to/mark.html), a label with settings for that test. This one sets the limit for `v_rail`. `verify` finds the limit by name, compares the reading with it, and fails the test if the reading is outside.
+
 **Why:** the value, its unit and its limit are saved with the result, for a pass as well as a failure. You can then compare readings between units and over time.
 
 ```text
 v_rail: 3.31 V [passed]  limit 3.2 to 3.4
 ```
 
-**What's missing:** the limit is in the test. Changing it means editing Python, and a second product that uses the same test needs a different limit.
+**What's missing:** the limit is in the test. Changing it means editing Python, and a second product with a different limit can't use the same test.
 
 ## Sequence
 
@@ -62,7 +81,7 @@ steps:
       v_rail: {low: 3.2, high: 3.4, unit: V}
 ```
 
-The test no longer contains a limit.
+`test` names the file and the function to run. `limits` holds the same limit that was in the marker, and the marker is removed from the test.
 
 **Why:** limits, input values and the order of the tests can be read and changed in one file, and the test can be used in other sequences with other limits. A sequence can also hold steps that aren't tests, such as a question for the operator, or a cleanup that always runs.
 
@@ -70,7 +89,7 @@ The test no longer contains a limit.
 
 ## Part
 
-A [part](../configuration/parts.md) file holds the product's specification:
+A [part](../configuration/parts.md) file holds the product's specification. Each specified value is a **characteristic** with a name, here `rail_3v3`:
 
 ```yaml
 # examples/05-part-spec/parts/buck_3v3.yaml (under characteristics:)
@@ -83,7 +102,7 @@ A [part](../configuration/parts.md) file holds the product's specification:
       - value: 3.3
 ```
 
-The sequence refers to it by name and adds a tolerance:
+It says that the board's output is a DC voltage of 3.3 V, measured at the test point `TP_VOUT`. The sequence refers to the characteristic by name and allows 2 % either side:
 
 ```yaml
 # examples/05-part-spec/sequences/rail.yaml (under a step)
@@ -101,7 +120,7 @@ v_rail: 3.31 V [passed]  limit 3.234 to 3.366
 
 ## Station
 
-A [station](../configuration/stations.md) file describes one bench:
+A [station](../configuration/stations.md) file describes one bench and its instruments:
 
 ```yaml
 # examples/06-station-instruments/stations/bench_01.yaml (under instruments:)
@@ -111,11 +130,11 @@ A [station](../configuration/stations.md) file describes one bench:
     resource_name: TCPIP::192.168.1.102::INSTR
 ```
 
-TesterKit creates `dmm` and `psu` from this file, and `conftest.py` is gone.
+`driver` is the same `DMM` class as before, and `resource_name` is the instrument's address. TesterKit creates the pytest fixtures `dmm` and `psu` from this file, so the example has no `conftest.py`. The simulated readings are in the station file too.
 
 **Why:** a second bench is a second file, and the tests stay the same. Each run records its station and instruments.
 
-This example also adds a [fixture](../configuration/fixtures.md) file, which says which pin of the board is wired to which instrument. The results then name the pin that was measured.
+This example also adds a [test fixture](../configuration/fixtures.md) file. This is the other meaning of the word: the hardware that connects the board to the bench. The file says which pin of the board is wired to which instrument. The results then name the pin that was measured.
 
 **What's missing:** there is one set of limits. Characterization needs more input voltages and no limit on the rail. Production needs tighter limits.
 
@@ -132,6 +151,8 @@ steps:
     limits:
       v_rail: {characteristic: rail_3v3, tolerance_pct: 1}
 ```
+
+`sequence` names the sequence to run, and `within_spec` is one of its steps. Only the tolerance of that step's limit is different.
 
 **Why:** each profile holds only what differs, so there is one sequence to maintain. The example's profiles give the same step these limits:
 
