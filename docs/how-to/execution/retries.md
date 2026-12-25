@@ -50,7 +50,7 @@ The last attempt decides the result, so this run **passed**.
 
 First-pass yield looks at the result of each unit's first run, so a unit that passes on a retry still counts as a first-pass success. A retest, a new run of the same unit, doesn't. [Rolled yield (RTY)](../../reference/operator-ui/metrics.md) counts every attempt, so the first try makes it look worse. Use [Find flaky tests](../data/find-flaky-tests.md) to see which tests only pass the second time.
 
-## Retries in sequences and profiles
+## Configuration files
 
 One bench may have an older meter that misses more replies. Put the retry in a [sequence](sequences.md) or a [profile](profiles.md), and you can change it without editing the test.
 

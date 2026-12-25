@@ -53,7 +53,7 @@ The test files are committed to git, so each result points to the exact version 
 
 Turn it off on a bench that doesn't use git.
 
-### Complete step selection
+### Step selection
 
 `all_steps_selected`
 
@@ -89,7 +89,7 @@ Every reading names a characteristic or a pin of the part, so you can say which 
 
 Turn it on when you have to show that a design meets its datasheet. It needs a part; without one, the run doesn't start.
 
-### Instrument coverage of the spec
+### Instrument coverage
 
 `bands_covered`
 
@@ -97,7 +97,7 @@ An instrument's accuracy depends on the conditions, so its datasheet gives it in
 
 Turn it on when you need to show that your readings can be trusted at every condition. It needs a part too. If a condition has different names in the two files, TesterKit can't compare them and warns you instead.
 
-## Mock and auto-confirm restrictions
+## Mocks and auto-confirm
 
 Outside `development`, a run never uses mocks, which are [simulated instruments](../../how-to/configuration/mock-mode.md), or auto-confirm: automatic answers to the [questions a test asks the operator](../../how-to/execution/operator-prompts.md). A made-up reading or answer says nothing about the unit.
 

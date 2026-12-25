@@ -141,7 +141,7 @@ Calibration is the exception. TesterKit has to connect to an instrument to learn
 
 Listing the tests with `--collect-only` is never refused.
 
-## Saved phase data
+## Saved data
 
 - **The phase.** Totals never mix phases.
 - **Which policies were on,** defaults included, so you can see later what a run was held to. They are read at launch and hold for the whole run.

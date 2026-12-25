@@ -7,7 +7,7 @@ A profile is a named set of choices for running your tests in one situation. Say
 
 The tests are the same. Only the choices differ. You write them down once, as a profile called `lab` and a profile called `line`. Whoever starts the test picks a name, and doesn't have to remember the settings.
 
-## One set of tests
+## Shared tests
 
 You could keep one set of tests for the lab and another for the line. Then somebody fixes a mistake in one and forgets the other. A month later the lab passes a board that the line failed, and you can't tell whether the board or the test is different.
 
@@ -15,7 +15,7 @@ With profiles there's one set of tests, and each profile holds only what's diffe
 
 You don't need a profile to begin. Add the first one when you want to run the same tests in a second way.
 
-## Example: lab and production line
+## Example profile
 
 A profile starts from a [sequence](sequences.md): the list of tests to run, in order, with their settings and limits. It names the sequence, then says what to change.
 
