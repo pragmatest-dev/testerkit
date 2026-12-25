@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import pty
 import selectors
 import shutil
 import signal
@@ -38,6 +37,8 @@ from testerkit.execution.sites import ResolvedSite
 from testerkit.models.data_options import resolve_orphan_timeout
 from testerkit.pytest_plugin.helpers import is_xdist_worker_of_launched_session
 from tests.test_execution.test_reserve_before_setup import _DRIVERS, Project
+
+pty = pytest.importorskip("pty", reason="needs a POSIX terminal (pty, termios)")
 
 HOLD = """
 

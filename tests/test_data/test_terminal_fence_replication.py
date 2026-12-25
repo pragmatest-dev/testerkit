@@ -36,6 +36,7 @@ from testerkit.data import duckdb_manager
 from testerkit.data._duckdb_daemon import _ensure_schema as _ensure_events_schema
 from testerkit.data._duckdb_daemon import _ingest_one_file as _ingest_events_file
 from testerkit.data._duckdb_flight_server import FlightPutStream
+from testerkit.data._process import end_process
 from testerkit.data.event_log import _IPC_SCHEMA, EVENT_LOG_SCHEMA_VERSION
 from testerkit.data.events import (
     EVENT_CATALOG_VERSION,
@@ -79,10 +80,9 @@ def _query_event_ids(location: str) -> set[str]:
 
 def _kill_daemon(events_dir: Path) -> None:
     import json
-    import signal
 
     pid = json.loads((events_dir / "_duckdb.json").read_text())["pid"]
-    os.kill(pid, signal.SIGKILL)
+    end_process(pid, force=True)
     try:
         os.waitpid(pid, 0)
     except (ChildProcessError, OSError):

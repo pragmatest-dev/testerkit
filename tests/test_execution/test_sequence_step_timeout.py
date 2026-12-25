@@ -7,11 +7,13 @@ for instruments, fixture setup or teardown, or a person at a prompt.
 from __future__ import annotations
 
 import signal
+import sys
 import textwrap
 
 import pytest
 
 from testerkit.pytest_plugin.helpers import skipped_finally_warning
+from tests.posix import NO_SIGNALS
 from tests.test_execution.test_sequence_on_fail import CONFTEST, outcomes, run_all_steps
 from tests.test_execution.test_sequence_run import DEFAULTS, write_default_profile, write_project
 
@@ -152,6 +154,8 @@ def run(pytester: pytest.Pytester, *args: str, want: int):
 def run_to_be_stopped(pytester: pytest.Pytester, *, want: int):
     """``run`` for a test that presses Ctrl-C: the suite's own session holds the stop signals,
     so the inner run takes them as it would in a process of its own."""
+    if sys.platform == "win32":
+        pytest.skip(NO_SIGNALS)
     held = {num: signal.getsignal(num) for num in (signal.SIGINT, signal.SIGTERM)}
     for num in held:
         signal.signal(num, signal.SIG_DFL)

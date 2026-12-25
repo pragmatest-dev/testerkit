@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import json
 import os
-import signal
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -37,6 +36,7 @@ import pytest
 
 from testerkit.data import duckdb_manager
 from testerkit.data._duckdb_flight_server import FlightPutStream
+from testerkit.data._process import end_process
 from testerkit.data.events import TYPED_PAYLOAD_COLUMNS
 
 
@@ -78,7 +78,7 @@ def _kill_daemon(events_dir: Path) -> None:
     the pid gone and spawns fresh.
     """
     pid = json.loads((events_dir / "_duckdb.json").read_text())["pid"]
-    os.kill(pid, signal.SIGKILL)
+    end_process(pid, force=True)
     try:
         os.waitpid(pid, 0)
     except (ChildProcessError, OSError):

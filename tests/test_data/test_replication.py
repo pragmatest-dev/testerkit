@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import os
-import signal
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -24,6 +23,7 @@ import pyarrow.flight as flight
 import pyarrow.ipc as ipc
 
 from testerkit.data import duckdb_manager
+from testerkit.data._process import end_process
 from testerkit.replication import (
     EVENT_WAL_SCHEMA,
     _stamp_replicated,
@@ -70,7 +70,7 @@ def _kill_daemon(events_dir: Path) -> None:
     except (FileNotFoundError, KeyError, json.JSONDecodeError):
         return
     try:
-        os.kill(pid, signal.SIGKILL)
+        end_process(pid, force=True)
         os.waitpid(pid, 0)
     except (ChildProcessError, OSError):
         pass

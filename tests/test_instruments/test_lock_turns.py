@@ -8,7 +8,6 @@ process); a signal in the main thread for Stop.
 from __future__ import annotations
 
 import ctypes
-import fcntl
 import os
 import signal
 import threading
@@ -34,6 +33,8 @@ from testerkit.instruments.locks import (
     release_resource,
 )
 from tests.polling import wait_until
+
+fcntl = pytest.importorskip("fcntl", reason="needs POSIX fcntl locks")
 
 
 @pytest.fixture(autouse=True)

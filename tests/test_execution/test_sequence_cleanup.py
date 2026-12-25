@@ -31,6 +31,7 @@ from testerkit.instruments.locks import ResourceMeta, acquire_resource, release_
 from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import SequenceConfig
 from testerkit.pytest_plugin.helpers import skipped_finally_warning
+from tests.posix import NO_SIGNALS
 from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
@@ -395,6 +396,8 @@ class Bench:
             time.sleep(0.02)
 
     def send(self, signum: int, *, group: bool = False) -> None:
+        if sys.platform == "win32":
+            pytest.skip(NO_SIGNALS)
         if self._arguments is not None:
             self._script.append(("press", signum))
             return

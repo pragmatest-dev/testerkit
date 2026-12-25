@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import os
+import time
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
 from testerkit.cli._time import format_ts, parse_cli_duration, resolve_since_until
+
+needs_tzset = pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset (POSIX)")
 
 # ---------------------------------------------------------------------------
 # parse_cli_duration
@@ -150,14 +153,13 @@ class TestResolveSinceUntil:
         dt = datetime.fromisoformat(result)
         assert dt == datetime(2024, 3, 15, 8, 0, 0, tzinfo=UTC)
 
+    @needs_tzset
     def test_bare_datetime_local_mode_via_tz_env(self, monkeypatch):
         """Bare value with utc=False yields a timezone-aware result.
 
         The exact UTC offset depends on the machine's local timezone, but the
         result must always carry an explicit offset (never naive).
         """
-        import time
-
         original_tz = os.environ.get("TZ")
         monkeypatch.setenv("TZ", "UTC")
         time.tzset()  # required on Linux for TZ env var to take effect
@@ -247,10 +249,10 @@ class TestFormatTs:
 
         assert re.search(r"[+-]\d{4}$", result), f"No offset found in: {result!r}"
 
+    @needs_tzset
     def test_local_mode_string_naive_treated_as_utc_then_localised(self, monkeypatch):
         """Naive stored string is treated as UTC, then localised; output has offset."""
         import re
-        import time
 
         original_tz = os.environ.get("TZ")
         monkeypatch.setenv("TZ", "UTC")

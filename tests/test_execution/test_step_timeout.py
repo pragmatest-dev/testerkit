@@ -28,6 +28,7 @@ from testerkit.execution.step_timeout import (
 from testerkit.instruments.server import InstrumentServer, RemoteInstrumentProxy
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import ask, set_prompt_handler
+from tests.posix import needs_signals
 
 posix_main = pytest.mark.skipif(
     not hasattr(signal, "setitimer"), reason="a signal clock needs POSIX"
@@ -377,6 +378,7 @@ def test_a_timeout_in_a_served_call_does_not_leave_the_next_call_a_stale_reply()
         server.stop()
 
 
+@needs_signals
 def test_a_stop_is_never_replaced_by_the_timeout_on_the_thread_path_either(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
