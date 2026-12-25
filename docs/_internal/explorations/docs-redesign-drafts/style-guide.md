@@ -46,6 +46,13 @@ Read 2026-12-25 for how they explain, not how they look. Copy the technique, nev
 
 What we don't take: TofuPilot's pages often say what a setting does without saying why you'd want it, and list limits nobody asked about.
 
+### How a section opens
+
+The kind of page decides (Owner, 2026-12-25):
+
+- **A page that progresses** (Simple to advanced, Learn): start from what the reader already has, show what it lacks, then the new thing that replaces it. Each section builds on the one before.
+- **A page that stands alone** (a concept page, reference): start with the thing itself and what it does. Don't assume the reader saw another page first.
+
 ### Names in an example
 
 Say what every name in the code is, where it's defined and who provides it, the first time it appears: `dmm` is a pytest fixture defined in `conftest.py`; `verify` is a fixture from TesterKit. When it's a pytest idea, explain it in one sentence and link to the pytest page on it. Open the file before writing the sentence. (Owner, 2026-12-25: "psu and dmm are fixtures that return your own drivers" was rejected as vague and inaccurate.)
