@@ -116,11 +116,11 @@ It says that the board's output is a DC voltage of 3.3 V, measured at the test p
 v_rail: 3.31 V [passed]  limit 3.234 to 3.366
 ```
 
-**What's missing:** the bench is still described in Python. The instrument addresses are in `conftest.py`, so a second bench needs different code.
+**What's missing:** the instruments are still set up by your own code in `conftest.py`. Every instrument needs its own fixture, with an address and a simulated version. Nothing in that code stops two runs from using the same meter at once, and the results don't say which meter was used.
 
 ## Station
 
-A [station](../configuration/stations.md) file describes one bench and its instruments:
+A [station](../configuration/stations.md) file describes a bench and its instruments:
 
 ```yaml
 # examples/06-station-instruments/stations/bench_01.yaml (under instruments:)
@@ -128,11 +128,21 @@ A [station](../configuration/stations.md) file describes one bench and its instr
     type: dmm
     driver: drivers.DMM
     resource_name: TCPIP::192.168.1.102::INSTR
+    mock_config:
+      measure_dc_voltage: 3.31
 ```
 
-`driver` is the same `DMM` class as before, and `resource_name` is the instrument's address. TesterKit creates the pytest fixtures `dmm` and `psu` from this file, so the example has no `conftest.py`. The simulated readings are in the station file too.
+`driver` is the same `DMM` class as before, `resource_name` is the instrument's address, and `mock_config` holds its simulated readings.
 
-**Why:** a second bench is a second file, and the tests stay the same. Each run records its station and instruments.
+**Why:** TesterKit now manages the instruments, and the example has no `conftest.py`:
+
+- **It creates the fixtures.** Each name under `instruments` becomes a pytest fixture, so a test still asks for `dmm` and gets it.
+- **It connects and disconnects them.** The instruments that the selected tests ask for are connected before the first step. An instrument that reports a different model than the files say stops the run at that point.
+- **It reserves them.** A test reserves the instruments it asks for before it starts and releases them when it has finished. If another test position or another run on the same PC is using one, the test waits.
+- **It simulates them.** One option replaces every instrument with its simulated version.
+- **It records them.** Each run is saved with its station and instruments, including serial numbers and calibration dates when they're known.
+
+A second bench is a second file, and the tests stay the same.
 
 This example also adds a [test fixture](../configuration/fixtures.md) file. This is the other meaning of the word: the hardware that connects the board to the bench. The file says which pin of the board is wired to which instrument. The results then name the pin that was measured.
 
