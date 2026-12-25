@@ -4,7 +4,7 @@ A structure for TesterKit's user documentation, designed from the product outwar
 
 - **Written:** 2026-12-25, against `main` at `7ae39de0`.
 - **Method:** the inventory was read from the code first (configuration models, pytest plugin, command line, HTTP routes, MCP server, screens, data stores, analysis). The structure was then designed from that list and from other documentation sites, and only afterwards compared with the current plan.
-- **Size:** 267 pages in 18 topics: 14 landing, 105 concept, 74 guide, 10 lesson, 1 progression, 40 reference, 3 comparison, 19 screen, 1 troubleshooting.
+- **Size:** 266 pages in 17 topics: 13 landing, 105 concept, 74 guide, 10 lesson, 1 progression, 40 reference, 3 comparison, 19 screen, 1 troubleshooting.
 - **Reader:** a test engineer on a bench or a production line, who may know LabVIEW or TestStand and may not know pytest. Also the operator, the person who analyses yield, the person who runs station PCs, and AI agents that read the docs.
 
 ## Deviations from the brief, and what looked wrong in it
@@ -26,7 +26,7 @@ Each principle names the owner's point it comes from (numbers are those of the b
 1. **The sidebar is organised by topic, and a topic holds pages of several kinds.** (Point 1.) TofuPilot's topics each open with an overview and continue with one page per setting. Terraform's Modules topic holds an overview, "Use modules", "Develop modules" and the block reference. Playwright has one page per feature noun. Django's index lists, for each layer, its topic guides, reference and how-to pages side by side.
 2. **Each concept has one home page, and the page's title is the concept's name.** Every other page that mentions it says what it is in a few words and links there. (Point 12.)
 3. **Everything that has a name gets a home:** each configuration key, fixture, marker, option, command, screen, route, tool, store, event, metric and file format. The coverage matrix in section 5 is the check. A new name in the code needs a row there before it ships. (Points 2 and 3.)
-4. **The sidebar follows the order in which a project grows.** Topics 3 to 9 are in the order of examples 01 to 07 and of the Simple to advanced page: tests, limits, sequences, parts, stations and instruments, fixtures, profiles and phases. The first page of each of those topics says what the reader had before it and what was missing. (Point 5.)
+4. **The sidebar follows the order in which a project grows.** Topics 2 to 8 are in the order of examples 01 to 07 and of the Simple to advanced page: tests, limits, sequences, parts, stations and instruments, fixtures, profiles and phases. The first page of each of those topics says what the reader had before it and what was missing. (Point 5.)
 5. **The kind of page decides how it opens.** A page that progresses starts from the code the reader has without the new thing. A page that stands alone starts with the thing and what it does. (Point 6.)
 6. **A concept, its task and its field list are three pages.** The concept page says what the thing is, shows it, and gives the reason. The guide does a task with commands and real output. The reference lists every field. (Owner, 2026-12-25, as the new Phases, Policies and Set up a phase pages do.) A topic's first concept page summarises each child in a few lines and links to it, as TofuPilot's Phases page and the Instruments draft do.
 7. **Every feature's reason comes from the record,** and stands on the first screen of its home page. Each contract names the decision. Where there is none, it says so, and the writer asks the owner. (Point 4.)
@@ -43,13 +43,29 @@ Each principle names the owner's point it comes from (numbers are those of the b
 
 ## 2. Navigation tree
 
+**Changed with the owner, 2026-12-25:** the tutorial is part of Get started, its lessons under Simple to advanced; the topics stand under plain headings that do not open or close; no heading is called "Setup". The sidebar is a tree: topics are closed until opened, one at a time, and a guide stands under the concept it uses.
+
+In the tables below, ↳ marks a page that stands under the page above it. The Reference topic is divided into small groups: Commands and pytest, Files you write, Python, HTTP and MCP, Saved data.
+
+| Heading | Topics |
+|---|---|
+| (none, at the top) | Get started |
+| Test design | Tests, Limits, Sequences |
+| Hardware | Parts, Stations and instruments, Fixtures |
+| Operation | Profiles and phases, Runs, Operator UI, Deployment |
+| Results | Data, Analysis |
+| Connections | AI agents, Integrations |
+| Reference | Configuration, Reference |
+
+The website's sidebar already opens one topic at a time and shows one more level from folders. It needs two additions: the headings, and guides under a concept page.
+
 The sidebar shows three levels at most: the topic, its concept pages, and under each concept the guides that use it. A concept title is a noun; a guide title names a task. The address in code font is the proposed address of the page (owner question 1).
 
 Pages marked as held or waiting are listed in section 7.
 
 ### 1. Get started
 
-**For:** Decide whether TesterKit fits, install it, see one test pass and see how a project grows. **Go here when:** you are new to TesterKit.
+**For:** Decide whether TesterKit fits, install it, and follow one board from a plain pytest test to a production run. **Go here when:** you are new to TesterKit.
 
 | Page | Kind | Question it answers |
 |---|---|---|
@@ -60,6 +76,15 @@ Pages marked as held or waiting are listed in section 7.
 | pytest basics `get-started/pytest-basics` | Concept | How much pytest do I need, and where does TesterKit differ from it? |
 | First real measurement `get-started/first-real-measurement` | Guide | I have one board and one meter. How do I measure with it today? |
 | Simple to advanced `get-started/simple-to-advanced` | Progression | What does each kind of file add, and when is plain pytest enough? |
+| ↳ 1. A plain pytest test `get-started/tutorial/plain-test` | Lesson | What does a hardware test look like before TesterKit adds anything? |
+| ↳ 2. Saved measurements `get-started/tutorial/saved-measurements` | Lesson | How do I record a reading against a limit, and what does a failure look like? |
+| ↳ 3. Limits and sweeps on the test `get-started/tutorial/limits-and-sweeps` | Lesson | How do I state the limit beside the test, and test several input voltages? |
+| ↳ 4. A sequence `get-started/tutorial/sequence` | Lesson | How can limits and order change without editing Python? |
+| ↳ 5. The part `get-started/tutorial/part` | Lesson | How do limits come from the product's specification? |
+| ↳ 6. The station and the fixture `get-started/tutorial/station-and-fixture` | Lesson | How do the instruments and the wiring move out of conftest.py? |
+| ↳ 7. Profiles and phases `get-started/tutorial/profiles-and-phases` | Lesson | How does one sequence serve development, characterization and production? |
+| ↳ 8. Real instruments `get-started/tutorial/real-instruments` | Lesson | How do I take the same project to a bench? |
+| ↳ 9. Results `get-started/tutorial/results` | Lesson | Where are my results, and is the line healthy? |
 | Start a project `get-started/start-a-project` | Guide | Which `testerkit init` tier do I need, and what goes where? |
 | Existing pytest project `get-started/existing-pytest-project` | Guide | What changes when I add TesterKit to tests I already have? |
 | Examples `get-started/examples` | Reference | Which example project shows what? |
@@ -67,24 +92,7 @@ Pages marked as held or waiting are listed in section 7.
 | TesterKit vs OpenHTF `get-started/testerkit-vs-openhtf` | Comparison | What are my OpenHTF words called here, and what do I move first? |
 | TesterKit vs OpenTAP `get-started/testerkit-vs-opentap` | Comparison | What are my OpenTAP words called here, and what do I move first? |
 
-### 2. Tutorial
-
-**For:** Follow one power board from a plain pytest test to a production run. Each lesson is one example project and builds on the one before. **Go here when:** you want to be taught, in order.
-
-| Page | Kind | Question it answers |
-|---|---|---|
-| Tutorial `tutorial/index` | Landing | What will I build, and how long does it take? |
-| 1. A plain pytest test `tutorial/plain-test` | Lesson | What does a hardware test look like before TesterKit adds anything? |
-| 2. Saved measurements `tutorial/saved-measurements` | Lesson | How do I record a reading against a limit, and what does a failure look like? |
-| 3. Limits and sweeps on the test `tutorial/limits-and-sweeps` | Lesson | How do I state the limit beside the test, and test several input voltages? |
-| 4. A sequence `tutorial/sequence` | Lesson | How can limits and order change without editing Python? |
-| 5. The part `tutorial/part` | Lesson | How do limits come from the product's specification? |
-| 6. The station and the fixture `tutorial/station-and-fixture` | Lesson | How do the instruments and the wiring move out of conftest.py? |
-| 7. Profiles and phases `tutorial/profiles-and-phases` | Lesson | How does one sequence serve development, characterization and production? |
-| 8. Real instruments `tutorial/real-instruments` | Lesson | How do I take the same project to a bench? |
-| 9. Results `tutorial/results` | Lesson | Where are my results, and is the line healthy? |
-
-### 3. Tests
+### 2. Tests
 
 **For:** The Python you write: what a test is, what it records, and how it loops, retries and asks the operator. **Go here when:** you are writing or changing test code.
 
@@ -92,26 +100,26 @@ Pages marked as held or waiting are listed in section 7.
 |---|---|---|
 | Tests `tests/index` | Landing | What can a test do, and which page covers it? |
 | Tests `tests/tests` | Concept | What is a test in TesterKit, and what is recorded when it runs? |
-| Write a test `tests/write-a-test` | Guide | How do I write a test that measures, judges and leaves the bench safe? |
+| ↳ Write a test `tests/write-a-test` | Guide | How do I write a test that measures, judges and leaves the bench safe? |
 | Measurements `tests/measurements` | Concept | What is a measurement, and what does `verify` save? |
-| Record a value `tests/record-a-value` | Guide | Which of verify, measure, observe and stream do I use? |
+| ↳ Record a value `tests/record-a-value` | Guide | Which of verify, measure, observe and stream do I use? |
 | Inputs and outputs `tests/inputs-and-outputs` | Concept | How do I record the conditions a reading was taken under, and other values that are not judged? |
 | Context `tests/context` | Concept | What does a test know about the run it is in? |
 | Sweeps `tests/sweeps` | Concept | How does one test run under many conditions, and what is a vector? |
-| Sweep a condition `tests/sweep-a-condition` | Guide | How do I write a sweep in code and in a sequence, and stop it early? |
+| ↳ Sweep a condition `tests/sweep-a-condition` | Guide | How do I write a sweep in code and in a sequence, and stop it early? |
 | Retries `tests/retries` | Concept | What is retried, when, and what is saved of each attempt? |
-| Retry a step `tests/retry-a-step` | Guide | How do I set retries in code, in a sequence and in a profile? |
+| ↳ Retry a step `tests/retry-a-step` | Guide | How do I set retries in code, in a sequence and in a profile? |
 | Prompts `tests/prompts` | Concept | How does a test ask the operator something, and who can answer? |
-| Ask the operator `tests/ask-the-operator` | Guide | How do I write a prompt as a step and inside a test? |
-| Automatic answers `tests/automatic-answers` | Concept | How does a run with prompts go on when nobody is there? |
+| ↳ Ask the operator `tests/ask-the-operator` | Guide | How do I write a prompt as a step and inside a test? |
+| ↳ Automatic answers `tests/automatic-answers` | Concept | How does a run with prompts go on when nobody is there? |
 | Waveforms `tests/waveforms` | Concept | How is a captured trace saved, and how does a reading point to it? |
-| Capture a waveform `tests/capture-a-waveform` | Guide | How do I save a trace and judge numbers taken from it? |
+| ↳ Capture a waveform `tests/capture-a-waveform` | Guide | How do I save a trace and judge numbers taken from it? |
 | Attach a file `tests/attach-a-file` | Guide | How do I save a photo, a log or a vendor file with a run? |
 | Stream a signal `tests/stream-a-signal` | Guide | How do I record a signal continuously during a test or from a script? |
 | Program the board `tests/program-the-board` | Guide | How do I load firmware as a step and record its version? |
 | Debug a test `tests/debug-a-test` | Guide | How do I step through a test, in a terminal or in VS Code? |
 
-### 4. Limits
+### 3. Limits
 
 **For:** How a reading is judged: the forms a limit takes, where it is written, and how it follows a specification. **Go here when:** you set or change what passes and fails.
 
@@ -119,57 +127,57 @@ Pages marked as held or waiting are listed in section 7.
 |---|---|---|
 | Limits `limits/index` | Landing | Which page covers the limit I need? |
 | Limits `limits/limits` | Concept | What is a limit in TesterKit, and where can I write one? |
-| Set a limit `limits/set-a-limit` | Guide | How do I write a limit in the test, on the test, in a sequence and in a profile? |
+| ↳ Set a limit `limits/set-a-limit` | Guide | How do I write a limit in the test, on the test, in a sequence and in a profile? |
 | Comparators `limits/comparators` | Concept | How do I write a one-sided, exact or open-ended limit? |
 | Tolerances `limits/tolerances` | Concept | How do I write a limit as a nominal value and a tolerance? |
 | Guardbands `limits/guardbands` | Concept | How do I tighten a limit to allow for measurement error? |
 | Bands `limits/bands` | Concept | How does a limit change with the conditions of the reading? |
 | Condition names `limits/condition-names` | Concept | What is a condition, where does its value come from, and how must names match? |
-| Vary a limit `limits/vary-a-limit` | Guide | How do I write bands for a limit and check that every condition is covered? |
+| ↳ Vary a limit `limits/vary-a-limit` | Guide | How do I write bands for a limit and check that every condition is covered? |
 | Spec limits `limits/spec-limits` | Concept | How does a limit follow the part's specification? |
-| Derive limits from a part `limits/derive-limits` | Guide | How do I link a step's limits to a characteristic? |
+| ↳ Derive limits from a part `limits/derive-limits` | Guide | How do I link a step's limits to a characteristic? |
 | Limit functions `limits/limit-functions` | Concept | How do I compute a limit in Python? |
 | Units `limits/units` | Concept | Which units can I write, and what happens with one TesterKit does not know? |
 | Trace a limit `limits/trace-a-limit` | Guide | Which limit judged this reading, and where was it written? |
 | Change a limit `limits/change-a-limit` | Guide | How do I change a limit or a spec, and which units were judged by the old one? |
 | Measurement confidence `limits/measurement-confidence` | Concept | What does a pass not tell me about the reading? |
 
-### 5. Sequences
+### 4. Sequences
 
 **For:** The file that lists the steps of a run: their order, their settings, and what happens when one fails. **Go here when:** limits, order or operator questions should change without editing Python.
 
 | Page | Kind | Question it answers |
 |---|---|---|
 | Sequences `sequences/sequences` | Concept | What is a sequence, and what does it add to the tests pytest already collects? |
-| Write a sequence `sequences/write-a-sequence` | Guide | How do I create a sequence, run it, and check the file? |
+| ↳ Write a sequence `sequences/write-a-sequence` | Guide | How do I create a sequence, run it, and check the file? |
 | Steps `sequences/steps` | Concept | What is a step, what kinds are there, and how is one named? |
 | Actions `sequences/actions` | Concept | How do I run code that does something but judges nothing? |
 | Called sequences `sequences/called-sequences` | Concept | How does one sequence run another? |
-| Reuse a sequence `sequences/reuse-a-sequence` | Guide | How do I call a sequence with different values, once or in a sweep? |
+| ↳ Reuse a sequence `sequences/reuse-a-sequence` | Guide | How do I call a sequence with different values, once or in a sweep? |
 | Setup and cleanup `sequences/setup-and-cleanup` | Concept | What runs before and after the tests, and what runs when something goes wrong? |
 | Parameters `sequences/parameters` | Concept | How does a step get its input values? |
 | Dependencies `sequences/dependencies` | Concept | How does a step depend on an earlier one? |
 | Skips `sequences/skips` | Concept | How is a step left out, and how does that show in the results? |
 | Failures and errors `sequences/failures-and-errors` | Concept | What runs after a step fails or errors? |
+| ↳ Control the flow `sequences/control-the-flow` | Guide | How do I order steps, make one depend on another, and stop early? |
 | Timeouts `sequences/timeouts` | Concept | How do I limit how long a step may take? |
-| Control the flow `sequences/control-the-flow` | Guide | How do I order steps, make one depend on another, and stop early? |
 | Step selection `sequences/step-selection` | Concept | What happens when I run only part of a sequence? |
 | Marks `sequences/marks` | Concept | How do I put a pytest mark on a step from the sequence file? |
 
-### 6. Parts
+### 5. Parts
 
 **For:** The product under test described in a file: what it specifies, at which pin, and which revision. **Go here when:** limits should come from the product's specification.
 
 | Page | Kind | Question it answers |
 |---|---|---|
 | Parts `parts/parts` | Concept | What is a part file, and what does TesterKit do with it? |
-| Describe a part `parts/describe-a-part` | Guide | How do I write a part file from a datasheet? |
+| ↳ Describe a part `parts/describe-a-part` | Guide | How do I write a part file from a datasheet? |
 | Characteristics `parts/characteristics` | Concept | What is a characteristic, and how does a specified value vary with conditions? |
 | Pins `parts/pins` | Concept | How do I name the points of the unit that are measured or driven? |
 | Signal groups `parts/signal-groups` | Concept | How do I describe a bus such as SPI or I2C on the part? |
 | UUT drivers `parts/uut-drivers` | Concept | How does a test talk to the unit itself? |
 
-### 7. Stations and instruments
+### 6. Stations and instruments
 
 **For:** The bench described in files: its instruments, their drivers and addresses, and each physical unit with its calibration. **Go here when:** instruments should be set up by TesterKit, not by your own conftest.py.
 
@@ -177,28 +185,28 @@ Pages marked as held or waiting are listed in section 7.
 |---|---|---|
 | Stations and instruments `stations/index` | Landing | Which page covers my bench question? |
 | Stations `stations/stations` | Concept | What is a station, and how does a run find the right one? |
-| Set up a station `stations/set-up-a-station` | Guide | How do I get from a bench of instruments to a station file that checks out? |
+| ↳ Set up a station `stations/set-up-a-station` | Guide | How do I get from a bench of instruments to a station file that checks out? |
 | Instruments `stations/instruments` | Concept | What does TesterKit do with the instruments I list in a station? |
 | Roles `stations/roles` | Concept | Why does a test ask for `dmm` and not for a model or an address? |
 | Drivers `stations/drivers` | Concept | What is a driver, and what does TesterKit require of mine? |
-| Bring a driver `stations/bring-a-driver` | Guide | How do I use a library's driver, or write my own class? |
-| Recorded driver calls `stations/recorded-calls` | Concept | Which driver calls does TesterKit record by itself? |
+| ↳ Bring a driver `stations/bring-a-driver` | Guide | How do I use a library's driver, or write my own class? |
+| ↳ Recorded driver calls `stations/recorded-calls` | Concept | Which driver calls does TesterKit record by itself? |
 | Addresses `stations/addresses` | Concept | How does TesterKit know where an instrument is? |
-| Find instruments `stations/find-instruments` | Guide | What is connected to this PC, and why is nothing found? |
+| ↳ Find instruments `stations/find-instruments` | Guide | What is connected to this PC, and why is nothing found? |
 | Identity checks `stations/identity-checks` | Concept | How does a run make sure the right instrument is at the address? |
 | Reservation `stations/reservation` | Concept | What stops two tests from using one instrument at once? |
 | Mocks `stations/mocks` | Concept | How does a test run without its instruments? |
-| Run without hardware `stations/run-without-hardware` | Guide | How do I set mock values and test my tests before the bench exists? |
+| ↳ Run without hardware `stations/run-without-hardware` | Guide | How do I set mock values and test my tests before the bench exists? |
 | Instrument definitions `stations/instrument-definitions` | Concept | What is a definition file, and when do I need one? |
-| Write a definition `stations/write-a-definition` | Guide | How do I describe my instrument's model from its datasheet? |
+| ↳ Write a definition `stations/write-a-definition` | Guide | How do I describe my instrument's model from its datasheet? |
 | Capabilities `stations/capabilities` | Concept | How does a definition say what an instrument can measure or source, and how well? |
 | Matching `stations/matching` | Concept | Can this station test this part? |
-| Check a match `stations/check-a-match` | Guide | How do I see which stations can test a part, and what is missing? |
+| ↳ Check a match `stations/check-a-match` | Guide | How do I see which stations can test a part, and what is missing? |
 | Assets `stations/assets` | Concept | How do I record one physical instrument, station or fixture? |
 | Calibration `stations/calibration` | Concept | How does a run know whether an instrument is in calibration? |
-| Track calibration `stations/track-calibration` | Guide | How do I enter calibration dates and require valid calibration? |
+| ↳ Track calibration `stations/track-calibration` | Guide | How do I enter calibration dates and require valid calibration? |
 
-### 8. Fixtures
+### 7. Fixtures
 
 **For:** The hardware between the unit and the bench: which pin reaches which instrument, on how many positions. **Go here when:** results should name the pin measured, or several units are tested at once.
 
@@ -206,14 +214,14 @@ Pages marked as held or waiting are listed in section 7.
 |---|---|---|
 | Fixtures `fixtures/fixtures` | Concept | What is a fixture file, and when does a test need one? |
 | Connections `fixtures/connections` | Concept | How does a file say which pin is wired to which instrument channel? |
-| Wire a fixture `fixtures/wire-a-fixture` | Guide | How do I write a fixture file and check it against the part and the station? |
-| Use connections in a test `fixtures/use-connections` | Guide | How does a test measure at a pin without naming an instrument? |
+| ↳ Wire a fixture `fixtures/wire-a-fixture` | Guide | How do I write a fixture file and check it against the part and the station? |
+| ↳ Use connections in a test `fixtures/use-connections` | Guide | How does a test measure at a pin without naming an instrument? |
 | Sites `fixtures/sites` | Concept | How does one fixture hold several units, and how do they run? |
-| Test several units at once `fixtures/test-several-units` | Guide | How do I go from one unit to two without changing the test? |
+| ↳ Test several units at once `fixtures/test-several-units` | Guide | How do I go from one unit to two without changing the test? |
 | Shared instruments `fixtures/shared-instruments` | Concept | How do several sites use one instrument? |
 | Routes `fixtures/routes` | Concept | How does a switch connect one instrument to many pins? |
 
-### 9. Profiles and phases
+### 8. Profiles and phases
 
 **For:** One sequence run in different situations, and what a run must meet for the stage of testing it is in. **Go here when:** the same tests serve development, characterization and production.
 
@@ -221,28 +229,14 @@ Pages marked as held or waiting are listed in section 7.
 |---|---|---|
 | Profiles and phases `profiles/index` | Landing | Which page covers profiles, phases and production? |
 | Profiles `profiles/profiles` | Concept | What is a profile, and what can it change? |
-| Write a profile `profiles/write-a-profile` | Guide | How do I create a profile, override a step and run it? |
+| ↳ Write a profile `profiles/write-a-profile` | Guide | How do I create a profile, override a step and run it? |
 | Phases `profiles/phases` | Concept | What is a phase, and why does each run have one? |
+| ↳ Set up a phase `profiles/set-up-a-phase` | Guide | How do I declare a phase, choose its policies and select it? |
 | Policies `profiles/policies` | Concept | What can a phase require of every run, and what does each policy prevent? |
-| Set up a phase `profiles/set-up-a-phase` | Guide | How do I declare a phase, choose its policies and select it? |
 | Rehearsals `profiles/rehearsals` | Concept | How do I try a production profile without the run counting? |
 | Production setup `profiles/production-setup` | Guide | What do I set up so that runs count as production? |
 
-### 10. Configuration
-
-**For:** Rules every TesterKit file follows: the project file, how files build on each other, which setting wins, and how files are checked. **Go here when:** you have several files and want to know how they fit together.
-
-| Page | Kind | Question it answers |
-|---|---|---|
-| Configuration `configuration/index` | Landing | How do the files fit together? |
-| Projects `configuration/projects` | Concept | What is a TesterKit project, and what does testerkit.yaml hold? |
-| Settings on a test `configuration/settings-on-a-test` | Concept | How can a setting sit on the test in code and later move to a file? |
-| Setting precedence `configuration/setting-precedence` | Concept | When a setting is written in several places, which one applies? |
-| Base definitions `configuration/base-definitions` | Concept | How does one file build on another? |
-| Validation `configuration/validation` | Concept | When and how does TesterKit tell me a file is wrong? |
-| Editor support `configuration/editor-support` | Guide | How do I get completion and error marks for TesterKit files in my editor? |
-
-### 11. Runs
+### 9. Runs
 
 **For:** Starting a run, saying which unit it tests, how it ends, and how to stop it. **Go here when:** tests exist and somebody has to run them.
 
@@ -251,9 +245,9 @@ Pages marked as held or waiting are listed in section 7.
 | Runs `runs/index` | Landing | Which page covers starting, identifying and ending a run? |
 | Runs `runs/runs` | Concept | What is a run, and when does one exist? |
 | Run lifecycle `runs/run-lifecycle` | Concept | What happens between the command I type and the result I look up? |
-| Run a test `runs/run-a-test` | Guide | How do I start a run from the command line and choose what runs? |
+| ↳ Run a test `runs/run-a-test` | Guide | How do I start a run from the command line and choose what runs? |
 | Run selection `runs/run-selection` | Concept | How does a run choose its station, fixture, sequence, profile, part and phase? |
-| Several products on one bench `runs/several-products` | Guide | How do I keep the right sequence, fixture and part together for each product? |
+| ↳ Several products on one bench `runs/several-products` | Guide | How do I keep the right sequence, fixture and part together for each product? |
 | Launch requests `runs/launch-requests` | Concept | Does a run started from a screen, the HTTP API or an AI tool get the same choices as the command line? |
 | Unit identity `runs/unit-identity` | Concept | How does a run know which unit it is testing? |
 | Required inputs `runs/required-inputs` | Concept | How do I make every run record a work order, an operator or another value? |
@@ -261,9 +255,9 @@ Pages marked as held or waiting are listed in section 7.
 | Stop a run `runs/stop-a-run` | Guide | How do I stop a run, and what is still switched on afterwards? |
 | Answer a prompt `runs/answer-a-prompt` | Guide | A run is waiting for an answer. Where can I give it? |
 | Bench sessions `runs/bench-sessions` | Concept | How do I use the station's instruments from a script or a notebook, without a test? |
-| Use the bench from Python `runs/use-the-bench` | Guide | How do I connect, read an instrument and watch it live? |
+| ↳ Use the bench from Python `runs/use-the-bench` | Guide | How do I connect, read an instrument and watch it live? |
 
-### 12. Operator UI
+### 10. Operator UI
 
 **For:** The screens `testerkit serve` shows: starting runs, answering questions, and reading results and configuration. **Go here when:** somebody uses TesterKit in a browser.
 
@@ -292,7 +286,22 @@ Pages marked as held or waiting are listed in section 7.
 | System designer `operator-ui/designer` | Screen | What is the experimental designer for? |
 | Custom pages `operator-ui/custom-pages` | Guide | How do I add my own page to the operator UI? |
 
-### 13. Data
+### 11. Deployment
+
+**For:** Putting TesterKit on a station PC, keeping it running, and running tests with nobody there. **Go here when:** a bench moves from a desk to a line.
+
+| Page | Kind | Question it answers |
+|---|---|---|
+| Deployment `deployment/index` | Landing | What do I do to take a project to the line and keep it there? |
+| Go live `deployment/go-live` | Guide | What has to be in place before the first production unit? |
+| Station PC `deployment/station-pc` | Guide | How do I get from a blank PC to an operator pressing Start? |
+| CI `deployment/ci` | Guide | How do I run the tests with no hardware and nobody there? |
+| Upgrades `deployment/upgrades` | Guide | What changes when I upgrade TesterKit, and can I still see my old results? |
+| Benchmark `deployment/benchmark` | Guide | How fast are the data stores on this machine? |
+| Network access `deployment/network-access` | Guide | Which addresses do TesterKit's servers listen on, and who can reach them? |
+| Troubleshooting `deployment/troubleshooting` | Troubleshooting | I see this message, or my run is missing. What now? |
+
+### 12. Data
 
 **For:** What TesterKit saves, in what shape, where it lives, and how to keep, move and read it. **Go here when:** you want to know what was recorded or where it is.
 
@@ -304,21 +313,21 @@ Pages marked as held or waiting are listed in section 7.
 | Sessions `data/sessions` | Concept | What is a session, and how does it differ from a run? |
 | Data stores `data/data-stores` | Concept | What is stored, in which of the four stores, and what survives a crash? |
 | Events `data/events` | Concept | What is the event record, and what is in it? |
-| Read events `data/read-events` | Guide | How do I list what happened in a run or a session? |
+| ↳ Read events `data/read-events` | Guide | How do I list what happened in a run or a session? |
 | Channels `data/channels` | Concept | How are signals over time stored and named? |
-| Read channel data `data/read-channel-data` | Guide | How do I get a recorded signal back, or follow it live? |
+| ↳ Read channel data `data/read-channel-data` | Guide | How do I get a recorded signal back, or follow it live? |
 | Files `data/files` | Concept | How are attached files stored and found again? |
 | Run configuration `data/run-configuration` | Concept | Which files and settings was this run made with? |
 | Traceability `data/traceability` | Concept | What does a saved run say about the unit, the bench, the people and the code? |
-| Trace a unit `data/trace-a-unit` | Guide | How do I show how a given unit was tested? |
+| ↳ Trace a unit `data/trace-a-unit` | Guide | How do I show how a given unit was tested? |
 | Data directory `data/data-directory` | Concept | Where is my data, and how does TesterKit choose the folder? |
-| Manage data `data/manage-data` | Guide | How do I back up, move, merge or free space without losing results? |
-| Storage settings `data/storage-settings` | Concept | Which storage settings can I change, and when would I? |
+| ↳ Manage data `data/manage-data` | Guide | How do I back up, move, merge or free space without losing results? |
+| ↳ Storage settings `data/storage-settings` | Concept | Which storage settings can I change, and when would I? |
 | Time zones `data/time-zones` | Concept | In which time zone are results stored and shown? |
 | Refused runs `data/refused-runs` | Concept | Why is a run file not in my lists, and how do I get it back? |
 | Background services `data/background-services` | Concept | What are the TesterKit processes that keep running, and when do I touch them? |
 
-### 14. Analysis
+### 13. Analysis
 
 **For:** Reading results: one run, one measurement over many runs, the health of a line, and getting data out. **Go here when:** a run has finished and you have a question about it.
 
@@ -346,14 +355,14 @@ Pages marked as held or waiting are listed in section 7.
 | Query from Python `analysis/query-from-python` | Guide | How do I read runs, steps and measurements in my own script? |
 | Reference units `analysis/reference-units` | Guide | Is it the board or my bench? How do I check the bench with a known unit? |
 
-### 15. AI agents
+### 14. AI agents
 
 **For:** What an AI assistant can read and do in a TesterKit project, and how to connect one. **Go here when:** you work with an AI coding assistant.
 
 | Page | Kind | Question it answers |
 |---|---|---|
 | AI agents `ai-agents/index` | Concept | What can an AI assistant do with TesterKit, and what does TesterKit not do? |
-| Connect an agent `ai-agents/connect-an-agent` | Guide | How do I set up Claude Code, Claude Desktop, Copilot, Cursor, Codex or Cline? |
+| ↳ Connect an agent `ai-agents/connect-an-agent` | Guide | How do I set up Claude Code, Claude Desktop, Copilot, Cursor, Codex or Cline? |
 | MCP server `ai-agents/mcp-server` | Concept | What is the MCP server, and which tools does it offer? |
 | Skills `ai-agents/skills` | Concept | What are the Agent Skills TesterKit ships, and what does each do? |
 | Agent runs `ai-agents/agent-runs` | Concept | What happens when an assistant starts a run or answers a prompt? |
@@ -361,7 +370,7 @@ Pages marked as held or waiting are listed in section 7.
 | Datasheet to tests `ai-agents/datasheet-to-tests` | Guide | How do I have an assistant turn a datasheet into a part, a definition and tests? |
 | Docs for agents `ai-agents/docs-for-agents` | Concept | How does an assistant read these docs? |
 
-### 16. Integrations
+### 15. Integrations
 
 **For:** Using TesterKit with other test tools, editors, dashboards and systems. **Go here when:** TesterKit has to work with something else.
 
@@ -369,7 +378,7 @@ Pages marked as held or waiting are listed in section 7.
 |---|---|---|
 | Integrations `integrations/index` | Landing | Which page covers the tool I want to connect? |
 | Results client `integrations/results-client` | Concept | How do results from LabVIEW, TestStand or my own scripts get into TesterKit? |
-| Record runs from another tool `integrations/record-external-runs` | Guide | How do I write a run from a script, without losing it on a crash? |
+| ↳ Record runs from another tool `integrations/record-external-runs` | Guide | How do I write a run from a script, without losing it on a crash? |
 | Test harness `integrations/test-harness` | Guide | How do I use TesterKit's measuring and saving from a runner that is not pytest? |
 | VS Code `integrations/vs-code` | Guide | How do tests, sequence steps and TesterKit files behave in VS Code? |
 | Grafana `integrations/grafana` | Guide | How do I show TesterKit data on Grafana dashboards? |
@@ -378,22 +387,21 @@ Pages marked as held or waiting are listed in section 7.
 | Extension points `integrations/extension-points` | Concept | Where can I plug my own code into TesterKit? |
 | TesterKit server `integrations/server` | Guide | How do I send this bench's data to a TesterKit server? |
 
-### 17. Deployment
+### 16. Configuration
 
-**For:** Putting TesterKit on a station PC, keeping it running, and running tests with nobody there. **Go here when:** a bench moves from a desk to a line.
+**For:** Rules every TesterKit file follows: the project file, how files build on each other, which setting wins, and how files are checked. **Go here when:** you have several files and want to know how they fit together.
 
 | Page | Kind | Question it answers |
 |---|---|---|
-| Deployment `deployment/index` | Landing | What do I do to take a project to the line and keep it there? |
-| Go live `deployment/go-live` | Guide | What has to be in place before the first production unit? |
-| Station PC `deployment/station-pc` | Guide | How do I get from a blank PC to an operator pressing Start? |
-| CI `deployment/ci` | Guide | How do I run the tests with no hardware and nobody there? |
-| Upgrades `deployment/upgrades` | Guide | What changes when I upgrade TesterKit, and can I still see my old results? |
-| Benchmark `deployment/benchmark` | Guide | How fast are the data stores on this machine? |
-| Network access `deployment/network-access` | Guide | Which addresses do TesterKit's servers listen on, and who can reach them? |
-| Troubleshooting `deployment/troubleshooting` | Troubleshooting | I see this message, or my run is missing. What now? |
+| Configuration `configuration/index` | Landing | How do the files fit together? |
+| Projects `configuration/projects` | Concept | What is a TesterKit project, and what does testerkit.yaml hold? |
+| Settings on a test `configuration/settings-on-a-test` | Concept | How can a setting sit on the test in code and later move to a file? |
+| Setting precedence `configuration/setting-precedence` | Concept | When a setting is written in several places, which one applies? |
+| Base definitions `configuration/base-definitions` | Concept | How does one file build on another? |
+| Validation `configuration/validation` | Concept | When and how does TesterKit tell me a file is wrong? |
+| Editor support `configuration/editor-support` | Guide | How do I get completion and error marks for TesterKit files in my editor? |
 
-### 18. Reference
+### 17. Reference
 
 **For:** Every command, setting, field and stored column, for looking up. **Go here when:** you know what you want and need the exact name.
 
@@ -440,7 +448,6 @@ Pages marked as held or waiting are listed in section 7.
 | Replication `reference/replication` | Reference | How do data files reach a server? |
 | Glossary `reference/glossary` | Reference | What does this word mean here? |
 
-
 ## 3. Page kinds
 
 Every page has front matter with its title, its kind and a one-line summary, which is the question it answers. The site and `testerkit docs list` can print that line, so a reader or an agent can choose a page without opening it. (`testerkit docs list` does not print it today; that is a product change to ask for.)
@@ -458,7 +465,7 @@ Rules for every kind:
 Opens a topic. Read by somebody deciding where to go.
 
 1. One sentence: what the topic is for.
-2. **Before this topic** (topics 3 to 9 only): what the reader has without it, and what is missing, in two or three sentences taken from the matching section of Simple to advanced.
+2. **Before this topic** (topics 2 to 8 only): what the reader has without it, and what is missing, in two or three sentences taken from the matching section of Simple to advanced.
 3. **Pages**: every page of the topic, one line each, concepts first.
 
 Never: a definition that the concept page should hold, code, settings. Length: under 150 words plus the list. Links: only into its own topic, except "Before this topic".
@@ -575,7 +582,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Sections:** Paths · Pages
 - **Why:** n/a (navigation)
 - **Shows:** none
-- **Links:** What TesterKit is (`get-started/what-testerkit-is`); Quickstart (`get-started/quickstart`); Simple to advanced (`get-started/simple-to-advanced`); Tutorial (`tutorial/index`)
+- **Links:** What TesterKit is (`get-started/what-testerkit-is`); Quickstart (`get-started/quickstart`); Simple to advanced (`get-started/simple-to-advanced`)
 - **From:** `pub:overview`, `pub:tutorial/index`
 - **Note:** Two paths side by side: simulated instruments (Quickstart, then Tutorial) and your own instrument today (First real measurement).
 
@@ -614,7 +621,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Sections:** New project · First run · Saved result · Next steps
 - **Why:** CLAUDE.md philosophy 5: after install, `pytest` passes on any machine, no server, account or hardware. Y140 (every init tier writes a local data folder so practice runs do not mix into the machine-wide store).
 - **Shows:** `testerkit init` bringup tier, `pytest`, `testerkit runs`, `testerkit show`
-- **Links:** pytest basics (`get-started/pytest-basics`); First real measurement (`get-started/first-real-measurement`); Tutorial (`tutorial/index`); Simple to advanced (`get-started/simple-to-advanced`); Find a run (`analysis/find-a-run`)
+- **Links:** pytest basics (`get-started/pytest-basics`); First real measurement (`get-started/first-real-measurement`); Simple to advanced (`get-started/simple-to-advanced`); Find a run (`analysis/find-a-run`)
 - **From:** `pub:tutorial/quickstart`, `pub:tutorial/01-first-test`, `draft:quickstart.md`
 - **Note:** Every name in the generated test is identified (fixture from conftest.py or from TesterKit), with the pytest link (point 8).
 
@@ -657,7 +664,117 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Needs:** Quickstart (`get-started/quickstart`)
 - **Links:** Tests (`tests/index`); Limits (`limits/index`); Sequences (`sequences/sequences`); Parts (`parts/parts`); Stations (`stations/stations`); Fixtures (`fixtures/fixtures`); Profiles (`profiles/profiles`); Phases (`profiles/phases`)
 - **From:** `pub:concepts/overview/tiers`, `draft:simple-to-advanced.md`
-- **Note:** Accepted draft. The sidebar topics 3 to 9 follow the same order as its sections.
+- **Note:** Drafted. The sidebar topics 2 to 8 follow the same order as its sections.
+
+#### 1. A plain pytest test
+
+`get-started/tutorial/plain-test` · Lesson
+
+- **Answers:** What does a hardware test look like before TesterKit adds anything?
+- **Sections:** Starting point · The test · The fixtures · The run · Missing piece
+- **Why:** examples/README stage 1 ("Baseline. Measurements aren't captured anywhere").
+- **Shows:** examples/01-vanilla
+- **Links:** pytest basics (`get-started/pytest-basics`); Tests (`tests/tests`); Mocks (`stations/mocks`)
+- **From:** `pub:tutorial/01-first-test`, `pub:tutorial/02-mock-instruments`, `pub:tutorial/03-fixtures`, `draft:learn/1-measure-a-rail.md`
+
+#### 2. Saved measurements
+
+`get-started/tutorial/saved-measurements` · Lesson
+
+- **Answers:** How do I record a reading against a limit, and what does a failure look like?
+- **Sections:** Starting point · verify · Saved reading · Failure · Error · Missing piece
+- **Why:** examples/README stage 2 (measurements get persisted). Failed versus errored: Y193, Y238.
+- **Shows:** examples/02-verify
+- **Needs:** A plain pytest test (`get-started/tutorial/plain-test`)
+- **Links:** Measurements (`tests/measurements`); Outcomes (`runs/outcomes`); Retries (`tests/retries`)
+- **From:** `pub:tutorial/04-limits`, `draft:learn/1-measure-a-rail.md`, `draft:learn/2-watch-it-fail.md`
+
+#### 3. Limits and sweeps on the test
+
+`get-started/tutorial/limits-and-sweeps` · Lesson
+
+- **Answers:** How do I state the limit beside the test, and test several input voltages?
+- **Sections:** Starting point · Limit marker · Sweep · Vectors · Missing piece
+- **Why:** examples/README stage 3 (the limit is declarative on the test function). Y3 (sweeps, vectors).
+- **Shows:** examples/03-inline-limits
+- **Needs:** Saved measurements (`get-started/tutorial/saved-measurements`)
+- **Links:** Limits (`limits/limits`); Sweeps (`tests/sweeps`); Settings on a test (`configuration/settings-on-a-test`)
+- **From:** `pub:tutorial/04-limits`, `pub:tutorial/05-configuration`, `draft:learn/4-sweep-the-input.md`
+
+#### 4. A sequence
+
+`get-started/tutorial/sequence` · Lesson
+
+- **Answers:** How can limits and order change without editing Python?
+- **Sections:** Starting point · Sequence file · Default sequence · Run · Missing piece
+- **Why:** examples/README stage 4. S1, S2 (a test is loose and reusable; a sequence holds the settings of each step).
+- **Shows:** examples/04-sequence
+- **Needs:** Limits and sweeps on the test (`get-started/tutorial/limits-and-sweeps`)
+- **Links:** Sequences (`sequences/sequences`); Steps (`sequences/steps`); Run selection (`runs/run-selection`)
+- **From:** `pub:tutorial/05-configuration`, `draft:learn/5-move-settings-into-a-sequence.md`
+
+#### 5. The part
+
+`get-started/tutorial/part` · Lesson
+
+- **Answers:** How do limits come from the product's specification?
+- **Sections:** Starting point · Part file · Characteristic · Linked limit · Missing piece
+- **Why:** examples/README stage 5 (limit values live once, in the part).
+- **Shows:** examples/05-part-spec
+- **Needs:** A sequence (`get-started/tutorial/sequence`)
+- **Links:** Parts (`parts/parts`); Characteristics (`parts/characteristics`); Spec limits (`limits/spec-limits`)
+- **From:** `pub:tutorial/06-specifications`, `draft:learn/6-describe-the-part.md`
+- **Waits:** part shape (nominal and tolerance on a characteristic; decided 2026-11-16, not built)
+
+#### 6. The station and the fixture
+
+`get-started/tutorial/station-and-fixture` · Lesson
+
+- **Answers:** How do the instruments and the wiring move out of conftest.py?
+- **Sections:** Starting point · Station file · Instruments from TesterKit · Fixture file · Connections · Missing piece
+- **Why:** examples/README stage 6. What TesterKit does for station instruments: Y198, Y41/Y257, Y218 (184), Y60.
+- **Shows:** examples/06-station-instruments
+- **Needs:** The part (`get-started/tutorial/part`)
+- **Links:** Stations (`stations/stations`); Instruments (`stations/instruments`); Fixtures (`fixtures/fixtures`); Connections (`fixtures/connections`); Prompts (`tests/prompts`)
+- **From:** `pub:tutorial/07-real-instruments`, `pub:tutorial/08-capabilities`, `draft:learn/7-connect-real-instruments.md`
+
+#### 7. Profiles and phases
+
+`get-started/tutorial/profiles-and-phases` · Lesson
+
+- **Answers:** How does one sequence serve development, characterization and production?
+- **Sections:** Starting point · Profile file · Three profiles · Phase · Refused start · Rehearsal
+- **Why:** examples/README stage 7. Y223 (phase), Y18 (a profile changes steps, never adds).
+- **Shows:** examples/07-profiles
+- **Needs:** The station and the fixture (`get-started/tutorial/station-and-fixture`)
+- **Links:** Profiles (`profiles/profiles`); Phases (`profiles/phases`); Policies (`profiles/policies`); Rehearsals (`profiles/rehearsals`)
+- **From:** `pub:tutorial/09-production`, `draft:learn/8-run-it-in-production.md`
+- **Waits:** Y245 for the sentence that any phase name runs undeclared (not on main)
+
+#### 8. Real instruments
+
+`get-started/tutorial/real-instruments` · Lesson
+
+- **Answers:** How do I take the same project to a bench?
+- **Sections:** Starting point · Drivers · Addresses · Station check · First real run · Production run
+- **Why:** Y38 (the station says where, the instrument says who), Y198 (checked before step 1).
+- **Shows:** examples/06-station-instruments with mocks off
+- **Needs:** Profiles and phases (`get-started/tutorial/profiles-and-phases`)
+- **Links:** Drivers (`stations/drivers`); Addresses (`stations/addresses`); Set up a station (`stations/set-up-a-station`); Production setup (`profiles/production-setup`); Unit identity (`runs/unit-identity`)
+- **From:** `pub:tutorial/07-real-instruments`, `pub:tutorial/09-production`, `draft:learn/3-swap-in-your-driver.md`, `draft:learn/7-connect-real-instruments.md`, `draft:learn/8-run-it-in-production.md`
+
+#### 9. Results
+
+`get-started/tutorial/results` · Lesson
+
+- **Answers:** Where are my results, and is the line healthy?
+- **Sections:** Starting point · One run · Measurement history · Yield · Next steps
+- **Why:** Counting rules: redesign log 2026-12-22 (a run counts only in the metrics it has something to say about).
+- **Shows:** runs made in lessons 2 to 8; examples/11-querying-data to add more
+- **Needs:** Real instruments (`get-started/tutorial/real-instruments`)
+- **Links:** Find a run (`analysis/find-a-run`); Explore measurements (`analysis/explore-measurements`); Yield (`analysis/yield`); Tour (`operator-ui/tour`)
+- **From:** `pub:tutorial/10-live-monitoring`, `draft:learn/9-read-the-results.md`
+- **Waits:** metrics rules (adopted 2026-12-22, not built)
 
 #### Start a project
 
@@ -694,7 +811,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Sections:** Core progression · Topic examples · Running an example
 - **Why:** n/a (index)
 - **Shows:** examples/README.md tables
-- **Links:** Simple to advanced (`get-started/simple-to-advanced`); Tutorial (`tutorial/index`)
+- **Links:** Simple to advanced (`get-started/simple-to-advanced`)
 - **From:** NEW
 - **Note:** NEW. Do not link examples/scripts/demo_queries.sql or demo_duckdb.py (they teach SQL; point 18).
 
@@ -733,129 +850,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Links:** Results client (`integrations/results-client`); Instruments (`stations/instruments`)
 - **From:** `draft:coming-from-teststand-openhtf-opentap.md`
 
-### 2. Tutorial
-
-#### Tutorial
-
-`tutorial/index` · Landing
-
-- **Answers:** What will I build, and how long does it take?
-- **Sections:** The board · Lessons · Requirements
-- **Why:** n/a
-- **Links:** Simple to advanced (`get-started/simple-to-advanced`)
-- **From:** `pub:tutorial/index`
-
-#### 1. A plain pytest test
-
-`tutorial/plain-test` · Lesson
-
-- **Answers:** What does a hardware test look like before TesterKit adds anything?
-- **Sections:** Starting point · The test · The fixtures · The run · Missing piece
-- **Why:** examples/README stage 1 ("Baseline. Measurements aren't captured anywhere").
-- **Shows:** examples/01-vanilla
-- **Links:** pytest basics (`get-started/pytest-basics`); Tests (`tests/tests`); Mocks (`stations/mocks`)
-- **From:** `pub:tutorial/01-first-test`, `pub:tutorial/02-mock-instruments`, `pub:tutorial/03-fixtures`, `draft:learn/1-measure-a-rail.md`
-
-#### 2. Saved measurements
-
-`tutorial/saved-measurements` · Lesson
-
-- **Answers:** How do I record a reading against a limit, and what does a failure look like?
-- **Sections:** Starting point · verify · Saved reading · Failure · Error · Missing piece
-- **Why:** examples/README stage 2 (measurements get persisted). Failed versus errored: Y193, Y238.
-- **Shows:** examples/02-verify
-- **Needs:** A plain pytest test (`tutorial/plain-test`)
-- **Links:** Measurements (`tests/measurements`); Outcomes (`runs/outcomes`); Retries (`tests/retries`)
-- **From:** `pub:tutorial/04-limits`, `draft:learn/1-measure-a-rail.md`, `draft:learn/2-watch-it-fail.md`
-
-#### 3. Limits and sweeps on the test
-
-`tutorial/limits-and-sweeps` · Lesson
-
-- **Answers:** How do I state the limit beside the test, and test several input voltages?
-- **Sections:** Starting point · Limit marker · Sweep · Vectors · Missing piece
-- **Why:** examples/README stage 3 (the limit is declarative on the test function). Y3 (sweeps, vectors).
-- **Shows:** examples/03-inline-limits
-- **Needs:** Saved measurements (`tutorial/saved-measurements`)
-- **Links:** Limits (`limits/limits`); Sweeps (`tests/sweeps`); Settings on a test (`configuration/settings-on-a-test`)
-- **From:** `pub:tutorial/04-limits`, `pub:tutorial/05-configuration`, `draft:learn/4-sweep-the-input.md`
-
-#### 4. A sequence
-
-`tutorial/sequence` · Lesson
-
-- **Answers:** How can limits and order change without editing Python?
-- **Sections:** Starting point · Sequence file · Default sequence · Run · Missing piece
-- **Why:** examples/README stage 4. S1, S2 (a test is loose and reusable; a sequence holds the settings of each step).
-- **Shows:** examples/04-sequence
-- **Needs:** Limits and sweeps on the test (`tutorial/limits-and-sweeps`)
-- **Links:** Sequences (`sequences/sequences`); Steps (`sequences/steps`); Run selection (`runs/run-selection`)
-- **From:** `pub:tutorial/05-configuration`, `draft:learn/5-move-settings-into-a-sequence.md`
-
-#### 5. The part
-
-`tutorial/part` · Lesson
-
-- **Answers:** How do limits come from the product's specification?
-- **Sections:** Starting point · Part file · Characteristic · Linked limit · Missing piece
-- **Why:** examples/README stage 5 (limit values live once, in the part).
-- **Shows:** examples/05-part-spec
-- **Needs:** A sequence (`tutorial/sequence`)
-- **Links:** Parts (`parts/parts`); Characteristics (`parts/characteristics`); Spec limits (`limits/spec-limits`)
-- **From:** `pub:tutorial/06-specifications`, `draft:learn/6-describe-the-part.md`
-- **Waits:** part shape (nominal and tolerance on a characteristic; decided 2026-11-16, not built)
-
-#### 6. The station and the fixture
-
-`tutorial/station-and-fixture` · Lesson
-
-- **Answers:** How do the instruments and the wiring move out of conftest.py?
-- **Sections:** Starting point · Station file · Instruments from TesterKit · Fixture file · Connections · Missing piece
-- **Why:** examples/README stage 6. What TesterKit does for station instruments: Y198, Y41/Y257, Y218 (184), Y60.
-- **Shows:** examples/06-station-instruments
-- **Needs:** The part (`tutorial/part`)
-- **Links:** Stations (`stations/stations`); Instruments (`stations/instruments`); Fixtures (`fixtures/fixtures`); Connections (`fixtures/connections`); Prompts (`tests/prompts`)
-- **From:** `pub:tutorial/07-real-instruments`, `pub:tutorial/08-capabilities`, `draft:learn/7-connect-real-instruments.md`
-
-#### 7. Profiles and phases
-
-`tutorial/profiles-and-phases` · Lesson
-
-- **Answers:** How does one sequence serve development, characterization and production?
-- **Sections:** Starting point · Profile file · Three profiles · Phase · Refused start · Rehearsal
-- **Why:** examples/README stage 7. Y223 (phase), Y18 (a profile changes steps, never adds).
-- **Shows:** examples/07-profiles
-- **Needs:** The station and the fixture (`tutorial/station-and-fixture`)
-- **Links:** Profiles (`profiles/profiles`); Phases (`profiles/phases`); Policies (`profiles/policies`); Rehearsals (`profiles/rehearsals`)
-- **From:** `pub:tutorial/09-production`, `draft:learn/8-run-it-in-production.md`
-- **Waits:** Y245 for the sentence that any phase name runs undeclared (not on main)
-
-#### 8. Real instruments
-
-`tutorial/real-instruments` · Lesson
-
-- **Answers:** How do I take the same project to a bench?
-- **Sections:** Starting point · Drivers · Addresses · Station check · First real run · Production run
-- **Why:** Y38 (the station says where, the instrument says who), Y198 (checked before step 1).
-- **Shows:** examples/06-station-instruments with mocks off
-- **Needs:** Profiles and phases (`tutorial/profiles-and-phases`)
-- **Links:** Drivers (`stations/drivers`); Addresses (`stations/addresses`); Set up a station (`stations/set-up-a-station`); Production setup (`profiles/production-setup`); Unit identity (`runs/unit-identity`)
-- **From:** `pub:tutorial/07-real-instruments`, `pub:tutorial/09-production`, `draft:learn/3-swap-in-your-driver.md`, `draft:learn/7-connect-real-instruments.md`, `draft:learn/8-run-it-in-production.md`
-
-#### 9. Results
-
-`tutorial/results` · Lesson
-
-- **Answers:** Where are my results, and is the line healthy?
-- **Sections:** Starting point · One run · Measurement history · Yield · Next steps
-- **Why:** Counting rules: redesign log 2026-12-22 (a run counts only in the metrics it has something to say about).
-- **Shows:** runs made in lessons 2 to 8; examples/11-querying-data to add more
-- **Needs:** Real instruments (`tutorial/real-instruments`)
-- **Links:** Find a run (`analysis/find-a-run`); Explore measurements (`analysis/explore-measurements`); Yield (`analysis/yield`); Tour (`operator-ui/tour`)
-- **From:** `pub:tutorial/10-live-monitoring`, `draft:learn/9-read-the-results.md`
-- **Waits:** metrics rules (adopted 2026-12-22, not built)
-
-### 3. Tests
+### 2. Tests
 
 #### Tests
 
@@ -1107,7 +1102,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Links:** VS Code (`integrations/vs-code`); Step selection (`sequences/step-selection`); Timeouts (`sequences/timeouts`)
 - **From:** `draft:debug-a-test.md`
 
-### 4. Limits
+### 3. Limits
 
 #### Limits
 
@@ -1317,7 +1312,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **From:** `draft:how-far-to-trust-a-result.md`
 - **Note:** Rewrite: the draft's section names are questions and it opens with a scene; state product facts only (points 13, 16).
 
-### 5. Sequences
+### 4. Sequences
 
 #### Sequences
 
@@ -1515,7 +1510,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Links:** Step selection (`sequences/step-selection`); Sequence file (`reference/sequence-file`)
 - **From:** NEW
 
-### 6. Parts
+### 5. Parts
 
 #### Parts
 
@@ -1598,7 +1593,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Links:** Unit identity (`runs/unit-identity`); Fixtures (`fixtures/fixtures`); pytest fixtures (`reference/pytest-fixtures`)
 - **From:** `draft:several-products-on-one-bench.md`
 
-### 7. Stations and instruments
+### 6. Stations and instruments
 
 #### Stations and instruments
 
@@ -1880,7 +1875,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Links:** Set up a phase (`profiles/set-up-a-phase`); Set up a station (`stations/set-up-a-station`)
 - **From:** `draft:serial-numbers-and-calibration.md`
 
-### 8. Fixtures
+### 7. Fixtures
 
 #### Fixtures
 
@@ -1986,7 +1981,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Links:** Shared instruments (`fixtures/shared-instruments`); Channels (`data/channels`); Fixture file (`reference/fixture-file`)
 - **From:** `pub:concepts/configuration/fixtures`, `pub:how-to/execution/multi-uut-testing`, `draft:shared-instruments-and-switching.md`
 
-### 9. Profiles and phases
+### 8. Profiles and phases
 
 #### Profiles and phases
 
@@ -2089,97 +2084,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Links:** Unit identity (`runs/unit-identity`); Required inputs (`runs/required-inputs`); Station PC (`deployment/station-pc`); Go live (`deployment/go-live`)
 - **From:** `pub:tutorial/09-production`, `draft:production-runs.md`, `draft:learn/8-run-it-in-production.md`
 
-### 10. Configuration
-
-#### Configuration
-
-`configuration/index` · Landing
-
-- **Answers:** How do the files fit together?
-- **Sections:** File kinds · Pages
-- **Why:** n/a
-- **Links:** Projects (`configuration/projects`); Setting precedence (`configuration/setting-precedence`); Validation (`configuration/validation`)
-- **From:** `pub:concepts/configuration/index`, `draft:parts-stations-and-fixtures.md`
-- **Note:** One diagram of the file kinds with an example name in every box.
-
-#### Projects
-
-`configuration/projects` · Concept
-
-- **Answers:** What is a TesterKit project, and what does testerkit.yaml hold?
-- **Owns:** project; `testerkit.yaml`; `name`; the folder convention; the `default_*` keys as a group
-- **Sections:** Project · Project file · Folders · Defaults · Several products
-- **Why:** Y93 (rules for the whole project live once, in testerkit.yaml), Y64 (the file name is the id; duplicates are a load error), Y10 (behaviour-changing information lives in file content, not in file or folder names).
-- **Shows:** the tree and testerkit.yaml of examples/07-profiles
-- **Links:** Start a project (`get-started/start-a-project`); Run selection (`runs/run-selection`); Data directory (`data/data-directory`); Project file (`reference/project-file`)
-- **From:** `pub:reference/configuration`, `draft:choose-your-starting-point.md`, `draft:several-products-on-one-bench.md`
-
-#### Settings on a test
-
-`configuration/settings-on-a-test` · Concept
-
-- **Answers:** How can a setting sit on the test in code and later move to a file?
-- **Owns:** the `testerkit_*` markers as the code form of step settings
-- **Sections:** Marker form · File form · Same words · Migration
-- **Why:** examples/03 README ("markers can move from decorator to sequence to profile without touching the test function"). Owner rule: anything a marker can express can be written in configuration.
-- **Shows:** `testerkit_limits` in examples/03 and the same limit as a step field in 04
-- **Needs:** pytest basics (`get-started/pytest-basics`)
-- **Links:** Setting precedence (`configuration/setting-precedence`); pytest markers (`reference/pytest-markers`); Steps (`sequences/steps`)
-- **From:** `pub:reference/pytest/markers`
-
-#### Setting precedence
-
-`configuration/setting-precedence` · Concept
-
-- **Answers:** When a setting is written in several places, which one applies?
-- **Owns:** the order code, sequence, calling step, step, profile, command line; whole-entry replacement; `null` removal
-- **Sections:** Order · Equivalent settings · Named entries · Removal · Inspection
-- **Why:** Y79, Y218 (76), Y218 (94) (owner: "the profile WINS for EQUIVALENT SETTING. Not magic"); Y79 (half of an old limit joined to half of a new one is a limit nobody wrote); Y74, Y94.
-- **Shows:** one limit written in the marker, the sequence and the profile; the value that applies under each
-- **Needs:** Steps (`sequences/steps`); Profiles (`profiles/profiles`)
-- **Links:** Trace a limit (`limits/trace-a-limit`); Base definitions (`configuration/base-definitions`); Sequences (`operator-ui/sequences`)
-- **From:** `pub:concepts/execution/sequences`, `pub:reference/pytest/markers`, `draft:where-a-setting-comes-from.md`
-- **Note:** Y218 (191) asks for one page that owns this rule; this is it. Every other page links here.
-
-#### Base definitions
-
-`configuration/base-definitions` · Concept
-
-- **Answers:** How does one file build on another?
-- **Owns:** `base:` on stations, fixtures, instrument definitions and parts
-- **Sections:** Base · Merge rule · Removal · Templates · Inspection
-- **Why:** Y56 (owner: "Not just for stations for everything"), Y63/Y167 (`base:` links designs only), Y78 (keyed maps merge by name, an entry is replaced whole, `null` removes), Y171 (`base:` works only within the project).
-- **Shows:** `bench_dmm` building on `generic_dmm`; `testerkit instrument show bench_dmm`
-- **Needs:** Projects (`configuration/projects`)
-- **Links:** Stations (`stations/stations`); Instrument definitions (`stations/instrument-definitions`); Setting precedence (`configuration/setting-precedence`)
-- **From:** NEW
-
-#### Validation
-
-`configuration/validation` · Concept
-
-- **Answers:** When and how does TesterKit tell me a file is wrong?
-- **Owns:** `testerkit validate`; load-time errors; the problem format (file, line, field, problem, fix); retired keys
-- **Sections:** Checks at load · Validate command · Problem format · Retired keys · Hardware checks
-- **Why:** Y215 (never an OK for a file nothing checked), Y126 (validate = files are correct; check = hardware matches files), Y71 (old keys fail at load, naming the replacement), Y143 (broken files are listed with their problem). Owner rule (redesign log): "the earlier you can report errors the better".
-- **Shows:** a sequence with `min:` instead of `low:` and the message that names the right word
-- **Needs:** Projects (`configuration/projects`)
-- **Links:** Editor support (`configuration/editor-support`); Set up a station (`stations/set-up-a-station`); Command line (`reference/cli`)
-- **From:** `pub:reference/cli`, `draft:when-something-goes-wrong.md`
-
-#### Editor support
-
-`configuration/editor-support` · Guide
-
-- **Answers:** How do I get completion and error marks for TesterKit files in my editor?
-- **Sections:** Schemas · VS Code · After an upgrade
-- **Why:** no recorded reason: ask the owner
-- **Shows:** `testerkit schema export`, `testerkit schema refresh`
-- **Needs:** Projects (`configuration/projects`)
-- **Links:** VS Code (`integrations/vs-code`); Validation (`configuration/validation`)
-- **From:** NEW
-
-### 11. Runs
+### 9. Runs
 
 #### Runs
 
@@ -2361,7 +2266,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Links:** Channels (`operator-ui/channels`); Custom pages (`operator-ui/custom-pages`)
 - **From:** `pub:how-to/execution/managing-sessions`, `pub:tutorial/10-live-monitoring`, `pub:tutorial/12-continuous-monitoring`, `draft:interactive-sessions.md`
 
-### 12. Operator UI
+### 10. Operator UI
 
 #### Tour
 
@@ -2608,7 +2513,101 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Links:** Channels (`data/channels`); Use the bench from Python (`runs/use-the-bench`); Extension points (`integrations/extension-points`)
 - **From:** `pub:how-to/execution/custom-operator-ui`, `draft:build-your-own-operator-page.md`
 
-### 13. Data
+### 11. Deployment
+
+#### Deployment
+
+`deployment/index` · Landing
+
+- **Answers:** What do I do to take a project to the line and keep it there?
+- **Sections:** Pages
+- **Why:** n/a
+- **Links:** Go live (`deployment/go-live`); Station PC (`deployment/station-pc`); Upgrades (`deployment/upgrades`)
+- **From:** NEW
+
+#### Go live
+
+`deployment/go-live` · Guide
+
+- **Answers:** What has to be in place before the first production unit?
+- **Sections:** Checklist · Project · Bench · Operators · Data
+- **Why:** see the linked pages
+- **Shows:** a checklist, each line linked to its home
+- **Needs:** Production setup (`profiles/production-setup`)
+- **Links:** Station PC (`deployment/station-pc`); Set up a station (`stations/set-up-a-station`); Operator guide (`operator-ui/operator-guide`); Manage data (`data/manage-data`); Stop a run (`runs/stop-a-run`)
+- **From:** NEW
+- **Note:** NEW. Found by walk (b): the path to production was spread over five topics with no page that lists it.
+
+#### Station PC
+
+`deployment/station-pc` · Guide
+
+- **Answers:** How do I get from a blank PC to an operator pressing Start?
+- **Sections:** Installation · Project copy · Station check · Server start · Updates
+- **Why:** Y62/Y189 (the station is found by hostname).
+- **Shows:** the tutorial project installed on a second PC
+- **Needs:** Set up a station (`stations/set-up-a-station`)
+- **Links:** Install (`get-started/install`); Tour (`operator-ui/tour`); Upgrades (`deployment/upgrades`)
+- **From:** `draft:set-up-a-station-pc.md`
+- **Waits:** owner question 5 (operating systems)
+
+#### CI
+
+`deployment/ci` · Guide
+
+- **Answers:** How do I run the tests with no hardware and nobody there?
+- **Sections:** Mocks · Prompts · Phase · Exit code
+- **Why:** Y218 (120) (in CI an unanswerable question stops the run at once), Y223, Y112.
+- **Shows:** a CI job for the tutorial project
+- **Needs:** Mocks (`stations/mocks`); Automatic answers (`tests/automatic-answers`)
+- **Links:** Phases (`profiles/phases`); Outcomes (`runs/outcomes`)
+- **From:** `draft:run-in-ci.md`
+
+#### Upgrades
+
+`deployment/upgrades` · Guide
+
+- **Answers:** What changes when I upgrade TesterKit, and can I still see my old results?
+- **Sections:** Upgrade · Old results · Retired settings · Editor schemas
+- **Why:** Y71 (no config migration tool; old keys fail at load, naming the replacement), Y157.
+- **Shows:** an upgrade with one retired key and one older run file
+- **Links:** Refused runs (`data/refused-runs`); Validation (`configuration/validation`); Editor support (`configuration/editor-support`)
+- **From:** `draft:upgrade.md`
+
+#### Benchmark
+
+`deployment/benchmark` · Guide
+
+- **Answers:** How fast are the data stores on this machine?
+- **Sections:** Command · Report · Reading the numbers
+- **Why:** no recorded reason: ask the owner
+- **Shows:** `testerkit benchmark`
+- **Links:** Performance limits (`reference/performance-limits`)
+- **From:** `pub:how-to/data/benchmarking`
+
+#### Network access
+
+`deployment/network-access` · Guide
+
+- **Answers:** Which addresses do TesterKit's servers listen on, and who can reach them?
+- **Sections:** Held
+- **Why:** Y222 (HTTP works only on the served project; not merged)
+- **Shows:** none yet
+- **From:** `draft:who-can-reach-testerkit.md`
+- **Waits:** owner question 8.
+
+#### Troubleshooting
+
+`deployment/troubleshooting` · Troubleshooting
+
+- **Answers:** I see this message, or my run is missing. What now?
+- **Sections:** Refused start · Unexpected result · Missing run · Stuck run · Screens · Help
+- **Why:** n/a
+- **Shows:** each entry: the message as printed, the cause, the first thing to do, a link
+- **Links:** Validation (`configuration/validation`); Refused runs (`data/refused-runs`); Stop a run (`runs/stop-a-run`); Background services (`data/background-services`)
+- **From:** `draft:when-something-goes-wrong.md`
+
+### 12. Data
 
 #### Data
 
@@ -2861,7 +2860,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **From:** NEW
 - **Note:** NEW. What the user sees and does; no internals.
 
-### 14. Analysis
+### 13. Analysis
 
 #### Analysis
 
@@ -3138,7 +3137,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Waits:** golden units design (held; not written until then)
 - **Note:** Listed so the gap is visible.
 
-### 15. AI agents
+### 14. AI agents
 
 #### AI agents
 
@@ -3241,7 +3240,7 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **From:** NEW
 - **Note:** NEW. Depends on the page addresses of this structure (owner question 1).
 
-### 16. Integrations
+### 15. Integrations
 
 #### Integrations
 
@@ -3362,101 +3361,97 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **From:** NEW
 - **Waits:** server release (held; owner question 7). `testerkit connect`, `testerkit forward` and `server.url` exist in main and have no page until then.
 
-### 17. Deployment
+### 16. Configuration
 
-#### Deployment
+#### Configuration
 
-`deployment/index` · Landing
+`configuration/index` · Landing
 
-- **Answers:** What do I do to take a project to the line and keep it there?
-- **Sections:** Pages
+- **Answers:** How do the files fit together?
+- **Sections:** File kinds · Pages
 - **Why:** n/a
-- **Links:** Go live (`deployment/go-live`); Station PC (`deployment/station-pc`); Upgrades (`deployment/upgrades`)
+- **Links:** Projects (`configuration/projects`); Setting precedence (`configuration/setting-precedence`); Validation (`configuration/validation`)
+- **From:** `pub:concepts/configuration/index`, `draft:parts-stations-and-fixtures.md`
+- **Note:** One diagram of the file kinds with an example name in every box.
+
+#### Projects
+
+`configuration/projects` · Concept
+
+- **Answers:** What is a TesterKit project, and what does testerkit.yaml hold?
+- **Owns:** project; `testerkit.yaml`; `name`; the folder convention; the `default_*` keys as a group
+- **Sections:** Project · Project file · Folders · Defaults · Several products
+- **Why:** Y93 (rules for the whole project live once, in testerkit.yaml), Y64 (the file name is the id; duplicates are a load error), Y10 (behaviour-changing information lives in file content, not in file or folder names).
+- **Shows:** the tree and testerkit.yaml of examples/07-profiles
+- **Links:** Start a project (`get-started/start-a-project`); Run selection (`runs/run-selection`); Data directory (`data/data-directory`); Project file (`reference/project-file`)
+- **From:** `pub:reference/configuration`, `draft:choose-your-starting-point.md`, `draft:several-products-on-one-bench.md`
+
+#### Settings on a test
+
+`configuration/settings-on-a-test` · Concept
+
+- **Answers:** How can a setting sit on the test in code and later move to a file?
+- **Owns:** the `testerkit_*` markers as the code form of step settings
+- **Sections:** Marker form · File form · Same words · Migration
+- **Why:** examples/03 README ("markers can move from decorator to sequence to profile without touching the test function"). Owner rule: anything a marker can express can be written in configuration.
+- **Shows:** `testerkit_limits` in examples/03 and the same limit as a step field in 04
+- **Needs:** pytest basics (`get-started/pytest-basics`)
+- **Links:** Setting precedence (`configuration/setting-precedence`); pytest markers (`reference/pytest-markers`); Steps (`sequences/steps`)
+- **From:** `pub:reference/pytest/markers`
+
+#### Setting precedence
+
+`configuration/setting-precedence` · Concept
+
+- **Answers:** When a setting is written in several places, which one applies?
+- **Owns:** the order code, sequence, calling step, step, profile, command line; whole-entry replacement; `null` removal
+- **Sections:** Order · Equivalent settings · Named entries · Removal · Inspection
+- **Why:** Y79, Y218 (76), Y218 (94) (owner: "the profile WINS for EQUIVALENT SETTING. Not magic"); Y79 (half of an old limit joined to half of a new one is a limit nobody wrote); Y74, Y94.
+- **Shows:** one limit written in the marker, the sequence and the profile; the value that applies under each
+- **Needs:** Steps (`sequences/steps`); Profiles (`profiles/profiles`)
+- **Links:** Trace a limit (`limits/trace-a-limit`); Base definitions (`configuration/base-definitions`); Sequences (`operator-ui/sequences`)
+- **From:** `pub:concepts/execution/sequences`, `pub:reference/pytest/markers`, `draft:where-a-setting-comes-from.md`
+- **Note:** Y218 (191) asks for one page that owns this rule; this is it. Every other page links here.
+
+#### Base definitions
+
+`configuration/base-definitions` · Concept
+
+- **Answers:** How does one file build on another?
+- **Owns:** `base:` on stations, fixtures, instrument definitions and parts
+- **Sections:** Base · Merge rule · Removal · Templates · Inspection
+- **Why:** Y56 (owner: "Not just for stations for everything"), Y63/Y167 (`base:` links designs only), Y78 (keyed maps merge by name, an entry is replaced whole, `null` removes), Y171 (`base:` works only within the project).
+- **Shows:** `bench_dmm` building on `generic_dmm`; `testerkit instrument show bench_dmm`
+- **Needs:** Projects (`configuration/projects`)
+- **Links:** Stations (`stations/stations`); Instrument definitions (`stations/instrument-definitions`); Setting precedence (`configuration/setting-precedence`)
 - **From:** NEW
 
-#### Go live
+#### Validation
 
-`deployment/go-live` · Guide
+`configuration/validation` · Concept
 
-- **Answers:** What has to be in place before the first production unit?
-- **Sections:** Checklist · Project · Bench · Operators · Data
-- **Why:** see the linked pages
-- **Shows:** a checklist, each line linked to its home
-- **Needs:** Production setup (`profiles/production-setup`)
-- **Links:** Station PC (`deployment/station-pc`); Set up a station (`stations/set-up-a-station`); Operator guide (`operator-ui/operator-guide`); Manage data (`data/manage-data`); Stop a run (`runs/stop-a-run`)
-- **From:** NEW
-- **Note:** NEW. Found by walk (b): the path to production was spread over five topics with no page that lists it.
+- **Answers:** When and how does TesterKit tell me a file is wrong?
+- **Owns:** `testerkit validate`; load-time errors; the problem format (file, line, field, problem, fix); retired keys
+- **Sections:** Checks at load · Validate command · Problem format · Retired keys · Hardware checks
+- **Why:** Y215 (never an OK for a file nothing checked), Y126 (validate = files are correct; check = hardware matches files), Y71 (old keys fail at load, naming the replacement), Y143 (broken files are listed with their problem). Owner rule (redesign log): "the earlier you can report errors the better".
+- **Shows:** a sequence with `min:` instead of `low:` and the message that names the right word
+- **Needs:** Projects (`configuration/projects`)
+- **Links:** Editor support (`configuration/editor-support`); Set up a station (`stations/set-up-a-station`); Command line (`reference/cli`)
+- **From:** `pub:reference/cli`, `draft:when-something-goes-wrong.md`
 
-#### Station PC
+#### Editor support
 
-`deployment/station-pc` · Guide
+`configuration/editor-support` · Guide
 
-- **Answers:** How do I get from a blank PC to an operator pressing Start?
-- **Sections:** Installation · Project copy · Station check · Server start · Updates
-- **Why:** Y62/Y189 (the station is found by hostname).
-- **Shows:** the tutorial project installed on a second PC
-- **Needs:** Set up a station (`stations/set-up-a-station`)
-- **Links:** Install (`get-started/install`); Tour (`operator-ui/tour`); Upgrades (`deployment/upgrades`)
-- **From:** `draft:set-up-a-station-pc.md`
-- **Waits:** owner question 5 (operating systems)
-
-#### CI
-
-`deployment/ci` · Guide
-
-- **Answers:** How do I run the tests with no hardware and nobody there?
-- **Sections:** Mocks · Prompts · Phase · Exit code
-- **Why:** Y218 (120) (in CI an unanswerable question stops the run at once), Y223, Y112.
-- **Shows:** a CI job for the tutorial project
-- **Needs:** Mocks (`stations/mocks`); Automatic answers (`tests/automatic-answers`)
-- **Links:** Phases (`profiles/phases`); Outcomes (`runs/outcomes`)
-- **From:** `draft:run-in-ci.md`
-
-#### Upgrades
-
-`deployment/upgrades` · Guide
-
-- **Answers:** What changes when I upgrade TesterKit, and can I still see my old results?
-- **Sections:** Upgrade · Old results · Retired settings · Editor schemas
-- **Why:** Y71 (no config migration tool; old keys fail at load, naming the replacement), Y157.
-- **Shows:** an upgrade with one retired key and one older run file
-- **Links:** Refused runs (`data/refused-runs`); Validation (`configuration/validation`); Editor support (`configuration/editor-support`)
-- **From:** `draft:upgrade.md`
-
-#### Benchmark
-
-`deployment/benchmark` · Guide
-
-- **Answers:** How fast are the data stores on this machine?
-- **Sections:** Command · Report · Reading the numbers
+- **Answers:** How do I get completion and error marks for TesterKit files in my editor?
+- **Sections:** Schemas · VS Code · After an upgrade
 - **Why:** no recorded reason: ask the owner
-- **Shows:** `testerkit benchmark`
-- **Links:** Performance limits (`reference/performance-limits`)
-- **From:** `pub:how-to/data/benchmarking`
+- **Shows:** `testerkit schema export`, `testerkit schema refresh`
+- **Needs:** Projects (`configuration/projects`)
+- **Links:** VS Code (`integrations/vs-code`); Validation (`configuration/validation`)
+- **From:** NEW
 
-#### Network access
-
-`deployment/network-access` · Guide
-
-- **Answers:** Which addresses do TesterKit's servers listen on, and who can reach them?
-- **Sections:** Held
-- **Why:** Y222 (HTTP works only on the served project; not merged)
-- **Shows:** none yet
-- **From:** `draft:who-can-reach-testerkit.md`
-- **Waits:** owner question 8.
-
-#### Troubleshooting
-
-`deployment/troubleshooting` · Troubleshooting
-
-- **Answers:** I see this message, or my run is missing. What now?
-- **Sections:** Refused start · Unexpected result · Missing run · Stuck run · Screens · Help
-- **Why:** n/a
-- **Shows:** each entry: the message as printed, the cause, the first thing to do, a link
-- **Links:** Validation (`configuration/validation`); Refused runs (`data/refused-runs`); Stop a run (`runs/stop-a-run`); Background services (`data/background-services`)
-- **From:** `draft:when-something-goes-wrong.md`
-
-### 18. Reference
+### 17. Reference
 
 #### Reference
 
@@ -4482,20 +4477,20 @@ Every page under `docs/` on `main`, and where its content goes. "Rewrite as" mea
 | `reference/runtime/client` (changed on docs-new) | Merge into | `integrations/results-client`, `reference/python-client` |
 | `reference/runtime/connect` | Merge into | `runs/bench-sessions`, `reference/python-connect` |
 | `reference/runtime/index` | Replace with the landing | `reference/index` |
-| `tutorial/01-first-test` | Merge into | `get-started/quickstart`, `tutorial/plain-test` |
-| `tutorial/02-mock-instruments` | Merge into | `tutorial/plain-test`, `stations/mocks` |
-| `tutorial/03-fixtures` | Merge into | `tutorial/plain-test` |
-| `tutorial/04-limits` (changed on docs-new) | Merge into | `tutorial/saved-measurements`, `tutorial/limits-and-sweeps`, `limits/set-a-limit` |
-| `tutorial/05-configuration` | Merge into | `tutorial/limits-and-sweeps`, `tutorial/sequence`, `tests/sweep-a-condition`, `sequences/write-a-sequence` |
-| `tutorial/06-specifications` | Merge into | `tutorial/part`, `limits/spec-limits`, `parts/describe-a-part` |
-| `tutorial/07-real-instruments` | Merge into | `tutorial/station-and-fixture`, `tutorial/real-instruments`, `stations/set-up-a-station`, `stations/find-instruments` |
-| `tutorial/08-capabilities` | Merge into | `tutorial/station-and-fixture`, `stations/capabilities`, `stations/matching`, `stations/check-a-match` |
-| `tutorial/09-production` (changed on docs-new) | Merge into | `tutorial/profiles-and-phases`, `tutorial/real-instruments`, `profiles/production-setup`, `runs/unit-identity`, `runs/required-inputs` |
-| `tutorial/10-live-monitoring` | Merge into | `tutorial/results`, `runs/use-the-bench`, `analysis/check-line-health` |
+| `tutorial/01-first-test` | Merge into | `get-started/quickstart`, `get-started/tutorial/plain-test` |
+| `tutorial/02-mock-instruments` | Merge into | `get-started/tutorial/plain-test`, `stations/mocks` |
+| `tutorial/03-fixtures` | Merge into | `get-started/tutorial/plain-test` |
+| `tutorial/04-limits` (changed on docs-new) | Merge into | `get-started/tutorial/saved-measurements`, `get-started/tutorial/limits-and-sweeps`, `limits/set-a-limit` |
+| `tutorial/05-configuration` | Merge into | `get-started/tutorial/limits-and-sweeps`, `get-started/tutorial/sequence`, `tests/sweep-a-condition`, `sequences/write-a-sequence` |
+| `tutorial/06-specifications` | Merge into | `get-started/tutorial/part`, `limits/spec-limits`, `parts/describe-a-part` |
+| `tutorial/07-real-instruments` | Merge into | `get-started/tutorial/station-and-fixture`, `get-started/tutorial/real-instruments`, `stations/set-up-a-station`, `stations/find-instruments` |
+| `tutorial/08-capabilities` | Merge into | `get-started/tutorial/station-and-fixture`, `stations/capabilities`, `stations/matching`, `stations/check-a-match` |
+| `tutorial/09-production` (changed on docs-new) | Merge into | `get-started/tutorial/profiles-and-phases`, `get-started/tutorial/real-instruments`, `profiles/production-setup`, `runs/unit-identity`, `runs/required-inputs` |
+| `tutorial/10-live-monitoring` | Merge into | `get-started/tutorial/results`, `runs/use-the-bench`, `analysis/check-line-health` |
 | `tutorial/11-waveforms-and-evidence` | Merge into | `tests/waveforms`, `tests/capture-a-waveform` |
 | `tutorial/12-continuous-monitoring` | Merge into | `tests/stream-a-signal`, `runs/use-the-bench` |
 | `tutorial/13-parallel-testing` | Merge into | `fixtures/sites`, `fixtures/test-several-units` |
-| `tutorial/index` | Replace with the landing | `get-started/index`, `tutorial/index` |
+| `tutorial/index` | Merge into | `get-started/index`, `get-started/simple-to-advanced` |
 | `tutorial/quickstart` | Merge into | `get-started/quickstart` |
 
 Pages that exist only on docs-new: `concepts/execution/phases` → `profiles/phases`; `concepts/execution/policies` → `profiles/policies`; `concepts/execution/profiles` → `profiles/profiles`; `how-to/execution/retries` → `tests/retries`, `tests/retry-a-step`; `how-to/execution/set-up-a-phase` → `profiles/set-up-a-phase`, `profiles/rehearsals`.
@@ -4534,15 +4529,15 @@ Files in `docs-redesign-drafts/`. A draft is source text, never the page: the co
 | `interactive-sessions.md` | `runs/bench-sessions`, `runs/use-the-bench` |  |
 | `keep-move-and-clean-up-data.md` | `data/data-directory`, `data/manage-data` |  |
 | `launch-a-test.md` | `operator-ui/operator-guide`, `operator-ui/launch` |  |
-| `learn/1-measure-a-rail.md` | `tutorial/plain-test`, `tutorial/saved-measurements` |  |
-| `learn/2-watch-it-fail.md` | `tutorial/saved-measurements` |  |
-| `learn/3-swap-in-your-driver.md` | `get-started/first-real-measurement`, `tutorial/real-instruments` |  |
-| `learn/4-sweep-the-input.md` | `tutorial/limits-and-sweeps`, `tests/sweep-a-condition` |  |
-| `learn/5-move-settings-into-a-sequence.md` | `tutorial/sequence`, `sequences/write-a-sequence` |  |
-| `learn/6-describe-the-part.md` | `tutorial/part`, `limits/spec-limits`, `parts/describe-a-part` |  |
-| `learn/7-connect-real-instruments.md` | `tutorial/station-and-fixture`, `tutorial/real-instruments`, `stations/set-up-a-station` |  |
-| `learn/8-run-it-in-production.md` | `tutorial/profiles-and-phases`, `tutorial/real-instruments`, `profiles/production-setup` |  |
-| `learn/9-read-the-results.md` | `tutorial/results`, `analysis/check-line-health` |  |
+| `learn/1-measure-a-rail.md` | `get-started/tutorial/plain-test`, `get-started/tutorial/saved-measurements` |  |
+| `learn/2-watch-it-fail.md` | `get-started/tutorial/saved-measurements` |  |
+| `learn/3-swap-in-your-driver.md` | `get-started/first-real-measurement`, `get-started/tutorial/real-instruments` |  |
+| `learn/4-sweep-the-input.md` | `get-started/tutorial/limits-and-sweeps`, `tests/sweep-a-condition` |  |
+| `learn/5-move-settings-into-a-sequence.md` | `get-started/tutorial/sequence`, `sequences/write-a-sequence` |  |
+| `learn/6-describe-the-part.md` | `get-started/tutorial/part`, `limits/spec-limits`, `parts/describe-a-part` |  |
+| `learn/7-connect-real-instruments.md` | `get-started/tutorial/station-and-fixture`, `get-started/tutorial/real-instruments`, `stations/set-up-a-station` |  |
+| `learn/8-run-it-in-production.md` | `get-started/tutorial/profiles-and-phases`, `get-started/tutorial/real-instruments`, `profiles/production-setup` |  |
+| `learn/9-read-the-results.md` | `get-started/tutorial/results`, `analysis/check-line-health` |  |
 | `limits-that-change-with-conditions.md` | `limits/bands`, `limits/condition-names`, `limits/vary-a-limit` |  |
 | `limits.md` | `limits/limits`, `limits/set-a-limit`, `limits/comparators`, `limits/tolerances`, `limits/guardbands`, `limits/spec-limits` |  |
 | `live-streams.md` | `tests/stream-a-signal`, `data/channels` |  |
@@ -4613,15 +4608,15 @@ Each page that docs-plan.md lists, and the pages here that take its place. The f
 | Choose your starting point | `get-started/start-a-project`, `configuration/projects` |
 | Add it to an existing pytest project | `get-started/existing-pytest-project` |
 | TesterKit vs TestStand, OpenHTF, OpenTAP | `get-started/testerkit-vs-teststand`, `get-started/testerkit-vs-openhtf`, `get-started/testerkit-vs-opentap` |
-| Learn 1. Measure a rail and judge it | `tutorial/plain-test`, `tutorial/saved-measurements` |
-| Learn 2. Watch it fail | `tutorial/saved-measurements` |
-| Learn 3. Swap in your driver | `tutorial/real-instruments`, `get-started/first-real-measurement` |
-| Learn 4. Sweep the input voltage | `tutorial/limits-and-sweeps` |
-| Learn 5. Move the settings into a sequence | `tutorial/sequence` |
-| Learn 6. Describe the part | `tutorial/part` |
-| Learn 7. Connect real instruments | `tutorial/station-and-fixture`, `tutorial/real-instruments` |
-| Learn 8. Run it in production | `tutorial/profiles-and-phases` |
-| Learn 9. Read the results | `tutorial/results` |
+| Learn 1. Measure a rail and judge it | `get-started/tutorial/plain-test`, `get-started/tutorial/saved-measurements` |
+| Learn 2. Watch it fail | `get-started/tutorial/saved-measurements` |
+| Learn 3. Swap in your driver | `get-started/tutorial/real-instruments`, `get-started/first-real-measurement` |
+| Learn 4. Sweep the input voltage | `get-started/tutorial/limits-and-sweeps` |
+| Learn 5. Move the settings into a sequence | `get-started/tutorial/sequence` |
+| Learn 6. Describe the part | `get-started/tutorial/part` |
+| Learn 7. Connect real instruments | `get-started/tutorial/station-and-fixture`, `get-started/tutorial/real-instruments` |
+| Learn 8. Run it in production | `get-started/tutorial/profiles-and-phases` |
+| Learn 9. Read the results | `get-started/tutorial/results` |
 | Simple to advanced | `get-started/simple-to-advanced` |
 | From test to result | `runs/run-lifecycle` |
 | Runs, steps, vectors, measurements | `data/data-model` |
@@ -4726,11 +4721,11 @@ Batches are sized for one review each. Inside a batch the order is: concept page
 |---|---|---|---|
 | 0. Mechanics | no pages | Owner questions 1 and 2 decide the folders and addresses. Then: the viewer's fixed section list, the packaging rules for the wheel, the reference generator's paths, the redirects, the `summary` line, and the page kinds added to the style guide. | owner questions 1, 2 |
 | 1. Pattern | Profiles and phases (8), plus Profile file and the Profiles screen | Four of its pages are written. Moving them into the contracts shows every page kind once: landing, concept, guide, reference, screen. The owner reviews the pattern before volume. | Phases (Y245 (any phase name runs undeclared; not on main)); Policies (Y260 wording in the product's messages (#219)) |
-| 2. First steps | Get started except the comparison pages (10); Tests (20) | A newcomer's first hour. Simple to advanced sets the stage order. | Install (owner question 5 (which operating systems the docs may promise)); TesterKit vs OpenHTF (owner question 6 (CLAUDE.md names an OpenHTF adapter; the source has none)) |
+| 2. First steps | Get started except the lessons and the comparison pages (10); Tests (20) | A newcomer's first hour. Simple to advanced sets the stage order. | Install (owner question 5 (which operating systems the docs may promise)); TesterKit vs OpenHTF (owner question 6 (CLAUDE.md names an OpenHTF adapter; the source has none)) |
 | 3. Limits and sequences | Limits (16); Sequences (15) | Stages two and three of the growth order. The Sequences concept has a draft. | Limits (limits rule Y230 (#85) for the error on a limit that cannot judge); Guardbands (owner question in docs-plan (a guardband on a one-sided limit; issue 3)); Spec limits (part shape); Derive limits from a part (part shape); Change a limit (part shape; limits rule); Sequences (Y259 `main:` (#220); until then the page uses `steps:`); Setup and cleanup (Y259 (#220)) |
 | 4. Bench | Stations and instruments (22); Fixtures (8) | The Instruments concept has a draft. | nothing; Shared instruments (Y241 (until built, the fixture lists a connection for a shared instrument)) |
 | 5. Parts and configuration | Parts (6); Configuration (7) | Parts waits as a whole; Configuration does not, and is written first. | Parts (part shape); Describe a part (part shape); Characteristics (part shape) |
-| 6. Tutorial | Tutorial (10) | Lessons link to the home of each term, so the homes come first. Each lesson is played back in an empty folder. | 5. The part (part shape (nominal and tolerance on a characteristic; decided 2026-11-16, not built)); 7. Profiles and phases (Y245 for the sentence that any phase name runs undeclared (not on main)); 9. Results (metrics rules (adopted 2026-12-22, not built)) |
+| 6. Tutorial | the lessons in Get started (9) | Lessons link to the home of each term, so the homes come first. Each lesson is played back in an empty folder. | 5. The part (part shape (nominal and tolerance on a characteristic; decided 2026-11-16, not built)); 7. Profiles and phases (Y245 for the sentence that any phase name runs undeclared (not on main)); 9. Results (metrics rules (adopted 2026-12-22, not built)) |
 | 7. Runs and deployment | Runs (14); Deployment (8) | From a working project to a line. | Stop a run (a `testerkit stop` command and a Stop button are not in main; write for what exists); Station PC (owner question 5 (operating systems)); Network access (owner question 8. Point 20 forbids publishing unfixed security gaps; the draft does. Not written until the owner decides) |
 | 8. Data | Data (19) | Needed by Analysis. | Data directory (the owner's 2026-12-22 decision "shared store by default" changes this page when built) |
 | 9. Analysis | Analysis (21) | Most of it waits for the counting rules; Find a run, Diagnosis, Comparable results, Explore measurements, Compare two runs, Flaky tests, Reports, Exports and Query from Python do not. | metrics rules for the rest |
@@ -4811,7 +4806,7 @@ They are filed by Diátaxis folder, so one concept is spread over a concept page
 
 Still weak after the walks:
 
-- The sidebar is long: 267 pages. It only works if topics are collapsed until opened and guides sit under their concept. If the site cannot nest three levels, Stations and instruments (22 pages) is the first topic to split.
+- The sidebar is long: 266 pages. It only works if topics are collapsed until opened and guides sit under their concept. If the site cannot nest three levels, Stations and instruments (22 pages) is the first topic to split.
 - Sites are in Fixtures because the file that declares them is a fixture. A reader who thinks "run two units" looks in Runs; Runs links there, and the landing of Runs lists it.
 - Prompts are in Tests, answering them is in Runs, the dialog is in Operator UI. Each is one home, but it is three places for one bench event.
 - Concept pages of 400 to 700 words multiply clicks. That is the cost of one home per concept and short scrolls.
@@ -4820,11 +4815,11 @@ Still weak after the walks:
 
 | Point | Asked | Where it is built in |
 |---|---|---|
-| 1 | TofuPilot as the model; topic sidebar | 18 topics; each opens with a landing or its concept page; concept and child pages as on TofuPilot (principles 1, 6) |
+| 1 | TofuPilot as the model; topic sidebar | 17 topics; each opens with a landing or its concept page; concept and child pages as on TofuPilot (principles 1, 6) |
 | 2 | Comprehensive, with the missing explanation | coverage matrix; 18 pages the plan has no page for; each concept on its own page |
 | 3 | Every configuration concept has a page, and so do running, data, analysis, operator and agent concepts | matrix sections for every file kind; 105 concept pages |
 | 4 | A why for every feature, from the record | "Why" field in every contract; "no recorded reason" where there is none; question 4 |
-| 5 | Simple to advanced, following the examples | topic order 3 to 9; tutorial re-cut; "Before this topic" on landings |
+| 5 | Simple to advanced, following the examples | topic order 2 to 8; tutorial re-cut; "Before this topic" on landings |
 | 6 | The kind of page decides the approach | section 3: Lesson and Progression start from the code without the thing; Concept starts with the thing |
 | 7 | Concepts grounded; no term before it is explained | Concept part 1; "Needs" field; principle 8 |
 | 8 | Each name in an example is identified | rule for every kind (section 3); principle 9 |
