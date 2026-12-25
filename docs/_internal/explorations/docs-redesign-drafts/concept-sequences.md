@@ -1,0 +1,86 @@
+# Sequences
+
+A sequence is an ordered list of the steps a test run goes through. Say you test a power board by hand. You would:
+
+1. turn on the supply
+2. measure the 3.3 V rail
+3. measure the input current
+4. look whether the LED is green
+5. turn off the supply
+
+A sequence is that list, written in a file. TesterKit goes through it in order and records how each step ended.
+
+## Steps
+
+A step does one thing. There are different kinds:
+
+- **A test** measures something and judges it, such as the rail voltage.
+- **An action** does something without judging, such as turning on the supply.
+- **A prompt** asks the operator, such as whether the LED is green.
+- **A call** runs another sequence. If every product needs the same power-up check, you write it once and call it from each product's sequence.
+
+Here is the power board:
+
+```yaml
+# sequences/power_board.yaml
+setup:
+  - name: power_on
+    action: tests/test_power_board.py::test_power_on
+steps:
+  - name: rail
+    test: tests/test_power_board.py::test_rail
+    limits:
+      v_rail: {low: 3.2, high: 3.4, unit: V}
+  - name: input_current
+    test: tests/test_power_board.py::test_input_current
+    limits:
+      i_in: {high: 0.3, unit: A}
+  - name: led
+    prompt:
+      message: Is the LED green?
+      prompt_type: confirm
+cleanup:
+  - name: power_off
+    action: tests/test_power_board.py::test_power_off
+```
+
+`setup` prepares the bench, `steps` tests the unit, and `cleanup` leaves the bench safe.
+
+## Tests and limits
+
+The test itself is a Python function. It knows **how** to measure the rail. The sequence knows **when** to do it and **which limits** apply.
+
+Because they're separate, somebody can change a limit without editing Python, and the change is easy to review. You can also use one test many times. A board with a 3.3 V and a 5 V rail needs one rail test, listed as two steps with different limits.
+
+## Failures and errors
+
+When a step doesn't pass, what happens next depends on why:
+
+- **The step failed:** the rail reads 3.0 V, outside its limits. The run goes on to the next step, so you learn everything that's wrong with the board in one run.
+- **The step errored:** the meter didn't answer, so there's no reading. The run stops, because the next readings might not be trustworthy either.
+
+You can change both. For instance, you might stop at the first failure if carrying on could damage the board. A step can also require an earlier one: if the rail failed, there may be no point in measuring what it powers, so that step is skipped.
+
+Every step is in the results, including those that were skipped or never started, with the reason.
+
+## Cleanup steps
+
+Cleanup steps run however the test ends: after a pass, a failure, an error, or when somebody stops the run. That's why turning off the supply belongs in `cleanup`. As the last entry under `steps`, it wouldn't run when an earlier step errors, and the board would stay powered.
+
+They can't run if the PC loses power or the program is killed. Don't rely on them where someone could get hurt; use a hardware interlock.
+
+## Sequences and profiles
+
+A sequence describes the test of a product. A [profile](profiles.md) describes one situation you run it in, such as the lab or the production line, and changes only what's different there. Begin with a sequence, and add a profile when you need the same steps with other settings.
+
+## Default sequence
+
+You name the sequence when you start a run, or a profile names it. You can also set a default for the project.
+
+If nothing names one, TesterKit runs every test it finds, without a sequence. The limits, prompts and cleanup in the sequence file aren't used. That's fine while you're writing your first tests, before you have a sequence.
+
+## Related pages
+
+- [Write a sequence](../../how-to/execution/sequences.md): create one, run it, and run part of it.
+- [Profiles](profiles.md): the same sequence in different situations.
+- [Outcomes](outcomes.md): what passed, failed, errored and skipped mean.

@@ -30,7 +30,7 @@ Source paths are relative to the docs folder, without the .md ending. NEW means 
 | Quickstart | How do I see a test pass and find its result? | `tutorial/quickstart`, `tutorial/01-first-test` |
 | Choose your starting point | Which init tier do I need? | `concepts/overview/tiers` |
 | Add it to an existing pytest project | What changes in my tests? | `integration/runtime/pytest-existing` |
-| Coming from TestStand, OpenHTF or OpenTAP | What are my words called here? | NEW |
+| TesterKit vs TestStand, TesterKit vs OpenHTF, TesterKit vs OpenTAP (one page each) | What are my words called here? | NEW |
 
 ### 2. Learn
 
