@@ -1,6 +1,6 @@
 # Docs style guide
 
-Status: proposed 2026-12-21, waiting for owner approval. The Retries page is the worked example.
+Status: proposed 2026-12-21; "Explaining an idea" added 2026-12-25 from the owner's corrections to Phases. Worked examples: Phases and Policies for an idea, Retries for a task. Both wait for the owner's approval.
 
 The reader is a test engineer with a unit on the bench and a deadline. They know hardware well and read Python, but may never have written a pytest fixture.
 
@@ -11,9 +11,21 @@ The reader is a test engineer with a unit on the bench and a deadline. They know
 3. **Every section starts with a reason,** one to three sentences on why a test engineer would want this. Then the example.
 4. **Say what happens, then the setting that causes it.** Leave out how the code does it.
 5. **Show the failure too.** A reader usually arrives because something failed.
-6. **Define a TesterKit word or link it** the first time it appears.
+6. **Explain a TesterKit word in a few plain words** the first time it appears, then link it. A link alone is not an explanation.
 7. **Put surprises in one list at the end,** each starting with the rule in bold.
 8. **Aim for about 400 to 550 words plus code.** Split a page that needs many more. Full field lists belong in Reference.
+
+## Explaining an idea
+
+1. **Example at once.** An abstract word gets a familiar case beside it: a stage of testing is a first board on your desk, or every board you ship.
+2. **Order: what it is, what it looks like at the bench, why it exists, how it relates to its neighbours.**
+3. **One idea per page.** When a second one needs more than a few sentences, give it its own page.
+4. **Show each item preventing a problem.** "Each result points to the version that made it" is a fact; a board you can't trace is a reason.
+5. **Keep commands, output and settings tables** on the how-to and reference pages.
+6. **Examples look like examples.** Write "when you're characterizing boards you might not require limits", never "characterization turns limits off". Only a name built into TesterKit is stated as a fact.
+7. **Say an exception once, in its own sentence.** Not "these are on, except where they are off".
+8. **Don't count things in the text.** "These five" goes stale when a sixth arrives. A number that is part of an example is fine.
+9. **Read the page once as somebody who knows none of our words.** Mark each place where they would ask "what's that?".
 
 ## Tone
 
@@ -21,7 +33,7 @@ The reader is a test engineer with a unit on the bench and a deadline. They know
 2. **State facts flatly.** Drop "typically", "should be able to", "simple" and "powerful".
 3. **Give the reason when a rule looks odd.** "`measure` never triggers a retry on its value, because it records a reading without judging it."
 4. **Don't sell, and don't compare** with other tools, except on the page for people moving from one.
-5. **Don't explain the reader's own job.** They know what a limit and a serial number are.
+5. **Don't teach the reader's own job.** They know what a limit is. Still say what you mean by a word people use differently, such as "stage" or "phase".
 
 ## Words
 
@@ -31,6 +43,7 @@ The reader is a test engineer with a unit on the bench and a deadline. They know
 | vector | point, sweep point | One set of conditions a sweep produces |
 | sweep | vector | The loop you write, not what it produces |
 | passed, failed, errored, done | OK, NG, good | They are the recorded outcomes |
+| policy | requirement, rule | One thing a phase asks of a run; a phase has policies (owner, 2026-12-25) |
 | the name in the code | a friendlier synonym | The reader has to type it |
 
 ## pytest
