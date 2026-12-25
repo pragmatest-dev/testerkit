@@ -202,6 +202,7 @@ def prune_date_dirs(
     dry_run: bool = False,
     skip_unforwarded: bool = False,
     removed_files: list[Path] | None = None,
+    kept: list[Path] | None = None,
 ) -> list[Path]:
     """Delete date-named subdirectories older than *cutoff*.
 
@@ -222,6 +223,7 @@ def prune_date_dirs(
 
     ``removed_files``, when given, is filled with the ``*.arrow`` files inside the
     directories that were (or would be) deleted, so the caller can tidy what indexes them.
+    ``kept``, when given, is filled with the directories older than *cutoff* that are pinned.
 
     Raises:
         PermissionError: If *base_dir* is not owned by the current project.
@@ -249,6 +251,8 @@ def prune_date_dirs(
         if dir_date >= cutoff:
             continue
         if skip_unforwarded and not _date_dir_is_forwarded(child, cursor):
+            if kept is not None:
+                kept.append(child)
             continue  # pinned — not yet forwarded, F10's guard
         removed.append(child)
         if removed_files is not None:
@@ -269,6 +273,8 @@ class PruneNotes:
     kept_runs: dict[str, list[Path]] = field(default_factory=dict)
     # Run files that cannot be read. While any exist, files and channels pruning delete nothing.
     unreadable_runs: list[Path] = field(default_factory=list)
+    # Event date folders older than the cutoff that were kept: not all of their events are sent.
+    kept_event_folders: list[Path] = field(default_factory=list)
 
 
 @dataclass
@@ -701,6 +707,7 @@ def prune_all(
                     dry_run=dry_run,
                     skip_unforwarded=True,
                     removed_files=event_files,
+                    kept=None if notes is None else notes.kept_event_folders,
                 )
             except BaseException:
                 failed = True

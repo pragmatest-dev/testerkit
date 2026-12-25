@@ -13,6 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from click.testing import CliRunner
@@ -263,6 +264,29 @@ def test_cli_prints_what_it_kept_and_names_unreadable_runs(data: Path) -> None:
     assert "Files and channels were not pruned: 1 run file(s) cannot be read" in result.output
     assert str(damaged) in result.output
     assert waiting.exists() and client.exists() and orphan.exists()
+
+
+def test_cli_says_which_event_folders_it_kept_and_why(data: Path) -> None:
+    """A date folder holding events not yet uploaded is kept; the command says so."""
+    day = data / "events" / (date.today() - timedelta(days=_OLD_DAYS)).isoformat()
+    day.mkdir(parents=True)
+    table = pa.table({"writer_key": ["w0"], "event_offset": [1]})
+    with pa.OSFile(str(day / "w0.arrow"), "wb") as sink, pa.ipc.new_stream(sink, table.schema) as w:
+        w.write_table(table)
+
+    result = CliRunner().invoke(
+        main,
+        ["data", "prune", "--older-than", "30d", "--store", "events", "--dry-run"]
+        + ["--data-dir", str(data)],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Nothing to prune." in result.output
+    assert (
+        "Kept 1 event folder(s) older than 30d: they hold events that `testerkit forward` "
+        "has not sent." in result.output
+    )
+    assert day.exists()
 
 
 def test_a_runs_dry_run_deletes_nothing(data: Path) -> None:
