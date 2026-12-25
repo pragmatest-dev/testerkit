@@ -361,12 +361,12 @@ def test_who_names_a_part(tmp_path: Path) -> None:
     ws = _board(tmp_path)
     ws.new("part", "small", {"name": "Small", "base": "board"})
     with pytest.raises(data.Refused, match="board is named by part small and fixture jig"):
-        _editor(ws).rename_file(data.Project(ws), "other")
+        _editor(ws).rename_file("other", data.Project(ws).names_part("board"))
     for text, reason in (("", "needs a name"), ("jig", None)):
         if reason:
             with pytest.raises(data.Refused, match=reason):
-                _editor(ws, "small").rename_file(data.Project(ws), text)
-    assert _editor(ws, "small").rename_file(data.Project(ws), "tiny board-2") == "tiny_board-2"
+                _editor(ws, "small").rename_file(text, data.Project(ws).names_part("small"))
+    assert _editor(ws, "small").rename_file("tiny board-2", []) == "tiny_board-2"
 
 
 class _Query:

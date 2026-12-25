@@ -8,18 +8,25 @@ from __future__ import annotations
 
 import copy
 import re
-from collections import Counter
-from collections.abc import Callable, Iterator
-from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from testerkit import store
 from testerkit.config_errors import ConfigError
-from testerkit.editing import Edit, RemoveValue, RenameKey, SetValue, Workspace
+from testerkit.editing import Edit, RenameKey, Workspace
 from testerkit.execution.limits import tolerance_window
 from testerkit.models.capability import AccuracySpec, SpecBand, check_band_list, select_band
+from testerkit.ui.editor.changes import FileEditor
+from testerkit.ui.editor.project import file_content, folder_contents
+from testerkit.ui.editor.values import (
+    Refused,
+    as_list,
+    as_map,
+    count_text,
+    number,
+    plain,
+    some,
+)
 from testerkit.ui.pages.parts.readings import Reading
 from testerkit.utils.ranges import expand_range
 
@@ -29,10 +36,6 @@ _UNITS = {"degC": "°C", "ohm": "Ω", "uA": "µA", "uV": "µV", "us": "µs", "ko
 _UNITS |= {"Mohm": "MΩ", "uF": "µF"}
 # the unit a new condition of a well-known name starts with
 _CONDITION_UNITS = {"temperature": "degC", "load": "A", "vin": "V", "i_limit": "A", "v_bus": "V"}
-
-
-class Refused(Exception):
-    """An edit that was not made; the message says why."""
 
 
 class SpecRow(BaseModel):
@@ -71,14 +74,6 @@ class PinRow(BaseModel):
 
 
 # -- reading -----------------------------------------------------------------
-
-
-def as_map(value: Any) -> dict[str, Any]:
-    return value if isinstance(value, dict) else {}
-
-
-def as_list(value: Any) -> list[Any]:
-    return value if isinstance(value, list) else []
 
 
 def bands(spec: dict[str, Any]) -> list[dict[str, Any]]:
@@ -147,17 +142,6 @@ def tolerance_text(accuracy: Any) -> str:
         if found.get(key) is not None:
             words.append(f"{plain(found[key])}{suffix}")
     return " + ".join(words)
-
-
-def plain(value: Any) -> str:
-    """A value of the file as text, numbers with every digit they have."""
-    if value is None:
-        return ""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, float):
-        return repr(value).removesuffix(".0")
-    return str(value)
 
 
 def unit_text(unit: Any) -> str:
@@ -312,25 +296,14 @@ class Project:
     """The other files that name pins and specs, read once; unsaved changes included."""
 
     def __init__(self, workspace: Workspace) -> None:
-        root = workspace.root
-        unsaved = {f.path: f for f in workspace.changed()}
-
-        def read(folder: str) -> Iterator[tuple[str, dict[str, Any]]]:
-            paths = set(store.definition_files(root / folder, project_root=root))
-            paths |= {p for p in unsaved if p.is_relative_to(root / folder)}
-            for path in sorted(paths):
-                content = _content(workspace, unsaved, path)
-                if content is not None:
-                    yield path.stem, content
-
-        self.fixtures = dict(read("fixtures"))
-        self.parts = dict(read("parts"))
+        self.fixtures = folder_contents(workspace, "fixtures")
+        self.parts = folder_contents(workspace, "parts")
         self.steps = [
             (file, content)
             for folder in ("sequences", "profiles", "tests")
-            for file, content in read(folder)
+            for file, content in folder_contents(workspace, folder).items()
         ]
-        project = _content(workspace, unsaved, root / "testerkit.yaml")
+        project = file_content(workspace, workspace.root / "testerkit.yaml")
         if project is not None:
             self.steps.append(("testerkit.yaml", project))
 
@@ -435,21 +408,6 @@ def _pins_of(spec: dict[str, Any]) -> set[str]:
     return found
 
 
-def _content(workspace: Workspace, unsaved: dict[Path, Any], path: Path) -> dict[str, Any] | None:
-    if path in unsaved:
-        changed = unsaved[path]
-        if changed.change == "deleted":
-            return None
-        return workspace.content(changed.kind, changed.id)
-    try:
-        data = store.read_definition_bytes(path)
-        if data is None:
-            return None
-        return store.parse_definition_text(store.definition_text(data, path), path)
-    except (ConfigError, OSError):
-        return None  # a broken file is reported by the problem list
-
-
 def entry_lines(text: str, mapping: str, name: str) -> range:
     """The lines (from 0) a file's text spends on one entry of one of its maps."""
     lines = text.splitlines()
@@ -515,24 +473,6 @@ def parse_tolerance(text: str) -> dict[str, float] | None:
     return found
 
 
-def number(text: str) -> float | None:
-    """A typed number; empty is ``None``."""
-    if not text.strip():
-        return None
-    if "," in text:
-        raise Refused(
-            f"“{text.strip()}” has a comma. Write a decimal point as a point, and a large "
-            "number without a separator."
-        )
-    try:
-        value = float(text.strip())
-    except ValueError:
-        value = float("nan")
-    if value - value != 0:
-        raise Refused(f"“{text}” is not a number.")
-    return int(value) if re.fullmatch(r"\s*-?\d+\s*", text) else value
-
-
 _NUMBER_LIKE = re.compile(r"[+\-−]?\.?\d[\d.,]*([eE][+\-]?\d+)?")
 _HEADER_WORDS = re.compile(
     r"\b(min|typ|max|nom|low|mid|middle|high|unit|parameter|symbol|value)", re.IGNORECASE
@@ -573,96 +513,18 @@ def _take(band: dict[str, Any], cells: list[str]) -> None:
         raise Refused("no numbers")
 
 
-class Editor:
+class Editor(FileEditor):
     """The changes to one part, each as one undo step through the workspace."""
 
+    by_term = ("accuracy",)
+    by_row = ("bands",)
+
     def __init__(self, part: Part) -> None:
+        super().__init__(part.ws, "part", part.id)
         self.part = part
-        self.said = ""  # what the last change did
 
-    def _set(self, path: tuple[str | int, ...], value: Any) -> SetValue:
-        return SetValue(kind="part", id=self.part.id, path=path, value=value)
-
-    def _remove(self, path: tuple[str | int, ...]) -> RemoveValue:
-        return RemoveValue(kind="part", id=self.part.id, path=path)
-
-    def commit(self, label: str, edits: list[Edit]) -> None:
-        """Make one change; what it did is said only when it changed something."""
-        ws, part = self.part.ws, self.part.id
-        before = ws.text("part", part)
-        if ws.change(label, edits):
-            lost = Counter(store.definition_comments(before))
-            lost -= Counter(store.definition_comments(ws.text("part", part)))
-            self.said = label + _lost(list(lost.elements()))
-
-    def entry(self, mapping: str, name: str) -> dict[str, Any]:
-        """A copy of the entry, to change: an inherited one is copied up whole."""
-        own = as_map(self.part.own.get(mapping)).get(name)
-        return copy.deepcopy(own or self.part.entries(mapping).get(name, {}))
-
-    def put(self, mapping: str, entries: dict[str, Any]) -> list[Edit]:
-        """The edits that give these entries: of one the file states, only what differs, so
-        the comments beside everything else stay."""
-        own = self.part.own.get(mapping)
-        if not isinstance(own, dict):
-            return [self._set((mapping,), entries)]
-        edits: list[Edit] = []
-        for name, entry in entries.items():
-            was = own.get(name)
-            if isinstance(was, dict) and isinstance(entry, dict):
-                edits += self._differences((mapping, name), was, entry)
-            else:
-                edits.append(self._set((mapping, name), entry))
-        return edits
-
-    def _differences(
-        self, path: tuple[str | int, ...], was: dict[str, Any], now: dict[str, Any]
-    ) -> list[Edit]:
-        """One edit for each thing that differs; condition rows are changed one by one."""
-        edits: list[Edit] = [self._remove((*path, key)) for key in was if key not in now]
-        for key, value in now.items():
-            old = was.get(key)
-            if key in was and old == value:
-                continue
-            if key == "accuracy" and isinstance(old, dict) and isinstance(value, dict):
-                # the new terms first: a tolerance that is never empty keeps its comments
-                edits += [
-                    self._set((*path, key, term), size)
-                    for term, size in value.items()
-                    if old.get(term) != size
-                ]
-                edits += [self._remove((*path, key, term)) for term in old if term not in value]
-                continue
-            if key != "bands" or not isinstance(old, list) or len(value) < len(old):
-                edits.append(self._set((*path, key), value))
-                continue
-            for index, row in enumerate(value):
-                before = old[index] if index < len(old) else None
-                if before == row:
-                    continue
-                if isinstance(before, dict) and row:
-                    edits += self._differences((*path, key, index), before, row)
-                else:
-                    edits.append(self._set((*path, key, index), row))
-        return edits
-
-    def change_entry(
-        self, label: str, mapping: str, name: str, change: Callable[[dict[str, Any]], None]
-    ) -> None:
-        entry = self.entry(mapping, name)
-        change(entry)
-        self.commit(label, self.put(mapping, {name: entry}))
-
-    # -- fields of an entry or of the part
-
-    def field(self, mapping: str, name: str, key: str, value: Any) -> None:
-        def change(entry: dict[str, Any]) -> None:
-            if value is None or value == "":
-                entry.pop(key, None)
-            else:
-                entry[key] = value
-
-        self.change_entry(f"{name}: {key.replace('_', ' ')} changed", mapping, name, change)
+    def entries(self, mapping: str) -> dict[str, Any]:
+        return self.part.entries(mapping)
 
     def setting(self, key: str, value: str) -> None:
         label = f"{key.replace('_', ' ').capitalize()} changed"
@@ -680,7 +542,7 @@ class Editor:
             self.commit("Stands alone now", [self._remove(("base",))])
         now = Part(self.part.ws, self.part.id)
         gone = [
-            _count(len(had[m] - set(now.entries(m))), word)
+            count_text(len(had[m] - set(now.entries(m))), word)
             for m, word in (("characteristics", "spec"), ("pins", "pin"))
             if had[m] - set(now.entries(m))
         ]
@@ -786,7 +648,7 @@ class Editor:
         skipped = f"Left out {'; '.join(left)}" if left else ""
         if not done:
             raise Refused(f"Nothing pasted. {skipped or 'Copy columns low, middle, high'}.")
-        said = f"Pasted {_count(done, 'row')}"
+        said = f"Pasted {count_text(done, 'row')}"
         if bare:
             said += f". No tolerance now: {', '.join(bare)}"
         said += f". {skipped}" if skipped else ""
@@ -949,7 +811,7 @@ class Editor:
         if used:
             them = "them" if len(used) > 1 else "that"
             raise Refused(
-                f"{old} is used by {_some(used)}. Renaming it here would cut {them} loose."
+                f"{old} is used by {some(used)}. Renaming it here would cut {them} loose."
             )
         base = self.part.own.get("base")
         if self.part.inherited(mapping, old):
@@ -968,25 +830,6 @@ class Editor:
         if steps:
             self.said += f". Steps that name it: {', '.join(str(use) for use in steps)}"
 
-    def rename_file(self, project: Project, text: str) -> str:
-        """Give the part file another name; returns it. Other files are not changed."""
-        old = self.part.id
-        new = re.sub(r"[^A-Za-z0-9_-]+", "_", text.strip()).strip("_-")
-        if not new:
-            raise Refused("A file needs a name.")
-        if new == old:
-            return old
-        used = project.names_part(old)
-        if used:
-            them = "them" if len(used) > 1 else "that"
-            raise Refused(f"{old} is named by {_some(used)}. Renaming it here would break {them}.")
-        try:
-            self.part.ws.rename("part", old, new)
-        except ConfigError as exc:
-            raise Refused(f"{new} is taken.") from exc
-        self.said = f"Renamed to {new}"
-        return new
-
     def delete(self, project: Project, mapping: str, name: str) -> None:
         leaving = bool(self.part.own.get("base")) and name in as_map(
             self.part.base_has.get(mapping)
@@ -996,7 +839,7 @@ class Editor:
             [] if leaving and mapping == "characteristics" else self.users(project, mapping, name)
         )
         if used:
-            raise Refused(f"{name} is used by {_some(used)}. Take it out there first.")
+            raise Refused(f"{name} is used by {some(used)}. Take it out there first.")
         if leaving:
             edits: list[Edit] = self.put(mapping, {name: None})
         elif list(as_map(self.part.own.get(mapping))) == [name]:
@@ -1011,26 +854,6 @@ class Editor:
         only = list(as_map(self.part.own.get(mapping))) == [name]
         path = (mapping,) if only else (mapping, name)
         self.commit(f"{name} is no longer left out", [self._remove(path)])
-
-
-def _lost(comments: list[str]) -> str:
-    """What the note adds when a change takes comments with it."""
-    if not comments:
-        return ""
-    shown = ", ".join(f"“{c}”" for c in comments[:2])
-    more = f" and {len(comments) - 2} more" if len(comments) > 2 else ""
-    if len(comments) == 1:
-        return f". The comment {shown} is lost with it"
-    return f". The comments {shown}{more} are lost with it"
-
-
-def _count(number_: int, word: str) -> str:
-    return f"{number_} {word}{'' if number_ == 1 else 's'}"
-
-
-def _some(used: list[str]) -> str:
-    more = f" and {len(used) - 2} more" if len(used) > 2 else ""
-    return " and ".join(used[:2]) + more
 
 
 def _bounded(spec: Any, column: str, end: float | None) -> dict[str, Any]:
