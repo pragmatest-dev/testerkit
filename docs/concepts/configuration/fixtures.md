@@ -302,7 +302,7 @@ Three independent features scale the single-UUT shape to multiple boards.
 
 ### Sites: parallel UUT positions
 
-A **site** is one parallel UUT position on the bench: the same concept STDF calls `SITE_NUM` and NI TestStand calls a "test socket." When the bench has multiple identical positions and you test them in parallel, write the wiring once under top-level `connections:` and list the sites. A site states only what differs:
+A **site** is one position on the bench that holds a unit, when several units are tested at the same time. When the bench has multiple identical positions and you test them in parallel, write the wiring once under top-level `connections:` and list the sites. A site states only what differs:
 
 ```yaml
 # fixtures/dual_site_bench.yaml — from examples/12-parallel-sites
