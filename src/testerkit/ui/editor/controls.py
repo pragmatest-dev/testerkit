@@ -7,6 +7,7 @@ while someone types keeps their text and caret.
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
@@ -67,8 +68,10 @@ class Field:
         text: str,
         commit: Callable[[str], bool],
         needed: bool,
+        label: ui.label | None = None,
     ) -> None:
         self.element = element
+        self._label = label
         self._reported = text
         self._commit = commit
         self.set_needed(needed)
@@ -79,9 +82,26 @@ class Field:
     def set_value(self, value: str | float | None) -> None:
         """Show ``value``, unless it is the one the field already holds."""
         text = value if isinstance(value, str) else number_text(value)
-        if text != self._reported:
-            self._reported = text
+        if text == self._reported:
+            return
+        first = not self._reported and not self.element.value
+        self._reported = text
+        if not first:
             self.element.value = text
+            return
+        # A first fill needs no ``updateValue`` call to the browser. That call arrives after
+        # the field is drawn and would undo text ``keep.py`` has just put back into it.
+        self.element._send_update_on_value_change = False
+        self.element.value = text
+        self.element._send_update_on_value_change = True
+        self.element.update()
+
+    def set_label(self, text: str) -> None:
+        """Change what the field is called."""
+        if self._label is not None and self._label.text != text:
+            self._label.text = text
+            self.element.props["aria-label"] = text
+            self.element.update()
 
     def set_needed(self, needed: bool) -> None:
         """Mark the field as missing something a save needs."""
@@ -89,12 +109,26 @@ class Field:
 
     def _leave(self) -> None:
         text = self.element.value or ""
+        _seen(self.element, text)
         if text == self._reported:
             return
         before, self._reported = self._reported, text
         if not self._commit(text):
             self._reported = before
             self.element.value = before
+
+
+def _seen(element: ui.element, text: str) -> None:
+    """Tell the browser the server has this field's text: ``keep.py`` puts back what it does
+    not have when the field is redrawn."""
+    frame = next((e for e in element.ancestors() if "tk-frame" in e.classes), None)
+    if frame is None:
+        return
+    seen = json.loads(frame.props.get("data-seen") or "{}")
+    seen.pop(element.html_id, None)
+    seen[element.html_id] = text
+    frame.props["data-seen"] = json.dumps(dict(list(seen.items())[-100:]))
+    frame.update()
 
 
 def _field(
@@ -108,11 +142,12 @@ def _field(
     right: bool,
 ) -> Field:
     """An input, under its label unless it is a ``cell`` of a list."""
+    shown = None
     if cell:
         element = ui.input(value=text)
     else:
         with ui.element("div").classes("tk-f"):
-            ui.label(label).classes("tk-lb")
+            shown = ui.label(label).classes("tk-lb")
             element = ui.input(value=text)
     element.props("borderless dense hide-bottom-space").classes("tk-inp")
     element.props["aria-label"] = label
@@ -123,7 +158,7 @@ def _field(
         element.classes("tk-cell")
     if right:
         element.classes("tk-right")
-    return Field(element, text, commit, needed)
+    return Field(element, text, commit, needed, shown)
 
 
 def text_field(
