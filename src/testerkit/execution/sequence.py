@@ -55,6 +55,7 @@ from testerkit.models.test_config import (
     sweep_rows,
 )
 from testerkit.store import load_sequence, load_strict, merge_definition
+from testerkit.utils import pending
 from testerkit.utils.generators import generate
 
 __all__ = [
@@ -1112,8 +1113,8 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
 def load_called(call: CallStep, file: Path) -> tuple[SequenceConfig, Path]:
     """The sequence a call step runs: ``<id>.yaml`` in the calling sequence's folder."""
     path = file.parent / f"{call.sequence}.yaml"
-    if not path.is_file():
-        ids = sorted(p.stem for p in file.parent.glob("*.yaml"))
+    if not pending.is_file(path):
+        ids = sorted(p.stem for p in pending.glob(file.parent, "*.yaml"))
         raise ConfigError(
             file=file,
             field=f"steps.{call.name}.sequence",

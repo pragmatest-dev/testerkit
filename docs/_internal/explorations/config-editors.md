@@ -137,6 +137,9 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
 ### Build log
 
 - 2026-12-25: design accepted. Branch `feat/config-editors` from `main` a1398a27. Phases 1a and 1b started.
+- 2026-12-25: phase 1a built (`editing.py`, `store.pending_texts`). Beyond the plan: save refuses when the
+  changes add problems; problems are judged by file; discard clears the history; versions are checked only
+  for files being written or deleted.
 
 ## Log
 

@@ -248,6 +248,7 @@ def choose_station(
     serial: str | None = None,
     assets: Sequence[Asset] | None = None,
     host: str | None = None,
+    project_root: Path | None = None,
 ) -> StationChoice | None:
     """The station definition file, why, and the copy; ``None`` when there are no stations.
 
@@ -262,7 +263,7 @@ def choose_station(
     """
     host = host or socket.gethostname()
     if assets is None:
-        assets = list_assets()
+        assets = list_assets(project_root=project_root)
     if serial:
         return _by_serial(files, resolve, assets, name, serial.strip())
     if name:
@@ -277,7 +278,7 @@ def choose_station(
     hit = _by_hostname(files, resolve, assets, host)
     if hit is not None:
         return hit
-    project = load_project_defaults()
+    project = load_project_defaults(project_root)
     if project.default_station:
         path = resolve(project.default_station)
         if path is None:
