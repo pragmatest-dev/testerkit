@@ -54,6 +54,16 @@ def _yaml_line(text: str) -> str:
     return f'{html.escape(indent)}<span class="tk-k">{html.escape(key)}</span>:{_comment(rest)}'
 
 
+def yaml_html(text: str, lines: range = range(0)) -> str:
+    """A file's text with line numbers; the lines of ``lines`` (from 0) stand out."""
+    rows = [
+        f'<span class="tk-l{" tk-hi" if number in lines else ""}">'
+        f"<i>{number + 1}</i> {_yaml_line(line)}</span>"
+        for number, line in enumerate(text.splitlines())
+    ]
+    return f"<pre>{''.join(rows)}</pre>"
+
+
 def diff_html(diff: str) -> str:
     """A unified diff as numbered lines: removed ones keep the old number."""
     rows: list[str] = []

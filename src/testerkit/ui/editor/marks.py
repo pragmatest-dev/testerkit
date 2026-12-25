@@ -199,3 +199,70 @@ def calibration_timeline(
     return ui.html(
         f'<span class="tk-line" role="img" aria-label="{said}">{drawing}</span>', sanitize=False
     ).classes("w-full")
+
+
+class Window(BaseModel):
+    """What one condition row allows between ``start`` and ``end`` along an axis; an open
+    end spans the chart."""
+
+    model_config = ConfigDict(frozen=True)
+
+    start: float | None = None
+    end: float | None = None
+    low: float
+    high: float
+
+
+def condition_chart(windows: Sequence[Window], *, unit: str, axis_unit: str, label: str) -> ui.html:
+    """The allowed range along one condition: a narrower row lies over a wider one."""
+    return ui.html(
+        condition_chart_svg(windows, unit=unit, axis_unit=axis_unit, label=label), sanitize=False
+    ).classes("tk-chart")
+
+
+def condition_chart_svg(windows: Sequence[Window], *, unit: str, axis_unit: str, label: str) -> str:
+    edges = sorted({v for w in windows for v in (w.start, w.end) if v is not None})
+    if len(edges) < 2 or edges[-1] <= edges[0]:
+        return ""
+    pad = (edges[-1] - edges[0]) * 0.04
+    first, last = edges[0] - pad, edges[-1] + pad
+    bottom = min(w.low for w in windows)
+    top = max(w.high for w in windows)
+    room = (top - bottom) * 0.25 or 1.0
+    bottom, top = bottom - room, top + room
+
+    def x(value: float) -> float:
+        return 46 + (value - first) / (last - first) * 292
+
+    def y(value: float) -> float:
+        return 10 + (top - value) / (top - bottom) * 96
+
+    def width(window: Window) -> float:
+        low = first if window.start is None else window.start
+        high = last if window.end is None else window.end
+        return high - low
+
+    drawing = '<rect x="46" y="10" width="292" height="96" fill="var(--sunk)"/>'
+    for w in sorted(windows, key=width, reverse=True):
+        start = x(first if w.start is None else w.start)
+        end = x(last if w.end is None else w.end)
+        drawing += (
+            f'<rect x="{start:.1f}" y="{y(w.high):.1f}" width="{end - start:.1f}" '
+            f'height="{y(w.low) - y(w.high):.1f}" fill="var(--band)"/>'
+            f'<path d="M{start:.1f} {y(w.high):.1f}H{end:.1f}M{start:.1f} {y(w.low):.1f}'
+            f'H{end:.1f}" stroke="var(--rail)" stroke-width="2.2"/>'
+        )
+    text = 'font-size="11" fill="var(--mute)"'
+    for value in (bottom + room, top - room):
+        drawing += f'<text x="39" y="{y(value) + 4:.1f}" text-anchor="end" {text}>{value:g}</text>'
+    for value, anchor in ((edges[0], "start"), (edges[-1], "end")):
+        said = f"{value:g}" + (f" {axis_unit}" if anchor == "end" else "")
+        drawing += (
+            f'<text x="{x(value):.1f}" y="124" text-anchor="{anchor}" {text}>'
+            f"{html.escape(said)}</text>"
+        )
+    drawing += f'<text x="0" y="124" {text}>{html.escape(unit)}</text>'
+    return (
+        f'<svg width="100%" viewBox="0 0 352 132" role="img" '
+        f'aria-label="{html.escape(label)}">{drawing}</svg>'
+    )

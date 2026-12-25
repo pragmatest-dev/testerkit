@@ -193,6 +193,31 @@ def _nav_item(target: str, icon: str, label: str, *, experimental: bool = False)
                 ui.icon("science").classes("text-amber-400 text-sm").tooltip("Experimental")
 
 
+# The browser warns before a tab with unsaved editor changes is closed. Moving between the
+# app's own pages keeps them, so a link or a navigation of the app does not warn.
+_UNSAVED_WARNING = """<script>
+(() => {
+  let leaving = false;
+  const open = window.open;
+  window.open = function (url, target, ...rest) {
+    if (target === "_self") leaving = true;
+    return open.call(this, url, target, ...rest);
+  };
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest?.("a[href]");
+    if (!link || link.origin !== location.origin || link.target === "_blank") return;
+    leaving = true;
+    setTimeout(() => (leaving = false), 2000);
+  }, true);
+  window.addEventListener("beforeunload", (event) => {
+    if (leaving || !sessionStorage.getItem("tkUnsaved")) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+})();
+</script>"""
+
+
 def create_layout(
     title: str = "TesterKit", *, fold_sidebar_below: int | None = None
 ) -> ui.left_drawer:
@@ -228,6 +253,7 @@ def create_layout(
     # Also installs the MutationObserver that localizes the initial
     # displayed value of .testerkit-date-utc inputs on page load.
     ui.add_head_html(f"<script>{local_date_input_init_script()}</script>")
+    ui.add_body_html(_UNSAVED_WARNING)
     ui.query("body").classes("bg-slate-50")
 
     drawer = create_sidebar(fold_below=fold_sidebar_below)

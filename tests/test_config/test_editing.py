@@ -419,3 +419,14 @@ def test_a_broken_project_file_can_be_repaired(project: Path) -> None:
     assert found and all(p.existed_before for p in found), found
     work.save()
     assert (project / "testerkit.yaml").read_text() == "name: editing\n"
+
+
+def test_text_and_whether_there_is_a_step_to_take(project: Path) -> None:
+    work = Workspace(project)
+    assert work.text("part", "rail") == _PART
+    assert not work.can_undo and not work.can_redo
+    work.change("rename", _rename_pin())
+    assert "OUT:" in work.text("part", "rail")
+    assert work.can_undo and not work.can_redo
+    work.undo()
+    assert work.can_redo and work.text("part", "rail") == _PART

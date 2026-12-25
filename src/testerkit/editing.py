@@ -206,6 +206,11 @@ class Workspace:
         doc, text = self._present(kind, id)
         return store.parse_definition_text(text, doc.path)
 
+    def text(self, kind: FileType, id: str) -> str:
+        """The file's text as a save would write it."""
+        _, text = self._present(kind, id)
+        return text
+
     def effective(self, kind: FileType, id: str) -> dict[str, Any]:
         """:meth:`content` with the ``base:`` chain merged, unsaved changes to a base included."""
         doc, _ = self._present(kind, id)
@@ -234,6 +239,14 @@ class Workspace:
             doc, text = self._present(*key)
             texts[key] = store.patched_definition_text(text, content, doc.path)
         self._commit(label, texts)
+
+    @property
+    def can_undo(self) -> bool:
+        return bool(self._undo)
+
+    @property
+    def can_redo(self) -> bool:
+        return bool(self._redo)
 
     def undo(self) -> str | None:
         """Take back the last step; its label, ``None`` when there is none."""
