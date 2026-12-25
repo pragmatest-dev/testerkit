@@ -288,7 +288,7 @@ class USBPowerSupply(Instrument):
 
 ### Identity fields on non-VISA drivers
 
-`VisaInstrument` populates `manufacturer` / `model` / `serial` / `firmware` from `*IDN?` automatically. Other drivers can leave them `None`: the instrument then runs without an identity check, with a warning when the station file declares a model or serial number. To have it checked, fill them in in `connect()`:
+`VisaInstrument` populates `manufacturer` / `model` / `serial` / `firmware` from an `*IDN?` reply of the four standard fields automatically, and leaves them `None` for any other reply. Other drivers can leave them `None`: the instrument then runs without an identity check, with a warning when the station file declares a model or serial number. To have it checked, fill them in in `connect()`:
 
 ```python
 def connect(self) -> None:

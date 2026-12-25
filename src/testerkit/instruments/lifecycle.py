@@ -340,6 +340,7 @@ def check_identity(
     record.reported_cal_due = read_reported_cal_due(driver)
     actual_info, clear = get_instrument_info(driver)
     compared = InstrumentInfo()
+    unclear: list[str] = []
     if actual_info is not None:
 
         def counts(declared: str | None, reported: str | None) -> bool:
@@ -350,6 +351,14 @@ def check_identity(
             model=expected.model if counts(expected.model, actual_info.model) else None,
             serial=expected.serial if counts(expected.serial, actual_info.serial) else None,
         )
+        unclear = [
+            f"{label} {reported!r}"
+            for label, declared, reported, checked in (
+                ("model", expected.model, actual_info.model, compared.model),
+                ("serial number", expected.serial, actual_info.serial, compared.serial),
+            )
+            if declared and reported and not checked
+        ]
         if expected.serial and not compared.serial:
             actual_info.serial = None  # it can be a port: the declared one stands
         record.info = actual_info
@@ -366,7 +375,8 @@ def check_identity(
     if unverified:
         warnings.warn(
             f"{role}: could not query instrument identity, so the declared "
-            f"{' / '.join(unverified)} was not verified",
+            f"{' / '.join(unverified)} was not verified"
+            + (f" (it may have answered {', '.join(unclear)})" if unclear else ""),
             UserWarning,
             stacklevel=3,
         )

@@ -153,15 +153,15 @@ Instrument identity and calibration traceability for the run, captured from the 
 | `protocol` | string | Protocol (`"visa"`, `"daqmx"`, …) |
 | `manufacturer` | string | From `*IDN?` or YAML config |
 | `model` | string | Model number |
-| `serial_number` | string | Serial number |
+| `serial_number` | string | Serial number the instrument reported; when it reported none, the role's `serial_number` from the station file (`identity_source` says which) |
 | `firmware` | string | Firmware version |
 | `cal_due` | string | Calibration due date (ISO 8601) |
 | `cal_last` | string | Last cal date (ISO 8601) |
 | `cal_certificate` | string | Cal certificate number |
 | `cal_lab` | string | Cal lab name |
 | `mocked` | bool | True if the instrument ran in mock mode; takes the latest event's value |
-| `identity_source` | string | How the identity was captured. Not filled yet; always NULL |
-| `cal_source` | string | Where the calibration data came from. Not filled yet; always NULL |
+| `identity_source` | string | Where the identity came from: `reported` (the driver), `config` (the role's `serial_number` in the station file) or `none` |
+| `cal_source` | string | Where the calibration date came from: `reported` (the driver), `config` (an asset record) or `none` |
 | `connected` | bool | `false` after the run-start event, `true` once the instrument has connected; takes the latest event's value |
 
 Each role has exactly one entry; for every text field the latest non-empty value wins.

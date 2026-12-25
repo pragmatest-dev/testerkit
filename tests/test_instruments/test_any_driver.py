@@ -200,9 +200,17 @@ def test_an_unclear_identity_can_confirm_but_not_contradict() -> None:
 
 def test_the_run_records_the_serial_from_the_file_but_not_for_a_mock() -> None:
     record = _record()
-    assert instrument_info_fields(record)["serial_number"] == "SN1"
+    assert instrument_info_fields(record, connected=True)["serial_number"] == "SN1"
+    assert instrument_info_fields(record, connected=False)["serial_number"] is None
     record.mocked = True
-    assert instrument_info_fields(record)["serial_number"] is None
+    assert instrument_info_fields(record, connected=True)["serial_number"] is None
+
+
+def test_the_warning_names_an_unclear_different_answer() -> None:
+    with pytest.warns(
+        UserWarning, match=r"not verified \(it may have answered serial number 'SN9'"
+    ):
+        check_identity(Answers("Acme,M1,SN9"), "dmm", _record(), _DECLARED)
 
 
 @pytest.mark.parametrize(
