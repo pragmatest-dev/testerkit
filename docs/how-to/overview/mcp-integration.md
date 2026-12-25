@@ -136,6 +136,7 @@ testerkit_project(action="validate", path="instruments/bench_dmm.yaml", project=
 
 - A field left out stays as it is. This applies at every depth, so sending one instrument role leaves the others alone.
 - `null` removes a field, and a field with a default goes back to it. On a definition with `base:`, `null` also removes an inherited role or value.
+- `on_fail`, `on_error` and `timeout_seconds` of a sequence or profile are the exception: `null` is written, and cancels what would be inherited. A save that leaves one out keeps it, and a save cannot remove such a key from the file; edit the file for that.
 - Where the file itself gives `null` a meaning, `null` is written instead: an entry of a map whose values may be empty, such as a profile's or step's `limits` and `prompts`, a `params` entry, or a role's `mock_config`. To remove such an entry, save twice: first the whole map as `null` (`limits: null`), then the entries you want to keep.
 - A list that you send is the whole new list. Its items are compared with the file's to keep their comments: an item that is equal, or has the same `name`, is the same item wherever it moved. Where one item is left over on each side between the same two recognised neighbours, it is that item, changed. An item renamed and moved in one save counts as one removed and one added, so its comments go with it. Where several changed between the same neighbours and one of them holds comments, the save is refused: make the changes in separate saves.
 

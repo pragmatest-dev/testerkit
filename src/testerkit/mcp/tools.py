@@ -89,7 +89,7 @@ from testerkit.models.config_problem import (
 from testerkit.models.definition_files import SaveResult
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig
-from testerkit.models.sequence import SequenceConfig
+from testerkit.models.sequence import CLEARABLE_KEYS, Clearable, SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
@@ -740,12 +740,14 @@ def _type_options(annotation: Any) -> list[Any]:
 
 def _entry_type(annotation: Any, key: str) -> tuple[Any, bool]:
     """The type of *key* in a mapping typed *annotation*, and whether ``null`` is content
-    there: an entry of a map whose values may be null."""
+    there: an entry of a map whose values may be null, or a key a ``null`` clears an inherited
+    setting through."""
     options = _type_options(annotation)
     for option in options:
         if isinstance(option, type) and issubclass(option, BaseModel):
             if key in option.model_fields:
-                return option.model_fields[key].annotation, False
+                clears = issubclass(option, Clearable) and key in CLEARABLE_KEYS
+                return option.model_fields[key].annotation, clears
     for option in options:
         if get_origin(option) is dict:
             value = get_args(option)[1]

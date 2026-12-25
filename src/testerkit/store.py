@@ -1247,6 +1247,8 @@ def file_content(definition: BaseModel) -> dict[str, Any]:
     elif isinstance(definition, InstrumentDefinition):
         exclude = _CATALOG_COMPUTED
     data = dump_facts(definition, mode="json", exclude_defaults=True, exclude=exclude)
+    if isinstance(definition, (SequenceConfig, ProfileConfig)):
+        _keep_all_clears(definition, data)  # or a save that leaves them out would drop them
     data.pop("id", None)
     return data
 

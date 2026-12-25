@@ -232,3 +232,42 @@ def test_get_can_be_sent_back_and_null_is_content_where_the_file_means_it(
     version = mcp("station", "bench", action="get")["version"]
     refused = mcp("station", "bench", action="save", content={"location": "x"}, version=version)
     assert "read-only" in refused["detail"] and "did not load" not in refused["title"]
+
+
+def test_a_save_keeps_the_nulls_that_clear_an_inherited_setting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = {
+        "sequences/seq.yaml": "on_fail: null\nsteps:\n  - name: a\n    test: t.py::test_a\n"
+        "    timeout_seconds: null\n",
+        "profiles/prod.yaml": "sequence: seq\ntimeout_seconds: null\n"
+        "steps:\n  a: {on_error: null}\n",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text)
+    monkeypatch.chdir(tmp_path)
+    app = FastAPI()
+    app.include_router(create_api_router())
+    client = TestClient(app)
+
+    def mcp(kind: str, entity_id: str, **call: Any) -> dict:
+        return mcp_tools.testerkit_tool(type=kind, id=entity_id, project=str(tmp_path), **call)
+
+    for name, text in files.items():
+        folder, entity_id = name.removesuffix(".yaml").split("/")
+        kind = folder.removesuffix("s")
+        body = client.get(f"/api/{folder}/{entity_id}").json()
+        saved = mcp(kind, entity_id, action="save", content=body, version=body["version"])
+        assert (saved.get("diff"), (tmp_path / name).read_text()) == ("", text), saved
+
+        version = mcp(kind, entity_id, action="get")["version"]
+        edit = {"content": {"description": "line"}, "version": version}
+        assert client.post(f"/api/save/{kind}/{entity_id}", json=edit).json().get("success")
+        kept = (tmp_path / name).read_text()
+        assert kept.count("null") == text.count("null"), kept
+
+    new = {"sequence": "seq", "on_fail": None, "steps": {"a": {"timeout_seconds": None}}}
+    assert mcp("profile", "new", action="save", content=new).get("success")
+    written = (tmp_path / "profiles" / "new.yaml").read_text()
+    assert "on_fail: null" in written and "timeout_seconds: null" in written
