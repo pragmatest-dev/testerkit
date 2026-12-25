@@ -1,5 +1,7 @@
 """Instrument detail page."""
 
+from urllib.parse import quote
+
 import yaml
 from nicegui import ui
 
@@ -238,13 +240,19 @@ def _render_asset_detail(instrument_id: str, asset):
     # Identity card
     with ui.card().classes("w-full"):
         with ui.card_section():
-            with ui.row().classes("items-center gap-4"):
-                ui.icon("inventory_2").classes("text-3xl text-slate-600")
-                with ui.column().classes("gap-0"):
-                    ui.label(f"{asset_definition(asset)} {asset.serial_number}").classes(
-                        "text-xl font-semibold"
-                    )
-                    ui.label(instrument_id).classes("text-sm text-slate-500 font-mono")
+            with ui.row().classes("items-center justify-between w-full"):
+                with ui.row().classes("items-center gap-4"):
+                    ui.icon("inventory_2").classes("text-3xl text-slate-600")
+                    with ui.column().classes("gap-0"):
+                        ui.label(f"{asset_definition(asset)} {asset.serial_number}").classes(
+                            "text-xl font-semibold"
+                        )
+                        ui.label(instrument_id).classes("text-sm text-slate-500 font-mono")
+                ui.button(
+                    "Edit",
+                    icon="edit",
+                    on_click=lambda: ui.navigate.to(f"/assets/edit?select={quote(asset.id)}"),
+                ).props("color=primary dense")
 
         with ui.card_section():
             with ui.grid(columns=3).classes("gap-6"):

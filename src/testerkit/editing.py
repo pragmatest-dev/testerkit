@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -269,6 +270,10 @@ class Workspace:
         """The file's text as a save would write it."""
         _, text = self._present(kind, id)
         return text
+
+    def reading(self) -> AbstractContextManager[None]:
+        """Run the store's loaders over the project as a save would leave it."""
+        return store.pending_texts(self._pending())
 
     def effective(self, kind: FileType, id: str) -> dict[str, Any]:
         """:meth:`content` with the ``base:`` chain merged, unsaved changes to a base included."""

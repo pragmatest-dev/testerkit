@@ -158,6 +158,10 @@ def _render_inventory_tab(active_filter: str, scan: DefinitionScan[Asset], probl
         definition_problem_lines([p for p in problems if p.file not in shown], kind=kind)
         shown.update(p.file for p in problems)
 
+    with ui.row().classes("w-full justify-end"):
+        ui.button("Edit", icon="edit", on_click=lambda: ui.navigate.to("/assets/edit")).props(
+            "color=primary dense"
+        )
     if not rows_data and not scan.problems:
         with ui.card().classes("w-full bg-blue-50 border-blue-200"):
             with ui.card_section():

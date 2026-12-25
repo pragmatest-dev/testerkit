@@ -4,6 +4,7 @@ Import all page modules to register their @ui.page routes.
 """
 
 from testerkit.ui.pages import (
+    assets,  # noqa: F401
     channels,  # noqa: F401
     dashboard,  # noqa: F401
     designer,  # noqa: F401

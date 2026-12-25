@@ -44,6 +44,8 @@ same row when their definition and serial number match. Columns:
 | Runs | Total runs that have used this instrument |
 | Last Run | Most recent run start timestamp, browser-local time |
 
+**Edit** opens the [asset editor](assets.md), where assets are added and changed.
+
 Above the table, a filter card with **All / Configured / Observed** buttons
 narrows the view. The active filter is mirrored into the URL so the view is
 bookmarkable.
@@ -78,7 +80,8 @@ automatically:
   | SCPI Commands | A placeholder: it always reads "No SCPI commands defined." |
   | Simulation | A placeholder: it always reads "No simulation configuration." |
 
-- **Asset** — an info card (File to edit, Kind, Definition, Serial, Location),
+- **Asset** — an info card (an **Edit** button that opens the
+  [asset editor](assets.md), File to edit, Kind, Definition, Serial, Location),
   followed, for an instrument asset with any calibration field set, by a
   Calibration card (due date, last calibration, certificate, lab). `{id}` is
   the asset's file name. The page opens an instrument, station or fixture
