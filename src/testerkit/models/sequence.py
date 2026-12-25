@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import re
 import string
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal, Self, get_args, get_origin
 
 from pydantic import (
     BaseModel,
@@ -26,7 +26,12 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from testerkit.config_errors import USEFIXTURES_FIX, USEFIXTURES_PROBLEM, ConfigError
+from testerkit.config_errors import (
+    USEFIXTURES_FIX,
+    USEFIXTURES_PROBLEM,
+    ConfigError,
+    did_you_mean,
+)
 from testerkit.models.test_config import (
     MeasurementLimitConfig,
     MockEntry,
@@ -567,6 +572,39 @@ _STEP_CLASSES: dict[str, type[BaseModel]] = {
 }
 
 
+def _model_at(annotation: Any, path: list[str]) -> type[BaseModel] | None:
+    """The model that reads the entry at *path* under *annotation*, or None when none does."""
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        if not path:
+            return annotation
+        field = annotation.model_fields.get(path[0])
+        return None if field is None else _model_at(field.annotation, path[1:])
+    args = get_args(annotation)
+    if get_origin(annotation) in (dict, list):
+        return _model_at(args[-1], path[1:]) if path else None
+    # A union: the member that is a model (``RetryConfig | None``).
+    return next((model for arg in args if (model := _model_at(arg, path))), None)
+
+
+def _unknown_key_fix(kind: str, path: list[str]) -> str:
+    """The fix for the unknown key at *path* in a *kind* step: the nearest key and every key
+    its own entry (the step, or ``retry:``, a limit, a prompt in it) takes."""
+    *parent, key = path
+    fix = f"remove `{key}:` (or fix its spelling)"
+    model = _model_at(_STEP_CLASSES[kind], parent)
+    if model is None:
+        return fix
+    allowed = [name for name, field in model.model_fields.items() if not field.exclude]
+    article = "an" if kind[0] in "aeiou" else "a"
+    owner = f"`{'.'.join(parent)}:`" if parent else f"{article} {kind} step"
+    hint = did_you_mean(key, allowed)
+    return (
+        (f"did you mean {hint!r}? " if hint else "")
+        + f"{fix}; {owner} takes: "
+        + ", ".join(f"`{name}`" for name in allowed)
+    )
+
+
 def _step_error(exc: ValidationError) -> ConfigError:
     """The first error of a step as a ``ConfigError`` on the step-kind-neutral field."""
     errors = exc.errors()
@@ -587,10 +625,7 @@ def _step_error(exc: ValidationError) -> ConfigError:
     problem = error["msg"].removeprefix("Value error, ")
     fix = "correct the value"
     if error["type"] == "extra_forbidden" and kind is not None:
-        fields = _STEP_CLASSES[kind].model_fields
-        allowed = ", ".join(f"`{name}`" for name, field in fields.items() if not field.exclude)
-        article = "an" if kind[0] in "aeiou" else "a"
-        fix = f"remove `{loc[-1]}:` (or fix its spelling); {article} {kind} step takes: {allowed}"
+        fix = _unknown_key_fix(kind, loc[1:])
     elif error["type"] == "missing":
         fix = f"add `{loc[-1]}:`"
     return ConfigError(problem=problem, field=".".join(loc), fix=fix)
