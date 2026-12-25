@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- `testerkit serve` hosts the project's own pages: a NiceGUI page in `ui/<name>.py` is served beside the built-in ones. `testerkit.ui` also exports `create_layout`, the menu and header of the built-in pages. The `testerkit-interactive` skill has a complete live bench panel to start from.
 - `include_incomplete` on `GET /api/runs/{run_id}`, `/steps` and `/steps/tree`, on MCP `testerkit_steps` and `testerkit_project(action="get", type="run")`, and on `StepsQuery.tree_for_run`: also returns the steps that are running, waiting or never ran. During a run, a step with no start time and no outcome is waiting, and one that has started and not ended is running. The steps of `GET /api/runs/{run_id}` carry `message`, which says why a step never ran.
 - `/api/docs` and the OpenAPI document describe the answer of the files catalog, events, sessions, channels, discovery, schema, save, read, new, validate, open and enum routes. The answers themselves are unchanged.
 - A run's status (`GET /api/runs/{run_id}/status`, `GET /api/active`, MCP `testerkit_run_status`) carries `sequence_id`, the sequence the run follows. A caller that named no sequence can now see that a profile or `default_sequence` chose one.
@@ -158,6 +159,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- Stopping a station that a web page's server started no longer fails before its event log and stores are closed (`was created in a different Context`).
 - A step's `timeout_seconds` does not count while a debugger is attached (VS Code, PyCharm, `breakpoint()`). Pausing longer than the limit used to hang the run on Continue, and its cleanup never ran. A step that really hangs under a debugger needs a Stop.
 - "View Waveform" on a run's results opens the plot. It failed for every stored `Waveform` and `XYData`. A waveform kept in a channel is plotted too; it had only a download link.
 - A `Waveform` returned by an instrument driver is saved to a channel, with its sample spacing, start time and unit, as `observe` does. It was saved as a file, and twice when the test also observed it.
