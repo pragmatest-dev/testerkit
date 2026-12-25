@@ -22,7 +22,7 @@ read-time-adapt seam, so its version lives here rather than in
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -833,6 +833,19 @@ def band_matches(band: HasWhen, params: Mapping[str, Any]) -> bool:
         if value is None or not _contains(axis, value):
             return False
     return True
+
+
+def unsupplied_when_name(bands: Sequence[HasWhen], supplied: Collection[str]) -> str | None:
+    """The first ``when:`` name of *bands* that nothing in *supplied* gives a value, else ``None``.
+
+    Every name a band list uses needs a value source, also for the rows that do not name it
+    (Y22, Y34): the one test of that, for a limit's bands and a part characteristic's.
+    """
+    for band in bands:
+        for key in band.when:
+            if key not in supplied:
+                return key
+    return None
 
 
 def select_band(bands: Sequence[_B], values: Mapping[str, Any]) -> _B | None:

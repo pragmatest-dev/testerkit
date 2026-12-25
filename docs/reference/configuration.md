@@ -418,6 +418,8 @@ Top-level keys of a sequence file:
 | `steps` | The ordered list of steps. |
 | `cleanup` | Steps that run after `steps:`. Every cleanup step is attempted, whatever the others did and in every way a run ends (a first stop included). `on_fail: stop`, `on_error: stop`, `requires:` and `{output: ...}` on a cleanup step are load errors. |
 
+`on_fail`, `on_error` and `timeout_seconds` written as `null` cancel what would be inherited, so the built-in behaviour applies: `continue`, `stop` and no limit. It works on a step, over the top of the sequence or profile; at the top of a profile, over the top of the sequence (a step's own value still wins); and in a profile's `steps:` entry, over the step's own value. A key left out inherits.
+
 A step name is unique across `setup`, `steps` and `cleanup`. A call, a sweep, `-k` and a profile's `steps:` treat the three lists as one ordered list; a step in `steps:` may `requires:` a setup step, and none may require a cleanup step. See [How-to → Set up and clean up](../how-to/execution/sequences.md#set-up-and-clean-up).
 
 Keys of a test step (a step with `test:`):

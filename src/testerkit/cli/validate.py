@@ -256,6 +256,7 @@ def _validate_project(
                         station.id if station is not None else "",
                         profile_roles,
                         profile_name,
+                        scan_parts(project_root=root).items,
                     )
                     previews = previews or lines
                 previews = [*previews, *_skip_lines("", None, sequence, f)]

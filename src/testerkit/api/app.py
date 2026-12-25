@@ -1524,8 +1524,9 @@ def create_api_router() -> APIRouter:
 
         HTTP equivalent of testerkit_project(action='save', ...) MCP tool action.
         ``content`` changes only what it states: a field left out is unchanged, ``null``
-        removes it and a list replaces the whole list. Saving over an existing file needs
-        the ``version`` its get returned (409 when the file changed since). ``preview``
+        removes it (``on_fail``, ``on_error`` and ``timeout_seconds`` keep a ``null``, which
+        cancels what is inherited) and a list replaces the whole list. Saving over an existing
+        file needs the ``version`` its get returned (409 when the file changed since). ``preview``
         returns the diff and writes nothing. Returns validation errors if the result
         does not match the schema.
         """

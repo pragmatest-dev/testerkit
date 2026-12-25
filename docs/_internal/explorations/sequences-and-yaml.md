@@ -15,6 +15,9 @@ the main checkout's `.tmp/yaml-sweep/`): `sequences.md` +
 
 ## Owner decisions
 
+**History since 2026-12-24.** The decisions that hold are in [`decisions/`](../decisions/README.md),
+by category, and new ones go there. This table keeps the original wording up to Y258.
+
 | # | Date | Decision |
 |---|---|---|
 | S1 | 2026-10-12 | Tests are loose and reusable: one test can appear in many product sequences, and repo organization varies (tests may live in a shared library). |

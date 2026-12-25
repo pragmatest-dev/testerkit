@@ -61,6 +61,9 @@ check. TesterKit never calls a model.
 Earlier and later finalized readings of the same measurement: same part number, measurement name,
 characteristic, pin, input set (same conditions) and test phase. **Any step** when the measurement has a
 characteristic (c: an agent's one-off sweep is stored under another step name); the same step otherwise.
+
+**Replaced:** always the same step. A measurement's identity is step + name + characteristic ID + pin (owner,
+2026-11-17, testerkit-server `docs/48`), the identity the measurement queries take (`MeasurementIdentity`).
 A bench is `station_definition`, never the hostname: two benches can share one computer.
 
 - `unit_history`: this serial's other readings, oldest first (run, time, bench, value, outcome).

@@ -79,7 +79,7 @@ from testerkit.models.names_and_units import (
 )
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProjectConfig
-from testerkit.models.sequence import SequenceConfig
+from testerkit.models.sequence import CLEARABLE_KEYS, SequenceConfig
 from testerkit.models.station import StationDefinition, StationInstrumentConfig
 from testerkit.models.test_config import FixtureDefinition, is_param_ref
 from testerkit.utils import pending
@@ -502,6 +502,34 @@ def _write_model(path: Path, model_data: dict[str, Any]) -> None:
     write_atomic(path, dump_yaml(model_data).encode("utf-8"), create=True)
 
 
+def sparse_dump(model: SequenceConfig | ProfileConfig) -> dict[str, Any]:
+    """*model* as it is written: the fields that differ from defaults, and every clear.
+
+    A ``null`` that clears an inherited setting equals the field's default, and leaving it
+    out would bring the inherited value back, so it is kept.
+    """
+    data = model.model_dump(exclude_defaults=True)
+    _keep_all_clears(model, data)
+    return data
+
+
+def _keep_all_clears(model: SequenceConfig | ProfileConfig, data: dict[str, Any]) -> None:
+    _keep_clears(model, data)
+    if isinstance(model, ProfileConfig):
+        for key, entry in model.steps.items():
+            _keep_clears(entry, data["steps"][key])
+    else:
+        for section in ("setup", "steps", "cleanup"):
+            for step, written in zip(getattr(model, section), data.get(section, []), strict=True):
+                _keep_clears(step, written)
+
+
+def _keep_clears(model: BaseModel, written: dict[str, Any]) -> None:
+    for key in CLEARABLE_KEYS:
+        if key in model.model_fields_set and getattr(model, key) is None:
+            written[key] = None
+
+
 _DUPLICATE_FIX = "rename one of the files, the file name is the id"
 
 
@@ -628,7 +656,7 @@ def save_profile(
         hit or folder / f"{name}.yaml",
         profile,
         load_profile,
-        lambda: profile.model_dump(exclude_defaults=True),
+        lambda: sparse_dump(profile),
         version=version,
         preview=preview,
     )
@@ -1232,12 +1260,16 @@ def file_content(definition: BaseModel) -> dict[str, Any]:
     elif isinstance(definition, InstrumentDefinition):
         exclude = _CATALOG_COMPUTED
     data = dump_facts(definition, mode="json", exclude_defaults=True, exclude=exclude)
+    if isinstance(definition, (SequenceConfig, ProfileConfig)):
+        _keep_all_clears(definition, data)  # or a save that leaves them out would drop them
     data.pop("id", None)
     return data
 
 
 def _facts(model: BaseModel, exclude: Any = None, *, defaults: bool = False) -> dict[str, Any]:
     """The keys a definition file holds: set values only (with *defaults*, every value)."""
+    if not defaults and isinstance(model, (SequenceConfig, ProfileConfig)):
+        return sparse_dump(model)  # a ``null`` that clears is a key the file holds
     return dump_facts(model, exclude_defaults=not defaults, exclude=exclude)
 
 
@@ -1442,7 +1474,7 @@ def save_sequence(
         target_file,
         sequence,
         load_sequence,
-        lambda: sequence.model_dump(exclude_defaults=True),
+        lambda: sparse_dump(sequence),
         version=version,
         preview=preview,
     )
@@ -3300,6 +3332,8 @@ def authoring_dump(model: BaseModel) -> str:
     data = model.model_dump(
         mode="json", exclude_defaults=True, exclude_none=True, exclude_computed_fields=True
     )
+    if isinstance(model, (SequenceConfig, ProfileConfig)):
+        _keep_all_clears(model, data)
     data.pop("base", None)
     identity = data.pop("id", None) or getattr(model, "id", None)
     if identity is not None:

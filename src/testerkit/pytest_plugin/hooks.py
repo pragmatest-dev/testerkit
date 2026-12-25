@@ -151,6 +151,7 @@ from testerkit.execution.sequence import (
     check_declared_roles,
     check_requires,
     check_roles,
+    fixture_arguments,
     is_output_ref,
     load_called,
     plan_prompt_step,
@@ -169,6 +170,7 @@ from testerkit.execution.sequence import (
     unmet_requirement,
     unused_params,
 )
+from testerkit.execution.sidecar import check_limit_names
 from testerkit.execution.site_runner import is_orchestrator_mode, is_worker_mode
 from testerkit.execution.sites import site_label
 from testerkit.execution.step_timeout import (
@@ -187,6 +189,7 @@ from testerkit.models.names_and_units import (
     reset_project_root,
     set_project_root,
 )
+from testerkit.models.part import PartDefinition
 from testerkit.models.project import DEVELOPMENT
 from testerkit.models.sequence import CODE_STEPS, ActionStep, CallStep, CodeStep, PromptStep
 from testerkit.models.test_config import (
@@ -218,7 +221,12 @@ from testerkit.prompts.core import (
     set_terminal_scope,
 )
 from testerkit.pytest_plugin import nesting, run_records, xdist_workers
-from testerkit.pytest_plugin.autouse import end_item_vector, note_break, warn_of_shared_loops
+from testerkit.pytest_plugin.autouse import (
+    end_item_vector,
+    limits_of,
+    note_break,
+    warn_of_shared_loops,
+)
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PHASE_RULES_ENV,
@@ -1636,6 +1644,7 @@ def _start_after_collection(session: pytest.Session) -> None:
             check_identical_models_are_pinned(station_model, mocks_active(config))
         warn_of_shared_loops(session)
     # What can be known now is checked before anything connects or anyone is asked for a serial.
+    _check_limit_names(session)
     _check_launch(session)
     _ask_run_inputs(config)
     _resolve_serials(config)
@@ -1674,6 +1683,60 @@ def _all_skipped_by_config(session: pytest.Session) -> bool:
     if config.option.collectonly or is_orchestrator_mode(config) or not session.items:
         return False
     return all(_CONFIG_SKIP in item.stash for item in session.items)
+
+
+def _certainly_skipped(item: pytest.Item) -> bool:
+    """True when the item's markers skip it whatever the run: ``skip``, or a ``skipif`` with a
+    condition already true. A condition written as text is not judged here."""
+    if item.get_closest_marker("skip") is not None:
+        return True
+    for mark in item.iter_markers("skipif"):
+        conditions = (mark.kwargs["condition"],) if "condition" in mark.kwargs else mark.args
+        if not conditions or any(c and not isinstance(c, str) for c in conditions):
+            return True
+    return False
+
+
+def _check_limit_names(session: pytest.Session) -> None:
+    """Refuse, before anything runs, a `when:` name a plain test's own limit judges by that
+    none of its params supplies.
+
+    Only the entries on the test function itself: a module's or class's also reach tests that
+    never measure them. Every other limit is checked when the measurement is taken.
+    """
+    config = session.config
+    goes_on = config.option.continue_on_collection_errors
+    if config.option.collectonly or is_worker_mode() or (session.testsfailed and not goes_on):
+        return
+    parts: list[PartDefinition] | None = None
+    for item in session.items:
+        if (
+            not isinstance(item, pytest.Function)
+            or isinstance(item, SequenceStepItem)
+            or _CONFIG_SKIP in item.stash
+            or _certainly_skipped(item)
+        ):
+            continue
+        # A method's markers from a profile may be its class's, so only the code's count there.
+        own = marks_of(item.obj) if item.cls else item.own_markers
+        names = {n for m in own if m.name == "testerkit_limits" for n in m.kwargs}
+        if not names:
+            continue
+        limits = limits_of(item)[0]
+        parent = item.parent
+        matrix = parent.stash.get(VECTORS_MATRIX_KEY, {}) if parent is not None else {}
+        supplied = dict(item_vector_params(item))
+        for row in matrix.get(item.originalname, []):
+            supplied.update(row)
+        with _config_errors_as_usage():
+            if parts is None:
+                choice = select_part(config)
+                parts = [load_part(choice[0])] if choice else []
+            for name in sorted(names & set(limits)):
+                try:
+                    check_limit_names(name, limits[name], parts[0] if parts else None, supplied)
+                except ConfigError as exc:
+                    raise pytest.UsageError(f"{item.nodeid}: {exc}") from exc
 
 
 def _check_launch(session: pytest.Session) -> None:
@@ -5420,6 +5483,12 @@ class SequenceFile(pytest.File):
     # By step path, the names the profile's values take out of a step's sweeps.
     replaced_by_profile: dict[str, set[str]]
 
+    @functools.cached_property
+    def _run_parts(self) -> list[PartDefinition]:
+        """The run's part, for the condition names of its bands; empty with no part."""
+        choice = select_part(self.config)
+        return [load_part(choice[0])] if choice else []
+
     def collect(self) -> Iterator[pytest.Item | pytest.Collector]:
         config = self.config
         failed = config.stash.get(_STEP_HOME_ERRORS, set())
@@ -5919,7 +5988,7 @@ class SequenceFile(pytest.File):
         pass_row: dict[str, Any],
     ) -> _PlannedItem:
         """One prompt step in one pass: its params and the rows of its sweeps."""
-        params, entries = plan_prompt_step(sequence, step, pass_row, self.path)
+        params, entries = plan_prompt_step(sequence, step, pass_row, self.path, self._run_parts)
         rows = sweep_rows(entries)
         stand_in = NO_STAND_IN
         if "auto_answer" in step.model_fields_set:
@@ -6013,7 +6082,15 @@ class SequenceFile(pytest.File):
             ) from exc
         replaced = self.replaced_by_profile.get(path or step.name, set())
         effective, rows = plan_step(
-            sequence, step, code, pass_row, self.path, role_maps or [], replaced
+            sequence,
+            step,
+            code,
+            pass_row,
+            self.path,
+            role_maps or [],
+            replaced,
+            self._run_parts,
+            fixture_arguments(func),
         )
         params = resolve_step_params(
             step, sequence, func, effective.params, self.path, pass_row, effective.replaced
