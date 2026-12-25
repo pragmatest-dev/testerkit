@@ -186,6 +186,7 @@ def editor_parts(tick: bool = False) -> None:
                 )
             ],
             lambda p: state.said("problem", p.text),
+            before=[editor.Problem(text="example_old is incomplete", file="example_other")],
         ),
         tabs=[
             editor.Tab(key="specs", label="Specs", count=len(ROWS)),
@@ -357,17 +358,18 @@ async def test_top_bar_and_tabs(user: User) -> None:
     save = next(e for e in user.find("Save").elements if isinstance(e, ui.button))
     assert not save.enabled and save.props["title"] == "Nothing changed"
     assert not _labelled(user, "Undo").enabled  # type: ignore[attr-defined]
-    await user.should_not_see("0 left")
     user.find("Example problems").click()
-    await user.should_see("1 left")
+    assert _labelled(user, "1 left").visible
     assert save.props["title"] == "Finish what is left"
 
     _click(user, _button(user, "Pins"))
     assert state.calls == [("tab", "pins")]
     assert frame.tab == "pins"
 
-    user.find("1 left").click()
+    _click(user, _labelled(user, "1 left"))
     await user.should_see("Still needed")
+    await user.should_see("Already there before your changes")
+    assert "tk-before" in _button(user, "example_old is incomplete").classes
     _click(user, _button(user, "example_spec_both needs a pin"))
     assert state.calls[-1] == ("problem", "example_spec_both needs a pin")
 
@@ -401,7 +403,7 @@ async def test_change_note_offers_undo(user: User) -> None:
 
 async def test_only_editor_pages_let_the_navigation_fold(user: User) -> None:
     drawer = next(iter(user.find(kind=ui.left_drawer).elements))
-    assert drawer.props["breakpoint"] == "820"
+    assert drawer.props["breakpoint"] == "1180"
     assert "behavior" not in drawer.props
 
 

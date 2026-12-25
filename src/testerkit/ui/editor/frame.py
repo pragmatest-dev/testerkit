@@ -1,7 +1,8 @@
 """The page every config editor sits in: top bar, tabs, list, side panel and change note.
 
-On a phone the app's navigation folds away behind a button, and the side panel lies over
-the list, just under the picked row (the list's element with the class ``tk-on``).
+On a narrow page the app's navigation folds away behind a button. On a phone the side panel
+also lies over the list, just under the picked row (the list's element with the class
+``tk-on``).
 """
 
 from __future__ import annotations
@@ -17,7 +18,9 @@ from testerkit.ui.editor.controls import button, text_field
 from testerkit.ui.editor.icons import icon_svg
 from testerkit.ui.shared.layout import create_layout
 
-_PHONE = 820  # this wide and narrower is a phone; editor.css says the same
+# this wide and narrower, a phone / the navigation folds away; editor.css says the same
+_PHONE = 820
+_FOLD = 1180
 
 _STYLESHEET = Path(__file__).parent.parent / "static" / "editor" / "editor.css"
 
@@ -245,7 +248,7 @@ class EditorFrame:
         version = int(_STYLESHEET.stat().st_mtime)
         ui.add_head_html(f'<link rel="stylesheet" href="/static/editor/editor.css?v={version}">')
         ui.add_body_html(_UNDO_KEYS)
-        drawer = create_layout(title or "TesterKit", fold_sidebar_below=_PHONE)
+        drawer = create_layout(title or "TesterKit", fold_sidebar_below=_FOLD)
         ui.query("body").classes("tk-editor", remove="bg-slate-50")
         ui.on("tk_undo_key", lambda e: on_redo() if e.args else on_undo())
         self._on_file, self._on_tab = on_file, on_tab
@@ -254,7 +257,7 @@ class EditorFrame:
         self.element = ui.element("div").classes("tk-frame")
         with self.element:
             with ui.element("div").classes("tk-top"):
-                _icon_button("menu", "Navigation", drawer.toggle, "tk-phone")
+                _icon_button("menu", "Navigation", drawer.toggle, "tk-navbtn")
                 self.file: ui.select | None = None
                 if files is not None:
                     self.file = ui.select(
@@ -277,7 +280,10 @@ class EditorFrame:
                     button("New", on_new).classes("tk-desk")
                 self._undo = _icon_button("undo", "Undo", on_undo, "tk-undo")
                 self._redo = _icon_button("redo", "Redo", on_redo, "tk-desk")
-                self._left = button("", on_problems).classes("tk-warnbtn")
+                self._left = button("", on_problems).classes("tk-warnbtn tk-left")
+                with self._left:
+                    self._left_count = ui.label("")
+                    ui.label("left").classes("tk-left-word")
                 self._left.set_visibility(False)
                 self._save = button("Save", on_save, primary=True)
             self._tab_bar = ui.element("div").classes("tk-tabs")
@@ -354,5 +360,7 @@ class EditorFrame:
         self._save.set_enabled(can_save)
         self._save.props["title"] = "" if can_save else save_hint
         self._save.update()
-        self._left.text = f"{left} left"
+        self._left_count.text = str(left)
+        self._left.props["aria-label"] = f"{left} left"
+        self._left.update()
         self._left.set_visibility(left > 0)

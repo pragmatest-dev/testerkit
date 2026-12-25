@@ -21,13 +21,12 @@ body.tk-editor{
 body.tk-editor .tk-frame,body.tk-editor .tk-card,body.tk-editor .tk-menu{
   color:var(--ink);font:13px/1.45 var(--ui);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;
 }
-@media (prefers-color-scheme:dark){
-  body.tk-editor{
-    --page:#1a1e23;--raise:#22272e;--sunk:#15181c;--line:#343b44;--line2:#4b545f;--ink:#faf7f2;--mute:#b7bdc5;
-    --faint:#969ea8;--band:#2f3a46;--rail:#faf7f2;--act:#56a6ff;--actbg:#1c344f;--actfg:#0c1826;--pass:#5fd08a;
-    --passbg:#1b3d29;--fail:#ff7d95;--failbg:#4a1d29;--warn:#fbbf55;--warnbg:#46330f;--dot:#a7b1bd;
-    --shadow:0 1px 2px #0006,0 8px 28px #0007;color-scheme:dark;
-  }
+/* dark only when the app is: NiceGUI marks the body */
+body.body--dark.tk-editor{
+  --page:#1a1e23;--raise:#22272e;--sunk:#15181c;--line:#343b44;--line2:#4b545f;--ink:#faf7f2;--mute:#b7bdc5;
+  --faint:#969ea8;--band:#2f3a46;--rail:#faf7f2;--act:#56a6ff;--actbg:#1c344f;--actfg:#0c1826;--pass:#5fd08a;
+  --passbg:#1b3d29;--fail:#ff7d95;--failbg:#4a1d29;--warn:#fbbf55;--warnbg:#46330f;--dot:#a7b1bd;
+  --shadow:0 1px 2px #0006,0 8px 28px #0007;color-scheme:dark;
 }
 /* The page is exactly the window: the frame fills what the app's header and sidebar leave. */
 body.tk-editor .q-page-container{box-sizing:border-box;height:100dvh}
@@ -146,7 +145,8 @@ body.tk-editor .q-btn.tk-ico.tk-sm{width:27px;min-width:27px}
   body.tk-editor .q-btn.tk-btn.disabled{opacity:.4!important}
   body.tk-editor .q-btn.tk-btn:focus-visible{outline:2px solid var(--act)!important;outline-offset:1px}
 }
-body.tk-editor .q-btn.tk-phone{display:none}
+body.tk-editor .q-btn.tk-phone,body.tk-editor .q-btn.tk-navbtn{display:none}
+body.tk-editor .q-btn.tk-left .q-btn__content{gap:4px}
 
 /* chips */
 body.tk-editor .tk-chip{display:inline-flex;align-items:center;gap:4px;height:19px;padding:0 6px;border-radius:5px;background:var(--sunk);color:var(--mute);font-size:12px;white-space:nowrap}
@@ -194,6 +194,8 @@ body.tk-editor .tk-actions{display:flex;flex-wrap:nowrap;gap:8px;justify-content
 body.tk-editor .tk-problem{display:flex;flex-wrap:nowrap;gap:10px;align-items:center;width:100%;padding:9px 4px;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
 body.tk-editor .tk-problem:first-of-type{margin-top:8px}
 body.tk-editor .tk-problem:hover{color:var(--act)}
+body.tk-editor .tk-problem.tk-before{color:var(--mute)}
+body.tk-editor .tk-card h2~h2{margin-top:18px;color:var(--mute)}
 body.tk-editor .tk-problem-text{flex:1;min-width:0;overflow-wrap:anywhere}
 
 /* 1180 px and narrower: a narrower panel */
@@ -201,12 +203,16 @@ body.tk-editor .tk-problem-text{flex:1;min-width:0;overflow-wrap:anywhere}
   body.tk-editor .tk-frame{grid-template-columns:minmax(0,1fr) 340px}
 }
 
+/* the app's own navigation folds away: nothing keeps room for it */
+@media (max-width:1180px){
+  body.tk-editor .q-header{left:0!important;width:100%!important}
+  body.tk-editor .q-page-container{padding-left:0!important}
+  body.tk-editor .q-btn.tk-navbtn{display:inline-flex}
+}
+
 /* phone */
 @media (max-width:820px){
   body.tk-editor .tk-frame,body.tk-editor .tk-card{font-size:14px}
-  /* the app's own navigation folds away: nothing keeps room for it */
-  body.tk-editor .q-header{left:0!important;width:100%!important}
-  body.tk-editor .q-page-container{padding-left:0!important}
   body.tk-editor .q-btn.tk-phone{display:inline-flex}
   body.tk-editor .q-btn.tk-desk,body.tk-editor .tk-desk{display:none!important}
   body.tk-editor .tk-phone-hint{display:block}
@@ -242,4 +248,11 @@ body.tk-editor .tk-problem-text{flex:1;min-width:0;overflow-wrap:anywhere}
   body.tk-editor .tk-bodies{grid-template-rows:auto}
   body.tk-editor .tk-dialog .q-dialog__inner{padding:0;align-items:flex-end}
   body.tk-editor .tk-dialog .q-card.tk-card{width:100%;max-width:100%!important;border-radius:16px 16px 0 0}
+}
+
+/* the narrowest phones: the count alone, so the file picker keeps its room */
+@media (max-width:380px){
+  body.tk-editor .tk-left-word{display:none}
+  body.tk-editor .q-btn.tk-left{min-width:38px;padding:0 6px}
+  body.tk-editor .tk-top{padding:0 8px;gap:4px}
 }

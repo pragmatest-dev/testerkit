@@ -118,18 +118,25 @@ def save_dialog(files: Sequence[FileDiff], on_save: Callable[[], Any]) -> ui.dia
     return dialog
 
 
-def problem_list(problems: Sequence[Problem], on_pick: Callable[[Problem], Any]) -> ui.dialog:
-    """List what is still needed; picking one closes the list and calls ``on_pick``."""
+def problem_list(
+    problems: Sequence[Problem],
+    on_pick: Callable[[Problem], Any],
+    *,
+    before: Sequence[Problem] = (),
+) -> ui.dialog:
+    """List what is still needed; picking one closes the list and calls ``on_pick``.
+
+    ``before`` are the problems that were there before the changes; they follow, muted.
+    """
     dialog, card = _dialog()
 
     def pick(problem: Problem) -> Any:
         dialog.close()
         return on_pick(problem)
 
-    with card:
-        _heading("Still needed")
-        for problem in problems:
-            row = ui.element("button").classes("tk-problem")
+    def rows(found: Sequence[Problem], tone: str = "") -> None:
+        for problem in found:
+            row = ui.element("button").classes(f"tk-problem {tone}".strip())
             row.props["type"] = "button"
             row.on("click", lambda _, problem=problem: pick(problem))
             with row:
@@ -137,5 +144,13 @@ def problem_list(problems: Sequence[Problem], on_pick: Callable[[Problem], Any])
                     ui.html(icon_svg(problem.kind), sanitize=False, tag="span")
                 ui.label(problem.text).classes("tk-problem-text")
                 ui.label(problem.file).classes("tk-mute")
+
+    with card:
+        if problems:
+            _heading("Still needed")
+            rows(problems)
+        if before:
+            _heading("Already there before your changes")
+            rows(before, "tk-before")
     dialog.open()
     return dialog
