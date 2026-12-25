@@ -90,8 +90,8 @@ The editor changes a station file. The bar above has the station dropdown, **Set
 
 One card for each role: the instrument, its address, how much of its calibration period
 has gone, and its channels with the pins that fixtures wire to them. The calibration is
-that of the asset file with the role's definition and serial number; the card says when
-there is no serial number or no such file. A card marked **simulated** has `mock: true`,
+that of the asset file with the role's definition and serial number, the one a run
+takes; the card says when there is no serial number or no such file. A card marked **simulated** has `mock: true`,
 and a dashed one comes from the station this one builds on. **+ Add an instrument** adds
 a role named `new_role`.
 
@@ -99,8 +99,8 @@ Pick a card to set it up:
 
 | Tab | What you do there |
 |---|---|
-| Settings | Choose the instrument definition, or a type when it is not in the list; the address, serial number and driver; whether to use it for real or always simulate it. |
-| Simulated readings | What each method answers when a run is simulated, with an optional spread around a number. |
+| Settings | Choose the instrument definition, or a type when it is not in the list; the address, serial number (type it, or pick the serial number of an asset from the field's list) and driver; whether to use it for real or always simulate it. Turning simulation off removes what turning it on copied from the base station. |
+| Simulated readings | What each method answers when a run is simulated, with an optional spread around a number. An answer that is text stays text. In a new reading, `true` and `false` are read as such, digits with a leading zero stay text, and a number is a number. |
 | Used by | The fixture connections that go through this role. |
 | YAML | The file as it will be saved. |
 
@@ -109,6 +109,9 @@ characters that a name cannot have become `_`.
 
 A role cannot be renamed or deleted while something names it: a fixture's wiring, a
 station asset, a sequence, a profile or a test sidecar. The note says which. Python tests that ask for a role by name are not searched, so check them yourself.
+A change to a role that comes from the base station copies the role into this file,
+and the note says how many lines were copied.
+
 A role that comes from the base station is renamed there; deleting it here writes
 `name: null`, and **Settings** offers to bring it back. A role that this file replaces has
 a button that returns it to the base's.

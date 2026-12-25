@@ -102,8 +102,8 @@ has a maker, a model and a type.
 
 | Part of the page | What you do there |
 |---|---|
-| Ranges | One row per thing it measures or supplies. Type **From** and **To** in the row, with a prefix if you like (`100u`, `1.5 M`). The ruler marks the values your parts' specs ask for, red when outside the range. |
-| Range panel | What it is, whether it measures or supplies it, From, To and unit; accuracy, with what it comes to at the whole, half and a tenth of the range; the part specs that ask for it; the file. |
+| Ranges | One row per thing it measures or supplies. Type **From** and **To** in the row, with a prefix if you like (`100u`, `1.5 M`). The ruler marks each value that the condition rows of your parts' specs ask for, red when outside the range. A typed value with a unit (`5 mV`) is refused: the unit is picked separately. |
+| Range panel | What it is, whether it measures or supplies it, From, To and unit; accuracy, with what it comes to at the whole, half and a tenth of the range, or why there is no table; the part specs that ask for it; the file. |
 | Channels | Each channel's terminals, connector and ground. |
 | Channel panel | Label, terminals, connector, ground, the fixture wires on it, and its name in the title. |
 | Settings | The file name (in the title), name, maker, model, type, driver, datasheet, description, the definition it builds on, and the stations that have one. |
@@ -112,15 +112,20 @@ A row shows the first signal of a capability. Its other signals, conditions,
 attributes and spec bands are in the file and the YAML tab; change them in a text
 editor.
 
+**Changing what a range is.** When the new function's unit has the same base unit, the
+numbers stay. Otherwise the range's ends, accuracy, resolution and spec bands are
+cleared, the note says so, and Undo brings them back.
+
 **Building on another definition.** Inherited rows are in italics. A file that
 states no capabilities of its own gets the whole list copied into it when you
-change one. A channel you delete from an inherited definition is left out with
+change one, and the note says how many lines. A channel you delete from an inherited definition is left out with
 `name: null`, and Settings offers to take it back.
 
 **Renaming and deleting a channel.** A channel that a fixture connection or a
 sequence step names, also through a definition that builds on this one, is not
 renamed or deleted. An inherited channel is renamed where it is declared. Renaming
 or deleting a channel also changes the `channels:` lists of the capabilities.
+Deleting the only channel of a capability is refused; delete that range first.
 
 **Renaming the file.** A file that a station role, an asset, a fixture or another
 definition names is not renamed; the note names them.

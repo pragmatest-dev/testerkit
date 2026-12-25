@@ -146,6 +146,9 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
 - 2026-12-25: phase 2 built (assets, instrument definitions, stations). Editors use the loaders' own reading of
   references (`ui/editor/references.py`, `store.fixture_fits_station`). Where the mockup refuses something the
   code accepts (asset dates and duplicate serial while typing, range From at or above To), the code's rules win.
+- 2026-12-25: asset, instrument and station review findings fixed. Typed text and the cursor are kept across
+  a redraw (`ui/editor/keep.py`). A new file can be dropped. Still open for the owner: values that can never
+  be right, deleting saved stations and definitions, and the roles of a new station.
 
 ## Log
 

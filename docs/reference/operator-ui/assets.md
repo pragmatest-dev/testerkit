@@ -21,7 +21,7 @@ The tabs narrow the list: **All**, **Due or overdue** (due within 30 days, or pa
 
 **New**, or **+ Add a physical item**, starts an item named `new_item` (then
 `new_item_2`, and so on) as a copy of the first instrument definition. It cannot be
-saved until it has a serial number.
+saved until it has a serial number. **Drop this new file** takes it away again.
 
 ## The panel
 
@@ -37,8 +37,11 @@ station's calibration dates or computer name, and the note says so.
 
 The file name is the title of the panel. Type another to rename the file.
 
-The overdue line of an instrument says that production runs stop when the
-`production` phase requires instruments in calibration.
+When the `production` phase requires instruments in calibration, an instrument that is
+overdue or has no due date says that production runs stop.
+
+Changing the serial number of an item, or deleting it, is allowed while a station
+names it; the note names the places that still do.
 
 ## Saving
 

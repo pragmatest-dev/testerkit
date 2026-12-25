@@ -105,6 +105,11 @@ copies it into this part. Deleting one leaves it out of this part, and Settings
 offers to take it back. Choosing another part to build on, or none, says how many
 specs and pins are gone, with Undo.
 
+**Dropping a new file.** A file that was never saved has **Drop this new file** in
+Settings (an asset has it in its panel, in place of Delete). The drop is one undo step
+and leaves your other unsaved changes. It is refused while another unsaved change uses
+the file, and the note names that file.
+
 **Renaming the file.** Type another name in the title of Settings. The file's text
 is kept as it is, and Save shows one rename. A file that another part builds on, or
 that a fixture lists under `parts:`, is not renamed; the note names those files.
@@ -132,6 +137,9 @@ cannot be told apart from another reading with the same time and value. A readin
 is used only when its step and measurement name have only ever referred to one
 spec, and a spec shows none when its readings were recorded in different units.
 No readings are shown when two parts have the same part number.
+
+**Typing.** Text you have typed and the cursor stay while the page redraws, also when
+you tab on before the redraw. The left and right arrow keys move along a row of tabs.
 
 **Save looks off** when nothing has changed, or while your changes add a problem
 that `testerkit validate` would report. Pressing it then says why. The **left**
