@@ -986,7 +986,7 @@ class InstrumentPool:
                         run_id=self._run_id,
                         role=role,
                         definition=record.definition,
-                        serial_number=record.info.serial if record.info else None,
+                        serial_number=record.recorded_serial(),
                     )
                 )
             disconnect(inst, role, address)
@@ -1051,7 +1051,7 @@ class InstrumentPool:
                 protocol=record.protocol,
                 manufacturer=record.info.manufacturer if record.info else None,
                 model=record.info.model if record.info else None,
-                serial_number=record.info.serial if record.info else None,
+                serial_number=record.recorded_serial(),
                 firmware=record.info.firmware if record.info else None,
                 cal_due=record.cal_due_iso(),
                 cal_last=(

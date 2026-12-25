@@ -196,45 +196,47 @@ def identity_mismatch_message(role: str, mismatches: list[str], resource_name: s
 
 
 def _identity_text(inst: Any, name: str) -> str | None:
-    """The text a driver holds under *name*; ``None`` when it has none or reading it fails."""
+    """What a driver holds under *name* as text; ``None`` when it has none or reading it fails."""
     try:
         value = getattr(inst, name, None)
     except Exception as exc:  # a property may ask the instrument and raise its library's error
         logger.debug("Could not read %s: %s", name, exc)
         return None
+    if isinstance(value, int) and not isinstance(value, bool):  # a model or serial kept as a number
+        value = str(value)
     return value if isinstance(value, str) and value.strip() else None
 
 
-def get_instrument_info(inst: Any) -> InstrumentInfo | None:
-    """The identity a connected instrument clearly reports, or ``None``.
+def get_instrument_info(inst: Any) -> tuple[InstrumentInfo | None, bool]:
+    """What a connected instrument reports about itself, and whether that is clear.
 
     Drivers come from any library, so nothing is known about their names: ``model`` can be a
-    setting, ``serial`` a port and ``query`` a call that is not SCPI. An identity is taken only
-    when it is clear: text in ``manufacturer`` together with ``model`` or ``serial`` (PyMeasure,
-    Lantz, qcodes patterns), or a ``*IDN?`` reply in the form of IEEE 488.2. Anything else,
-    an error included, means that the instrument reports none; it never raises.
+    setting, ``serial`` a port and ``query`` a call that is not SCPI. The identity is clear, so
+    that a difference may stop a run, only with a manufacturer and a model, from the driver's
+    attributes (PyMeasure, Lantz, qcodes patterns) or from an ``*IDN?`` reply of the four fields
+    that IEEE 488.2 defines. Anything else with a manufacturer is only recorded. An error means
+    that the instrument reports nothing; this never raises.
     """
     names = ("manufacturer", "model", "serial", "firmware")
     fields = {name: _identity_text(inst, name) for name in names}
+    if fields["serial"] == "0":
+        fields["serial"] = None  # as in an *IDN? reply
     if fields["manufacturer"] and (fields["model"] or fields["serial"]):
-        return InstrumentInfo.model_validate(fields)
-    if not hasattr(inst, "query"):
-        return None
-    from testerkit.instruments.discovery import parse_idn
+        return InstrumentInfo.model_validate(fields), bool(fields["model"])
+    from testerkit.instruments.discovery import is_standard_idn, parse_idn
 
     try:
         reply = inst.query("*IDN?")
-    except Exception as exc:
+    except Exception as exc:  # no query method included
         logger.debug("Could not query instrument info: %s", exc)
-        return None
-    # A SCPI error reply ('-113,"Undefined header"') has one comma, an identity three; a few
-    # instruments leave the last field out.
+        return None, False
+    # A SCPI error reply ('-113,"Undefined header"') has one comma.
     if not isinstance(reply, str) or reply.count(",") < 2:
-        return None
+        return None, False
     info = parse_idn(reply)
-    if info.serial == "0":  # IEEE 488.2: 0 stands for "not available"
-        info.serial = None
-    return info if info.manufacturer and (info.model or info.serial) else None
+    if not (info.manufacturer and (info.model or info.serial)):
+        return None, False
+    return info, is_standard_idn(reply) and bool(info.model)
 
 
 def read_reported_cal_due(driver: Any) -> date | None:
@@ -336,17 +338,22 @@ def check_identity(
         IdentityMismatch: The instrument reports an identity that differs from *expected*.
     """
     record.reported_cal_due = read_reported_cal_due(driver)
-    actual_info = get_instrument_info(driver)
+    actual_info, clear = get_instrument_info(driver)
     compared = InstrumentInfo()
     if actual_info is not None:
-        if expected.serial and not actual_info.model:
-            actual_info.serial = None  # without a model, ``serial`` can be a port: keep the pin
+
+        def counts(declared: str | None, reported: str | None) -> bool:
+            """An unclear identity can confirm what is declared, never contradict it."""
+            return bool(declared and reported) and (clear or _same(str(declared), reported))
+
+        compared = InstrumentInfo(
+            model=expected.model if counts(expected.model, actual_info.model) else None,
+            serial=expected.serial if counts(expected.serial, actual_info.serial) else None,
+        )
+        if expected.serial and not compared.serial:
+            actual_info.serial = None  # it can be a port: the declared one stands
         record.info = actual_info
         record.identity_reported = True
-        compared = InstrumentInfo(
-            model=expected.model if actual_info.model else None,
-            serial=expected.serial if actual_info.serial else None,
-        )
         verify_instrument_identity(role, actual_info, compared, record.resource_name)
     unverified = [
         label

@@ -99,7 +99,7 @@ def instrument_info_fields(rec: InstrumentRecord) -> dict[str, Any]:
     return {
         "manufacturer": info.manufacturer if info else None,
         "model": info.model if info else None,
-        "serial_number": info.serial if info else None,
+        "serial_number": rec.recorded_serial(),
         "firmware": info.firmware if info else None,
     }
 

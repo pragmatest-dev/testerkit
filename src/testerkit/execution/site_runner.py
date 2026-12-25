@@ -849,13 +849,13 @@ def _connector_for(
         try:
             identity = _check_shared_identity(record, inst_cfg, driver)
         except BaseException:
-            disconnect(driver, role)
+            disconnect(driver, role, record.resource_name)
             raise
         if not identity.mismatches:
             try:
                 _recover_switch_orphans(role, inst_cfg, driver, session_id, station_definition)
             except BaseException:
-                disconnect(driver, role)
+                disconnect(driver, role, record.resource_name)
                 raise
         return driver, identity
 
@@ -930,7 +930,7 @@ def _gate_shared_calibration(
         enforce_calibration(records, requirement, phase_rules(config).rules_phase)
     except ConfigError:
         for role, driver in drivers.items():
-            disconnect(driver, role)
+            disconnect(driver, role, records[role].resource_name if role in records else "")
         raise
 
 

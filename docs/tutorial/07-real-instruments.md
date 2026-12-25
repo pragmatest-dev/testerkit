@@ -265,9 +265,9 @@ instruments:
     resource_name: "TCPIP0::192.168.1.21::INSTR"
 ```
 
-The instrument identifies itself through text in the `manufacturer`, `model` and `serial` attributes of its driver (used when `manufacturer` is filled in with a model or a serial number), otherwise by answering `*IDN?` in the standard form `manufacturer,model,serial,firmware`. Model and serial number are compared ignoring case and surrounding spaces; the manufacturer is recorded, never compared.
+The instrument identifies itself through text in the `manufacturer`, `model` and `serial` attributes of its driver (used when `manufacturer` is filled in with a model or a serial number), otherwise by answering `*IDN?`. Model and serial number are compared ignoring case and surrounding spaces; the manufacturer is recorded, never compared.
 
-Any driver works, also one that reports no identity. Only a clear, different answer stops a run. A driver without these attributes, one that leaves them empty and one that raises an error or answers something else to `*IDN?` all count as reporting no identity.
+Any driver works, also one that reports no identity. Only a clear, different answer stops a run: a manufacturer with a model, from the attributes or from an `*IDN?` reply of the four standard fields `manufacturer,model,serial,firmware` (a serial of `0` means none). Any other answer, such as a serial with no model or a reply with more or fewer fields, can confirm what the role declares but never stops the run.
 
 The check runs before step 1, for every real role a selected test takes as an argument or a sequence step names. Take roles as test arguments (`def test_x(dmm)`) so they are connected and checked before step 1: a wrong instrument is then caught before the run starts. A role looked up by name in a test body (`instrument("dmm")`) connects and is checked the first time it is asked for; a mismatch there, or a role that cannot connect, errors that step and stops the run where it happens. A mismatch stops the run in every test phase, `development` included, and names the role, what was expected, what was found and the resource:
 

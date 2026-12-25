@@ -18,12 +18,12 @@ from pydantic import BaseModel
 from testerkit.config_errors import ConfigError
 from testerkit.execution.phase_policy import RequirementInForce
 from testerkit.instruments.lifecycle import (
-    check_identity,
+    get_instrument_info,
     load_and_connect,
     warn_cleanup_failed,
 )
 from testerkit.instruments.mocks import Mock
-from testerkit.models.instrument import InstrumentInfo, InstrumentRecord
+from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.part import PartDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.parts.loader import load_part_driver
@@ -193,11 +193,10 @@ def connect_fixture_driver(fixture: FixtureDefinition, *, mocked: bool) -> Any |
         ) from exc
 
 
-def read_fixture_reported_serial(fixture: FixtureDefinition, driver: Any) -> str | None:
+def read_fixture_reported_serial(driver: Any) -> str | None:
     """The serial a connected fixture driver reports, or ``None`` when it reports none."""
-    record = _fixture_record(fixture)
-    check_identity(driver, fixture.id, record, InstrumentInfo())
-    return record.info.serial
+    info, clear = get_instrument_info(driver)  # a serial from an unclear identity can be a port
+    return info.serial if info is not None and clear else None
 
 
 def _fixture_record(fixture: FixtureDefinition) -> InstrumentRecord:

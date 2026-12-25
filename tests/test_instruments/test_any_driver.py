@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import warnings
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
+from pyvisa.resources import MessageBasedResource
 
+from testerkit.execution.identity import read_fixture_reported_serial
+from testerkit.execution.run_scope import instrument_info_fields
 from testerkit.instruments.base import Instrument
 from testerkit.instruments.lifecycle import IdentityMismatch, check_identity, disconnect
+from testerkit.instruments.visa import VisaInstrument
 from testerkit.models.instrument import InstrumentInfo, InstrumentRecord
 
 
@@ -76,6 +81,22 @@ class PropertyRaises:
         raise VisaIOError("VI_ERROR_TMO")
 
 
+class QueryPropertyRaises:
+    @property
+    def query(self) -> str:
+        raise VisaIOError("VI_ERROR_TMO")
+
+
+class AnswersToAnyName:
+    def __getattr__(self, name: str) -> str:
+        raise KeyError(name)
+
+
+class ErrorTextWithCommas:
+    def query(self, command: str) -> str:
+        return "ERROR, unknown command, try HELP"
+
+
 class NeverFilledIn(Instrument):
     def connect(self) -> None: ...
 
@@ -111,6 +132,9 @@ def _record() -> InstrumentRecord:
         SerialIsAPort,
         MethodsNotFields,
         PropertyRaises,
+        QueryPropertyRaises,
+        AnswersToAnyName,
+        ErrorTextWithCommas,
         NeverFilledIn,
     ],
 )
@@ -134,10 +158,96 @@ def test_nothing_declared_and_nothing_reported_says_nothing() -> None:
         )
 
 
-@pytest.mark.parametrize("reply", ["Acme,OTHER,SN1,1.0", "Acme,M1,SN9,1.0", "Acme,M1,SN9"])
+@pytest.mark.parametrize("reply", ["Acme,OTHER,SN1,1.0", "Acme,M1,SN9,1.0", "Acme,M1,SN9,"])
 def test_a_clear_different_identity_stops(reply: str) -> None:
     with pytest.raises(IdentityMismatch):
         check_identity(Answers(reply), "dmm", _record(), _DECLARED)
+
+
+class Attributes:
+    def __init__(self, model: Any, serial: Any) -> None:
+        self.manufacturer = "Acme"
+        self.model = model
+        self.serial = serial
+
+
+@pytest.mark.parametrize(("model", "serial"), [("OTHER", "SN1"), ("M1", "SN9"), ("M1", 999)])
+def test_a_clear_different_identity_in_the_attributes_stops(model: Any, serial: Any) -> None:
+    with pytest.raises(IdentityMismatch):
+        check_identity(Attributes(model, serial), "dmm", _record(), _DECLARED)
+
+
+def test_a_model_and_serial_kept_as_numbers_are_read_as_text() -> None:
+    record = InstrumentRecord(role="dmm", resource_name="R1", serial_number="123")
+    declared = InstrumentInfo(model="2400", serial="123")
+
+    assert check_identity(Attributes(2400, 123), "dmm", record, declared) == declared
+    assert record.identity_source() == "reported"
+
+
+def test_an_unclear_identity_can_confirm_but_not_contradict() -> None:
+    record = _record()
+    check_identity(Answers("Acme, Inc.,M1,SN1,1.0"), "dmm", record, InstrumentInfo(serial="M1"))
+    assert record.info.serial == "M1"  # five fields: which is which is a guess, and it agreed
+
+    with pytest.warns(UserWarning, match="model / serial number was not verified"):
+        check_identity(Answers("Acme, Inc.,M1,SN1,1.0"), "dmm", _record(), _DECLARED)
+
+    with pytest.warns(UserWarning, match="declared model was not verified"):
+        check_identity(Attributes(None, "SN1"), "dmm", record, _DECLARED)
+    assert record.identity_source() == "reported"
+
+
+def test_the_run_records_the_serial_from_the_file_but_not_for_a_mock() -> None:
+    record = _record()
+    assert instrument_info_fields(record)["serial_number"] == "SN1"
+    record.mocked = True
+    assert instrument_info_fields(record)["serial_number"] is None
+
+
+@pytest.mark.parametrize(
+    ("driver", "serial"),
+    [
+        (Attributes("M1", "FX7"), "FX7"),
+        (SerialIsAPort(), None),
+        (Answers("Acme,M1,FX7,1.0"), "FX7"),
+        (ErrorTextWithCommas(), None),
+        (Plain(), None),
+    ],
+)
+def test_a_fixture_serial_is_read_only_from_a_clear_identity(
+    driver: Any, serial: str | None
+) -> None:
+    assert read_fixture_reported_serial(driver) == serial
+
+
+@pytest.mark.parametrize(
+    ("reply", "model"), [('-113,"Undefined header"', None), ("Acme,M1,0,1.0", "M1")]
+)
+def test_a_visa_driver_takes_only_a_standard_reply(
+    monkeypatch: pytest.MonkeyPatch, reply: str, model: str | None
+) -> None:
+    resource = MagicMock(spec=MessageBasedResource)
+    manager = MagicMock()
+    manager.open_resource.return_value = resource
+    resource.query.return_value = reply
+    monkeypatch.setattr("testerkit.instruments.visa.pyvisa.ResourceManager", lambda: manager)
+    driver = VisaInstrument("GPIB0::1::INSTR")
+    driver.connect()
+
+    assert (driver.model, driver.serial) == (model, None)
+    with pytest.warns(UserWarning, match="serial number was not verified"):
+        check_identity(driver, "dmm", _record(), _DECLARED)
+
+
+@pytest.mark.parametrize("stop", [KeyboardInterrupt, SystemExit])
+def test_a_stop_during_disconnect_still_gets_through(stop: type[BaseException]) -> None:
+    class Stopped:
+        def disconnect(self) -> None:
+            raise stop
+
+    with pytest.raises(stop):
+        disconnect(Stopped(), "dmm")
 
 
 @pytest.mark.parametrize("reply", ["Acme,M1,0,1.0", "Acme,M1,,1.0"])

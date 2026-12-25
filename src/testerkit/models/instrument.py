@@ -172,6 +172,11 @@ class InstrumentRecord(BaseModel):
             return "reported"
         return "config" if self.serial_number else "none"
 
+    def recorded_serial(self) -> str | None:
+        """The serial number a run records: the reported one, else the role's pin. A mock is not
+        the pinned unit, so it records none."""
+        return self.info.serial or (None if self.mocked else self.serial_number)
+
     def cal_source(self) -> SourceWord:
         """Where the calibration date came from: the driver, an asset record, or nowhere."""
         if self.reported_cal_due:
