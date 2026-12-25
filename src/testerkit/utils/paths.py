@@ -12,6 +12,8 @@ from __future__ import annotations
 from enum import StrEnum
 from pathlib import Path
 
+from testerkit.utils import pending
+
 
 class ResourceType(StrEnum):
     """Types of resources in the TesterKit ecosystem."""
@@ -44,7 +46,7 @@ def get_search_paths(
         List containing the single path for this resource type, if it exists.
     """
     path = _resolve_root(project_root) / resource_type.value
-    if path.is_dir():
+    if pending.is_dir(path):
         return [path]
     return []
 

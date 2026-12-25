@@ -9,7 +9,8 @@ import yaml
 from pydantic import ValidationError
 
 from testerkit.schema_export import FileType
-from testerkit.store import FILE_LOADERS, detect_file_type
+from testerkit.store import FILE_LOADERS, detect_file_type, load_catalog_entry
+from testerkit.utils import pending
 
 
 def validate_yaml(
@@ -31,47 +32,55 @@ def validate_yaml(
     Returns:
         List of error strings (empty means valid).
     """
+    errors = yaml_errors(
+        path, file_type=file_type, catalog_dir=catalog_dir, project_root=project_root
+    )
+    return [line for error in errors for line in error_lines(error)]
+
+
+def yaml_errors(
+    path: Path,
+    *,
+    file_type: FileType | None = None,
+    catalog_dir: Path | None = None,
+    project_root: Path | None = None,
+) -> list[Exception]:
+    """:func:`validate_yaml`, giving each failure as the exception raised."""
     resolved_type = file_type or detect_file_type(path, project_root=project_root)
 
     if resolved_type is None:
-        if not path.exists():
-            return [f"File not found: {path}"]
+        if not pending.exists(path):
+            return [ValueError(f"File not found: {path}")]
         return [
-            "Could not determine the file type: place the file under "
-            "instruments/, parts/, stations/, fixtures/, assets/, profiles/ or sequences/"
+            ValueError(
+                "Could not determine the file type: place the file under "
+                "instruments/, parts/, stations/, fixtures/, assets/, profiles/ or sequences/"
+            )
         ]
 
     if resolved_type == "instrument":
-        return _validate_catalog(path, catalog_dir)
+        return _run_loader(lambda p: load_catalog_entry(p, catalog_dir=catalog_dir), path)
 
     loader = FILE_LOADERS.get(resolved_type)
     if loader is None:
-        return [f"Unknown file type: {resolved_type!r}"]
+        return [ValueError(f"Unknown file type: {resolved_type!r}")]
     return _run_loader(loader, path)
 
 
-def _run_loader(loader: Callable, path: Path) -> list[str]:
-    """Run a loader and return validation errors."""
+def error_lines(exc: Exception) -> list[str]:
+    """A failure as ``validate`` prints it."""
+    if isinstance(exc, ValidationError):
+        return _format_validation_error(exc)
+    return [str(exc)]
+
+
+def _run_loader(loader: Callable, path: Path) -> list[Exception]:
+    """Run a loader and return its failure."""
     try:
         loader(path)
         return []
-    except ValidationError as exc:
-        return _format_validation_error(exc)
     except (yaml.YAMLError, OSError, ValueError) as exc:
-        return [str(exc)]
-
-
-def _validate_catalog(path: Path, catalog_dir: Path | None) -> list[str]:
-    """Validate a catalog entry using the full loader (handles inheritance)."""
-    from testerkit.store import load_catalog_entry
-
-    try:
-        load_catalog_entry(path, catalog_dir=catalog_dir)
-        return []
-    except ValidationError as exc:
-        return _format_validation_error(exc)
-    except (yaml.YAMLError, OSError, ValueError) as exc:
-        return [str(exc)]
+        return [exc]
 
 
 def _format_validation_error(exc: ValidationError) -> list[str]:

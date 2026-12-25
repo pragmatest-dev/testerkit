@@ -531,6 +531,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "benchmark/runner.py": "benchmark storage footprint",
     # Not data folders: configuration, documentation, skills, dashboards, locks.
     "store.py": "YAML configuration folders",
+    "utils/pending.py": "YAML configuration folders, with unsaved changes over them",
     "init.py": "project scaffolding",
     "execution/profile_steps.py": "test source files, read to match profile keys",
     "cli/validate.py": "YAML sequences",

@@ -37,7 +37,6 @@ import time
 import warnings
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext, suppress
-from contextvars import ContextVar
 from io import StringIO
 from pathlib import Path
 from typing import Any, Literal, Protocol, TypeVar
@@ -83,6 +82,7 @@ from testerkit.models.project import ProfileConfig, ProfileEntry, ProjectConfig
 from testerkit.models.sequence import SequenceConfig
 from testerkit.models.station import StationDefinition, StationInstrumentConfig
 from testerkit.models.test_config import FixtureDefinition, is_param_ref
+from testerkit.utils import pending
 from testerkit.utils.generators import GENERATORS, OLD_GENERATOR_FIXES, generate
 from testerkit.utils.paths import (
     _resolve_root,
@@ -92,18 +92,22 @@ from testerkit.utils.paths import (
     get_sequence_paths,
     get_station_paths,
 )
+from testerkit.utils.pending import pending_texts
 from testerkit.yaml_save import (
     NEW_FILE,
     StaleVersionError,
     UnwritableChangeError,
     YamlText,
     check_definition_id,
+    check_version,
     check_writable,
     dump_facts,
     file_version,
     patch_yaml,
     save_text,
+    text_diff,
     version_of,
+    with_line_endings,
     write_atomic,
     write_differences,
 )
@@ -225,6 +229,7 @@ __all__ = [
     "NEW_FILE",
     "StaleVersionError",
     "check_writable",
+    "version_of",
     "definition_file",
     "save_target",
     "definition_snapshot",
@@ -248,6 +253,19 @@ __all__ = [
     "merged_definition_files",
     "kind_yaml_files",
     "check_instrument_types",
+    # A file's own text (testerkit.editing)
+    "pending_texts",
+    "check_version",
+    "definition_diff",
+    "definition_path",
+    "definition_text",
+    "delete_definition_file",
+    "merged_content",
+    "new_definition_text",
+    "parse_definition_text",
+    "patched_definition_text",
+    "read_definition_bytes",
+    "write_definition_text",
 ]
 
 # =============================================================================
@@ -292,41 +310,31 @@ def _load_yaml_text(text: str, file: Path) -> Any:
         loader.dispose()
 
 
-# The text a save is about to write: the loaders read it in place of the file's, so it is
-# validated under the file's own path (its id, its project, its `base:`) before it is there.
-_PENDING: ContextVar[tuple[Path, str] | None] = ContextVar("_PENDING", default=None)
-
-
-@contextmanager
-def _pending_text(path: Path, text: str) -> Iterator[None]:
-    token = _PENDING.set((path, text))
-    try:
-        yield
-    finally:
-        _PENDING.reset(token)
-
-
 def _file_text(path: Path) -> str:
-    pending = _PENDING.get()
-    if pending is not None and pending[0] == path:
-        return pending[1]
-    return path.read_text()
+    if not pending.is_pending(path):
+        return path.read_text()
+    text = pending.pending_text(path)
+    if text is None:
+        raise FileNotFoundError(f"No such file: {path}")
+    return text
 
 
 @contextmanager
 def _one_read(path: Path) -> Iterator[str]:
     """Read *path* once: its version, with the loaders reading those very bytes inside.
 
-    Text already pending for *path* stays. A file that cannot be decoded is left to the
-    loader, which names it in its error.
+    Text already pending for *path* stays; the version is the file's on disk, or the text's
+    when there is no file yet. A file that cannot be decoded is left to the loader, which
+    names it in its error.
     """
+    if pending.is_pending(path):
+        yield file_version(path) or version_of(_file_text(path).encode("utf-8"))
+        return
     data = path.read_bytes()
-    pending = _PENDING.get()
     text = None
-    if pending is None or pending[0] != path:
-        with suppress(UnicodeDecodeError):
-            text = data.decode("utf-8").replace("\r\n", "\n")
-    with _pending_text(path, text) if text is not None else nullcontext():
+    with suppress(UnicodeDecodeError):
+        text = data.decode("utf-8").replace("\r\n", "\n")
+    with pending_texts({path: text}) if text is not None else nullcontext():
         yield version_of(data)
 
 
@@ -401,9 +409,9 @@ def kind_yaml_files(kind_dir: Path) -> Iterator[Path]:
     The one walk behind every list, get, scan, run lookup and ``validate``.
     Yields nothing if *kind_dir* does not exist.
     """
-    if not kind_dir.is_dir():
+    if not pending.is_dir(kind_dir):
         return
-    if kind_dir.name == "stations" and any((kind_dir / "types").glob("*.yaml")):
+    if kind_dir.name == "stations" and pending.glob(kind_dir / "types", "*.yaml"):
         raise ConfigError(
             file=kind_dir / "types",
             problem="station types were removed",
@@ -412,7 +420,7 @@ def kind_yaml_files(kind_dir: Path) -> Iterator[Path]:
                 "delete stations/types/"
             ),
         )
-    for yaml_file in sorted(kind_dir.rglob("*.yaml")):
+    for yaml_file in pending.rglob(kind_dir, "*.yaml"):
         if not _is_skipped(yaml_file.relative_to(kind_dir).parts):
             yield yaml_file
 
@@ -425,7 +433,7 @@ def definition_files(directory: Path, *, project_root: Path | None = None) -> li
     """
     root = _resolve_root(project_root).resolve()
     files: list[Path] = []
-    for yaml_file in sorted(directory.rglob("*.yaml")):
+    for yaml_file in pending.rglob(directory, "*.yaml"):
         try:
             parts = yaml_file.resolve().relative_to(root).parts
         except ValueError:
@@ -479,7 +487,7 @@ def _resolve_save_path(
 
     # 2. Use first existing directory
     for search_dir in search_paths:
-        if search_dir.exists():
+        if pending.exists(search_dir):
             return search_dir / f"{entity_id}.yaml"
 
     # 3. The default directory
@@ -666,7 +674,7 @@ def load_project_file(project_root: Path) -> ProjectConfig:
         ConfigError: ``testerkit.yaml`` itself does not load.
     """
     path = project_root / "testerkit.yaml"
-    if not path.exists():
+    if not pending.exists(path):
         return ProjectConfig(name="testerkit")
     return _validate_yaml_file(ProjectConfig, path)
 
@@ -687,7 +695,7 @@ def load_project_config(project_root: Path | None = None) -> ProjectConfig:
         if ``testerkit.yaml`` is not present in the resolved root.
     """
     path = _resolve_root(project_root) / "testerkit.yaml"
-    if not path.exists():
+    if not pending.exists(path):
         return ProjectConfig(name="testerkit")
     return load_project(path)
 
@@ -701,7 +709,7 @@ def load_local_state(project_root: Path) -> LocalState:
     Tool state, not a definition: no file kind, no schema entry.
     """
     path = project_root / LOCAL_STATE_FILE
-    if not path.is_file():
+    if not pending.is_file(path):
         return LocalState()
     return _validate_yaml_file(LocalState, path)
 
@@ -745,7 +753,7 @@ def load_global_config(path: Path) -> GlobalConfig:
     the global home, mirroring the low-level ``load_*(path)`` carve-out
     documented above.
     """
-    if not path.exists():
+    if not pending.exists(path):
         return GlobalConfig()
     return _validate_yaml_file(GlobalConfig, path)
 
@@ -969,6 +977,8 @@ _BASE_LINE = re.compile(r"""^base:[ \t]*["']?([^\s"'#]+)""", re.MULTILINE)
 def declared_bases(path: Path) -> list[str]:
     """The `base:` a definition file that does not load declares, read from its text."""
     try:
+        if pending.is_pending(path):
+            return _BASE_LINE.findall(_file_text(path))
         return _BASE_LINE.findall(path.read_text(errors="replace"))
     except OSError:
         return []
@@ -1107,7 +1117,7 @@ def _sparse_definition_data(
     Raises:
         ConfigError: *inherited* is ``None``; the file's ``base:`` names no definition.
     """
-    own: dict[str, Any] = read_yaml(target_file) if target_file.exists() else {}
+    own: dict[str, Any] = read_yaml(target_file) if pending.exists(target_file) else {}
     if inherited is None:
         raise _base_not_found(target_file, new.get("base") or own.get("base"))
     base_data = dump_facts(inherited, exclude=exclude)
@@ -1253,7 +1263,7 @@ def _save_definition(
     """
 
     def change(before: str) -> str:
-        with _pending_text(path, before):
+        with pending_texts({path: before}):
             current = load_strict(loader, path)
         doc: dict[str, Any] = _load_yaml_text(before, path) or {}
         if keyed_maps and getattr(model, "base", None) != doc.get("base"):
@@ -1276,7 +1286,7 @@ def _save_definition(
         return patch_yaml(before, doc, path, _YAML_TEXT)
 
     def check(after: str) -> None:
-        with _pending_text(path, after):
+        with pending_texts({path: after}):
             load_strict(loader, path)
 
     return save_text(
@@ -1659,6 +1669,7 @@ def _load_with_inheritance(
     merge: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]],
     seen: list[str],
     files: list[Path] | None = None,
+    read: Callable[[Path], Any] | None = None,
 ) -> dict[str, Any]:
     """Recursive ``base:``-resolving YAML loader.
 
@@ -1671,7 +1682,7 @@ def _load_with_inheritance(
     ``base:`` that loops back is a ``ConfigError`` naming the chain. *files*, when given,
     collects each file visited, the definition first.
     """
-    data = read_yaml(path)
+    data = (read or read_yaml)(path)
     _require_mapping(data, path)
     entity_id = path.stem
     base_ref = data.get("base")
@@ -1708,6 +1719,7 @@ def _load_with_inheritance(
             merge=merge,
             seen=seen,
             files=files,
+            read=read,
         )
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
         # Name the base: the caller only knows the file that builds on it.
@@ -1978,7 +1990,7 @@ def _iter_loaded_catalog_entries(
     check duplicate ids with ``_unique_or_raise`` when they need to.
     """
     for cat_dir in cat_dirs:
-        if not cat_dir.exists():
+        if not pending.exists(cat_dir):
             continue
         for path in _iter_catalog_files(cat_dir):
             yield _load_catalog_file(path, cat_dir), path
@@ -2004,9 +2016,9 @@ def _iter_catalog_files(cat_dir: Path) -> Iterator[Path]:
     Yields nothing if *cat_dir* does not exist. Folders below *cat_dir* that
     hold Python code (an ``__init__.py``) are not descended into.
     """
-    if not cat_dir.exists():
+    if not pending.exists(cat_dir):
         return
-    for path in sorted(cat_dir.rglob("*.yaml")):
+    for path in pending.rglob(cat_dir, "*.yaml"):
         if _skip_catalog_file(path):
             continue
         folders = path.relative_to(cat_dir).parents
@@ -2019,7 +2031,7 @@ def _find_catalog_variants(base_path: Path) -> list[Path]:
     """Find catalog YAML files that inherit from the given base entry."""
     base_id = base_path.stem
     variants = []
-    for candidate in sorted(base_path.parent.glob("*.yaml")):
+    for candidate in pending.glob(base_path.parent, "*.yaml"):
         if candidate == base_path or ".variants." in candidate.name:
             continue
         try:
@@ -2039,7 +2051,7 @@ def find_catalog_dirs(*, project_root: Path | None = None) -> list[Path]:
     shipped in the package are templates, copied into a project, never looked up here.
     """
     catalog_dir = _resolve_root(project_root) / "instruments"
-    return [catalog_dir] if catalog_dir.is_dir() else []
+    return [catalog_dir] if pending.is_dir(catalog_dir) else []
 
 
 def _catalog_file_candidates(cat_dir: Path, name: str) -> list[Path]:
@@ -2052,11 +2064,11 @@ def _catalog_file_candidates(cat_dir: Path, name: str) -> list[Path]:
     results: list[Path] = []
 
     direct = cat_dir / f"{name}.yaml"
-    if direct.exists():
+    if pending.exists(direct):
         seen.add(direct.resolve())
         results.append(direct)
 
-    for path in cat_dir.rglob(f"{name}.yaml"):
+    for path in pending.rglob(cat_dir, f"{name}.yaml"):
         if _skip_catalog_file(path):
             continue
         if path.resolve() not in seen:
@@ -2438,6 +2450,10 @@ def _asset_signature(project_root: Path | None) -> tuple[tuple[str, int, int], .
 
 def _checked_assets(project_root: Path | None) -> _AssetSet:
     """Every asset with its file, and the cross-file errors; a broken file raises."""
+    if pending.any_pending():
+        # Unsaved text has no file time: nothing kept is served, and nothing is kept.
+        pairs = _load_asset_pairs(project_root)
+        return pairs, _asset_cross_errors(pairs, project_root)
     key = _resolve_root(project_root).resolve()
     signature = _asset_signature(project_root)
     cached = _ASSET_CACHE.get(key)
@@ -2835,6 +2851,134 @@ def format_file_inplace(path: Path) -> bool:
         path.write_text(formatted)
         return True
     return False
+
+
+# =============================================================================
+# A file's own text, for the editors (testerkit.editing)
+# =============================================================================
+
+_KIND_DIRS = {kind: folder for folder, kind in _KIND_FOLDERS.items()}
+
+_BASED_KINDS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "part": ("Part", _PART_KEYED_MAPS),
+    "station": ("Station", _STATION_KEYED_MAPS),
+    "fixture": ("Fixture", _FIXTURE_KEYED_MAPS),
+    "instrument": ("Instrument definition", _CATALOG_KEYED_MAPS),
+}
+
+
+def definition_path(kind: str, entity_id: str, project_root: Path) -> tuple[Path, bool]:
+    """The file of a definition of *kind* (or the project file) and whether it exists;
+    without one, where a new file goes.
+
+    Raises:
+        UnwritableChangeError: *entity_id* cannot name a file of this kind.
+        ConfigError: two files have the id.
+    """
+    check_definition_id(entity_id)
+    if kind == "project":
+        if entity_id != "testerkit":
+            raise UnwritableChangeError(
+                problem=f"the project file's id is 'testerkit', not {entity_id!r}",
+                fix="open ('project', 'testerkit')",
+            )
+        path = project_root / "testerkit.yaml"
+        return path, pending.is_file(path)
+    folder = project_root / _KIND_DIRS[kind]
+    found = find_definition_file(folder, entity_id)
+    return found or folder / f"{entity_id}.yaml", found is not None
+
+
+def read_definition_bytes(path: Path) -> bytes | None:
+    """A file's bytes, ``None`` when there is none."""
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def definition_text(data: bytes, path: Path) -> str:
+    """A file's bytes as text with LF line ends, the form pending and patched text takes."""
+    try:
+        return data.decode("utf-8").replace("\r\n", "\n")
+    except UnicodeDecodeError as exc:
+        raise ConfigError(problem=str(exc), file=path) from exc
+
+
+def parse_definition_text(text: str, path: Path) -> dict[str, Any]:
+    """What *text* itself states: no ``base:`` merged, generators as written."""
+    try:
+        data = _load_yaml_text(text, path) or {}
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        line = None if mark is None else mark.line + 1
+        raise ConfigError(file=path, line=line, problem=str(exc)) from exc
+    _require_mapping(data, path)
+    return data
+
+
+def merged_content(kind: str, path: Path) -> dict[str, Any]:
+    """What the file at *path* states with its ``base:`` chain merged, generators as written."""
+
+    def read(file: Path) -> dict[str, Any]:
+        return parse_definition_text(_file_text(file), file)
+
+    if kind not in _BASED_KINDS:
+        return read(path)
+    label, keyed_maps = _BASED_KINDS[kind]
+    folder = _kind_folder(path, _KIND_DIRS[kind])
+    find_base = (
+        _catalog_base_finder(folder)
+        if kind == "instrument"
+        else lambda ref, _: find_definition_file(folder, ref)
+    )
+    return _load_with_inheritance(
+        path,
+        label=label,
+        find_base=find_base,
+        merge=lambda base, variant: merge_definition(base, variant, keyed_maps),
+        seen=[],
+        read=read,
+    )
+
+
+def new_definition_text(content: dict[str, Any]) -> str:
+    """The text of a new file holding *content*."""
+    return dump_yaml(content) if content else ""
+
+
+def patched_definition_text(text: str, content: dict[str, Any], path: Path) -> str:
+    """*text* changed only where it must be to state *content*; see :func:`patch_yaml`."""
+    return patch_yaml(text, content, path, _YAML_TEXT)
+
+
+def definition_diff(path: Path, before: str, after: str) -> str:
+    """The change to *path* as a unified diff, as a save preview shows it."""
+    return text_diff(path, before, after)
+
+
+def write_definition_text(path: Path, text: str, *, original: bytes | None) -> bytes:
+    """Write *text* to *path* in one step and return the bytes written.
+
+    *original* is what the caller read: a file that differs or is gone is not written, and
+    its line ends are kept. ``None`` for a new file, which must not exist.
+
+    Raises:
+        StaleVersionError, UnwritableChangeError, OSError
+    """
+    if original is None:
+        data = text.encode("utf-8")
+        write_atomic(path, data, create=True)
+    else:
+        data = with_line_endings(original.decode("utf-8"), text).encode("utf-8")
+        write_atomic(path, data, version=version_of(original))
+    return data
+
+
+def delete_definition_file(path: Path, *, version: str) -> None:
+    """Delete *path*, unless it is no longer at *version*."""
+    check_version(path, version)
+    path.unlink()
 
 
 # =============================================================================

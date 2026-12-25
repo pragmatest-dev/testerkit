@@ -1022,7 +1022,7 @@ def _create(temporary: Path, target: Path) -> None:
             raise
 
 
-def _diff(path: Path, before: str, after: str) -> str:
+def text_diff(path: Path, before: str, after: str) -> str:
     lines = difflib.unified_diff(
         before.splitlines(keepends=True),
         after.splitlines(keepends=True),
@@ -1032,7 +1032,7 @@ def _diff(path: Path, before: str, after: str) -> str:
     return "".join(x if x.endswith("\n") else x + "\n" for x in lines)
 
 
-def _with_line_endings(original: str, after: str) -> str:
+def with_line_endings(original: str, after: str) -> str:
     """*after* with the line endings of *original*: a line it keeps keeps its own, and a new
     one takes the file's usual one."""
     old = original.split("\n")
@@ -1088,12 +1088,12 @@ def save_text(
         check(after)
     result = SaveResult(
         path=path,
-        diff=_diff(path, before, after),
+        diff=text_diff(path, before, after),
         version=None if data is None else version_of(data),
     )
     if preview or not changed:
         return result
-    written = (after if data is None else _with_line_endings(original, after)).encode("utf-8")
+    written = (after if data is None else with_line_endings(original, after)).encode("utf-8")
     # A caller that gave no version is still checked against what was read just now.
     write_atomic(path, written, version=result.version, create=data is None)
     return result.model_copy(update={"version": version_of(written)})

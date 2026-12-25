@@ -14,8 +14,10 @@ from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError, with_file
 from testerkit.execution.profile_steps import skip_effects
 from testerkit.execution.sequence import load_called
+from testerkit.models.config_problem import ConfigProblem
 from testerkit.models.names_and_units import reset_project_root, set_project_root
 from testerkit.schema_export import FileType
+from testerkit.utils import pending
 
 if TYPE_CHECKING:
     from testerkit.models.part import PartDefinition
@@ -97,6 +99,20 @@ class FileResult(BaseModel):
     status: Literal["OK", "FAIL"]
     errors: list[str] = Field(default_factory=list)
     previews: list[str] = Field(default_factory=list)
+    # The errors with their file, field and fix apart, for the editors.
+    problems: list[ConfigProblem] = Field(default_factory=list, exclude=True)
+
+    @classmethod
+    def failure(cls, file: Path, path: Path, errors: Sequence[Exception]) -> FileResult:
+        """The result for a *path* that failed, shown as *file*."""
+        from testerkit.validation import error_lines
+
+        return cls(
+            file=str(file),
+            status="FAIL",
+            errors=[line for error in errors for line in error_lines(error)],
+            problems=[ConfigProblem.from_error(error, path) for error in errors],
+        )
 
 
 class ValidationReport(BaseModel):
@@ -141,7 +157,7 @@ def _validate_project(
         scan_parts,
         scan_stations,
     )
-    from testerkit.validation import validate_yaml
+    from testerkit.validation import yaml_errors
 
     files: list[Path] = []
     paths = [root / p for p in paths]  # an absolute path stays itself
@@ -164,13 +180,13 @@ def _validate_project(
             files.extend(definition_files(root / dirname, project_root=root))
         # Also check testerkit.yaml in project root
         project_yaml = root / "testerkit.yaml"
-        if project_yaml.exists():
+        if pending.is_file(project_yaml):
             files.append(project_yaml)
 
     # Project-level checks: one id in two files, a project file shadowing a
     # shipped definition. A project file that does not load is reported on
     # ``testerkit.yaml`` alone: the scans read its units and names, so they wait.
-    project_errors: dict[Path, list[str]] = {}
+    project_errors: dict[Path, list[Exception]] = {}
     scanning = not paths or any(p.is_dir() for p in paths)
     project_yaml = root / "testerkit.yaml"
     project_problem = _project_problem(root)
@@ -178,11 +194,7 @@ def _validate_project(
         # Nothing else is checked: the scans and every file's checks read ``testerkit.yaml``.
         return ValidationReport(
             files=[
-                FileResult(
-                    file=str(_relative(project_yaml, root)),
-                    status="FAIL",
-                    errors=[project_problem],
-                )
+                FileResult.failure(_relative(project_yaml, root), project_yaml, [project_problem])
             ],
             failed=1,
             not_checked="fix testerkit.yaml first; other files were not checked",
@@ -206,11 +218,11 @@ def _validate_project(
                             problem=problem.problem,
                             fix=problem.fix,
                         )
-                        project_errors.setdefault(file, []).append(str(error))
+                        project_errors.setdefault(file, []).append(error)
             _check_duplicate_part_claims(root, project_errors)
         except ConfigError as exc:
             blamed = (exc.file or project_yaml).resolve()
-            project_errors.setdefault(blamed, []).append(str(exc))
+            project_errors.setdefault(blamed, []).append(exc)
 
     if scanning:
         _check_default_sequence(root, project_errors)
@@ -224,7 +236,7 @@ def _validate_project(
         # An error that opens with another file's path is that file's to report.
         errors = [
             err
-            for err in validate_yaml(f, file_type=file_type, project_root=root)
+            for err in yaml_errors(f, file_type=file_type, project_root=root)
             if not _belongs_elsewhere(err, f)
         ]
         kind = file_type or detect_file_type(f, project_root=root)
@@ -247,7 +259,7 @@ def _validate_project(
                     previews = previews or lines
                 previews = [*previews, *_skip_lines("", None, sequence, f)]
             except ValueError as exc:
-                errors = [str(exc)]
+                errors = [exc]
         if not errors and kind == "profile":
             try:
                 profile = load_profile(f)
@@ -258,35 +270,31 @@ def _validate_project(
                     # No sequence of its own: the run is a plain pytest run (Y201).
                     check_discovered_steps(f.stem, profile)
             except ConfigError as exc:
-                errors = [str(with_file(exc, f))]
+                errors = [with_file(exc, f)]
             except ValueError as exc:
-                errors = [str(exc)]
+                errors = [exc]
         if not errors and kind == "fixture":
             try:
                 _check_fixture_fits(root, f, stations)
             except ConfigError as exc:
-                errors = [str(with_file(exc, f))]
+                errors = [with_file(exc, f)]
         if not errors and kind == "station" and f.resolve() not in templates:
             try:
                 _check_station_roles(f, root)
             except ConfigError as exc:
-                errors = [str(exc)]
+                errors = [exc]
             else:
                 roles = load_station(f).instruments
-                errors = [str(clash) for clash in conftest_clashes(root, f, roles)]
+                errors = list(conftest_clashes(root, f, roles))
         if not errors:
             errors = [
                 err for err in project_errors.get(f.resolve(), []) if not _belongs_elsewhere(err, f)
             ]
-        status: Literal["OK", "FAIL"] = "FAIL" if errors else "OK"
-        report.files.append(
-            FileResult(
-                file=str(rel), status=status, errors=errors, previews=[] if errors else previews
-            )
-        )
         if errors:
+            report.files.append(FileResult.failure(rel, f, errors))
             report.failed += 1
         else:
+            report.files.append(FileResult(file=str(rel), status="OK", previews=previews))
             report.passed += 1
     return report
 
@@ -307,7 +315,7 @@ def _relative(path: Path, root: Path) -> Path:
     return path.relative_to(root) if path.is_relative_to(root) else path
 
 
-def _project_problem(root: Path) -> str | None:
+def _project_problem(root: Path) -> Exception | None:
     """What is wrong with ``testerkit.yaml`` itself, else ``None``.
 
     An error that blames another file (a profile that ``testerkit.yaml`` loads) is that
@@ -322,20 +330,20 @@ def _project_problem(root: Path) -> str | None:
         project_names_and_units()
     except ConfigError as exc:
         if exc.file is None or exc.file.resolve() == path:
-            return str(exc)
+            return exc
     except ValueError as exc:
-        return str(exc)
+        return exc
     return None
 
 
-def _belongs_elsewhere(error: str, file: Path) -> bool:
+def _belongs_elsewhere(error: Exception, file: Path) -> bool:
     """The error opens with the path of a different file: that file reports it."""
-    head, found, _ = error.partition(".yaml")
+    head, found, _ = str(error).partition(".yaml")
     named = Path(head + found)
     return bool(found) and named.is_absolute() and named.resolve() != file.resolve()
 
 
-def _check_duplicate_part_claims(root: Path, project_errors: dict[Path, list[str]]) -> None:
+def _check_duplicate_part_claims(root: Path, project_errors: dict[Path, list[Exception]]) -> None:
     """Two part files claiming one (part number, revision) fail, each naming the other (Y31)."""
     from testerkit.store import definition_files, load_part, select_part_file
 
@@ -357,7 +365,7 @@ def _check_duplicate_part_claims(root: Path, project_errors: dict[Path, list[str
             try:
                 select_part_file(ordered, part_number, revision)
             except ConfigError as exc:
-                project_errors.setdefault(first[0].resolve(), []).append(str(exc))
+                project_errors.setdefault(first[0].resolve(), []).append(exc)
 
 
 def _station_template_files(root: Path) -> set[Path]:
@@ -506,7 +514,7 @@ def _check_default_sequence(root, project_errors):
         return  # the project file itself does not load; validating testerkit.yaml reports that
     if not default:
         return
-    found = [path.stem for path in (root / "sequences").glob("**/*.yaml")]
+    found = [path.stem for path in pending.rglob(root / "sequences", "*.yaml")]
     if default in found:
         return
     error = ConfigError(
@@ -516,4 +524,4 @@ def _check_default_sequence(root, project_errors):
         fix=f"name an existing sequence ({', '.join(sorted(found)) or 'none found'}) "
         f"or add sequences/{default}.yaml",
     )
-    project_errors.setdefault((root / "testerkit.yaml").resolve(), []).append(str(error))
+    project_errors.setdefault((root / "testerkit.yaml").resolve(), []).append(error)
