@@ -15,6 +15,7 @@ import getpass
 import math
 import os
 from collections.abc import Callable, Collection
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from testerkit.config_errors import ConfigError
@@ -45,12 +46,14 @@ class ProfileError(Exception):
     """
 
 
-def load_project_defaults() -> ProjectConfig:
+def load_project_defaults(project_root: Path | None = None) -> ProjectConfig:
     """Load :class:`ProjectConfig` from ``testerkit.yaml``; defaults when the file is absent.
+
+    *project_root* defaults to the current folder.
 
     A broken ``testerkit.yaml`` or profile file raises :class:`ConfigError`.
     """
-    return load_project_config()
+    return load_project_config(project_root)
 
 
 def resolve_active_profile(

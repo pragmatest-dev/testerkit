@@ -10,7 +10,6 @@ The working copy of a file is what the file itself states: a value it inherits t
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,7 +18,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from testerkit import store
-from testerkit.cli.validate import validate_project
+from testerkit.cli.validate import ValidationReport, validate_project
 from testerkit.config_errors import ConfigError
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.models.definition_files import SaveResult
@@ -31,6 +30,7 @@ __all__ = [
     "OpenFile",
     "PartialSaveError",
     "RemoveValue",
+    "SaveBlockedError",
     "SetValue",
     "Workspace",
 ]
@@ -77,7 +77,21 @@ class EditorProblem(ConfigProblem):
     """One problem ``validate`` finds; ``file`` is relative to the project when inside it."""
 
     existed_before: bool
-    """It is there without the unsaved changes too."""
+    """Its file had a problem without the unsaved changes too, or ``validate`` could not see
+    the file then."""
+
+
+class SaveBlockedError(ConfigError):
+    """The unsaved changes add problems; nothing was written. ``problems`` is all of them."""
+
+    def __init__(self, problems: list[EditorProblem]) -> None:
+        self.problems = problems
+        new = [p for p in problems if not p.existed_before]
+        files = ", ".join(sorted({p.file for p in new}))
+        super().__init__(
+            problem=f"nothing was written: the changes add problems in {files}",
+            fix=new[0].fix or new[0].problem,
+        )
 
 
 class PartialSaveError(ConfigError):
@@ -254,22 +268,28 @@ class Workspace:
     def problems(self) -> list[EditorProblem]:
         """What ``testerkit validate`` would report once saved.
 
+        Problems are judged by file: one ``existed_before`` when its file had any problem
+        without the changes. ``validate`` checks nothing else while ``testerkit.yaml`` does not
+        load, so after that every problem of an unchanged file counts as there before too.
+
         Safe to call from a worker thread. ``validate`` may import the project's test files.
         """
         docs = [doc for doc in list(self._docs.values()) if doc.change != "unchanged"]
-        now = self._validate({doc.path: doc.text for doc in docs})
+        now = _found(self._validate({doc.path: doc.text for doc in docs}))
         if not docs:
             return [_editor_problem(problem, self.root, True) for problem in now]
-        before = Counter(
-            _identity(problem)
-            for problem in self._validate({doc.path: doc.original for doc in docs})
-        )
-        found = []
-        for problem in now:
-            identity = _identity(problem)
-            found.append(_editor_problem(problem, self.root, before[identity] > 0))
-            before[identity] -= 1
-        return found
+        report = self._validate({doc.path: doc.original for doc in docs})
+        had = {problem.file for problem in _found(report)}
+        unseen = report.not_checked is not None
+        changed = {doc.path for doc in docs}
+        return [
+            _editor_problem(
+                problem,
+                self.root,
+                problem.file in had or (unseen and Path(problem.file) not in changed),
+            )
+            for problem in now
+        ]
 
     def preview(self) -> list[SaveResult]:
         """One unified diff per changed file; ``version`` is the version the change was made to."""
@@ -285,10 +305,14 @@ class Workspace:
     def save(self) -> list[SaveResult]:
         """Write the changed files and delete the deleted ones.
 
-        Every file is checked before the first is written. It does not run :meth:`problems`.
+        Everything is checked before the first write: :meth:`problems` finds none that is new,
+        each file to be written loads, also one that did not load before, and each version
+        still holds.
         Returns what :meth:`preview` showed, with each file's new version.
 
         Raises:
+            SaveBlockedError: the changes add problems.
+            ConfigError: a file to be written does not load.
             StaleVersionError: a file changed, appeared or went since it was read.
             UnwritableChangeError: a file or its folder is read-only.
             PartialSaveError: a write failed after the checks.
@@ -296,6 +320,12 @@ class Workspace:
         keys = [key for key, doc in self._docs.items() if doc.change != "unchanged"]
         # Writes before deletions: a failure then leaves a file too many, not one too few.
         keys.sort(key=lambda key: self._docs[key].text is None)
+        if not keys:
+            return []
+        problems = self.problems()
+        if not all(problem.existed_before for problem in problems):
+            raise SaveBlockedError(problems)
+        self._check_loads(keys)
         for key in keys:
             self._check_unmoved(key)
         results = {result.path: result for result in self.preview()}
@@ -340,11 +370,17 @@ class Workspace:
         self._redo.clear()
         self._set(texts)
 
-    def _validate(self, texts: dict[Path, str | None]) -> list[ConfigProblem]:
+    def _check_loads(self, keys: list[_Key]) -> None:
+        with store.pending_texts(self._pending()):
+            for key in keys:
+                doc = self._docs[key]
+                if doc.text is not None:
+                    store.check_definition_loads(key[0], doc.path)
+
+    def _validate(self, texts: dict[Path, str | None]) -> ValidationReport:
         # Set here, not by the caller: a context variable does not follow into a thread.
         with store.pending_texts(texts):
-            report = validate_project(self.root)
-        return [problem for result in report.files for problem in result.problems]
+            return validate_project(self.root)
 
     def _check_unmoved(self, key: _Key) -> None:
         kind, id = key
@@ -410,9 +446,8 @@ def _apply(data: dict[str, Any], edit: Edit, file: Path) -> None:
         raise refuse(f"nothing can hold {last!r} there", "name a key of a mapping, or a list index")
 
 
-def _identity(problem: ConfigProblem) -> tuple[str, str | None, str]:
-    """What makes two problems the same one; the line moves with unrelated edits."""
-    return problem.file, problem.field, problem.problem
+def _found(report: ValidationReport) -> list[ConfigProblem]:
+    return [problem for result in report.files for problem in result.problems]
 
 
 def _editor_problem(problem: ConfigProblem, root: Path, existed_before: bool) -> EditorProblem:

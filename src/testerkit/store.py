@@ -124,6 +124,7 @@ _YAML_LOAD_ERRORS = (yaml.YAMLError, ValidationError, OSError, ValueError)
 
 
 _M = TypeVar("_M", bound=BaseModel)
+_L = TypeVar("_L")
 
 
 def id_key_error(entity_id: str, file: Path | None = None) -> ConfigError:
@@ -255,6 +256,7 @@ __all__ = [
     "check_instrument_types",
     # A file's own text (testerkit.editing)
     "pending_texts",
+    "check_definition_loads",
     "check_version",
     "definition_diff",
     "definition_path",
@@ -502,7 +504,7 @@ def _write_model(path: Path, model_data: dict[str, Any]) -> None:
 _DUPLICATE_FIX = "rename one of the files, the file name is the id"
 
 
-def load_strict(loader: Callable[[Path], _T], path: Path) -> _T:
+def load_strict(loader: Callable[[Path], _L], path: Path) -> _L:
     """Load one definition file; any failure is a ``ConfigError`` naming the file."""
     try:
         return loader(path)
@@ -2950,6 +2952,19 @@ def new_definition_text(content: dict[str, Any]) -> str:
 def patched_definition_text(text: str, content: dict[str, Any], path: Path) -> str:
     """*text* changed only where it must be to state *content*; see :func:`patch_yaml`."""
     return patch_yaml(text, content, path, _YAML_TEXT)
+
+
+def check_definition_loads(kind: str, path: Path) -> None:
+    """Load the file at *path* as a save of *kind* does; the project file is read alone, not
+    its profiles.
+
+    Raises:
+        ConfigError: it does not load.
+    """
+    if kind == "project":
+        load_strict(lambda file: _validate_yaml_file(ProjectConfig, file), path)
+    else:
+        load_strict(FILE_LOADERS[kind], path)
 
 
 def definition_diff(path: Path, before: str, after: str) -> str:

@@ -20,6 +20,7 @@ from testerkit.schema_export import FileType
 from testerkit.utils import pending
 
 if TYPE_CHECKING:
+    from testerkit.models.asset import Asset
     from testerkit.models.part import PartDefinition
     from testerkit.models.project import ProfileConfig
     from testerkit.models.sequence import SequenceConfig
@@ -205,7 +206,7 @@ def _validate_project(
                 scan_stations(project_root=root),
                 scan_fixtures(project_root=root),
                 scan_parts(project_root=root),
-                scan_assets(project_root=root),
+                scan_assets(project_root=root, skip_broken_definitions=True),
                 scan_catalog_entries(project_root=root),
             ):
                 for problem in scan.problems:
@@ -368,6 +369,14 @@ def _check_duplicate_part_claims(root: Path, project_errors: dict[Path, list[Exc
                 project_errors.setdefault(first[0].resolve(), []).append(exc)
 
 
+def _loaded_assets(root: Path) -> list[Asset]:
+    """Every asset that loads. One that fails a cross-file check is in it: that check is
+    reported on the asset's own file, and stops nothing else."""
+    from testerkit.store import scan_assets
+
+    return scan_assets(project_root=root, skip_broken_definitions=True).items
+
+
 def _station_template_files(root: Path) -> set[Path]:
     """The station files that are templates (base-only, no instance facts), resolved."""
     # Lazy imports in this module keep ``testerkit --help`` fast: the store and the driver
@@ -381,7 +390,8 @@ def _station_template_files(root: Path) -> set[Path]:
         except ValueError:
             continue  # a station that does not load is reported on its own file only
         files.append(path)
-    return {path.resolve() for path in station_templates(files, project_root=root)}
+    templates = station_templates(files, assets=_loaded_assets(root), project_root=root)
+    return {path.resolve() for path in templates}
 
 
 def _check_station_roles(path: Path, root: Path) -> None:
@@ -401,7 +411,7 @@ def _check_station_roles(path: Path, root: Path) -> None:
                 continue
             driver = entry.driver
             if not driver and entry.definition:
-                definition = resolve_catalog_ref(entry.definition)
+                definition = resolve_catalog_ref(entry.definition, project_root=root)
                 driver = definition.driver if definition is not None else None
             try:
                 if driver:
@@ -423,7 +433,7 @@ def _selectable_stations(root: Path) -> list[tuple[Path, StationDefinition, list
 
     files = definition_files(root / "stations", project_root=root)
     try:
-        templates = station_templates(files, project_root=root)
+        templates = station_templates(files, assets=_loaded_assets(root), project_root=root)
         return [
             (path, load_station(path), station_base_chain(path))
             for path in files
@@ -467,7 +477,7 @@ def _stations_for_run(root: Path, selectable) -> list[StationDefinition]:
 
     files = definition_files(root / "stations", project_root=root)
     try:
-        choice = choose_station(files, resolve)
+        choice = choose_station(files, resolve, assets=_loaded_assets(root), project_root=root)
         if choice is not None:
             return [load_station(choice.path)]
     except ValueError:

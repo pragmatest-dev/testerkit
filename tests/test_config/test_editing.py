@@ -11,10 +11,19 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
 from testerkit import store
+from testerkit.cli.root import main
+from testerkit.cli.validate import validate_project
 from testerkit.config_errors import ConfigError
-from testerkit.editing import PartialSaveError, RemoveValue, SetValue, Workspace
+from testerkit.editing import (
+    PartialSaveError,
+    RemoveValue,
+    SaveBlockedError,
+    SetValue,
+    Workspace,
+)
 from testerkit.models.names_and_units import project_names_and_units, project_root_for
 
 _EXAMPLES = Path(__file__).parents[2] / "examples"
@@ -321,3 +330,92 @@ def test_nothing_kept_crosses_pending_texts(project: Path) -> None:
             assert seen() == ([], True)
         assert seen() == (["9"], True)
     assert seen() == (["1"], False)
+
+
+def test_an_asset_failing_a_cross_file_check_is_its_own_problem(project: Path) -> None:
+    """The other files are still checked, the fixture against its stations included."""
+    work = Workspace(project)
+    work.new("asset", "lost", {"station": "nowhere", "serial_number": "1"})
+    work.change("Rename", _rename_pin())
+    assert _new_problems(work) == [
+        ("assets/lost.yaml", "station"),
+        ("fixtures/bench.yaml", "fixture 'bench' connection 'out'"),
+    ]
+
+    (project / "assets").mkdir()
+    for name, station in (("a", "st"), ("b", "st"), ("lost", "nowhere")):
+        serial = "1" if station == "st" else "2"
+        text = f"station: {station}\nserial_number: '{serial}'\n"
+        (project / "assets" / f"{name}.yaml").write_text(text)
+    result = CliRunner().invoke(main, ["validate"])
+    assert result.exit_code == 1, result.output
+    assert "assets/lost.yaml FAIL" in result.output and "assets/b.yaml FAIL" in result.output
+    assert "stations/st.yaml OK" in result.output and "2 failed" in result.output
+
+
+def test_validate_reads_only_the_project_it_is_given(
+    project: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The current folder is another project, whose files do not load."""
+    other = tmp_path_factory.mktemp("other")
+    (other / "testerkit.yaml").write_text("nonsense: 1\n")
+    (other / "assets").mkdir()
+    (other / "assets" / "bad.yaml").write_text("nonsense: 1\n")
+    files = {
+        "testerkit.yaml": "name: editing\ndefault_station: st2\n",
+        "instruments/meter.yaml": "manufacturer: Acme\nmodel: M1\ntype: dmm\n"
+        "driver: collections.Counter\n",
+        "stations/st2.yaml": "instruments:\n  psu: {type: psu, mock: true}\n"
+        "  dmm: {definition: meter}\n",
+        # Only the default station has the role this sequence needs.
+        "sequences/s.yaml": "roles: [psu]\nsteps:\n  - name: a\n"
+        "    test: tests/test_a.py::test_a\n    sweeps:\n      - vin: [1]\n",
+        "fixtures/bench.yaml": _FIXTURE + "stations: [st]\n",
+    }
+    for name, text in files.items():
+        (project / name).parent.mkdir(exist_ok=True)
+        (project / name).write_text(text)
+    monkeypatch.chdir(other)
+    report = validate_project(project)
+    assert [line for result in report.files for line in result.errors] == []
+
+
+def test_save_refuses_new_problems(project: Path) -> None:
+    work = Workspace(project)
+    work.change("Rename", _rename_pin())
+    before = _snapshot(project)
+    with pytest.raises(SaveBlockedError, match="fixtures/bench.yaml") as caught:
+        work.save()
+    assert [(p.file, p.existed_before) for p in caught.value.problems] == [
+        ("fixtures/bench.yaml", False)
+    ]
+    assert _snapshot(project) == before and len(work.changed()) == 1
+
+
+def test_problems_are_judged_by_file(project: Path) -> None:
+    part = project / "parts" / "rail.yaml"
+    part.write_text("pins:\n  VOUT: {type: signal}\n")
+    work = Workspace(project)
+    pin = ("pins", "VOUT")
+    # The file is still wrong after the edit, in another way: not a new problem.
+    work.change("net", [SetValue(kind="part", id="rail", path=(*pin, "net"), value="N")])
+    found = work.problems()
+    assert found and all(p.existed_before for p in found)
+    # Text that does not load is never written, broken before or not.
+    before = _snapshot(project)
+    with pytest.raises(ConfigError, match="designator"):
+        work.save()
+    assert _snapshot(project) == before
+
+
+def test_a_broken_project_file_can_be_repaired(project: Path) -> None:
+    (project / "testerkit.yaml").write_text("name: editing\nnonsense: 1\n")
+    (project / "parts" / "other.yaml").write_text("nonsense: 1\n")
+    (project / "profiles").mkdir()
+    (project / "profiles" / "p.yaml").write_text("nonsense: 1\n")
+    work = Workspace(project)
+    work.change("repair", [RemoveValue(kind="project", id="testerkit", path=("nonsense",))])
+    found = work.problems()
+    assert found and all(p.existed_before for p in found), found
+    work.save()
+    assert (project / "testerkit.yaml").read_text() == "name: editing\n"
