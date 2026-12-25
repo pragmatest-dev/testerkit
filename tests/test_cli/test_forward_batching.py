@@ -588,9 +588,9 @@ def test_wal_scanner_skips_files_already_past_the_cursor(tmp_path: Path, monkeyp
     _write_wal(ev, "a.arrow", _events_table("w1", range(0, 5), age_s=1, now=T0))
     _write_wal(ev, "b.arrow", _events_table("w1", range(5, 8), age_s=1, now=T0))
     reads: list[str] = []
-    real = replication.read_ipc_salvaging
+    real = replication.read_event_file
     monkeypatch.setattr(
-        replication, "read_ipc_salvaging", lambda p: (reads.append(p.name), real(p))[1]
+        replication, "read_event_file", lambda p: (reads.append(p.name), real(p))[1]
     )
     scanner = replication.WalScanner()
 

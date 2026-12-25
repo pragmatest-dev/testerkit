@@ -38,8 +38,8 @@ _DURATION_RE = re.compile(r"^(\d+)d$")
 _FORWARD_CURSOR_NAME = "_forward_cursor.json"
 
 # In the events cursor, ``unread:<folder>/<file>`` names a WAL file the forwarder could not read
-# to its end, with the number of its rows the server has. ``unread:<folder>/`` is a whole folder
-# it could not list. The entry goes once the file was read to its end and sent.
+# to its end, and ``unread:<folder>/`` a folder it could not list (the value is unused). The entry
+# goes once the file was read to its end and the server reported each of its events as inserted.
 FORWARD_UNREAD_PREFIX = "unread:"
 
 # The uploader's files, read the same way (the on-disk format is the coupling): the sent list
@@ -108,6 +108,10 @@ KEPT_DAMAGED = "damaged, cannot be read"
 # Why `data prune` keeps an event date folder older than the cutoff.
 KEPT_EVENTS_UNREADABLE = "they hold a file that cannot be read to its end"
 KEPT_EVENTS_REJECTED = "they hold events the server rejected"
+KEPT_EVENTS_UNCONFIRMED = (
+    "they had a file `testerkit forward` could not read, and the server has not confirmed "
+    "it stored all of its events"
+)
 KEPT_EVENTS_WAITING = "they hold events that `testerkit forward` has not sent"
 
 
@@ -186,16 +190,13 @@ def _why_events_kept(date_dir: Path, cursor: dict[str, int], rejected: set[str])
     the same writer is accepted. An event past the cursor was not sent. A folder with no rows
     has nothing to lose.
     """
-    from testerkit.data._ipc_writer import read_ipc_salvaging
+    from testerkit.data.event_log import read_event_file
 
-    refused = False
-    # A file the forwarder passed over while it could not read it, and has not sent since.
-    unread = f"{FORWARD_UNREAD_PREFIX}{date_dir.name}/"
-    waiting = any(key.startswith(unread) for key in cursor)
+    refused = waiting = False
     try:
         # Listing raises on a folder that cannot be read; a glob would call it empty.
         for seg in sorted(p for p in date_dir.iterdir() if p.suffix == ".arrow"):
-            table, complete = read_ipc_salvaging(seg)
+            table, complete = read_event_file(seg)
             if not complete:
                 return KEPT_EVENTS_UNREADABLE
             if table is None or table.num_rows == 0:
@@ -214,6 +215,9 @@ def _why_events_kept(date_dir: Path, cursor: dict[str, int], rejected: set[str])
         return KEPT_EVENTS_UNREADABLE
     if refused:
         return KEPT_EVENTS_REJECTED
+    unread = f"{FORWARD_UNREAD_PREFIX}{date_dir.name}/"
+    if any(key.startswith(unread) for key in cursor):
+        return KEPT_EVENTS_UNCONFIRMED
     return KEPT_EVENTS_WAITING if waiting else None
 
 

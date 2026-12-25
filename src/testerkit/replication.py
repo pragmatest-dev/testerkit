@@ -75,9 +75,9 @@ import pyarrow.parquet as pq
 
 from testerkit.data import duckdb_manager
 from testerkit.data._duckdb_flight_server import BatchDisposition, FlightPutStream
-from testerkit.data._ipc_writer import read_ipc_batches, read_ipc_salvaging
+from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data.channels.models import SEGMENT_STEM_RE, segment_stream_stem
-from testerkit.data.event_log import _IPC_SCHEMA, EVENT_LOG_SCHEMA_VERSION
+from testerkit.data.event_log import _IPC_SCHEMA, EVENT_LOG_SCHEMA_VERSION, read_event_file
 from testerkit.data.events import EVENT_CATALOG_VERSION
 from testerkit.data.files.models import FileArtifactMetadata
 
@@ -105,8 +105,13 @@ class WalScanner:
     def __init__(self) -> None:
         self._files: dict[Path, tuple[int, int, dict[str, int]]] = {}
         #: What the last read could not read to its end, as paths under the events dir
-        #: (a folder that cannot be listed ends in ``/``), with the rows it did read.
-        self.incomplete: dict[str, int] = {}
+        #: (a folder that cannot be listed ends in ``/``).
+        self.incomplete: list[str] = []
+        #: For a caller that sends such files again: each one's state on disk when it was
+        #: last sent, so that an unchanged file is not sent on every pass.
+        self.sent_again: dict[str, tuple[int, int, int]] = {}
+        #: Events of such files that the server has reported as inserted.
+        self.confirmed: set[str] = set()
 
     def read(
         self, events_dir: Path, cursor: dict[str, int], folders: Sequence[Path] | None = None
@@ -114,12 +119,12 @@ class WalScanner:
         """Same contract as :func:`read_segments`."""
         tables: list[pa.Table] = []
         seen: set[Path] = set()
-        self.incomplete = {}
+        self.incomplete = []
         # Segments live one directory deep: ``events_dir/<date-or-_replicated>/*.arrow``.
         # ``folders`` narrows the pass to those folders (the forwarder's catch-up window).
         segments, unlisted = _wal_files(events_dir, folders)
         for folder in unlisted:
-            self.incomplete[f"{folder.name}/"] = 0
+            self.incomplete.append(f"{folder.name}/")
         for seg in sorted(segments):
             seen.add(seg)
             try:
@@ -127,7 +132,7 @@ class WalScanner:
             except FileNotFoundError:
                 continue
             except OSError:
-                self.incomplete[seg.relative_to(events_dir).as_posix()] = 0
+                self.incomplete.append(seg.relative_to(events_dir).as_posix())
                 continue
             cached = self._files.get(seg)
             if (
@@ -137,7 +142,7 @@ class WalScanner:
                 and all(off <= cursor.get(wk, -1) for wk, off in cached[2].items())
             ):
                 continue
-            table, complete = read_ipc_salvaging(seg)
+            table, complete = read_event_file(seg)
             maxes: dict[str, int] = {}
             if table is not None and table.num_rows:
                 tables.append(table)
@@ -154,14 +159,13 @@ class WalScanner:
             else:
                 # Never skipped as unchanged: a permission can return without a new mtime.
                 self._files.pop(seg, None)
-                rows = 0 if table is None else table.num_rows
-                self.incomplete[seg.relative_to(events_dir).as_posix()] = rows
+                self.incomplete.append(seg.relative_to(events_dir).as_posix())
         for gone in set(self._files) - seen:
             del self._files[gone]
         if not tables:
             return None
 
-        combined = pa.concat_tables(tables)
+        combined = pa.concat_tables(tables, promote_options="default")  # older files too
         writer_keys = combined.column("writer_key").to_pylist()
         offsets = combined.column("event_offset").to_pylist()
         keep = [
@@ -198,6 +202,14 @@ def _wal_files(root: Path, folders: Sequence[Path] | None) -> tuple[list[Path], 
         except OSError:
             unlisted.append(folder)
     return files, unlisted
+
+
+def event_file_names(folder: Path) -> list[str] | None:
+    """The names of ``folder``'s event files; ``None`` when it is missing or cannot be listed."""
+    if not folder.is_dir():
+        return None
+    files, unlisted = _wal_files(folder.parent, [folder])
+    return None if unlisted else [seg.name for seg in files]
 
 
 def read_segments(

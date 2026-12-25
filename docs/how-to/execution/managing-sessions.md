@@ -98,9 +98,10 @@ When the prune removes session event files, it also removes those sessions from 
 
 - it holds events `testerkit forward` has not sent, which includes every folder on a bench that has never run `testerkit forward`;
 - it holds events the server rejected (listed in `runs/_forward_conflicts.jsonl`);
+- it had a file `testerkit forward` could not read, and the server has not confirmed it stored all of its events (a server may not take events that arrive late);
 - it holds a file that cannot be read to its end, such as one without read permission, a damaged one, or one a stopped process left half written.
 
- A session that also has an event file in a kept date folder stays in the index. The rebuild restarts the events data process, so a running UI or script reconnects by itself on its next query. Nothing is removed unless you run the prune.
+A session that also has an event file in a kept date folder stays in the index. The rebuild restarts the events data process, so a running UI or script reconnects by itself on its next query. Nothing is removed unless you run the prune.
 
 ### Pruning runs
 

@@ -26,7 +26,11 @@ import pyarrow as pa
 
 from testerkit.data._event_filters import event_matches_role
 from testerkit.data._event_json import read_event_json, write_event_json
-from testerkit.data._ipc_writer import BufferedIPCWriter, read_ipc_batches
+from testerkit.data._ipc_writer import (
+    BufferedIPCWriter,
+    read_ipc_batches,
+    read_ipc_salvaging,
+)
 from testerkit.data.events import (
     EVENT_CATALOG_VERSION,
     EVENT_CATALOG_VERSION_KEY,
@@ -89,6 +93,35 @@ _IPC_SCHEMA = pa.schema(
 )
 
 _DEFAULT_FLUSH_THRESHOLD = 50
+
+# The columns without which an event cannot be placed in a writer's order.
+_ORDER_COLUMNS = {"id", "writer_key", "event_offset"}
+
+
+def read_event_file(path: Path) -> tuple[pa.Table | None, bool]:
+    """:func:`read_ipc_salvaging` for an event file: one whose header is damaged, naming a
+    column no event file has or giving one another type, reads as no rows, not complete.
+
+    A file may hold fewer columns than are written now (an older writer's).
+    """
+    table, complete = read_ipc_salvaging(path)
+    if table is None:
+        return None, complete
+    try:
+        names = table.schema.names
+        sound = (
+            _ORDER_COLUMNS <= set(names)
+            and len(names) == len(set(names))
+            and all(
+                _IPC_SCHEMA.get_field_index(f.name) >= 0
+                and f.nullable
+                and f.type == _IPC_SCHEMA.field(f.name).type
+                for f in table.schema
+            )
+        )
+    except ValueError:  # a header that is not text
+        sound = False
+    return (table, complete) if sound else (None, False)
 
 
 _DEFAULT_MAX_ROWS_PER_SEGMENT = 10_000
