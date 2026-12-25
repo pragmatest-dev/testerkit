@@ -11,6 +11,7 @@ from typing import Any
 
 from testerkit.config_errors import ConfigError
 from testerkit.models.capability import (
+    AccuracySpec,
     SpecBand,
     describe_values,
     describe_when,
@@ -77,6 +78,15 @@ def check_condition_names(
             params=params,
             fix=f"give `{name}` as a param or sweep of the test, or correct the name in the part",
         )
+
+
+def tolerance_window(value: float, accuracy: AccuracySpec | None) -> tuple[float, float]:
+    """The lowest and highest value a band allows: `value` plus and minus its `accuracy`;
+    without one, `value` alone."""
+    if accuracy is None:
+        return value, value
+    uncertainty = accuracy.total_uncertainty(value, value)
+    return value - uncertainty, value + uncertainty
 
 
 def derive_limit(
@@ -164,12 +174,7 @@ def _calculate_bounds(
     if band.value is None or not isinstance(band.value, (int, float)):
         return None, None
 
-    val: float = band.value
-
-    low, high = val, val
-    if band.accuracy is not None:
-        uncertainty = band.accuracy.total_uncertainty(val, val)
-        low, high = val - uncertainty, val + uncertainty
+    low, high = tolerance_window(band.value, band.accuracy)
 
     if comparator in (Comparator.LE, Comparator.LT):
         return None, high
