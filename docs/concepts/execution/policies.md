@@ -2,7 +2,7 @@
 
 A policy is something a [phase](phases.md) requires of every run. For example, production can require that the unit's serial number is known.
 
-Say a customer returns a board and you want its production results. If nobody recorded the serial number, you can't find them, and it's too late to ask. With the policy on, TesterKit asks before the test starts.
+TesterKit checks a policy as early as it can, in most cases before the test starts. Some conditions can't be corrected afterwards: a serial number that wasn't recorded can't be added by looking at the results.
 
 Each phase has its own policies. You turn them on and off by name in `testerkit.yaml`:
 
@@ -19,7 +19,7 @@ phases:
 
 ## Default policies
 
-A phase you add starts with these on. `development` starts with none, so you can try things freely.
+A phase you add starts with these on. `development` starts with none.
 
 ### Unit serial number
 
@@ -33,7 +33,7 @@ Turn it off for a phase that tests units without serial numbers.
 
 `verify_limit_configured`
 
-Every `verify` has a limit to judge the reading against. Without one it checks nothing, and a bad board would go through. A `verify` without a limit makes its step errored.
+Every `verify` has a limit to judge the reading against. Without one it checks nothing. A `verify` without a limit makes its step errored.
 
 Turn it off while you're finding out what the limits should be. For instance, when you're characterizing boards you might not require limits. The same `verify` line then saves the reading as [done](outcomes.md), without judging it. Once you have limits, the test doesn't change.
 
@@ -41,7 +41,7 @@ Turn it off while you're finding out what the limits should be. For instance, wh
 
 `required_inputs_recorded`
 
-Everything your project lists under [`required_inputs`](../../reference/configuration.md) has a value. Say you list the work order. When a bad batch of capacitors turns up, you can find every board built on the same order. A missing value is asked for. If nobody can answer, the run doesn't start.
+Everything your project lists under [`required_inputs`](../../reference/configuration.md) has a value. If you list the work order, for example, you can later find all units tested under that order. A missing value is asked for. If nobody can answer, the run doesn't start.
 
 Turn it off for a phase where those details don't apply.
 
@@ -49,7 +49,7 @@ Turn it off for a phase where those details don't apply.
 
 `files_committed`
 
-The test files are committed to git, so each result points to the exact version that made it. If somebody edits a test at the bench and never commits it, you can't get back to the version that judged those boards. If a file isn't committed, the run doesn't start.
+The test files are committed to git, so each result points to the exact version that made it. A result made with uncommitted changes can't be traced to a version in git. If a file isn't committed, the run doesn't start.
 
 Turn it off on a bench that doesn't use git.
 
@@ -57,9 +57,9 @@ Turn it off on a bench that doesn't use git.
 
 `all_steps_selected`
 
-Nobody left a step out when starting the run. Say a board fails the current test. Someone runs it again without that step, and it passes: the record now shows a good board. With this policy on, the second run doesn't start, and the message names the missing step.
+No step was left out when starting the run. Otherwise a unit that failed one step could be run again without it and pass. If a step is left out, the run doesn't start, and the message names the step.
 
-Turn it off for a phase where people often run one step alone.
+Turn it off for a phase where you run single steps.
 
 ## Optional policies
 
@@ -69,7 +69,7 @@ These start off, because they need something not every project has.
 
 `instruments_in_calibration`
 
-Every real instrument the run uses is [in calibration](../../how-to/execution/traceability.md). A meter that has drifted can pass a bad board. TesterKit has to connect to an instrument to learn which one it is, so this check comes later than the others, but still before the first step.
+Every real instrument the run uses is [in calibration](../../how-to/execution/traceability.md). A reading from an instrument that is out of calibration can't be relied on. TesterKit has to connect to an instrument to learn which one it is, so this check comes later than the others, but still before the first step.
 
 Turn it on when you keep calibration dates for your instruments.
 
@@ -77,7 +77,7 @@ Turn it on when you keep calibration dates for your instruments.
 
 `fixture_serial_recorded`
 
-A fixture marked `serialized: true` has a serial number. If one of three fixtures has a worn pin, you can then see which boards went through it. A missing number is asked for. If nobody can answer, the run doesn't start.
+A fixture marked `serialized: true` has a serial number. The results then show which copy of the fixture each unit was tested on. A missing number is asked for. If nobody can answer, the run doesn't start.
 
 Turn it on when you have more than one copy of a fixture.
 
@@ -93,7 +93,7 @@ Turn it on when you have to show that a design meets its datasheet. It needs a p
 
 `bands_covered`
 
-An instrument's accuracy depends on the conditions, so its datasheet gives it in bands: one accuracy from 45 Hz to 10 kHz, for example, and another above that. This policy checks that the station's instruments have a band, or a general figure, for every condition in the part's spec. If the part is specified at 100 kHz and your meter's bands stop at 10 kHz, nobody can say how good that reading is, so the run doesn't start.
+An instrument's accuracy depends on the conditions, so its datasheet gives it in bands: one accuracy from 45 Hz to 10 kHz, for example, and another above that. This policy checks that the station's instruments have a band, or a general figure, for every condition in the part's spec. If the part is specified at 100 kHz and your meter's bands stop at 10 kHz, the accuracy of that reading isn't known, so the run doesn't start.
 
 Turn it on when you need to show that your readings can be trusted at every condition. It needs a part too. If a condition has different names in the two files, TesterKit can't compare them and warns you instead.
 

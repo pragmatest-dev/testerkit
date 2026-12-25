@@ -111,7 +111,7 @@ testerkit: phase 'development'
 2 passed
 ```
 
-Both are for one launch: type the flag, or set it in the launch request. In a file or an environment variable they are refused, because a setting somebody forgot would save real production runs as `development`.
+Both are for one launch: type the flag, or set it in the launch request. In a file or an environment variable they are refused, because a setting left in place would save later production runs as `development`.
 
 `development` is the only phase you can switch a profile to. `--rehearse` is an error together with `--test-phase development`, and when the run would be `development` anyway: there is no other phase to rehearse.
 
@@ -153,7 +153,7 @@ In `development` the phase says little about a run. The profile's name, also sav
 ## Special cases
 
 - **"Committed" means every file git tracks in the repository is unchanged, and every file the run loaded is in git.** Notes, exports and caches don't matter. A sequence or profile sent inside a launch request is not committed either.
-- **One changed file can stop a line.** An unattended start then tests nothing until somebody looks. Rehearse after every change.
+- **One uncommitted change stops every production run** until it is committed. Rehearse after a change.
 - **A bench without git can't meet `files_committed`.** Set it to `false` for that phase.
 - **`skip:` written in a sequence or profile is allowed** by `all_steps_selected`. It is a committed decision, not one made at this launch. `--no-sequence` leaves out every step, so it is refused.
 - **A fake written in Python is not seen,** such as a `MagicMock` or pytest's [`monkeypatch`](https://docs.pytest.org/en/stable/how-to/monkeypatch.html). Nor is a module or data file that a test opens only while it runs. Keep those out of production tests.

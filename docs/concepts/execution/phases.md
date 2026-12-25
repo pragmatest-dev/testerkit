@@ -2,43 +2,39 @@
 
 A phase is the stage of testing a product is in. A new power board, for example, goes through:
 
-- **Development:** the first boards are on your desk and you're still writing the test. Half the readings are wrong because a probe slipped.
-- **Characterization:** the test works. You measure 20 boards, hot and cold, to learn what the 3.3 V rail really does. There are no limits yet, because you're finding out what they should be.
-- **Validation:** you check the design against its datasheet, which says 3.3 V ± 3 %.
-- **Production:** you test every board you build, to catch the bad ones before they ship.
+- **Development:** writing and debugging the test itself.
+- **Characterization:** measuring how the design behaves, for example the 3.3 V rail over temperature. The limits may not exist yet, because this data is used to set them.
+- **Validation:** checking the design against its specification, for example 3.3 V ± 3 %.
+- **Production:** testing each board that is built.
 
 These are examples. You might have EVT, DVT and PVT instead, or a phase for repairs. Only `development` is built in; you name the rest.
 
 ## Results by phase
 
-Every stage can run the same test and measure the same rail. What differs is what a result means. A reading of 3.12 V might be:
+The same test can run in every phase, but its results are used differently. A reading of 3.12 V in production means a board failed. In characterization it is data about the design. In development it may come from an unfinished test.
 
-- in development, a slipped probe
-- in characterization, something you learned about the design
-- in production, a bad board
-
-Mix them, and your production yield includes every slipped probe. So TesterKit saves the phase with each run, and you can look at each stage on its own.
+TesterKit saves the phase with each run, so that results from different phases can be kept apart. You can filter yield and other metrics by phase.
 
 ## Phase policies
 
-A label isn't enough. Someone could mark a run `production` after using a simulated meter, and it would look as good as the rest.
+The phase is only useful if every run in it meets the same conditions. A production result made with a simulated meter says nothing about the board.
 
-So each phase has [policies](policies.md): the things it requires of every run. One policy is that the unit's serial number is known, so you can find its results if it comes back. TesterKit checks it for you: a production run without a serial number either asks for one or doesn't start.
+So each phase has [policies](policies.md): what it requires of every run. For example, a phase can require a serial number. A run without one then asks for it or doesn't start.
 
 **A phase you add starts with the [default policies](policies.md#default-policies) on.** You can turn any of them off, and turn on others. For instance, when you're characterizing boards you might not require limits, because you don't have any yet.
 
-**`development` starts with none.** You can run a half-finished test, with simulated instruments and no serial number, and nothing stops you. In return, those runs don't mix with the results that matter: once you have runs from another phase, the metrics leave development out unless you ask for it.
+**`development` starts with none.** You can run an unfinished test, use simulated instruments and leave out the serial number. Once there are runs from another phase, the metrics leave development out unless you select it.
 
 ## Phase selection
 
-You can name the phase each time you start a run, but on a production line somebody will forget. So you usually put it in a [profile](profiles.md): a named set of choices for a run, such as which steps, which limits and which phase. The operator picks "Production line", and the phase comes with it.
+You can name the phase when you start a run, or put it in a [profile](profiles.md): a named set of settings for a run, such as its limits and its phase. Selecting the profile then selects the phase.
 
 ## Default phase
 
-If nothing names a phase, the run is `development`. A run you forgot to label can't slip into your production numbers.
+If nothing names a phase, the run is `development`, so a run without a phase is never saved as production.
 
 ## Related pages
 
-- [Policies](policies.md): what each one checks, and the problem it prevents.
+- [Policies](policies.md): what each one checks, and why.
 - [Set up a phase](../../how-to/execution/set-up-a-phase.md): declare a phase, choose its policies, and rehearse a production run.
 - [Profiles](profiles.md): keep a phase, a sequence and its limits together under one name.

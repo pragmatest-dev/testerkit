@@ -2,13 +2,13 @@
 
 A retry runs a test again when it went wrong, before the run moves on.
 
-A test on a good unit sometimes breaks for a reason that passes on its own: now and then a meter misses a reply. Without a retry, the run is errored and someone has to test the unit again. With one, the test gets another try and the run keeps a record of both.
+Some errors don't repeat, such as an instrument that misses one reply. Without a retry, that error ends the test, and the unit has to be tested again. With one, the test gets another attempt, and the run records both.
 
-A retry is for the occasional miss. If a test often needs one, fix the cause. A rail that's slow to settle isn't a miss: wait until it's ready.
+If a test often needs its retry, look for the cause. For a rail that is slow to settle, wait until it has settled instead.
 
 ## Retry settings
 
-Say your meter misses about one reply in a thousand, and its driver then raises an error. There's no reading, so you know nothing about the board yet. Asking again is enough:
+This test tries again when the meter doesn't reply and its driver raises an error:
 
 ```python
 # tests/test_rail.py
@@ -35,11 +35,11 @@ tests/test_rail.py::test_rail PASSED
 
 If the meter never replies, the test ends errored after the third attempt.
 
-**A reading outside its limit is an answer, not a miss.** With `when="errored"`, a board that reads 3.12 V fails at once. Give it more tries, and a board on the edge of its limit passes sooner or later.
+With `when="errored"`, a reading of 3.12 V fails at once, because the reading is valid. Retrying a failed limit gives a unit near its limit more chances to pass.
 
 ## Recorded attempts
 
-A test that passes on its second try can be an early sign of trouble, so TesterKit doesn't hide the first one. Every attempt is saved:
+Every attempt is saved, including those before the one that passed:
 
 | Attempt | `step_retry` | `v_rail` | Outcome |
 |---|---|---|---|
