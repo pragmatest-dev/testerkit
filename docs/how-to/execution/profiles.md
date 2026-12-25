@@ -1,4 +1,6 @@
-# Profiles — Run Settings per Scenario
+# Set up a profile
+
+What a profile is and when you need one: [Profiles](../../concepts/execution/profiles.md).
 
 A **profile** is one file under `profiles/` that says how a run of a
 [sequence](sequences.md) differs for one scenario: development on a laptop,

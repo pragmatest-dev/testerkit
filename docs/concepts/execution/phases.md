@@ -31,7 +31,7 @@ So each phase has [policies](policies.md): things that must be true for a run to
 
 ## How a run gets its phase
 
-You can name the phase each time you start a run, but on a production line somebody will forget. So you usually put it in a [profile](../../how-to/execution/profiles.md): a named set of choices for a run, such as which steps, which limits and which phase. The operator picks "Production line", and the phase comes with it.
+You can name the phase each time you start a run, but on a production line somebody will forget. So you usually put it in a [profile](profiles.md): a named set of choices for a run, such as which steps, which limits and which phase. The operator picks "Production line", and the phase comes with it.
 
 If nothing names a phase, the run is `development`. A run you forgot to label can't slip into your production numbers.
 
@@ -39,4 +39,4 @@ If nothing names a phase, the run is `development`. A run you forgot to label ca
 
 - [Policies](policies.md): what each one checks, and the problem it prevents.
 - [Set up a phase](../../how-to/execution/set-up-a-phase.md): declare a phase, choose its policies, and rehearse a production run.
-- [Profiles](../../how-to/execution/profiles.md): keep a phase, a sequence and its limits together under one name.
+- [Profiles](profiles.md): keep a phase, a sequence and its limits together under one name.
