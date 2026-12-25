@@ -402,9 +402,11 @@ def create_mcp_server() -> FastMCP:
           testerkit_project(action="new", type="instrument", id="bench_dmm",
                  template="generic_dmm", project="/path/to/project")
 
-        - validate: Validate a file or folder, as `testerkit validate --json` does
+        - validate: Validate a file or folder, as `testerkit validate --json` does; leave path
+          out to check the whole project as `testerkit validate --json` with no path does
           testerkit_project(action="validate", path="instruments/bench_dmm.yaml",
                  project="/path/to/project")
+          testerkit_project(action="validate", project="/path/to/project")
 
         - lookup_enum: Resolve datasheet abbreviations to enum values
           testerkit_project(action="lookup_enum", id="FRES") → resistance_4w
@@ -418,7 +420,8 @@ def create_mcp_server() -> FastMCP:
             type: Entity type for list/get/save
                 (part, station, sequence, fixture, instrument, asset, run, test)
             id: Entity ID for get/save
-            path: Path for init/read/validate actions (read also takes docs:<page>)
+            path: Path for init/read/validate actions (read also takes docs:<page>); validate
+                checks the whole project when path is left out
             content: Content dict for save action
             version: For save over an existing file - the version get returned
             preview: For save - return the diff and write nothing

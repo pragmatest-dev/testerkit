@@ -1562,8 +1562,9 @@ def create_api_router() -> APIRouter:
         )
 
     @router.get("/validate", response_model=ValidateResponse, response_model_exclude_unset=True)
-    def validate_file(path: str, project: str | None = None):
-        """Validate a project file or folder, as ``testerkit validate --json`` does.
+    def validate_file(path: str | None = None, project: str | None = None):
+        """Validate a project file or folder, or the whole project when `path` is left out,
+        as ``testerkit validate --json`` does.
 
         HTTP equivalent of testerkit_project(action='validate', ...) MCP tool action.
         """

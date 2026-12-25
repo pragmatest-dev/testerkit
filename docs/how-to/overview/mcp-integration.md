@@ -119,9 +119,12 @@ testerkit_project(action="new", type="instrument", id="bench_dmm",
 
 # Validate a file or folder; returns what `testerkit validate --json` prints
 testerkit_project(action="validate", path="instruments/bench_dmm.yaml", project=project)
+
+# Validate the whole project (leave path out, as `testerkit validate --json` does)
+testerkit_project(action="validate", project=project)
 ```
 
-`new` takes only `type="instrument"`; `id` is the new definition's name (default: the template's id), and a name that is already taken is an error (HTTP 422) that says why. `validate` returns `{"files": [{"file", "status", "errors"}], "passed", "failed"}` with file names relative to the project. `read` of a `docs:` page is also served by `GET /api/read`. `new` is `POST /api/new/instrument` (body `template`, optional `id`, optional `project`) and `validate` is `GET /api/validate?path=...`.
+`new` takes only `type="instrument"`; `id` is the new definition's name (default: the template's id), and a name that is already taken is an error (HTTP 422) that says why. `validate` returns `{"files": [{"file", "status", "errors"}], "passed", "failed"}` with file names relative to the project; leaving `path` out (or passing `.`) checks the same project folders and `testerkit.yaml` as `testerkit validate --json`. `read` of a `docs:` page is also served by `GET /api/read`. `new` is `POST /api/new/instrument` (body `template`, optional `id`, optional `project`) and `validate` is `GET /api/validate` (optional `path=...`; leave it out to check the whole project).
 
 **Entity types depend on the action:**
 
