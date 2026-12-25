@@ -63,7 +63,7 @@ The `--mock-instruments` flag in `pytest.ini` makes that branch fire
 for the demo run. Drop the flag (or pass `--no-mock-instruments`) once
 you have hardware to point at — the test code below doesn't change.
 
-This is the same conditional shape TesterKit uses internally. Stage 5
+This is the same conditional shape TesterKit uses internally. Stage 6
 lifts it out of `conftest.py` and into station YAML.
 
 ## Run it
@@ -90,10 +90,10 @@ things.
 
 ## The gap
 
-If a rail reads **3.19 V** one day and **3.41 V** the next, the
-vanilla test prints `FAIL` both times and tells you nothing else. No
-history, no trend, no value captured. You'd have to print-debug to
-find out what the instrument actually read.
+If a rail reads **3.19 V**, pytest prints `assert 3.2 <= 3.19` in the
+terminal and TesterKit saves only that the test failed. A reading that
+passes is shown nowhere. The run has no measurements, so there is
+nothing to compare between units or over time.
 
 Stage 2 closes the gap: same tests, same drivers, but measurements
 flow into a Parquet log through a `verify(name, value, limit)` call.

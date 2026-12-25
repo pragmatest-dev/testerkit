@@ -34,7 +34,7 @@ in mock mode: the test passes because `dmm.measure_dc_voltage()`
 returns `3.31`, inside the `V_RAIL` limit. Flip the kwarg to `4.0`
 and the same test fails. There's no magic — every passing hardware
 test without a bench has explicit return values somewhere; here
-they're in `conftest.py`. Stage 5 moves them to station YAML so
+they're in `conftest.py`. Stage 6 moves them to station YAML so
 ops can edit values without touching Python.
 
 ## What changed in the report
