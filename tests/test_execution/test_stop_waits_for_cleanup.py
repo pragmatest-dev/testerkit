@@ -716,8 +716,8 @@ from pathlib import Path
 
 
 def test_a():
-    Path("ready.txt").write_text("x")
     try:
+        Path("ready.txt").write_text("x")  # in the `try`: a stop can come right after it
         time.sleep(120)
     except KeyboardInterrupt:
         Path("swallowed.txt").write_text("x")
@@ -1352,23 +1352,26 @@ class TestSessionsDoNotDisturbEachOther:
 
         from testerkit.pytest_plugin import stop_signals
 
-        plugins = SimpleNamespace(register=lambda *a: None, unregister=lambda *a: None)
-        session = SimpleNamespace(config=SimpleNamespace(pluginmanager=plugins))
-        with _fresh_signals():
-            stops = stop_signals.StopSignals(
-                session,  # type: ignore[arg-type]
-                end_run=lambda: None,
-                targets=dict,
-                grace=5.0,
-                worker=False,
-            )
-            stops.install()
-            actor = stops._actor
-            stops.release()
-            assert actor is not None
-            actor.join(5)  # the acting thread ends with the session
-        ref = weakref.ref(stops)
-        del stops, actor
+        def finished_session() -> weakref.ref[Any]:
+            # A function of its own: before Python 3.13 a frame can keep a copy of its locals.
+            plugins = SimpleNamespace(register=lambda *a: None, unregister=lambda *a: None)
+            session = SimpleNamespace(config=SimpleNamespace(pluginmanager=plugins))
+            with _fresh_signals():
+                stops = stop_signals.StopSignals(
+                    session,  # type: ignore[arg-type]
+                    end_run=lambda: None,
+                    targets=dict,
+                    grace=5.0,
+                    worker=False,
+                )
+                stops.install()
+                actor = stops._actor
+                stops.release()
+                assert actor is not None
+                actor.join(5)  # the acting thread ends with the session
+            return weakref.ref(stops)
+
+        ref = finished_session()
         gc.collect()
         assert ref() is None
         assert all(r() is not None for r in stop_signals._live)  # nothing dead is listed
