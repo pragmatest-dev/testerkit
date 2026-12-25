@@ -149,6 +149,7 @@ from testerkit.execution.sequence import (
     check_declared_roles,
     check_requires,
     check_roles,
+    fixture_arguments,
     is_output_ref,
     load_called,
     plan_prompt_step,
@@ -180,6 +181,7 @@ from testerkit.models.names_and_units import (
     reset_project_root,
     set_project_root,
 )
+from testerkit.models.part import PartDefinition
 from testerkit.models.project import DEVELOPMENT
 from testerkit.models.sequence import CODE_STEPS, ActionStep, CallStep, CodeStep, PromptStep
 from testerkit.models.test_config import (
@@ -5369,6 +5371,12 @@ class SequenceFile(pytest.File):
     # By step path, the names the profile's values take out of a step's sweeps.
     replaced_by_profile: dict[str, set[str]]
 
+    @functools.cached_property
+    def _run_parts(self) -> list[PartDefinition]:
+        """The run's part, for the condition names of its bands; empty with no part."""
+        choice = select_part(self.config)
+        return [load_part(choice[0])] if choice else []
+
     def collect(self) -> Iterator[pytest.Item | pytest.Collector]:
         config = self.config
         failed = config.stash.get(_STEP_HOME_ERRORS, set())
@@ -5868,7 +5876,7 @@ class SequenceFile(pytest.File):
         pass_row: dict[str, Any],
     ) -> _PlannedItem:
         """One prompt step in one pass: its params and the rows of its sweeps."""
-        params, entries = plan_prompt_step(sequence, step, pass_row, self.path)
+        params, entries = plan_prompt_step(sequence, step, pass_row, self.path, self._run_parts)
         rows = sweep_rows(entries)
         stand_in = NO_STAND_IN
         if "auto_answer" in step.model_fields_set:
@@ -5962,7 +5970,15 @@ class SequenceFile(pytest.File):
             ) from exc
         replaced = self.replaced_by_profile.get(path or step.name, set())
         effective, rows = plan_step(
-            sequence, step, code, pass_row, self.path, role_maps or [], replaced
+            sequence,
+            step,
+            code,
+            pass_row,
+            self.path,
+            role_maps or [],
+            replaced,
+            self._run_parts,
+            fixture_arguments(func),
         )
         params = resolve_step_params(
             step, sequence, func, effective.params, self.path, pass_row, effective.replaced
