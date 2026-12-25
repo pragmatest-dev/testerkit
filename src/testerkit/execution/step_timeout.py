@@ -42,6 +42,9 @@ from contextlib import contextmanager
 from types import TracebackType
 from typing import Any
 
+from testerkit.execution.lifeline import takes_stops
+from testerkit.signals import STOP_SIGNALS
+
 __all__ = [
     "StepTimeout",
     "drop_step_timeout",
@@ -128,7 +131,7 @@ class _Clock:
 
     def _wrap_stop_signals(self) -> None:
         """A Stop or Ctrl-C goes to whoever handled it; the clock ends only if that interrupts."""
-        for signum in (signal.SIGINT, signal.SIGTERM):
+        for signum in STOP_SIGNALS:
             handler = signal.getsignal(signum)
             if not callable(handler):
                 continue
@@ -143,6 +146,8 @@ class _Clock:
                     self._end_for_stop()
                     raise
 
+            if getattr(handler, "_takes_stops", False):
+                takes_stops(stopping)
             signal.signal(signum, stopping)
             self._stop_handlers[signum] = (handler, stopping)
 

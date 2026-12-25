@@ -29,6 +29,7 @@ from filelock import BaseFileLock, FileLock, Timeout
 from pydantic import AliasChoices, BaseModel, Field
 
 from testerkit.execution.step_timeout import held_step_timeout
+from testerkit.signals import STOP_SIGNALS
 
 
 def _testerkit_home() -> Path:
@@ -97,9 +98,6 @@ def _turn_path(key: str) -> Path:
     return _lock_dir() / f"{_sanitize_resource(key)}.turn.lock"
 
 
-_STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
-
-
 def _deliver(stops: list[tuple[int, Any, FrameType | None]]) -> None:
     """Hand each held stop to the handler it was for, once; one that raises drops no other."""
     if not stops:
@@ -116,7 +114,7 @@ def _deliver(stops: list[tuple[int, Any, FrameType | None]]) -> None:
 
 @contextmanager
 def _stops_held() -> Iterator[dict[int, FrameType | None] | None]:
-    """Hold Ctrl-C and SIGTERM back for the block; yields the ones that came in so far.
+    """Hold the stop signals back for the block; yields the ones that came in so far.
 
     Their Python handlers are swapped, not the signal mask: with a second thread in the process
     a masked signal reaches that thread and its handler still runs on the main one. Off the main
@@ -137,7 +135,7 @@ def _stops_held() -> Iterator[dict[int, FrameType | None] | None]:
             _deliver([(signum, previous[signum], frame)])
 
     try:
-        for signum in _STOP_SIGNALS:
+        for signum in STOP_SIGNALS:
             handler = signal.getsignal(signum)
             if callable(handler) or handler == signal.SIG_DFL:
                 previous[signum] = handler

@@ -46,12 +46,14 @@ import testerkit.ui.app  # noqa: F401, E402  # pyright: ignore[reportUnusedImpor
 _log(f"[ASGI] +{(time.perf_counter() - _start) * 1000:.0f}ms - testerkit.ui.app imported")
 
 from testerkit.api.app import create_api_router, register_problem_handlers  # noqa: E402
+from testerkit.api.serve_stop import wait_for_runs_on_stop  # noqa: E402
 
 _log(f"[ASGI] +{(time.perf_counter() - _start) * 1000:.0f}ms - api router imported")
 
 # Add API routes
 core.app.include_router(create_api_router())
 register_problem_handlers(core.app)
+core.app.on_startup(wait_for_runs_on_stop)
 
 from testerkit.models.names_and_units import find_project_root  # noqa: E402
 from testerkit.ui.custom import load_project_pages  # noqa: E402

@@ -28,13 +28,25 @@ _LOCK_KEY: pytest.StashKey[BaseFileLock] = pytest.StashKey()
 _NOTES_INPUT = "testerkit_notes_dir"
 _NOTES_KEY: pytest.StashKey[Path] = pytest.StashKey()
 _CRASH = "crash"
+_STOP = "stop"
 
 
-class _NoteCrash:
-    """A plugin of the controller: it has no run of its own to record its crash on."""
+class _Note:
+    """A plugin of the controller: it has no run of its own to record its crash or stop on."""
 
-    def __init__(self, directory: Path, message: Callable[[BaseException], str]) -> None:
-        self._directory, self._message = directory, message
+    def __init__(
+        self,
+        directory: Path,
+        message: Callable[[BaseException], str],
+        stopped: Callable[[], str | None],
+    ) -> None:
+        self._directory, self._message, self._stopped = directory, message, stopped
+
+    @pytest.hookimpl
+    def pytest_keyboard_interrupt(self) -> None:
+        """Before the workers are told to stop: they only see that interrupt."""
+        if reason := self._stopped():
+            _note(self._directory, _STOP, reason)
 
     @pytest.hookimpl(tryfirst=True)  # before the terminal reporter, whose report can raise
     def pytest_internalerror(self, excinfo: pytest.ExceptionInfo[BaseException]) -> None:
@@ -42,16 +54,19 @@ class _NoteCrash:
 
 
 def hand_notes(
-    node_config: pytest.Config, workerinput: dict, crash_message: Callable[[BaseException], str]
+    node_config: pytest.Config,
+    workerinput: dict,
+    crash_message: Callable[[BaseException], str],
+    stopped: Callable[[], str | None],
 ) -> None:
-    """In the controller, before a worker starts: hand it the notes directory. A crash of the
-    controller is noted there for the workers."""
+    """In the controller, before a worker starts: hand it the notes directory. A crash or a stop
+    of the controller is noted there for the workers."""
     directory = node_config.stash.get(_NOTES_KEY, None)
     if directory is None:
         made = Path(tempfile.mkdtemp(prefix="testerkit-xdist-"))
         directory = node_config.stash[_NOTES_KEY] = made
         node_config.add_cleanup(lambda: shutil.rmtree(made, ignore_errors=True))
-        node_config.pluginmanager.register(_NoteCrash(made, crash_message))
+        node_config.pluginmanager.register(_Note(made, crash_message, stopped))
     workerinput[_NOTES_INPUT] = str(directory)
 
 
@@ -63,10 +78,19 @@ def _note(directory: str | Path | None, name: str, text: str) -> None:
 
 def noted_crash(config: pytest.Config) -> str | None:
     """In a worker: the crash the controller noted, if it did."""
+    return _noted(config, _CRASH)
+
+
+def noted_stop(config: pytest.Config) -> str | None:
+    """In a worker: why the controller stopped, if it said."""
+    return _noted(config, _STOP)
+
+
+def _noted(config: pytest.Config, name: str) -> str | None:
     directory = getattr(config, "workerinput", {}).get(_NOTES_INPUT)
-    if directory is None or not (Path(directory) / _CRASH).is_file():
+    if directory is None or not (Path(directory) / name).is_file():
         return None
-    return (Path(directory) / _CRASH).read_text()
+    return (Path(directory) / name).read_text()
 
 
 def hand_directory(node_config: pytest.Config, workerinput: dict) -> bool:

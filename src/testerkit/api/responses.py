@@ -28,6 +28,7 @@ from testerkit.analysis.runs_query import RunRow
 from testerkit.analysis.steps_query import StepRow
 from testerkit.api.models import ActiveRun
 from testerkit.api.schemas import CapabilitySummary, RequirementSummary
+from testerkit.data._json_numbers import SPELLED
 from testerkit.data.channels.models import ChannelDescriptor, ChannelStreamData, ChannelWithRecent
 from testerkit.data.read_models import (
     InputSetCell,
@@ -83,7 +84,7 @@ class MeasurementsListResponse(BaseModel):
     with all run / step / measurement context denormalized.
     """
 
-    measurements: list[dict[str, Any]]
+    measurements: Annotated[list[dict[str, Any]], SPELLED]
 
 
 class StepsListResponse(BaseModel):
@@ -411,7 +412,7 @@ class MetricsResponse(BaseModel):
     typed until 1.0 when the analytics surface freezes.
     """
 
-    data: list[dict[str, Any]] = Field(default_factory=list)
+    data: Annotated[list[dict[str, Any]], SPELLED] = Field(default_factory=list)
 
 
 class InputSetCellsResponse(BaseModel):
@@ -495,7 +496,7 @@ class EventsResponse(BaseModel):
     """``GET /events`` — matching events, oldest first."""
 
     # Free-form: each event type has its own payload fields.
-    events: list[dict[str, Any]]
+    events: Annotated[list[dict[str, Any]], SPELLED]
     count: int
 
 
@@ -503,7 +504,7 @@ class SessionsResponse(BaseModel):
     """``GET /sessions`` — the ``session.started`` event of each listed session."""
 
     # Free-form: an event, payload fields and all.
-    sessions: list[dict[str, Any]]
+    sessions: Annotated[list[dict[str, Any]], SPELLED]
     count: int
 
 
@@ -512,7 +513,7 @@ class SessionDetailResponse(BaseModel):
 
     session_id: str
     # Free-form: each event type has its own payload fields.
-    events: list[dict[str, Any]]
+    events: Annotated[list[dict[str, Any]], SPELLED]
 
 
 # ---------------------------------------------------------------------------
@@ -537,7 +538,7 @@ class ChannelDataResponse(BaseModel):
 
     channel_id: str
     # Free-form: a sample's value has the type of its channel.
-    data: list[dict[str, Any]]
+    data: Annotated[list[dict[str, Any]], SPELLED]
 
 
 class ChannelStreamsResponse(BaseModel):

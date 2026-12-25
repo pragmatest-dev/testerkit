@@ -17,6 +17,7 @@ Usage:
 from __future__ import annotations
 
 import codecs
+import contextlib
 import functools
 import io
 import logging
@@ -39,6 +40,7 @@ from uuid import UUID, uuid4
 from testerkit.config_errors import ConfigError
 from testerkit.data._process import SITE_COUNT_ENV
 from testerkit.data.models import UUT, Outcome, summarize_site_outcomes
+from testerkit.execution import dead_output, lifeline
 from testerkit.execution._state import get_current_run_scope
 from testerkit.execution.phase_policy import enforce_calibration
 from testerkit.execution.site_console import SiteConsole
@@ -62,11 +64,11 @@ from testerkit.instruments.route_manager import recover_switch_orphans
 from testerkit.instruments.server import InstrumentServer
 from testerkit.models.instrument import (
     SERVED_IDENTITIES,
-    InstrumentInfo,
     InstrumentRecord,
     ServedIdentity,
 )
 from testerkit.prompts.core import terminal_scope
+from testerkit.signals import STOP_SIGNALS
 from testerkit.utils.waiting import readable
 
 if TYPE_CHECKING:
@@ -166,6 +168,11 @@ class SiteResult:
 
 # Windows has no SIGQUIT: there a stop ends the sites without cleanup and there is no Ctrl-\\.
 _SIGQUIT: int | None = getattr(signal, "SIGQUIT", None)
+_SIGHUP: int | None = getattr(signal, "SIGHUP", None)
+
+# A stop sent down a pipe reaches a site on Windows only once a blocked call returns, so there
+# the orchestrator ends the site.
+_ENDS_SITES_AT_ONCE = os.name == "nt"
 
 
 class SiteRunner:
@@ -230,10 +237,12 @@ class SiteRunner:
         # ``finally`` cleanup path to kill survivors past the grace
         # budget. Empty outside of a ``run()`` call.
         self._processes: dict[int, subprocess.Popen] = {}
+        self._lifelines: dict[int, lifeline.Lifeline] = {}  # each child's pipe
+        self._reason: str | None = None  # why the sites are stopped: the first stop's
         self._status_dir = ""
 
-    def _propagate_termination(self) -> None:
-        """Forward SIGTERM to every live child.
+    def _propagate_termination(self, reason: str | None = None) -> None:
+        """Ask every live child to stop, down its pipe (Windows: end it, see :meth:`_stop_site`).
 
         Called from the orchestrator's ``pytest_keyboard_interrupt``
         path so each child gets a chance to run its own cleanup chain
@@ -242,18 +251,21 @@ class SiteRunner:
         ``finally`` block falls through to ``proc.kill()``.
 
         Already-exited children are skipped. Every press is forwarded; a site takes a repeat as
-        a further press, which only reports.
-        Errors raised by ``proc.terminate`` (e.g. process gone between
-        ``poll`` and the syscall) are swallowed; the goal is best-effort
-        propagation, not a strict delivery guarantee.
+        a further press, which only reports. *reason* is what stopped this process, when the
+        stop did not come to :meth:`run` itself.
         """
+        why = self._reason or reason or ""
         for site_index, proc in self._processes.items():
             if proc.poll() is None:
-                logger.info("Forwarding SIGTERM to site %d", site_index)
-                try:
-                    proc.terminate()
-                except (ProcessLookupError, OSError):
-                    pass
+                logger.info("Forwarding the stop to site %d", site_index)
+                self._stop_site(site_index, proc, why)
+
+    def _stop_site(self, site_index: int, proc: subprocess.Popen, why: str) -> None:
+        if _ENDS_SITES_AT_ONCE:
+            with contextlib.suppress(OSError):
+                proc.terminate()
+        else:
+            self._lifelines[site_index].stop(why)
 
     @property
     def quit_requested(self) -> bool:
@@ -262,19 +274,28 @@ class SiteRunner:
 
     @contextmanager
     def _counting_stops(self) -> Iterator[None]:
-        """Note Ctrl-C, SIGTERM and Ctrl-\\ (SIGQUIT) instead of raising: the main thread keeps
-        waiting for the sites, and the run reads the counts. A no-op outside the main thread."""
+        """Note Ctrl-C, SIGTERM, SIGHUP and Ctrl-\\ (SIGQUIT) instead of raising: the main thread
+        keeps waiting for the sites, and the run reads the counts. An ignored SIGHUP
+        (``nohup``) stays ignored. A no-op outside the main thread."""
         if threading.current_thread() is not threading.main_thread():
             yield
             return
 
+        @lifeline.takes_stops
         def note(signum: int, frame: Any) -> None:  # noqa: ARG001
+            lifeline.handled()
             if signum == _SIGQUIT:
                 self._quits += 1
-            else:
-                self._stops += 1
+                return
+            if signum == _SIGHUP:  # before anything more is written
+                dead_output.drop(terminals_only=lifeline.starter() is not None)
+            if self._reason is None:
+                self._reason = lifeline.requested_reason() or lifeline.signal_reason(signum)
+            self._stops += 1
 
-        signums = (signal.SIGINT, signal.SIGTERM, *([_SIGQUIT] if _SIGQUIT is not None else []))
+        signums = [*STOP_SIGNALS, *([_SIGQUIT] if _SIGQUIT is not None else [])]
+        if _SIGHUP is not None and signal.getsignal(_SIGHUP) == signal.SIG_IGN:
+            signums.remove(_SIGHUP)
         saved = {sig: signal.signal(sig, note) for sig in signums}
         try:
             yield
@@ -406,15 +427,16 @@ class SiteRunner:
         env: dict[str, str] | None = None,
         on_output: Callable[[int, str], None] | None = None,
         on_chars: Callable[[int, str], None] | None = None,
-        no_keyboard: bool = False,
         event_store: EventStore | None = None,
         on_status: Callable[[str], None] | None = None,
     ) -> dict[int, SiteResult]:
-        """Spawn one subprocess per site.
+        """Spawn one subprocess per site, its standard input a pipe from this process
+        (:class:`~testerkit.execution.lifeline.Lifeline`): sites have no keyboard, and a site
+        whose orchestrator is gone stops itself.
 
-        A stop (Ctrl-C or SIGTERM) reaches every site at once and the run then waits, without
-        a time limit, for each to finish its cleanup; a second stop asks again and, after the
-        grace period, kills what is left. The run then raises ``KeyboardInterrupt``.
+        A stop (Ctrl-C, SIGTERM or SIGHUP) reaches every site at once and the run then waits,
+        without a time limit, for each to finish its cleanup; a second stop asks again and, after
+        the grace period, kills what is left. The run then raises ``KeyboardInterrupt``.
 
         Args:
             cmd: Command to run in each site (e.g., ["pytest", "tests/", "-v"]).
@@ -423,7 +445,6 @@ class SiteRunner:
                 If None, output is collected silently in SiteResult.
             on_chars: Callback ``(site_index, text)`` for each piece of output as it arrives,
                 before a line is complete.
-            no_keyboard: Give the workers no stdin (the parent owns the terminal).
             event_store: EventStore that receives the site lifecycle events.
                 If None, no site lifecycle events are emitted.
             on_status: Receives the text that says what each site is doing while the run waits
@@ -434,11 +455,10 @@ class SiteRunner:
         """
         self._stops = 0
         self._quits = 0
+        self._reason = None
         with self._counting_stops():
             try:
-                results = self._run_sites(
-                    cmd, env, on_output, on_chars, no_keyboard, event_store, on_status
-                )
+                results = self._run_sites(cmd, env, on_output, on_chars, event_store, on_status)
             finally:
                 if self._after_wait is not None:
                     self._after_wait()
@@ -452,7 +472,6 @@ class SiteRunner:
         env: dict[str, str] | None,
         on_output: Callable[[int, str], None] | None,
         on_chars: Callable[[int, str], None] | None,
-        no_keyboard: bool,
         event_store: EventStore | None,
         on_status: Callable[[str], None] | None,
     ) -> dict[int, SiteResult]:
@@ -510,14 +529,18 @@ class SiteRunner:
                     " ".join(cmd),
                 )
 
+                pipe = lifeline.Lifeline()
+                site_env[lifeline.LIFELINE_ENV] = lifeline.ORCHESTRATOR
+                self._lifelines[site.site_index] = pipe
                 proc = subprocess.Popen(
                     cmd,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
-                    stdin=subprocess.DEVNULL if no_keyboard else None,
+                    stdin=pipe.child_stdin,
                     env=site_env,
                     text=True,
                 )
+                pipe.spawned()
                 self._processes[site.site_index] = proc
 
                 # Emit SiteStarted event
@@ -577,13 +600,16 @@ class SiteRunner:
             # grace budget for any laggard.
             for site_index, proc in self._processes.items():
                 if proc.poll() is None:
-                    logger.warning("Terminating orphaned site %d", site_index)
-                    proc.terminate()
+                    logger.warning("Stopping orphaned site %d", site_index)
+                    self._stop_site(site_index, proc, self._reason or "")
                     try:
                         proc.wait(timeout=self._child_grace_seconds)
                     except subprocess.TimeoutExpired:
                         proc.kill()
             self._processes = {}
+            for pipe in self._lifelines.values():
+                pipe.close()
+            self._lifelines = {}
             shutil.rmtree(self._status_dir, ignore_errors=True)
 
         return results
@@ -595,24 +621,40 @@ class SiteRunner:
         on_output: Callable[[int, str], None] | None = None,
         on_chars: Callable[[int, str], None] | None = None,
     ) -> None:
-        """Read stdout as it arrives and wait for the child to exit."""
+        """Read stdout as it arrives and wait for the child to exit.
+
+        A callback that fails (this process's own output is dead) is dropped, and the reading
+        goes on: a reader that ended would read as the site having ended, and it would be
+        killed in its cleanup.
+        """
+
+        def hand(callback: Callable[[int, str], None] | None, text: str) -> bool:
+            if callback is None:
+                return False
+            try:
+                callback(result.site_index, text)
+            except Exception:  # noqa: BLE001 - the site's output is read whatever it does
+                logger.warning("Site %d: its output is no longer shown", result.site_index)
+                return False
+            return True
+
+        show_chars, show_line = on_chars, on_output
         # Read stdout as it arrives, hand out each line when it is complete
         if proc.stdout is not None:
             try:
                 buffer = ""
                 for piece in _pieces(proc.stdout, proc):
-                    if on_chars is not None:
-                        on_chars(result.site_index, piece)
+                    if not hand(show_chars, piece):
+                        show_chars = None
                     *lines, buffer = (buffer + piece).split("\n")
                     result.partial_line = buffer
                     for line in lines:
                         result.output_lines.append(line)
-                        if on_output is not None:
-                            on_output(result.site_index, line + "\n")
+                        if not hand(show_line, line + "\n"):
+                            show_line = None
                 if buffer:
                     result.output_lines.append(buffer)
-                    if on_output is not None:
-                        on_output(result.site_index, buffer)
+                    hand(show_line, buffer)
             finally:
                 # Close the pipe this thread owns, so its file handle doesn't
                 # leak (ResourceWarning) when the Popen is later GC'd. Race-free:
@@ -774,16 +816,17 @@ def _report_site_results(session, results: dict[int, SiteResult]) -> None:
     """Report per-site results from subprocess mode."""
     import sys
 
-    sys.stdout.write("\n" + "=" * 60 + "\n")
-    sys.stdout.write("Multi-UUT Results\n")
-    sys.stdout.write("=" * 60 + "\n")
-    for site_index in sorted(results):
-        r = results[site_index]
-        status = "PASS" if r.outcome == "passed" else "FAIL"
-        summary = _extract_pytest_summary(r.output_lines)
-        sys.stdout.write(f"  site[{site_index}]: {status}  {summary}\n")
-    sys.stdout.write("=" * 60 + "\n\n")
-    sys.stdout.flush()
+    with contextlib.suppress(OSError):  # what reads the output may have gone
+        sys.stdout.write("\n" + "=" * 60 + "\n")
+        sys.stdout.write("Multi-UUT Results\n")
+        sys.stdout.write("=" * 60 + "\n")
+        for site_index in sorted(results):
+            r = results[site_index]
+            status = "PASS" if r.outcome == "passed" else "FAIL"
+            summary = _extract_pytest_summary(r.output_lines)
+            sys.stdout.write(f"  site[{site_index}]: {status}  {summary}\n")
+        sys.stdout.write("=" * 60 + "\n\n")
+        sys.stdout.flush()
 
     failed_sites = [idx for idx, r in results.items() if r.outcome != "passed"]
     session.testsfailed = len(failed_sites)
@@ -811,7 +854,7 @@ def _check_shared_identity(record: InstrumentRecord, inst_cfg: Any, driver: Any)
         )
     apply_asset_calibration(record)
     return ServedIdentity(
-        expected=expected if compared else InstrumentInfo(),
+        expected=compared,
         actual=record.info,
         reported=record.identity_reported,
     )
@@ -850,13 +893,13 @@ def _connector_for(
         try:
             identity = _check_shared_identity(record, inst_cfg, driver)
         except BaseException:
-            disconnect(driver, role)
+            disconnect(driver, role, record.resource_name)
             raise
         if not identity.mismatches:
             try:
                 _recover_switch_orphans(role, inst_cfg, driver, session_id, station_definition)
             except BaseException:
-                disconnect(driver, role)
+                disconnect(driver, role, record.resource_name)
                 raise
         return driver, identity
 
@@ -931,7 +974,7 @@ def _gate_shared_calibration(
         enforce_calibration(records, requirement, phase_rules(config).rules_phase)
     except ConfigError:
         for role, driver in drivers.items():
-            disconnect(driver, role)
+            disconnect(driver, role, records[role].resource_name if role in records else "")
         raise
 
 
@@ -1140,7 +1183,6 @@ def _run_subprocess_mode(
                         child_cmd,
                         on_output=None if console.board else _stream_output,
                         on_chars=console.on_chars,
-                        no_keyboard=console.owns_keyboard,
                         event_store=scope.event_store,
                         on_status=console.say,
                     )

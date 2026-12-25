@@ -89,8 +89,11 @@ def mark_judged(step_id: str) -> None:
     mark_step_judgment_intent(step_id)
 
 
-def instrument_info_fields(rec: InstrumentRecord) -> dict[str, Any]:
+def instrument_info_fields(rec: InstrumentRecord, *, connected: bool) -> dict[str, Any]:
     """Return ``{manufacturer, model, serial_number, firmware}`` from a record.
+
+    The role's serial pin stands in only for a *connected* instrument that reports none: a role
+    that nothing connected did not use that unit.
 
     Used by the plugin's ``InstrumentConnected`` event emitter — keeps the
     ``if rec.info else None`` dance in one place.
@@ -99,7 +102,7 @@ def instrument_info_fields(rec: InstrumentRecord) -> dict[str, Any]:
     return {
         "manufacturer": info.manufacturer if info else None,
         "model": info.model if info else None,
-        "serial_number": info.serial if info else None,
+        "serial_number": rec.recorded_serial() if connected else info.serial,
         "firmware": info.firmware if info else None,
     }
 

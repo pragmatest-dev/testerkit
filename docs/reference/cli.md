@@ -695,9 +695,9 @@ Start the operator UI server.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `--host` | `text` | Host to bind to  *(default: `127.0.0.1`)* |
+| `--host` | `text` | Address to listen on. There is no login: anyone who can reach the server can read and change the project and start runs, so use another address only on a network you trust.  *(default: `127.0.0.1`)* |
 | `--port` | `integer` | Port to bind to  *(default: `8000`)* |
-| `--reload` | `flag` | Enable auto-reload for development |
+| `--reload` | `flag` | Enable auto-reload for development. An edit restarts the server, which stops its runs and waits for their cleanup. |
 
 ### `testerkit setup` (group)
 

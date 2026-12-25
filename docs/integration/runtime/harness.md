@@ -272,7 +272,7 @@ def log_voltage(ctx, dmm):
 logger.record_run_message("operator pressed Stop")   # before logger.finalize()
 ```
 
-`RunEnded` carries the text as `message`, and the run row keeps it in `run_message`. The first message recorded wins. A run that ends normally has none. In pytest the plugin records it for operator Stop, Ctrl-C (`KeyboardInterrupt`), a crash outside any step, and an `on_fail` stop; a harness integrator records it themselves.
+`RunEnded` carries the text as `message`, and the run row keeps it in `run_message`. The first message recorded wins. A run that ends normally has none. In pytest the plugin records it for operator Stop, a stop from outside (Ctrl-C, SIGTERM, a closed terminal, a starter that is gone), a crash outside any step, and an `on_fail` stop; a harness integrator records it themselves.
 
 ## Spec-driven limits
 

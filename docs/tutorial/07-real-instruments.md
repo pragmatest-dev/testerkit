@@ -265,7 +265,9 @@ instruments:
     resource_name: "TCPIP0::192.168.1.21::INSTR"
 ```
 
-The instrument identifies itself through `manufacturer`, `model` and `serial` attributes on its driver (used when `manufacturer` is set), otherwise by answering `*IDN?`. Model and serial number are compared ignoring case and surrounding spaces; the manufacturer is recorded, never compared.
+The instrument identifies itself through text in the `manufacturer`, `model` and `serial` attributes of its driver (used when `manufacturer` is filled in with a model or a serial number), otherwise by answering `*IDN?`. Model and serial number are compared ignoring case and surrounding spaces; the manufacturer is recorded, never compared.
+
+Any driver works, also one that reports no identity. Only a clear, different answer stops a run: a manufacturer with a model, from the attributes or from an `*IDN?` reply of the four standard fields `manufacturer,model,serial,firmware` (a serial of `0` means none). Any other answer, such as a serial with no model or a reply with more or fewer fields, can confirm what the role declares but never stops the run.
 
 The check runs before step 1, for every real role a selected test takes as an argument or a sequence step names. Take roles as test arguments (`def test_x(dmm)`) so they are connected and checked before step 1: a wrong instrument is then caught before the run starts. A role looked up by name in a test body (`instrument("dmm")`) connects and is checked the first time it is asked for; a mismatch there, or a role that cannot connect, errors that step and stops the run where it happens. A mismatch stops the run in every test phase, `development` included, and names the role, what was expected, what was found and the resource:
 
@@ -273,7 +275,7 @@ The check runs before step 1, for every real role a selected test takes as an ar
 dmm: the instrument at 'TCPIP0::192.168.1.21::INSTR' is not the one the role declares (model: expected '34465A', found '34461A'). Fix: point the role's resource_name at the right instrument, or correct the definition's model / the role's serial_number.
 ```
 
-If the instrument reports no identity at all, the run continues with `UserWarning: dmm: could not query instrument identity, so the declared model / serial number was not verified`. A mocked role is not checked. Each real role writes one `IdentityVerified` event with what was expected (empty when the role declares nothing, or the instrument reports no identity) and what the instrument reported.
+What the role declares and the instrument does not report cannot be checked. The run continues in every phase with `UserWarning: dmm: could not query instrument identity, so the declared model / serial number was not verified`, which names what went unchecked, and the run records the `serial_number:` from the station file. A meter swapped for another one is then not noticed, so give the driver an identity where you can. A mocked role is not checked. Each real role writes one `IdentityVerified` event with what was compared (empty when nothing was) and what the instrument reported.
 
 Two real roles of the same model (from their definitions, including a fixture's built-in instruments) need a `resource_name` or a `serial_number` each, so the check can tell them apart; without one, the session stops at start with a configuration error naming both roles. This duplicate check skips roles with `mock: true`, roles without a `definition:`, and sessions run with `--mock-instruments`.
 

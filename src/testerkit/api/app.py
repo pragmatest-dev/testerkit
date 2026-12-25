@@ -101,7 +101,7 @@ from testerkit.api.responses import (
     with_id,
 )
 from testerkit.api.run_status import status_of_run
-from testerkit.api.runner import get_runner, served_project_root
+from testerkit.api.runner import ServerStopping, get_runner, served_project_root
 from testerkit.api.schemas import (
     CapabilitySummary,
     RequirementSummary,
@@ -110,6 +110,7 @@ from testerkit.api.schemas import (
     load_run_view,
 )
 from testerkit.config_errors import ConfigError
+from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
 from testerkit.data.data_dir import project_data_dir, resolve_data_dir
 from testerkit.data.models import Waveform
@@ -231,6 +232,12 @@ def warm_data_daemons() -> None:
 
 
 def _serialize_ref(result: object) -> Response | dict:
+    """:func:`_ref_payload` with NaN and infinity as their words (Y243)."""
+    answer = _ref_payload(result)
+    return answer if isinstance(answer, Response) else spell_non_finite(answer)
+
+
+def _ref_payload(result: object) -> Response | dict:
     """Pick a wire format for a materialized ``load_ref`` return value.
 
     Browser-renderable bytes pass through with a magic-byte-sniffed
@@ -307,6 +314,24 @@ def _tool_reply(result: Any) -> Any:
             result, status_code=result["status"], media_type="application/problem+json"
         )
     return result
+
+
+def _served_project(project: str | None) -> str:
+    """The project folder an HTTP request works on: always the one this server serves.
+
+    A caller may name it or leave it out. Naming another folder is refused: a server reads and
+    writes one project, and a caller must not choose what else on the machine it reaches.
+    """
+    root = served_project_root()
+    if project and Path(project).expanduser().resolve() != root.resolve():
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "this server works only on the project it was started in: leave `project` out, "
+                "or run `testerkit serve` in the other project"
+            ),
+        )
+    return str(root)
 
 
 API_PREFIX = "/api"
@@ -749,7 +774,10 @@ def create_api_router() -> APIRouter:
     @router.post("/runs", response_model=RunLaunchResponse, response_model_exclude_none=True)
     async def start_run(request: LaunchRequest):
         """Start a new test run."""
-        return await get_runner().start(request, served_project_root())
+        try:
+            return await get_runner().start(request, served_project_root())
+        except ServerStopping as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     @router.get("/runs/{run_id}/status", response_model=RunStatus)
     def get_run_status(run_id: str):
@@ -1487,7 +1515,7 @@ def create_api_router() -> APIRouter:
             type=entity_type,
             id=entity_id,
             content=request.content,
-            project=request.project,
+            project=_served_project(request.project),
             version=request.version,
             preview=request.preview,
         )
@@ -1512,7 +1540,7 @@ def create_api_router() -> APIRouter:
         """
         from testerkit.mcp.tools import testerkit_tool
 
-        result = testerkit_tool(action="read", path=path, project=project)
+        result = testerkit_tool(action="read", path=path, project=_served_project(project))
         return _tool_reply(result)
 
     @router.post("/new/{entity_type}", response_model=NewEntityResponse)
@@ -1529,7 +1557,7 @@ def create_api_router() -> APIRouter:
                 type=entity_type,
                 id=request.id,
                 template=request.template,
-                project=request.project,
+                project=_served_project(request.project),
             )
         )
 
@@ -1541,7 +1569,9 @@ def create_api_router() -> APIRouter:
         """
         from testerkit.mcp.tools import testerkit_tool
 
-        return _tool_reply(testerkit_tool(action="validate", path=path, project=project))
+        return _tool_reply(
+            testerkit_tool(action="validate", path=path, project=_served_project(project))
+        )
 
     @router.get(
         "/enum/{abbrev}", response_model=EnumLookupResponse, response_model_exclude_unset=True

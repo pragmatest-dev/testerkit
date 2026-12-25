@@ -75,6 +75,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from testerkit.cli.root import main
 from testerkit.data._accumulator_pool import AccumulatorPool
 from testerkit.data._index_epoch import folders_to_scan, watermark_after
+from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.channels import flight_manager
 from testerkit.data.channels.client import ChannelClient
 from testerkit.data.event_store import EventStore
@@ -916,7 +917,7 @@ def file_blob_multipart(record: FileRecord) -> tuple[bytes, str]:
         [
             f"--{boundary}\r\n".encode(),
             b'Content-Disposition: form-data; name="meta"\r\n\r\n',
-            json.dumps(meta).encode("utf-8"),
+            json.dumps(spell_non_finite(meta)).encode("utf-8"),
             b"\r\n",
             f"--{boundary}\r\n".encode(),
             f'Content-Disposition: form-data; name="file"; filename="{record.name}"\r\n'.encode(),

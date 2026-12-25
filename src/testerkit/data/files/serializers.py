@@ -52,7 +52,6 @@ rather than silent pickle bloat.
 from __future__ import annotations
 
 import importlib.util as _ilu
-import json
 import pickle
 import shutil
 import warnings
@@ -60,6 +59,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from testerkit.data._json_numbers import dumps_numbers
 from testerkit.data.models import Waveform, XYData
 
 try:
@@ -147,7 +147,7 @@ def _write_ndarray(value: Any, dest: Path) -> None:
 
         np.save(dest, value)
     else:
-        dest.write_text(json.dumps(value.tolist()))
+        dest.write_text(dumps_numbers(value.tolist()))
 
 
 def _write_pil_image(value: Any, dest: Path) -> None:

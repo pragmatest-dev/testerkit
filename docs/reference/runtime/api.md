@@ -112,9 +112,15 @@ testerkit serve                 # API at http://localhost:8000/api/
 testerkit serve --reload        # Dev mode with auto-reload
 ```
 
+The server listens only on the machine it runs on. It has no login: with `--host 0.0.0.0`, anyone who can reach it can read and change the project and start runs, which run the project's Python code. Use that only on a network you trust.
+
+The server works on the one project it was started in. Requests that take `project` can leave it out; naming another folder is refused with a 422.
+
 > **Running `testerkit serve` locally?** The interactive OpenAPI explorer at <http://localhost:8000/api/docs> (Swagger UI) is richer than the table below — full request/response schemas, validation rules, and a "Try it out" button that executes calls from the browser. ReDoc at <http://localhost:8000/api/redoc> and raw spec at <http://localhost:8000/api/openapi.json> for codegen.
 
 Every route is mounted under the `/api/` prefix. Field shapes for request / response models live in [models.md](../data/models.md); query parameter detail is in the per-handler source.
+
+JSON has no `NaN` or infinity, so HTTP and MCP answers hold them as the words `"NaN"`, `"Infinity"` and `"-Infinity"`; `null` means an empty reading. In JavaScript check for `null` first, because `Number(null)` is 0: `const x = v === null ? null : Number(v);`
 
 <!-- GENERATED:api-http-routes:start -->
 ### Runs

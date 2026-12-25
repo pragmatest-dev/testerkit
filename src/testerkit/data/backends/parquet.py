@@ -43,6 +43,8 @@ import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 
 from testerkit.data._atomic import atomic_write_table
+from testerkit.data._catalog_keys import is_plain_file_name
+from testerkit.data._json_numbers import loads_numbers
 from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.backends._row_helpers import (
     HAS_NUMPY,
@@ -768,6 +770,9 @@ def _resolve_ref_to_path(parquet_path: Path | None, ref: str) -> Path | None:
         if parquet_path is None:
             return None
         filename = raw[len(REF_PATH_PREFIX) :]
+        # The reference can come from an HTTP caller; a path in it would lead elsewhere.
+        if not is_plain_file_name(filename):
+            return None
         return parquet_path.parent / (parquet_path.stem + "_ref") / filename
 
     # New (item 1d) FileStore refs (``file://{date}/{session_id}/{filename}``) are
@@ -875,7 +880,7 @@ def _deserialize_ref(
                 return np.load(f)
         elif ext == ".json":
             with open_stream() as f:
-                return json.loads(f.read())
+                return loads_numbers(f.read().decode())
         elif ext == ".bin":
             with open_stream() as f:
                 return f.read()

@@ -112,6 +112,7 @@ def calculate_ppk(
     Returns:
         Dict with keys: ppk, pp, mean, sigma, lsl, usl, n, warning.
     """
+    values = [v for v in values if math.isfinite(v)]  # NaN and infinity are no reading
     n = len(values)
     result: dict = {"n": n, "lsl": lsl, "usl": usl}
 

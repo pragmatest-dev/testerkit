@@ -9,6 +9,7 @@ import click
 from testerkit.cli._common import _get_data_dir
 from testerkit.cli._time import resolve_since_until
 from testerkit.cli.root import main
+from testerkit.data._json_numbers import spell_non_finite
 
 
 def _renamed(old: str, new: str):
@@ -127,7 +128,9 @@ def metrics_summary(
             return
 
         if as_json:
-            click.echo(json.dumps([r.model_dump() for r in rows], indent=2, default=str))
+            click.echo(
+                json.dumps(spell_non_finite([r.model_dump() for r in rows]), indent=2, default=str)
+            )
             return
 
         click.echo(
@@ -247,7 +250,7 @@ def metrics_pareto(
         return
 
     if as_json:
-        click.echo(json.dumps(rows, indent=2, default=str))
+        click.echo(json.dumps(spell_non_finite(rows), indent=2, default=str))
         return
 
     click.echo(f"{'#':<4} {header:<40} {'Failed':>7} {'Total':>7} {'Rate':>7}")
@@ -288,7 +291,9 @@ def metrics_ppk(
             return
 
         if as_json:
-            click.echo(json.dumps([r.model_dump() for r in rows], indent=2, default=str))
+            click.echo(
+                json.dumps(spell_non_finite([r.model_dump() for r in rows]), indent=2, default=str)
+            )
             return
 
         click.echo(
@@ -339,7 +344,9 @@ def metrics_trend(
             return
 
         if as_json:
-            click.echo(json.dumps([r.model_dump() for r in rows], indent=2, default=str))
+            click.echo(
+                json.dumps(spell_non_finite([r.model_dump() for r in rows]), indent=2, default=str)
+            )
             return
 
         click.echo(f"{'Period':<14} {'Total':>6} {'Passed':>7} {'Yield':>7}")
@@ -373,7 +380,9 @@ def metrics_retest(
             return
 
         if as_json:
-            click.echo(json.dumps([r.model_dump() for r in rows], indent=2, default=str))
+            click.echo(
+                json.dumps(spell_non_finite([r.model_dump() for r in rows]), indent=2, default=str)
+            )
             return
 
         click.echo(f"{'Period':<14} {'Serials':>8} {'Retested':>9} {'Rate':>7} {'Avg Ret':>8}")
@@ -411,7 +420,9 @@ def metrics_time_loss(
             return
 
         if as_json:
-            click.echo(json.dumps([r.model_dump() for r in rows], indent=2, default=str))
+            click.echo(
+                json.dumps(spell_non_finite([r.model_dump() for r in rows]), indent=2, default=str)
+            )
             return
 
         click.echo(

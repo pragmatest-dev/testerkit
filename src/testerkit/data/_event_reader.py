@@ -13,6 +13,8 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.ipc as ipc
 
+from testerkit.data._event_json import read_event_json
+
 logger = logging.getLogger(__name__)
 
 
@@ -48,7 +50,7 @@ class EventReader:
             json_col = batch.column("json")
             for j in range(batch.num_rows):
                 try:
-                    events.append(json.loads(json_col[j].as_py()))
+                    events.append(read_event_json(json_col[j].as_py()))
                 except (json.JSONDecodeError, TypeError) as exc:
                     logger.warning(
                         "Skipping malformed event in batch %d row %d: %s",

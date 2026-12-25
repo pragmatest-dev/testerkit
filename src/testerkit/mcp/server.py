@@ -76,6 +76,7 @@ except ImportError:  # FastMCP 4 has it only here; FastMCP 2 has it only in the 
 from testerkit.api.models import DialogRespondRequest, InlineSequence
 from testerkit.api.params import IsoTime, Period, UuidText
 from testerkit.config_errors import ConfigError
+from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.mcp.tools import (
     channels_tool,
@@ -192,10 +193,12 @@ _R = TypeVar("_R")
 
 
 def _marked(result: _R) -> _R | ToolResult:
-    """Mark a problem object (RFC 9457 shape, Y144) as a tool error."""
+    """Every tool's answer goes through here: a problem object (RFC 9457 shape, Y144) is
+    marked as a tool error, and NaN and infinity, which JSON has not, become their words as
+    in the HTTP answers."""
     if is_problem(result):
         return _ToolError(structured_content=result)
-    return result
+    return spell_non_finite(result)
 
 
 def _load_example_snippet(relative_path: str, max_lines: int = 40) -> str:

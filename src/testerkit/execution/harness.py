@@ -1005,6 +1005,7 @@ class Context:
 
         Raises:
             LimitFailure: When the value falls outside the limit.
+            EmptyReading: When the value is ``None``, with or without a limit.
             ConfigError: When no limit is configured and the stamped phase
                 requires ``verify_limit_configured``.
         """

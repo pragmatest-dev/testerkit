@@ -6,6 +6,7 @@ each runner's native fixture/decorator surface. This module owns the
 runner-agnostic pieces every runner needs:
 
 * :class:`LimitFailure` — raised on FAIL, subclasses ``AssertionError``
+* :class:`EmptyReading` — raised when a value to judge is ``None``
 * a ``verify`` with no limit set raises ``ConfigError`` when the stamped phase requires
   ``verify_limit_configured`` (else it records unjudged and warns once per name)
 * :func:`_compute_outcome` — pure function that returns the verify
@@ -138,6 +139,21 @@ class LimitFailure(AssertionError):
         return "\n".join(lines)
 
 
+class EmptyReading(Exception):
+    """Raised when ``verify`` is given no value (``None``): nothing could be judged.
+
+    Not an :class:`AssertionError`: the step is errored, not failed.
+    """
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        super().__init__(
+            f"verify({name!r}, ...) got no value (None), so nothing could be judged. Check that "
+            "the function or driver call that reads it returns a value, and that a mocked "
+            "instrument has a mock value for it."
+        )
+
+
 def exception_message(exc: BaseException) -> str | None:
     """The message a record keeps when *exc* ended it, or ``None`` when it keeps none.
 
@@ -158,6 +174,28 @@ def exception_message(exc: BaseException) -> str | None:
     return f"{name}: {text}" if text else name
 
 
+_NO_LIMIT_FIX = (
+    "give it a limit (pass limit=, or set one in the sequence, a profile or a part "
+    "characteristic), or write `{name}: null` under limits to record it without judging"
+)
+
+
+def _require_limit(run_scope: Any, name: str) -> None:
+    """Stop a ``verify`` with nothing set when the run's phase requires a limit."""
+    requirement = run_requirement(run_scope, "verify_limit_configured")
+    if requirement is None:
+        return
+    rules = run_scope.phase_rules
+    phase = rules.rules_phase if rules else run_scope.test_run.test_phase or "development"
+    raise ConfigError(
+        field=name,
+        problem=(
+            f"verify({name!r}, ...) has no limit, and phase {phase!r} has {requirement.describe()}"
+        ),
+        fix=_NO_LIMIT_FIX.format(name=name),
+    )
+
+
 def _record_unjudged(run_scope: Any, name: str, value: Any, unit: str | None) -> Measurement:
     """Handle a ``verify`` with nothing set: the run's rules decide.
 
@@ -166,28 +204,14 @@ def _record_unjudged(run_scope: Any, name: str, value: Any, unit: str | None) ->
     once per measurement name for the run.
     """
     if name not in run_scope.unlimited_names:
-        requirement = run_requirement(run_scope, "verify_limit_configured")
-        rules = run_scope.phase_rules
-        phase = rules.rules_phase if rules else run_scope.test_run.test_phase or "development"
-        fix = (
-            "give it a limit (pass limit=, or set one in the sequence, a profile or a part "
-            f"characteristic), or write `{name}: null` under limits to record it without judging"
-        )
-        if requirement is not None:
-            raise ConfigError(
-                field=name,
-                problem=(
-                    f"verify({name!r}, ...) has no limit, and phase {phase!r} has "
-                    f"{requirement.describe()}"
-                ),
-                fix=fix,
-            )
+        _require_limit(run_scope, name)
         run_scope.unlimited_names.add(name)
         limited = [key for key, limit in get_active_limits().items() if limit is not None]
         near = did_you_mean(name, limited)
         hint = f"Did you mean {near!r}, which has a limit under limits:? " if near else ""
         warnings.warn(
-            f"verify({name!r}, ...) has no limit, so it was recorded without judging. {hint}{fix}",
+            f"verify({name!r}, ...) has no limit, so it was recorded without judging. "
+            f"{hint}{_NO_LIMIT_FIX.format(name=name)}",
             ConfigWarning,
             stacklevel=3,
         )
@@ -288,7 +312,7 @@ def _perform_verify(
     **Verbs are separate**:
 
     * ``verify`` is **judgment-bearing** — it takes a scalar and a
-      limit, decides PASSED / FAILED / ERRORED, and raises on FAIL.
+      limit, decides PASSED / FAILED / ERRORED, and raises on FAIL or ERRORED.
       Non-scalar values raise :class:`TypeError` pointing at
       ``observe``.
     * ``observe`` handles **all shapes** — scalar / array / Waveform /
@@ -306,7 +330,7 @@ def _perform_verify(
     in ``parametric`` / ``histogram`` (EAV join on role + name) — by data
     presence, not a flat ``out_scope_ch1_capture`` column.
     """
-    # A failed limit is the test's result: leave this function out of pytest's traceback.
+    # A missed limit or an empty reading is the test's result: hide this frame from pytest.
     __tracebackhide__ = True
     # Item 16: namespace= prefix sugar. The effective name (used for
     # limit lookup, measurement_name on the row, and the outputs IO entry
@@ -377,33 +401,47 @@ def _perform_verify(
     )
 
     with char_ctx:
-        if limit_obj is None and name in get_removed_limits():
+        effective_limit = None
+        removed = limit_obj is None and name in get_removed_limits()
+        if not removed:
+            effective_limit = _resolve_measurement_limit(
+                name,
+                inline_any=False,
+                low=None,
+                high=None,
+                nominal=None,
+                comparator=None,
+                limit=limit_obj,
+                unit=None,
+            )
+        if effective_limit is not None:
+            outcome = _compute_outcome(
+                float(value) if value is not None else None,
+                effective_limit,
+            )
+            measurement = run_scope.measure(
+                name, value, limit=limit_obj, outcome=outcome, unit=unit
+            )
+        elif value is None:
+            # No value is an error whether or not there is a limit (Y242).
+            if not removed:
+                _require_limit(run_scope, name)
+            outcome = Outcome.ERRORED
+            measurement = run_scope.measure(name, None, limit=None, outcome=outcome, unit=unit)
+        elif removed:
             # An explicit ``null``: recorded, not judged, DONE, in any phase (Y124); it also
             # keeps the part's characteristic limit from applying.
             return run_scope.measure(name, value, limit=None, unit=unit)
-        effective_limit = _resolve_measurement_limit(
-            name,
-            inline_any=False,
-            low=None,
-            high=None,
-            nominal=None,
-            comparator=None,
-            limit=limit_obj,
-            unit=None,
-        )
-        if effective_limit is None:
+        else:
             return _record_unjudged(run_scope, name, value, unit)
-        outcome = _compute_outcome(
-            float(value) if value is not None else None,
-            effective_limit,
-        )
-        measurement = run_scope.measure(name, value, limit=limit_obj, outcome=outcome, unit=unit)
 
+    if outcome == Outcome.ERRORED:
+        raise EmptyReading(name)  # an error, so it ends a vectors loop too (Y218 (201))
     if outcome == Outcome.FAILED:
         failure = LimitFailure(
             name=name,
             value=measurement.value,
-            limit=effective_limit,
+            limit=effective_limit,  # pyright: ignore[reportArgumentType]  # judged
             uut_pin=measurement.uut_pin,
             spec_ref=measurement.spec_ref,
         )

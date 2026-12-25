@@ -67,9 +67,9 @@ def test_a_broken_hook_partway_ends_the_run_errored(pytester: pytest.Pytester) -
     assert outcomes["test_c"] is None  # listed, never run
 
 
-def test_losing_the_output_pipe_ends_the_run_errored(pytester: pytest.Pytester) -> None:
-    """What happens to a run whose launcher (``testerkit serve``) is killed: pytest can write
-    neither the next result nor the report of its own crash."""
+def test_losing_the_output_pipe_lets_the_run_finish(pytester: pytest.Pytester) -> None:
+    """Output that is gone (`| tee` ended, a closed terminal) is not a crash: the run goes on
+    and ends with its own result."""
     pytester.makeini(INI)
     pytester.makeconftest(
         """
@@ -106,7 +106,7 @@ def test_losing_the_output_pipe_ends_the_run_errored(pytester: pytest.Pytester) 
         """
     )
     serial = uuid.uuid4().hex
-    run_pytest(pytester, "-v", f"--uut-serial={serial}", crashes=True)
+    run_pytest(pytester, "-v", f"--uut-serial={serial}")
 
     def ended():
         with RunsQuery() as runs:
@@ -114,8 +114,8 @@ def test_losing_the_output_pipe_ends_the_run_errored(pytester: pytest.Pytester) 
         return found[0] if found and found[0].outcome else None
 
     run = wait_until(ended, timeout=30, what=f"the run of {serial}")
-    assert run.outcome == "errored"
-    assert run.message is not None and "BrokenPipeError" in run.message
+    assert run.outcome == "failed"  # test_b ran
+    assert run.message is None
 
 
 def test_a_crash_in_the_xdist_controller_errors_the_workers_runs(pytester: pytest.Pytester) -> None:

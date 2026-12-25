@@ -83,8 +83,8 @@ _INNER = """
 def test_when_picks_the_verdict_that_is_retried(pytester: pytest.Pytester) -> None:
     pytester.makepyfile(_INNER)
     result = run_pytest(pytester, "-p", "no:randomly")
-    # The last attempt reads as it always has: an empty reading passes for pytest.
-    result.assert_outcomes(passed=3 + 1 + 1, failed=12, errors=2)
+    # An empty reading that is left after the last attempt fails the test for pytest too.
+    result.assert_outcomes(passed=1 + 1, failed=15, errors=2)
     result.stdout.fnmatch_lines(["*12 rerun*"])
 
 

@@ -90,10 +90,12 @@ def test_the_fixture_copy_serial_is_a_run_column(
     assert run.fixture_serial_number == "FX-07"
 
 
+@pytest.mark.parametrize(("model", "serial"), [("    model = 'JIG-1'\n", "REPORTED-9"), ("", None)])
 def test_an_active_fixtures_reported_serial_fills_the_column_with_no_flag(
-    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, model: str, serial: str | None
 ) -> None:
-    """Y61/Y67: the fixture's driver reports its serial, so nobody has to type it."""
+    """Y61/Y67: the fixture's driver reports its serial, so nobody has to type it. A serial
+    with no model beside it can be the port, so it is not taken (Y257)."""
     pytester.makefile(".yaml", testerkit="name: demo\n")
     _write(pytester, "stations/bench.yaml", "instruments:\n  dmm: {type: dmm, mock: true}\n")
     _write(
@@ -105,7 +107,7 @@ def test_an_active_fixtures_reported_serial_fills_the_column_with_no_flag(
         pytester,
         "jig_driver.py",
         "class Jig:\n"
-        "    manufacturer = 'Acme'\n    model = 'JIG-1'\n    serial = 'REPORTED-9'\n"
+        "    manufacturer = 'Acme'\n" + model + "    serial = 'REPORTED-9'\n"
         "    def __init__(self, resource_name):\n        self.resource_name = resource_name\n"
         "    def disconnect(self):\n        pass\n",
     )
@@ -118,4 +120,4 @@ def test_an_active_fixtures_reported_serial_fills_the_column_with_no_flag(
     result.assert_outcomes(passed=1)
     run = _stored_run(session_id)
     assert run.fixture_definition == "jig"
-    assert run.fixture_serial_number == "REPORTED-9"
+    assert run.fixture_serial_number == serial

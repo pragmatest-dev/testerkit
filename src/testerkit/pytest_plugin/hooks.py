@@ -54,6 +54,7 @@ from testerkit.data.models import (
     final_attempts,
     retry_aware_rollup,
 )
+from testerkit.execution import dead_output, lifeline
 from testerkit.execution._state import (
     add_selection_line,
     clear_selection_lines,
@@ -93,6 +94,7 @@ from testerkit.execution.agent_launch import (
     agent_auto_confirm_refusal,
 )
 from testerkit.execution.audit import audit_traceability
+from testerkit.execution.dead_output import stdout_was_terminal
 from testerkit.execution.identity import (
     ReportedIdentity,
     check_reported_part,
@@ -284,6 +286,7 @@ from testerkit.pytest_plugin.phase_check import check_launch
 from testerkit.pytest_plugin.pytest_internals import (
     conftest_definition,
     fixture_is_defined,
+    make_output_tolerant,
     merge_suspended_finalizers,
     restore_suspended_finalizers,
     wider_requesters,
@@ -322,6 +325,7 @@ from testerkit.pytest_plugin.stop_signals import (
     STOP_SIGNALS_KEY,
     STOP_SIGNALS_PLUGIN,
     StopSignals,
+    stop_reason,
 )
 from testerkit.pytest_plugin.sweeps import (
     parametrize_argnames,
@@ -448,6 +452,10 @@ def _install_termination_handler(session: pytest.Session | None = None) -> None:
             worker=is_worker_mode(),
         )
         signals.install()
+        if session.config.pluginmanager.hasplugin("terminalreporter"):
+            make_output_tolerant(session.config)
+        dead_output.tolerate(sys.__stdout__, sys.__stderr__)  # a test's print, under ``-s``
+        signals.take_pending_stop()  # before anything can ask a question
         return
 
     existing = signal.getsignal(signal.SIGTERM)
@@ -932,6 +940,9 @@ def pytest_report_header(config):
                 " — use --test-profile <name>)"
             )
 
+    if _closing_the_terminal_stops_the_run(config):
+        lines.append("testerkit: closing this terminal stops the run; its cleanup still runs")
+
     if not is_worker_mode():
         lines.extend(get_selection_lines())
         interrupted = skipped_finally_warning()
@@ -949,6 +960,22 @@ def pytest_report_header(config):
             lines.append(no_sequence_tip(config))
 
     return lines
+
+
+def _closing_the_terminal_stops_the_run(config) -> bool:
+    """Whether to say so at the start: a run of its own (not a site, an xdist worker or one
+    another process started) whose output is a terminal, where the hang-up signal is not
+    ignored (``nohup``). The header itself is left out with ``-q``."""
+    sighup = getattr(signal, "SIGHUP", None)  # not on Windows
+    return (
+        sighup is not None
+        and signal.getsignal(sighup) != signal.SIG_IGN
+        and stdout_was_terminal()
+        and lifeline.starter() is None
+        and not is_worker_mode()
+        and not hasattr(config, "workerinput")
+        and not config.option.collectonly
+    )
 
 
 # Stash keys for the producer session opened at sessionstart and closed at
@@ -1090,7 +1117,7 @@ def pytest_sessionstart(session):
 def pytest_configure_node(node) -> None:
     """The xdist controller of a launched run, before each worker starts: it ends the launched
     session, so on Ctrl-\\ it ends its workers first (``xdist_workers``)."""
-    xdist_workers.hand_notes(node.config, node.workerinput, crash_message)
+    xdist_workers.hand_notes(node.config, node.workerinput, crash_message, stop_reason)
     session = node.config.stash.get(_CONTROLLER_KEY, None)
     if session is None or not xdist_workers.hand_directory(node.config, node.workerinput):
         return
@@ -1282,7 +1309,8 @@ def _disconnect_driver(config: pytest.Config, key: pytest.StashKey[Any]) -> None
             del config.stash[key]
         except KeyError:  # another thread (Ctrl-\\) took it first
             return
-        disconnect_unit_driver(driver)
+        subject = "fixture driver" if key == FIXTURE_DRIVER_KEY else "UUT driver"
+        disconnect_unit_driver(driver, subject)
 
 
 def _hold_if_ending(config: pytest.Config, key: pytest.StashKey[Any]) -> None:
@@ -1319,7 +1347,7 @@ def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce 
         if driver is not None:
             config.stash[FIXTURE_DRIVER_KEY] = driver
             _hold_if_ending(config, FIXTURE_DRIVER_KEY)
-            reported = read_fixture_reported_serial(fixture, driver)
+            reported = read_fixture_reported_serial(driver)
     serial = resolve_fixture_serial(
         given=given,
         reported=reported,
@@ -2379,15 +2407,19 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     if hasattr(session.config, "workerinput") and exitstatus == pytest.ExitCode.INTERRUPTED:
         # xdist ends a worker 10 s after the controller stops, whatever it is doing: the run
         # closes now (before the fixtures come down) so it is recorded however long they take.
-        _close_session(session)
-        return (yield)
+        # The instruments stay connected until the teardowns, which switch off, have run.
+        _close_session(session, disconnect=False)
+        try:
+            return (yield)
+        finally:
+            _disconnect_instruments(session)
     try:
         return (yield)
     finally:
         _close_session(session)
 
 
-def _close_session(session: pytest.Session) -> None:
+def _close_session(session: pytest.Session, *, disconnect: bool = True) -> None:
     """Finalize the run, close the producer session and clear the session-scoped ContextVars."""
     signals = session.stash.get(STOP_SIGNALS_KEY, None)
     if signals is not None:
@@ -2395,17 +2427,24 @@ def _close_session(session: pytest.Session) -> None:
         if not signals.ending.acquire(blocking=False):
             threading.Event().wait()  # Ctrl-\\ is ending the run; it ends the process
     try:
-        _end_session(session)
+        _end_session(session, disconnect=disconnect)
     finally:
         if signals is not None:
             signals.closed()  # its handlers stay until pytest unconfigures: a late press is no stop
 
 
-def _end_session(session: pytest.Session) -> None:
+def _disconnect_instruments(session: pytest.Session) -> None:
+    from testerkit.pytest_plugin import release_run_pool  # circular at module level
+
+    release_run_pool(session)
+    # The unit's driver was connected at session start; it goes away with the session.
+    _disconnect_unit(session.config)
+
+
+def _end_session(session: pytest.Session, *, disconnect: bool = True) -> None:
     from testerkit.pytest_plugin import (  # circular at module level
         close_skipped_run,
         open_skipped_run,
-        release_run_pool,
     )
 
     if session.stash.get(_UNRECORDED, []):
@@ -2415,7 +2454,8 @@ def _end_session(session: pytest.Session) -> None:
         record_unrecorded_steps(session, session.stash[_RUN_SCOPE_KEY])
         _close_open_class_container(session.stash[_RUN_SCOPE_KEY])
     close_skipped_run(session)
-    release_run_pool(session)
+    if disconnect:
+        _disconnect_instruments(session)
     run = session.stash.get(_RUN_SCOPE_KEY, None)
     try:
         if run is not None:
@@ -2431,8 +2471,8 @@ def _end_session(session: pytest.Session) -> None:
             set_current_run_scope(None)
     finally:
         _end_run_record(session)
-        # The unit's driver was connected at session start; it goes away with the session.
-        _disconnect_unit(session.config)
+        if disconnect:
+            _disconnect_unit(session.config)  # again: the run can fail before the first call
 
     # Close the producer session: channel store flushes first (subscribers see
     # the final frames), then SessionEnded (orchestrator-only) + store teardown.
@@ -4237,7 +4277,8 @@ def pytest_keyboard_interrupt(excinfo: Any) -> None:
         from testerkit.execution._state import get_current_step
 
         step = get_current_step()
-        message = exception_message(excinfo.value)
+        reason = stop_reason() if isinstance(excinfo.value, KeyboardInterrupt) else None
+        message = reason or exception_message(excinfo.value)
         _keep_message(step, message)
         logger_inst.record_run_message(message)
         _escalate_step_and_run(logger_inst, step, Outcome.TERMINATED)
@@ -4247,7 +4288,7 @@ def pytest_keyboard_interrupt(excinfo: Any) -> None:
         if runner.quit_requested and logger_inst is not None:
             # Ctrl-\\ ended the sites without their cleanup, so the run is aborted.
             logger_inst.record_external_outcome(Outcome.ABORTED)
-        runner._propagate_termination()
+        runner._propagate_termination(stop_reason())
 
 
 def _audit_traceability(item: pytest.Item, logger_inst: Any) -> None:
@@ -6671,7 +6712,7 @@ def _record_interrupt(item: pytest.Item | None, exc: BaseException) -> None:
     scope = get_current_run_scope()
     if scope is None:
         return
-    scope.record_run_message(exception_message(exc))
+    scope.record_run_message(stop_reason() or exception_message(exc))
     scope.record_external_outcome(Outcome.TERMINATED)
 
 
