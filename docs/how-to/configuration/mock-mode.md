@@ -309,7 +309,7 @@ What the platform skips for mocked instruments:
 What still runs:
 
 - **Calibration check.** Runs on the calibration facts the run already holds. A mocked role never looks up an asset record, so its `cal_source` is `none` and no asset calibration date warns for it; a real role's asset (found by definition and serial) warns when its `cal_due` is expired or near.
-- **The phase's rules.** A run in any phase other than `development` does not start while a mock is on, including one `mock: true` role among real ones. To try such a phase's rules you need the hardware (`--rehearse`); to run a profile of that phase with mocks, add `--test-phase development`.
+- **The phase's policies.** A run in any phase other than `development` does not start while a mock is on, including one `mock: true` role among real ones. To try such a phase's policies you need the hardware (`--rehearse`); to run a profile of that phase with mocks, add `--test-phase development`.
 
 The station entry has no field that points at an asset file; a real role's asset is found by the instrument definition and serial number, never by role name. A mocked role looks up no asset.
 

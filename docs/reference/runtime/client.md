@@ -65,7 +65,7 @@ run = client.start_run(
 )
 ```
 
-`test_phase` here is a label only. The client records the value you pass, or `development` when you pass none, and enforces no rule of the phase: the steps already happened in another tool, so there is no "before step 1" to check. A name that `testerkit.yaml` does not declare under `phases:` is kept, with a warning.
+`test_phase` here is a label only. The client records the value you pass, or `development` when you pass none, and enforces no policy of the phase: the steps already happened in another tool, so there is no "before step 1" to check. A name that `testerkit.yaml` does not declare under `phases:` is kept, with a warning.
 
 **Properties:**
 

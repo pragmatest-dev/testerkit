@@ -296,17 +296,17 @@ phases:
     measurements_linked_to_spec: true  # every measurement names a characteristic or a pin
 ```
 
-A setting left out keeps its default. [Phase requirements](../reference/configuration.md#phase-requirements) lists them all.
+A setting left out keeps its default. [Phase policies](../reference/configuration.md#phase-policies) lists them all.
 
-Start a production run with `--test-phase=production` (or a profile that sets `test_phase: production`). The start banner lists every requirement in force with the `testerkit.yaml` line that turned it on:
+Start a production run with `--test-phase=production` (or a profile that sets `test_phase: production`). The start banner lists every policy in force with the `testerkit.yaml` line that turned it on:
 
 ```text
 testerkit: requires instruments_in_calibration (testerkit.yaml:4)
 ```
 
-The line numbers are those of your own file. A production run does not start with mocks or `--auto-confirm`, with uncommitted test files, or with steps left out: the message lists each problem and its fix. To try the run without it counting, add `--rehearse` (real hardware, production's rules, saved as `development`). On a simulated bench, use `--test-phase=development`.
+The line numbers are those of your own file. A production run does not start with mocks or `--auto-confirm`, with uncommitted test files, or with steps left out: the message lists each problem and its fix. To try the run without it counting, add `--rehearse` (real hardware, production's policies, saved as `development`). On a simulated bench, use `--test-phase=development`.
 
-What each requirement does on a real production run:
+What each policy does on a real production run:
 
 - **Serials.** With `--uut-serial` (or `TESTERKIT_UUT_SERIAL`) given, or a serial the unit's driver reports, nothing is asked. A fixture that is not `serialized: true` is never asked for one. Otherwise the operator is asked for it before step 1. A serial the unit reports must agree with one you also give. A `serialized: true` fixture whose own driver reports a serial is handled the same way: it is connected at session start, and a serial it reports needs no prompt. That one connection is kept: the instrument fixture hands it to the steps, and it is closed when the session ends.
 - **Operator.** `--operator` wins. Without it, an `operator_id` key under `required_inputs:` is asked (and `--operator-id` or `TESTERKIT_OPERATOR_ID` answers it); without that, the run records the OS login user. List `operator_id` in `required_inputs:` when a production run must name a real person.

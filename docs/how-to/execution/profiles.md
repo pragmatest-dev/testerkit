@@ -126,18 +126,18 @@ profile `bench_quick` sets steps for the plain pytest run; sequence `rail` was s
 
 ## Phase, mocks and auto-confirm
 
-What a phase is, and why a run may not start: [Phases](../../concepts/execution/phases.md).
+What a phase is: [Phases](../../concepts/execution/phases.md). Why a run may not start: [Set up a phase](set-up-a-phase.md#when-a-run-doesnt-start).
 
 The run's phase is, in order: the profile's `test_phase`, then `--test-phase` or
 `TESTERKIT_TEST_PHASE`, then `development`. A profile with a `test_phase` and a
 flag naming a different phase is an error.
 
-The run is recorded in that phase or does not start. Outside `development`, a run with mock instruments or auto-confirm on, or one that does not meet the phase's [requirements](../../reference/configuration.md#phase-requirements), is refused before anything connects, with every problem listed. A phase has to be named under `phases:` in `testerkit.yaml`.
+The run is recorded in that phase or does not start. Outside `development`, a run with mock instruments or auto-confirm on, or one that does not meet the phase's [policies](../../reference/configuration.md#phase-policies), is refused before anything connects, with every problem listed. A phase has to be named under `phases:` in `testerkit.yaml`.
 
 Two flags run a profile of another phase without its records counting:
 
-- `--test-phase development` runs the profile's settings without the phase's rules, for scripts and debugging with mocks.
-- `--rehearse` holds the run to the phase's rules, mocks refused and serial asked, and records it as `development`.
+- `--test-phase development` runs the profile's settings without the phase's policies, for scripts and debugging with mocks.
+- `--rehearse` holds the run to the phase's policies, mocks refused and serial asked, and records it as `development`.
 
 Mock instruments are decided by, in order: `--mock-instruments` /
 `--no-mock-instruments`, `TESTERKIT_MOCK_INSTRUMENTS`, the profile's

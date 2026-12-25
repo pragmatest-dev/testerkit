@@ -2,7 +2,8 @@
 
 How a test run unfolds — the step model, what each step records, and how outcomes roll up from leaves to runs.
 
-- [Phases](phases.md) — what a run counts as, the rules it must meet, and how to rehearse a production run
+- [Phases](phases.md) — the stages of testing a product, and why each run has one
+- [Policies](policies.md) — what must be true for a run to count, and the problem each one prevents
 - [Sequences](sequences.md) — what a step is, where its configuration comes from, and how classes and sequence files relate
 - [Step hierarchy](step-hierarchy.md) — how test classes, methods, and parametrize vectors nest into a tree of step events
 - [Step manifest](step-manifest.md) — what each step records (inputs, outputs, measurements, retries) and how the platform turns events into parquet rows

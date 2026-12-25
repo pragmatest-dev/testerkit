@@ -79,7 +79,7 @@ is a yes/no setting (`phases.production.instruments_in_calibration: true`); one
 left out keeps its default. A run is saved in the phase it asked for, or it does
 not start. `--test-phase development` runs a profile's settings without the rules;
 `--rehearse` runs with the rules and saves the run as `development`. See
-`testerkit docs show reference/configuration` (Phase requirements).
+`testerkit docs show reference/configuration` (Phase policies).
 
 ## Inspect and validate
 

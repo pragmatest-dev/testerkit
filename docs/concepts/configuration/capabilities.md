@@ -160,7 +160,7 @@ An instrument signal can carry `bands` with no top-level `range`, `accuracy` or 
 psu dc_voltage_output voltage: unspecified at voltage=5, temperature=150; no band covers this point
 ```
 
-A phase that requires `bands_covered` ([Phase requirements](../../reference/configuration.md#phase-requirements)) checks this once, at start, after collection and before step 1, against the part and station it is about to use. A gap stops the run and the error lists each one. The requirement is in no built-in list; a phase that does not require it does not check, and the gaps still show in the match report.
+A phase that requires `bands_covered` ([Phase policies](../../reference/configuration.md#phase-policies)) checks this once, at start, after collection and before step 1, against the part and station it is about to use. A gap stops the run and the error lists each one. The policy is off by default; a phase that does not require it does not check, and the gaps still show in the match report.
 
 A point that lacks a condition name the bands use is reported as "can't check" instead, with both name lists:
 

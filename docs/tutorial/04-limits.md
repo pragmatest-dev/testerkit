@@ -126,7 +126,7 @@ For limits that differ by temperature or load, see [condition-indexed bands](../
 - The `testerkit_limits` marker for attaching limits at class or function level
 - The `Outcome` ladder and what each value means
 - The `Comparator` enum for non-`GELE` checks
-- Recording without judging via `measure`, which always records `done`, or a phase whose requirements do not include a limit
+- Recording without judging via `measure`, which always records `done`, or a phase whose policies do not include a limit
 
 ## Continue
 

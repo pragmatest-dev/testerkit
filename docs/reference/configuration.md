@@ -40,7 +40,7 @@ required_inputs:                  # optional — dict[name, PromptConfig] (opera
     message: "Scan operator badge"
     prompt_type: text
 
-phases:                           # optional — the phases besides development (see Phase requirements)
+phases:                           # optional — the phases besides development (see Phase policies)
   production:
     instruments_in_calibration: true
 
@@ -64,13 +64,13 @@ units:                            # optional — extra unit symbols
   - `default_fixture` applies when there is no `--fixture` and the active profile names no fixture. A name with no file stops the run with an error. With nothing named, a fixture is chosen only when a selected step needs one: the only fixture that fits the part and the station is used; when several fit, `development` stops with an error listing them and other phases ask the operator (a run with no one to answer gets the same error, except under `CI`, where the run stops with an error naming `TESTERKIT_AUTO_CONFIRM`); when none fits, the run stops with an error naming the step.
   - `default_profile` applies to a bare `pytest` (no `--test-profile`, no `--no-test-profile`) in a project that has profile files. Without it, no profile applies.
 
-### Phase requirements
+### Phase policies
 
-For the explanation and worked examples, see [Phases](../concepts/execution/phases.md).
+What a phase is: [Phases](../concepts/execution/phases.md). What each policy is for: [Policies](../concepts/execution/policies.md). Worked examples: [Set up a phase](../how-to/execution/set-up-a-phase.md).
 
-A phase is a stage in a product's testing, plus the rules a run must meet to count as that stage. `development` is the default and requires nothing. Every other phase (`production`, `validation`, `characterization` are example names) is declared under `phases:`, and an unknown name stops the run with the closest declared one. A run is saved in the phase it asked for, or it does not start.
+A phase is a stage in a product's testing, plus the policies a run must meet to count as that stage. `development` is the default and requires nothing. Every other phase (`production`, `validation`, `characterization` are example names) is declared under `phases:`, and an unknown name stops the run with the closest declared one. A run is saved in the phase it asked for, or it does not start.
 
-Each requirement is a yes/no setting under the phase. Write only what you want to change:
+Each policy is a yes/no setting under the phase. Write only what you want to change:
 
 ```yaml
 # testerkit.yaml (under phases:)
@@ -94,11 +94,11 @@ phases:
 | `measurements_linked_to_spec` | off | off |
 | `bands_covered` | off | off |
 
-| Requirement | Checks | When | If not met |
+| Policy | Checks | When | If not met |
 |-------------|--------|------|------------|
 | `unit_serial_recorded` | Each unit's serial is known: reported by the unit's driver, given with `--uut-serial` or `TESTERKIT_UUT_SERIAL`, or typed at a prompt. A serial nobody gave stays empty. | Before step 1 | The run does not start |
 | `fixture_serial_recorded` | The serial of a `serialized: true` fixture is known: reported by the fixture's own `driver:` (connected at session start, before the fixture-serial prompt; a serial given as well must match; only a `serialized: true` fixture is read or asked), given with `--fixture-serial` or `TESTERKIT_FIXTURE_SERIAL`, or typed at a prompt. | Before step 1 | The run does not start |
-| `required_inputs_recorded` | Every key declared under `required_inputs:` has a value: its flag, its environment variable, or the operator's answer. No effect when `required_inputs:` is empty. | Session start, before step 1 | The run does not start; the error names the flag, the environment variable and this requirement's line |
+| `required_inputs_recorded` | Every key declared under `required_inputs:` has a value: its flag, its environment variable, or the operator's answer. No effect when `required_inputs:` is empty. | Session start, before step 1 | The run does not start; the error names the flag, the environment variable and this policy's line |
 | `instruments_in_calibration` | Every instrument that is not mocked has a calibration record (an [asset](data/models.md#instrumentasset) due date) that is not past, the date the instrument reports (when it reports one) agrees with the record, and its identity is reported by the instrument or pinned by the role's `serial_number`. A date the instrument reports about itself is never a record. The record is found through the role's `definition:` and serial. The instruments judged are those the run uses (the roles its selected tests take as arguments and its sequence steps name) that are not mocked; an instrument no selected test uses is not judged. In a multi-site run the shared instruments are judged by the orchestrator before any site starts. | After collection, before step 1 — before the run opens | The session stops before the first step and no step runs; the error lists each instrument with its reason |
 | `measurements_linked_to_spec` | Every measurement of the step names a `characteristic` or a `uut_pin`. A run with no part selected cannot be checked, so it does not start. | End of each step | That step is `FAILED` |
 | `verify_limit_configured` | A `verify` has a limit, or a `name: null` that removes it (see [`verify` with no limit](../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides)). | When the step runs | That step is `ERRORED` |
@@ -108,25 +108,25 @@ phases:
 
 Outside `development`, a run with a mock of any kind (`--mock-instruments` or `mock_instruments:`, a station role with `mock: true`, a test's, sequence's or profile's `mocks:`) or with auto-confirm on does not start. No setting changes this.
 
-`development` does not prompt for any identity value: with a serial requirement turned on there and no serial given, the run stops and names the flag and the environment variable.
+`development` does not prompt for any identity value: with a serial policy turned on there and no serial given, the run stops and names the flag and the environment variable.
 
 All problems that can be known at launch are listed together, each with its fix, before anything connects. The complete settings of each phase, defaults included, are saved in the run's `run_config.json`.
 
 Two launch options run a phase's work without saving it in that phase. Both are for one launch: a typed flag or a launch request, never a file or an environment variable.
 
-- `--rehearse` enforces the rules of the run's own phase, mocks and auto-confirm refused, and saves the run as `development`. Run details, the end-of-run line and the run status say `Rehearsal of <phase>, saved as development`.
-- `--test-phase development` runs the profile's settings with `development`'s rules, and saves the run there.
+- `--rehearse` enforces the policies of the run's own phase, mocks and auto-confirm refused, and saves the run as `development`. Run details, the end-of-run line and the run status say `Rehearsal of <phase>, saved as development`.
+- `--test-phase development` runs the profile's settings with `development`'s policies, and saves the run there.
 
 The phase keys `require`, `calibration`, `limits`, `traceability`, `guardband_pct` and `tur_min` are a load error. The policy is repo-wide: a profile picks a phase but cannot change its settings.
 
-The start banner names the phase and lists every requirement in force with the `testerkit.yaml` line that turned it on (`built in` for a default), and names any default that is turned off:
+The start banner names the phase and lists every policy in force with the `testerkit.yaml` line that turned it on (`built in` for a default), and names any default that is turned off:
 
 ```text
 testerkit: requires instruments_in_calibration (testerkit.yaml:4)
 testerkit: unit_serial_recorded is off for 'production' (phases.production.unit_serial_recorded)
 ```
 
-Every stop or failure names the requirement, that line, what was found and the fix. When `instruments_in_calibration` is not required, every one of its findings (no calibration record, no identity, a due date that is past, a reported date that disagrees with the record) is a warning instead.
+Every stop or failure names the policy, that line, what was found and the fix. When `instruments_in_calibration` is not required, every one of its findings (no calibration record, no identity, a due date that is past, a reported date that disagrees with the record) is a warning instead.
 
 ### Session, file, stream and server options
 

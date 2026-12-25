@@ -393,7 +393,7 @@ Values show up in the parquet output for post-hoc analysis.
 | `name: null` removes an inherited limit on purpose | The value is recorded and not judged, in every phase | `DONE` |
 | Nothing is set | The run's phase decides | `ERRORED` or `DONE` |
 
-For "nothing is set", the phase's `verify_limit_configured` requirement (see [phase requirements](../../reference/configuration.md#phase-requirements)) decides:
+For "nothing is set", the phase's `verify_limit_configured` policy (see [phase policies](../../reference/configuration.md#phase-policies)) decides:
 
 - **The phase requires it.** It is on by default in every phase except `development`. The step ends `ERRORED`, a configuration mistake rather than a failed unit. The message names the measurement, the phase, the requirement with the `testerkit.yaml` line that turned it on (or `built in`), and the fix.
 - **The phase does not require it.** `development`, and a phase that sets `verify_limit_configured: false`. The value is recorded and the step ends `DONE`, with one warning per measurement name for the run.

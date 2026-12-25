@@ -835,15 +835,15 @@ Resolution order (first match wins):
 
 ### What a phase refuses
 
-A run is never recorded in a phase other than the one it asked for. Outside `development` a run with mocks or auto-confirm on does not start, and the run must meet the phase's [requirements](configuration.md#phase-requirements), by default including committed test files and every step selected. Every problem is listed at once, before anything connects.
+A run is never recorded in a phase other than the one it asked for. Outside `development` a run with mocks or auto-confirm on does not start, and the run must meet the phase's [policies](configuration.md#phase-policies), by default including committed test files and every step selected. Every problem is listed at once, before anything connects.
 
 | Launch | What happens |
 |---|---|
 | No phase asked | `development`, which requires nothing |
-| `--test-phase=production`, every rule met | runs, recorded as `production` |
-| `--test-phase=production`, a rule not met | does not start |
-| `--test-phase=production --rehearse` | held to the rules of `production`, recorded as `development` |
-| A profile with `test_phase: production` and `--test-phase=development` | the profile's settings without the rules, recorded as `development` |
+| `--test-phase=production`, every policy met | runs, recorded as `production` |
+| `--test-phase=production`, a policy not met | does not start |
+| `--test-phase=production --rehearse` | held to the policies of `production`, recorded as `development` |
+| A profile with `test_phase: production` and `--test-phase=development` | the profile's settings without the policies, recorded as `development` |
 | A phase that `phases:` does not name | does not start |
 
 `--rehearse` and `--test-phase=development` over a profile apply to one launch: the flag has to be typed (or sent in the launch request), not set in the environment or `addopts`. `--rehearse` is an error when the run would be `development` anyway, and together with `--test-phase=development`.

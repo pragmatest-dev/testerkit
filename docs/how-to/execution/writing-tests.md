@@ -295,7 +295,7 @@ looks for a limit by measurement name through the layers (the test's inline mark
 2. Any limit from the active layers (inline `testerkit_limits` marker, sequence step, profile) whose
    key matches `name`
 3. Part spec via `characteristic: "<name>"` delegation
-4. None — `measure` records the value unchecked (`DONE`). A `verify` with nothing set follows the phase rule above.
+4. None — `measure` records the value unchecked (`DONE`). A `verify` with nothing set follows the phase policy above.
 
 ```python
 @pytest.mark.testerkit_limits(
