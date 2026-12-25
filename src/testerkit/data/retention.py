@@ -37,6 +37,11 @@ _DURATION_RE = re.compile(r"^(\d+)d$")
 # has with the WAL files themselves.
 _FORWARD_CURSOR_NAME = "_forward_cursor.json"
 
+# In the events cursor, ``unread:<folder>/<file>`` names a WAL file the forwarder could not read
+# to its end, with the number of its rows the server has. ``unread:<folder>/`` is a whole folder
+# it could not list. The entry goes once the file was read to its end and sent.
+FORWARD_UNREAD_PREFIX = "unread:"
+
 # The uploader's files, read the same way (the on-disk format is the coupling): the sent list
 # lives beside the runs, the per-store watermarks beside the events, and the runs the server set
 # aside in a log beside the sent list.
@@ -181,13 +186,18 @@ def _why_events_kept(date_dir: Path, cursor: dict[str, int], rejected: set[str])
     the same writer is accepted. An event past the cursor was not sent. A folder with no rows
     has nothing to lose.
     """
-    from testerkit.data._ipc_writer import read_whole_ipc_stream
+    from testerkit.data._ipc_writer import read_ipc_salvaging
 
-    waiting = refused = False
+    refused = False
+    # A file the forwarder passed over while it could not read it, and has not sent since.
+    unread = f"{FORWARD_UNREAD_PREFIX}{date_dir.name}/"
+    waiting = any(key.startswith(unread) for key in cursor)
     try:
         # Listing raises on a folder that cannot be read; a glob would call it empty.
         for seg in sorted(p for p in date_dir.iterdir() if p.suffix == ".arrow"):
-            table = read_whole_ipc_stream(seg)
+            table, complete = read_ipc_salvaging(seg)
+            if not complete:
+                return KEPT_EVENTS_UNREADABLE
             if table is None or table.num_rows == 0:
                 continue
             ids = table.column("id").to_pylist() if rejected else [None] * table.num_rows

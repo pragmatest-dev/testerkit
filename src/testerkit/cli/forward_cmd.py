@@ -75,6 +75,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from testerkit.cli.root import main
 from testerkit.data._accumulator_pool import AccumulatorPool
 from testerkit.data._index_epoch import folders_to_scan, watermark_after
+from testerkit.data._ipc_writer import read_ipc_salvaging
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.channels import flight_manager
 from testerkit.data.channels.client import ChannelClient
@@ -134,6 +135,7 @@ from testerkit.data.live_rows import (
 from testerkit.data.retention import (
     FORWARD_LOCK_SUFFIX,
     FORWARD_TOKEN_KEY,
+    FORWARD_UNREAD_PREFIX,
     set_aside_ids,
 )
 from testerkit.replication import (
@@ -466,6 +468,78 @@ def _advance_cursor(cursor: dict[str, int], table, rejected_ids: set[str]) -> di
     return out
 
 
+def _resend_unread(
+    events_dir: Path, cursor: dict[str, int], incomplete: dict[str, int]
+) -> tuple[list[pa.Table], dict[str, int | None], bool]:
+    """Note in *cursor* each WAL file that could not be read to its end, and read again the
+    ones noted before.
+
+    Returns the rows of noted files the server does not have, what becomes of each entry once
+    they are sent (``None``: the file is whole, the entry goes), and whether *cursor* gained
+    an entry, which must be saved before any offset moves past the file.
+    """
+    noted = False
+    for rel in incomplete:
+        if FORWARD_UNREAD_PREFIX + rel not in cursor:
+            log.warning("events file %s cannot be read to its end; what can be read is sent", rel)
+            cursor[FORWARD_UNREAD_PREFIX + rel] = 0
+            noted = True
+    # A folder that can be listed again stands for each of its files.
+    for key in [k for k in cursor if k.startswith(FORWARD_UNREAD_PREFIX) and k.endswith("/")]:
+        folder = events_dir / key.removeprefix(FORWARD_UNREAD_PREFIX)
+        try:
+            for seg in folder.iterdir() if folder.exists() else ():
+                if seg.suffix == ".arrow":
+                    cursor.setdefault(f"{key}{seg.name}", 0)
+        except OSError:
+            continue
+        del cursor[key]
+        noted = True
+    rows: list[pa.Table] = []
+    settled: dict[str, int | None] = {}
+    for key, sent in cursor.items():
+        if not key.startswith(FORWARD_UNREAD_PREFIX) or key.endswith("/"):
+            continue
+        seg = events_dir / key.removeprefix(FORWARD_UNREAD_PREFIX)
+        try:
+            seg.stat()
+        except FileNotFoundError:
+            settled[key] = None
+            continue
+        except OSError:
+            continue
+        table, complete = read_ipc_salvaging(seg)
+        read = 0 if table is None else table.num_rows
+        if table is not None and read > sent:
+            rows.append(table.slice(sent))
+        settled[key] = None if complete else max(read, sent)
+    return rows, settled, noted
+
+
+def _with_rows(table: pa.Table | None, more: list[pa.Table]) -> pa.Table:
+    """*table* and *more* as one table, each event once, in the order the cursor advances."""
+    combined = pa.concat_tables(([] if table is None else [table]) + more)
+    seen: set[str] = set()
+    keep = []
+    for event_id in combined.column("id").to_pylist():
+        keep.append(event_id not in seen)
+        seen.add(event_id)
+    return combined.filter(keep).sort_by(
+        [("writer_key", "ascending"), ("event_offset", "ascending")]
+    )
+
+
+def _settle_unread(cursor: dict[str, int], settled: dict[str, int | None]) -> bool:
+    """Apply *settled* to *cursor*; whether it changed."""
+    before = dict(cursor)
+    for key, sent in settled.items():
+        if sent is None:
+            cursor.pop(key, None)
+        else:
+            cursor[key] = sent
+    return cursor != before
+
+
 def _forward_once(
     events_dir: Path,
     cursor_path: Path,
@@ -489,6 +563,10 @@ def _forward_once(
     that is not due sends nothing and its cursor stays put, so offsets are never skipped.
     ``scanner`` carries the WAL file-skip cache across passes.
 
+    A file that cannot be read to its end is noted in the cursor file (:func:`_resend_unread`),
+    so what could not be read is sent once it can be, however far the offsets have moved. The
+    other files go on being sent. Rows read from a noted file are sent at once, not held.
+
     Instead of one POST of everything-past-cursor (which 413s a large backlog
     forever), the new rows are sliced into chunks each ≤ ``max_bytes`` and the
     cursor is saved after EACH accepted chunk — so a crash or a mid-drain HTTP
@@ -510,9 +588,22 @@ def _forward_once(
         # The replicated folder is not a date folder, so the window never names it.
         replicated = events_dir / "_replicated"
         folders = [*window.folders, *([replicated] if replicated.is_dir() else [])]
+    scanner = scanner or WalScanner()
     table = read_segments(
         events_dir, cursor=cursor if use_cursor else None, scanner=scanner, folders=folders
     )
+    unread_rows: list[pa.Table] = []
+    settled: dict[str, int | None] = {}
+    if use_cursor:
+        unread_rows, settled, noted = _resend_unread(events_dir, cursor, scanner.incomplete)
+        if noted:
+            _save_cursor(cursor_path, cursor)
+    if unread_rows:
+        # Sent in one order with every pending row, or the cursor would pass a held one.
+        table = _with_rows(table, unread_rows)
+        flush_all = True
+    elif _settle_unread(cursor, settled):
+        _save_cursor(cursor_path, cursor)
     if table is None or table.num_rows == 0:
         return None
     due = select_due_writers(
@@ -553,6 +644,8 @@ def _forward_once(
         agg["inserted"] += disp.get("inserted") or 0
         agg["deduped"] += disp.get("deduped") or 0
         agg["rejected_ids"].extend(disp.get("rejected_ids", []))
+    if unread_rows and _settle_unread(cursor, settled):
+        _save_cursor(cursor_path, cursor)
     return agg
 
 

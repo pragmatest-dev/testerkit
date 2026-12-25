@@ -385,6 +385,123 @@ def test_a_rejected_event_keeps_its_folder_after_the_cursor_passes_it(
         assert events.exists()
 
 
+def _wal(day: Path, name: str, offsets: range) -> Path:
+    """An event file of one writer, one batch for each event."""
+    day.mkdir(parents=True, exist_ok=True)
+    batches = [
+        pa.record_batch(
+            {
+                "writer_key": ["w0"],
+                "event_offset": [n],
+                "id": [str(n)],
+                "occurred_at": [_old()],
+            }
+        )
+        for n in offsets
+    ]
+    with pa.OSFile(str(day / name), "wb") as sink:
+        with pa.ipc.new_stream(sink, batches[0].schema) as writer:
+            for batch in batches:
+                writer.write_batch(batch)
+    return day / name
+
+
+@pytest.mark.parametrize("damage", ["no-permission", "no-permission-on-folder", "middle"])
+def test_what_the_forwarder_could_not_read_is_sent_once_it_can_be(
+    data: Path, monkeypatch: pytest.MonkeyPatch, damage: str
+) -> None:
+    """One bad file does not stop the files after it; the offsets move past it, and it is
+    still sent, and its folder kept until then."""
+    events = data / "events"
+    day = events / (date.today() - timedelta(days=_OLD_DAYS)).isoformat()
+    bad = _wal(day, "a.arrow", range(0, 10))
+    later = events / (date.today() - timedelta(days=_OLD_DAYS - 1)).isoformat()
+    _wal(later, "b.arrow", range(10, 13))
+    whole = bad.read_bytes()
+    locked = day if damage == "no-permission-on-folder" else bad
+    if damage == "middle":
+        _overwrite(bad, 0.5, b"\xff" * 64)
+    else:
+        locked.chmod(0)
+    received: list[str] = []
+
+    def post(url: str, token: str, body: bytes, *, timeout: float) -> dict:
+        received.extend(pa.ipc.open_stream(body).read_all().column("id").to_pylist())
+        return {"rejected_ids": []}
+
+    monkeypatch.setattr(forward_cmd, "_post_ingest", post)
+    scanner = forward_cmd.WalScanner()
+    forward = partial(
+        forward_cmd._forward_once,
+        events,
+        events / "_forward_cursor.json",
+        "http://server.invalid",
+        "token",
+        timeout=1,
+        flush_all=True,
+        scanner=scanner,
+    )
+    try:
+        forward()
+        assert [str(n) for n in (10, 11, 12)] == received[-3:]  # the later file is not blocked
+        assert len(received) < 13
+        if damage == "middle":
+            assert "0" in received
+            first = len(received)
+            forward()
+            assert len(received) == first  # what could be read is not sent again
+    finally:
+        locked.chmod(0o755 if locked.is_dir() else 0o644)
+
+    # Readable again, and nothing forwarded since.
+    bad.write_bytes(whole)
+    output = _events_prune(data)
+    assert "has not sent" in output
+    assert day.exists()
+
+    forward()
+    assert sorted(set(received), key=int) == [str(n) for n in range(13)]
+
+    output = _events_prune(data)
+    assert "Kept" not in output
+    assert not day.exists()
+
+
+def test_a_half_written_file_sends_its_complete_events_and_keeps_its_folder(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events = data / "events"
+    day = events / (date.today() - timedelta(days=_OLD_DAYS)).isoformat()
+    cut = _wal(day, "a.arrow", range(10))
+    cut.write_bytes(cut.read_bytes()[: int(cut.stat().st_size * 0.55)])
+    received: list[str] = []
+
+    def post(url: str, token: str, body: bytes, *, timeout: float) -> dict:
+        received.extend(pa.ipc.open_stream(body).read_all().column("id").to_pylist())
+        return {"rejected_ids": []}
+
+    monkeypatch.setattr(forward_cmd, "_post_ingest", post)
+    forward_cmd._forward_once(
+        events,
+        events / "_forward_cursor.json",
+        "http://server.invalid",
+        "token",
+        timeout=1,
+        flush_all=True,
+    )
+    complete = pa.ipc.open_stream(cut.read_bytes())
+    readable = []
+    try:
+        for batch in complete:
+            readable.extend(batch.column("id").to_pylist())
+    except (pa.ArrowInvalid, OSError):
+        pass
+    assert received == readable and 0 < len(readable) < 10
+
+    assert "they hold a file that cannot be read to its end" in _events_prune(data)
+    assert day.exists()
+
+
 def test_a_runs_dry_run_deletes_nothing(data: Path) -> None:
     old = _daemon_run(data)
     result = CliRunner().invoke(
