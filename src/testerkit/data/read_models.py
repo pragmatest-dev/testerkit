@@ -1304,7 +1304,7 @@ class MeasurementIdentity(BaseModel):
     """One measurement identity: step, name, characteristic ID and UUT pin. `characteristic`
     and `uut_pin` match exactly (none matches a measurement that has none)."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     step_path: str
     measurement_name: str
