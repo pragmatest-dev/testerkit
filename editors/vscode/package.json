@@ -19,6 +19,9 @@
     "Visualization"
   ],
   "main": "./extension.js",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
   "activationEvents": [
     "workspaceContains:testerkit.yaml"
   ],

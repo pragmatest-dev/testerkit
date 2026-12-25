@@ -773,19 +773,28 @@ class Project {
   }
 }
 
-/** For each line, the step name it starts, if any. Steps are the list items of setup, steps and cleanup. */
+/** For each line, the name of the step that starts there, if any. Steps are the list items of setup, steps and cleanup. */
 function stepLines(lines) {
+  const found = lines.map(() => null);
   let inside = false;
   let indent = null;
-  return lines.map((line) => {
+  let start = null;
+  lines.forEach((line, at) => {
     const key = /^(\w+):/.exec(line);
-    if (key) { inside = ['setup', 'steps', 'cleanup'].includes(key[1]); indent = null; return null; }
-    const dash = inside && /^( *)- /.exec(line);
-    if (!dash) return null;
-    indent = indent ?? dash[1].length;
-    const name = dash[1].length === indent && /^ *- \{? *name: *["']?([^"',#}]+?)["']? *(?:[,#}].*)?$/.exec(line);
-    return name ? name[1] : null;
+    if (key) { inside = ['setup', 'steps', 'cleanup'].includes(key[1]); indent = start = null; return; }
+    const dash = inside && /^( *)- +/.exec(line);
+    if (dash && (indent ?? dash[1].length) === dash[1].length) {
+      indent = dash[1].length;
+      start = { at, keys: dash[0].length };
+    }
+    if (!start) return;
+    // The step's own keys line up with the first one; a `name:` further in belongs to something else.
+    const inline = start.at === at && /^ *- +\{(?:[^{}]*,)? *name: *["']?([^"',#}]+?)["']? *(?:[,#}].*)?$/.exec(line);
+    const own = start.at === at ? line.slice(start.keys) : line.search(/\S/) === start.keys ? line.trimStart() : '';
+    const name = inline || /^name: *["']?([^"',#}]+?)["']? *(?:[,#}].*)?$/.exec(own);
+    if (name) { found[start.at] = name[1]; start = null; }
   });
+  return found;
 }
 
 async function activate(context) {
@@ -951,4 +960,4 @@ async function activate(context) {
   await check();
 }
 
-module.exports = { activate, deactivate() {}, stepLines };
+module.exports = { activate, deactivate() {}, Project, failedSteps, stepLines };
