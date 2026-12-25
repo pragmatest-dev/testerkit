@@ -6,6 +6,7 @@ so no daemon starts.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -451,3 +452,33 @@ async def test_save_asks_again_and_new_works_everywhere(
         _click(user, "Save")
         await user.should_see("Saved 1 file", retries=100)
         assert "Other" in (tmp_path / "parts/board.yaml").read_text(encoding="utf-8")
+
+
+async def test_undo_names_the_other_file_and_a_new_part_number_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _board(tmp_path, other="name: Other\n")
+    monkeypatch.chdir(tmp_path)
+    asked: list[str] = []
+    monkeypatch.setattr(
+        readings, "past_readings", lambda number, _names: asked.append(number) or {}
+    )
+    one = Workspace(tmp_path)
+    monkeypatch.setattr(session, "workspace", lambda _root: one)
+    async with user_simulation(root=_root) as user:
+        ui.page("/parts/{part_id}/edit")(editor.part_editor_page)
+        await user.open("/parts/board/edit?select=settings")
+        await user.should_see("+ Add a spec", retries=50)
+        number = _input(user, "Part number")
+        number.value = "PN-2"
+        _fire(user, number, "keydown.enter")
+        for _ in range(100):
+            if "PN-2" in asked:
+                break
+            await asyncio.sleep(0.02)
+        assert asked[-1] == "PN-2"
+
+        await user.open("/parts/other/edit")
+        await user.should_see("+ Add a spec", retries=50)
+        _click(user, "", label="Undo")
+        await user.should_see("Took back a change to parts/board.yaml", retries=50)
