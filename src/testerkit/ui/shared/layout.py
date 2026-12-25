@@ -76,10 +76,18 @@ def _get_active_runs() -> list[dict]:
     return active
 
 
-def create_sidebar():
-    """Create the left-hand navigation sidebar."""
-    with ui.left_drawer(value=True).classes("bg-slate-900 text-white") as drawer:
-        drawer.props("width=240 behavior=desktop overlay=false bordered")
+def create_sidebar(*, fold_below: int | None = None) -> ui.left_drawer:
+    """Create the left-hand navigation sidebar.
+
+    It always shows, unless ``fold_below`` is given: on a page that wide or narrower it
+    folds away, and ``toggle()`` on the returned drawer opens it.
+    """
+    value = True if fold_below is None else None
+    with ui.left_drawer(value=value).classes("bg-slate-900 text-white") as drawer:
+        if fold_below is None:
+            drawer.props("width=240 behavior=desktop overlay=false bordered")
+        else:
+            drawer.props(f"width=240 breakpoint={fold_below} bordered")
 
         # Logo — the primary wordmark (cream text + green accent, transparent)
         # is the variant meant for a dark ground, which the drawer already is.
@@ -185,8 +193,10 @@ def _nav_item(target: str, icon: str, label: str, *, experimental: bool = False)
                 ui.icon("science").classes("text-amber-400 text-sm").tooltip("Experimental")
 
 
-def create_layout(title: str = "TesterKit"):
-    """Create the standard page layout with sidebar."""
+def create_layout(
+    title: str = "TesterKit", *, fold_sidebar_below: int | None = None
+) -> ui.left_drawer:
+    """Create the standard page layout with sidebar, and return the sidebar's drawer."""
     # Cache-bust the design-system stylesheet against the file's
     # mtime so edits land in the browser without a hard reload.
     # Cheap (one stat per page render) and only relevant in
@@ -220,7 +230,7 @@ def create_layout(title: str = "TesterKit"):
     ui.add_head_html(f"<script>{local_date_input_init_script()}</script>")
     ui.query("body").classes("bg-slate-50")
 
-    create_sidebar()
+    drawer = create_sidebar(fold_below=fold_sidebar_below)
 
     # Top header — stable branding on the left, dialogs bell on the
     # right. Each page renders its own ``page_header(title, icon=...,
@@ -236,6 +246,7 @@ def create_layout(title: str = "TesterKit"):
             ui.label("TesterKit").classes("text-lg font-semibold text-slate-800")
             ui.element("div").classes("flex-1")  # spacer pushes the bell right
             _create_dialogs_bell()
+    return drawer
 
 
 def _create_dialogs_bell() -> None:
