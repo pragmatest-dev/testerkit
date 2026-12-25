@@ -128,6 +128,7 @@ def test_typed_numbers_and_tolerances(tmp_path: Path) -> None:
     assert data.parse_tolerance("") is None
     assert data.parse_tolerance("±0.06") == {"absolute": 0.06}
     assert data.parse_tolerance("5% of range") == {"pct_range": 5.0}
+    assert str(data.parse_tolerance("3% + 0.10")) == "{'pct_reading': 3, 'absolute': 0.1}"
     for text in ("abc", "-1", "0", "1 +", "2%%"):
         with pytest.raises(data.Refused, match="A tolerance is a number above 0"):
             data.parse_tolerance(text)

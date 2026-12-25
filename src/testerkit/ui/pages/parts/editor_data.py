@@ -469,7 +469,7 @@ def parse_tolerance(text: str) -> dict[str, float] | None:
                 "or both: 1% + 0.01."
             )
         key = {"%": "pct_reading", "% of range": "pct_range", None: "absolute"}[match[2]]
-        found[key] = size
+        found[key] = int(size) if match[1].isdigit() else size
     return found
 
 
