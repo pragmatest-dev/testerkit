@@ -16,16 +16,13 @@ A list in somebody's head changes from day to day. One person skips the LED on a
 
 With a sequence, every board gets the same steps in the same order, whoever runs the test. If a step didn't run, the results say so. When two boards give different readings, you know it isn't because they were tested differently.
 
-## Steps
+## Setup, steps, cleanup
 
-A run is split into steps so that a bad result points to one thing. "The board failed" sends you looking everywhere; "`input_current` failed" tells you where to start.
+Getting the bench ready and making it safe again are not part of judging the board, and they have to behave differently when something goes wrong. So a sequence is split into parts, which run in this order:
 
-Each step does one thing. There are different kinds:
-
-- **A test** measures something and judges it, such as the rail voltage.
-- **An action** does something without judging, such as turning on the supply.
-- **A prompt** asks the operator, such as whether the LED is green.
-- **A call** runs another sequence. If every product needs the same power-up check, you write it once and call it from each product's sequence.
+- **`setup`** gets the bench ready: turn on the supply, check that the right fixture is in place. If a setup step goes wrong, none of the `steps` run. A rail measured with the supply off tells you nothing about the board.
+- **`steps`** tests the unit. This is where the measurements, limits and questions go.
+- **`cleanup`** leaves the bench safe: turn off the supply, open the relays. It runs however the rest ended: after a pass, a failure, an error, or when somebody stops the run. If one cleanup step goes wrong, the others still run.
 
 Here is the power board:
 
@@ -52,7 +49,22 @@ cleanup:
     action: tests/test_power_board.py::test_power_off
 ```
 
-`setup` prepares the bench, `steps` tests the unit, and `cleanup` leaves the bench safe.
+If turning off the supply were just the last entry under `steps`, an error halfway through would leave the board powered while the operator reaches in to remove it. In `cleanup`, it runs anyway.
+
+Cleanup can't run if the PC loses power or the program is killed. Don't rely on it where someone could get hurt; use a hardware interlock.
+
+Leave out `setup` and `cleanup` until your bench needs them.
+
+## Step types
+
+A run is split into steps so that a bad result points to one thing. "The board failed" sends you looking everywhere; "`input_current` failed" tells you where to start.
+
+Each step does one thing, and any part can hold any type:
+
+- **A test** measures something and judges it, such as the rail voltage.
+- **An action** does something without judging, such as turning on the supply.
+- **A prompt** asks the operator, such as whether the LED is green.
+- **A call** runs another sequence, with its own setup and cleanup. If every product needs the same power-up check, you write it once and call it from each product's sequence.
 
 ## Tests and limits
 
@@ -70,12 +82,6 @@ When a step doesn't pass, what happens next depends on why:
 You can change both. For instance, you might stop at the first failure if carrying on could damage the board. A step can also require an earlier one: if the rail failed, there may be no point in measuring what it powers, so that step is skipped.
 
 Every step is in the results, including those that were skipped or never started, with the reason.
-
-## Cleanup steps
-
-If turning off the supply were just the last step, an error halfway through would leave the board powered while the operator reaches in to remove it. Cleanup steps prevent that. They run however the test ends: after a pass, a failure, an error, or when somebody stops the run.
-
-They can't run if the PC loses power or the program is killed. Don't rely on them where someone could get hurt; use a hardware interlock.
 
 ## Sequences and profiles
 
