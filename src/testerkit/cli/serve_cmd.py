@@ -14,7 +14,14 @@ _PKG_ROOT = Path(__file__).resolve().parent.parent
 
 
 @main.command()
-@click.option("--host", default="127.0.0.1", help="Host to bind to")
+@click.option(
+    "--host",
+    default="127.0.0.1",
+    help=(
+        "Address to listen on. There is no login: anyone who can reach the server can read and "
+        "change the project and start runs, so use another address only on a network you trust."
+    ),
+)
 @click.option("--port", default=8000, help="Port to bind to")
 @click.option(
     "--reload",

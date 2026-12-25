@@ -1224,7 +1224,7 @@ def _read_file(path: str, project: str) -> dict[str, Any]:
 
     try:
         filepath = filepath.resolve()
-        if not str(filepath).startswith(str(root.resolve())):
+        if not filepath.is_relative_to(root.resolve()):
             return problem(422, "Path must be within project directory")
     except (OSError, ValueError):
         return problem(422, f"Invalid path: {path}")

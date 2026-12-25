@@ -50,6 +50,8 @@ on ``(org_id, *KEY)`` (org is the added tenancy dimension; see docs/42 §1.4).
 
 from __future__ import annotations
 
+from pathlib import PureWindowsPath
+
 EVENTS_KEY: tuple[str, ...] = ("id",)
 
 FILES_KEY: tuple[str, ...] = ("uri",)
@@ -88,3 +90,11 @@ def file_storage_key(uri: str) -> str:
     if not uri.startswith(FILE_URI_SCHEME):
         raise ValueError(f"not a file:// uri: {uri!r}")
     return uri[len(FILE_URI_SCHEME) :]
+
+
+def is_plain_file_name(name: str) -> bool:
+    """Whether *name* is a file name with no path in it, so joining it to a folder stays there.
+
+    Windows' rules cover both slashes and a drive letter, on every system.
+    """
+    return name not in ("", ".", "..") and PureWindowsPath(name).name == name

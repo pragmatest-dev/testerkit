@@ -316,6 +316,24 @@ def _tool_reply(result: Any) -> Any:
     return result
 
 
+def _served_project(project: str | None) -> str:
+    """The project folder an HTTP request works on: always the one this server serves.
+
+    A caller may name it or leave it out. Naming another folder is refused: a server reads and
+    writes one project, and a caller must not choose what else on the machine it reaches.
+    """
+    root = served_project_root()
+    if project and Path(project).expanduser().resolve() != root.resolve():
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "this server works only on the project it was started in: leave `project` out, "
+                "or run `testerkit serve` in the other project"
+            ),
+        )
+    return str(root)
+
+
 API_PREFIX = "/api"
 """The URL prefix of every JSON API route; the problem-object handlers apply under it only."""
 
@@ -1497,7 +1515,7 @@ def create_api_router() -> APIRouter:
             type=entity_type,
             id=entity_id,
             content=request.content,
-            project=request.project,
+            project=_served_project(request.project),
             version=request.version,
             preview=request.preview,
         )
@@ -1522,7 +1540,7 @@ def create_api_router() -> APIRouter:
         """
         from testerkit.mcp.tools import testerkit_tool
 
-        result = testerkit_tool(action="read", path=path, project=project)
+        result = testerkit_tool(action="read", path=path, project=_served_project(project))
         return _tool_reply(result)
 
     @router.post("/new/{entity_type}", response_model=NewEntityResponse)
@@ -1539,7 +1557,7 @@ def create_api_router() -> APIRouter:
                 type=entity_type,
                 id=request.id,
                 template=request.template,
-                project=request.project,
+                project=_served_project(request.project),
             )
         )
 
@@ -1551,7 +1569,9 @@ def create_api_router() -> APIRouter:
         """
         from testerkit.mcp.tools import testerkit_tool
 
-        return _tool_reply(testerkit_tool(action="validate", path=path, project=project))
+        return _tool_reply(
+            testerkit_tool(action="validate", path=path, project=_served_project(project))
+        )
 
     @router.get(
         "/enum/{abbrev}", response_model=EnumLookupResponse, response_model_exclude_unset=True

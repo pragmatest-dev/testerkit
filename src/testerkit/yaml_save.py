@@ -25,6 +25,7 @@ import yaml
 from pydantic import BaseModel, RootModel
 
 from testerkit.config_errors import ConfigError
+from testerkit.data._catalog_keys import is_plain_file_name
 from testerkit.models.definition_files import SaveResult
 
 
@@ -194,11 +195,14 @@ def _list_differences(
 
 def check_definition_id(entity_id: str) -> None:
     """Refuse an id that is not a plain file name: it could reach a file that was not checked."""
-    plain = entity_id and not entity_id.startswith(("_", ".")) and ".." not in entity_id
-    if not plain or "/" in entity_id or "\\" in entity_id:
+    plain = is_plain_file_name(entity_id) and not entity_id.startswith(("_", "."))
+    if not plain or ".." in entity_id:
         raise UnwritableChangeError(
             problem=f"{entity_id!r} is not a usable id; nothing was written",
-            fix="use a plain file name: no '/', '\\' or '..', and no leading '_' or '.'",
+            fix=(
+                "use a plain file name: no '/', '\\', '..' or drive letter, "
+                "and no leading '_' or '.'"
+            ),
         )
 
 
