@@ -70,7 +70,7 @@ A policy you don't mention keeps its default. To turn one on, write `true`, in `
 
 ## Try a production run without it counting
 
-The profile `line` asks for production. You can run it three ways:
+The profile `line` asks for production. You can run it in different ways:
 
 | | The real run | `--rehearse` | `--test-phase development` |
 |---|---|---|---|
@@ -117,7 +117,7 @@ Both are for one launch: type the flag, or set it in the launch request. In a fi
 
 ## When a run doesn't start
 
-Everything that can be known at launch is checked before an instrument is connected. You get all the problems at once, each with its fix. This launch had three:
+Everything that can be known at launch is checked before an instrument is connected. You get all the problems at once, each with its fix. For example:
 
 ```bash
 pytest -v --test-profile line --uut-serial PB-0001 --mock-instruments --auto-confirm -k rail

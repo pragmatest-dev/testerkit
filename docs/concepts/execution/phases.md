@@ -7,11 +7,11 @@ A phase is a stage in a product's life where you test it for a particular reason
 - **Validation:** you check the design against its datasheet, which says 3.3 V ± 3 %.
 - **Production:** you test every board you build, to catch the bad ones before they ship.
 
-You may call these EVT, DVT and PVT, or something else. The names are yours. TesterKit gives special meaning only to `development`.
+These are examples. You might have EVT, DVT and PVT instead, or a phase for repairs. Only `development` is built in; you name the rest.
 
 ## Why the phase matters
 
-All four stages can run the same test and measure the same rail. What differs is what a result means. A reading of 3.12 V might be:
+Every stage can run the same test and measure the same rail. What differs is what a result means. A reading of 3.12 V might be:
 
 - in development, a slipped probe
 - in characterization, something you learned about the design
@@ -25,9 +25,9 @@ A label isn't enough. Someone could mark a run `production` after using a simula
 
 So each phase has [policies](policies.md): things that must be true for a run to belong to that phase. One policy is that the unit's serial number is known, so you can find its results if it comes back. TesterKit checks it for you: a production run without a serial number either asks for one or doesn't start.
 
-**Every phase except `development` starts with the same five policies turned on.** They're called the [default policies](policies.md#the-default-policies). You can turn each one off for a phase, and turn on others. Characterization usually turns one off: the need for limits, because you don't have any yet.
+**A phase you add starts with the [default policies](policies.md#the-default-policies) on.** You can turn any of them off, and turn on others. For instance, when you're characterizing boards you might not require limits, because you don't have any yet.
 
-**`development` has no policies turned on.** You can run a half-finished test, with simulated instruments and no serial number, and nothing stops you. In return, those runs don't mix with the results that matter: once you have runs from another phase, the metrics leave development out unless you ask for it.
+**`development` starts with none.** You can run a half-finished test, with simulated instruments and no serial number, and nothing stops you. In return, those runs don't mix with the results that matter: once you have runs from another phase, the metrics leave development out unless you ask for it.
 
 ## How a run gets its phase
 

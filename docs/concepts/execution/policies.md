@@ -15,11 +15,11 @@ phases:
     verify_limit_configured: false
 ```
 
-A policy you don't mention keeps its default. The policies belong to the project, so `production` means the same on every bench.
+`production` and `characterization` are only example names: any phase can have any of these policies. One you don't mention keeps its default. The policies belong to the project, so a phase means the same on every bench.
 
 ## The default policies
 
-These five are on in every phase except `development`, where every policy is off until you turn it on.
+A phase you add starts with these on. `development` starts with none, so you can try things freely.
 
 ### Unit serial recorded
 
@@ -35,13 +35,13 @@ Turn it off for a phase that tests units without serial numbers.
 
 Every `verify` has a limit to judge the reading against. Without one it checks nothing, and a bad board would go through. A `verify` without a limit makes its step errored.
 
-Turn it off while you're finding out what the limits should be, as in characterization. The same `verify` line then saves the reading as [done](outcomes.md), without judging it. Once you have limits, the test doesn't change.
+Turn it off while you're finding out what the limits should be. For instance, when you're characterizing boards you might not require limits. The same `verify` line then saves the reading as [done](outcomes.md), without judging it. Once you have limits, the test doesn't change.
 
 ### Required inputs recorded
 
 `required_inputs_recorded`
 
-Everything your project lists under [`required_inputs`](../../reference/configuration.md), such as a work order, has a value. A missing one is asked for. If nobody can answer, the run doesn't start.
+Everything your project lists under [`required_inputs`](../../reference/configuration.md) has a value. Say you list the work order. When a bad batch of capacitors turns up, you can find every board built on the same order. A missing value is asked for. If nobody can answer, the run doesn't start.
 
 Turn it off for a phase where those details don't apply.
 
@@ -63,7 +63,7 @@ Turn it off for a phase where people often run one step alone.
 
 ## Policies you can turn on
 
-These four are off in every phase, because they need something not every project has.
+These start off, because they need something not every project has.
 
 ### Instruments in calibration
 
@@ -87,13 +87,13 @@ Turn it on when you have more than one copy of a fixture.
 
 Every reading names a characteristic or a pin of the part, so you can say which line of the datasheet it proves. A reading that names neither fails its step.
 
-Turn it on for validation. It needs a part; without one, the run doesn't start.
+Turn it on when you have to show that a design meets its datasheet. It needs a part; without one, the run doesn't start.
 
 ### Bands covered
 
 `bands_covered`
 
-The station's instruments are specified for every condition in the part's spec. If the spec goes up to 85 °C and your meter is specified only up to 55 °C, the run doesn't start.
+An instrument's accuracy depends on the conditions, so its datasheet gives it in bands: one accuracy from 45 Hz to 10 kHz, for example, and another above that. This policy checks that the station's instruments have a band, or a general figure, for every condition in the part's spec. If the part is specified at 100 kHz and your meter's bands stop at 10 kHz, nobody can say how good that reading is, so the run doesn't start.
 
 Turn it on when you need to show that your readings can be trusted at every condition. It needs a part too. If a condition has different names in the two files, TesterKit can't compare them and warns you instead.
 
