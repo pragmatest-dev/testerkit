@@ -72,7 +72,7 @@ What we don't take: TofuPilot's pages often say what a setting does without sayi
 
 ## Layout
 
-1. **Section names are nouns:** "Default behavior", not "When nobody picks one"; "Results by phase", not "Why the phase matters". Each must be clear when read alone in the "On this page" list, so not "Purpose", "Contents" or "Notes". (Owner, 2026-12-25; GitLab asks for the same.) The page's title may still name a task.
+1. **Section names are nouns:** "Default behavior", not "When nobody picks one"; "Results by phase", not "Why the phase matters". The same name is the heading, the entry in the page navigation, the scroll marker and the link (`#default-profile`), so it has to be clear when read alone and at most three words. Not "Purpose", "Contents" or "Notes", which say nothing by themselves. Don't rename a published section without checking its links. (Owner, 2026-12-25; GitLab asks for the same.) The page's title may still name a task.
 2. **Use a table for settings and choices,** sentences for reasons.
 3. **Start each file's code block with its path as a comment.** Both viewers show it, and the website can turn it into a tab.
 4. **Use one example throughout a page,** with realistic names, values and units.
