@@ -8,6 +8,7 @@ from pathlib import Path
 import click
 
 from testerkit.cli.root import main
+from testerkit.models.names_and_units import find_project_root
 from testerkit.serve_state import clear_serve_state, write_serve_state
 
 _PKG_ROOT = Path(__file__).resolve().parent.parent
@@ -54,12 +55,13 @@ def _run_server(host: str, port: int, reload: bool) -> None:
         sighup = getattr(signal, "SIGHUP", None)
         if sighup is not None and signal.getsignal(sighup) == signal.SIG_DFL:
             signal.signal(sighup, lambda *_: signal.raise_signal(signal.SIGTERM))
+        project_pages = (find_project_root(Path.cwd()) or Path.cwd()) / "ui"
         uvicorn.run(
             "testerkit.ui._asgi:app",
             host=host,
             port=port,
             reload=True,
-            reload_dirs=[str(testerkit_pkg)],
+            reload_dirs=[str(d) for d in (testerkit_pkg, project_pages) if d.is_dir()],
             reload_includes=["*.py", "*.yaml"],
             log_level="warning",
             timeout_graceful_shutdown=2,
@@ -69,9 +71,11 @@ def _run_server(host: str, port: int, reload: bool) -> None:
 
         from testerkit.api.app import create_app
         from testerkit.api.serve_stop import wait_for_runs_on_stop
+        from testerkit.ui.custom import load_project_pages
 
         create_app()
         app.on_startup(wait_for_runs_on_stop)
+        load_project_pages(find_project_root(Path.cwd()) or Path.cwd())
         # ``timeout_graceful_shutdown=2`` makes Ctrl+C exit within ~2s
         # even when WebSocket clients are still connected. Without it,
         # uvicorn waits indefinitely for connections to close.

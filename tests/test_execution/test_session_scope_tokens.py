@@ -9,6 +9,10 @@ pytest session's binding for every test after it).
 
 from __future__ import annotations
 
+import contextvars
+from unittest.mock import Mock
+from uuid import uuid4
+
 from testerkit.execution._state import (
     get_channel_store,
     get_event_store,
@@ -17,6 +21,7 @@ from testerkit.execution._state import (
     reset_channel_store,
     reset_event_store,
 )
+from testerkit.execution.session_scope import SessionScope
 
 
 def test_nested_push_reset_restores_outer_event_store():
@@ -50,3 +55,20 @@ def test_nested_push_reset_restores_outer_channel_store():
     finally:
         reset_channel_store(outer_tok)
     assert get_channel_store() is base
+
+
+def test_a_scope_opened_in_another_context_still_closes_its_stores() -> None:
+    """A web page's server starts and stops a station in different contexts."""
+    log, store = Mock(), Mock()
+    scope = SessionScope(uuid4(), store, log, owns_event_store=True, emit_lifecycle=True)
+
+    def opened_elsewhere() -> None:
+        scope._event_store_token = push_event_store(store)
+        scope.attach_channel_store(Mock())
+
+    contextvars.copy_context().run(opened_elsewhere)
+    here = get_event_store(), get_channel_store()
+    scope.close_stores()
+    log.close.assert_called_once()
+    store.close.assert_called_once()
+    assert (get_event_store(), get_channel_store()) == here

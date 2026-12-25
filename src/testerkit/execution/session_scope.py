@@ -22,6 +22,7 @@ build on; the public ``Session`` rename lands in a later phase.
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -122,16 +123,20 @@ class SessionScope:
         (so its subscribers flush ahead of the event log); here we only release its
         ContextVar token.
         """
-        if self._channel_store_token is not None:
-            reset_channel_store(self._channel_store_token)
-            self._channel_store_token = None
         if self.event_log is not None:
             self._leave_if_ended()
             self.event_log.close()
         if self.owns_event_store and self.event_store is not None:
             self.event_store.close()
+        # A web page's server starts and stops a station in different contexts, and a token
+        # resets only where it was set. Nothing to restore then: that context's binding is its own.
+        if self._channel_store_token is not None:
+            with contextlib.suppress(ValueError):
+                reset_channel_store(self._channel_store_token)
+            self._channel_store_token = None
         if self._event_store_token is not None:
-            reset_event_store(self._event_store_token)
+            with contextlib.suppress(ValueError):
+                reset_event_store(self._event_store_token)
             self._event_store_token = None
 
 

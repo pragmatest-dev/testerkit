@@ -76,6 +76,25 @@ Severity: **blocks** (the demo stops), **wrong** (a wrong result or claim), **sl
 | 63 | Tests | wrong | coordinator | A second plain loop over `context.connections` in one test visits only what the first one left. | recorded in Y233 | open |
 | 64 | Live panel | slow | agent | Asked for a live panel of bench 1, it wrote 633 lines that go around TesterKit: its own instrument connections and bench locks from an internal module, its own page layout and charts, and nothing recorded. The skill shows `station.reservation(role)` only for scripts and the example station uses mocks, so nothing shows a page that shares a real bench with running tests. | panel rehearsal 2026-12-23, `panels/bench_panel.py` | open: a worked example, to be proposed |
 | 65 | Live panel | slow | agent | 5 min 55 s from the request to a running panel, too long to watch in a demo. The result was right: checked in a browser, live readings, limits from the part files, 16 V at 150 mA refused, 18 of 18 tests passed with the panel open, a worn contact shown out of spec. | same | open; in the demo, ask for it and come back |
+| 66 | Config | slow | agent | It guessed `testerkit schema part`, `station`, `fixture` and four more, all errors. MCP has `testerkit_schema(yaml_type=...)`; the command line can only export every schema to files. | sixth rehearsal | open |
+| 67 | Phases | wrong | agent | With no git repository, it wrote `files_committed: false` instead of offering `git init`, so its validation runs do not say which files were used. It added its own hash of the files instead. No skill mentions the rule. | sixth rehearsal, its `testerkit.yaml` | open |
+| 68 | Run inputs | wrong | agent | A choice input given by a flag is not checked against its choices: `--cso-code=DLN` ran although only RFB is allowed. It noticed, and wrote its own stop in `conftest.py`. The docs session has this on the owner's list. | sixth rehearsal | open |
+| 69 | Drivers | polish | agent | The first run could not import the project's `drivers/` until it wrote `pythonpath = .` in `pytest.ini`. `testerkit init` writes that line; `testerkit setup` in an empty folder does not. | sixth rehearsal | open |
+| 70 | Live readings | wrong | coordinator | Live samples do not say which station they come from: two benches with the same role names mix. A page that runs its own server and calls `bind_channel_store` before the first write hears only its own process. | panel rounds | open; the panel guidance works around both |
+| 71 | Live readings | polish | coordinator | A panel reading once a second stores about 36 KB/s, 7 parts in 10 of it reserve and release events: roughly 1 GB in 8 hours, worked out from 10 s. Left open for two hours with no browser connected, it kept reading and saving at 52 KB/s (180 MB an hour): nothing stops a panel's readings when nobody is viewing it. | panel rounds | open |
+| 72 | Trial runs | polish | agent | There is no way to delete one run: it looked for `testerkit data delete`, found only `prune` by age, and cleared the project's data folder by hand to get rid of its trial runs. | seventh rehearsal | open |
+| 73 | Run page | wrong | coordinator | "View Waveform" on a run's results fails for every `Waveform` (it reads the start time as a number), and a waveform kept in a channel gets only a download link. | code reading | fixed (Y240 batch, in `main`) |
+| 74 | Channel page | polish | coordinator | The data table does not update while samples arrive, only the chart does. A text channel shows only a table, so nothing moves on it until a refresh. | browser check | open |
+| 75 | Channel page | polish | coordinator | The Session column gives the run's start in UTC beside a Received column in local time. | browser check | open |
+| 76 | Channels | wrong | coordinator | A field added to a later write of a record is dropped with no message. | review of the channel kinds | open |
+| 77 | Channel page | polish | coordinator | "Download the channel's data" fails until the run has ended. | browser check | open |
+| 78 | Files | polish | coordinator | `/files-static` ignores a `Range` request, so a large file is always sent whole. | code reading | open |
+| 79 | Runs | polish | coordinator | On Python 3.13 a warning about interruption prints on every run. | rehearsals | open |
+| 80 | Channels | wrong | coordinator | `latest(kind=...)` may skip values when two sessions write one stream with different kinds at the same time. Not reproduced. | review of the channel kinds | open |
+| 81 | Channels | polish | coordinator | A channel stored as `scalar:any` has no kind, so it cannot be chosen by kind. | review of the channel kinds | open |
+| 82 | Run page | polish | coordinator | While a run is going, its measurement rows have no inputs; they appear when it ends. | browser check | open |
+| 83 | Data | polish | coordinator | `testerkit data index build --rebuild` says it is done while the index is still filling, and the store shows no events until then, with nothing saying so. | rebuild of a 1.3 GB events store, 2026-12-24 | open |
+| 84 | Queries | polish | coordinator | `RunsQuery` has `list_recent` and no `list`, which is the name guessed first. | coordinator's own wrong call | open |
 
 ## What worked
 
@@ -178,6 +197,38 @@ It pointed out by itself that every unit of the new lot had been tested after th
 settles that, and took back its earlier guess about self-heating. One rehearsal of one fault with a strong effect; the
 agent and the coordinator are the same model.
 
+## Sixth rehearsal (2026-12-23, first under the phase rules of Y223)
+
+From an empty folder to the proof in about ten and a half minutes: questions after 58 s, LP-201 passing 17
+checks on both benches at 6 min 52 s, 17 units in 90 s, the cause in 38 s, the proof in 23 s.
+
+- Fault planted: bench 1's VIN contact, 0.136 ohm at LP-218. It said not to scrap the part, named that
+  contact as the likely cause at about 0.12 ohm, and foretold a pass near 185 mV on bench 2. It read
+  182.7 mV there, and the agent corrected its figure to 0.14 ohm.
+- Better than before: the room temperature is a declared input, saved with its unit (Y236). The
+  workaround through a private module (`get_session_inputs`) is gone.
+- An older project with `phases: require:` stops with the exact lines to write instead. Taken from the
+  fifth rehearsal, corrected that way and committed, it passed its 18 tests in `validation`.
+- Its "5 warnings" are true: that station file gives no calibration dates.
+
+## Seventh rehearsal (2026-12-24, recorded)
+
+The run in the two-minute video. Same request, same planted contact fault (0.136 ohm by LP-218), TesterKit from
+`main` at 4cdfcd39. Clock times from the agent's session:
+
+| Stage | Took |
+|---|---|
+| Read the datasheet, asked for three facts and approval | 1 min 26 s |
+| LP-201 passes 17 checks on both benches | 5 min 47 s after the approval |
+| 17 more units; only LP-218 fails | about 2 min |
+| Diagnosis: keep the part, bench 1's VIN side, 137 milliohm, expects 183 mV on bench 2 | 34 s |
+| Proof on bench 2: 182.7 mV | 24 s |
+
+- It asked to make a git repository and kept `files_committed` on, unlike the sixth (issue 67). One run each way.
+- `testerkit schema TYPE` was tried for eight types and failed for each (issue 66).
+- `--cso-code DLN` was accepted by a flag again, and it wrote its own stop again (issue 68).
+- It called `testerkit_diagnose` twice, and said what the records cannot tell apart: the socket board or bench 1's wiring.
+
 ## Evals (2026-12-22)
 
 **Superseded by A17.** These results are for an earlier version of `build/diagnosis-evals`, which named causes and
@@ -224,3 +275,26 @@ Also superseded: the final version gives no advice to follow.
 Runs needed after the first failure: a bench fault usually 3, a bad unit 2, bad seating 1, a bad lot 4, the very first unit 6 to 7 (it needs a normal range first).
 
 Two scoring choices to know about. The limit was raised from 6 runs to 10 before the change was scored, because a first unit needs more. And when a cause is named while a check on another unit of the lot is still suggested, the script does that check before scoring; the old version suggested no such check. The stories use the same model of the part and benches as `evals.py`, so this measures the logic, not a real lab.
+
+## Live panel guidance: the same request to fresh agents (2026-12-23)
+
+Request: a live panel for bench 1, simulated benches, one fresh agent each time. The guidance is
+`testerkit-interactive/references/bench-panel.md`. "Worn contact" is a planted 0.16 ohm that puts
+dropout over its 198 mV maximum at 150 mA.
+
+| Round | Finished | Page up | Lines | Bench code shared with tests | Worn contact shown | What the guidance changed next |
+|---|---|---|---|---|---|---|
+| none | 5 min 55 s | not measured | 633 | no | yes | first version: use TesterKit's own parts |
+| 1 | 6 min 15 s | not measured | 367 | no | no | one bench class for tests and panel; `ui/` hosting |
+| 2 | 5 min 51 s | not measured | 240 | yes | no | show it first, then check it |
+| 3 | 3 min 12 s | 89 s | 199 | yes | no | judge every limit the readings can give |
+| 4 | 6 min 57 s | about 98 s | 229 | yes | yes | no disk search for a browser (it cost 2 min); address first, again |
+| 5 | 4 min 42 s | about 100 s | 232 | yes | yes, but below the fold | one line at the top for the whole bench; the exact first message to send |
+| 6 | 4 min 22 s | 116 s, and the user was told | 259 | yes | yes, at the top | nothing yet |
+
+Two other requests, once each: an intermittent-contact finder (247 lines, 3 min 41 s, caught both
+planted jumps) and dropout curves for units swapped by hand (253 lines, 5 min 40 s, showed the worn
+contact). Every panel refused 16 V at 150 mA where checked, and the 18 tests passed with it open.
+
+Caveat: rounds 5 and 6 found the unit-comparison page of another round, still served on port 8000,
+and round 6 searched it for connection code. A clean check needs a round with nothing else running.
