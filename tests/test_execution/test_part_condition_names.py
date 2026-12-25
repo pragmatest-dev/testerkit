@@ -197,6 +197,34 @@ def test_a_tests_own_limit_is_refused_before_anything_runs(
     assert not (pytester.path / "power.log").exists()
 
 
+@pytest.mark.parametrize(
+    "skip",
+    [
+        '@pytest.mark.skip(reason="later")\ndef test_high',
+        '@pytest.mark.skipif(True, reason="later")\ndef test_high',
+        '@pytest.mark.skip(reason="later")\nclass TestRail:\n    @staticmethod\n    def test_high',
+    ],
+    ids=["skip", "skipif", "class"],
+)
+def test_a_skipped_tests_limit_does_not_stop_the_run(pytester: pytest.Pytester, skip: str) -> None:
+    indent = "    " if skip.startswith('@pytest.mark.skip(reason="later")\nclass') else ""
+    test = (
+        "import pytest\n\n"
+        "def test_other():\n    pass\n\n"
+        + skip.replace(
+            "def test_high",
+            "@pytest.mark.testerkit_limits(v_out={'low': 0, 'high': 5, 'bands': "
+            f"[{{'when': {{'temprature': 85}}, 'low': 3, 'high': 4}}]}})\n{indent}def test_high",
+        )
+        + f"(verify):\n{indent}    verify('v_out', 3.6)\n"
+    )
+    _plain_project(pytester, test)
+
+    result = run_pytest(pytester, f"--uut-serial={uuid.uuid4().hex}")
+
+    result.assert_outcomes(passed=1, skipped=1)
+
+
 def test_get_limit_refuses_a_condition_the_bands_do_not_get(tmp_path: Path) -> None:
     path = tmp_path / "buck.yaml"
     path.write_text(_part("buck", "temprature"))

@@ -1685,6 +1685,18 @@ def _all_skipped_by_config(session: pytest.Session) -> bool:
     return all(_CONFIG_SKIP in item.stash for item in session.items)
 
 
+def _certainly_skipped(item: pytest.Item) -> bool:
+    """True when the item's markers skip it whatever the run: ``skip``, or a ``skipif`` with a
+    condition already true. A condition written as text is not judged here."""
+    if item.get_closest_marker("skip") is not None:
+        return True
+    for mark in item.iter_markers("skipif"):
+        conditions = (mark.kwargs["condition"],) if "condition" in mark.kwargs else mark.args
+        if not conditions or any(c and not isinstance(c, str) for c in conditions):
+            return True
+    return False
+
+
 def _check_limit_names(session: pytest.Session) -> None:
     """Refuse, before anything runs, a `when:` name a plain test's own limit judges by that
     none of its params supplies.
@@ -1702,6 +1714,7 @@ def _check_limit_names(session: pytest.Session) -> None:
             not isinstance(item, pytest.Function)
             or isinstance(item, SequenceStepItem)
             or _CONFIG_SKIP in item.stash
+            or _certainly_skipped(item)
         ):
             continue
         # A method's markers from a profile may be its class's, so only the code's count there.
