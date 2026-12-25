@@ -15,9 +15,23 @@ from testerkit import store
 from testerkit.editing import Edit, RenameKey, Workspace
 from testerkit.execution.phase_policy import requirements_for
 from testerkit.models.asset import FixtureAsset, InstrumentAsset, StationAsset
+from testerkit.ui.editor.calibration import as_date, calibration
 from testerkit.ui.editor.changes import FileEditor
 from testerkit.ui.editor.references import References
-from testerkit.ui.editor.values import as_map
+from testerkit.ui.editor.values import Refused, as_map, some
+
+__all__ = [
+    "FIELD_NAMES",
+    "KINDS",
+    "AssetRow",
+    "Editor",
+    "Project",
+    "add_months",
+    "as_date",
+    "calibration",
+    "host_words",
+    "kind_of",
+]
 
 KINDS = {"instrument": "Instrument", "fixture": "Fixture", "station": "Station"}
 _MODELS = {"instrument": InstrumentAsset, "fixture": FixtureAsset, "station": StationAsset}
@@ -41,32 +55,11 @@ def kind_of(content: dict[str, Any]) -> str:
     return next((kind for kind in KINDS if kind in content), "instrument")
 
 
-def as_date(value: Any) -> date | None:
-    if isinstance(value, date):
-        return value
-    try:
-        return date.fromisoformat(str(value))
-    except ValueError:
-        return None
-
-
 def add_months(day: date, months: int) -> date:
     """``months`` later, at the month's last day when it is shorter."""
     year, month = divmod(day.month - 1 + months, 12)
     year += day.year
     return date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
-
-
-def calibration(due: date | None, today: date) -> tuple[str, str]:
-    """The tone ("", "warn" or "fail") and the words for a calibration due on ``due``."""
-    if due is None:
-        return "", "no calibration date"
-    days = (due - today).days
-    if days < 0:
-        return "fail", f"{-days} day{'' if days == -1 else 's'} overdue"
-    if days < 100:
-        return "warn" if days < 30 else "", f"{days} day{'' if days == 1 else 's'} left"
-    return "", f"{round(days / 30.4)} months left"
 
 
 class AssetRow(BaseModel):
@@ -124,9 +117,10 @@ class Project(References):
         found = []
 
         def is_this(role_serial: str | None, role_definition: str | None) -> bool:
-            return bool(role_serial) and (
-                store.same_serial(role_serial or "", serial)
-                and self.is_a(role_definition, definition)
+            # the copy a run takes for the role: the nearest definition's
+            asset = self.asset_for(role_definition, role_serial)
+            return asset is not None and (
+                asset.instrument == definition and store.same_serial(asset.serial_number, serial)
             )
 
         for places in (self.stations, self.fixtures):
@@ -153,13 +147,20 @@ class Editor(FileEditor):
     def __init__(self, workspace: Workspace, id: str) -> None:
         super().__init__(workspace, "asset", id)
 
-    def value(self, key: str, value: str | date | None) -> None:
-        """Set one field; empty removes it. The kind's own field stays, empty."""
+    def value(self, key: str, value: str | date | None, users: list[str] | None = None) -> None:
+        """Set one field; empty removes it. The kind's own field stays, empty. ``users`` are
+        the places that name the serial number, said when it changes."""
         label = f"{self.id}: {FIELD_NAMES[key]} changed"
+        old = self.own.get(key)
+        if key == "serial_number" and users and old and value != old:
+            label += f". {_still_name(users, str(old))}"
         if value not in (None, "") or key in KINDS:
             self.commit(label, [self._set((key,), value or "")])
         elif key in self.own:
             self.commit(label, [self._remove((key,))])
+
+    def refuse(self, reason: str) -> None:
+        raise Refused(reason)
 
     def due_after(self, months: int) -> None:
         last = as_date(self.own.get("cal_last"))
@@ -187,9 +188,16 @@ class Editor(FileEditor):
         lost += [f"{k} was removed" for k in ("sites", "resource_name", "instruments") if k in gone]
         self.commit(". ".join([label, *(_capital(text) for text in lost)]), edits)
 
-    def delete(self) -> None:
+    def delete(self, users: list[str] | None = None) -> None:
+        serial = str(self.own.get("serial_number") or "")
         self.ws.delete("asset", self.id)
         self.said = f"Deleted {self.id}"
+        if users:
+            self.said += f". {_still_name(users, serial)}"
+
+
+def _still_name(users: list[str], serial: str) -> str:
+    return f"{some(users)} still name{'s' if len(users) == 1 else ''} {serial}"
 
 
 def _capital(text: str) -> str:

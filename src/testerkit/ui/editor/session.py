@@ -31,6 +31,16 @@ def workspace(root: Path) -> Workspace:
     return found
 
 
+def say_next(text: str) -> None:
+    """Keep what was done for the page the tab goes to next."""
+    app.storage.tab["tk_said"] = text
+
+
+def said_before() -> str:
+    """What the page before said it did; asked once."""
+    return str(app.storage.tab.pop("tk_said", ""))
+
+
 async def lost_changes() -> bool:
     """Whether the browser still counts unsaved changes that the server does not have. Asked
     once: it is forgotten with the answer."""

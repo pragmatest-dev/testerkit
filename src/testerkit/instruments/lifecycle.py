@@ -85,6 +85,11 @@ def require_driver_class(role: str, driver_path: str) -> type:
         ) from exc
 
 
+def has_something_to_open(driver: str | None, resource_name: str | None) -> bool:
+    """Whether a role that is not simulated has a driver or an address to open."""
+    return bool(driver or resource_name)
+
+
 def no_driver_error(role: str) -> ConfigError:
     """The error for a role with neither a driver nor a resource_name to open."""
     return ConfigError(

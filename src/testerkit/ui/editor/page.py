@@ -32,7 +32,8 @@ from testerkit.ui.editor.controls import Field, button
 from testerkit.ui.editor.dialogs import FileDiff, Problem, problem_list, save_dialog, yaml_html
 from testerkit.ui.editor.elements import el, hit
 from testerkit.ui.editor.frame import EditorFrame, PanelTab, Tab
-from testerkit.ui.editor.values import Refused
+from testerkit.ui.editor.references import unsaved_users
+from testerkit.ui.editor.values import Refused, some
 from testerkit.ui.shared.components import config_error_card, push_url_state
 
 _WAIT = "Saving. Nothing can be changed until it is done."
@@ -88,6 +89,9 @@ class EditorPage:
         self.rows: dict[str, ui.element] = {}
         self._list_key: Any = None
         self._panel_key: Any = None
+        self._shown: str | None = None
+        self._panels = 0
+        """Counts the items the panel has shown, so the browser knows a redraw of one item."""
         self._list_sync: list[Callable[[], None]] = []
         self._panel_sync: list[Callable[[], None]] = []
         self._saving = False
@@ -183,14 +187,7 @@ class EditorPage:
         """Say why this file is not shown, and what to do."""
         with self.frame.list, el("div", "tk-empty"):
             if broken:
-                config_error_card(
-                    [
-                        p.model_copy(
-                            update={"file": self.short(p.file), "problem": self.short(p.problem)}
-                        )
-                        for p in broken
-                    ]
-                )
+                config_error_card(self.shortened(broken))
                 ui.label("Correct the file in a text editor, then reload this page.")
             else:
                 with el("h3"):
@@ -232,10 +229,20 @@ class EditorPage:
         """A message with its paths as seen from the project."""
         return text.replace(f"{self.root.resolve()}{os.sep}", "")
 
+    def shortened(self, problems: list[Any]) -> list[Any]:
+        """Problems of files that do not load, with their paths as seen from the project."""
+        return [
+            p.model_copy(update={"file": self.short(p.file), "problem": self.short(p.problem)})
+            for p in problems
+        ]
+
     # -- changing -------------------------------------------------------------
 
-    def apply(self, change: Callable[[Any], Any]) -> Any:
-        """Make one change with :meth:`editor`; say what it did, or why not."""
+    def apply(
+        self, change: Callable[[Any], Any], follow: Callable[[Any], str] | None = None
+    ) -> Any:
+        """Make one change with :meth:`editor`; say what it did, or why not. ``follow`` gives
+        the key the picked item has afterwards, when the change renames it."""
         with self.frame.element:  # what was clicked may be rebuilt on the way
             if self._saving:
                 self.frame.note.refused(_WAIT)
@@ -253,6 +260,9 @@ class EditorPage:
             else:
                 if editing.said:
                     self.frame.note.changed(editing.said)
+                key = follow(result) if follow else ""
+                if key:
+                    self.selected = self._shown = key  # the same item under another name
             self._changed()
             return result
 
@@ -336,13 +346,23 @@ class EditorPage:
 
     def render_panel(self) -> None:
         key = self.selection()
-        holds = (key, self.panel_key(key))
+        if key != self._shown:
+            self._shown = key
+            self._panels += 1
+            self.frame.panel.element.props["data-item"] = str(self._panels)
+            self.frame.panel.element.update()
+        new = self.one_file and key == "settings" and self.ws.is_new(self.kind, self.id)
+        holds = (key, self.panel_key(key), new)
         if holds != self._panel_key:
             self._panel_key = holds
             self._panel_sync = []
             self.draw_panel(key)
         for sync in self._panel_sync:
             sync()
+
+    def new_item(self) -> None:
+        """The next panel is of another item, also when its key stays the same."""
+        self._shown = None
 
     def on_list(self, sync: Callable[[], None]) -> None:
         self._list_sync.append(sync)
@@ -443,11 +463,14 @@ class EditorPage:
                 new = editing.id
             if new != editing.id:
                 session.mark_unsaved(bool(self.ws.changed()))
+                # no page load: what is typed into the next field meanwhile stays
                 if self.one_file:
-                    ui.navigate.to(f"{self.url(new)}?select=settings")
-                    return
-                self.selected = new
+                    self.id, self.selected = new, "settings"
+                    push_url_state(self.url(new), {"select": "settings"})
+                else:
+                    self.selected = self._shown = new
                 self.frame.note.changed(editing.said)
+                self._panel_key = None  # the title is the new name
                 self._changed()
                 return
             self.redraw_panel()  # put the old name back in the title
@@ -467,7 +490,7 @@ class EditorPage:
         sub: str = "",
     ) -> dict[str, ui.element]:
         """The panel's title and tabs, with a YAML tab after them; the container of each."""
-        return self.frame.panel.show(
+        bodies = self.frame.panel.show(
             title,
             [PanelTab(key=k, label=v) for k, v in tabs]
             + [PanelTab(key="yaml", label="YAML", scrolls=True)],
@@ -475,11 +498,39 @@ class EditorPage:
             sub=sub,
             on_rename=on_rename,
         )
+        file_panel = self.one_file and on_rename == self.rename_file
+        if file_panel and self.ws.is_new(self.kind, self.id):
+            self.drop_button(self.drop_new)
+        return bodies
+
+    def drop_new(self) -> None:
+        """Take away this file, which was never saved; other changes stay."""
+        with self.frame.element:
+            if self._saving:
+                self.frame.note.refused(_WAIT)
+                return
+            users = unsaved_users(self.ws, self.kind, self.id)
+            if users:
+                self.frame.note.refused(
+                    f"{self.id} is used by {some(users)}. Take it out there first."
+                )
+                return
+            others = [name for name in self.files() if name != self.id]
+            self.ws.delete(self.kind, self.id)
+            session.mark_unsaved(bool(self.ws.changed()))
+            session.say_next(f"Dropped {self.id}")
+            ui.navigate.to(f"{self.url(others[0])}?select=settings" if others else self.route)
 
     def delete_button(self, label: str, on_click: Callable[[], Any]) -> None:
         assert self.frame.panel.actions is not None
         with self.frame.panel.actions:
             button(icon="del", label=label, on_click=on_click, ghost=True, small=True)
+
+    def drop_button(self, on_click: Callable[[], Any]) -> None:
+        """The button, in words, that takes away a file never saved."""
+        assert self.frame.panel.actions is not None
+        with self.frame.panel.actions:
+            button("Drop this new file", on_click, ghost=True, small=True)
 
     def yaml_view(
         self, body: ui.element, lines: Callable[[str], range] = lambda _: range(0)
@@ -675,5 +726,8 @@ async def open_page(page: EditorPage, *, created: bool = False) -> None:
         except ConfigError as exc:
             said = f"{exc.problem}. Correct the file, then reload this page."
             page.frame.note.refused(page.short(said))
+    said = session.said_before()
+    if said:
+        page.frame.note.changed(said)
     if fresh and await session.lost_changes():
         page.frame.note.refused(session.LOST)

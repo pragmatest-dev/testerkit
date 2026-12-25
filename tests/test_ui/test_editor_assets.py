@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from nicegui import ui
+from nicegui.testing.user_interaction import UserInteraction
 from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.editing import Workspace
@@ -70,9 +71,30 @@ def test_uses_changes_and_kinds(tmp_path: Path) -> None:
     assert [p.existed_before for p in ws.problems()] == [False]
 
 
+def test_dates_uses_and_notes(tmp_path: Path) -> None:
+    ws = _project(tmp_path)
+    for text in ("2025-12-31T00:00:00", 1767139200):
+        assert data.as_date(text) == date(2025, 12, 31)
+    # the role takes the copy of its own definition, not the one of its base
+    (tmp_path / "assets/two.yaml").write_text(
+        'instrument: bench_dmm\nserial_number: "SN-1"\n', encoding="utf-8"
+    )
+    project = data.Project(ws)
+    ws.open("asset", "one")
+    ws.open("asset", "two")
+    assert project.used_by(ws.content("asset", "one")) == []
+    assert project.used_by(ws.content("asset", "two")) == ["bench › meter"]
+    ed = data.Editor(ws, "two")
+    ed.value("serial_number", "SN-7", ["bench › meter"])
+    assert "bench › meter" in ed.said and "SN-1" in ed.said
+    ed.delete(["bench › meter"])
+    assert "bench › meter" in ed.said
+
+
 def test_calibration_words_and_tabs() -> None:
     today = date(2030, 1, 1)
     assert data.calibration(None, today) == ("", "no calibration date")
+    assert data.calibration(today, today) == ("warn", "due today")
     assert data.calibration(date(2029, 12, 31), today) == ("fail", "1 day overdue")
     assert data.calibration(date(2030, 1, 27), today) == ("warn", "26 days left")
     assert data.calibration(date(2030, 7, 1), today) == ("", "6 months left")
@@ -88,6 +110,11 @@ def test_calibration_words_and_tabs() -> None:
 
 async def test_the_page(tmp_path: Path, monkeypatch: Any) -> None:
     _project(tmp_path)
+    (tmp_path / "testerkit.yaml").write_text(
+        "name: example\nphases:\n  production:\n    instruments_in_calibration: true\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "assets/broken.yaml").write_text("serial_number: [\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     pages: list[editor.AssetEditorPage] = []
 
@@ -100,10 +127,23 @@ async def test_the_page(tmp_path: Path, monkeypatch: Any) -> None:
         await user.open("/assets/edit")
         await user.should_see("SN-1", retries=50)
         await user.should_see("bench › meter")
+        # no due date stops production too
+        await user.should_see("Production runs stop")
+        cards = [e.text for e in user.find(ui.label).elements]
+        assert not any(str(tmp_path) in text for text in cards)
         shown = pages[-1]
+        # a browser's date field takes a year of six figures
+        date_field = next(
+            e for e in user.find(ui.input).elements if e.props.get("aria-label") == "Last done"
+        )
+        with user:
+            date_field.value = "102027-12-01"
+        UserInteraction(user, {date_field}, None).trigger("focusout")
+        await user.should_see("is not a date", retries=50)
         with user:
             shown.new_file()
         await user.should_see("needs a serial", retries=50)
+        await user.should_see("Drop this new file")
         with user:
             shown.rename_file("spare")
         await user.should_see("Renamed to spare", retries=50)

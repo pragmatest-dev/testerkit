@@ -501,3 +501,15 @@ def test_validate_does_not_leave_the_projects_driver_modules_imported(tmp_path, 
     assert code == 0, output
     assert "benchdrivers_validate_probe" not in sys.modules
     assert str(tmp_path) not in sys.path
+
+
+def test_a_fixture_for_another_station_is_not_checked_against_this_one(tmp_path, monkeypatch):
+    jig = "stations: [other]\nconnections:\n  rail: {instrument_role: supply}\n"
+    _write(tmp_path, "stations/bench.yaml", "name: bench\n")
+    supply = "  supply: {type: psu, mock: true}\n"
+    _write(tmp_path, "stations/other.yaml", f"name: other\ninstruments:\n{supply}")
+    _write(tmp_path, "fixtures/jig.yaml", jig)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output

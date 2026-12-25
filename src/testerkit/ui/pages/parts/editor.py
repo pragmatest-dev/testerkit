@@ -438,14 +438,20 @@ class PartEditorPage(EditorPage):
             self._settings_panel()
 
     def _rename(self, mapping: str, prefix: str, old: str, text: str, suffix: str = "") -> None:
-        new = self.apply(lambda ed: ed.rename(self.project, mapping, old, text))
-        if new and new != old:
-            self.select(f"{prefix}|{new}{suffix}")
-        else:
+        new = self.apply(
+            lambda ed: ed.rename(self.project, mapping, old, text),
+            lambda new: f"{prefix}|{new}{suffix}" if new != old else "",
+        )
+        if not new or new == old:
             self.redraw_panel()  # put the old name back in the title
 
     def _delete(self, mapping: str, name: str) -> None:
+        self.new_item()
         self.apply(lambda ed: ed.delete(self.project, mapping, name))
+
+    def _delete_row(self, name: str, index: int) -> None:
+        self.new_item()
+        self.apply(lambda ed: ed.delete_row(name, index))
 
     def _spec_uses(self, name: str) -> tuple[list[str], str, list[str]]:
         spec = self.part.entries("characteristics")[name]
@@ -464,9 +470,7 @@ class PartEditorPage(EditorPage):
             sub=row.when if index else "",
         )
         if index:
-            self.delete_button(
-                "Delete this row", lambda: self.apply(lambda ed: ed.delete_row(name, index))
-            )
+            self.delete_button("Delete this row", lambda: self._delete_row(name, index))
         else:
             self.delete_button("Delete", lambda: self._delete("characteristics", name))
 

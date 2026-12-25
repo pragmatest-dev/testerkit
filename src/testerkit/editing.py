@@ -350,6 +350,13 @@ class Workspace:
         """The files a save would write or delete."""
         return [self._state(key) for key, doc in self._docs.items() if doc.change != "unchanged"]
 
+    def is_new(self, kind: FileType, id: str) -> bool:
+        """Whether the file was made here and never saved; a renamed saved file is not."""
+        doc = self._docs.get((kind, id))
+        if doc is None or doc.disk is not None or doc.text is None:
+            return False
+        return (kind, id) not in self._renames()
+
     def discard(self) -> None:
         """Drop every unsaved change and the history; files are read again when next named."""
         self._docs.clear()

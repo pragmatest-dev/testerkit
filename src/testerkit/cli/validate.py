@@ -399,6 +399,7 @@ def _check_station_roles(path: Path, root: Path) -> None:
     """Every station role names a driver that loads or a resource to open, unless it says
     ``mock: true`` (Y218 (5), (23)); the error names the file that declares the role."""
     from testerkit.instruments.lifecycle import (
+        has_something_to_open,
         no_driver_error,
         project_drivers,
         require_driver_class,
@@ -415,10 +416,10 @@ def _check_station_roles(path: Path, root: Path) -> None:
                 definition = resolve_catalog_ref(entry.definition, project_root=root)
                 driver = definition.driver if definition is not None else None
             try:
+                if not has_something_to_open(driver, entry.resource_name):
+                    raise no_driver_error(role)
                 if driver:
                     require_driver_class(role, driver)
-                elif not entry.resource_name:
-                    raise no_driver_error(role)
             except ConfigError as exc:
                 raise with_file(exc, declaring_file(path, role, kind="station")) from exc
 

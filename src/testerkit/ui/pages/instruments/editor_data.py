@@ -17,15 +17,21 @@ from pydantic import ValidationError
 
 from testerkit import store
 from testerkit.config_errors import ConfigError
-from testerkit.editing import Edit, RenameKey, Workspace
+from testerkit.editing import Edit, RenameKey, SetValue, Workspace
 from testerkit.matching.service import directions_compatible
-from testerkit.models.capability import AccuracySpec
+from testerkit.models.capability import AccuracySpec, to_standard_unit
 from testerkit.models.enums import Direction
 from testerkit.models.names_and_units import project_names_and_units, resolve_unit
 from testerkit.ui.editor.changes import FileEditor
 from testerkit.ui.editor.project import file_content, folder_contents
-from testerkit.ui.editor.references import References
+from testerkit.ui.editor.references import (
+    References,
+    builds_on,
+    channels_named,
+    step_files,
+)
 from testerkit.ui.editor.values import Refused, as_list, as_map, number, plain, some, unit_text
+from testerkit.utils.ranges import expand_range
 
 DIRECTIONS = {"output": "supplies", "input": "measures", "bidir": "both", "transform": "changes"}
 # the ends of the ruler of a base unit
@@ -54,13 +60,18 @@ def engineering(value: Any) -> str:
 
 def from_engineering(text: str) -> float | None:
     """A typed number, with or without a prefix (``100u``, ``1.5 M``); empty is ``None``."""
-    found = re.fullmatch(r"\s*(.*?)\s*([GMkmuµnp])\s*", text)
+    found = re.fullmatch(r"\s*(.*?)\s*([GMkmuµμnp])\s*", text)
     if not found:
+        if re.fullmatch(r"\s*[+-]?\d*\.?\d+\s*[^\d\s.,eE+-].*", text):
+            raise Refused(
+                f"“{text.strip()}” is not a number. Write the number, with p n u m k M G if "
+                "needed; the unit is picked separately."
+            )
         return number(text)
     value = number(found[1])
     if value is None:
         raise Refused(f"“{text.strip()}” is not a number.")
-    exponent = _PREFIXES["µ" if found[2] == "u" else found[2]]
+    exponent = _PREFIXES["µ" if found[2] in "uμ" else found[2]]
     scaled = float(f"{value * 10.0**exponent:.12g}")
     return int(scaled) if scaled.is_integer() else scaled
 
@@ -92,23 +103,43 @@ def accuracy_words(accuracy: Any, unit: Any) -> str:
     return " + ".join(words)
 
 
-def accuracy_rows(signal: dict[str, Any]) -> list[tuple[str, str]]:
-    """What the accuracy comes to at the whole, half and a tenth of the range's high end."""
+def fixed_unit(signal: dict[str, Any]) -> str:
+    """The unit the fixed part of the accuracy is in: its own, else the range's."""
+    return str(
+        as_map(signal.get("accuracy")).get("unit") or as_map(signal.get("range")).get("unit") or ""
+    )
+
+
+def accuracy_table(signal: dict[str, Any]) -> tuple[list[tuple[str, str]], str]:
+    """What the accuracy comes to at the whole, half and a tenth of the range's high end; with
+    no rows, why there are none (empty when no accuracy is stated)."""
     reach = as_map(signal.get("range"))
     high, unit = reach.get("high"), reach.get("unit")
-    stated = as_map(signal.get("accuracy"))
-    if not stated or not isinstance(high, int | float) or stated.get("unit") not in (None, unit):
-        return []
+    stated = dict(as_map(signal.get("accuracy")))
+    if not stated:
+        return [], ""
+    if not isinstance(high, int | float):
+        return [], "No table: the range has no upper end."
+    own = stated.get("unit")
+    if own not in (None, unit) and stated.get("absolute") is not None:
+        fixed, one = to_base(stated["absolute"], own), to_base(1, unit)
+        if not fixed or not one or fixed[1] != one[1]:
+            return [], (
+                f"No table: the fixed part is in {unit_text(own)}, which is not the range's "
+                f"{unit_text(unit) or 'unit'}."
+            )
+        stated["absolute"] = float(f"{fixed[0] / one[0]:.12g}")
+        stated["unit"] = unit
     try:
         accuracy = AccuracySpec.model_validate(stated)
     except (ValidationError, ConfigError):
-        return []
+        return [], "No table: a definition cannot state this accuracy."
     rows = []
     for part in (1.0, 0.5, 0.1):
         value = float(f"{high * part:.12g}")
         off = float(f"{accuracy.total_uncertainty(value, high):.4g}")
         rows.append((with_unit(value, unit), f"±{with_unit(off, unit)}"))
-    return rows
+    return rows, ""
 
 
 def to_base(value: Any, unit: Any) -> tuple[float, str] | None:
@@ -118,10 +149,15 @@ def to_base(value: Any, unit: Any) -> tuple[float, str] | None:
     if not unit:
         return float(value), ""
     try:
-        found = resolve_unit(str(unit), project_names_and_units())
+        base = resolve_unit(str(unit), project_names_and_units()).base
+        return float(f"{to_standard_unit(value, str(unit)):.12g}"), base
     except ConfigError:
         return None
-    return float(f"{value * 10.0**found.exponent:.12g}"), found.base
+
+
+def _same_base(first: str, second: str) -> bool:
+    one, other = to_base(1, first), to_base(1, second)
+    return bool(first and second and one and other and one[1] == other[1])
 
 
 def scale(base: str, high: float) -> tuple[float, float]:
@@ -205,6 +241,16 @@ class Project(References):
                         self.signals.setdefault(str(capability.function), (name, signal.range.unit))
         self.definitions = folder_contents(workspace, "instruments")
 
+    def users_of_roles(self) -> set[str]:
+        """The roles, of stations and fixtures, that take this definition or one built on it."""
+        return {
+            role
+            for places in (self.stations, self.fixtures)
+            for place in places.values()
+            for role, config in place.instruments.items()
+            if self.is_a(config.definition, self.id)
+        }
+
     # -- what uses this definition -------------------------------------------
 
     def stations_using(self) -> list[str]:
@@ -229,17 +275,7 @@ class Project(References):
 
     def builds_on(self) -> list[str]:
         """The definitions this one can build on without going in a circle."""
-
-        def leads_back(other: str) -> bool:
-            seen: set[str] = set()
-            while other and other not in seen:
-                if other == self.id:
-                    return True
-                seen.add(other)
-                other = str(self.definitions.get(other, {}).get("base") or "")
-            return False
-
-        return [d for d in sorted(self.definitions) if not leads_back(d)]
+        return builds_on(self.id, self.definitions)
 
     def channel_wires(self, channel: str) -> list[str]:
         """The fixture wires on this channel, as ``station › role › pin``."""
@@ -265,23 +301,20 @@ class Project(References):
                 except ConfigError:
                     continue
                 for key, wire in connections.items():
-                    if wire.instrument_role in own and wire.instrument_channel == channel:
+                    direct = wire.instrument_role in own and wire.instrument_channel == channel
+                    route = wire.route
+                    switched = route and route.switch_role in own and channel in route.channels
+                    if direct or switched:
                         found.append(f"{name} › {wire.uut_pin or wire.net or key}")
         return list(dict.fromkeys(found))
 
     def channel_users(self, channel: str) -> list[str]:
         """Everything a change of this channel's name would cut loose."""
         found = self.channel_wires(channel)
-        roles = {
-            role
-            for station in self.stations.values()
-            for role, config in station.instruments.items()
-            if self.is_a(config.definition, self.id)
-        }
-        for sequence in self.sequences:
-            text = sequence.model_dump()
-            if any(channel in names for names in _step_channels(text, roles)):
-                found.append(f"sequence {sequence.id}")
+        roles = self.users_of_roles()
+        for name, content in step_files(self.ws).items():
+            if channel in channels_named(content, roles):
+                found.append(name)
         for name in self.definitions:
             if name == self.id or not self.is_a(name, self.id):
                 continue
@@ -303,34 +336,20 @@ class Project(References):
                     continue
                 if not directions_compatible(spec.direction, direction):
                     continue
-                band = spec.bands[0] if spec.bands else None
-                value = to_base(band.value, band.unit or spec.unit) if band else None
-                found.append((f"{part_id} › {name}", *(value or (float("nan"), ""))))
+                # one mark for each different value of all condition rows
+                values = dict.fromkeys(
+                    to_base(band.value, band.unit or spec.unit) for band in spec.bands
+                )
+                marked = [value for value in values if value] or [(float("nan"), "")]
+                found += [(f"{part_id} › {name}", *value) for value in marked]
         return found
-
-
-def _step_channels(content: Any, roles: set[str]) -> list[list[str]]:
-    """The channel lists that sequence steps name for one of these roles."""
-    found: list[list[str]] = []
-    if isinstance(content, dict):
-        connections = content.get("connections")
-        if isinstance(connections, dict):
-            for role, channels in connections.items():
-                if role in roles:
-                    found.append([str(c) for c in (as_list(channels) or [channels])])
-        for value in content.values():
-            found += _step_channels(value, roles)
-    elif isinstance(content, list):
-        for value in content:
-            found += _step_channels(value, roles)
-    return found
 
 
 def _channel_names(capability: Any) -> list[str]:
     channels = as_map(capability).get("channels")
     if channels is None:
         return []
-    return [str(c) for c in channels] if isinstance(channels, list) else [str(channels)]
+    return expand_range(channels)
 
 
 def _names_channel(content: dict[str, Any], channel: str) -> bool:
@@ -350,28 +369,16 @@ class Editor(FileEditor):
         found = as_map(self.instrument.all.get(mapping))
         return {str(k): v for k, v in found.items() if v is not None}
 
-    def setting(self, key: str, value: str) -> None:
-        label = f"{key.capitalize()} changed"
-        if value.strip():
-            self.commit(label, [self._set((key,), value.strip())])
-        elif key in self.own:
-            self.commit(label, [self._remove((key,))])
-
-    def build_on(self, base: str) -> None:
-        if base:
-            self.commit(f"Builds on {base} now", [self._set(("base",), base)])
-        elif "base" in self.own:
-            self.commit("Builds on nothing now", [self._remove(("base",))])
-
-    def restore(self, mapping: str, name: str) -> None:
-        self.commit(f"{name} is back", [self._remove((mapping, name))])
-
     # -- what it measures and supplies ----------------------------------------
 
     def _capabilities(self, label: str, now: list[dict[str, Any]]) -> None:
         """Give the file this list: entries it states change in place, so comments stay."""
         was = as_list(self.own.get("capabilities"))
-        if "capabilities" not in self.own or len(now) != len(was):
+        if "capabilities" not in self.own:
+            base = str(self.own.get("base") or "")
+            self.commit(label, [self._set(("capabilities",), now)], copied_from=base)
+            return
+        if len(now) != len(was):
             if "capabilities" in self.own and len(now) == len(was) - 1:
                 gone = next((i for i, c in enumerate(was[:-1]) if c != now[i]), len(was) - 1)
                 self.commit(label, [self._remove(("capabilities", gone))])
@@ -401,10 +408,15 @@ class Editor(FileEditor):
                 edits.append(self._set((*path, key), value))
         return edits + [self._remove((*path, key)) for key in was if key not in now]
 
-    def capability(self, index: int, label: str, change: Callable[[dict[str, Any]], None]) -> None:
+    def capability(
+        self,
+        index: int,
+        label: str | Callable[[], str],
+        change: Callable[[dict[str, Any]], None],
+    ) -> None:
         now = copy.deepcopy(self.instrument.capabilities)
         change(now[index])
-        self._capabilities(label, now)
+        self._capabilities(label if isinstance(label, str) else label(), now)
 
     def signal(self, index: int, label: str, change: Callable[[dict[str, Any]], None]) -> None:
         """Change the primary signal of one capability."""
@@ -448,19 +460,36 @@ class Editor(FileEditor):
         self.capability(index, f"{self._name(index)} changed", lambda c: c.update(direction=value))
 
     def function(self, index: int, value: str, signals: dict[str, tuple[str, str]]) -> None:
+        """Say the range is of another function. Its numbers stay only when the new function's
+        unit has the same base unit."""
+        cleared = []
+
         def change(capability: dict[str, Any]) -> None:
             old, signal = primary(capability)
             name, unit = signals.get(value, (old or "value", ""))
-            if unit and "range" in signal:
-                signal["range"] = {**as_map(signal["range"]), "unit": unit}
+            reach = dict(as_map(signal.get("range")))
+            if not _same_base(str(reach.get("unit") or ""), unit):
+                numbers = [reach.pop(key) for key in ("low", "high") if key in reach]
+                reach.pop("unit", None)
+                if unit:
+                    reach["unit"] = unit
+                stated = [signal.pop(k, None) for k in ("accuracy", "bands", "resolution")]
+                cleared.extend([*numbers, *(s for s in stated if s)])
+                if "range" in signal:
+                    signal["range"] = reach
             capability["function"] = value
-            if old and name != old:
-                stated = as_map(capability.get("signals"))
+            if old:
+                stated_signals = as_map(capability.get("signals"))
                 capability["signals"] = {
-                    name if k == old else k: (signal if k == old else v) for k, v in stated.items()
+                    (name if k == old else k): (signal if k == old else v)
+                    for k, v in stated_signals.items()
                 }
 
-        self.capability(index, f"It is {spaced(value)} now", change)
+        def said() -> str:
+            why = ". Its numbers and accuracy were cleared: the unit may be another"
+            return f"It is {spaced(value)} now{why if cleared else ''}"
+
+        self.capability(index, said, change)
 
     def _name(self, index: int) -> str:
         return spaced(self.instrument.capabilities[index].get("function"))
@@ -518,7 +547,7 @@ class Editor(FileEditor):
         else:
             edits.append(self._remove(("channels", name)))
         edits += self._renamed_in_capabilities(name, "")
-        self.commit(f"Deleted channel {name}", edits)
+        self.commit(f"Deleted channel {name}", edits, copied_from=self._copies(edits))
 
     def rename_channel(self, name: str, text: str, users: list[str]) -> str:
         new = text.strip()
@@ -537,7 +566,8 @@ class Editor(FileEditor):
         edits: list[Edit] = [
             RenameKey(kind="instrument", id=self.id, path=("channels", name), name=new)
         ]
-        self.commit(f"Renamed {name} to {new}", edits + self._renamed_in_capabilities(name, new))
+        edits += self._renamed_in_capabilities(name, new)
+        self.commit(f"Renamed {name} to {new}", edits, copied_from=self._copies(edits))
         return new
 
     def _base_channels(self) -> set[str]:
@@ -547,13 +577,30 @@ class Editor(FileEditor):
         except ConfigError:
             return set()
 
+    def _copies(self, edits: list[Edit]) -> str:
+        """The base whose ranges these edits copy into the file, if they do."""
+        whole = any(isinstance(e, SetValue) and e.path == ("capabilities",) for e in edits)
+        return str(self.own.get("base") or "") if whole else ""
+
     def _renamed_in_capabilities(self, old: str, new: str) -> list[Edit]:
-        """The edits that rename, or with no ``new`` drop, a channel in the capabilities."""
+        """The edits that rename, or with no ``new`` drop, a channel in the capabilities,
+        those taken over from the base included. A range keeps at least one channel."""
+        now_list = copy.deepcopy(self.instrument.capabilities)
         edits: list[Edit] = []
-        stated = as_list(self.own.get("capabilities"))
-        for index, capability in enumerate(stated):
+        for index, capability in enumerate(now_list):
             names = _channel_names(capability)
-            if old in names:
-                now = [new if n == old else n for n in names if new or n != old]
-                edits.append(self._set(("capabilities", index, "channels"), now))
+            if old not in names:
+                continue
+            now = [new if n == old else n for n in names if new or n != old]
+            if not now:
+                function = spaced(capability.get("function"))
+                supplies = DIRECTIONS.get(str(capability.get("direction")), "")
+                raise Refused(
+                    f"{old} is the only channel of {function} ({supplies}), which would be left "
+                    "without one. Delete that range first."
+                )
+            capability["channels"] = now
+            edits.append(self._set(("capabilities", index, "channels"), now))
+        if edits and "capabilities" not in self.own:
+            return [self._set(("capabilities",), now_list)]
         return edits

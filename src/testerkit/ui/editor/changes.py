@@ -12,7 +12,7 @@ from testerkit import store
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Edit, RemoveValue, SetValue, Workspace
 from testerkit.schema_export import FileType
-from testerkit.ui.editor.values import Refused, as_map, some
+from testerkit.ui.editor.values import Refused, as_map, count_text, some
 
 
 class FileEditor:
@@ -38,13 +38,38 @@ class FileEditor:
         """The entries of one map, those the file takes over from another included."""
         return as_map(self.own.get(mapping))
 
-    def commit(self, label: str, edits: list[Edit]) -> None:
-        """Make one change; it is said only when it changed something."""
+    def commit(self, label: str, edits: list[Edit], *, copied_from: str = "") -> None:
+        """Make one change; it is said only when it changed something. With ``copied_from``
+        the change copies what that base states into this file, and how much is said."""
         before = self.ws.text(self.kind, self.id)
         if self.ws.change(label, edits):
+            after = self.ws.text(self.kind, self.id)
             lost = Counter(store.definition_comments(before))
-            lost -= Counter(store.definition_comments(self.ws.text(self.kind, self.id)))
-            self.said = label + _lost(list(lost.elements()))
+            lost -= Counter(store.definition_comments(after))
+            self.said = label
+            added = len(after.splitlines()) - len(before.splitlines())
+            if copied_from and added > 0:
+                lines = count_text(added, "line")
+                self.said += f". {lines} copied into this file from {copied_from}"
+            self.said += _lost(list(lost.elements()))
+
+    def setting(self, key: str, value: str) -> None:
+        """Set one plain field of the file; empty removes it."""
+        name = "Computer name" if key == "hostname" else key.capitalize()
+        if value.strip():
+            self.commit(f"{name} changed", [self._set((key,), value.strip())])
+        elif key in self.own:
+            self.commit(f"{name} changed", [self._remove((key,))])
+
+    def build_on(self, base: str) -> None:
+        if base:
+            self.commit(f"Builds on {base} now", [self._set(("base",), base)])
+        elif "base" in self.own:
+            self.commit("Builds on nothing now", [self._remove(("base",))])
+
+    def restore(self, mapping: str, name: str) -> None:
+        """Take back a ``name: null``: the base's entry is inherited again."""
+        self.commit(f"{name} is back", [self._remove((mapping, name))])
 
     def _set(self, path: tuple[str | int, ...], value: Any) -> SetValue:
         return SetValue(kind=self.kind, id=self.id, path=path, value=value)
@@ -106,9 +131,12 @@ class FileEditor:
     def change_entry(
         self, label: str, mapping: str, name: str, change: Callable[[dict[str, Any]], None]
     ) -> None:
+        base = str(self.own.get("base") or "")
+        if name in as_map(self.own.get(mapping)) or name not in self.entries(mapping):
+            base = ""
         entry = self.entry(mapping, name)
         change(entry)
-        self.commit(label, self.put(mapping, {name: entry}))
+        self.commit(label, self.put(mapping, {name: entry}), copied_from=base)
 
     def field(self, mapping: str, name: str, key: str, value: Any) -> None:
         """Set one field of an entry; empty removes it."""

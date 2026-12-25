@@ -121,7 +121,7 @@ class AssetEditorPage(EditorPage):
     def draw_list(self) -> None:
         if self.unreadable:
             scan = store.scan_assets(project_root=self.root, skip_broken_definitions=True)
-            config_error_card([p for p in scan.problems if p.id in self.unreadable])
+            config_error_card(self.shortened([p for p in scan.problems if p.id in self.unreadable]))
         rows = self.shown(self.tab)
         with el("div", "tk-kt tk-assets"):
             if rows:
@@ -195,7 +195,10 @@ class AssetEditorPage(EditorPage):
         if kind == "station":
             del tabs[1]
         bodies = self.show(key, tabs, "asset", self.rename_file)
-        self.delete_button("Delete", self._delete)
+        if self.ws.is_new("asset", key):
+            self.drop_button(self._delete)
+        else:
+            self.delete_button("Delete", self._delete)
         with bodies["it"]:
             self._item(kind)
         if kind != "station":
@@ -213,7 +216,8 @@ class AssetEditorPage(EditorPage):
         self.yaml_view(bodies["yaml"])
 
     def _set(self, key: str, value: str | date | None) -> None:
-        self.apply(lambda ed: ed.value(key, value))
+        users = self.project.used_by(self.content())
+        self.apply(lambda ed: ed.value(key, value, users))
 
     def _text(self, label: str, key: str, *, needed: bool = False) -> None:
         field = editor.text_field(label, "", lambda t: self._set(key, t.strip()), needed=needed)
@@ -227,12 +231,22 @@ class AssetEditorPage(EditorPage):
 
     def _date(self, label: str, key: str) -> None:
         def typed(text: str) -> None:
-            self._set(key, date.fromisoformat(text) if text else None)
+            day = data.as_date(text)
+            if text and day is None:  # a year of more than four figures, say
+                self.apply(lambda ed: ed.refuse(f"“{text}” is not a date."))
+                return
+            self._set(key, day)
 
         field = editor.text_field(label, "", typed)
         field.element.props["type"] = "date"
         field.element.props["stack-label"] = True
-        self.on_panel(lambda: field.set_value(str(self.content().get(key) or "")))
+
+        def sync() -> None:
+            value = self.content().get(key)
+            day = data.as_date(value)
+            field.set_value(day.isoformat() if day else str(value or ""))
+
+        self.on_panel(sync)
 
     def _item(self, kind: str) -> None:
         editor.segmented("It is a", kind, data.KINDS, self._to_kind)
@@ -286,15 +300,23 @@ class AssetEditorPage(EditorPage):
             after.set_visibility(data.as_date(self.content().get("cal_last")) is not None)
             due = data.as_date(self.content().get("cal_due"))
             tone, words = data.calibration(due, self.today)
-            if tone == "fail" and kind == "instrument" and self.project.stops_production:
-                words += ". Production runs stop until it is renewed."
-            said.text = words if due else ""
+            stops = kind == "instrument" and self.project.stops_production
+            stops = stops and (due is None or tone == "fail")
+            if stops:
+                until = "it has a due date" if due is None else "it is renewed"
+                tone, words = (
+                    "fail",
+                    f"{words[:1].upper()}{words[1:]}. Production runs stop until {until}.",
+                )
+            said.text = words if due or stops else ""
             said.classes(replace=f"tk-{tone or 'mute'}")
 
         self.on_panel(sync)
 
     def _delete(self) -> None:
-        self.apply(lambda ed: ed.delete())
+        users = self.project.used_by(self.content())
+        self.apply(lambda ed: ed.delete(users))
+        self.new_item()
         self.frame.panel.close()
 
 

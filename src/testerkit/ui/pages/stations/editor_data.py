@@ -16,14 +16,12 @@ from pydantic import BaseModel, ConfigDict
 from testerkit import store
 from testerkit.config_errors import ConfigError
 from testerkit.editing import RenameKey, Workspace
+from testerkit.instruments.lifecycle import has_something_to_open
 from testerkit.models.asset import InstrumentAsset, StationAsset
 from testerkit.ui.editor.changes import FileEditor
 from testerkit.ui.editor.project import file_content, folder_contents
-from testerkit.ui.editor.references import References
-from testerkit.ui.editor.values import Refused, as_list, as_map, number, plain, some
-
-# the files whose steps name station roles
-_STEP_FOLDERS = ("sequences", "profiles", "tests")
+from testerkit.ui.editor.references import References, roles_named, step_files
+from testerkit.ui.editor.values import Refused, as_map, number, plain, some
 
 
 class Station:
@@ -92,15 +90,9 @@ class Project(References):
         self.ws = workspace
         self.id = id
         self.unreadable = [f for f in self.unreadable if f != f"stations/{id}.yaml"]
-        self.files: dict[str, dict[str, Any]] = {}
-        """What each file that names roles states, by ``folder/name``."""
-        for folder in _STEP_FOLDERS:
-            for name, content in folder_contents(workspace, folder).items():
-                self.files[f"{folder}/{name}"] = content
-        project = file_content(workspace, self.root / "testerkit.yaml")
-        self.settings_file = project or {}
-        if project is not None:
-            self.files["testerkit.yaml"] = project
+        self.files = step_files(workspace)
+        """What each file that names roles states."""
+        self.settings_file = self.files.get("testerkit.yaml", {})
         self.definitions = folder_contents(workspace, "instruments")
 
     def label(self, definition: str) -> str:
@@ -111,22 +103,20 @@ class Project(References):
         words = [w for w in (found.model, found.name) if w]
         return ", ".join(dict.fromkeys(words)) or definition
 
-    def asset_for(self, role: dict[str, Any]) -> InstrumentAsset | None:
+    def asset_of(self, role: dict[str, Any]) -> InstrumentAsset | None:
         """The asset a run takes this role's calibration from."""
-        definition, serial = str(role.get("definition") or ""), str(role.get("serial_number") or "")
-        if not definition or not serial:
-            return None
-        found = store.find_asset_in(
-            self.assets, "instrument", self.chains.get(definition, [definition]), serial
+        return self.asset_for(
+            str(role.get("definition") or ""), str(role.get("serial_number") or "")
         )
-        return found if isinstance(found, InstrumentAsset) else None
 
     def openable(self, config: dict[str, Any]) -> bool:
         """Whether a run has something to open: a role that is not simulated needs a
         driver, its own or its definition's, or an address."""
+        if config.get("mock"):
+            return True
         found = self.instruments.get(str(config.get("definition") or ""))
         driver = config.get("driver") or (found.driver if found else None)
-        return bool(config.get("mock") or config.get("resource_name") or driver)
+        return has_something_to_open(driver, config.get("resource_name"))
 
     def serials(self, definition: str) -> list[str]:
         """The serial numbers of the assets a role of this definition can name."""
@@ -140,7 +130,7 @@ class Project(References):
     def card(self, station: str, role: str, config: dict[str, Any], inherited: bool) -> Card:
         definition = str(config.get("definition") or "")
         found = self.instruments.get(definition)
-        asset = self.asset_for(config)
+        asset = self.asset_of(config)
         address = str(config.get("resource_name") or "")
         mock = bool(config.get("mock"))
         return Card(
@@ -205,7 +195,7 @@ class Project(References):
                 if role in asset.instruments:
                     found.append(asset.id)
         for name, content in self.files.items():
-            if role in _roles_named(content):
+            if role in roles_named(content):
                 found.append(name)
         for name in stations[1:]:
             path, _ = store.definition_path("station", name, self.root)
@@ -231,42 +221,6 @@ class Project(References):
         if self.settings_file.get("default_station") == self.id:
             found.append("testerkit.yaml")
         return found
-
-    def builds_on(self, contents: dict[str, dict[str, Any]]) -> list[str]:
-        """The stations this one can build on without going in a circle."""
-
-        def leads_back(other: str) -> bool:
-            seen: set[str] = set()
-            while other and other not in seen:
-                if other == self.id:
-                    return True
-                seen.add(other)
-                other = str(contents.get(other, {}).get("base") or "")
-            return False
-
-        return [name for name in sorted(contents) if not leads_back(name)]
-
-
-def _roles_named(content: Any) -> set[str]:
-    """The station roles that a sequence, profile, sidecar or project file names."""
-    found: set[str] = set()
-    if isinstance(content, dict):
-        for key, value in content.items():
-            if key == "roles":
-                named = value.values() if isinstance(value, dict) else as_list(value)
-                found |= {str(v) for v in named}
-            elif key == "reserve":
-                found |= {str(v) for v in as_list(value)}
-            elif key == "mocks":
-                targets = (as_map(m).get("target") for m in as_list(value))
-                found |= {str(t).split(".")[0] for t in targets if t}
-            elif key == "connections" and isinstance(value, dict):
-                found |= {str(k) for k in value}
-            found |= _roles_named(value)
-    elif isinstance(content, list):
-        for value in content:
-            found |= _roles_named(value)
-    return found
 
 
 class Reading(BaseModel):
@@ -296,8 +250,16 @@ def readings(role: dict[str, Any]) -> list[Reading]:
     return found
 
 
-def _answer(text: str) -> Any:
-    """A typed answer: a number when it reads as one, else the text."""
+def _answer(text: str, was: Any) -> Any:
+    """A typed answer in the type ``was`` has: text stays text; else true and false are read
+    as such, and a number when it reads as one."""
+    if isinstance(was, str):
+        return text or None
+    if text.strip() in ("true", "false"):
+        return text.strip() == "true"
+    # a new reading holds 0: digits with a leading zero typed there are kept as written
+    if was == 0 and re.fullmatch(r"-?0\d+", text.strip()):
+        return text.strip()
     try:
         return number(text)
     except Refused:
@@ -332,22 +294,6 @@ class Editor(FileEditor):
         found = as_map(self.station.all.get(mapping))
         return {str(k): v for k, v in found.items() if v is not None}
 
-    def setting(self, key: str, value: str) -> None:
-        label = f"{'Computer name' if key == 'hostname' else key.capitalize()} changed"
-        if value.strip():
-            self.commit(label, [self._set((key,), value.strip())])
-        elif key in self.own:
-            self.commit(label, [self._remove((key,))])
-
-    def build_on(self, base: str) -> None:
-        if base:
-            self.commit(f"Builds on {base} now", [self._set(("base",), base)])
-        elif "base" in self.own:
-            self.commit("Builds on nothing now", [self._remove(("base",))])
-
-    def restore(self, role: str) -> None:
-        self.commit(f"{role} is back", [self._remove(("instruments", role))])
-
     def back_to_base(self, role: str) -> None:
         base = self.own.get("base")
         self.commit(f"{role} is as in {base} again", [self._remove(("instruments", role))])
@@ -371,6 +317,14 @@ class Editor(FileEditor):
                 entry.pop("mock", None)
 
         said = f"{role} is always simulated" if on else f"{role} is used for real"
+        stated = as_map(self.own.get("instruments"))
+        own = as_map(stated.get(role))
+        base = self.station.base_roles.get(role)
+        if not on and own and {k: v for k, v in own.items() if k != "mock"} == base:
+            # what is left is the base's role: the copy goes, so it is inherited again
+            path = ("instruments",) if len(stated) == 1 else ("instruments", role)
+            self.commit(said, [self._remove(path)])
+            return
         self.change_entry(said, "instruments", role, change)
 
     def definition(self, role: str, definition: str, type_: str) -> None:
@@ -401,11 +355,15 @@ class Editor(FileEditor):
         self.change_entry(label, "instruments", role, to)
 
     def reading(self, role: str, method: str, value: str, spread: str) -> None:
-        answer = _answer(value)
+        config = as_map(self.entry("instruments", role).get("mock_config"))
+        was = config.get(method)
+        if isinstance(was, dict) and "nominal" in was:
+            was = was["nominal"]
+        answer = _answer(value, was)
         if answer is None:
             raise Refused(f"{method} needs a value.")
         sigma = number(spread)
-        if sigma and not isinstance(answer, int | float):
+        if sigma and (isinstance(answer, bool) or not isinstance(answer, int | float)):
             raise Refused(f"{method} answers text, which has no spread.")
 
         def change(config: dict[str, Any]) -> None:

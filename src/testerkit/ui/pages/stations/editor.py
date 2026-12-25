@@ -21,12 +21,13 @@ from testerkit.models.enums import InstrumentType
 from testerkit.store import definition_files, scan_stations
 from testerkit.ui import editor
 from testerkit.ui.editor import session
+from testerkit.ui.editor.calibration import calibration
 from testerkit.ui.editor.controls import Field
 from testerkit.ui.editor.elements import el, hit, set_choice, used_by, why
 from testerkit.ui.editor.page import EditorPage, open_page
 from testerkit.ui.editor.project import folder_contents
-from testerkit.ui.editor.values import Refused, plain
-from testerkit.ui.pages.assets.editor_data import calibration
+from testerkit.ui.editor.references import builds_on
+from testerkit.ui.editor.values import plain
 from testerkit.ui.pages.stations import editor_data as data
 
 _SETTINGS = (
@@ -78,7 +79,12 @@ class StationEditorPage(EditorPage):
 
     def broken(self) -> list[Any]:
         scan = scan_stations(project_root=self.root)
-        return [p for p in scan.problems if p.id == self.id]
+        # a role whose definition is gone is repaired here, by picking another one
+        return [
+            p
+            for p in scan.problems
+            if p.id == self.id and not p.problem.startswith("there is no instrument definition")
+        ]
 
     def read(self) -> None:
         self.station = data.Station(self.ws, self.id)
@@ -107,7 +113,7 @@ class StationEditorPage(EditorPage):
 
     def selection(self) -> str:
         kind, _, name = self.selected.partition("|")
-        if kind == "r" and name not in self.station.roles:
+        if (kind == "r" and name not in self.station.roles) or kind not in ("r", "settings"):
             self.selected = self.first(self.tab)
         return self.selected
 
@@ -123,15 +129,8 @@ class StationEditorPage(EditorPage):
         return data.Editor(self.station)
 
     def named_by(self, id: str) -> list[str]:
-        self._readable("names this file")
+        self.project.readable("names this file")
         return self.project.named_by()
-
-    def _readable(self, what: str) -> None:
-        if self.project.unreadable:
-            files = ", ".join(self.project.unreadable[:2])
-            raise Refused(
-                f"{files} does not load, so what {what} cannot be told. Correct it first."
-            )
 
     def place(self, problem: EditorProblem) -> tuple[str, str, str]:
         steps = (problem.field or "").split(".")
@@ -225,7 +224,9 @@ class StationEditorPage(EditorPage):
                         el("th", "", role)
                         for name, _, _, cells in columns:
                             cell = dict(cells).get(role)
-                            with el("td", "tk-here" if name == self.id else ""):
+                            with el("td", "tk-here" if name == self.id else "") as place:
+                                if name == self.id and cell is not None:
+                                    self.rows[f"r|{role}"] = place  # marked when picked
                                 if cell is None:
                                     el("span", "tk-faint", "none")
                                     continue
@@ -263,7 +264,7 @@ class StationEditorPage(EditorPage):
                 tuple(r.method for r in data.readings(config)),
                 tuple(self.project.wired(role)),
                 self.station.overrides(role),
-                asset.id if (asset := self.project.asset_for(config)) else "",
+                asset.id if (asset := self.project.asset_of(config)) else "",
             )
         return (
             str(self.station.own.get("base") or ""),
@@ -365,12 +366,8 @@ class StationEditorPage(EditorPage):
             )
         serials = self.project.serials(definition) if definition else []
         if serials:
-            listed = f"tk-serials-{role}"
-            serial.element.props["list"] = listed
-            serial.element.update()
-            options = "".join(f'<option value="{escape(s)}">' for s in serials)
-            ui.html(f'<datalist id="{escape(listed)}">{options}</datalist>', sanitize=False)
-        asset = self.project.asset_for(config)
+            self._serial_list(role, serial, serials)
+        asset = self.project.asset_of(config)
         if asset is not None:
             _, words = calibration(asset.cal_due, self.today)
             ui.link(f"Calibration: {words} ›", f"/assets/edit?select={quote(asset.id)}").classes(
@@ -397,6 +394,16 @@ class StationEditorPage(EditorPage):
             use.set_value("sim" if now.get("mock") else "real")
 
         self.on_panel(sync)
+
+    def _serial_list(self, role: str, field: Field, serials: list[str]) -> None:
+        """A list in the serial number field, of the assets this instrument can be."""
+        with field.element.add_slot("append"):
+            opener = editor.button(
+                icon="down", label="Serial numbers of the assets", ghost=True, small=True
+            )
+            with opener, ui.menu().classes("tk-menu"):
+                for serial in serials:
+                    ui.menu_item(serial, lambda s=serial: self._set_role(role, "serial_number", s))
 
     def _readings(self, role: str) -> None:
         why("What it answers when a run is simulated.")
@@ -456,7 +463,7 @@ class StationEditorPage(EditorPage):
         self.apply(lambda ed: ed.reading(role, method, value, spread))
 
     def _users(self, role: str) -> list[str]:
-        self._readable(f"uses {role}")
+        self.project.readable(f"uses {role}")
         return self.project.role_users(role)
 
     def _delete_role(self, role: str) -> None:
@@ -465,12 +472,12 @@ class StationEditorPage(EditorPage):
             self.frame.panel.close()
 
     def _rename_role(self, role: str, text: str) -> None:
-        new = self.apply(lambda ed: ed.rename_role(role, text, self._users(role)))
-        with self.frame.element:
-            if new and new != role:
-                self.selected = f"r|{new}"
-                self.render()
-            else:
+        new = self.apply(
+            lambda ed: ed.rename_role(role, text, self._users(role)),
+            lambda new: f"r|{new}" if new != role else "",
+        )
+        if not new or new == role:
+            with self.frame.element:
                 self.redraw_panel()
 
     def _settings_panel(self) -> None:
@@ -480,7 +487,7 @@ class StationEditorPage(EditorPage):
         zone: ui.select | None = None
         with bodies["set"]:
             contents = folder_contents(self.ws, "stations")
-            choices = self.project.builds_on(contents)
+            choices = builds_on(self.id, contents)
             if choices or base:
                 editor.choice(
                     "Builds on",
@@ -500,7 +507,7 @@ class StationEditorPage(EditorPage):
                         for role in gone:
                             editor.button(
                                 f"{role} ↺",
-                                lambda r=role: self.apply(lambda ed: ed.restore(r)),
+                                lambda r=role: self.apply(lambda ed: ed.restore("instruments", r)),
                                 small=True,
                             )
             for start in range(0, len(_SETTINGS), 2):

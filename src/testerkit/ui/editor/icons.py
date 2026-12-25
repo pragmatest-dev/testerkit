@@ -3,6 +3,7 @@
 _PATHS = {
     "menu": '<path d="M2 4h12M2 8h12M2 12h12"/>',
     "x": '<path d="M3 3l10 10M13 3L3 13"/>',
+    "down": '<path d="M4 6l4 4 4-4"/>',
     "undo": '<path d="M3 6h7a3.5 3.5 0 0 1 0 7H6M3 6l3-3M3 6l3 3"/>',
     "redo": '<path d="M13 6H6a3.5 3.5 0 0 0 0 7h4M13 6l-3-3M13 6l-3 3"/>',
     "del": '<path d="M3 4h10M6 4V2.5h4V4M4.5 4l.5 9.5h6l.5-9.5"/>',

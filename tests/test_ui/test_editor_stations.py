@@ -14,6 +14,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.editing import Workspace
 from testerkit.ui.editor.page import open_page
+from testerkit.ui.editor.references import unsaved_users
 from testerkit.ui.editor.values import Refused
 from testerkit.ui.pages.stations import editor
 from testerkit.ui.pages.stations import editor_data as data
@@ -92,6 +93,54 @@ def test_roles_their_users_and_readings(tmp_path: Path) -> None:
     assert [p for p in ws.problems() if not p.existed_before] == []
 
 
+def test_sidecars_of_one_name_both_count(tmp_path: Path) -> None:
+    ws = _project(tmp_path)
+    for folder, role in (("a", "spare"), ("b", "meter")):
+        path = tmp_path / "tests" / folder / "test_x.yaml"
+        path.parent.mkdir(parents=True)
+        path.write_text(f"mocks: [{{target: {role}.read, return_value: 1}}]\n", encoding="utf-8")
+    assert "tests/a/test_x" in data.Project(ws, "bench").role_users("spare")
+
+
+def test_a_reading_keeps_its_type(tmp_path: Path) -> None:
+    ws = _project(tmp_path)
+
+    def typed(method: str, text: str) -> object:
+        _editor(ws).reading("meter", method, text, "")
+        return ws.content("station", "bench")["instruments"]["meter"]["mock_config"][method]
+
+    _editor(ws).add_reading("meter")
+    assert typed("measure", "true") is True
+    assert typed("measure", "false") is False
+    assert typed("identify", "0043") == "0043"
+    assert typed("identify", "true") == "true"
+    _editor(ws).add_reading("meter")
+    assert typed("measure_2", "0042") == "0042"
+
+
+def test_what_a_change_copies_and_takes_back(tmp_path: Path) -> None:
+    ws = _project(tmp_path)
+    ed = _editor(ws, "two")
+    ed.simulate("meter", True)
+    assert "copied" in ed.said and "from bench" in ed.said
+    _editor(ws, "two").simulate("meter", False)
+    assert ws.text("station", "two") == "base: bench\nname: Two\n"
+    assert not ws.changed()
+
+
+def test_a_new_file_can_be_dropped(tmp_path: Path) -> None:
+    ws = _project(tmp_path)
+    ws.new("station", "extra", {"name": "Extra"})
+    _editor(ws).setting("location", "Lab")
+    assert ws.is_new("station", "extra") and not ws.is_new("station", "bench")
+    _editor(ws, "two").setting("base", "extra")
+    assert unsaved_users(ws, "station", "extra") == ["stations/two.yaml"]
+    ws.undo()
+    assert unsaved_users(ws, "station", "extra") == []
+    ws.rename("station", "bench", "bench2")
+    assert not ws.is_new("station", "bench2")
+
+
 def test_a_station_built_on_another(tmp_path: Path) -> None:
     ws = _project(tmp_path)
     two = _editor(ws, "two")
@@ -101,7 +150,7 @@ def test_a_station_built_on_another(tmp_path: Path) -> None:
     _editor(ws, "two").delete_role("spare", [])
     assert ws.content("station", "two")["instruments"] == {"spare": None}
     assert data.Station(ws, "two").left_out() == ["spare"]
-    _editor(ws, "two").restore("spare")
+    _editor(ws, "two").restore("instruments", "spare")
     with pytest.raises(Refused, match="comes from bench"):
         _editor(ws, "two").rename_role("meter", "dvm", [])
     name = _editor(ws, "two").add_role()
@@ -111,6 +160,12 @@ def test_a_station_built_on_another(tmp_path: Path) -> None:
     _editor(ws, "two").role(name, "serial_number", "")
     # a role that names nothing yet is for validate to report
     assert [p.field for p in ws.problems() if not p.existed_before] == ["instruments.new_role.type"]
+
+
+def _words(element: ui.element) -> str:
+    """The texts an element shows."""
+    found = [element, *element.descendants()]
+    return "|".join(str(t) for e in found if (t := getattr(e, "text", "")))
 
 
 async def test_the_page(tmp_path: Path, monkeypatch: Any) -> None:
@@ -127,7 +182,11 @@ async def test_the_page(tmp_path: Path, monkeypatch: Any) -> None:
         await user.open("/stations/bench/edit")
         await user.should_see("+ Add an instrument", retries=50)
         await user.should_see("jig › rail")
+        await user.should_see("months left")  # the asset's calibration on the card
         shown = pages[-1]
+        assert "months left" in _words(shown.rows["r|meter"])
+        # the serial numbers there are assets for, to pick from
+        assert [_words(item) for item in user.find(ui.menu_item).elements] == ["SN-1"]
         with user:
             shown._delete_role("meter")
         await user.should_see("meter is used by jig", retries=50)
@@ -137,6 +196,39 @@ async def test_the_page(tmp_path: Path, monkeypatch: Any) -> None:
         with user:
             shown._tab("compare")
         await user.should_see("on bench", retries=50)
+        compared = next(e for e in user.find(ui.element).elements if "tk-compare" in e.classes)
+        assert {"M1", "SN-1"} <= set(_words(compared).split("|"))
+        picked = shown.rows["r|meter"]
+        with user:
+            shown.select("r|meter")
+        assert "tk-on" in picked.classes
         with user:
             shown.pick("settings")
         await user.should_see("Computer name", retries=50)
+        (tmp_path / "assets/meter.yaml").write_text(
+            'instrument: dmm\nserial_number: "SN-1"\ncal_due: 2001-01-01\n', encoding="utf-8"
+        )
+        await user.open("/stations/two/edit")
+        await user.should_see("days overdue", retries=50)
+        assert "tk-inh" in pages[-1].rows["r|meter"].classes
+        assert "days overdue" in _words(pages[-1].rows["r|meter"])
+        with user:
+            pages[-1]._tab("compare")
+        compared = next(e for e in user.find(ui.element).elements if "tk-compare" in e.classes)
+        assert "days overdue" in _words(compared)
+        # a role whose definition is gone can still be repaired
+        (tmp_path / "stations/lost.yaml").write_text(
+            "name: Lost\ninstruments:\n  meter: {definition: gone}\n", encoding="utf-8"
+        )
+        await user.open("/stations/lost/edit")
+        await user.should_see("+ Add an instrument", retries=50)
+        # a new file, never saved, can be dropped again
+        page_ = pages[-1]
+        with user:
+            page_.ws.new("station", "extra", {"name": "Extra"})
+            page_.id, page_.selected = "extra", "settings"
+            page_._changed()
+        await user.should_see("Drop this new file", retries=50)
+        with user:
+            page_.drop_new()
+        assert page_.ws.changed() == []

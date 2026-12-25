@@ -3,16 +3,23 @@ unsaved changes. No UI code here."""
 
 from __future__ import annotations
 
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from testerkit import store
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Workspace
+from testerkit.models.asset import InstrumentAsset
 from testerkit.models.config_problem import DefinitionScan
 from testerkit.models.project import ProjectConfig
 from testerkit.models.test_config import FixtureConnection
+from testerkit.schema_export import FileType
+from testerkit.ui.editor.project import file_content
+from testerkit.ui.editor.values import Refused, as_list, as_map
+from testerkit.utils.ranges import expand_range
 
 _T = TypeVar("_T")
+# the files whose steps name station roles and their channels
+_STEP_FOLDERS = ("sequences", "profiles", "tests")
 
 
 class References:
@@ -56,6 +63,22 @@ class References:
                 self.unreadable.append(file.removeprefix(f"{self.root}/"))
         return scan.items
 
+    def readable(self, what: str) -> None:
+        """Refuse when a file does not load, so ``what`` (who uses something) cannot be told."""
+        if self.unreadable:
+            files = ", ".join(self.unreadable[:2])
+            raise Refused(
+                f"{files} does not load, so what {what} cannot be told. Correct it first."
+            )
+
+    def asset_for(self, definition: str | None, serial: str | None) -> InstrumentAsset | None:
+        """The asset a run takes for a role of this definition and serial number."""
+        if not definition or not serial:
+            return None
+        chain = self.chains.get(definition, [definition])
+        found = store.find_asset_in(self.assets, "instrument", chain, serial)
+        return found if isinstance(found, InstrumentAsset) else None
+
     def _chain(self, definition: str) -> list[str]:
         try:
             return store.instrument_definition_chain(definition, project_root=self.root)
@@ -87,3 +110,107 @@ class References:
                         seen.setdefault((key, wire.model_dump_json()), wire)
             found += [(name, key, wire) for (key, _), wire in seen.items()]
         return found
+
+
+def step_files(workspace: Workspace) -> dict[str, dict[str, Any]]:
+    """What each file whose steps name roles states, by its path below the project without
+    the suffix: two files of one name in two folders are two."""
+    paths = []
+    for folder in _STEP_FOLDERS:
+        directory = workspace.root / folder
+        found = set(store.definition_files(directory, project_root=workspace.root))
+        found |= {f.path for f in workspace.changed() if f.path.is_relative_to(directory)}
+        paths += sorted(found)
+    paths.append(workspace.root / "testerkit.yaml")
+    files = {}
+    for path in paths:
+        content = file_content(workspace, path)
+        if content is not None:
+            name = path.relative_to(workspace.root)
+            key = name.name if name.name == "testerkit.yaml" else name.with_suffix("").as_posix()
+            files[key] = content
+    return files
+
+
+def roles_named(content: Any) -> set[str]:
+    """The station roles that a sequence, profile, sidecar or project file names."""
+    found: set[str] = set()
+    if isinstance(content, dict):
+        for key, value in content.items():
+            if key == "roles":
+                named = value.values() if isinstance(value, dict) else as_list(value)
+                found |= {str(v) for v in named}
+            elif key == "reserve":
+                found |= {str(v) for v in as_list(value)}
+            elif key == "mocks":
+                targets = (as_map(m).get("target") for m in as_list(value))
+                found |= {str(t).split(".")[0] for t in targets if t}
+            elif key == "connections" and isinstance(value, dict):
+                found |= {str(k) for k in value}
+            found |= roles_named(value)
+    elif isinstance(content, list):
+        for value in content:
+            found |= roles_named(value)
+    return found
+
+
+def channels_named(content: Any, roles: set[str]) -> set[str]:
+    """The channels that steps name for one of these roles, ranges written out."""
+    found: set[str] = set()
+    if isinstance(content, dict):
+        for role, channels in as_map(content.get("connections")).items():
+            if role in roles:
+                for item in as_list(channels) or [channels]:
+                    found.update(expand_range(item))
+        for value in content.values():
+            found |= channels_named(value, roles)
+    elif isinstance(content, list):
+        for value in content:
+            found |= channels_named(value, roles)
+    return found
+
+
+def builds_on(id: str, contents: dict[str, dict[str, Any]]) -> list[str]:
+    """The files of ``contents`` that ``id`` can build on without going in a circle."""
+
+    def leads_back(other: str) -> bool:
+        seen: set[str] = set()
+        while other and other not in seen:
+            if other == id:
+                return True
+            seen.add(other)
+            other = str(contents.get(other, {}).get("base") or "")
+        return False
+
+    return [name for name in sorted(contents) if not leads_back(name)]
+
+
+def _names(kind: str, content: dict[str, Any]) -> set[tuple[str, str]]:
+    """The other files, as (kind, id), that a file of ``kind`` names."""
+    found = {(kind, str(content.get("base") or ""))}
+    for role in as_map(content.get("instruments")).values():
+        found.add(("instrument", str(as_map(role).get("definition") or "")))
+    if kind == "asset":
+        found |= {(k, str(content.get(k) or "")) for k in ("instrument", "station", "fixture")}
+    if kind == "fixture":
+        found |= {("station", str(s)) for s in as_list(content.get("stations"))}
+        found |= {("part", str(p)) for p in as_list(content.get("parts"))}
+    return {(k, name) for k, name in found if name}
+
+
+def unsaved_users(workspace: Workspace, kind: FileType, id: str) -> list[str]:
+    """The other unsaved files that name this one because of their changes."""
+    saved = Workspace(workspace.root)
+    users = []
+    for file in workspace.changed():
+        if (file.kind, file.id) == (kind, id) or file.change == "deleted":
+            continue
+        now = _names(file.kind, workspace.content(file.kind, file.id))
+        before = (
+            _names(file.kind, saved.content(file.kind, file.id))
+            if file.change == "changed"
+            else set()
+        )
+        if (kind, id) in now - before:
+            users.append(file.path.relative_to(workspace.root).as_posix())
+    return users

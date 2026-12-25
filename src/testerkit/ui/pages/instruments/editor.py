@@ -26,7 +26,7 @@ from testerkit.ui.editor.controls import Field
 from testerkit.ui.editor.elements import el, hit, set_choice, used_by, why
 from testerkit.ui.editor.marks import Mark, range_ruler_html
 from testerkit.ui.editor.page import EditorPage, open_page
-from testerkit.ui.editor.values import UNITS, Refused, as_list, as_map, number, plain, unit_text
+from testerkit.ui.editor.values import UNITS, as_list, as_map, number, plain, unit_text
 from testerkit.ui.pages.instruments import editor_data as data
 
 _DIRECTION_CHOICES = {
@@ -99,10 +99,11 @@ class InstrumentEditorPage(EditorPage):
 
     def selection(self) -> str:
         kind, _, name = self.selected.partition("|")
-        gone = (kind == "k" and int(name) >= len(self.instrument.capabilities)) or (
-            kind == "h" and name not in self.instrument.channels
-        )
-        if gone:
+        if kind == "k":
+            there = name.isdigit() and int(name) < len(self.instrument.capabilities)
+        else:
+            there = name in self.instrument.channels if kind == "h" else kind == "settings"
+        if not there:
             self.selected = self.first(self.tab)
         return self.selected
 
@@ -118,11 +119,7 @@ class InstrumentEditorPage(EditorPage):
         return data.Editor(self.instrument)
 
     def named_by(self, id: str) -> list[str]:
-        if self.project.unreadable:
-            raise Refused(
-                f"{', '.join(self.project.unreadable[:2])} does not load, so what names this "
-                "file cannot be told. Correct it first."
-            )
+        self.project.readable("names this file")
         return self.project.named_by()
 
     def place(self, problem: EditorProblem) -> tuple[str, str, str]:
@@ -336,7 +333,7 @@ class InstrumentEditorPage(EditorPage):
         if kind == "k":
             found = self.instrument.capabilities[int(name)]
             signal = data.primary(found)[0]
-            return (signal, tuple(n for n, _, _ in self.project.needs(found)))
+            return (signal, tuple(self._needed_by(found)))
         if kind == "h":
             return tuple(self.project.channel_wires(name))
         return (
@@ -354,6 +351,10 @@ class InstrumentEditorPage(EditorPage):
             self._channel_panel(name)
         else:
             self._settings_panel()
+
+    def _needed_by(self, capability: dict[str, Any]) -> list[str]:
+        """The part specs that ask for this, each once."""
+        return list(dict.fromkeys(name for name, _, _ in self.project.needs(capability)))
 
     def _signal(self, index: int) -> tuple[dict[str, Any], dict[str, Any]]:
         signal = data.primary(self.instrument.capabilities[index])[1]
@@ -411,17 +412,18 @@ class InstrumentEditorPage(EditorPage):
             fields: dict[str, Field] = {}
             with el("div", "tk-row2"):
                 for column, label in _ACCURACY:
-                    if column == "absolute":
-                        label = f"Fixed, {unit_text(self._signal(index)[1].get('unit'))}"
+                    read = data.from_engineering if column == "absolute" else number
                     fields[column] = editor.text_field(
                         label,
                         "",
-                        lambda t, c=column: self.apply(lambda ed: ed.accuracy(index, c, number(t))),
+                        lambda t, c=column, read=read: self.apply(
+                            lambda ed: ed.accuracy(index, c, read(t))
+                        ),
                     )
             table = el("div", "tk-accuracy")
         with bodies["used"]:
             used_by(
-                [n for n, _, _ in self.project.needs(capability())],
+                self._needed_by(capability()),
                 "No part needs this.",
                 "Part specs",
             )
@@ -436,11 +438,12 @@ class InstrumentEditorPage(EditorPage):
             high.set_value(data.engineering(reach.get("high")))
             for column, field in fields.items():
                 field.set_value(plain(as_map(signal.get("accuracy")).get(column)))
+            fields["absolute"].set_label(f"Fixed, {unit_text(data.fixed_unit(signal))}")
             table.clear()
             with table:
-                rows = data.accuracy_rows(signal)
+                rows, missing = data.accuracy_table(signal)
                 if not rows:
-                    why("Leave it empty if the datasheet does not say.")
+                    why(missing or "Leave it empty if the datasheet does not say.")
                     return
                 for at, off in (("At", "Off by up to"), *rows):
                     el("span", "tk-mute" if at == "At" else "", at)
@@ -449,6 +452,7 @@ class InstrumentEditorPage(EditorPage):
         self.on_panel(sync)
 
     def _delete_capability(self, index: int) -> None:
+        self.new_item()
         self.apply(lambda ed: ed.delete_capability(index))
         self.frame.panel.close()
 
@@ -505,11 +509,7 @@ class InstrumentEditorPage(EditorPage):
         self.apply(lambda ed: ed.channel(name, "terminals", now))
 
     def _users(self, name: str) -> list[str]:
-        if self.project.unreadable:
-            raise Refused(
-                f"{', '.join(self.project.unreadable[:2])} does not load, so what uses {name} "
-                "cannot be told. Correct it first."
-            )
+        self.project.readable(f"uses {name}")
         return self.project.channel_users(name)
 
     def _delete_channel(self, name: str) -> None:
@@ -518,12 +518,12 @@ class InstrumentEditorPage(EditorPage):
             self.frame.panel.close()
 
     def _rename_channel(self, name: str, text: str) -> None:
-        new = self.apply(lambda ed: ed.rename_channel(name, text, self._users(name)))
-        with self.frame.element:
-            if new and new != name:
-                self.selected = f"h|{new}"
-                self.render()
-            else:
+        new = self.apply(
+            lambda ed: ed.rename_channel(name, text, self._users(name)),
+            lambda new: f"h|{new}" if new != name else "",
+        )
+        if not new or new == name:
+            with self.frame.element:
                 self.redraw_panel()
 
     def _settings_panel(self) -> None:
