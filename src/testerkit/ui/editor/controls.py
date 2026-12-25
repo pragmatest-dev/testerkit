@@ -1,0 +1,273 @@
+"""Buttons, chips and fields.
+
+A field reports what was typed when it is left or Enter is pressed, not on every key.
+Setting a field to the value it already reported does nothing, so a page that updates
+while someone types keeps their text and caret.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
+
+from nicegui import ui
+
+from testerkit.ui.editor.icons import icon_svg
+
+
+def button(
+    text: str = "",
+    on_click: Callable[..., Any] | None = None,
+    *,
+    icon: str | None = None,
+    label: str | None = None,
+    primary: bool = False,
+    ghost: bool = False,
+    small: bool = False,
+) -> ui.button:
+    """A button. One with only an icon needs ``label``, its name for screen readers."""
+    element = ui.button(text, on_click=on_click, color=None).props("flat no-caps")
+    element.classes("tk-btn")
+    for name, on in (("tk-pri", primary), ("tk-ghost", ghost), ("tk-sm", small)):
+        if on:
+            element.classes(name)
+    if icon is not None:
+        if not text:
+            element.classes("tk-ico")
+        with element:
+            ui.html(icon_svg(icon), sanitize=False, tag="span")
+    if label is not None:
+        element.props["aria-label"] = label
+        element.update()
+    return element
+
+
+def chip(text: str, tone: str = "") -> ui.label:
+    """A small tag. ``tone`` is "", "act", "pass", "warn" or "fail"."""
+    element = ui.label(text).classes("tk-chip")
+    if tone:
+        element.classes(f"tk-{tone}")
+    return element
+
+
+def number_text(value: float | None) -> str:
+    """A number as a field shows it: every digit the value has, no trailing ``.0``."""
+    if value is None:
+        return ""
+    return repr(float(value)).removesuffix(".0")
+
+
+class Field:
+    """One input. ``element`` is the NiceGUI input."""
+
+    def __init__(
+        self,
+        element: ui.input,
+        text: str,
+        commit: Callable[[str], bool],
+        needed: bool,
+    ) -> None:
+        self.element = element
+        self._reported = text
+        self._commit = commit
+        self.set_needed(needed)
+        # "focusout", not "blur": Quasar reports a blur late, after what follows it
+        element.on("focusout", self._leave)
+        element.on("keydown.enter", self._leave)
+
+    def set_value(self, value: str | float | None) -> None:
+        """Show ``value``, unless it is the one the field already holds."""
+        text = value if isinstance(value, str) else number_text(value)
+        if text != self._reported:
+            self._reported = text
+            self.element.value = text
+
+    def set_needed(self, needed: bool) -> None:
+        """Mark the field as missing something a save needs."""
+        self.element.classes(add="tk-need") if needed else self.element.classes(remove="tk-need")
+
+    def _leave(self) -> None:
+        text = self.element.value or ""
+        if text == self._reported:
+            return
+        before, self._reported = self._reported, text
+        if not self._commit(text):
+            self._reported = before
+            self.element.value = before
+
+
+def _field(
+    label: str,
+    text: str,
+    commit: Callable[[str], bool],
+    *,
+    placeholder: str,
+    needed: bool,
+    cell: bool,
+    right: bool,
+) -> Field:
+    """An input, under its label unless it is a ``cell`` of a list."""
+    if cell:
+        element = ui.input(value=text)
+    else:
+        with ui.element("div").classes("tk-f"):
+            ui.label(label).classes("tk-lb")
+            element = ui.input(value=text)
+    element.props("borderless dense hide-bottom-space").classes("tk-inp")
+    element.props["aria-label"] = label
+    element.props["spellcheck"] = "false"
+    element.props["autocomplete"] = "off"
+    element.props["placeholder"] = placeholder or ("needed" if needed else "")
+    if cell:
+        element.classes("tk-cell")
+    if right:
+        element.classes("tk-right")
+    return Field(element, text, commit, needed)
+
+
+def text_field(
+    label: str,
+    value: str,
+    on_change: Callable[[str], Any],
+    *,
+    placeholder: str = "",
+    needed: bool = False,
+    cell: bool = False,
+) -> Field:
+    """A field for text."""
+
+    def commit(text: str) -> bool:
+        on_change(text)
+        return True
+
+    return _field(
+        label, value, commit, placeholder=placeholder, needed=needed, cell=cell, right=False
+    )
+
+
+def number_field(
+    label: str,
+    value: float | None,
+    on_change: Callable[[float | None], Any],
+    on_refused: Callable[[str], Any],
+    *,
+    placeholder: str = "",
+    needed: bool = False,
+    cell: bool = False,
+) -> Field:
+    """A field for a number; empty is ``None``. Text that is not a number is taken back out,
+    and ``on_refused`` gets the reason."""
+
+    def commit(text: str) -> bool:
+        number: float | None = None
+        if text.strip():
+            try:
+                number = float(text)
+            except ValueError:
+                number = math.nan
+            if not math.isfinite(number):
+                on_refused(f"“{text}” is not a number.")
+                return False
+        on_change(number)
+        return True
+
+    field = _field(
+        label,
+        number_text(value),
+        commit,
+        placeholder=placeholder,
+        needed=needed,
+        cell=cell,
+        right=cell,
+    )
+    field.element.props["inputmode"] = "decimal"
+    return field
+
+
+def choice(
+    label: str,
+    value: str,
+    options: Mapping[str, str] | Sequence[str],
+    on_change: Callable[[str], Any],
+    *,
+    needed: bool = False,
+    cell: bool = False,
+) -> ui.select:
+    """A dropdown. A value the list does not hold is kept and listed first."""
+    listed = dict(options) if isinstance(options, Mapping) else {o: o for o in options}
+    if value not in listed:
+        listed = {value: value, **listed}
+
+    def build() -> ui.select:
+        element = ui.select(listed, value=value, on_change=lambda e: on_change(e.value))
+        element.props(
+            "borderless dense hide-bottom-space options-dense popup-content-class=tk-menu"
+        )
+        element.classes("tk-inp")
+        element.props["aria-label"] = label
+        if cell:
+            element.classes("tk-cell")
+        if needed:
+            element.classes("tk-need")
+        return element
+
+    if cell:
+        return build()
+    with ui.element("div").classes("tk-f"):
+        ui.label(label).classes("tk-lb")
+        return build()
+
+
+class Segmented:
+    """One choice out of a few, all in sight."""
+
+    def __init__(
+        self,
+        label: str,
+        value: str,
+        options: Mapping[str, str],
+        on_change: Callable[[str], Any],
+    ) -> None:
+        self.value = value
+        self._on_change = on_change
+        self.buttons: dict[str, ui.element] = {}
+        with ui.element("div").classes("tk-f"):
+            ui.label(label).classes("tk-lb")
+            group = ui.element("div").classes("tk-seg")
+            group.props["role"] = "group"
+            group.props["aria-label"] = label
+            with group:
+                for key, text in options.items():
+                    element = ui.element("button")
+                    element.props["type"] = "button"
+                    element.on("click", lambda _, key=key: self._pick(key))
+                    with element:
+                        ui.label(text)
+                    self.buttons[key] = element
+        self._show()
+
+    def set_value(self, value: str) -> None:
+        """Show ``value`` as the picked one, without calling back."""
+        self.value = value
+        self._show()
+
+    def _pick(self, key: str) -> None:
+        if key != self.value:
+            self.set_value(key)
+            self._on_change(key)
+
+    def _show(self) -> None:
+        for key, element in self.buttons.items():
+            element.props["aria-pressed"] = "true" if key == self.value else "false"
+            element.update()
+
+
+def segmented(
+    label: str,
+    value: str,
+    options: Mapping[str, str],
+    on_change: Callable[[str], Any],
+) -> Segmented:
+    """A segmented choice; ``options`` maps each value to its wording."""
+    return Segmented(label, value, options, on_change)
