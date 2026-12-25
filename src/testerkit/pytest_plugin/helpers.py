@@ -518,7 +518,8 @@ def sequence_ids(config) -> list[str]:
 
 def command_line_test_paths(config) -> list[str]:
     """The test paths given on the command line; empty when none were given."""
-    return list(config.getoption("file_or_dir") or [])
+    # Python 3.11 leaves the option out altogether under ``--help``.
+    return list(config.getoption("file_or_dir", None) or [])
 
 
 def step_ids_given(config) -> list[tuple[str, Path, str]]:

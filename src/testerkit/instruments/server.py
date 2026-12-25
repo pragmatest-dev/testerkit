@@ -1666,13 +1666,16 @@ class _Wire:
         self._inbox: deque[_Request] = deque()
         self._wake, self._woken = socket.socketpair()
         self._closing = False
+        self._pid = os.getpid()
         self._thread = threading.Thread(
             target=self._run, name="testerkit-instrument-client", daemon=True
         )
         self._thread.start()
 
     def ask(self, request: _Request) -> Any:
-        if self._closing or not self._thread.is_alive():
+        # Never ``is_alive()``: before Python 3.13 an interrupt inside it marks a running thread
+        # as ended. The thread sets ``_closing`` before it ends; a forked child has no thread.
+        if self._closing or os.getpid() != self._pid:
             raise OSError("the connection to the instrument server is closed")
         try:
             self._inbox.append(request)
