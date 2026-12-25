@@ -1,30 +1,26 @@
 # Sequences
 
-A sequence is an ordered list of the steps a test run goes through. Say you test a power board by hand. You would:
+A sequence is an ordered list of steps for one test run, written in a YAML file. Each step says what to run and with which settings: limits, input values, retries.
 
-1. turn on the supply
-2. measure the 3.3 V rail
-3. measure the input current
-4. look whether the LED is green
-5. turn off the supply
+## Sequences and pytest
 
-A sequence is that list, written in a file. TesterKit goes through it in order and records how each step ended.
+pytest already collects the test functions in your files and runs them. For a few tests with their limits in the code, that's enough, and you don't need a sequence.
 
-## Repeatable tests
+A sequence adds what a collection of test functions doesn't have:
 
-A list in somebody's head changes from day to day. One person skips the LED on a busy afternoon. Another measures the current before the rail has settled. Later a customer returns a board, and you can't say what was checked before it shipped.
+- **An order you choose.** It's written in the file, so it doesn't depend on how the test files are named or arranged.
+- **Dependencies between steps.** A step can require an earlier one. If that one didn't pass, the step is skipped. If you run the step alone, the one it requires runs first.
+- **Reuse of a test.** Tests are independent functions that any product's sequence can use. The same test can also be several steps of one sequence, for example once per rail, each with its own limits and input values.
+- **Steps that aren't tests:** questions for the operator, actions such as turning on a supply, and other sequences.
+- **Setup and cleanup for the whole run,** with their results recorded.
+- **A complete record.** Steps that were left out or never reached appear in the results, with the reason.
+- **A base for profiles.** A [profile](profiles.md) changes the settings of a sequence's steps by name.
 
-With a sequence, every board gets the same steps in the same order, whoever runs the test. If a step didn't run, the results say so. When two boards give different readings, you know it isn't because they were tested differently.
+Order and settings can be reviewed and changed in the sequence file, without reading or editing the test code.
 
 ## Setup, steps, cleanup
 
-Getting the bench ready and making it safe again are not part of judging the board, and they have to behave differently when something goes wrong. So a sequence is split into parts, which run in this order:
-
-- **`setup`** gets the bench ready: turn on the supply, check that the right fixture is in place. If a setup step goes wrong, none of the `steps` run. A rail measured with the supply off tells you nothing about the board.
-- **`steps`** tests the unit. This is where the measurements, limits and questions go.
-- **`cleanup`** leaves the bench safe: turn off the supply, open the relays. It runs however the rest ended: after a pass, a failure, an error, or when somebody stops the run. If one cleanup step goes wrong, the others still run.
-
-Here is the power board:
+A sequence has a `steps` list for testing the unit. `setup` and `cleanup` are optional lists that run before and after it.
 
 ```yaml
 # sequences/power_board.yaml
@@ -49,52 +45,44 @@ cleanup:
     action: tests/test_power_board.py::test_power_off
 ```
 
-If turning off the supply were just the last entry under `steps`, an error halfway through would leave the board powered while the operator reaches in to remove it. In `cleanup`, it runs anyway.
+They are separate lists because a failure has a different effect in each:
 
-Cleanup can't run if the PC loses power or the program is killed. Don't rely on it where someone could get hurt; use a hardware interlock.
+| List | Used for | If a step in it fails or errors |
+|---|---|---|
+| `setup` | What the tests rely on, such as power | The rest of `setup` and all of `steps` are skipped. `cleanup` runs. |
+| `steps` | Testing the unit | See [Failures and errors](#failures-and-errors). `cleanup` runs. |
+| `cleanup` | Returning the bench to a safe state | The remaining cleanup steps still run. |
 
-Leave out `setup` and `cleanup` until your bench needs them.
+Cleanup also runs when the run is stopped. If `power_off` were the last entry in `steps`, an error in `rail` would end the run before it, and the supply would stay on.
+
+A [pytest fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html#yield-fixtures-recommended) can also set up and clean up. Use a fixture for what one test needs, and these lists for what the whole sequence needs. Setup and cleanup steps are visible in the sequence file and have their own results; a fixture's code is not, and does not.
+
+Cleanup does not run if the program is killed or the PC loses power. It doesn't replace a hardware interlock.
 
 ## Step types
 
-A run is split into steps so that a bad result points to one thing. "The board failed" sends you looking everywhere; "`input_current` failed" tells you where to start.
+| Type | What it does | Example |
+|---|---|---|
+| `test` | Runs a test function that measures and judges | `rail` |
+| `action` | Runs a function that does something without judging | `power_on` |
+| `prompt` | Asks the operator and records the answer | `led` |
+| `sequence` | Runs another sequence, with its own setup and cleanup | a power-up check used by several products |
 
-Each step does one thing, and any part can hold any type:
-
-- **A test** measures something and judges it, such as the rail voltage.
-- **An action** does something without judging, such as turning on the supply.
-- **A prompt** asks the operator, such as whether the LED is green.
-- **A call** runs another sequence, with its own setup and cleanup. If every product needs the same power-up check, you write it once and call it from each product's sequence.
-
-## Tests and limits
-
-Limits change more often than the way you measure, and often the person who decides them doesn't write Python. So the two are kept apart: the test, a Python function, knows **how** to measure the rail. The sequence knows **when** to do it and **which limits** apply.
-
-Somebody can then change a limit without touching the code, and the change is easy to review. You can also use one test many times. A board with a 3.3 V and a 5 V rail needs one rail test, listed as two steps with different limits.
+All of them can be used in `setup`, `steps` and `cleanup`.
 
 ## Failures and errors
 
-When a step doesn't pass, what happens next depends on why:
+- **A step fails** when a reading is outside its limits. The reading is a valid result, and the next ones are still useful, so the run continues.
+- **A step errors** when no verdict is possible, for example when an instrument doesn't reply. The state of the bench is then unknown, so the run stops.
 
-- **The step failed:** the rail reads 3.0 V, outside its limits. The run goes on to the next step, so you learn everything that's wrong with the board in one run.
-- **The step errored:** the meter didn't answer, so there's no reading. The run stops, because the next readings might not be trustworthy either.
-
-You can change both. For instance, you might stop at the first failure if carrying on could damage the board. A step can also require an earlier one: if the rail failed, there may be no point in measuring what it powers, so that step is skipped.
-
-Every step is in the results, including those that were skipped or never started, with the reason.
-
-## Sequences and profiles
-
-A sequence describes the test of a product. A [profile](profiles.md) describes one situation you run it in, such as the lab or the production line, and changes only what's different there. Begin with a sequence, and add a profile when you need the same steps with other settings.
+These are the defaults. `on_fail` and `on_error` change them, for one step or for the whole sequence.
 
 ## Default sequence
 
-You name the sequence when you start a run, or a profile names it. You can also set a default for the project.
-
-If nothing names one, TesterKit runs every test it finds, without a sequence. The limits, prompts and cleanup in the sequence file aren't used. That's fine while you're writing your first tests, before you have a sequence.
+A run uses the sequence you name, the one its profile names, or the project's default. With none of these, pytest runs the tests it collects, and nothing in the sequence files applies: no limits, prompts or cleanup from there.
 
 ## Related pages
 
 - [Write a sequence](../../how-to/execution/sequences.md): create one, run it, and run part of it.
-- [Profiles](profiles.md): the same sequence in different situations.
+- [Profiles](profiles.md): change a sequence's settings for one situation.
 - [Outcomes](outcomes.md): what passed, failed, errored and skipped mean.

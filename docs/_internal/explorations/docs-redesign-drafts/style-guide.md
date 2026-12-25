@@ -17,10 +17,10 @@ The reader is a test engineer with a unit on the bench and a deadline. They know
 
 ## Explaining an idea
 
-1. **Example at once.** An abstract word gets a familiar case beside it: a stage of testing is a first board on your desk, or every board you ship.
+1. **Example at once.** An abstract word gets a concrete case beside it: a phase, such as validation or production; an action, such as turning on a supply.
 2. **Order: what it is, what it looks like at the bench, why it exists, how it relates to its neighbours.**
 3. **One idea per page.** When a second one needs more than a few sentences, give it its own page.
-4. **Show each item preventing a problem.** "Each result points to the version that made it" is a fact; a board you can't trace is a reason.
+4. **Give the recorded reason.** Look in `docs/_internal/decisions/`, the old log and the discussions for why we built it, and state that. If there is no recorded reason, ask the owner. Never make one up. (Owner, 2026-12-25)
 5. **Keep commands, output and settings tables** on the how-to and reference pages.
 6. **Examples look like examples.** Write "when you're characterizing boards you might not require limits", never "characterization turns limits off". Only a name built into TesterKit is stated as a fact.
 7. **Say an exception once, in its own sentence.** Not "these are on, except where they are off".
@@ -45,6 +45,21 @@ Read 2026-12-25 for how they explain, not how they look. Copy the technique, nev
 11. **Say when the reader doesn't need it** (Kubernetes, on namespaces).
 
 What we don't take: TofuPilot's pages often say what a setting does without saying why you'd want it, and list limits nobody asked about.
+
+### Forms to avoid
+
+The owner rejected these on 2026-12-25 because they undermine credibility. Most are listed in [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing).
+
+1. **Invented scenes:** "Somebody fixes one and forgets the other", "A customer returns a board and you can't say…". We don't know what people do. State what the product does and the technical consequence.
+2. **Claims about people:** "somebody will forget", "the person who decides limits doesn't write Python".
+3. **Not X, but Y:** "It isn't a miss, it's an answer." Say what it is.
+4. **Sets of three** for rhythm. List what there is.
+5. **Short closing lines that sum up:** "Same tests, different choices."
+6. **Paired contrasts for effect:** "knows how… knows when".
+7. **Puffery and stock words:** crucial, seamless, powerful, robust, "that's why", "the result?".
+8. **"serves as", "acts as", "ensures":** use "is", or say what happens.
+
+An example that says "for example" and shows values, code or output is fine. A story is not.
 
 ## Tone
 
