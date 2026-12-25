@@ -44,6 +44,7 @@ body.tk-editor .tk-fail{color:var(--fail)}
 body.tk-editor .tk-warn{color:var(--warn)}
 body.tk-editor .tk-one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 body.tk-editor .tk-mono{font-family:var(--mono);font-size:12px}
+body.tk-editor .tk-inp.tk-mono input{font:12px var(--mono)}
 
 /* page frame */
 body.tk-editor .tk-frame{
@@ -350,6 +351,8 @@ body.tk-editor .tk-empty h3{margin:0;font:700 16px var(--disp);letter-spacing:0}
   body.tk-editor .tk-title{flex:1;overflow:hidden;text-overflow:ellipsis;min-width:0}
   body.tk-editor .tk-top .tk-undo{margin-left:auto}
   body.tk-editor .tk-tabs{padding:0 8px}
+  body.tk-editor .tk-inp.tk-mono input{font-size:16px}
+  body.tk-editor .tk-tabs-note{flex:1 1 72px;min-width:72px;white-space:normal;line-height:1.2;overflow-wrap:anywhere}
   body.tk-editor .tk-tab{padding:0 10px;font-size:14px}
   body.tk-editor .q-btn.tk-btn{height:38px;min-height:38px}
   body.tk-editor .q-btn.tk-ico{width:38px;min-width:38px}

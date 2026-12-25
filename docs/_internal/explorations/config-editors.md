@@ -143,6 +143,9 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
 - 2026-12-25: parts editor review findings fixed (readings by row, save takes what the dialog showed, paste,
   New, later-list items). Shared editor flow moved to `ui/editor/` (`EditorPage`, `FileEditor`); a kind may
   list its files as rows. Revision filter for readings left as is (all revisions).
+- 2026-12-25: phase 2 built (assets, instrument definitions, stations). Editors use the loaders' own reading of
+  references (`ui/editor/references.py`, `store.fixture_fits_station`). Where the mockup refuses something the
+  code accepts (asset dates and duplicate serial while typing, range From at or above To), the code's rules win.
 
 ## Log
 
