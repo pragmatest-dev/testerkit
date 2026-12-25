@@ -34,8 +34,7 @@ Clicking a Configured row jumps to the detail view at `/parts/{id}`.
 Observed rows are not clickable — no YAML exists to display.
 
 **New** opens the editor on a new part, `new_part` (then `new_part_2`, and so
-on). Nothing is written until you save it. The editor does not rename part
-files: to use another file name, save the part and rename the file.
+on), with the cursor in its file name. Nothing is written until you save it.
 
 When no parts are configured or observed, the table is replaced with a card
 saying to press New or to add a file in `parts/`.
@@ -71,7 +70,12 @@ Closing the tab with unsaved changes makes the browser ask first.
 | Specs | One row per condition row of each characteristic: Low, Middle, High, ± and unit. Type in a cell, or paste rows copied from a datasheet (low, middle, high) into one. |
 | Spec panel | Function, unit, direction, pin and datasheet reference; condition rows; the steps and fixtures that use the spec; the file as it will be saved. |
 | Pins | Location, net and type of each pin, and buses. |
-| Settings | Name, part number, revision, datasheet, schematic, driver, description, and the part this one builds on. |
+| Settings | The file name (in the title), name, part number, revision, datasheet, schematic, driver, description, and the part this one builds on. |
+
+A spec row with no tolerance judges nothing, because the part does not say how it
+is judged: its strip has no limits, a thin mark at the middle value and every past
+reading in grey. A reading is red only where the row has a low or a high and the
+reading is outside them.
 
 A part stores a middle value and one tolerance. A tolerance is a number
 (`0.06`), a percentage (`2%`) or both (`1% + 0.01`). Typing Low or High sets
@@ -82,10 +86,19 @@ middle one.
 copies it into this part. Deleting one leaves it out of this part, and Settings
 offers to take it back.
 
-**Renaming and deleting.** A pin or spec that something names cannot be renamed
-or deleted. The editor says what names it: a step in a sequence, profile or test
-sidecar file, a fixture connection, or another part. Python test code is not
-searched.
+**Renaming the file.** Type another name in the title of Settings. The file's text
+is kept as it is, and Save shows one rename. A file that another part builds on, or
+that a fixture lists under `parts:`, is not renamed; the note names those files.
+A part file without its own `part_number` takes its part number from the file name,
+so renaming it changes the part number.
+
+**Renaming and deleting.** A renamed pin, spec or bus stays where it is in the file,
+with its comments. A pin that a spec, bus or fixture connection uses cannot be
+renamed or deleted. A spec that a step names (in a sequence, profile or test sidecar
+file) cannot be renamed or deleted while no other part has a spec of that name; when
+another part has one, the change is made and the note lists the steps. Leaving an
+inherited spec out of a part is always allowed, because the part it comes from keeps
+it. Python test code is not searched.
 
 **Past readings.** The strip beside a spec shows up to 140 of the newest stored
 readings for the part number, including readings from simulated runs. A reading

@@ -12,7 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
-- The operator UI edits parts. `/parts/{id}/edit` shows a part's specs, pins, buses and settings, with undo and redo; **Save** shows the change to each file before it writes. The part page has an **Edit** button and the parts list a **New** button.
+- The operator UI edits parts. `/parts/{id}/edit` shows a part's specs, pins, buses and settings, with undo and redo; **Save** shows the change to each file before it writes. A part file, pin, spec or bus can be renamed, keeping the file's comments. The part page has an **Edit** button and the parts list a **New** button.
 - `GET /api/runs` and MCP `testerkit_runs` find runs by `uut_serial_number`, `uut_part_number`, `uut_lot_number`, `station_definition`, `station_hostname`, `test_phase` and `outcome`.
 - `GET /api/runs/{run_id}` gives the run's `message`, `sequence_id`, `profile_id` and `fixture_definition`, each step attempt's `step_retry`, `vector_outer_index` and `duration_s`, and each reading's `vector_index` and `vector_retry`.
 - A run in a terminal says at its start that closing the terminal stops it and that its cleanup still runs. `testerkit serve` says that stopping it stops its runs and waits for their cleanup.
@@ -38,6 +38,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Messages about a definition file that does not load no longer start with "Value error, ".
 - `GET /api/runs` and MCP `testerkit_runs(action="list")` no longer have `file_path` in a run. It was always empty over HTTP.
 - **A run ends when whatever started it is gone** (Linux; macOS and Windows are untested). When its terminal closes (also for a background job whose shell has left), when `testerkit serve` or the AI assistant that started it ends or is killed, or when the main process of a multi-site run is killed, the run now does what Ctrl-C does: it is TERMINATED and its cleanup runs, however long it takes. Before, a closed terminal ended the run with no cleanup, and a run whose `serve` or assistant had gone went on. A run started with `nohup` still goes on.
 - Stopping `testerkit serve` (Ctrl-C, SIGTERM, a closed terminal) refuses new launches, stops its runs and keeps the website up until their cleanup has ended. There is no time limit: a service manager needs one set to none (`TimeoutStopSec=infinity` with systemd).
