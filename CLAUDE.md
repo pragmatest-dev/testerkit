@@ -89,6 +89,19 @@ suppresses its daemon-notify hop.
   - **Real empty states**: when a query returns 0 rows, render a card naming the cause and a concrete next step. Never "No data".
 - **Top-level imports** — Prefer module-level imports. Only use lazy imports inside functions when needed to break circular imports or defer heavy optional dependencies (e.g., `import numpy`). Never use in-function imports just for convenience.
 
+## Sources of Truth and Decisions
+
+1. **Code** is what is true. 2. **Docs** describe the behavior. 3. **GitHub issues** hold the decisions, and each one changes the code and the docs.
+
+- A decision is one issue with the label `decision`: the rule, and the reason in a sentence or two. It is made with the owner in chat; only the result goes into the issue, never the discussion.
+- Close it when the code **and** the docs follow it. A small decision about an open issue is one line in that issue.
+- Before you propose, build or review anything, search the issues, open and closed: `gh issue list --state all --search "<words>"`.
+- Docs that disagree with the code are corrected to the code, unless an issue says the code is wrong. Code that looks wrong gets an issue; never document a fault as intended.
+- What only the owner can decide gets the label `needs-decision`.
+- Why the code does something surprising is a comment at that line, or a test.
+- Security problems never go into a public issue: tell the owner.
+- `docs/_internal/explorations/sequences-and-yaml.md` is the frozen log behind the Y numbers cited in the code. Its decisions hold until a newer issue changes them. Do not add to it.
+
 ## Documentation Updates
 
 - `docs/` has codebase descriptions and must be updated when implementing new features

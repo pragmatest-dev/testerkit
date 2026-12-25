@@ -15,6 +15,9 @@ the main checkout's `.tmp/yaml-sweep/`): `sequences.md` +
 
 ## Owner decisions
 
+**Frozen on 2026-12-24.** New decisions are GitHub issues with the label `decision`. These rows
+hold until a newer issue changes them, and explain the Y numbers in the code.
+
 | # | Date | Decision |
 |---|---|---|
 | S1 | 2026-10-12 | Tests are loose and reusable: one test can appear in many product sequences, and repo organization varies (tests may live in a shared library). |
