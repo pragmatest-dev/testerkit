@@ -70,7 +70,9 @@ class ConfigProblem(BaseModel):
             )
         if isinstance(exc, ValidationError) and exc.errors():
             return cls.from_error(config_error_from_validation(exc, path), path)
-        return cls(id=path.stem, file=str(path), problem=str(exc))
+        mark = getattr(exc, "problem_mark", None)  # a YAML syntax error
+        line = None if mark is None else mark.line + 1
+        return cls(id=path.stem, file=str(path), line=line, problem=str(exc))
 
 
 @dataclass
@@ -79,6 +81,8 @@ class DefinitionScan(Generic[_T]):
 
     items: list[_T] = dataclass_field(default_factory=list)
     problems: list[ConfigProblem] = dataclass_field(default_factory=list)
+    versions: dict[str, str] = dataclass_field(default_factory=dict)
+    """By id, the version of each loaded file, from the read that gave its content."""
 
 
 class DefinitionProblemResponse(BaseModel):

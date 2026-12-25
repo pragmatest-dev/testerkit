@@ -1,17 +1,23 @@
 """Instrument detail page."""
 
+import yaml
 from nicegui import ui
 
 from testerkit.config_errors import ConfigError
 from testerkit.models.asset import InstrumentAsset, asset_definition, kind_of_asset
+from testerkit.store import scan_assets, scan_stations
 from testerkit.ui.shared.components import (
+    config_error_card,
     config_error_card_for,
     data_table,
+    definition_problem_lines,
     render_capability_detail,
     setup_hash_sync_for_tabs,
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
+    asset_definition_problems,
+    definition_file,
     load_asset_by_id,
     load_catalog_entry_by_type,
     stations_using_definition,
@@ -23,12 +29,12 @@ def instrument_detail_page(instrument_type: str):
     """Instrument definition or asset detail page."""
     entry = None
     asset = None
-    error: ConfigError | None = None
+    error: Exception | None = None
     try:
         entry = load_catalog_entry_by_type(instrument_type)
         if not entry:
             asset = load_asset_by_id(instrument_type)
-    except ConfigError as exc:
+    except (OSError, ValueError, yaml.YAMLError) as exc:  # ConfigError is a ValueError
         error = exc
 
     if entry:
@@ -41,8 +47,13 @@ def instrument_detail_page(instrument_type: str):
         create_layout("Instrument Not Found")
 
     with ui.column().classes("w-full p-6 gap-6"):
-        if error:
+        if isinstance(error, ConfigError):
             config_error_card_for(error, instrument_type)
+        elif error:
+            # A syntax or encoding error from another file does not say which file.
+            assets = scan_assets(skip_broken_definitions=True)
+            named = asset_definition_problems(assets.items)
+            config_error_card(assets.problems + [p for found in named.values() for p in found])
         elif entry:
             _render_instrument_detail(instrument_type, entry)
         elif asset:
@@ -73,6 +84,7 @@ def _render_instrument_detail(instrument_type: str, entry):
 
         with ui.card_section():
             ui.label(entry.description or "").classes("text-slate-600")
+            _info_field("File to edit", definition_file("instruments", entry.id) or "")
 
     # Tabs
     with ui.tabs().classes("w-full") as tabs:
@@ -236,7 +248,7 @@ def _render_asset_detail(instrument_id: str, asset):
 
         with ui.card_section():
             with ui.grid(columns=3).classes("gap-6"):
-                _info_field("File", instrument_id)
+                _info_field("File to edit", definition_file("assets", asset.id) or "")
                 _info_field("Kind", kind_of_asset(asset))
                 _info_field("Definition", asset_definition(asset))
                 _info_field("Serial", asset.serial_number)
@@ -258,9 +270,11 @@ def _render_asset_detail(instrument_id: str, asset):
 
     # Linked stations: the roles that use this copy's definition (a copy is matched to a role
     # by definition and serial, not by role name)
-    linked_stations = (
-        stations_using_definition(asset.instrument) if isinstance(asset, InstrumentAsset) else []
-    )
+    linked_stations = []
+    if isinstance(asset, InstrumentAsset):
+        station_scan = scan_stations()
+        definition_problem_lines(station_scan.problems, kind="station")
+        linked_stations = stations_using_definition(asset.instrument, station_scan.items)
     if linked_stations:
         with ui.card().classes("w-full"):
             with ui.card_section():

@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from testerkit.data.models import TestVector
+from testerkit.execution import lifeline
 from testerkit.execution._state import (
     get_active_limits,
     get_active_profile_name,
@@ -125,6 +126,7 @@ from testerkit.pytest_plugin.hooks import (
     pytest_collection_modifyitems,
     pytest_configure,
     pytest_configure_node,
+    pytest_enter_pdb,
     pytest_generate_tests,
     pytest_hide_replaced_parametrize,
     pytest_internalerror,
@@ -156,6 +158,10 @@ from testerkit.pytest_plugin.hooks import (
 from testerkit.pytest_plugin.run_config import build_run_config
 from testerkit.pytest_plugin.run_instruments import RunRoles, build_instrument_records
 
+# A run another process started over a pipe (``testerkit serve``, the MCP server, an
+# orchestrator) takes that pipe off its standard input here, before pytest's capture starts.
+lifeline.attach()
+
 # Pytest discovers hooks and fixtures by attribute lookup on this
 # module, not by ``__all__``. ``__all__`` lists only the pytest hook
 # names the plugin contributes — the public surface of "what this
@@ -171,6 +177,7 @@ __all__ = [
     "pytest_collection_modifyitems",
     "pytest_configure",
     "pytest_configure_node",
+    "pytest_enter_pdb",
     "pytest_generate_tests",
     "pytest_hide_replaced_parametrize",
     "pytest_internalerror",

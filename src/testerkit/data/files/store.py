@@ -425,14 +425,17 @@ class FileStore:
         daemon. The key is identical across backends; the backend root is
         config, so a local→remote swap is transparent and a point read needs
         no index (the catalog daemon serves queries/discovery, not point
-        resolution). ``None`` for a non-``file://`` URI, an empty key, or one
-        that names a sidecar.
+        resolution). ``None`` for a non-``file://`` URI, an empty key, one that
+        names a sidecar, or one with a ``..`` part: an address can come from an
+        HTTP caller and must not lead out of the store's root.
         """
         if not uri.startswith(FILE_URI_SCHEME):
             return None
         key = uri[len(FILE_URI_SCHEME) :]
         # Refuse empty keys + sidecars (so a caller can't read one as an artifact).
         if not key or key.endswith(_SIDECAR_SUFFIX):
+            return None
+        if ".." in key.replace("\\", "/").split("/"):
             return None
         return key
 

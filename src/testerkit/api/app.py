@@ -101,7 +101,7 @@ from testerkit.api.responses import (
     with_id,
 )
 from testerkit.api.run_status import status_of_run
-from testerkit.api.runner import get_runner, served_project_root
+from testerkit.api.runner import ServerStopping, get_runner, served_project_root
 from testerkit.api.schemas import (
     CapabilitySummary,
     RequirementSummary,
@@ -110,6 +110,7 @@ from testerkit.api.schemas import (
     load_run_view,
 )
 from testerkit.config_errors import ConfigError
+from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
 from testerkit.data.data_dir import project_data_dir, resolve_data_dir
 from testerkit.data.models import Waveform
@@ -141,6 +142,7 @@ from testerkit.models.config_problem import (
     is_problem,
     problem,
 )
+from testerkit.store import definition_snapshot
 from testerkit.store import get_asset as store_get_asset
 
 # Chunk size for streaming a file artifact body out of the blob backend —
@@ -230,6 +232,12 @@ def warm_data_daemons() -> None:
 
 
 def _serialize_ref(result: object) -> Response | dict:
+    """:func:`_ref_payload` with NaN and infinity as their words (Y243)."""
+    answer = _ref_payload(result)
+    return answer if isinstance(answer, Response) else spell_non_finite(answer)
+
+
+def _ref_payload(result: object) -> Response | dict:
     """Pick a wire format for a materialized ``load_ref`` return value.
 
     Browser-renderable bytes pass through with a magic-byte-sniffed
@@ -306,6 +314,24 @@ def _tool_reply(result: Any) -> Any:
             result, status_code=result["status"], media_type="application/problem+json"
         )
     return result
+
+
+def _served_project(project: str | None) -> str:
+    """The project folder an HTTP request works on: always the one this server serves.
+
+    A caller may name it or leave it out. Naming another folder is refused: a server reads and
+    writes one project, and a caller must not choose what else on the machine it reaches.
+    """
+    root = served_project_root()
+    if project and Path(project).expanduser().resolve() != root.resolve():
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "this server works only on the project it was started in: leave `project` out, "
+                "or run `testerkit serve` in the other project"
+            ),
+        )
+    return str(root)
 
 
 API_PREFIX = "/api"
@@ -748,7 +774,10 @@ def create_api_router() -> APIRouter:
     @router.post("/runs", response_model=RunLaunchResponse, response_model_exclude_none=True)
     async def start_run(request: LaunchRequest):
         """Start a new test run."""
-        return await get_runner().start(request, served_project_root())
+        try:
+            return await get_runner().start(request, served_project_root())
+        except ServerStopping as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     @router.get("/runs/{run_id}/status", response_model=RunStatus)
     def get_run_status(run_id: str):
@@ -860,6 +889,7 @@ def create_api_router() -> APIRouter:
         instrument_channel: str | None = None,
         uut_pin: str | None = None,
         site: str | None = None,
+        kind: str | None = None,
     ):
         """Query channel data.
 
@@ -867,21 +897,25 @@ def create_api_router() -> APIRouter:
         every one. ``instrument_role``, ``instrument_channel``, ``uut_pin`` and ``site``
         (the producing site of a multi-site launch) narrow it (``uut_pin=`` empty selects
         the stream with no pin, ``site=`` empty the streams outside a multi-site launch).
+        ``kind`` reads one kind: ``number``, ``bool``, ``text``, ``array`` or ``record``.
         """
         from testerkit.mcp.tools import channels_query
 
-        return channels_query(
-            channel_id,
-            session_id=session_id,
-            since=since,
-            until=until,
-            last_n=last_n,
-            max_points=max_points,
-            instrument_role=instrument_role,
-            instrument_channel=instrument_channel,
-            uut_pin=uut_pin,
-            site=site,
-            data_dir=data_dir,
+        return _tool_reply(
+            channels_query(
+                channel_id,
+                session_id=session_id,
+                since=since,
+                until=until,
+                last_n=last_n,
+                max_points=max_points,
+                instrument_role=instrument_role,
+                instrument_channel=instrument_channel,
+                uut_pin=uut_pin,
+                site=site,
+                kind=kind,
+                data_dir=data_dir,
+            )
         )
 
     # -------------------------------------------------------------------------
@@ -898,10 +932,11 @@ def create_api_router() -> APIRouter:
         """Get a part specification by ID."""
         from testerkit.store import get_part as store_get_part
 
-        part = store_get_part(part_id)
-        if not part:
-            raise HTTPException(status_code=404, detail=f"Part '{part_id}' not found")
-        return definition_response(PartResponse, "part", part)
+        with definition_snapshot("parts", part_id) as version:
+            part = store_get_part(part_id)
+            if not part:
+                raise HTTPException(status_code=404, detail=f"Part '{part_id}' not found")
+            return definition_response(PartResponse, "part", part, version=version)
 
     @router.get(
         "/parts/{part_id}/requirements",
@@ -938,10 +973,11 @@ def create_api_router() -> APIRouter:
         """Get a sequence by id."""
         from testerkit.store import get_sequence as store_get_sequence
 
-        sequence = store_get_sequence(name)
+        with definition_snapshot("sequences", name) as version:
+            sequence = store_get_sequence(name)
         if not sequence:
             raise HTTPException(status_code=404, detail=f"Sequence '{name}' not found")
-        return with_id(SequenceResponse, sequence)
+        return with_id(SequenceResponse, sequence, version=version)
 
     @router.get("/fixtures", response_model=FixturesListResponse)
     def list_all_fixtures():
@@ -953,10 +989,11 @@ def create_api_router() -> APIRouter:
         """Get a fixture by id."""
         from testerkit.store import get_fixture as store_get_fixture
 
-        fixture = store_get_fixture(fixture_id)
-        if not fixture:
-            raise HTTPException(status_code=404, detail=f"Fixture '{fixture_id}' not found")
-        return definition_response(FixtureResponse, "fixture", fixture)
+        with definition_snapshot("fixtures", fixture_id) as version:
+            fixture = store_get_fixture(fixture_id)
+            if not fixture:
+                raise HTTPException(status_code=404, detail=f"Fixture '{fixture_id}' not found")
+            return definition_response(FixtureResponse, "fixture", fixture, version=version)
 
     @router.get("/profiles", response_model=ProfilesListResponse)
     def list_all_profiles(test_phase: str | None = None, sequence: str | None = None):
@@ -984,10 +1021,11 @@ def create_api_router() -> APIRouter:
         """Get a station configuration by ID."""
         from testerkit.store import get_station as store_get_station
 
-        config = store_get_station(station_id)
-        if not config:
-            raise HTTPException(status_code=404, detail=f"Station '{station_id}' not found")
-        return definition_response(StationResponse, "station", config)
+        with definition_snapshot("stations", station_id) as version:
+            config = store_get_station(station_id)
+            if not config:
+                raise HTTPException(status_code=404, detail=f"Station '{station_id}' not found")
+            return definition_response(StationResponse, "station", config, version=version)
 
     @router.get(
         "/stations/{station_id}/capabilities",
@@ -1059,7 +1097,10 @@ def create_api_router() -> APIRouter:
         result = store_get_catalog_entry(id)
         if not result:
             raise HTTPException(status_code=404, detail=f"Instrument definition '{id}' not found")
-        return definition_response(InstrumentResponse, "instrument", result)
+        # *id* may be a type: the version is of the file of the entry found.
+        with definition_snapshot("instruments", result.id) as version:
+            result = store_get_catalog_entry(result.id) or result
+            return definition_response(InstrumentResponse, "instrument", result, version=version)
 
     @router.get("/assets", response_model=AssetsResponse)
     def list_assets():
@@ -1075,7 +1116,9 @@ def create_api_router() -> APIRouter:
         result = store_get_asset(asset_id)
         if not result:
             raise HTTPException(status_code=404, detail=f"Asset '{asset_id}' not found")
-        return asset_row(result)
+        with definition_snapshot("assets", result.id) as version:
+            result = store_get_asset(result.id) or result
+        return asset_row(result, version)
 
     # -------------------------------------------------------------------------
     # Manufacturing-test analytics
@@ -1432,7 +1475,7 @@ def create_api_router() -> APIRouter:
 
     @router.get("/open", response_model=OpenEntityResponse)
     def open_entity(type: str, id: str, base_url: str = "http://localhost:8000"):
-        """Get URL to view/edit an entity in the browser UI.
+        """Get URL to view an entity in the browser UI.
 
         HTTP equivalent of the testerkit_open MCP tool.
         """
@@ -1459,7 +1502,11 @@ def create_api_router() -> APIRouter:
         """Create or update an entity (station, part, sequence, fixture, etc.).
 
         HTTP equivalent of testerkit_project(action='save', ...) MCP tool action.
-        Returns validation errors if content does not match the schema.
+        ``content`` changes only what it states: a field left out is unchanged, ``null``
+        removes it and a list replaces the whole list. Saving over an existing file needs
+        the ``version`` its get returned (409 when the file changed since). ``preview``
+        returns the diff and writes nothing. Returns validation errors if the result
+        does not match the schema.
         """
         from testerkit.mcp.tools import testerkit_tool
 
@@ -1468,7 +1515,9 @@ def create_api_router() -> APIRouter:
             type=entity_type,
             id=entity_id,
             content=request.content,
-            project=request.project,
+            project=_served_project(request.project),
+            version=request.version,
+            preview=request.preview,
         )
         result = _tool_reply(result)
         if isinstance(result, dict) and result.get("success") is False:
@@ -1491,7 +1540,7 @@ def create_api_router() -> APIRouter:
         """
         from testerkit.mcp.tools import testerkit_tool
 
-        result = testerkit_tool(action="read", path=path, project=project)
+        result = testerkit_tool(action="read", path=path, project=_served_project(project))
         return _tool_reply(result)
 
     @router.post("/new/{entity_type}", response_model=NewEntityResponse)
@@ -1508,7 +1557,7 @@ def create_api_router() -> APIRouter:
                 type=entity_type,
                 id=request.id,
                 template=request.template,
-                project=request.project,
+                project=_served_project(request.project),
             )
         )
 
@@ -1520,7 +1569,9 @@ def create_api_router() -> APIRouter:
         """
         from testerkit.mcp.tools import testerkit_tool
 
-        return _tool_reply(testerkit_tool(action="validate", path=path, project=project))
+        return _tool_reply(
+            testerkit_tool(action="validate", path=path, project=_served_project(project))
+        )
 
     @router.get(
         "/enum/{abbrev}", response_model=EnumLookupResponse, response_model_exclude_unset=True

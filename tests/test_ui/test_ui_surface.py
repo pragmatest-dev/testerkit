@@ -52,6 +52,7 @@ def test_dunder_all_matches_actual_exports() -> None:
     assert set(ui_surface.__all__) == {
         "bind_channel_store",
         "channel_data",
+        "create_layout",
         "data_table",
         "format_datetime",
         "info_field",

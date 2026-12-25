@@ -18,6 +18,7 @@ from testerkit.models.names_and_units import (
     merge_names_and_units,
 )
 from testerkit.models.sequence import (
+    Clearable,
     SequenceLimit,
     SkipValue,
     TimeoutSeconds,
@@ -68,7 +69,7 @@ def _check_step_fields(data: Any, step: str) -> None:
             )
 
 
-class ProfileStep(BaseModel):
+class ProfileStep(Clearable):
     """One ``steps:`` entry of a profile: overrides for the step at one path.
 
     Every field is optional and applies only when written. Which fields the step
@@ -113,7 +114,7 @@ class ProfileStep(BaseModel):
         return check_marks(marks)
 
 
-class ProfileConfig(BaseModel):
+class ProfileConfig(Clearable):
     """A profile: one flat file that picks a run's phase, fixture and sequence and overrides
     the sequence's steps by path.
 
@@ -182,6 +183,8 @@ class ProfileEntry(BaseModel):
 
     id: str
     config: ProfileConfig
+    version: str | None = None
+    """What a save over the file needs."""
 
 
 class MultiSiteConfig(BaseModel):

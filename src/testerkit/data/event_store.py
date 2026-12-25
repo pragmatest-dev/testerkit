@@ -39,6 +39,7 @@ import pyarrow.flight as flight
 from testerkit.data import duckdb_manager
 from testerkit.data._duckdb_flight_server import FlightPutStream
 from testerkit.data._event_filters import event_matches_role
+from testerkit.data._event_json import read_event_json, write_event_json
 from testerkit.data._flight_query import (
     INGEST_FILES_ACTION,
     FlightQueryClient,
@@ -64,7 +65,7 @@ def _parse_event_row(row: dict[str, Any]) -> dict[str, Any]:
     json_str = row.get("json")
     if json_str:
         try:
-            parsed = json_mod.loads(json_str)
+            parsed = read_event_json(json_str)
             for col in ("writer_key", "event_offset"):
                 if col in row:
                     parsed[col] = row[col]
@@ -307,7 +308,7 @@ class EventStore:
 
     def _notify_subscribers(self, event: EventBase) -> None:
         """Notify in-process subscribers about a new event."""
-        evt_dict = event.model_dump(mode="json")
+        evt_dict = read_event_json(write_event_json(event))
         event_id = str(event.id)
         with self._lock:
             self._delivered_ids[event_id] = None

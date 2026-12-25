@@ -48,7 +48,7 @@ A name the test has no argument for fails collection with an error listing the t
 
 ## `testerkit_limits`
 
-Pin a `Limit` per measurement name. `verify(name, value)` resolves the limit for `name` from this marker, the sequence step's `limits:`, the profile, or the active part spec, and judges the value: outside the limit it raises `LimitFailure` (a subclass of `AssertionError`) and the row is FAILED; with no limit anywhere the run's phase decides: a phase that requires `verify_limit_configured` (every built-in list; set per phase under `phases:` in `testerkit.yaml`) ends the step `ERRORED`, and any other phase records the value as DONE with a warning. A limit removed with `name: null` records the value as DONE in every phase. `measure(name, value)` only records the value with outcome DONE — it never judges, never errors on a missing limit, and a limit passed to it is recorded on the row but not evaluated.
+Pin a `Limit` per measurement name. `verify(name, value)` resolves the limit for `name` from this marker, the sequence step's `limits:`, the profile, or the active part spec, and judges the value: outside the limit it raises `LimitFailure` (a subclass of `AssertionError`) and the row is FAILED; with no limit anywhere the run's phase decides: a phase that requires `verify_limit_configured` (every built-in list; set per phase under `phases:` in `testerkit.yaml`) ends the step `ERRORED`, and any other phase records the value as DONE with a warning. A limit removed with `name: null` records the value as DONE in every phase. `verify` with no value (`None`) is `ERRORED` and raises in all of these cases. `measure(name, value)` only records the value with outcome DONE — it never judges, never errors on a missing limit, and a limit passed to it is recorded on the row but not evaluated.
 
 **Signature:** `@pytest.mark.testerkit_limits(**by_name)` — one keyword per measurement name; each value is a dict matching `MeasurementLimitConfig`.
 
@@ -222,7 +222,7 @@ def test_flaky_settling(dmm, verify): ...
 | `delay` | `float >= 0` | `0.0` | Seconds between attempts |
 | `when` | `"failed" \| "errored" \| None` | `None` (both) | `failed` retries a missed limit or `assert`; `errored` retries an attempt where no verdict was possible (an exception, or an empty reading). Any other word is an error |
 
-An empty reading does not raise, so pytest shows the last attempt as passed while TesterKit records it as errored.
+An empty reading makes `verify` raise, so a test whose last attempt still reads nothing fails in pytest and is recorded as errored.
 
 **Sequence step equivalent:**
 

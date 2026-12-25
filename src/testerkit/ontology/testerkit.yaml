@@ -1436,6 +1436,8 @@ ontology_ignored:
     reason: "Value shape {param: name} inside sweep values; no identity of its own."
   - model: testerkit.models.test_config.SequenceSweepEntry
     reason: "A sweep level as written in a sequence file; resolves to a SweepEntry."
+  - model: testerkit.models.sequence.Clearable
+    reason: "Mixin: how a sequence or profile model reads a written null apart from a key left out."
   - model: testerkit.models.sequence.CallStep
     reason: "A sequence step that runs another sequence; it sets only the callee's params, sweeps and roles."
   - model: testerkit.models.sequence.ActionStep
@@ -1512,6 +1514,8 @@ ontology_ignored:
     reason: One file of a definition's merge chain in an HTTP body; wire shape, not a domain concept.
   - model: testerkit.models.definition_files.DefinitionFiles
     reason: The merge chain of a definition in an HTTP body; wire shape, not a domain concept.
+  - model: testerkit.models.definition_files.SaveResult
+    reason: What saving a definition file did, or would do in a preview; an operation's result, not a domain concept.
   - model: testerkit.models.project.ProfileStep
     reason: One steps entry of a profile; ProfileConfig is the concept.
   - model: testerkit.models.project.ProfileEntry

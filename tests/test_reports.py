@@ -180,6 +180,19 @@ class TestGenerateReport:
         assert out.parent == out_dir
         assert out.suffix == ".json"
 
+    def test_nan_and_infinity_are_printed(self, sample_run, request, tmp_path):
+        vector = sample_run.steps[0].vectors[0]
+        vector.params = {"vin": float("inf")}
+        vector.measurements[0].value = float("nan")
+        data_dir = request.getfixturevalue("data_dir")
+        data = load_run_data(str(sample_run.id), str(data_dir))
+
+        rows = generate_report(data, tmp_path / "r.csv", fmt="csv").read_text().splitlines()
+        assert ",vout,nan," in rows[1] and rows[1].endswith(",inf")
+        text = generate_report(data, tmp_path / "r.json", fmt="json").read_text()
+        first = json.loads(text, parse_constant=pytest.fail)["measurements"][0]
+        assert (first["value"], first["inputs"]) == ("NaN", {"vin": "Infinity"})
+
     def test_pdf_requires_weasyprint(self, data_dir, run_id, tmp_path):
         """PDF generation requires weasyprint — test import error handling."""
         data = load_run_data(run_id, str(data_dir))

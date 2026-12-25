@@ -146,3 +146,5 @@ class SaveRequest(BaseModel):
 
     content: dict[str, Any]
     project: str | None = None
+    version: str | None = None
+    preview: bool = False

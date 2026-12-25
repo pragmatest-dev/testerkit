@@ -130,6 +130,38 @@ testerkit_project(action="validate", path="instruments/bench_dmm.yaml", project=
 
 `test` is save-only; `run` is read-only. A saved `profile`'s `content` has no `id`: the id is its file name under `profiles/`. `list` of `profile` takes optional `test_phase` and `sequence` filters. `project` is not a type — it's the path argument every other call passes.
 
+#### Changing a file that exists
+
+`content` changes only what it states:
+
+- A field left out stays as it is. This applies at every depth, so sending one instrument role leaves the others alone.
+- `null` removes a field, and a field with a default goes back to it. On a definition with `base:`, `null` also removes an inherited role or value.
+- Where the file itself gives `null` a meaning, `null` is written instead: an entry of a map whose values may be empty, such as a profile's or step's `limits` and `prompts`, a `params` entry, or a role's `mock_config`. To remove such an entry, save twice: first the whole map as `null` (`limits: null`), then the entries you want to keep.
+- A list that you send is the whole new list. Its items are compared with the file's to keep their comments: an item that is equal, or has the same `name`, is the same item wherever it moved. Where one item is left over on each side between the same two recognised neighbours, it is that item, changed. An item renamed and moved in one save counts as one removed and one added, so its comments go with it. Where several changed between the same neighbours and one of them holds comments, the save is refused: make the changes in separate saves.
+
+The file keeps its comments, key order and layout; only the changed lines are rewritten. A comment above a list item or a field belongs to it and moves or goes with it.
+
+What `get` returns can be sent back as `content`, with changed values. Removing a field from it changes nothing: send `null` to remove it. An `id` in `content` must be the `id` you save to. The `id` is a plain file name: no `/`, `\` or `..`, and no leading `_` or `.`.
+
+`get` returns the file's `version`. Pass it back when you save over that file: if the file changed in between, the save is refused. `preview=True` returns the diff and writes nothing, and needs no version.
+
+```python
+station = testerkit_project(action="get", type="station", id="bench_01", project=project)
+testerkit_project(action="save", type="station", id="bench_01",
+               content={"location": "Lab 2"}, version=station["version"], project=project)
+```
+
+A save returns `path`, `diff` (empty when nothing changes) and the new `version`. It is refused, and nothing is written, when:
+
+- the file exists and no `version` is sent (422),
+- the `version` is old or the file is gone, or a file appeared where the save would have created one (409): read the file again and repeat the change,
+- the file, or the result of the change, does not load (422),
+- several list items changed at once and comments cannot be matched to them (422),
+- the change cannot be written without rewriting other lines or losing a comment, for example adding to a multi-line `[...]` that does not have one value per line (422): the message names the file, so make that change by hand,
+- the file is read-only, or the `id` is not a plain file name (422).
+
+`POST /api/save/{entity_type}/{entity_id}` takes the same `content`, `version` and `preview` and answers the same way. `version` and `preview` do not apply to `type="test"`.
+
 #### Saving test code with `action="save", type="test"`
 
 When `type="test"`, the tool writes a **Python file** under `<project_root>/tests/` (an `id` that starts with `tests/` or `parts/` is taken relative to the project root instead). The `content` must hold the file's source as `code`. The `id` is treated as the path, and if it doesn't end in `.py` the tool appends `.py`. Test configuration (limits, sweeps, mocks) goes in a [sequence](../execution/sequences.md) saved with `type="sequence"`; the `id` is the file name under `sequences/`, and the content is validated against the sequence schema on save.
@@ -149,6 +181,8 @@ The run uses the same Python installation as the TesterKit server that starts it
 `mock_instruments` is optional, as on the HTTP `POST /api/runs` body: true passes `--mock-instruments`, false passes `--no-mock-instruments`, and left out sends neither, so the run decides as `pytest` does (the environment variable, then the profile, then `testerkit.yaml`, else off). The approval prompt still appears on every agent call, and the auto-confirm check uses the resolved mock state.
 
 **Inline sequence and profile.** An agent that generated its test definition can run it without saving it. `inline_sequence` takes a whole sequence (the [sequence file](../execution/sequences.md) schema, without an id: the order, steps and `requires:`) and `inline_profile` takes a whole profile (the [profile file](../execution/profiles.md) schema). Both are validated against those schemas before the run starts; a body that does not validate is refused. `inline_sequence` cannot be combined with `sequence` or `no_sequence`, and `inline_profile` cannot be combined with `test_profile` or `no_test_profile`. Nothing is written to the project folder, so the git tree stays clean. While the run is going, the bodies sit in files under the data folder that only the launching user can read (on Linux and macOS); they are deleted when the run ends. If the launcher stops mid-run the files stay, and `testerkit data prune` removes them by age. The run keeps each body as an `inline` section of its [config manifest](../../concepts/data/sessions.md), so it can be regenerated as a file. A run of an inline sequence has `sequence_id` `inline`; an inline profile runs as `profile_id` `inline`. Inline bodies need no station, part, fixture or instrument files. An inline sequence cannot have a call step (a step that runs another sequence): the launch is refused with a 422 naming the step. The auto-confirm rule above reads an inline profile's `auto_confirm` and `mock_instruments` the way it reads a named profile's. An inline body with `marks:` (at the sequence's top level, on a step, or on a profile step) is refused with a 422 naming the key: marks are not accepted in inline bodies for now, so use a sequence or profile file. A `callable:` limit may name a function (`my_limits.vout`); Python text in it is refused with a 422, because a launch can name code that is already on the machine but cannot contain code. An inline body with `mocks:` runs in `development` only; in any other phase the run does not start.
+
+**When the assistant goes.** A run started by `testerkit_run` stops, with its cleanup, when the MCP server that started it ends or loses its connection, for example when an editor window is reloaded. The server does not wait for the cleanup. The run's message says why ([When whatever started the run is gone](../execution/multi-uut-testing.md#when-whatever-started-the-run-is-gone)).
 
 **Approval.** The tool is marked `anthropic/requiresUserInteraction`, so a client that honors it (Claude Code does) asks you to approve every call, including mock runs, even when an allow rule covers the tool. The approval shows the run's content: the test path, the sequence and profile names (which carry their step overrides but are not expanded), any inline sequence and profile in full, and the `mock_instruments` value you gave (left out, the run decides by the cascade above). The tool also carries the hints `destructiveHint=true` and `openWorldHint=false`; `testerkit_run_status` is `readOnlyHint=true`.
 

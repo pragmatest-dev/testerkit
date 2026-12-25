@@ -19,7 +19,6 @@ class DesignerState:
     def __init__(self) -> None:
         # --- Identifiers ---
         self.part_id: str | None = None
-        self.system_id: str = ""
         self.fixture_id: str = ""
         self.fixture_name: str = ""  # the loaded fixture's own name; empty = derive from the id
         self.station_id: str = ""  # the station picked in the selection bar
@@ -338,7 +337,7 @@ class DesignerState:
 
     def to_fixture_yaml(self) -> dict:
         """Serialize to FixtureDefinition YAML format."""
-        # No ``id`` key: the file name is the id (N-2); ``save_fixture`` supplies it.
+        # No ``id`` key: the file name is the id (N-2).
         fixture: dict[str, Any] = {
             "name": self.fixture_name
             or self.fixture_id.replace("_", " ").replace("-", " ").title(),
@@ -408,9 +407,7 @@ class DesignerState:
                         self.char_by_pin[pin_key] = []
                     self.char_by_pin[pin_key].append(char_name)
 
-        # Default IDs from part
-        if not self.system_id:
-            self.system_id = f"{part.id}_system"
+        # Default ID from part
         if not self.fixture_id:
             self.fixture_id = f"{part.id}_fixture_v1"
 

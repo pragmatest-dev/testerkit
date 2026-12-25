@@ -5,8 +5,8 @@
 The detail view is what you land on after clicking a row in the
 [Results list](list.md). It shows everything TesterKit recorded for one
 run: a sticky summary header, an Overview with stats, and tabs for
-Steps, Measurements, the Execution Timeline (multi-site runs only),
-and UUT History.
+Steps, Measurements, Files, Channels, Events, the Execution Timeline
+(multi-site runs only), and UUT History.
 
 You can also leave it open during a run to watch progress live — the
 status chip shows a "Live" indicator and the tables fill in as steps
@@ -33,11 +33,29 @@ content. It carries:
 | Project | Project name from `testerkit.yaml` |
 | Started | Run start timestamp, rendered in browser-local time |
 | Ended | Run end timestamp, `—` while the run is in-flight (replaced live when the `run.ended` event arrives) |
-| View this run's… | Buttons that open the **Events**, **Channels**, and **Files** screens filtered to this run's session |
+
+## Sites
+
+A launch that tested several units at once shows a **Sites** filter
+above the tabs: each site with its unit's serial and outcome. The page
+opens on the run you clicked. Click a site to add or remove it, or
+**All** to show every one. A launch with one site has no filter.
+
+With several sites shown, every tab covers them together:
+
+- The header counts their outcomes (`7 PASSED`, `1 FAILED`).
+- Steps, Measurements and Events have a **Site** column, and the same
+  step's rows of each site are next to each other.
+- Files and captures of the same step are side by side, each named with
+  its site.
+- UUT History lists the other runs of every unit shown, with its serial.
+
+The filter is there while the launch is still running, and adds a site
+when its run starts.
 
 ## Tabs
 
-Below the header, a tab strip switches between five views. The
+Below the header, a tab strip switches between eight views. The
 Execution Timeline tab only appears for multi-site runs (a session
 that holds more than one run, one per site).
 
@@ -46,7 +64,10 @@ that holds more than one run, one per site).
 | Overview | Two stats cards summarising steps and measurements |
 | Steps | The step table — one row per step execution, in execution order |
 | Measurements | The measurement table — one row per recorded measurement |
-| Execution Timeline | (multi-site only) Gantt-style chart of all sites in the parallel session, with this run's site highlighted |
+| Files | Every file the run saved, as a grid of previews |
+| Channels | The channels the run recorded, and the waveforms its steps captured |
+| Events | The run's event log |
+| Execution Timeline | (multi-site only) Gantt-style chart of all sites in the parallel session, with this run's site highlighted when it is the only one shown |
 | UUT History | A short list of other runs for the same UUT serial |
 
 The active tab is mirrored into the URL (`?tab=Steps`, `?tab=Measurements`,
@@ -146,14 +167,45 @@ the values themselves, not the step structure around them.
 | Value | Measured value with units appended (e.g. `3.31 V`). `—` when the measurement recorded no value (errored). |
 | Limits | The low–high band the value was checked against (e.g. `3.135 – 3.465`). `—` when no limit was active. |
 | Outcome | Colored chip showing the measurement outcome |
-
-Below the table, an **Artifacts** card appears only when at least one
-measurement carries an attached artifact (waveforms, screenshots,
-logs, files). Each measurement with artifacts gets a row of buttons
-you can click to download or view inline.
+| Saved | What the same step saved under the same conditions. Click to open the Files or Channels tab, narrowed to it |
 
 Empty measurements render the `No measurements recorded yet.` message
 until the first row arrives.
+
+### Files
+
+Every file the run saved (pictures, logs, data files, x/y captures),
+whether or not the step that saved it measured anything. It is a grid
+with one card per file, under the step that saved it; the vectors of a
+swept step are listed apart, with their inputs. **Files from** narrows
+the grid to one step. During a run, a step's files appear when the step
+ends. A run that saved nothing says so.
+
+A card shows what is inside (the curve, the image, the first lines of a
+log) with the file's name, type and size, and is read when you scroll to
+it. Click a card to open the file, or to download a type the page cannot
+show. A waveform or an x/y capture (an IV curve, a spectrum) opens as a
+plot with its units; above the `channels.display_max_points` limit the
+plot is reduced the way a [channel's chart](../channels/detail.md#chart)
+is.
+
+### Channels
+
+The channels the run's session wrote, with the latest value and a small
+curve each; click one to open its [channel page](../channels/detail.md).
+A run of a multi-site launch leaves out the other sites' channels.
+
+Below the table are the captures its steps recorded with `observe`, such
+as a waveform, one card each under the step that recorded it. **Captures
+from** narrows them to one step. A capture opens as a plot, with a link
+to download the channel's data.
+
+### Events
+
+The run's event log, oldest first, with the session's own events (its
+start, instruments and channels). Click a row to see the whole event. The
+tab reads the session's newest 10,000 events; the
+[Events](../events.md) screen filters by type, role and time.
 
 ### Execution Timeline (multi-site only)
 
@@ -218,8 +270,9 @@ For the underlying schemas, see
 - **Drill into a failing measurement** — open the Measurements tab,
   scan for `FAILED` chips, then jump to the UUT History tab to see
   whether the prior run for the same UUT had the same failure.
-- **Pull a waveform or log** — Measurements tab, scroll to the
-  Artifacts card below the table, click the artifact button.
+- **Pull a waveform or log** — on the Measurements tab, click what the
+  measurement's **Saved** column lists, or open the Files or Channels
+  tab and click the card.
 - **Watch a long test live** — open the detail page during the run
   and leave it; the chip shows `RUNNING` with a Live dot, and tables
   fill in as steps and measurements arrive.
@@ -236,6 +289,12 @@ and the Steps **Show** filter via the `show` query parameter:
 | `/results/{run_id}?tab=Steps&show=ran` | Steps, Show: Ran |
 | `/results/{run_id}?tab=Steps&show=not_run` | Steps, Show: Didn't run |
 | `/results/{run_id}?tab=Measurements` | Measurements |
+| `/results/{run_id}?tab=Files` | Files |
+| `/results/{run_id}?tab=Files&step=test_ripple` | Files, only those `test_ripple` saved |
+| `/results/{run_id}?tab=Channels` | Channels |
+| `/results/{run_id}?tab=Measurements&site=all` | Measurements of every site of the launch |
+| `/results/{run_id}?site=left,right` | Overview of the sites named `left` and `right`; a site without a name is its index |
+| `/results/{run_id}?tab=Events` | Events |
 | `/results/{run_id}?tab=Execution%20Timeline` | Execution Timeline (multi-site only) |
 | `/results/{run_id}?tab=UUT%20History` | UUT History |
 

@@ -21,9 +21,11 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from pydantic import BaseModel, PrivateAttr
+
+from testerkit.data._json_numbers import SPELLED, Number
 
 if TYPE_CHECKING:
     from testerkit.analysis.steps_query import StepNode, StepRow
@@ -67,12 +69,12 @@ class MeasurementView(BaseModel):
 
     measurement_name: str
     measurement_timestamp: datetime | None = None
-    measurement_value: float | None = None
+    measurement_value: Number | None = None
     measurement_unit: str | None = None
     measurement_outcome: str | None = None
-    limit_low: float | None = None
-    limit_high: float | None = None
-    limit_nominal: float | None = None
+    limit_low: Number | None = None
+    limit_high: Number | None = None
+    limit_nominal: Number | None = None
     limit_comparator: str | None = None
     characteristic: str | None = None
     spec_ref: str | None = None
@@ -82,8 +84,8 @@ class MeasurementView(BaseModel):
     instrument_role: str | None = None
     instrument_channel: str | None = None
     # Typed dicts decoded from the query-time inputs_map/outputs_map (one per role)
-    inputs: dict[str, Any] = {}
-    outputs: dict[str, Any] = {}
+    inputs: Annotated[dict[str, Any], SPELLED] = {}
+    outputs: Annotated[dict[str, Any], SPELLED] = {}
     # Which vector and attempt took the reading, for the CSV report; not part of the view.
     _vector_index: int = PrivateAttr(default=0)
     _retry: int = PrivateAttr(default=0)

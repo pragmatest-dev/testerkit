@@ -32,9 +32,12 @@ from __future__ import annotations
 import copy
 import os
 import re
+import textwrap
 import time
 import warnings
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, nullcontext, suppress
+from contextvars import ContextVar
 from io import StringIO
 from pathlib import Path
 from typing import Any, Literal, Protocol, TypeVar
@@ -43,7 +46,8 @@ import yaml
 from pydantic import BaseModel, ValidationError
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
-from ruamel.yaml.scalarstring import DoubleQuotedScalarString, ScalarString
+from ruamel.yaml.representer import RoundTripRepresenter
+from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from testerkit.config_errors import (
     ConfigError,
@@ -65,7 +69,7 @@ from testerkit.models.config_problem import (
     DefinitionScan,
     config_error_from_validation,
 )
-from testerkit.models.definition_files import DefinitionFile, DefinitionFiles
+from testerkit.models.definition_files import DefinitionFile, DefinitionFiles, SaveResult
 from testerkit.models.enums import InstrumentType
 from testerkit.models.global_config import GlobalConfig
 from testerkit.models.local_state import LocalState
@@ -76,7 +80,7 @@ from testerkit.models.names_and_units import (
 )
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProjectConfig
-from testerkit.models.sequence import SequenceConfig
+from testerkit.models.sequence import CLEARABLE_KEYS, SequenceConfig
 from testerkit.models.station import StationDefinition, StationInstrumentConfig
 from testerkit.models.test_config import FixtureDefinition, is_param_ref
 from testerkit.utils.generators import GENERATORS, OLD_GENERATOR_FIXES, generate
@@ -87,6 +91,21 @@ from testerkit.utils.paths import (
     get_part_paths,
     get_sequence_paths,
     get_station_paths,
+)
+from testerkit.yaml_save import (
+    NEW_FILE,
+    StaleVersionError,
+    UnwritableChangeError,
+    YamlText,
+    check_definition_id,
+    check_writable,
+    dump_facts,
+    file_version,
+    patch_yaml,
+    save_text,
+    version_of,
+    write_atomic,
+    write_differences,
 )
 
 
@@ -113,14 +132,18 @@ def id_key_error(entity_id: str, file: Path | None = None) -> ConfigError:
     )
 
 
-def _validate_with_filename_id(model_cls: type[_M], data: dict[str, Any], path: Path) -> _M:
-    """Validate a definition; its id is the file name stem and an ``id:`` key is an error."""
+def _require_mapping(data: Any, path: Path) -> None:
     if not isinstance(data, dict):
         raise ConfigError(
             file=path,
             problem=f"the file's top level is a {type(data).__name__}, not a mapping of fields",
             fix="write `field: value` lines at the top level, with no leading `-`",
         )
+
+
+def _validate_with_filename_id(model_cls: type[_M], data: dict[str, Any], path: Path) -> _M:
+    """Validate a definition; its id is the file name stem and an ``id:`` key is an error."""
+    _require_mapping(data, path)
     if "id" in data:
         raise id_key_error(path.stem, path)
     try:
@@ -140,7 +163,6 @@ __all__ = [
     "scan_profiles",
     "scan_stations",
     # Catalog
-    "create_catalog_entry",
     "copy_instrument_template",
     "find_by_model",
     "find_catalog_dirs",
@@ -154,7 +176,6 @@ __all__ = [
     # Fixture
     "check_fixture_fit",
     "fixture_parts_to_check",
-    "create_fixture",
     "get_fixture",
     "list_fixtures",
     "load_fixture",
@@ -175,7 +196,6 @@ __all__ = [
     "load_asset",
     "save_asset",
     # Part
-    "create_part",
     "find_part",
     "get_part",
     "list_parts",
@@ -193,7 +213,6 @@ __all__ = [
     "list_sequences",
     "load_sequence",
     # Station
-    "create_station",
     "find_station_config",
     "get_station",
     "list_stations",
@@ -203,8 +222,15 @@ __all__ = [
     "station_templates",
     "merge_definition",
     "save_station",
-    "update_station_in_place",
-    "update_fixture_in_place",
+    "NEW_FILE",
+    "StaleVersionError",
+    "check_writable",
+    "definition_file",
+    "save_target",
+    "definition_snapshot",
+    "UnwritableChangeError",
+    "file_version",
+    "file_content",
     # YAML formatting
     "dump_yaml",
     "format_file",
@@ -266,6 +292,44 @@ def _load_yaml_text(text: str, file: Path) -> Any:
         loader.dispose()
 
 
+# The text a save is about to write: the loaders read it in place of the file's, so it is
+# validated under the file's own path (its id, its project, its `base:`) before it is there.
+_PENDING: ContextVar[tuple[Path, str] | None] = ContextVar("_PENDING", default=None)
+
+
+@contextmanager
+def _pending_text(path: Path, text: str) -> Iterator[None]:
+    token = _PENDING.set((path, text))
+    try:
+        yield
+    finally:
+        _PENDING.reset(token)
+
+
+def _file_text(path: Path) -> str:
+    pending = _PENDING.get()
+    if pending is not None and pending[0] == path:
+        return pending[1]
+    return path.read_text()
+
+
+@contextmanager
+def _one_read(path: Path) -> Iterator[str]:
+    """Read *path* once: its version, with the loaders reading those very bytes inside.
+
+    Text already pending for *path* stays. A file that cannot be decoded is left to the
+    loader, which names it in its error.
+    """
+    data = path.read_bytes()
+    pending = _PENDING.get()
+    text = None
+    if pending is None or pending[0] != path:
+        with suppress(UnicodeDecodeError):
+            text = data.decode("utf-8").replace("\r\n", "\n")
+    with _pending_text(path, text) if text is not None else nullcontext():
+        yield version_of(data)
+
+
 def read_yaml(path: Path, *, hold_sweeps: bool = False) -> dict[str, Any]:
     """Read a YAML file and return parsed dict (or empty dict).
 
@@ -275,7 +339,7 @@ def read_yaml(path: Path, *, hold_sweeps: bool = False) -> dict[str, Any]:
     with ``hold_sweeps`` the ones under a ``sweeps`` key stay as written.
     See :func:`expand_ranges` below for the supported keys.
     """
-    loaded = _load_yaml_text(path.read_text(), path) or {}
+    loaded = _load_yaml_text(_file_text(path), path) or {}
     return expand_ranges(loaded, path, hold_sweeps=hold_sweeps)
 
 
@@ -286,7 +350,7 @@ def read_yaml_line(path: Path, key_path: list[str | int]) -> int | None:
     ``["phases", "production", "require", 2]``. The file is composed with the
     strict loader's node tree, so no values are constructed.
     """
-    loader = _StrictLoader(path.read_text())
+    loader = _StrictLoader(_file_text(path))
     try:
         node = loader.get_single_node()
     finally:
@@ -406,32 +470,25 @@ def _resolve_save_path(
     default_dir_name: str,
     project_root: Path | None,
 ) -> Path:
-    """Find existing file for entity, or pick a writable directory, or create default."""
+    """The entity's file, or where a new one goes (the writer makes the folder)."""
+    check_definition_id(entity_id)
     # 1. Find existing file
-    for existing in _find_yaml_files(search_paths):
-        if existing.stem == entity_id:
-            return existing
+    existing = _unique_hit(search_paths, entity_id, default_dir_name.removesuffix("s"))
+    if existing is not None:
+        return existing
 
     # 2. Use first existing directory
     for search_dir in search_paths:
         if search_dir.exists():
             return search_dir / f"{entity_id}.yaml"
 
-    # 3. Create default directory
-    root = _resolve_root(project_root)
-    default_dir = root / default_dir_name
-    default_dir.mkdir(exist_ok=True)
-    return default_dir / f"{entity_id}.yaml"
+    # 3. The default directory
+    return _resolve_root(project_root) / default_dir_name / f"{entity_id}.yaml"
 
 
 def _write_model(path: Path, model_data: dict[str, Any]) -> None:
     """Write a model dict to YAML using TesterKit formatting conventions."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(dump_yaml(model_data))
-
-
-#: The keys a ``null`` clears an inherited setting through (Y218 (96)).
-_CLEARABLE_KEYS = ("on_fail", "on_error", "timeout_seconds")
+    write_atomic(path, dump_yaml(model_data).encode("utf-8"), create=True)
 
 
 def sparse_dump(model: SequenceConfig | ProfileConfig) -> dict[str, Any]:
@@ -441,6 +498,11 @@ def sparse_dump(model: SequenceConfig | ProfileConfig) -> dict[str, Any]:
     out would bring the inherited value back, so it is kept.
     """
     data = model.model_dump(exclude_defaults=True)
+    _keep_all_clears(model, data)
+    return data
+
+
+def _keep_all_clears(model: SequenceConfig | ProfileConfig, data: dict[str, Any]) -> None:
     _keep_clears(model, data)
     if isinstance(model, ProfileConfig):
         for key, entry in model.steps.items():
@@ -449,11 +511,10 @@ def sparse_dump(model: SequenceConfig | ProfileConfig) -> dict[str, Any]:
         for section in ("setup", "steps", "cleanup"):
             for step, written in zip(getattr(model, section), data.get(section, []), strict=True):
                 _keep_clears(step, written)
-    return data
 
 
 def _keep_clears(model: BaseModel, written: dict[str, Any]) -> None:
-    for key in _CLEARABLE_KEYS:
+    for key in CLEARABLE_KEYS:
         if key in model.model_fields_set and getattr(model, key) is None:
             written[key] = None
 
@@ -548,27 +609,6 @@ def _get_by_id(
     return load_strict(loader, hit) if hit else None
 
 
-def _find_existing_path(
-    entity_id: str,
-    loader: Callable[[Path], _T],
-    yaml_files: Iterator[Path],
-) -> Path | None:
-    """Find the YAML file whose loaded entity matches ``entity_id``.
-
-    Used by save_* functions that need to overwrite the existing on-disk
-    file for an entity rather than creating a new one. Accepts an explicit
-    iterator so callers using nested layouts (e.g. parts) can supply
-    rglob output.
-    """
-    for yaml_file in yaml_files:
-        try:
-            if loader(yaml_file).id == entity_id:
-                return yaml_file
-        except _YAML_LOAD_ERRORS:
-            continue
-    return None
-
-
 def _list_all(
     loader: Callable[[Path], _T],
     search_paths: list[Path],
@@ -589,14 +629,26 @@ def _profile_files(project_root: Path) -> list[Path]:
     return list(kind_yaml_files(project_root / "profiles"))
 
 
-def save_profile(name: str, profile: ProfileConfig, *, project_root: Path | None = None) -> Path:
-    """Save a profile to ``profiles/<name>.yaml``; only the fields that differ from defaults."""
-    root = _resolve_root(project_root)
-    folder = root / "profiles"
-    folder.mkdir(exist_ok=True)
-    target = folder / f"{name}.yaml"
-    _write_model(target, sparse_dump(profile))
-    return target
+def save_profile(
+    name: str,
+    profile: ProfileConfig,
+    *,
+    project_root: Path | None = None,
+    version: str | None = None,
+    preview: bool = False,
+) -> SaveResult:
+    """Save a profile to ``profiles/<name>.yaml``; see :func:`save_station`."""
+    check_definition_id(name)
+    folder = _resolve_root(project_root) / "profiles"
+    hit = _unique_hit([folder], name, "profile")
+    return _save_definition(
+        hit or folder / f"{name}.yaml",
+        profile,
+        load_profile,
+        lambda: sparse_dump(profile),
+        version=version,
+        preview=preview,
+    )
 
 
 def load_project(path: Path) -> ProjectConfig:
@@ -939,10 +991,22 @@ def declaring_file(path: Path, role: str, *, kind: Literal["station", "fixture"]
     return path
 
 
+_BASE_LINE = re.compile(r"""^base:[ \t]*["']?([^\s"'#]+)""", re.MULTILINE)
+
+
+def declared_bases(path: Path) -> list[str]:
+    """The `base:` a definition file that does not load declares, read from its text."""
+    try:
+        return _BASE_LINE.findall(path.read_text(errors="replace"))
+    except OSError:
+        return []
+
+
 def station_templates(
     paths: Sequence[Path],
     *,
     assets: Sequence[Asset] | None = None,
+    also_built_on: Iterable[str] = (),
     project_root: Path | None = None,
 ) -> set[Path]:
     """The files among *paths* that are station templates (Y167).
@@ -951,10 +1015,11 @@ def station_templates(
     role ``serial_number``) and another file among *paths* builds on it with ``base:``. A
     definition with instance facts stays selectable even when it is also a base. *assets* are
     the project's assets when the caller already loaded them; otherwise they are read from
-    *project_root*.
+    *project_root*. *also_built_on* names bases declared by files that are not in *paths*.
     """
     stations = {path: load_station(path) for path in paths}
     built_on = {station.base for station in stations.values() if station.base}
+    built_on.update(also_built_on)
     # A station copy names its definition: that definition is run on a real machine.
     if assets is None:
         assets = list_assets(project_root=project_root)
@@ -991,11 +1056,26 @@ def save_station(
     station: StationDefinition,
     *,
     project_root: Path | None = None,
-) -> None:
+    version: str | None = None,
+    preview: bool = False,
+) -> SaveResult:
     """Save station configuration to YAML file.
 
-    A station with ``base:`` is written sparse: the file keeps only what it already held
-    plus what now differs from the base, so inherited roles and values stay inherited.
+    An existing file is changed only where *station* differs from it: comments, key order
+    and untouched lines stay as written. A station with ``base:`` is written sparse, so
+    inherited roles and values stay inherited.
+
+    Args:
+        station: The station to save.
+        project_root: The project; the current one when left out.
+        version: The :func:`file_version` the caller read. When given, a file that
+            differs or is gone is not written. ``NEW_FILE`` when the caller found no
+            file: one that is there now is not written.
+        preview: Return the diff without writing.
+
+    Raises:
+        StaleVersionError: *version* is not the file's.
+        ConfigError: the existing file, or what would be written, does not load.
     """
     target_file = _resolve_save_path(
         station.id,
@@ -1003,17 +1083,29 @@ def save_station(
         "stations",
         project_root,
     )
-    data = station.model_dump(exclude_none=True)
-    if station.base:
-        data = _sparse_definition_data(
-            data,
-            target_file,
-            get_station(station.base, project_root=project_root),
-            _STATION_KEYED_MAPS,
-        )
-    elif not target_file.exists() and data.get("name") == station.id:
-        del data["name"]  # the default label is the id, the file name: never written
-    _write_model(target_file, data)
+
+    def load_base(ref: str) -> StationDefinition | None:
+        return get_station(ref, project_root=project_root)
+
+    def new_file() -> dict[str, Any]:
+        data = _facts(station, defaults=True)
+        if station.base:
+            return _sparse_definition_data(
+                data, target_file, load_base(station.base), _STATION_KEYED_MAPS
+            )
+        _drop_default_labels(data, station.id)
+        return data
+
+    return _save_definition(
+        target_file,
+        station,
+        load_station,
+        new_file,
+        keyed_maps=_STATION_KEYED_MAPS,
+        load_base=load_base,
+        version=version,
+        preview=preview,
+    )
 
 
 def _sparse_definition_data(
@@ -1045,8 +1137,8 @@ def _sparse_definition_data(
     """
     own: dict[str, Any] = read_yaml(target_file) if target_file.exists() else {}
     if inherited is None:
-        raise _base_not_found(target_file, own.get("base") or new.get("base"))
-    base_data = inherited.model_dump(exclude_none=True, exclude=exclude)
+        raise _base_not_found(target_file, new.get("base") or own.get("base"))
+    base_data = dump_facts(inherited, exclude=exclude)
     for key, value in new.items():
         if key in keyed_maps:
             continue
@@ -1078,75 +1170,203 @@ def _sparse_definition_data(
     return own
 
 
-def _definition_facts(model: BaseModel) -> dict[str, Any]:
-    """The keys a definition file holds: set values only."""
-    return model.model_dump(exclude_none=True, exclude_defaults=True)
+def _render_block(data: Any, key: str | None, offset: int) -> str:
+    """*data*, a one-key mapping or a list, as TesterKit writes it, at column 0."""
+    ry = YAML()
+    ry.Representer = _Representer
+    ry.default_flow_style = False
+    ry.width = 120
+    ry.indent(mapping=2, sequence=2 + offset, offset=offset)
+    styled = _fmt_apply_style(data, key=key)
+    styled.fa.set_block_style()
+    buf = StringIO()
+    ry.dump(styled, buf)
+    return textwrap.dedent(buf.getvalue())
 
 
-def _write_differences(
-    doc: CommentedMap,
-    current: Mapping[str, Any],
-    new: Mapping[str, Any],
-    *,
-    key: str | None = None,
-    keyed_maps: tuple[str, ...] = (),
-    base: Mapping[str, Any] | None = None,
-    keyed: bool = False,
-) -> None:
-    """Set in *doc* only the keys where *new* differs from *current*; comments stay.
+def _parses_as(snippet: str, data: Any) -> bool:
+    try:
+        return yaml.safe_load(snippet) == data
+    except yaml.YAMLError:
+        return False
 
-    The same rules as :func:`_sparse_definition_data`. A key the file does not hold (an
-    inherited role, a new key) is written whole. A key that is gone is deleted from the file,
-    unless the *base* holds it: then it is set to ``null`` so the removal survives a reload (a
-    plain top-level key, or an entry of a keyed map: *keyed*, set for each of *keyed_maps*;
-    a keyed map emptied altogether removes each of its entries). A key inside an entry the
-    file holds is deleted: the entry replaces the base's whole.
+
+_YAML_TEXT = YamlText(
+    load=_load_yaml_text,
+    parses_as=_parses_as,
+    dump_scalar=lambda value: (
+        yaml.safe_dump([value], default_flow_style=True, width=10**6).strip()[1:-1]
+    ),
+    dump_block=_render_block,
+    dump_document=lambda data: dump_yaml(data),
+)
+
+
+@contextmanager
+def definition_snapshot(
+    folder: str, entity_id: str, *, project_root: Path | None = None
+) -> Iterator[str | None]:
+    """The version of ``<folder>/**/<entity_id>.yaml``, as a save takes it; ``None`` without one.
+
+    Inside the block the loaders read the very bytes the version is a hash of, so the
+    content and the version come from one read.
     """
-    if key is None:
-        # A keyed map the model emptied removes its entries one by one, never as a whole.
-        new = {**{m: {} for m in keyed_maps if m in current and m not in new}, **new}
-    for name, value in new.items():
-        if name not in doc:
-            if key is None and name in keyed_maps and isinstance(value, dict):
-                # An inherited keyed map: only the entries that changed, removed ones as null.
-                was: Mapping[str, Any] = current.get(name) or {}
-                changed = {k: v for k, v in value.items() if was.get(k) != v}
-                changed |= {k: None for k in was if k not in value}
-                if changed:
-                    doc[name] = _fmt_apply_style(changed, key=name)
-            elif name not in current or current[name] != value:
-                doc[name] = _fmt_apply_style(value, key=name)
-            continue
-        old = current.get(name)
-        if old == value:
-            continue
-        held = doc[name]
-        if isinstance(value, dict) and isinstance(held, CommentedMap) and isinstance(old, dict):
-            is_keyed = key is None and name in keyed_maps
-            _write_differences(
-                held,
-                old,
-                value,
-                key=name,
-                base=(base or {}).get(name) if is_keyed else None,
-                keyed=is_keyed,
+    path = find_definition_file(_resolve_root(project_root) / folder, entity_id)
+    if path is None:
+        yield None
+        return
+    with _one_read(path) as version:
+        yield version
+
+
+def definition_file(
+    folder: str, entity_id: str, *, project_root: Path | None = None
+) -> Path | None:
+    """The file a save of *entity_id* changes, ``None`` for a new one.
+
+    Raises:
+        UnwritableChangeError: *entity_id* is not a plain file name.
+    """
+    check_definition_id(entity_id)
+    return find_definition_file(_resolve_root(project_root) / folder, entity_id)
+
+
+def save_target(
+    folder: Literal["stations", "fixtures"], entity_id: str, *, project_root: Path | None = None
+) -> Path:
+    """The file a save of a station or fixture writes, new or not."""
+    search = {"stations": get_station_paths, "fixtures": get_fixture_paths}[folder]
+    return _resolve_save_path(entity_id, search(project_root), folder, project_root)
+
+
+def file_content(definition: BaseModel) -> dict[str, Any]:
+    """A loaded definition as the content that would save it unchanged: set values only."""
+    exclude = None
+    if isinstance(definition, PartDefinition):
+        exclude = _PART_COMPUTED
+    elif isinstance(definition, InstrumentDefinition):
+        exclude = _CATALOG_COMPUTED
+    data = dump_facts(definition, mode="json", exclude_defaults=True, exclude=exclude)
+    data.pop("id", None)
+    return data
+
+
+def _facts(model: BaseModel, exclude: Any = None, *, defaults: bool = False) -> dict[str, Any]:
+    """The keys a definition file holds: set values only (with *defaults*, every value)."""
+    if not defaults and isinstance(model, (SequenceConfig, ProfileConfig)):
+        return sparse_dump(model)  # a ``null`` that clears is a key the file holds
+    return dump_facts(model, exclude_defaults=not defaults, exclude=exclude)
+
+
+def _save_definition(
+    path: Path,
+    model: BaseModel,
+    loader: Callable[[Path], Any],
+    new_file: Callable[[], dict[str, Any]],
+    *,
+    keyed_maps: tuple[str, ...] = (),
+    load_base: Callable[[str], BaseModel | None] | None = None,
+    exclude: Any = None,
+    version: str | None,
+    preview: bool,
+) -> SaveResult:
+    """The one write of a definition, profile or asset file.
+
+    A new file is written whole from *new_file*. An existing one is changed in place,
+    only where *model* differs from what it loads as now. The result is loaded through
+    *loader* before it reaches *path*, and replaces the file in one step.
+
+    Raises:
+        StaleVersionError: *version* is given and is not the file's.
+        UnwritableChangeError: the change cannot be written into the file.
+        ConfigError: the existing file, or the result, does not load.
+    """
+
+    def change(before: str) -> str:
+        with _pending_text(path, before):
+            current = load_strict(loader, path)
+        doc: dict[str, Any] = _load_yaml_text(before, path) or {}
+        if keyed_maps and getattr(model, "base", None) != doc.get("base"):
+            doc = _rebased_data(
+                path, doc, current, model, load_base, keyed_maps=keyed_maps, exclude=exclude
             )
-        elif isinstance(held, str) and isinstance(value, str):
-            # Keep the file's own quoting: plain stays plain, quoted stays quoted.
-            doc[name] = type(held)(value) if isinstance(held, ScalarString) else value
         else:
-            doc[name] = _fmt_apply_style(value, key=name)
-    for name in current:
-        if name in new:
+            write_differences(
+                doc,
+                _facts(current, exclude),
+                _facts(model, exclude),
+                keyed_maps=keyed_maps,
+                base=_base_facts(doc.get("base"), load_base, path) if load_base else None,
+                full=dump_facts(model, exclude_unset=True, exclude=exclude),
+            )
+        if isinstance(model, (StationDefinition, PartDefinition)) and not doc.get("base"):
+            # Only a label that just went back to its default: a stated one stays.
+            stated = [x for x in _DEFAULT_LABELS if getattr(current, x, path.stem) == path.stem]
+            _drop_default_labels(doc, path.stem, keep=stated)
+        return patch_yaml(before, doc, path, _YAML_TEXT)
+
+    def check(after: str) -> None:
+        with _pending_text(path, after):
+            load_strict(loader, path)
+
+    return save_text(
+        path,
+        change,
+        lambda: dump_yaml(new_file()),
+        check,
+        version=version,
+        preview=preview,
+    )
+
+
+# A definition's labels that default to its id, the file name.
+_DEFAULT_LABELS = ("name", "part_number")
+
+
+def _drop_default_labels(data: dict[str, Any], entity_id: str, keep: Container[str] = ()) -> None:
+    """A label that equals its default, the id, has no line in a file; *keep* names
+    the labels to leave as they are."""
+    for label in _DEFAULT_LABELS:
+        if label not in keep and data.get(label) == entity_id:
+            del data[label]
+
+
+def _rebased_data(
+    path: Path,
+    own: dict[str, Any],
+    current: BaseModel,
+    model: BaseModel,
+    load_base: Callable[[str], BaseModel | None] | None,
+    *,
+    keyed_maps: tuple[str, ...],
+    exclude: Any,
+) -> dict[str, Any]:
+    """What a file should hold after its ``base:`` changed, which changes what every
+    inherited value is. What the file states and did not change stays as written."""
+    base_ref = getattr(model, "base", None)
+    if base_ref and load_base is not None:
+        data = _sparse_definition_data(
+            _facts(model, exclude, defaults=True),
+            path,
+            load_base(base_ref),
+            keyed_maps,
+            exclude=exclude,
+        )
+    else:
+        data = _facts(model, exclude)
+        _drop_default_labels(data, path.stem, keep=own)
+    was, now = _facts(current, exclude), _facts(model, exclude)
+    for key, held in own.items():
+        if key == "base":
             continue
-        inherited = (keyed or key is None) and (base or {}).get(name) is not None
-        if name in doc:
-            if inherited:
-                doc[name] = None
-            else:
-                del doc[name]
-        elif inherited:
-            doc[name] = None  # the file does not state it, but the base does: null removes it
+        if key in keyed_maps and isinstance(held, dict):
+            for name, entry in held.items():
+                stated = (now.get(key) or {}).get(name)
+                if stated is not None and stated == (was.get(key) or {}).get(name):
+                    data.setdefault(key, {})[name] = entry
+        elif key in now and was.get(key) == now[key]:
+            data[key] = held
+    return data
 
 
 def _base_not_found(path: Path, base_ref: object) -> ConfigError:
@@ -1168,91 +1388,7 @@ def _base_facts(
     base = load_base(str(base_ref))
     if base is None:
         raise _base_not_found(path, base_ref)
-    return _definition_facts(base)
-
-
-def _update_in_place(
-    path: Path,
-    current: BaseModel,
-    new: BaseModel,
-    loader: Callable[[Path], BaseModel],
-    keyed_maps: tuple[str, ...],
-    load_base: Callable[[str], BaseModel | None],
-) -> None:
-    """Write into *path* only what *new* changes from *current*; validate; undo if invalid.
-
-    *load_base* loads the definition a ``base:`` names; a removal of something the base holds
-    is written ``null`` (see :func:`_write_differences`).
-    """
-    original = path.read_text()
-    ry = YAML()
-    ry.preserve_quotes = True
-    ry.width = 120
-    ry.indent(mapping=2, sequence=2, offset=0)
-    doc = ry.load(original)
-    if doc is None:
-        doc = CommentedMap()
-    _write_differences(
-        doc,
-        _definition_facts(current),
-        _definition_facts(new),
-        keyed_maps=keyed_maps,
-        base=_base_facts(doc.get("base"), load_base, path),
-    )
-    buf = StringIO()
-    ry.dump(doc, buf)
-    if buf.getvalue() == original:
-        return
-    path.write_text(buf.getvalue())
-    try:
-        loader(path)
-    except Exception:
-        path.write_text(original)
-        raise
-
-
-def update_station_in_place(
-    station: StationDefinition, *, project_root: Path | None = None
-) -> bool:
-    """Write into an existing station file only what *station* changes (Y68).
-
-    Comments, key order and every untouched line stay as written; a new file is the
-    caller's :func:`save_station`. The result is loaded back through the model, and the
-    file is restored if that fails. Returns False when no station file exists yet.
-    """
-    hit = _unique_hit(get_station_paths(project_root), station.id, "station")
-    if hit is None:
-        return False
-    _update_in_place(
-        hit,
-        load_station(hit),
-        station,
-        load_station,
-        _STATION_KEYED_MAPS,
-        lambda ref: get_station(ref, project_root=project_root),
-    )
-    return True
-
-
-def update_fixture_in_place(
-    fixture: FixtureDefinition, *, project_root: Path | None = None
-) -> bool:
-    """Write into an existing fixture file only what *fixture* changes (Y68).
-
-    Same rules as :func:`update_station_in_place`.
-    """
-    hit = _unique_hit(get_fixture_paths(project_root), fixture.id, "fixture")
-    if hit is None:
-        return False
-    _update_in_place(
-        hit,
-        load_fixture(hit),
-        fixture,
-        load_fixture,
-        _FIXTURE_KEYED_MAPS,
-        lambda ref: get_fixture(ref, project_root=project_root),
-    )
-    return True
+    return _facts(base)
 
 
 def find_station_config(
@@ -1275,36 +1411,6 @@ def find_station_config(
     raise FileNotFoundError(
         f"Station {station_id!r} not found. Searched:\n  - ./stations/{station_id}.yaml (project)"
     )
-
-
-def create_station(
-    station_id: str,
-    name: str,
-    location: str = "",
-    description: str = "",
-    *,
-    project_root: Path | None = None,
-) -> StationDefinition | None:
-    """Create a new station configuration file.
-
-    Returns StationDefinition if successful, None if station already exists.
-    """
-    root = _resolve_root(project_root)
-    stations_dir = root / "stations"
-    stations_dir.mkdir(exist_ok=True)
-
-    station_file = stations_dir / f"{station_id}.yaml"
-    if station_file.exists():
-        return None
-
-    station = StationDefinition(
-        id=station_id,
-        name=name,
-        location=location or None,
-        description=description or None,
-    )
-    _write_model(station_file, station.model_dump(exclude_none=True))
-    return station
 
 
 # =============================================================================
@@ -1339,15 +1445,24 @@ def save_sequence(
     sequence: SequenceConfig,
     *,
     project_root: Path | None = None,
-) -> None:
-    """Save a sequence to ``sequences/<id>.yaml``; only the fields that differ from defaults."""
+    version: str | None = None,
+    preview: bool = False,
+) -> SaveResult:
+    """Save a sequence to ``sequences/<id>.yaml``; see :func:`save_station`."""
     target_file = _resolve_save_path(
         sequence.id,
         get_sequence_paths(project_root),
         "sequences",
         project_root,
     )
-    _write_model(target_file, sparse_dump(sequence))
+    return _save_definition(
+        target_file,
+        sequence,
+        load_sequence,
+        lambda: sparse_dump(sequence),
+        version=version,
+        preview=preview,
+    )
 
 
 # =============================================================================
@@ -1527,56 +1642,38 @@ def save_fixture(
     fixture: FixtureDefinition,
     *,
     project_root: Path | None = None,
-) -> None:
-    """Save fixture configuration to YAML file.
-
-    A fixture with ``base:`` is written sparse, like a station's.
-    """
+    version: str | None = None,
+    preview: bool = False,
+) -> SaveResult:
+    """Save fixture configuration to YAML file; see :func:`save_station`."""
     target_file = _resolve_save_path(
         fixture.id,
         get_fixture_paths(project_root),
         "fixtures",
         project_root,
     )
-    data = fixture.model_dump(exclude_none=True)
-    if fixture.base:
-        data = _sparse_definition_data(
-            data,
-            target_file,
-            get_fixture(fixture.base, project_root=project_root),
-            _FIXTURE_KEYED_MAPS,
+
+    def load_base(ref: str) -> FixtureDefinition | None:
+        return get_fixture(ref, project_root=project_root)
+
+    def new_file() -> dict[str, Any]:
+        data = _facts(fixture, defaults=True)
+        if not fixture.base:
+            return data
+        return _sparse_definition_data(
+            data, target_file, load_base(fixture.base), _FIXTURE_KEYED_MAPS
         )
-    _write_model(target_file, data)
 
-
-def create_fixture(
-    fixture_id: str,
-    name: str,
-    parts: list[str] | None = None,
-    description: str = "",
-    *,
-    project_root: Path | None = None,
-) -> FixtureDefinition | None:
-    """Create a new fixture configuration file.
-
-    Returns FixtureDefinition if successful, None if fixture already exists.
-    """
-    root = _resolve_root(project_root)
-    fixtures_dir = root / "fixtures"
-    fixtures_dir.mkdir(exist_ok=True)
-
-    fixture_file = fixtures_dir / f"{fixture_id}.yaml"
-    if fixture_file.exists():
-        return None
-
-    fixture = FixtureDefinition(
-        id=fixture_id,
-        name=name,
-        parts=parts or None,
-        description=description or None,
+    return _save_definition(
+        target_file,
+        fixture,
+        load_fixture,
+        new_file,
+        keyed_maps=_FIXTURE_KEYED_MAPS,
+        load_base=load_base,
+        version=version,
+        preview=preview,
     )
-    _write_model(fixture_file, fixture.model_dump(exclude_none=True))
-    return fixture
 
 
 # =============================================================================
@@ -1605,6 +1702,7 @@ def _load_with_inheritance(
     collects each file visited, the definition first.
     """
     data = read_yaml(path)
+    _require_mapping(data, path)
     entity_id = path.stem
     base_ref = data.get("base")
 
@@ -1632,14 +1730,20 @@ def _load_with_inheritance(
             fix=f"name an existing {label.lower()} in `base:`, or remove it",
         )
 
-    base_data = _load_with_inheritance(
-        base_path,
-        label=label,
-        find_base=find_base,
-        merge=merge,
-        seen=seen,
-        files=files,
-    )
+    try:
+        base_data = _load_with_inheritance(
+            base_path,
+            label=label,
+            find_base=find_base,
+            merge=merge,
+            seen=seen,
+            files=files,
+        )
+    except (yaml.YAMLError, UnicodeDecodeError) as exc:
+        # Name the base: the caller only knows the file that builds on it.
+        mark = getattr(exc, "problem_mark", None)
+        line = None if mark is None else mark.line + 1
+        raise ConfigError(file=base_path, line=line, problem=str(exc)) from exc
     try:
         return merge(base_data, data)
     except ConfigError as exc:
@@ -1781,97 +1885,43 @@ def save_part(
     part: PartDefinition,
     *,
     project_root: Path | None = None,
-) -> None:
-    """Save part specification to YAML file."""
-    target_file: Path | None = None
-    for parts_dir in get_part_paths(project_root):
-        if not parts_dir.exists():
-            continue
-        # Preserve existing file location (flat or nested) by matching id.
-        target_file = _find_existing_path(part.id, load_part, kind_yaml_files(parts_dir))
-        if target_file is not None:
-            break
+    version: str | None = None,
+    preview: bool = False,
+) -> SaveResult:
+    """Save part specification to YAML file; see :func:`save_station`."""
+    # An existing file keeps its location (flat or nested).
+    target_file = _resolve_save_path(part.id, get_part_paths(project_root), "parts", project_root)
 
-    if target_file is None:
-        root = _resolve_root(project_root)
-        parts_dir = root / "parts"
-        parts_dir.mkdir(exist_ok=True)
-        target_file = parts_dir / f"{part.id}.yaml"
+    def load_base(ref: str) -> PartDefinition | None:
+        return get_part(ref, project_root=project_root)
 
-    data = part.model_dump(exclude_none=True, exclude=_PART_COMPUTED)
-    if part.base:
-        data = _sparse_definition_data(
-            data,
-            target_file,
-            get_part(part.base, project_root=project_root),
-            _PART_KEYED_MAPS,
-            exclude=_PART_COMPUTED,
-        )
-    elif target_file.exists():
-        held = load_strict(load_part, target_file).model_dump(
-            exclude_none=True, exclude=_PART_COMPUTED
-        )
-        data = _apply_changes(read_yaml(target_file), data, held)
-    else:
-        for label in ("name", "part_number"):  # defaults to the id, the file name
-            if data.get(label) == part.id:
-                del data[label]
-    _write_model(target_file, data)
+    def new_file() -> dict[str, Any]:
+        data = _facts(part, _PART_COMPUTED, defaults=True)
+        if part.base:
+            return _sparse_definition_data(
+                data,
+                target_file,
+                load_base(part.base),
+                _PART_KEYED_MAPS,
+                exclude=_PART_COMPUTED,
+            )
+        _drop_default_labels(data, part.id)
+        return data
+
+    return _save_definition(
+        target_file,
+        part,
+        load_part,
+        new_file,
+        keyed_maps=_PART_KEYED_MAPS,
+        load_base=load_base,
+        exclude=_PART_COMPUTED,
+        version=version,
+        preview=preview,
+    )
 
 
 _PART_COMPUTED: Any = {"characteristics": {"__all__": {"resolved_pins"}}}
-
-
-def _apply_changes(own: Any, new: Any, held: Any) -> Any:
-    """*own* (what a file says) updated with what differs between *held* and *new*.
-
-    *held* is the model as loaded from the file; *new* is the model being saved. A value
-    that did not change keeps the file's own spelling; a key the file did not hold is
-    written only when it changed, so defaults the model adds are not frozen into the file.
-    """
-    if isinstance(own, dict) and isinstance(new, dict) and isinstance(held, dict):
-        result = dict(own)
-        for key, value in new.items():
-            if key in own:
-                result[key] = _apply_changes(own[key], value, held.get(key))
-            elif value != held.get(key):
-                result[key] = value
-        for key in held:
-            if key not in new:
-                result.pop(key, None)
-        return result
-    if (
-        isinstance(own, list)
-        and isinstance(new, list)
-        and isinstance(held, list)
-        and len(own) == len(new) == len(held)
-    ):
-        return [_apply_changes(o, n, h) for o, n, h in zip(own, new, held, strict=True)]
-    return own if new == held else new
-
-
-def create_part(
-    part_id: str,
-    name: str,
-    description: str = "",
-    *,
-    project_root: Path | None = None,
-) -> PartDefinition | None:
-    """Create a new part YAML file.
-
-    Returns Part if successful, None if part already exists.
-    """
-    root = _resolve_root(project_root)
-    parts_dir = root / "parts"
-    parts_dir.mkdir(exist_ok=True)
-
-    target_file = parts_dir / f"{part_id}.yaml"
-    if target_file.exists():
-        return None
-
-    part = PartDefinition(id=part_id, name=name, description=description or None)
-    _write_model(target_file, part.model_dump(exclude_none=True))
-    return part
 
 
 # =============================================================================
@@ -1924,6 +1974,7 @@ def _read_catalog_data(
 
 
 _CATALOG_KEYED_MAPS = ("channels", "attributes")
+_CATALOG_COMPUTED: Any = {"capabilities": {"__all__": {"resolved_channels"}}}
 
 
 def _with_catalog_defaults(data: dict[str, Any]) -> dict[str, Any]:
@@ -2193,61 +2244,41 @@ def save_catalog_entry(
     entry: InstrumentDefinition,
     *,
     project_root: Path | None = None,
-) -> None:
-    """Save a catalog entry to instruments/.
+    version: str | None = None,
+    preview: bool = False,
+) -> SaveResult:
+    """Save a catalog entry to instruments/; see :func:`save_station`."""
+    check_definition_id(entry.id)
+    catalog_dir = _resolve_root(project_root) / "instruments"
+    hit = _unique_hit([catalog_dir], entry.id, "catalog entry")
+    target_file = hit or catalog_dir / f"{entry.id}.yaml"
 
-    An entry with ``base:`` is written sparse, like a station's.
-    """
-    root = _resolve_root(project_root)
-    catalog_dir = root / "instruments"
-    catalog_dir.mkdir(exist_ok=True)
+    def load_base(ref: str) -> InstrumentDefinition | None:
+        return get_catalog_entry(ref, project_root=project_root)
 
-    target_file = catalog_dir / f"{entry.id}.yaml"
-    data = entry.model_dump(exclude_none=True)
-    if entry.base:
-        data = _sparse_definition_data(
+    def new_file() -> dict[str, Any]:
+        data = _facts(entry, _CATALOG_COMPUTED, defaults=True)
+        if not entry.base:
+            return data
+        return _sparse_definition_data(
             data,
             target_file,
-            get_catalog_entry(entry.base, project_root=project_root),
+            load_base(entry.base),
             _CATALOG_KEYED_MAPS,
+            exclude=_CATALOG_COMPUTED,
         )
-    _write_model(target_file, data)
 
-
-def create_catalog_entry(
-    instrument_type: str,
-    name: str,
-    description: str = "",
-    manufacturer: str = "User",
-    *,
-    project_root: Path | None = None,
-) -> InstrumentDefinition | None:
-    """Create a new catalog entry in instruments/.
-
-    Returns InstrumentDefinition if successful, None if already exists.
-    """
-    root = _resolve_root(project_root)
-    catalog_dir = root / "instruments"
-    catalog_dir.mkdir(exist_ok=True)
-
-    catalog_file = catalog_dir / f"{instrument_type}.yaml"
-    if catalog_file.exists():
-        return None
-
-    entry = InstrumentDefinition.model_validate(
-        {
-            "id": instrument_type,
-            "type": instrument_type,
-            "manufacturer": manufacturer,
-            "model": name,
-            "name": name,
-            "description": description or None,
-            "capabilities": [],
-        }
+    return _save_definition(
+        target_file,
+        entry,
+        load_catalog_entry,
+        new_file,
+        keyed_maps=_CATALOG_KEYED_MAPS,
+        load_base=load_base,
+        exclude=_CATALOG_COMPUTED,
+        version=version,
+        preview=preview,
     )
-
-    _write_model(catalog_file, entry.model_dump(exclude_none=True))
-    return entry
 
 
 # =============================================================================
@@ -2294,7 +2325,10 @@ def asset_file_stem(definition: str, serial_number: str) -> str:
 
 
 def _asset_cross_errors(
-    pairs: Sequence[tuple[Asset, Path]], project_root: Path | None
+    pairs: Sequence[tuple[Asset, Path]],
+    project_root: Path | None,
+    *,
+    skip_broken_definitions: bool = False,
 ) -> list[ConfigError]:
     """The cross-file checks: the definition exists, definition + serial is unique,
     station roles are roles of the definition, one hostname names one station asset."""
@@ -2317,7 +2351,12 @@ def _asset_cross_errors(
                 )
             )
         seen.setdefault(identity, path)
-        error = _asset_definition_error(asset, path, project_root)
+        try:
+            error = _asset_definition_error(asset, path, project_root)
+        except _YAML_LOAD_ERRORS:
+            if not skip_broken_definitions:
+                raise
+            error = None  # nothing to check against; the definition's own scan reports it
         if error is not None:
             errors.append(error)
         if isinstance(asset, StationAsset) and asset.hostname:
@@ -2656,13 +2695,16 @@ def save_asset(
     *,
     target_path: Path | None = None,
     project_root: Path | None = None,
-) -> Path:
-    """Save an asset and return the file written.
+    version: str | None = None,
+    preview: bool = False,
+) -> SaveResult:
+    """Save an asset; the result names the file.
 
     An asset already on disk for the same definition and serial is updated in place; a new
     one is written to ``assets/<asset.id>.yaml`` (build the id with :func:`asset_file_stem`)
-    unless *target_path* is given.
+    unless *target_path* is given. See :func:`save_station` for the rest.
     """
+    check_definition_id(asset.id)
     target_file = target_path
     if target_file is None:
         for existing, path in _load_asset_pairs(project_root):
@@ -2676,8 +2718,14 @@ def save_asset(
             "assets",
             project_root,
         )
-    _write_model(target_file, asset.model_dump(exclude_none=True))
-    return target_file
+    return _save_definition(
+        target_file,
+        asset,
+        load_asset,
+        lambda: _facts(asset, defaults=True),
+        version=version,
+        preview=preview,
+    )
 
 
 # =============================================================================
@@ -2697,19 +2745,23 @@ def _scan_files(
     """Load every file; collect failures and flag every file of a duplicated id."""
     loaded: list[tuple[_T, Path]] = []
     problems: list[ConfigProblem] = []
+    versions: dict[Path, str] = {}
     for path in files:
         try:
-            loaded.append((loader(path), path))
+            with _one_read(path) as versions[path]:
+                loaded.append((loader(path), path))
         except _YAML_LOAD_ERRORS as exc:
             problems.append(ConfigProblem.from_error(exc, path))
     paths_by_id: dict[str, list[Path]] = {}
     for entity, path in loaded:
         paths_by_id.setdefault(entity.id, []).append(path)
     items: list[_T] = []
+    found: dict[str, str] = {}
     for entity, path in loaded:
         same_id = paths_by_id[entity.id]
         if len(same_id) == 1:
             items.append(entity)
+            found[entity.id] = versions[path]
             continue
         others = ", ".join(str(other) for other in same_id if other != path)
         problems.append(
@@ -2720,7 +2772,7 @@ def _scan_files(
                 fix=_DUPLICATE_FIX,
             )
         )
-    return DefinitionScan(items=items, problems=problems)
+    return DefinitionScan(items=items, problems=problems, versions=found)
 
 
 def scan_stations(*, project_root: Path | None = None) -> DefinitionScan[StationDefinition]:
@@ -2747,14 +2799,21 @@ def scan_parts(*, project_root: Path | None = None) -> DefinitionScan[PartDefini
     return _scan_files(files, load_part, "part")
 
 
-def scan_assets(*, project_root: Path | None = None) -> DefinitionScan[Asset]:
+def scan_assets(
+    *, project_root: Path | None = None, skip_broken_definitions: bool = False
+) -> DefinitionScan[Asset]:
     """Every asset file: the assets that loaded and one problem per file that did not,
-    including the cross-file checks."""
+    including the cross-file checks.
+
+    A definition file that does not load raises, unless *skip_broken_definitions*: then the
+    assets naming it go unchecked and the caller reports the definition."""
     files = sorted(_find_yaml_files(get_asset_paths(project_root)))
     scan = _scan_files(files, load_asset, "asset")
     paths = {path.stem: path for path in files}
     pairs = [(asset, paths[asset.id]) for asset in scan.items]
-    for error in _asset_cross_errors(pairs, project_root):
+    for error in _asset_cross_errors(
+        pairs, project_root, skip_broken_definitions=skip_broken_definitions
+    ):
         assert error.file is not None
         scan.problems.append(ConfigProblem.from_error(error, error.file))
     return scan
@@ -3025,6 +3084,25 @@ def remove_project_key(path: Path, key: str) -> bool:
 _NOTE_COLUMN = 40
 
 
+class _Representer(RoundTripRepresenter):
+    """How a written file spells values our own loader must read back.
+
+    A number is spelled as PyYAML spells it (``5.0e-06``): the loader reads ``5e-06``
+    as text. ``None`` is ``null``, not a key with nothing after it.
+    """
+
+
+_Representer.add_representer(
+    float,
+    lambda self, value: self.represent_scalar(
+        "tag:yaml.org,2002:float", yaml.safe_dump(value).partition("\n")[0]
+    ),
+)
+_Representer.add_representer(
+    type(None), lambda self, _: self.represent_scalar("tag:yaml.org,2002:null", "null")
+)
+
+
 def dump_yaml(
     data: dict[str, Any], *, notes: Mapping[tuple[str | int, ...], str] | None = None
 ) -> str:
@@ -3048,6 +3126,7 @@ def dump_yaml(
                 path[-1], before=text, indent=2 * (len(path) - 1)
             )
     ry = YAML()
+    ry.Representer = _Representer
     ry.default_flow_style = False
     ry.width = 120
     ry.indent(mapping=2, sequence=2, offset=0)
@@ -3077,11 +3156,12 @@ def authoring_dump(model: BaseModel) -> str:
     data = model.model_dump(
         mode="json", exclude_defaults=True, exclude_none=True, exclude_computed_fields=True
     )
+    if isinstance(model, (SequenceConfig, ProfileConfig)):
+        _keep_all_clears(model, data)
     data.pop("base", None)
     identity = data.pop("id", None) or getattr(model, "id", None)
-    for label in ("name", "part_number"):
-        if identity is not None and data.get(label) == identity:
-            del data[label]
+    if identity is not None:
+        _drop_default_labels(data, identity)
     notes = {
         path: note for path, note in band_nesting_notes(model).items() if _has_path(data, path)
     }

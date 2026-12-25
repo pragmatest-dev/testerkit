@@ -58,16 +58,17 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Literal, TypeVar
+from typing import Annotated, Any, Literal, TypeVar
 
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 from testerkit.analysis.measurement_facets import FieldRef, FieldRole
 from testerkit.data import measurement_projection as mp
 from testerkit.data import run_projection as rp
+from testerkit.data._json_numbers import SPELLED, Number
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 from testerkit.data.schemas import _SCHEMA_DICT, ADDITIVE_RUN_COLUMNS
 from testerkit.models.config_problem import RequestNotValidResponse
@@ -785,14 +786,20 @@ def input_set_text_expr(inputs: str) -> str:
     """The canonical text of an input set: `inputs` (a nested list of input entries) as JSON.
 
     Ten fields of each entry (the twelve of `MEASUREMENT_INPUT_ENTRY_COLUMNS` minus `ordinal`
-    and `index`), entries sorted by `name` then `uut_pin`. `-0.0` is `0.0`, every NaN is one
-    `NaN`, and a timestamp is its UTC text, so equal sets give equal text whatever the
-    session's time zone. DuckDB dialect (the per-run builders run in DuckDB)."""
+    and `index`), entries sorted by `name` then `uut_pin`. `-0.0` is `0.0`, NaN and infinity are
+    the words `"NaN"`, `"Infinity"` and `"-Infinity"`, and a timestamp is its UTC text, so equal
+    sets give equal text whatever the session's time zone. DuckDB dialect (the per-run builders
+    run in DuckDB)."""
     return (
         f"CAST(to_json(list_sort(list_transform({inputs}, lambda e: {{"
         "'name': e.name, 'uut_pin': e.uut_pin, 'value_type': e.value_type, "
         "'value_int': e.value_int, "
-        "'value_double': CAST(e.value_double AS DOUBLE) + 0.0, "
+        "'value_double': CASE "
+        "WHEN e.value_double IS NULL OR isfinite(e.value_double) "
+        "THEN to_json(CAST(e.value_double AS DOUBLE) + 0.0) "
+        "WHEN isnan(e.value_double) THEN to_json('NaN') "
+        "WHEN e.value_double > 0 THEN to_json('Infinity') "
+        "ELSE to_json('-Infinity') END, "
         "'value_bool': e.value_bool, 'value_text': e.value_text, "
         "'value_timestamp': strftime(timezone('UTC', e.value_timestamp), "
         "'%Y-%m-%dT%H:%M:%S.%fZ'), "
@@ -1128,10 +1135,10 @@ class StatsPart(BaseModel):
 
     row_count: int
     n: int
-    mean: float | None = None
-    m2: float | None = None
-    vmin: float | None = None
-    vmax: float | None = None
+    mean: Number | None = None
+    m2: Number | None = None
+    vmin: Number | None = None
+    vmax: Number | None = None
 
 
 def merge_stats(parts: Sequence[StatsPart]) -> StatsPart:
@@ -1435,8 +1442,8 @@ class InputSetValuesRequest(InputSetCellsRequest):
     day: date | None = None
     include: list[FieldRef] | None = None
     outcome: str | None = None
-    limit_low: float | None = Field(default=None, allow_inf_nan=False)
-    limit_high: float | None = Field(default=None, allow_inf_nan=False)
+    limit_low: float | None = None
+    limit_high: float | None = None
     limit_comparator: str | None = None
     cell: InputSetCell | None = None
 
@@ -1994,13 +2001,13 @@ class MeasurementRow(BaseModel):
     ordinal: int | None = None
     index: int | None = None
     measurement_name: str | None = None
-    measurement_value: float | None = None
+    measurement_value: Number | None = None
     measurement_outcome: str | None = None
     measurement_unit: str | None = None
     measurement_timestamp: datetime | None = None
-    limit_low: float | None = None
-    limit_high: float | None = None
-    limit_nominal: float | None = None
+    limit_low: Number | None = None
+    limit_high: Number | None = None
+    limit_nominal: Number | None = None
     limit_comparator: str | None = None
     characteristic: str | None = None
     spec_ref: str | None = None
@@ -2022,8 +2029,8 @@ class InputSetValueRow(MeasurementRow):
     otherwise), keyed by field name like `MeasurementView` and `StepRow`."""
 
     attempt: Literal["final", "retried"]
-    inputs: dict[str, Any] = {}
-    outputs: dict[str, Any] = {}
+    inputs: Annotated[dict[str, Any], SPELLED] = {}
+    outputs: Annotated[dict[str, Any], SPELLED] = {}
 
 
 class InputRow(BaseModel):
@@ -2046,7 +2053,7 @@ class InputRow(BaseModel):
     name: str | None = None
     value_type: str | None = None
     value_int: int | None = None
-    value_double: float | None = None
+    value_double: Number | None = None
     value_bool: bool | None = None
     value_text: str | None = None
     value_timestamp: datetime | None = None
@@ -2075,7 +2082,7 @@ class OutputRow(BaseModel):
     name: str | None = None
     value_type: str | None = None
     value_int: int | None = None
-    value_double: float | None = None
+    value_double: Number | None = None
     value_bool: bool | None = None
     value_text: str | None = None
     value_timestamp: datetime | None = None
@@ -2458,16 +2465,16 @@ class MeasurementDaySummaryRow(BaseModel):
     sequence_id: str | None = None
     measurement_outcome: str | None = None
     attempt: Literal["final", "retried"]
-    limit_low: float | None = None
-    limit_high: float | None = None
+    limit_low: Number | None = None
+    limit_high: Number | None = None
     limit_comparator: str | None = None
     measurement_unit: str | None = None
     row_count: int
     n: int
-    mean: float | None = None
-    m2: float | None = None
-    vmin: float | None = None
-    vmax: float | None = None
+    mean: Number | None = None
+    m2: Number | None = None
+    vmin: Number | None = None
+    vmax: Number | None = None
 
 
 class MeasurementRunSummaryRow(BaseModel):
@@ -2488,16 +2495,16 @@ class MeasurementRunSummaryRow(BaseModel):
     sequence_id: str | None = None
     measurement_outcome: str | None = None
     attempt: Literal["final", "retried"]
-    limit_low: float | None = None
-    limit_high: float | None = None
+    limit_low: Number | None = None
+    limit_high: Number | None = None
     limit_comparator: str | None = None
     measurement_unit: str | None = None
     row_count: int
     n: int
-    mean: float | None = None
-    m2: float | None = None
-    vmin: float | None = None
-    vmax: float | None = None
+    mean: Number | None = None
+    m2: Number | None = None
+    vmin: Number | None = None
+    vmax: Number | None = None
 
 
 class InputSetCell(BaseModel):
@@ -2517,16 +2524,16 @@ class InputSetCell(BaseModel):
     sequence_id: str | None = None
     measurement_outcome: str | None = None
     attempt: Literal["final", "retried"]
-    limit_low: float | None = None
-    limit_high: float | None = None
+    limit_low: Number | None = None
+    limit_high: Number | None = None
     limit_comparator: str | None = None
     measurement_unit: str | None = None
     row_count: int
     n: int
-    mean: float | None = None
-    m2: float | None = None
-    vmin: float | None = None
-    vmax: float | None = None
+    mean: Number | None = None
+    m2: Number | None = None
+    vmin: Number | None = None
+    vmax: Number | None = None
 
 
 class StationTimeRow(BaseModel):

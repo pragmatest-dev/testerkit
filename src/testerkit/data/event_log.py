@@ -25,6 +25,7 @@ from uuid import UUID, uuid4
 import pyarrow as pa
 
 from testerkit.data._event_filters import event_matches_role
+from testerkit.data._event_json import read_event_json, write_event_json
 from testerkit.data._ipc_writer import BufferedIPCWriter, read_ipc_batches
 from testerkit.data.events import (
     EVENT_CATALOG_VERSION,
@@ -290,7 +291,7 @@ class EventLog:
             "session_id": str(event.session_id),
             "run_id": str(event.run_id) if event.run_id else None,
             "writer_key": self._writer_key,
-            "json": event.model_dump_json(),
+            "json": write_event_json(event),
         }
         row.update(event.typed_payload_values())
         with self._append_lock:
@@ -370,7 +371,7 @@ class EventLog:
                 if event_type and type_col[j].as_py() != event_type:
                     continue
                 try:
-                    evt = json.loads(json_col[j].as_py())
+                    evt = read_event_json(json_col[j].as_py())
                 except (json.JSONDecodeError, TypeError):
                     continue
                 if role and not event_matches_role(evt, role):
@@ -385,7 +386,7 @@ class EventLog:
             if event_type and row.get("event_type") != event_type:
                 continue
             try:
-                evt = json.loads(json_str)
+                evt = read_event_json(json_str)
             except (json.JSONDecodeError, TypeError):
                 continue
             if role and not event_matches_role(evt, role):

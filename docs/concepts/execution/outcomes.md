@@ -74,6 +74,12 @@ Whether a measurement is judged depends on its limit, and a `verify` can find on
 
 `measure` always records and never judges, so its measurement is `DONE` whatever the phase. Its step can still be PASSED (see [verdict intent](#verdict-intent--what-separates-passed-from-done)). A prompt step without a `limit:` is `DONE`, and a run where nothing was judged rolls up `DONE`.
 
+## Empty readings and NaN
+
+An empty reading (`None`) given to `verify` cannot be judged, with a limit, without one, or with `name: null`. The measurement is recorded `ERRORED` and `verify` raises, so the step is `ERRORED`, pytest reports the test as failed, and the step's message names the measurement and says what to check. It is an error, not a missed limit: `when: errored` retries it and `on_error` decides what a sequence does next. In a `for v in vectors:` loop it ends the loop, as any other error does, whatever `on_fail` says; the limits missed before it are still listed. `measure` records an empty reading as `DONE`. The results API for other test software records it as `ERRORED` when it has limits, and raises nothing.
+
+`NaN` is a number that says there is no valid result, such as the rise time of a rail that never rises. It is `FAILED` against every limit, `NE` included, and `in limits[...]` is false for it. Infinity is compared as a number. Saved results keep `NaN` and infinity as numbers, and statistics leave them out. JSON that TesterKit sends writes them as the words `"NaN"`, `"Infinity"` and `"-Infinity"`; `null` means an empty reading.
+
 ## Work that did not run
 
 ```yaml
@@ -136,7 +142,7 @@ A measurement that misses its limit has no message: the measurement and its limi
 
 For a swept step, an exception in one variant puts its message on that variant's vector record (`RuntimeError: supply tripped` on the `vin` = 5.0 vector); the step record has none.
 
-The run record carries a message only when the run ends abnormally: operator Stop, Ctrl-C (`KeyboardInterrupt`), a crash outside any step, an `on_fail: stop` (``run stopped after `<step>` failed (on_fail: stop)``; `errored` in place of `failed` when the step errored), or an instrument reached by name (`instrument("dmm")`, pins, routes) that is not the one its role declares, or that cannot connect (unreachable, bad address, driver error): that step is errored, later steps are not started, and the run message names the role and the error. The step message carries the same text as written, with no `ExcType:` prefix. A run whose steps merely fail or error has none.
+The run record carries a message only when the run ends abnormally: operator Stop, a stop from outside (`stopped with Ctrl-C`, `stopped: the terminal was closed`, and the others in [When whatever started the run is gone](../../how-to/execution/multi-uut-testing.md#when-whatever-started-the-run-is-gone)), a crash outside any step, an `on_fail: stop` (``run stopped after `<step>` failed (on_fail: stop)``; `errored` in place of `failed` when the step errored), or an instrument reached by name (`instrument("dmm")`, pins, routes) that is not the one its role declares, or that cannot connect (unreachable, bad address, driver error): that step is errored, later steps are not started, and the run message names the role and the error. The step message carries the same text as written, with no `ExcType:` prefix. A run whose steps merely fail or error has none.
 
 ## A swept step's outcome
 
@@ -199,18 +205,18 @@ These paths land here, and they're not interchangeable:
 
 - **Step-level**: the test body (or setup / teardown) raised any non-`AssertionError`, non-skip exception. A `ValueError`, `RuntimeError`, `pyvisa.VisaIOError`, etc. **No `Measurement` row is recorded for the broken call** — the step is ERRORED, not the (non-existent) measurement.
 - **Measurement-level**: the row exists, with `value=None`. Happens when:
-  - `verify("vout", instr.measure_voltage())` was called and `measure_voltage()` *returned* None silently (broken driver, mock not configured, swallowed timeout).
+  - `verify("vout", instr.measure_voltage())` was called and `measure_voltage()` *returned* None (broken driver, mock not configured, swallowed timeout). `verify` then raises; see [empty readings and NaN](#empty-readings-and-nan).
 - **A `verify` with no limit** in a phase that requires `verify_limit_configured` (see [Three limit states](#three-limit-states-for-a-verify)) is a step-level ERRORED: a `ConfigError` is raised, so no measurement row is recorded.
 
 Exceptions do not produce ERRORED measurements — they produce a step-level ERRORED with no measurement row.
 
-- **Run-level**: rolls up from any ERRORED step or measurement. A run is also ERRORED when pytest itself crashes partway (a broken `conftest.py` hook or plugin, or its output closing early): the run's message says `pytest crashed: ...`, fixtures are torn down, and the tests that did not run are listed as never run. A sequence whose `cleanup:` steps did not run is ABORTED instead.
+- **Run-level**: rolls up from any ERRORED step or measurement. A run is also ERRORED when pytest itself crashes partway (a broken `conftest.py` hook or plugin): the run's message says `pytest crashed: ...`, fixtures are torn down, and the tests that did not run are listed as never run. A sequence whose `cleanup:` steps did not run is ABORTED instead.
 
 ### `TERMINATED` — someone stopped the run
 
-The operator stopped the run (Ctrl-C or SIGTERM), or pressed Stop or Cancel on an operator prompt, or let a prompt's `timeout_seconds` run out. At a prompt, the step that asked is TERMINATED, its teardown runs, and nothing else starts. Cleanup was attempted: fixture teardowns ran and results were saved. A teardown that raised does not change the outcome. A multi-site run waits for every site's cleanup before it ends, however often Ctrl-C is pressed; `Ctrl-\` (not on Windows, where a stop already ends the sites without cleanup) ends the sites without it and records them `ABORTED`; under pytest-xdist a worker is ended 10 seconds after a stop and its run is recorded at the stop, see [Stopping a multi-site run](../../how-to/execution/multi-uut-testing.md#stopping-a-multi-site-run).
+The operator stopped the run (Ctrl-C or SIGTERM), or what started it is gone (the terminal, `testerkit serve`, an assistant: see [When whatever started the run is gone](../../how-to/execution/multi-uut-testing.md#when-whatever-started-the-run-is-gone)), or the operator pressed Stop or Cancel on an operator prompt, or let a prompt's `timeout_seconds` run out. At a prompt, the step that asked is TERMINATED, its teardown runs, and nothing else starts. Cleanup was attempted: fixture teardowns ran and results were saved. A teardown that raised does not change the outcome. A multi-site run waits for every site's cleanup before it ends, however often Ctrl-C is pressed; `Ctrl-\` (not on Windows, where a stop already ends the sites without cleanup) ends the sites without it and records them `ABORTED`; under pytest-xdist a worker is ended 10 seconds after a stop and its run is recorded at the stop, see [Stopping a multi-site run](../../how-to/execution/multi-uut-testing.md#stopping-a-multi-site-run).
 
-In a sequence with a `cleanup:` list, every cleanup step was attempted (a first stop that arrives during cleanup lets it finish). TERMINATED records that a person ended the run; it does not say the rig is safe. A cleanup step that errored or failed does not change it: TERMINATED outranks ERRORED and FAILED, so the run stays TERMINATED, the run's message names each cleanup step that broke after the reason for the stop (`KeyboardInterrupt; cleanup step 'power_off' errored`), and the end of the run prints them. Read whether cleanup worked from the cleanup steps' own outcomes, not from the run's. A run nobody stopped whose cleanup breaks is ERRORED, with the same message and printout.
+In a sequence with a `cleanup:` list, every cleanup step was attempted (a first stop that arrives during cleanup lets it finish). TERMINATED records that a person ended the run; it does not say the rig is safe. A cleanup step that errored or failed does not change it: TERMINATED outranks ERRORED and FAILED, so the run stays TERMINATED, the run's message names each cleanup step that broke after the reason for the stop (`stopped with Ctrl-C; cleanup step 'power_off' errored`), and the end of the run prints them. Read whether cleanup worked from the cleanup steps' own outcomes, not from the run's. A run nobody stopped whose cleanup breaks is ERRORED, with the same message and printout.
 
 ### `ABORTED` — process died before cleanup
 
@@ -247,7 +253,7 @@ A measurement gets its outcome when it is recorded: `verify` judges the value, `
 |---|---|
 | `ABORTED` | *(never produced at this level)* |
 | `TERMINATED` | *(never produced at this level)* |
-| `ERRORED` | A `None` value reached the check — typically a driver returned `None` silently (e.g. `verify("vout", None)`) |
+| `ERRORED` | A `None` value reached the check — typically a driver returned `None` (e.g. `verify("vout", None)`) |
 | `FAILED` | Value checked against its limit and out of range |
 | `PASSED` | Value checked against its limit and in range |
 | `DONE` | Value recorded and not judged: any `measure(...)`, with or without a limit, or a `verify` with no limit to judge against |
@@ -278,7 +284,7 @@ A step's outcome rolls up from its measurements and from how the test body ended
 | Outcome | Triggering conditions |
 |---|---|
 | `ABORTED` | The step was running when its run was aborted (a killed process, `Ctrl-\`, or `run.abort()` in the client). It keeps its readings and has no end time |
-| `TERMINATED` | Operator stopped the run (Ctrl-C or SIGTERM); operator Stop, cancel or timeout at a prompt |
+| `TERMINATED` | Operator stopped the run (Ctrl-C or SIGTERM), or what started it is gone; operator Stop, cancel or timeout at a prompt |
 | `ERRORED` | Test body raised any non-`AssertionError`, non-skip exception; setup or teardown raised any non-skip exception; or rolls up from an ERRORED measurement or vector |
 | `FAILED` | Test body raised `AssertionError`; or rolls up from a FAILED measurement or vector; or `StepBuilder.fail(...)` was called (results-API path) |
 | `PASSED` | Test body exited cleanly AND verdict intent was recorded for this step; or rolls up from a PASSED measurement with nothing worse |

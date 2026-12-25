@@ -5,7 +5,6 @@
 TesterKit is a Python-native hardware test **platform** for the AI-assisted era. It provides infrastructure for hardware testing—configuration management, instrument drivers, data storage, AI tool integration—regardless of which test runner you use.
 
 **Primary path:** pytest-native framework for new projects
-**Migration path:** OpenHTF adapter for existing test suites
 **Catch-all:** Simple results API for any source (LabVIEW, TestStand, custom scripts)
 
 ## Core Philosophy

@@ -43,6 +43,8 @@ import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 
 from testerkit.data._atomic import atomic_write_table
+from testerkit.data._catalog_keys import is_plain_file_name
+from testerkit.data._json_numbers import loads_numbers
 from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.backends._row_helpers import (
     HAS_NUMPY,
@@ -768,6 +770,9 @@ def _resolve_ref_to_path(parquet_path: Path | None, ref: str) -> Path | None:
         if parquet_path is None:
             return None
         filename = raw[len(REF_PATH_PREFIX) :]
+        # The reference can come from an HTTP caller; a path in it would lead elsewhere.
+        if not is_plain_file_name(filename):
+            return None
         return parquet_path.parent / (parquet_path.stem + "_ref") / filename
 
     # New (item 1d) FileStore refs (``file://{date}/{session_id}/{filename}``) are
@@ -875,7 +880,7 @@ def _deserialize_ref(
                 return np.load(f)
         elif ext == ".json":
             with open_stream() as f:
-                return json.loads(f.read())
+                return loads_numbers(f.read().decode())
         elif ext == ".bin":
             with open_stream() as f:
                 return f.read()
@@ -902,15 +907,20 @@ def _deserialize_ref(
 def _streams_of_name(channel_store: Any, channel_id: str, session_id: str) -> int:
     """How many streams of *channel_id* the store holds in the session (the whole project's
     when *session_id* is empty). Reads a daemon client or an in-process store alike."""
-    if hasattr(channel_store, "channels"):
-        descriptors = channel_store.channels()
-    else:
-        descriptors = [desc for desc, _schema in channel_store.list_channel_info()]
-    return sum(
-        1
-        for desc in descriptors
-        if desc.channel_id == channel_id and desc.session_id.startswith(session_id)
-    )
+    # The registry has a row per stream and session; the stream listing only the newest.
+    registry = getattr(channel_store, "channel_registry", None) or channel_store.query_registry
+    rows = registry().to_pylist()
+    if not rows:  # an unindexed store has no registry: its own streams are what it lists
+        rows = [desc.model_dump() for desc, _schema in channel_store.list_channel_info()]
+    streams = {
+        tuple(
+            row.get(name) or ""
+            for name in ("instrument_role", "instrument_channel", "uut_pin", "site")
+        )
+        for row in rows
+        if row["channel_id"] == channel_id and str(row["session_id"]).startswith(session_id)
+    }
+    return len(streams)
 
 
 def link_notice(value: str, channel_store: Any) -> LinkNotice | None:

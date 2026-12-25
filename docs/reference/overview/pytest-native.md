@@ -1,6 +1,6 @@
 # pytest-native reference
 
-TesterKit is a hardware test **platform**; pytest is its primary test-runner integration. The bundled pytest plugin slots into a stock pytest install with zero configuration — every pytest concept (collection, fixtures, markers, plugins, `conftest.py`, command-line flags) works unchanged. This page is the map of what pytest gives you natively and what the plugin layers on top. For the plugin's own surface see [TesterKit fixtures](../pytest/fixtures.md) and [TesterKit markers](../pytest/markers.md). Other runner integrations (OpenHTF, LabVIEW / TestStand via the results API) live under [Integrations](../../integration/).
+TesterKit is a hardware test **platform**; pytest is its test runner. The bundled pytest plugin slots into a stock pytest install with zero configuration — every pytest concept (collection, fixtures, markers, plugins, `conftest.py`, command-line flags) works unchanged. This page is the map of what pytest gives you natively and what the plugin layers on top. For the plugin's own surface see [TesterKit fixtures](../pytest/fixtures.md) and [TesterKit markers](../pytest/markers.md). Recording results from other sources, such as LabVIEW or TestStand, is covered under [Integrations](../../integration/).
 
 ## Collection
 

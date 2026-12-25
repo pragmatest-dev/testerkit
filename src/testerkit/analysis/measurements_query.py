@@ -40,6 +40,7 @@ from testerkit.analysis.measurement_facets import (
 )
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
+from testerkit.data._json_numbers import plain_json_sql
 from testerkit.data._sql_helpers import (
     glob_to_like_pattern,
     has_wildcard,
@@ -224,7 +225,7 @@ def _eav_typed_expr(ref: FieldRef, alias: str) -> str:
     if vt == "scalar:datetime":
         return f"{alias}.value_timestamp"
     if vt in ("list", "dict"):
-        return f"{alias}.value_json"
+        return plain_json_sql(f"{alias}.value_json")
     if not vt:
         return "CAST(NULL AS DOUBLE)"
     return f"{alias}.value_text"
@@ -901,7 +902,7 @@ SELECT
         ), 3)
     END AS ppk
 FROM measurement_facts
-WHERE measurement_value IS NOT NULL
+WHERE isfinite(measurement_value)
     {and_clauses}
 GROUP BY part, station, measurement_name, characteristic, uut_pin, limit_low, limit_high
 HAVING COUNT(*) >= {min_samples}
@@ -1610,7 +1611,8 @@ class MeasurementsQuery:
                 _safe_ident(group_by)
                 group_col = f"m.{group_by}"
 
-        clauses = [f"{field_col} IS NOT NULL", "m.run_outcome IS NOT NULL"]
+        # NaN and infinity have no bin (and isfinite(NULL) is not true).
+        clauses = [f"isfinite({field_col})", "m.run_outcome IS NOT NULL"]
         clauses.extend(joins.meas_name_clauses())
         clauses.extend(_filter_clauses(filters))
         where = " WHERE " + " AND ".join(clauses)

@@ -41,7 +41,7 @@ def emit_instrument_events(
             driver=rec.driver,
             resource_name=rec.resource_name,
             protocol=rec.protocol,
-            **instrument_info_fields(rec),
+            **instrument_info_fields(rec, connected=role in connected),
             **instrument_cal_fields(rec),
             mocked=rec.mocked,
             connected=role in connected,

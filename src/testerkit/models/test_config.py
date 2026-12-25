@@ -7,6 +7,7 @@ sequences, and all test-runner configuration.
 from __future__ import annotations
 
 import itertools
+import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, Self
@@ -444,6 +445,9 @@ class Limit(BaseModel):
         # ``bool`` is a subclass of ``int`` in Python — explicitly reject it
         # so ``True in limits["vout"]`` doesn't silently pass.
         if not isinstance(value, (int, float)) or isinstance(value, bool):
+            return False
+        # NaN is "no valid result", so it satisfies no limit (!= would be true of it).
+        if isinstance(value, float) and math.isnan(value):
             return False
         check = COMPARATOR_CHECKS.get(self.comparator)
         if check is None:

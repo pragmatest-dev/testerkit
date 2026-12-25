@@ -1,6 +1,6 @@
 # pytest as the primary runner
 
-TesterKit is a hardware test platform; the bundled pytest plugin is its primary runner integration. OpenHTF and the LabVIEW / TestStand results API are the alternatives — see [Integrations](../../integration/). Tests under the pytest path are **plain pytest** — no decorator, no base class. The plugin contributes a set of [fixtures](../../reference/pytest/fixtures.md) (`context`, `verify`, `measure` are the three a test hits every time), [nine markers](../../reference/pytest/markers.md), and the [sequence YAML](../execution/sequences.md); everything else is stock pytest.
+TesterKit is a hardware test platform; the bundled pytest plugin is how its tests run. Results from other sources, such as LabVIEW or TestStand, can be recorded through the results API — see [Integrations](../../integration/). Tests under the pytest path are **plain pytest** — no decorator, no base class. The plugin contributes a set of [fixtures](../../reference/pytest/fixtures.md) (`context`, `verify`, `measure` are the three a test hits every time), [nine markers](../../reference/pytest/markers.md), and the [sequence YAML](../execution/sequences.md); everything else is stock pytest.
 
 The choice carries the rest of the pytest ecosystem with it. The sections below cover what pytest already gives you, what TesterKit adds on top, and why that split helps when an AI assistant writes the tests.
 

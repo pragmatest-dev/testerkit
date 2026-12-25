@@ -182,6 +182,29 @@ A press counts for nothing: there is no limit on stops and no time window, and a
 
 On Windows a stop ends the sites at once, without their cleanup, and there is no `Ctrl-\`.
 
+### When whatever started the run is gone
+
+A run also stops, the same way and with its cleanup, when what started it is gone. This holds for a run with one site and with several. A question asked during cleanup stays open: answer it from the operator UI or with `testerkit dialogs answer` in another terminal. There is no time limit.
+
+| What happened | The run's message |
+|---|---|
+| The terminal was closed: the window, a dropped ssh connection, a killed `tmux` session, or the shell that started a background job left | `stopped: the terminal was closed` |
+| `testerkit serve`, which started the run, ended or was killed | `stopped: testerkit serve, which started this run, has ended` |
+| The AI assistant's MCP server, which started the run, ended or lost its connection | `stopped: the assistant that started this run has gone` |
+| The main process of a multi-site run was killed (each site's run) | `stopped: the process that started this site has ended` |
+
+A run you stop yourself says `stopped with Ctrl-C` or `stopped by the system (SIGTERM)`.
+
+A run in a terminal says so at its start: `testerkit: closing this terminal stops the run; its cleanup still runs`. A run whose terminal is gone writes no more output; its results are saved as usual.
+
+- **Detached `tmux`, a minimized or frozen window** change nothing: the terminal still exists.
+- **`nohup pytest ... &`** goes on when the terminal closes, because you asked for that.
+- **A dropped ssh connection** reaches the run only when the ssh server notices it. Set `ClientAliveInterval` on the server, or start long runs from the operator UI or inside `tmux`.
+- **A run started by an assistant in an editor** ends when the editor window is reloaded, since that ends the MCP server. Start a run that must survive a reload in a terminal, or from a `testerkit serve` that runs in one.
+- **A killed main process takes the shared instruments' connections with it**, so the sites' cleanup cannot reach them and an output can stay on. The run's message names the sequence cleanup steps that broke. The same holds for a run that is itself killed with `kill -9`: nothing can run its cleanup.
+
+All of this is tried on Linux only. macOS and Windows are untested, a closed console window on Windows included.
+
 ## Debugging Failures
 
 ### Environment Variables

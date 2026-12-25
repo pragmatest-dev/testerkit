@@ -19,6 +19,7 @@ from typing import Any
 
 import h5py  # pyright: ignore[reportMissingImports]
 
+from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.backends._event_accumulator import fold_instrument_events
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import (
@@ -53,7 +54,7 @@ def _h5_attr(val: Any) -> Any:
     """
     if isinstance(val, (int, float, str, bool, bytes)):
         return val
-    return json.dumps(val, default=str)
+    return json.dumps(spell_non_finite(val), default=str)
 
 
 # ── Event subscriber ────────────────────────────────────────────────

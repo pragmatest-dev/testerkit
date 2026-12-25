@@ -28,6 +28,7 @@ from testerkit.analysis.runs_query import RunRow
 from testerkit.analysis.steps_query import StepRow
 from testerkit.api.models import ActiveRun
 from testerkit.api.schemas import CapabilitySummary, RequirementSummary
+from testerkit.data._json_numbers import SPELLED
 from testerkit.data.channels.models import ChannelDescriptor, ChannelStreamData, ChannelWithRecent
 from testerkit.data.read_models import (
     InputSetCell,
@@ -43,7 +44,7 @@ from testerkit.models.config_problem import ConfigProblem
 from testerkit.models.definition_files import DefinitionFiles
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig, ProfileEntry
-from testerkit.models.sequence import SequenceConfig
+from testerkit.models.sequence import CLEARABLE_KEYS, SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.prompts.relay import OpenDialog
@@ -83,7 +84,7 @@ class MeasurementsListResponse(BaseModel):
     with all run / step / measurement context denormalized.
     """
 
-    measurements: list[dict[str, Any]]
+    measurements: Annotated[list[dict[str, Any]], SPELLED]
 
 
 class StepsListResponse(BaseModel):
@@ -153,6 +154,7 @@ class StationResponse(StationDefinition):
     id: str
     base: SkipJsonSchema[str | None] = Field(default=None, exclude=True)
     files: DefinitionFiles
+    version: str | None = None
 
 
 class PartResponse(PartDefinition):
@@ -164,12 +166,14 @@ class PartResponse(PartDefinition):
     id: str
     base: SkipJsonSchema[str | None] = Field(default=None, exclude=True)
     files: DefinitionFiles
+    version: str | None = None
 
 
 class SequenceResponse(SequenceConfig):
     """``GET /sequences/{id}`` — the sequence with its id."""
 
     id: str
+    version: str | None = None
 
 
 class FixtureResponse(FixtureDefinition):
@@ -181,6 +185,7 @@ class FixtureResponse(FixtureDefinition):
     id: str
     base: SkipJsonSchema[str | None] = Field(default=None, exclude=True)
     files: DefinitionFiles
+    version: str | None = None
 
 
 class InstrumentResponse(InstrumentDefinition):
@@ -192,6 +197,7 @@ class InstrumentResponse(InstrumentDefinition):
     id: str
     base: SkipJsonSchema[str | None] = Field(default=None, exclude=True)
     files: DefinitionFiles
+    version: str | None = None
 
 
 _D = TypeVar("_D", bound=BaseModel)
@@ -199,7 +205,12 @@ _D = TypeVar("_D", bound=BaseModel)
 
 def with_id(response_cls: type[_D], definition: BaseModel, **extra: Any) -> _D:
     """The definition as its response model, which carries the id (and any *extra* fields)."""
-    return response_cls.model_validate({**dict(definition), **extra})
+    stated = {
+        key: value
+        for key, value in definition
+        if key not in CLEARABLE_KEYS or key in definition.model_fields_set
+    }
+    return response_cls.model_validate({**stated, **extra})
 
 
 def definition_response(
@@ -207,16 +218,14 @@ def definition_response(
     kind: Literal["part", "station", "fixture", "instrument"],
     definition: PartDefinition | StationDefinition | FixtureDefinition | InstrumentDefinition,
     project_root: Path | None = None,
+    **extra: Any,
 ) -> _D:
     """A definition as its single-fetch body: merged values, ``id`` and ``files`` (Y218 (68)).
 
     The one builder behind ``GET /<kind>/{id}``, the list rows, MCP and the CLI.
     """
-    return with_id(
-        response_cls,
-        definition,
-        files=merged_definition_files(kind, definition.id, project_root=project_root),
-    )
+    files = merged_definition_files(kind, definition.id, project_root=project_root)
+    return with_id(response_cls, definition, files=files, **extra)
 
 
 class PartsListResponse(BaseModel):
@@ -251,6 +260,7 @@ class SequenceSummary(BaseModel):
     interface: str
     description: str | None = None
     step_count: int
+    version: str | None = None
 
 
 class SequencesListResponse(BaseModel):
@@ -337,6 +347,7 @@ class ProfileDetail(BaseModel):
     config: ProfileConfig
     steps: list[ProfileStepView]
     keys: list[ProfileKeyMatch]
+    version: str | None = None
 
 
 class StationCapabilitiesResponse(BaseModel):
@@ -389,6 +400,7 @@ class AssetRow(BaseModel):
     cal_last: date | None = None
     cal_certificate: str | None = None
     cal_lab: str | None = None
+    version: str | None = None
 
 
 class AssetsResponse(BaseModel):
@@ -413,7 +425,7 @@ class MetricsResponse(BaseModel):
     typed until 1.0 when the analytics surface freezes.
     """
 
-    data: list[dict[str, Any]] = Field(default_factory=list)
+    data: Annotated[list[dict[str, Any]], SPELLED] = Field(default_factory=list)
 
 
 class InputSetCellsResponse(BaseModel):
@@ -497,7 +509,7 @@ class EventsResponse(BaseModel):
     """``GET /events`` — matching events, oldest first."""
 
     # Free-form: each event type has its own payload fields.
-    events: list[dict[str, Any]]
+    events: Annotated[list[dict[str, Any]], SPELLED]
     count: int
 
 
@@ -505,7 +517,7 @@ class SessionsResponse(BaseModel):
     """``GET /sessions`` — the ``session.started`` event of each listed session."""
 
     # Free-form: an event, payload fields and all.
-    sessions: list[dict[str, Any]]
+    sessions: Annotated[list[dict[str, Any]], SPELLED]
     count: int
 
 
@@ -514,7 +526,7 @@ class SessionDetailResponse(BaseModel):
 
     session_id: str
     # Free-form: each event type has its own payload fields.
-    events: list[dict[str, Any]]
+    events: Annotated[list[dict[str, Any]], SPELLED]
 
 
 # ---------------------------------------------------------------------------
@@ -523,13 +535,13 @@ class SessionDetailResponse(BaseModel):
 
 
 class ChannelsListResponse(BaseModel):
-    """``GET /channels`` — one descriptor per stream."""
+    """``GET /channels`` — one descriptor per stream and kind."""
 
     channels: list[ChannelDescriptor]
 
 
 class ChannelsRecentResponse(BaseModel):
-    """``GET /channels/_recent`` — each stream's descriptor with its recent samples."""
+    """``GET /channels/_recent`` — each stream and kind's descriptor with its recent samples."""
 
     channels: list[ChannelWithRecent]
 
@@ -539,7 +551,7 @@ class ChannelDataResponse(BaseModel):
 
     channel_id: str
     # Free-form: a sample's value has the type of its channel.
-    data: list[dict[str, Any]]
+    data: Annotated[list[dict[str, Any]], SPELLED]
 
 
 class ChannelStreamsResponse(BaseModel):
@@ -605,14 +617,19 @@ class YamlSchemaResponse(BaseModel):
 
 
 class SaveResponse(BaseModel):
-    """``POST /save/{entity_type}/{entity_id}`` — what was written.
+    """``POST /save/{entity_type}/{entity_id}`` — what was written, or would be.
 
-    A test file has no ``id``; ``warnings`` is present only when a station save has some.
+    ``diff`` is the change as a unified diff (empty when nothing changes) and ``version`` the
+    file's version afterwards; with ``preview`` nothing is written and ``version`` is the
+    current one, ``null`` for a new file. A test file has no ``id``, ``diff`` or ``version``;
+    ``warnings`` is present only when a station save has some.
     """
 
     success: bool
     id: str | None = None
     path: str
+    diff: str | None = None
+    version: str | None = None
     warnings: list[str] | None = None
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime
 from typing import Any
 
@@ -37,13 +38,13 @@ _SPARK_PAD = 2
 _REFRESH_SECONDS = 2.0
 # Per-channel sample cap. Sparklines compress beautifully — 50
 # points for an 80px-wide line is plenty of resolution.
-_SAMPLES_PER_CHANNEL = 50
+SAMPLES_PER_CHANNEL = 50
 
 
 @ui.page("/channels")
 def channels_page(
     name: str = "",
-    value_type: str = "",
+    kind: str = "",
     instrument: str = "",
     session_id: str = "",
     since: str = "",
@@ -144,7 +145,9 @@ def channels_page(
 
         def refresh() -> None:
             try:
-                channels = list_channels_recent(last_n=_SAMPLES_PER_CHANNEL)
+                channels = list_channels_recent(
+                    last_n=SAMPLES_PER_CHANNEL, session_id=session_id or None
+                )
             except (OSError, ValueError, RuntimeError):
                 return
 
@@ -158,9 +161,8 @@ def channels_page(
             instrument_options: dict[str, str] = {"": "(any)"}
             has_unassigned = False
             for descriptor in channels:
-                dt = descriptor.value_type
-                if dt and dt not in type_options:
-                    type_options[dt] = dt
+                if descriptor.kind:
+                    type_options.setdefault(descriptor.kind.value, descriptor.kind.value)
                 role = descriptor.instrument_role
                 if role:
                     instrument_options.setdefault(role, role)
@@ -182,7 +184,7 @@ def channels_page(
             filters.instrument_select.update()
 
             state["all_rows"] = sorted(
-                (_row_for_channel(descriptor) for descriptor in channels),
+                (channel_row(descriptor) for descriptor in channels),
                 key=lambda r: r["key"],
             )
             state["total"] = len(channels)
@@ -199,7 +201,7 @@ def channels_page(
                     # changes via the page-level param, not a widget.
                     "session_id": session_id,
                     "name": filters.name(),
-                    "value_type": filters.value_type(),
+                    "kind": filters.kind(),
                     "instrument": filters.instrument(),
                     "since": filters.since(),
                     "until": filters.until(),
@@ -210,7 +212,7 @@ def channels_page(
             filtered = _apply_filters(
                 all_rows,
                 name=filters.name(),
-                value_type=filters.value_type(),
+                kind=filters.kind(),
                 instrument=filters.instrument(),
                 since=filters.since(),
                 until=filters.until(),
@@ -233,7 +235,7 @@ def channels_page(
             table = state["table"]
             if table is None:
                 with table_holder:
-                    state["table"] = _build_table(filtered, session_id=session_id)
+                    state["table"] = build_channels_table(filtered, session_id=session_id)
                 state["fingerprint"] = _row_fingerprint(filtered)
                 return
 
@@ -269,9 +271,9 @@ def channels_page(
 
         # Apply URL-driven initial filter values before the first walk
         # so the count + table reflect the deep-linked state.
-        if value_type:
-            filters.type_select.options = {"": "(any)", value_type: value_type}
-            filters.type_select.value = value_type
+        if kind:
+            filters.type_select.options = {"": "(any)", kind: kind}
+            filters.type_select.value = kind
             filters.type_select.update()
         if instrument:
             label = "(none)" if instrument == _INSTRUMENT_NONE_SENTINEL else instrument
@@ -318,7 +320,7 @@ class _Filters:
     def name(self) -> str:
         return (self.name_input.value or "").strip()
 
-    def value_type(self) -> str:
+    def kind(self) -> str:
         return (str(self.type_select.value) if self.type_select.value else "").strip()
 
     def instrument(self) -> str:
@@ -342,7 +344,7 @@ def _apply_filters(
     rows: list[dict[str, Any]],
     *,
     name: str,
-    value_type: str,
+    kind: str,
     instrument: str,
     since: str,
     until: str,
@@ -353,7 +355,7 @@ def _apply_filters(
     for r in rows:
         if name_lower and name_lower not in r["channel_id"].lower():
             continue
-        if value_type and r["value_type"] != value_type:
+        if kind and r["kind"] != kind:
             continue
         if instrument:
             row_instr = r["instrument_role"]
@@ -377,13 +379,13 @@ def _row_fingerprint(rows: list[dict[str, Any]]) -> str:
     return "|".join(f"{r['key']}:{r['latest']}:{r['spark']}" for r in rows)
 
 
-def _build_table(rows: list[dict[str, Any]], *, session_id: str = "") -> ui.table:
+def build_channels_table(rows: list[dict[str, Any]], *, session_id: str = "") -> ui.table:
     """Construct the channels table once. Later ticks mutate ``.rows``."""
     columns = [
         {"name": "label", "label": "Channel", "field": "label", "align": "left"},
         {"name": "latest", "label": "Latest", "field": "latest", "align": "right"},
         {"name": "spark", "label": "History", "field": "spark", "align": "left"},
-        {"name": "value_type", "label": "Type", "field": "value_type", "align": "left"},
+        {"name": "kind", "label": "Type", "field": "kind", "align": "left"},
         {
             "name": "instrument_role",
             "label": "Instrument",
@@ -418,15 +420,15 @@ def _build_table(rows: list[dict[str, Any]], *, session_id: str = "") -> ui.tabl
 
 
 def _stream_href(row: dict[str, Any], session_id: str) -> str:
-    """The detail-page link of one stream row: its name plus its wiring filters (and its
-    site, for a stream of a multi-site launch)."""
+    """The detail-page link of one row: its name, its wiring filters (and its site, for a
+    stream of a multi-site launch) and its kind."""
     wiring = WiringFilter(
         instrument_role=row["instrument_role"],
         instrument_channel=row["instrument_channel"],
         uut_pin=row["uut_pin"],
         site=row["site"] or None,
     )
-    return channel_href(row["channel_id"], wiring, session_id)
+    return channel_href(row["channel_id"], wiring, session_id, row["kind"])
 
 
 def _show_empty_state(slot: ui.column, *, has_data: bool = False) -> None:
@@ -451,19 +453,20 @@ def _show_empty_state(slot: ui.column, *, has_data: bool = False) -> None:
     )
 
 
-def _row_for_channel(stream: ChannelWithRecent) -> dict[str, Any]:
+def channel_row(stream: ChannelWithRecent) -> dict[str, Any]:
     key = stream.stream_key
+    kind = stream.kind.value if stream.kind else ""
     unit = stream.unit or ""
     last_updated = stream.recent.last_updated or stream.first_seen
 
     return {
         "channel_id": stream.channel_id,
         "label": channel_stream_label(*key),
-        "key": "\x1f".join(key),
+        "key": "\x1f".join((*key, kind)),
         "instrument_channel": key.instrument_channel,
         "uut_pin": key.uut_pin,
         "site": key.site,
-        "value_type": stream.value_type,
+        "kind": kind,
         "instrument_role": key.instrument_role,
         "unit": unit,
         "last_updated": format_datetime(last_updated),
@@ -503,7 +506,7 @@ def _sparkline_svg(samples: list[Any]) -> str:
             v = entry[1]
         else:
             v = entry
-        if isinstance(v, (int, float)):
+        if isinstance(v, (int, float)) and math.isfinite(v):
             numeric.append(float(v))
 
     if len(numeric) < 2:

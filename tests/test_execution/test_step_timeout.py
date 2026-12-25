@@ -9,14 +9,17 @@ from __future__ import annotations
 import ctypes
 import os
 import signal
+import sys
 import threading
 import time
+from collections.abc import Iterator
 
 import pytest
 
 from testerkit.execution import step_timeout as clocks
 from testerkit.execution.step_timeout import (
     StepTimeout,
+    drop_step_timeout,
     paused_step_timeout,
     restart_step_timeout,
     step_timeout,
@@ -490,3 +493,55 @@ def test_taking_back_the_exception_works_with_argtypes_set_on_the_shared_functio
     finally:
         function.argtypes = saved
     assert problems == []
+
+
+@pytest.fixture
+def debugger() -> Iterator[None]:
+    """What an attached debugger leaves for others to see (debugpy and pdb both take this id)."""
+    if sys.version_info < (3, 12):
+        pytest.skip("sys.monitoring is new in Python 3.12")
+    if sys.monitoring.get_tool(sys.monitoring.DEBUGGER_ID):
+        pytest.skip("a debugger is attached to the test run itself")
+    sys.monitoring.use_tool_id(sys.monitoring.DEBUGGER_ID, "a debugger")
+    yield
+    sys.monitoring.free_tool_id(sys.monitoring.DEBUGGER_ID)
+
+
+def _outlasts_its_limit(ended: list[BaseException | None]) -> None:
+    try:
+        with step_timeout(0.05, "a"):
+            until = time.monotonic() + 0.2
+            while time.monotonic() < until:
+                time.sleep(0.01)
+    except StepTimeout as exc:
+        ended.append(exc)
+    else:
+        ended.append(None)
+
+
+def test_a_step_has_no_limit_while_a_debugger_is_attached(debugger: None) -> None:
+    ended: list[BaseException | None] = []
+    _outlasts_its_limit(ended)
+    thread = threading.Thread(target=_outlasts_its_limit, args=(ended,))
+    thread.start()
+    thread.join()
+    assert ended == [None, None]
+
+
+@pytest.mark.parametrize(("module", "limited"), [("bdb", False), ("coverage.pytracer", True)])
+def test_a_debugger_that_traces_lifts_the_limit_and_coverage_does_not(
+    monkeypatch: pytest.MonkeyPatch, module: str, limited: bool
+) -> None:
+    def trace() -> None: ...
+
+    trace.__module__ = module
+    monkeypatch.setattr(sys, "gettrace", lambda: trace)
+    ended: list[BaseException | None] = []
+    _outlasts_its_limit(ended)
+    assert isinstance(ended[0], StepTimeout) is limited
+
+
+def test_a_test_that_stopped_at_a_breakpoint_has_no_limit_from_there_on() -> None:
+    with step_timeout(0.05, "a"):
+        drop_step_timeout()  # what ``pytest_enter_pdb`` calls
+        time.sleep(0.15)
