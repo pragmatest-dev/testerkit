@@ -301,8 +301,12 @@ Some readings are shown and not judged: where the limit has bands, is calculated
 call or differs between parts, and where the value is only recorded. The History tab gives their
 range.
 
-Readings in another unit are converted to the limit's unit, and left out when the two do not
-compare. Runs on simulated instruments count like any other. The readings are read in the
+A run compares the number a test records and does not convert units. A reading recorded in
+another unit than the limit's is therefore drawn, converted to the limit's unit, and not judged:
+it counts in neither **Would fail** nor **Would pass**, and a line says how many, as in
+**3 units recorded in mV are not judged**. When every unit is in another unit there is no
+verdict. A reading in a unit that does not convert, such as amperes for volts, is not drawn.
+Against a limit with no unit, the recorded number is judged. Runs on simulated instruments count like any other. The readings are read in the
 background when you open a step, and again when a run ends. When there are too many to read,
 the panel says **too many readings to show here**, and when they cannot be read,
 **Past results cannot be read.** Readings of a renamed step or sequence, and of a measurement

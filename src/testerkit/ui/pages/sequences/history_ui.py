@@ -161,10 +161,14 @@ class HistoryPage(SweepPage):
                 pass  # a step without history shows no number
             elif m.bound is None:
                 why(_range_line(found))
+            elif not found.units:
+                why(_unjudged_line(found))
             else:
                 with hit("tk-lk tk-would", lambda: self.frame.panel.select("hist")) as link:
                     _would(found)
                 link.props["aria-label"] = f"{m.name}: history"
+        if found.units and found.unjudged and not line:
+            why(_unjudged_line(found))
         if swept and m.bound is not None and (found.marks or step not in self.past):
             why("worst vector of each run")
 
@@ -197,10 +201,13 @@ class HistoryPage(SweepPage):
         if m.bound is None:
             why(_range_line(found))
             return
+        if not found.units:
+            why(_unjudged_line(found))
+            return
         saved = self.saved.get((row.name, m.name))
         before = None
         if saved is not None and saved != m.bound:
-            before = readings.judge(history, saved, m.raw_unit)
+            before = readings.judge(history, saved, saved.unit or "")
         failing = [u for u in found.units if not u.passes]
         with el("div", "tk-verdict"):
             _would(found)
@@ -216,6 +223,8 @@ class HistoryPage(SweepPage):
                 self._unit_line(unit, found.unit, passed)
         if len(failing) > _LISTED:
             why(f"and {len(failing) - _LISTED} more")
+        if found.unjudged:
+            why(_unjudged_line(found))
 
     def _unit_line(self, unit: readings.Unit, shown: str, passed: set[str]) -> None:
         said = unit_text(shown)
@@ -245,6 +254,13 @@ def _range_line(found: readings.Judged) -> str:
     low, high = _number_text(min(found.marks)), _number_text(max(found.marks))
     units = count_text(len(found.units), "unit")
     return f"{low} to {high} {unit_text(found.unit)}".strip() + f" in the last {units}."
+
+
+def _unjudged_line(found: readings.Judged) -> str:
+    said = " or ".join(unit_text(u) for u in found.other_units)
+    units = count_text(found.unjudged, "unit")
+    verb = "is" if found.unjudged == 1 else "are"
+    return f"{units} recorded in {said} {verb} not judged"
 
 
 def _would(found: readings.Judged) -> None:

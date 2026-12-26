@@ -158,14 +158,43 @@ def test_a_full_answer_gives_no_readings(monkeypatch: pytest.MonkeyPatch) -> Non
     assert history.full and not history.readings
 
 
-def test_another_unit_is_converted_or_left_out(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_another_unit_is_converted_and_not_judged(monkeypatch: pytest.MonkeyPatch) -> None:
     rows = [
         _row("rail", 3300.0, measurement_unit="mV", run="a", uut_serial_number="a"),
         _row("rail", 1.0, measurement_unit="A", run="b", uut_serial_number="b"),
         _row("rail", 3.0, run="c", uut_serial_number="c"),
     ]
-    found = readings.judge(_read(monkeypatch, rows), Limit(high=3.2), "V")
-    assert found.marks == [3.3, 3.0] and len(found.units) == 2
+    history = _read(monkeypatch, rows)
+    found = readings.judge(history, Limit(high=3.2, unit="V"), "V")
+    # drawn converted; the run would compare 3300 with 3.2, so 3.3 V judges nothing here
+    assert found.marks == [3.3, 3.0]
+    assert [u.serial for u in found.units] == ["c"]
+    assert (found.unjudged, found.other_units) == (1, ["mV"])
+
+
+def test_a_limit_without_a_unit_judges_the_recorded_number(monkeypatch: pytest.MonkeyPatch) -> None:
+    history = _read(monkeypatch, [_row("rail", 3300.0, measurement_unit="mV")])
+    found = readings.judge(history, Limit(high=4000.0), "")
+    assert found.marks == [3300.0] and found.units[0].passes and not found.unjudged
+
+
+async def test_no_verdict_when_every_reading_is_in_another_unit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = [
+        _row("rail", 3300.0, measurement_unit="mV", run=f"r{n}", uut_serial_number=f"SN{n}")
+        for n in range(3)
+    ]
+    ws = _project(tmp_path, {"tests/test_board.py": _TEST, "sequences/seq.yaml": _SEQ})
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(session, "workspace", lambda _root: ws)
+    monkeypatch.setattr(readings, "MeasurementsQuery", _Store(rows))
+    async with user_simulation(root=_root) as user:
+        ui.page("/sequences/{sequence_id}/edit")(editor.sequence_editor_page)
+        await user.open("/sequences/seq/edit?select=s|rail")
+        await user.should_see("3 units recorded in mV are not judged", retries=50)
+        await user.should_not_see("Would pass")
+        await user.should_not_see("Would fail")
 
 
 # -- the page ------------------------------------------------------------------

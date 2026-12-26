@@ -63,7 +63,12 @@ class Judged(BaseModel):
     marks: list[float] = []
     """What the strip draws: with a limit one value for each run, else every reading."""
     units: list[Unit] = []
-    """One for each unit under test, the newest first."""
+    """One for each unit under test the limit judges, the newest first."""
+    unjudged: int = 0
+    """The units under test recorded in another unit than the limit's, which a run would not
+    compare as the strip draws them."""
+    other_units: list[str] = []
+    """The units those were recorded in."""
 
 
 def past_readings(step: str, sequence_id: str, names: Collection[str]) -> dict[str, History]:
@@ -139,13 +144,20 @@ def _history(
 
 
 def judge(history: History, bound: Limit | None, unit: str) -> Judged:
-    """The readings in ``unit`` (without one, in the newest reading's), those that do not convert
-    left out, and what ``bound`` makes of them; without a bound nothing is judged."""
-    unit = unit or next((r.unit for r in reversed(history.readings) if r.unit), "")
-    factors = {
-        recorded: kit.converted([1.0], recorded, unit)
-        for recorded in {r.unit for r in history.readings}
-    }
+    """The readings as numbers of ``unit`` (without one, of the newest reading's), those that
+    do not convert left out, and what ``bound`` makes of them; without a bound nothing is judged.
+
+    A run compares the number as recorded, so a reading in another unit than the limit's is
+    drawn and not judged. Against a limit without a unit, the recorded number is the one.
+    """
+    if bound is not None and not unit:
+        factors = {r.unit: [1.0] for r in history.readings}
+    else:
+        unit = unit or next((r.unit for r in reversed(history.readings) if r.unit), "")
+        factors = {
+            recorded: kit.converted([1.0], recorded, unit)
+            for recorded in {r.unit for r in history.readings}
+        }
     runs: defaultdict[str, list[tuple[Reading, float]]] = defaultdict(list)
     for reading in history.readings:  # oldest first
         for factor in factors[reading.unit]:
@@ -161,20 +173,32 @@ def judge(history: History, bound: Limit | None, unit: str) -> Judged:
         passes = COMPARATOR_CHECKS[bound.comparator.value](bound, value)
         return passes, min(rooms, default=None)
 
+    def worst(held: list[tuple[Reading, float]]) -> tuple[Reading, float]:
+        return min(held, key=lambda h: (seen(h[1])[0], seen(h[1])[1] or 0.0))
+
     marks: list[float] = []
-    units: dict[tuple[str, str], tuple[datetime, Unit]] = {}
+    units: dict[tuple[str, str], tuple[datetime, Unit | None, set[str]]] = {}
     for run, held in runs.items():
+        newest = held[-1][0]
+        judged = [h for h in held if bound is None or factors[h[0].unit] == [1.0]]
         if bound is None:
             marks += [value for _, value in held]
             reading, value = held[-1]
         else:
-            reading, value = min(held, key=lambda h: (seen(h[1])[0], seen(h[1])[1] or 0.0))
+            reading, value = worst(judged or held)
             marks.append(value)
-        passes, room = seen(value)
-        key = (reading.serial, "" if reading.serial else run)
-        newest = held[-1][0].time
-        if key not in units or units[key][0] < newest:
+        found = None
+        if judged:
+            passes, room = seen(value)
             found = Unit(serial=reading.serial, run=run, value=value, passes=passes, room=room)
-            units[key] = (newest, found)
+        key = (newest.serial, "" if newest.serial else run)
+        if key not in units or units[key][0] < newest.time:
+            units[key] = (newest.time, found, {r.unit for r, _ in held} if not judged else set())
     ordered = sorted(units.values(), key=lambda u: u[0], reverse=True)
-    return Judged(unit=unit, marks=marks, units=[u for _, u in ordered])
+    return Judged(
+        unit=unit,
+        marks=marks,
+        units=[found for _, found, _ in ordered if found is not None],
+        unjudged=sum(found is None for _, found, _ in ordered),
+        other_units=sorted({name for _, _, names in ordered for name in names}),
+    )
