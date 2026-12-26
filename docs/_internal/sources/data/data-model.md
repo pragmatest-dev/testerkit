@@ -1,5 +1,5 @@
 # data/data-model
-Checked: 7ae39de0
+Checked: d23454b9
 Code:
 - examples/04-sequence/sequences/rail.yaml
 - examples/04-sequence/sequences/flow.yaml

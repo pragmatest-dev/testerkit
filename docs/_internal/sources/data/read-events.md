@@ -1,5 +1,5 @@
 # data/read-events
-Checked: 9edc7f8b
+Checked: f58d46fe
 Code:
 - src/testerkit/data/event_store.py
 - src/testerkit/queries.py

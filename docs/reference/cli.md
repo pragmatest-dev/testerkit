@@ -1156,8 +1156,8 @@ Show current MCP server configuration.
 | Code | Meaning |
 |---|---|
 | `0` | Success |
-| `1` | General error (invalid options, missing files, validation failures) |
-| `2` | Command not found / usage error (Click standard) |
+| `1` | The command ran and failed: a run that is not found, or a file with a problem |
+| `2` | The command did not run: an unknown command or option, or a value that it does not take, such as a path that does not exist |
 
 ## Related pages
 

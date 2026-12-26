@@ -1,5 +1,5 @@
 # runs/stop-a-run
-Checked: 9edc7f8b
+Checked: d23454b9
 Code:
 - src/testerkit/pytest_plugin/stop_signals.py
 - src/testerkit/pytest_plugin/sequence_cleanup.py

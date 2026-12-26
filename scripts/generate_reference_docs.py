@@ -1833,21 +1833,30 @@ _HTTP_PAGE_SECTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 _HTTP_CONVENTIONS = [
-    "Every route is under `/api` and reads and writes JSON.",
+    "Every route is under `/api`. It reads and writes JSON, except a route that sends a saved file "
+    "or a web page.",
     "A query parameter the route does not list is refused with `400`.",
     "A list that takes `limit` returns at most that many rows.",
     "Every error is an `application/problem+json` body (RFC 9457).",
 ]
 
 _HTTP_STATUSES = [
-    ("400", "a query parameter the route does not take"),
+    ("400", "a query parameter or a type that the route does not take"),
     ("404", "what the request addresses does not exist"),
+    (
+        "409",
+        "a definition file that changed since it was read, or a channel read that mixes kinds "
+        "of sample",
+    ),
+    ("415", "a saved value of a kind that cannot be sent"),
+    ("416", "a `Range` header outside the file"),
     (
         "422",
         "the request is understood and its content cannot be used, or a definition file "
         "did not load",
     ),
     ("500", "an unexpected failure"),
+    ("502", "a saved value that could not be read"),
     ("503", "a launch that could not be started"),
 ]
 

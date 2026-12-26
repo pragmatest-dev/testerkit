@@ -46,7 +46,7 @@ ROW TRACE
 =========
 | Inventory Row | YAML Location | Verdict |
 |---|---|---|
-| Frequency option 506: 9 kHz – 6 GHz | rf_cw.signals.frequency.specs[0] | OK |
+| Frequency option 506: 9 kHz – 6 GHz | rf_cw.signals.frequency.bands[0] | OK |
 | Aging rate first year: 0.05 ppm/yr | rf_cw.attributes.aging_rate_first_year | WRONG — belongs on reference_clock |
 | ... | ... | ... |
 | 10 MHz ref out: ≥5 dBm, 50 Ω, BNC | NOT FOUND | MISSING |
