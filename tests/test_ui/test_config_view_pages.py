@@ -1,4 +1,4 @@
-"""The config pages only view (Y256): no New or Edit page, each detail page names its file,
+"""The config detail pages only view (Y256): each names its file and has no form of its own,
 and one broken station or part file leaves the fixture page, the part page and Launch working."""
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ async def test_view_pages_with_broken_files(project: Path) -> None:
     async with user_simulation(main_file=_MAIN) as user:
         await user.open("/stations/good")
         await user.should_see("stations/good.yaml", retries=50)
-        await user.should_not_see(kind=ui.button, content="Edit")
+        await user.should_see(kind=ui.button, content="Edit")
 
         paths = {getattr(route, "path", "") for route in app.routes}
         assert "/stations/{station_id}" in paths

@@ -569,7 +569,7 @@ class StepStarted(EventBase):
     input_units: dict[str, str] = Field(default_factory=dict)
 
     step_type: str | None = None
-    # "setup", "steps" or "cleanup": the list of its sequence the step sat in; None outside one.
+    # "setup", "main" or "cleanup": the list of its sequence the step sat in; None outside one.
     step_section: str | None = None
     step_target: str | None = None
 
@@ -694,7 +694,7 @@ class StepEnded(EventBase):
     output_source_methods: dict[str, str] = Field(default_factory=dict)
 
     step_type: str | None = None
-    # "setup", "steps" or "cleanup": the list of its sequence the step sat in; None outside one.
+    # "setup", "main" or "cleanup": the list of its sequence the step sat in; None outside one.
     step_section: str | None = None
     step_target: str | None = None
 

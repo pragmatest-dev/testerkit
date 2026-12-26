@@ -3,16 +3,23 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
-from testerkit.execution.sequence import effective_step
+from testerkit.execution.sequence import (
+    CodeLayers,
+    StepWarning,
+    check_sequence,
+    effective_step,
+)
 from testerkit.execution.sidecar import resolve_limit_config
 from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.enums import Comparator
+from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileStep
 from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, SequenceStep
 from testerkit.models.test_config import (
@@ -53,7 +60,7 @@ class TestDesignExample:
             ],
         }
         seq = SequenceConfig.model_validate({"id": "buck"} | data)
-        sweep = seq.steps[0].sweeps[0].root["load"]
+        sweep = seq.main[0].sweeps[0].root["load"]
         assert isinstance(sweep, GeneratorCall)
         assert sweep.name == "linear"
         assert sweep.args == {"start": 0, "stop": 1, "count": 3}
@@ -93,7 +100,8 @@ class TestSweepValues:
         assert "single-key" in _fail(SequenceSweepEntry, {"vin": {"linear": {}, "count": {}}})
 
     def test_equal_length_check_still_applies_to_lists(self):
-        assert "equal lengths" in _fail(SequenceSweepEntry, {"vin": [1, 2], "vout": [1]})
+        said = _fail(SequenceSweepEntry, {"vin": [1, 2], "vout": [1]})
+        assert "`vout` has 1, `vin` has 2" in said
 
     def test_unresolved_values_skip_the_length_check(self):
         SequenceSweepEntry.model_validate({"vin": [1, 2], "vout": {"param": "p"}})
@@ -239,7 +247,7 @@ class TestParamsAndSweeps:
         msg = _fail(SequenceStep, STEP | {"sweeps": [{"vin": [1, 2]}, {"vin": [3, 4]}]})
         assert "step 'rail'" in msg
         assert "vin" in msg
-        assert "more than one sweep layer" in msg
+        assert "more than one item under `sweeps:`" in msg
 
     def test_same_key_in_two_sequence_sweep_layers_fails(self):
         msg = _fail(
@@ -248,7 +256,7 @@ class TestParamsAndSweeps:
         )
         assert "the sequence" in msg
         assert "vin" in msg
-        assert "more than one sweep layer" in msg
+        assert "more than one item under `sweeps:`" in msg
 
     def test_distinct_keys_across_sweep_layers_pass(self):
         _step(sweeps=[{"vin": [1, 2]}, {"load": [3, 4]}])
@@ -355,6 +363,72 @@ def _seq(*steps: dict[str, Any]) -> SequenceConfig:
     return SequenceConfig.model_validate({"id": "s", "steps": list(steps)})
 
 
+def _records_rail(verify):
+    verify("v_rail", 3.3)
+
+
+def _records_names(verify, name):
+    verify(name, 3.3)
+
+
+def _binds_its_own(verify):
+    verify("v_rail", 3.3, characteristic="rail")
+
+
+def _bare_check(
+    func: Any = _records_rail,
+    *,
+    step: dict[str, Any] | None = None,
+    parts: int = 1,
+    code: CodeLayers | None = None,
+    profiled: dict[str, set[str]] | None = None,
+    limit: dict[str, Any] | None = None,
+) -> list[StepWarning]:
+    stated = {"limits": {"v_rail": limit or {"tolerance_pct": 3}}}
+    warned: list[StepWarning] = []
+    check_sequence(
+        _seq(STEP | stated | (step or {})),
+        Path("sequences/s.yaml"),
+        lambda _: (func, code or CodeLayers()),
+        parts=[PartDefinition(id="p", name="P")] * parts,
+        profiled_limits=profiled,
+        warned=warned,
+    )
+    return [w for w in warned if "tolerance" in w.problem]
+
+
+class TestBareTolerance:
+    """A limit that states only a tolerance is warned about where the run would refuse it."""
+
+    def test_warned_with_the_message_of_the_run(self):
+        [at_check] = _bare_check()
+        part = SimpleNamespace(part=PartDefinition(id="p", name="P"))
+        cfg = MeasurementLimitConfig(tolerance_pct=3)
+        with pytest.raises(ConfigError) as in_a_run:
+            resolve_limit_config(cfg, spec_ctx=part, params={}, name="v_rail")
+        assert at_check.step == "rail"
+        assert "`v_rail` states a tolerance but no `nominal`" in at_check.problem
+        assert at_check.fix == in_a_run.value.fix
+
+    @pytest.mark.parametrize(
+        "case",
+        [
+            {"parts": 0},  # no part is loaded, so the run records and judges nothing
+            {"step": {"characteristics": ["rail"]}},
+            {"code": CodeLayers(characteristics=["rail"])},
+            {"code": CodeLayers(partial=True)},
+            {"step": {"skip": True}},
+            {"limit": {"nominal": 3.3, "tolerance_pct": 3}},
+            {"limit": {"characteristic": "rail", "tolerance_pct": 3}},
+            {"profiled": {"rail": {"v_rail"}}},  # the profile's limit judges it
+            {"func": _records_names},  # the test may never record v_rail
+            {"func": _binds_its_own},
+        ],
+    )
+    def test_quiet_where_the_run_may_not_refuse(self, case):
+        assert not _bare_check(**case)
+
+
 class TestStepKinds:
     def test_design_example_validates(self):
         seq = _seq(
@@ -370,7 +444,7 @@ class TestStepKinds:
                 "auto_answer": 100,
             },
         )
-        lid, lux = seq.steps
+        lid, lux = seq.main
         assert isinstance(lid, PromptStep)
         assert lid.prompt.prompt_type == "confirm"
         assert lid.prompt.message == "Close the lid"
@@ -385,7 +459,7 @@ class TestStepKinds:
             {"name": "sub", "sequence": "other", "params": {"vin": 5}},
             {"name": "ask", "prompt": "go"},
         )
-        assert [type(s) for s in seq.steps] == [SequenceStep, CallStep, PromptStep]
+        assert [type(s) for s in seq.main] == [SequenceStep, CallStep, PromptStep]
 
     def test_call_step_keeps_only_what_the_callee_declares(self):
         seq = _seq(
@@ -400,7 +474,7 @@ class TestStepKinds:
                 "on_fail": "stop",
             }
         )
-        assert isinstance(seq.steps[0], CallStep)
+        assert isinstance(seq.main[0], CallStep)
 
     @pytest.mark.parametrize(
         ("field", "value"),
@@ -452,8 +526,8 @@ class TestStepKinds:
     def test_a_dumped_sequence_loads_back(self):
         seq = _seq(STEP, {"name": "sub", "sequence": "o"}, {"name": "ask", "prompt": "go"})
         again = SequenceConfig.model_validate({"id": "s"} | seq.model_dump(exclude_defaults=True))
-        assert [type(s) for s in again.steps] == [SequenceStep, CallStep, PromptStep]
-        assert list(seq.steps[0].model_dump(exclude_defaults=True)) == ["name", "test"]
+        assert [type(s) for s in again.main] == [SequenceStep, CallStep, PromptStep]
+        assert list(seq.main[0].model_dump(exclude_defaults=True)) == ["name", "test"]
 
 
 class TestPromptShape:
@@ -635,7 +709,7 @@ class TestPromptLoadErrors:
             "prompt": {"message": "m", "prompt_type": "choice", "choices": ["a", "b"]},
         }
         msg = _fail(SequenceConfig, {"id": "s", "steps": [step | {"auto_answer": "c"}]})
-        assert "stand-in answer 'c' is not one of the prompt's choices" in msg
+        assert "auto answer 'c' is not one of the prompt's choices" in msg
         _seq(step | {"auto_answer": "b"})
         _seq(step | {"auto_answer": {"param": "pick"}})
 
@@ -645,7 +719,7 @@ class TestAutoAnswerLoadErrors:
         seq = SequenceConfig.model_validate(
             {"id": "s", **(sequence_extra or {}), "steps": [STEP | step_extra]}
         )
-        step = seq.steps[0]
+        step = seq.main[0]
         assert isinstance(step, SequenceStep)
         return effective_step(seq, step)
 
@@ -677,12 +751,12 @@ class TestStepErrorsAreNeutralAndHaveAFix:
 
     def test_an_extra_key_on_a_prompt_step(self):
         error = self._error({"name": "p", "prompt": "ok", "limits": {"v": {"low": 1}}})
-        assert error.field == "steps.0.limits"
+        assert error.field == "steps.p.limits"
         assert error.fix
         assert "Fix:" in str(error)
 
     def test_a_step_name_with_a_slash(self):
         error = self._error({"name": "a/b", "test": "t.py::t"})
-        assert error.field == "steps.0.name"
+        assert error.field == "steps.a/b.name"
         assert error.fix
         assert "Fix:" in str(error)

@@ -37,15 +37,15 @@ With stand-ins for the instruments, the saved run shows for these steps:
 
 ```text
 Step Results:
-   2. rail_3v3 [steps]: passed (1 measurements)
-   3. rail_5v [steps]: passed (1 measurements)
+   2. rail_3v3 [main]: passed (1 measurements)
+   3. rail_5v [main]: passed (1 measurements)
 
 Measurements:
   v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at channel=1
   v_rail: 5.02 V [passed]  limit 4.9 to 5.1  at channel=2
 ```
 
-`[steps]` is the list the step is in. The numbers start at 2 because two setup steps come first.
+`[main]` is the list the step is in: results call the `steps` list `main`. The numbers start at 2 because two setup steps come first.
 
 ## Step name
 
@@ -120,8 +120,8 @@ steps:
 `testerkit show` prints the paths with `-v`, here for one step of each call:
 
 ```text
-   3. cold/rail_3v3 [steps]: passed (1 measurements)
-  10. warm/rail_3v3 [steps]: passed (1 measurements)
+   3. cold/rail_3v3 [main]: passed (1 measurements)
+  10. warm/rail_3v3 [main]: passed (1 measurements)
 ```
 
 A name can't contain `/`, because the path uses it.

@@ -149,7 +149,7 @@ class StepRow(BaseModel):
     step_retry: int | None = None
     markers: str | None = None
     step_type: str | None = None
-    # Which list of its sequence the step sat in: ``setup``, ``steps`` or ``cleanup``; None for
+    # Which list of its sequence the step sat in: ``setup``, ``main`` or ``cleanup``; None for
     # a plain pytest run and for a run recorded before the column existed.
     step_section: str | None = None
     step_target: str | None = None
@@ -263,7 +263,7 @@ class StepsQuery:
             include_incomplete: Default ``False`` — only finalized
                 steps: ended, or skipped from the plan, or running when the run was
                 aborted. UI live views pass ``True`` to surface in-flight steps.
-            step_section: Only steps of this section (``setup``, ``steps`` or
+            step_section: Only steps of this section (``setup``, ``main`` or
                 ``cleanup``), or of any of a list of them.
         """
         this_run = in_run(run_id, self._query_dicts)

@@ -7,6 +7,7 @@ not physical things); the observed side doesn't fit cleanly there and
 is intentionally not surfaced.
 """
 
+from pathlib import Path
 from typing import Any
 
 from nicegui import ui
@@ -15,6 +16,8 @@ from testerkit.models.asset import Asset
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import DefinitionScan
 from testerkit.store import scan_assets, scan_catalog_entries
+from testerkit.ui.editor import session
+from testerkit.ui.pages.instruments.editor import new_instrument
 from testerkit.ui.shared.components import (
     HeaderProblems,
     data_table,
@@ -61,6 +64,7 @@ def instruments_page(filter: str = "All", status: str = ""):
         page_header(
             "Instruments",
             icon="precision_manufacturing",
+            actions=[("New", "add", _new_instrument)],
             problems=HeaderProblems(
                 total=len(catalog_scan.problems) + len(asset_scan.problems),
                 active=problems_only,
@@ -84,6 +88,10 @@ def instruments_page(filter: str = "All", status: str = ""):
                 _render_catalog_tab(catalog_scan, problems_only)
             with ui.tab_panel(inventory_tab):
                 _render_inventory_tab(active_filter, asset_scan, problems_only)
+
+
+def _new_instrument() -> None:
+    new_instrument(session.workspace(Path.cwd()), Path.cwd())
 
 
 def _render_catalog_tab(scan: DefinitionScan[InstrumentDefinition], problems_only: bool):
@@ -158,6 +166,10 @@ def _render_inventory_tab(active_filter: str, scan: DefinitionScan[Asset], probl
         definition_problem_lines([p for p in problems if p.file not in shown], kind=kind)
         shown.update(p.file for p in problems)
 
+    with ui.row().classes("w-full justify-end"):
+        ui.button("Edit", icon="edit", on_click=lambda: ui.navigate.to("/assets/edit")).props(
+            "color=primary dense"
+        )
     if not rows_data and not scan.problems:
         with ui.card().classes("w-full bg-blue-50 border-blue-200"):
             with ui.card_section():

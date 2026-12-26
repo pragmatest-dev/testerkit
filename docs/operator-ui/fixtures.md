@@ -19,7 +19,9 @@ A fixture's own page names the parts and stations it is for, with **any** when t
 - Click a configured fixture to open its page. An observed one has no page.
 - Click the part's name to open the part, or **View Station** to open a station.
 
-You can't change a fixture here. **File to edit** names its file.
+- Click **New** on the list, or **Edit** on a fixture's page, to open the [fixture editor](fixture-editor.md).
+
+**File to edit** names its file.
 
 ## Filters
 

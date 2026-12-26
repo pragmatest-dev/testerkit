@@ -56,7 +56,7 @@ The start is refused if connecting raises an error, or if an instrument [clearly
 
 ## Steps
 
-With the first test or pytest fixture, the [run starts](runs.md#run-start). From here on there is a run, even without readings. Units tested side by side get [a run each](../fixtures/sites.md). The tests are the run's [steps](../sequences/steps.md), four in the example. pytest counts six items because one step runs at three input voltages.
+With the first test or pytest fixture, the [run starts](runs.md#run-start). From here on there is a run, even without readings. Units tested side by side get [a run each](../fixtures/sites.md). The tests are the run's [main](../sequences/steps.md), four in the example. pytest counts six items because one step runs at three input voltages.
 
 - **After a failed step,** the next one starts by default. A failed [setup step](../sequences/setup-and-cleanup.md) is different: the main steps are skipped.
 - **After an error,** such as a multimeter that stops answering, the remaining steps of a sequence don't start by default. Without a sequence, the remaining tests still run.

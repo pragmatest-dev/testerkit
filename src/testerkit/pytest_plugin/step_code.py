@@ -17,9 +17,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution.sequence import CodeLayers
+from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.test_config import (
     MeasurementLimitConfig,
     PromptConfig,
@@ -32,8 +34,10 @@ __all__ = [
     "code_layers",
     "entries_from_marks",
     "import_step_test",
+    "marker_limit",
     "marks_of",
     "parametrize_sweep",
+    "step_file",
 ]
 
 
@@ -113,6 +117,16 @@ def parametrize_sweep(mark: pytest.Mark, test: str) -> SweepEntry:
     return SweepEntry.model_validate(columns)
 
 
+def marker_limit(spec: Any, test: str, name: str) -> MeasurementLimitConfig:
+    """One ``testerkit_limits`` entry; a bad one names the test, measurement and field."""
+    try:
+        return MeasurementLimitConfig.model_validate(spec)
+    except ValidationError as exc:
+        error = config_error_from_validation(exc, None)
+        field = ".".join(part for part in (f"limits.{name}", error.field) if part)
+        raise ConfigError(field=f"{test}: {field}", problem=error.problem, fix=error.fix) from exc
+
+
 def code_layers(marks: Iterable[pytest.Mark], test: str) -> CodeLayers:
     """Read *marks* (module, class, then function; later wins) into one :class:`CodeLayers`."""
     layers = CodeLayers()
@@ -122,9 +136,15 @@ def code_layers(marks: Iterable[pytest.Mark], test: str) -> CodeLayers:
             for name, spec in mark.kwargs.items():
                 layers.limits[name] = (
                     spec
-                    if isinstance(spec, MeasurementLimitConfig)
-                    else MeasurementLimitConfig.model_validate(spec)
+                    if spec is None or isinstance(spec, MeasurementLimitConfig)
+                    else marker_limit(spec, test, name)
                 )
+        elif mark.name == "testerkit_characteristics":
+            found = mark.args[0] if len(mark.args) == 1 else mark.args
+            if isinstance(found, list | tuple):
+                layers.characteristics = [str(c) for c in found]
+            else:
+                layers.characteristics = [str(found)]
         elif mark.name == "testerkit_prompts":
             for name, spec in mark.kwargs.items():
                 layers.prompts[name] = (
@@ -148,6 +168,20 @@ def marks_of(obj: Any) -> list[pytest.Mark]:
         return []
     items = value if isinstance(value, (list, tuple)) else [value]
     return [getattr(m, "mark", m) for m in items if hasattr(m, "name")]
+
+
+def step_file(target: str, root: Path) -> Path:
+    """The file of a ``path/to/file.py`` or ``package.module`` reference, without importing it
+    (a dotted name does import its parent packages)."""
+    if "/" in target or target.endswith(".py"):
+        file = (root / target).resolve()
+        if not file.is_file():
+            raise LookupError(f"no file {target}")
+        return file
+    spec = importlib.util.find_spec(target)
+    if spec is None or spec.origin is None or not spec.origin.endswith(".py"):
+        raise LookupError(f"no module {target}")
+    return Path(spec.origin).resolve()
 
 
 def import_step_test(ref: str, root: Path) -> tuple[Callable[..., Any], list[pytest.Mark]]:

@@ -37,6 +37,7 @@ See [Sequences](../sequences/sequences.md).
 | <a id="cleanup"></a>`cleanup` | list of [step](#step-keys) | `[]` |  |  |
 | <a id="description"></a>`description` | text |  |  |  |
 | <a id="limits"></a>`limits` | map of name to [limit](limit-fields.md) | `{}` |  |  |
+| <a id="main"></a>`main` | list of [step](#step-keys) | `[]` |  |  |
 | <a id="marks"></a>`marks` | list of map of name to any value | `[]` |  |  |
 | <a id="mocks"></a>`mocks` | list of [mock keys](#mock-keys) | `[]` |  |  |
 | <a id="on_error"></a>`on_error` | text |  | `continue`, `stop` |  |
@@ -47,7 +48,6 @@ See [Sequences](../sequences/sequences.md).
 | <a id="retry"></a>`retry` | [retry keys](#retry-keys) |  |  |  |
 | <a id="roles"></a>`roles` | list of text | `[]` |  |  |
 | <a id="setup"></a>`setup` | list of [step](#step-keys) | `[]` |  |  |
-| <a id="steps"></a>`steps` | list of [step](#step-keys) | `[]` |  |  |
 | <a id="sweeps"></a>`sweeps` | list of [sweep entry](#sweep-entries) | `[]` |  |  |
 | <a id="timeout_seconds"></a>`timeout_seconds` | number |  |  |  |
 

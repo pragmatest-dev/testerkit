@@ -47,6 +47,7 @@ Claims:
 - "shows where each limit comes from", "Neither lists a limit that only a marker or a verify call states": src/testerkit/api/config_lists.py, profile_detail, _step_view, _assume_code; src/testerkit/ui/pages/profiles/detail.py
 - not on the page: the old log's exception "tighter guardband wins" has no code; guardband_pct is a field of a limit and is replaced with it (src/testerkit/execution/sidecar.py)
 Runs (copies of examples 03 and 05, instruments simulated):
+- null under limits with nothing to remove: testerkit validate accepts it (#255)
 - the page's files; pytest, --sequence rail, --test-profile tight: limits 3.2 to 3.4, 3.25 to 3.35, 3.28 to 3.32; testerkit show and testerkit profile show tight --json: the output on the page
 - tight with only {high: 3.32}: limit <= 3.32, no unit
 - the top of the sequence against a marker: the sequence's limit; a module marker against the test's own: the test's own

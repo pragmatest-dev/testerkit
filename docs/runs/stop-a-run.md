@@ -104,9 +104,9 @@ Except in the last case, TesterKit also calls `disconnect()` or `close()` on the
 $ testerkit show ef75dc24-38d5
   Outcome: terminated
    0. power_on [setup]: done
-   1. soak [steps]: terminated
+   1. soak [main]: terminated
       KeyboardInterrupt
-   2. final_check [steps]: never_ran
+   2. final_check [main]: never_ran
       not started: stopped with Ctrl-C
    3. power_off [cleanup]: done
 ```

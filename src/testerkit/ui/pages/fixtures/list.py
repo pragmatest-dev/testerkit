@@ -5,6 +5,7 @@ from typing import Any
 from nicegui import ui
 
 from testerkit.store import scan_fixtures, scan_parts
+from testerkit.ui.pages.fixtures.editor import open_new_fixture
 from testerkit.ui.shared.components import (
     HeaderProblems,
     data_table,
@@ -54,6 +55,7 @@ def fixtures_page(filter: str = "All", status: str = ""):
             "Test Fixtures",
             icon="hub",
             badge=f"{len(rows_data)} fixtures",
+            actions=[("New", "add", open_new_fixture)],
             problems=HeaderProblems(len(scan.problems), problems_only, lambda: _toggle_problems()),
         )
 
@@ -69,8 +71,8 @@ def fixtures_page(filter: str = "All", status: str = ""):
                     "instrument names."
                 ).classes("text-slate-500 mt-2")
                 ui.label(
-                    "Add fixtures/<id>.yaml. For a fixture with a controller or built-in "
-                    "instruments, run `testerkit fixture setup <id>`."
+                    "Press New, or add fixtures/<id>.yaml. For a fixture with a controller "
+                    "or built-in instruments, run `testerkit fixture setup <id>`."
                 ).classes("text-sm text-slate-500 mt-4")
             return
 

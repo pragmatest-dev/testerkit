@@ -22,12 +22,14 @@ Claims:
 - what a call takes: src/testerkit/models/test_config.py, Limit, extra forbid (issue 159)
 - the call over all others: src/testerkit/execution/run_scope.py, _resolve_measurement_limit (issue 99); the rest: configuration/setting-precedence
 - no limit, the phase decides: src/testerkit/execution/verify.py, _record_unjudged, _require_limit; the reason: Y124
+- refused limits: src/testerkit/models/test_config.py, src/testerkit/models/bounds.py (#86)
 - null: src/testerkit/execution/verify.py, _perform_verify (removed); src/testerkit/store.py, merge_definition (issues 213 and 255); a limit in the call is taken before the removal is looked at
 - the saved ends of a tolerance or guardband: src/testerkit/execution/sidecar.py, _window_limit, _resolve_single; src/testerkit/data/measurement_text.py, limit_text
 Runs (copies of the examples, instruments simulated):
 - 3.20, 3.31 and 3.41 V through examples/02-verify: passed, passed, failed with the message on the page
 - the first example: 3.31 V [passed], limit 3.2 to 3.4
-- profiles/open.yaml over a limit at the top of the sequence: 3.31 [done]; over a limit only on the step: refused at collection
+- profiles/open.yaml over a limit at the top of the sequence: 3.31 [done]; over a limit only on the step: allowed (#255), tests/test_e2e and the validate run below
+- low above high, a negative tolerance, both tolerances, guardband 150 in a sequence: testerkit validate, the messages on the page
 - {} and {unit: V}: every value passes in a call, an error in a marker, a sequence or a profile
 - unit Vv in a profile: refused before the first test
 - 0.06 with {high: 50, unit: mV}: passed

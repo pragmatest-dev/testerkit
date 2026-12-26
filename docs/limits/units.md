@@ -81,7 +81,7 @@ A project unit has no conversion factor, because a wrong factor would change ver
 In a sequence or a [profile](../profiles/profiles.md), an unknown unit stops the run before the first test. `testerkit validate` finds it too:
 
 ```text
-sequences/ripple.yaml: steps.0.limits.ripple.unit: unknown unit 'mvpp'
+sequences/ripple.yaml: steps.ripple.limits.ripple.unit: unknown unit 'mvpp'
   Fix: add it under `units:` in testerkit.yaml
 ```
 

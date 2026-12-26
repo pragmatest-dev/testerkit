@@ -18,7 +18,7 @@ steps:
       limit: {nominal: "green"}
 ```
 
-The file is a [sequence](../sequences/sequences.md), a list of [steps](../sequences/steps.md) to run in order. It is an addition to the [`04-sequence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/04-sequence). The first step runs a test from the example, which switches on a [mock](../stations/mocks.md) supply, leaves it on, and checks the 3.3 V supply rail. In the terminal, the prompt looks like this, with option 2 typed:
+The file is a [sequence](../sequences/sequences.md), a list of [main](../sequences/steps.md) to run in order. It is an addition to the [`04-sequence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/04-sequence). The first step runs a test from the example, which switches on a [mock](../stations/mocks.md) supply, leaves it on, and checks the 3.3 V supply rail. In the terminal, the prompt looks like this, with option 2 typed:
 
 ```text
 [Prompt] What colour is the status LED?
@@ -57,11 +57,11 @@ def test_reset_line(prompt, measure, dmm) -> None:
 
 `testerkit_prompts` is a [marker](https://docs.pytest.org/en/stable/how-to/mark.html), a label above a test, and gives the prompt its name, `hold_reset`. `prompt` is a [fixture](tests.md#arguments) from TesterKit: it asks, waits and returns the answer. `measure`, also from TesterKit, saves a reading without judging it. `dmm` is a fixture from the example's `conftest.py`, pytest's file for shared definitions, and gives the mock multimeter. Start this test with `--no-sequence`: the example otherwise runs only the tests of its default sequence.
 
-The marker takes the same settings as the `prompt` of a step, `limit` included.
+The marker takes the same settings as the `prompt` of a step, `limit` included. The message must have text.
 
 ## Judged answers
 
-With a `limit`, the answer is judged. A number is compared with a [limit](../limits/limits.md) like any reading, and is saved as a [measurement](measurements.md). A choice or a text is compared with the text in `nominal`. A `confirm` takes no limit.
+With a `limit`, the answer is judged. A number is compared with a [limit](../limits/limits.md) like any reading, and is saved as a [measurement](measurements.md). A choice or a text is compared with the text in `nominal`. A `confirm` takes no limit, and a limit with nothing to judge by, such as `{}`, is refused.
 
 An answer that misses the limit is saved, and the step fails. By default, later steps still run. In a test, `prompt` fails the test at that line. For the amber LED, TesterKit's `show` command prints, among other lines:
 

@@ -16,6 +16,7 @@ Claims:
 - the preview of vectors: src/testerkit/execution/sequence.py, check_sequence
 - "without your comments": src/testerkit/cli/sequence.py, sequence_show
 Runs (a copy of examples/04-sequence):
+- testerkit validate on a copy of examples/04-sequence: the pass-by-pass preview and the warning for an argument with no value
 - pytest -v with default_sequence, pytest --sequence rail: 7 passed, 1 rerun
 - testerkit validate, sequence list, sequence show rail: the output on the page
 - without the sweeps of rail_holds_across_input: validate OK, the run stops with the message on the page

@@ -103,7 +103,7 @@ class StepView(BaseModel):
     step_name: str
     step_index: int
     step_path: str = ""
-    # "setup", "steps" or "cleanup" for a sequence run; None for plain pytest and older runs.
+    # "setup", "main" or "cleanup" for a sequence run; None for plain pytest and older runs.
     step_section: str | None = None
     # 0 for the first attempt; each attempt is its own entry.
     step_retry: int = 0

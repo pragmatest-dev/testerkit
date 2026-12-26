@@ -6,6 +6,7 @@ import difflib
 import warnings
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Self
 
 
 class ConfigError(ValueError):
@@ -27,6 +28,12 @@ class ConfigError(ValueError):
         self.fix = fix
         super().__init__(self._render())
 
+    def relocated(self, *, file: Path | None) -> Self:
+        """This error naming *file*, of the same class."""
+        return type(self)(
+            file=file, line=self.line, field=self.field, problem=self.problem, fix=self.fix
+        )
+
     def _render(self) -> str:
         location = ""
         if self.file is not None:
@@ -43,6 +50,38 @@ class ConfigError(ValueError):
         return text
 
 
+class ImpossibleValue(ConfigError):
+    """A value that can never be right: a load refuses it, and so does an editor when it is
+    typed. ``every`` is each one the same load found, this one included."""
+
+    every: list[ImpossibleValue]
+    #: Whether the load found nothing else wrong, so an editor can show the file.
+    alone: bool = True
+
+    def __init__(
+        self,
+        *,
+        problem: str,
+        file: Path | None = None,
+        line: int | None = None,
+        field: str | None = None,
+        fix: str | None = None,
+    ) -> None:
+        super().__init__(problem=problem, file=file, line=line, field=field, fix=fix)
+        self.every = [self]
+
+    def relocated(self, *, file: Path | None) -> Self:
+        found = super().relocated(file=file)
+        found.every = [found, *self.every[1:]]
+        found.alone = self.alone
+        return found
+
+
+class EmptyRoute(ImpossibleValue):
+    """A switch route that closes no channel. An editor lets it stand while a switch has just
+    been picked and no channel typed yet."""
+
+
 class ConnectFailure(ConfigError):
     """A role reached by name could not connect (unreachable, bad address, driver error).
 
@@ -54,7 +93,7 @@ def with_file(exc: ConfigError, file: Path) -> ConfigError:
     """*exc*, naming *file* when it names none."""
     if exc.file is not None:
         return exc
-    return ConfigError(file=file, line=exc.line, field=exc.field, problem=exc.problem, fix=exc.fix)
+    return exc.relocated(file=file)
 
 
 class ConfigWarning(UserWarning):

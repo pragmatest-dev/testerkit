@@ -21,9 +21,9 @@ class TestSwitchRoute:
         route = SwitchRoute(switch_role="relay_board", channels=["ch1", "ch2", "ch3"])
         assert len(route.channels) == 3
 
-    def test_empty_channels_allowed(self):
-        route = SwitchRoute(switch_role="matrix", channels=[])
-        assert route.channels == []
+    def test_empty_channels_refused(self):
+        with pytest.raises(ValidationError, match="closes no channel"):
+            SwitchRoute(switch_role="matrix", channels=[])
 
     def test_missing_switch_role_raises(self):
         with pytest.raises(ValidationError):

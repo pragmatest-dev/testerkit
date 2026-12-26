@@ -584,7 +584,9 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "sbom.py": "reads one run file by path",
     "pytest_plugin/run_records.py": "lists the machine lock directory's run records, not data",
     "data/_session_members.py": "lists the sessions' member lock files, not data",
+    "editing.py": "stamps the project's config and code files; skips the data folder",
     "execution/role_clashes.py": "finds the project's conftest.py files; skips the data folder",
+    "execution/test_source.py": "lists the installed source files that define fixtures, not data",
     "execution/dead_output.py": "lists this process's open file descriptors, not data",
     # Forwarder: reads the window of recent date folders (looked up by name from a
     # per-store watermark); the first pass, with no watermark, reconciles once.
@@ -596,8 +598,10 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "benchmark/runner.py": "benchmark storage footprint",
     # Not data folders: configuration, documentation, skills, dashboards, locks.
     "store.py": "YAML configuration folders",
+    "utils/pending.py": "YAML configuration folders, with unsaved changes over them",
     "init.py": "project scaffolding",
     "execution/profile_steps.py": "test source files, read to match profile keys",
+    "ui/pages/sequences/library.py": "test source files, listed for what a sequence can add",
     "cli/validate.py": "YAML sequences",
     "cli/docs_cmd.py": "shipped docs",
     "cli/setup_cmd.py": "shipped skills",

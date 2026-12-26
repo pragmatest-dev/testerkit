@@ -21,9 +21,10 @@ A station with only some of the capabilities isn't on that tab. `/parts/<part>/s
 ## Actions
 
 - Click a configured part to open its page. An observed one has no page.
+- Click **New** on the list, or **Edit** on a part's page, to open the [part editor](part-editor.md).
 - Click **View** on a compatible station to open that station.
 
-You can't change a part here. **File to edit** names its file.
+**File to edit** names the part's file.
 
 ## Filters
 
@@ -50,7 +51,7 @@ stations:
 
 ## Empty state
 
-"No parts configured or observed." asks you to add a file in `parts/`.
+"No parts configured or observed." asks you to press **New** or to add a file in `parts/`.
 
 ## Related pages
 

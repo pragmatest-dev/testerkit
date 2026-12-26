@@ -28,7 +28,7 @@ These are the two lists of the [power board sequence](sequences.md#setup-steps-c
 
 The lists run in this order, wherever they are in the file. Each holds the same [types of step](sequences.md#step-types), and a step has its own outcome and time in all of them.
 
-The saved results name the list in the field `step_section`: `setup`, `steps` or `cleanup`. `testerkit show` prints it in brackets.
+The saved results name the list in the field `step_section`: `setup`, `main` or `cleanup`. `main` is the `steps` list, with either word in the file. `testerkit show` prints the name in brackets.
 
 If you [run only some steps](step-selection.md), for example with `-k rail_3v3`, setup and cleanup still run.
 
@@ -41,9 +41,9 @@ Step Results:
    0. connect_uut [setup]: done
       observed connect_uut=True
    1. power_on [setup]: done
-   2. rail_3v3 [steps]: errored
+   2. rail_3v3 [main]: errored
       OSError: simulated VISA timeout
-   3. rail_5v [steps]: never_ran
+   3. rail_5v [main]: never_ran
       not started: run stopped after `rail_3v3` errored (on_error: stop)
    4. power_off [cleanup]: done
 ```
@@ -51,7 +51,7 @@ Step Results:
 With `power_off` as the last entry of `steps`, the same error leaves the supply on. The last line is then:
 
 ```text
-   4. power_off [steps]: never_ran
+   4. power_off [main]: never_ran
       not started: run stopped after `rail_3v3` errored (on_error: stop)
 ```
 

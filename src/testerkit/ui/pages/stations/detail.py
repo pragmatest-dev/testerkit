@@ -1,5 +1,7 @@
 """Station detail page."""
 
+from urllib.parse import quote
+
 from nicegui import ui
 
 from testerkit.config_errors import ConfigError
@@ -58,11 +60,17 @@ def _render_station_detail(station_id: str, config):
                 with ui.row().classes("items-center gap-4"):
                     ui.label("Station Information").classes("text-lg font-semibold")
                     _render_last_run(station_id)
-                ui.button(
-                    "Back",
-                    icon="arrow_back",
-                    on_click=lambda: ui.navigate.to("/stations"),
-                ).props("flat")
+                with ui.row().classes("gap-2"):
+                    ui.button(
+                        "Edit",
+                        icon="edit",
+                        on_click=lambda: ui.navigate.to(f"/stations/{quote(station_id)}/edit"),
+                    ).props("color=primary dense")
+                    ui.button(
+                        "Back",
+                        icon="arrow_back",
+                        on_click=lambda: ui.navigate.to("/stations"),
+                    ).props("flat")
 
         with ui.card_section():
             with ui.grid(columns=3).classes("gap-6"):

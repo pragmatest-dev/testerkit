@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, ImpossibleValue
 from testerkit.models.enums import canonical_instrument_type
 
 _ROLE_KEY_REPLACEMENTS = {
@@ -64,6 +64,23 @@ class StationInstrumentConfig(BaseModel):
     @classmethod
     def _canonical_type(cls, value: str | None) -> str | None:
         return None if value is None else canonical_instrument_type(value)
+
+    @model_validator(mode="after")
+    def _spread_is_not_negative(self) -> Self:
+        for method, answer in self.mock_config.items():
+            if not (isinstance(answer, dict) and "nominal" in answer):
+                continue
+            sigma = answer.get("sigma")
+            if isinstance(sigma, int | float) and sigma < 0:
+                raise ImpossibleValue(
+                    field=f"mock_config.{method}.sigma",
+                    problem=(
+                        f"`sigma: {sigma:g}` is below zero; the spread of a simulated reading "
+                        "is 0 or more"
+                    ),
+                    fix=f"write `sigma: {-sigma:g}`, or remove it for the same answer every time",
+                )
+        return self
 
     @model_validator(mode="after")
     def type_or_definition_required(self) -> Self:

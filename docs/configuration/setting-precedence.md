@@ -60,11 +60,11 @@ Every other setting is replaced whole. A step with one entry under `mocks` (valu
 
 ## Setting removal
 
-- `v_rail: null` under `limits` removes the limit: the reading is saved without being judged. `null` also removes an entry of `params` or `prompts`.
+- `v_rail: null` under `limits` records the reading without judging it. It removes a limit of a weaker place, and is allowed when there is none. `null` also removes an entry of `params` or `prompts`.
 - An empty list, such as `mocks: []`, clears the list. `marks: []` leaves the test's own pytest markers.
 - `null` for `retry` (repeats after a failure), `on_fail`, `on_error` or `timeout_seconds` brings back TesterKit's default.
 
-**In a sequence run, `null` removes only an entry from the marker or the top of the sequence.** If neither has it, the run stops before the first test. For a profile to remove a limit that only the step states, move it to the top of the sequence, where it applies to each step with that reading.
+**Under `params` and `prompts` there must be an entry to remove,** from the marker or the top of the sequence. In a sequence run, otherwise the run stops before the first test.
 
 ## Exceptions
 

@@ -13,8 +13,6 @@ from __future__ import annotations
 import argparse
 import ast
 import functools
-import importlib
-import importlib.util
 import inspect
 import os
 import shlex
@@ -42,6 +40,7 @@ from testerkit.config_errors import (
     ConfigWarning,
     did_you_mean,
     show_config_warning,
+    with_file,
 )
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._collection_indices import StepKey, assign_indices
@@ -165,8 +164,11 @@ from testerkit.execution.sequence import (
     stated_fields,
     step_level,
     step_requires,
+    step_test_error,
     sweep_definitions,
     swept_names,
+    unfilled_arguments,
+    unknown_sweep,
     unmet_requirement,
     unused_params,
 )
@@ -328,7 +330,12 @@ from testerkit.pytest_plugin.sequence_levels import (
     levels_of,
     with_support,
 )
-from testerkit.pytest_plugin.step_code import code_layers, entries_from_marks, marks_of
+from testerkit.pytest_plugin.step_code import (
+    code_layers,
+    entries_from_marks,
+    marks_of,
+    step_file,
+)
 from testerkit.pytest_plugin.stop_signals import (
     STOP_SIGNALS_KEY,
     STOP_SIGNALS_PLUGIN,
@@ -1722,7 +1729,8 @@ def _check_limit_names(session: pytest.Session) -> None:
         names = {n for m in own if m.name == "testerkit_limits" for n in m.kwargs}
         if not names:
             continue
-        limits = limits_of(item)[0]
+        with _config_errors_as_usage():
+            limits = limits_of(item)[0]
         parent = item.parent
         matrix = parent.stash.get(VECTORS_MATRIX_KEY, {}) if parent is not None else {}
         supplied = dict(item_vector_params(item))
@@ -2204,7 +2212,7 @@ def _build_collected_items(
 
 
 def _item_section(item: pytest.Item) -> str | None:
-    """The list of its sequence a step item sits in (``setup``, ``steps`` or ``cleanup``); None
+    """The list of its sequence a step item sits in (``setup``, ``main`` or ``cleanup``); None
     for a plain pytest test."""
     levels = levels_of(item)
     return levels[-1].section if levels else None
@@ -2348,7 +2356,8 @@ def _enforce_judged_once(item: pytest.Item) -> None:
     judging = [
         m for m in item.iter_markers() if m.name in ("testerkit_limits", "testerkit_prompts")
     ]
-    layers = code_layers(judging, item.name)
+    with _config_errors_as_usage():
+        layers = code_layers(judging, item.nodeid)
     try:
         check_prompt_limits(layers.prompts, layers.limits)
     except ConfigError as exc:
@@ -3223,7 +3232,7 @@ def warn_unreserved_support_roles(session: pytest.Session, shared: Iterable[str]
     unnamed: dict[str, set[str]] = {}
     for item in session.items:
         levels = levels_of(item)
-        if not levels or levels[-1].section == "steps":
+        if not levels or levels[-1].section == "main":
             continue
         groups = [c["group"] for c in _containers_for(item) if c["group"] is not None]
         named = set(groups[-1].reserve) if groups else launched
@@ -4710,7 +4719,6 @@ def _parametrize_mark_rows(mark: pytest.Mark) -> list[dict[str, Any]]:
 _STEP_POSITION: pytest.StashKey[int] = pytest.StashKey()
 _STEP_TEST: pytest.StashKey[str] = pytest.StashKey()
 # Names pytest itself supplies to a test; they are not looked up as fixtures.
-_BUILTIN_ARGUMENTS = frozenset({"request"})
 # The groups a sequence step records inside, outermost first: the sequence's own ``sweeps``
 # loop, a call step per row of its sweeps, a called sequence's own loop. Each with the row
 # of its sweeps the step runs in (equal rows are still separate iterations).
@@ -5002,19 +5010,6 @@ _STEP_HOME_ERRORS: pytest.StashKey[set[str]] = pytest.StashKey()
 _REAL_NAME: pytest.StashKey[str] = pytest.StashKey()
 
 
-def _step_file(target: str, config: pytest.Config) -> Path:
-    """The file of a ``path/to/file.py`` or ``package.module`` reference."""
-    if "/" in target or target.endswith(".py"):
-        file = (config.rootpath / target).resolve()
-        if not file.is_file():
-            raise LookupError(f"no file {target}")
-        return file
-    spec = importlib.util.find_spec(target)
-    if spec is None or spec.origin is None or not spec.origin.endswith(".py"):
-        raise LookupError(f"no module {target}")
-    return Path(spec.origin).resolve()
-
-
 def _sequence_test_refs(sequence_path: Path) -> list[str]:
     """Every ``test:`` reference of the sequence and of the sequences it calls, in step order.
 
@@ -5048,7 +5043,7 @@ def _sequence_step_files(config: pytest.Config, sequence_path: Path) -> dict[Pat
     for ref in _sequence_test_refs(sequence_path):
         target, _, rest = ref.partition("::")
         try:
-            file = _step_file(target, config)
+            file = step_file(target, config.rootpath)
         except (LookupError, ImportError, ValueError):
             continue  # the step's own resolution reports it
         classes = files.setdefault(file, set())
@@ -5093,7 +5088,7 @@ def _resolve_step_test(
     """
     target, _, rest = ref.partition("::")
     names = rest.split("::") if rest else []
-    file = _step_file(target, config)
+    file = step_file(target, config.rootpath)
     home = _step_home(config, file)
     owner: Any = home.obj  # type: ignore[attr-defined]
     if len(names) == 2:
@@ -5341,7 +5336,7 @@ def _repointed_roles(
     """
     repointed: list[tuple[str, str]] = []
     for test_role, target in planned.roles.items():
-        field = f"steps.{planned.step.name}.roles.{test_role}"
+        field = f"{planned.step.where}.roles.{test_role}"
         wanted = test_role in item.fixturenames
         if not wanted and not _test_uses_role(planned.func, planned.arguments, test_role):
             if test_role not in planned.step.roles:
@@ -5813,7 +5808,7 @@ class SequenceFile(pytest.File):
         except (LookupError, ImportError) as exc:
             raise ConfigError(
                 file=self.path,
-                field=f"steps.{where}{step.name}.test",
+                field=f"{step.list_word}.{where}{step.name}.test",
                 problem=f"step {step.name!r} runs {step.test!r}, which does not resolve ({exc})",
                 fix="use `path/to/file.py::function` or `package.module::function`",
             ) from exc
@@ -6002,7 +5997,7 @@ class SequenceFile(pytest.File):
         ):
             raise ConfigError(
                 file=self.path,
-                field=f"steps.{step.name}",
+                field=f"{step.where}",
                 problem=(
                     f"step {step.name!r}: prompt {step.prompt.message!r} has no stand-in answer, "
                     "and the auto-confirm switch is on"
@@ -6030,30 +6025,14 @@ class SequenceFile(pytest.File):
 
     def _check_arguments(self, planned: _PlannedItem) -> None:
         """Every argument of a step's test has a value or a fixture, before any step runs (Y21)."""
-        arguments = planned.arguments
         supplied = {*planned.params, *planned.roles, *(k for row in planned.rows for k in row)}
-        for name, parameter in arguments.items():
-            if (
-                name in supplied
-                or name in _BUILTIN_ARGUMENTS
-                or parameter.default is not inspect.Parameter.empty
-                or parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
-                or fixture_is_defined(planned.home, name)
-            ):
-                continue
-            step = planned.step
-            raise ConfigError(
-                file=self.path,
-                field=f"steps.{step.name}.params.{name}",
-                problem=(
-                    f"step {step.name!r}: argument `{name}` of `{step.test}` is not a "
-                    "fixture and gets no value"
-                ),
-                fix=(
-                    f"give it one under the step's `params:` (arguments: {', '.join(arguments)}), "
-                    "or give it a default in the test"
-                ),
-            )
+        for error in unfilled_arguments(
+            planned.step,
+            planned.arguments,
+            supplied,
+            lambda name: fixture_is_defined(planned.home, name),
+        ):
+            raise with_file(error, self.path)
 
     def _plan(
         self,
@@ -6074,14 +6053,9 @@ class SequenceFile(pytest.File):
         try:
             code = code_layers(_code_marks(func, home), step.test)
         except ConfigError as exc:
-            raise ConfigError(
-                file=self.path,
-                field=f"steps.{step.name}.test",
-                problem=exc.problem,
-                fix=exc.fix,
-            ) from exc
+            raise step_test_error(step, exc, self.path) from exc
         replaced = self.replaced_by_profile.get(path or step.name, set())
-        effective, rows = plan_step(
+        effective, rows, _ = plan_step(
             sequence,
             step,
             code,
@@ -6093,24 +6067,14 @@ class SequenceFile(pytest.File):
             fixture_arguments(func),
         )
         params = resolve_step_params(
-            step, sequence, func, effective.params, self.path, pass_row, effective.replaced
+            step, sequence, func, effective.params, self.path, pass_row, effective.replaced, rows
         )
         roles = effective.roles
         check_roles(sequence, step, roles, get_registered_instrument_roles(), self.path)
         walks_vectors = "vectors" in arguments
-        if not walks_vectors:
-            for row in rows:
-                for name in row:
-                    if name not in arguments:
-                        raise ConfigError(
-                            file=self.path,
-                            field=f"steps.{step.name}.sweeps.{name}",
-                            problem=f"`{step.test}` has no argument `{name}`",
-                            fix=(
-                                f"use one of its arguments: {', '.join(arguments) or 'none'}, "
-                                "or take the `vectors` fixture to walk the sweeps yourself"
-                            ),
-                        )
+        error = unknown_sweep(step, arguments, (name for row in rows for name in row))
+        if error is not None:
+            raise with_file(error, self.path)
         return _PlannedItem(
             step=step,
             func=func,
@@ -6730,7 +6694,7 @@ class _SequenceStepGate:
         if _CONFIG_SKIP in item.stash or _XFAIL_NOT_RUN in item.stash:
             self._config_skipped.add((_step_key(item), item.stash[_STEP_INSTANCE]))
         # A setup step that errored skips what follows it (the setup rule), whatever its
-        # ``on_error``. Only the innermost level decides: a step in a called sequence's ``steps:``
+        # ``on_error``. Only the innermost level decides: a step in a called sequence's main list
         # is not a setup step because the call sits in ``setup:``.
         levels = levels_of(item)
         in_setup = bool(levels) and levels[-1].section == "setup"

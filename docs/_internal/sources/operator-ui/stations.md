@@ -10,6 +10,7 @@ Claims:
 - "Mocked", "Ready": stations/detail.py, instruments tab (status from inst.mock)
 - "up to 20 runs ... newest 100": stations/detail.py, _render_runs_tab
 - no page for an observed station: stations/list.py, on_row_click
+- New and Edit open the editor: stations/list.py, stations/detail.py
 Runs (copies of examples/07-profiles and examples/10-artifacts-and-byte-streams with their own data, simulated instruments, screens opened in a browser):
 - filter Observed kept after a reload; a run on a station whose file was then removed is Observed and its row opens nothing
 - a file with an unknown key: row Error, /stations?status=problems

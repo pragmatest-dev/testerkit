@@ -88,13 +88,13 @@ cleanup:
     rows, vectors = run_all(pytester, "--sequence", "buck", want=5)
     assert _sections(rows) == {
         "power_on": "setup",
-        "rail": "steps",
-        "swept": "steps",
-        "left_out": "steps",  # skipped without running
+        "rail": "main",
+        "swept": "main",
+        "left_out": "main",  # skipped without running
         "power_off": "cleanup",
     }
     # The vector rows of a swept step carry its section.
-    assert {v.step_section for v in vectors if v.step_path == "swept"} == {"steps"}
+    assert {v.step_section for v in vectors if v.step_path == "swept"} == {"main"}
 
 
 def test_a_step_that_never_started_still_has_its_section(pytester: pytest.Pytester) -> None:
@@ -118,7 +118,7 @@ cleanup:
     assert _sections(rows) == {
         "gate": "setup",
         "after_gate": "setup",
-        "rail": "steps",
+        "rail": "main",
         "power_off": "cleanup",
     }
 
@@ -140,21 +140,21 @@ cleanup:
     (pytester.path / "sequences" / "callee.yaml").write_text(CALLEE)
     rows, vectors = run_all(pytester, "--sequence", "buck", want=8)
     assert _sections(rows) == {
-        "top_call": "steps",  # the call sits in `steps:`
+        "top_call": "main",  # the call sits in `steps:`
         "top_call/c_on": "setup",  # and its steps keep their own lists in the callee
-        "top_call/c_rail": "steps",
+        "top_call/c_rail": "main",
         "top_call/c_off": "cleanup",
         "end_call": "cleanup",  # a call in `cleanup:`
         "end_call/c_on": "setup",
-        "end_call/c_rail": "steps",
+        "end_call/c_rail": "main",
         "end_call/c_off": "cleanup",
     }
     # A called sequence's swept steps: each vector carries the step's own section, also when
     # the call sits in `cleanup:`.
     assert {(v.step_path, v.step_section) for v in vectors if v.step_path in _sections(rows)} == {
-        ("top_call/c_rail", "steps"),
+        ("top_call/c_rail", "main"),
         ("top_call/c_off", "cleanup"),
-        ("end_call/c_rail", "steps"),
+        ("end_call/c_rail", "main"),
         ("end_call/c_off", "cleanup"),
     }
 

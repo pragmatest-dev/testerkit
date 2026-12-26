@@ -18,7 +18,7 @@ steps:
 ```
 
 ```text
-sequences/rail.yaml: steps.0.limits.v_rail: 'min' is not a limit key. Did you mean 'low'?
+sequences/rail.yaml: steps.within_spec.limits.v_rail: 'min' is not a limit key. Did you mean 'low'?
 ```
 
 The messages on this page are shortened: TesterKit prints the full path of the file. For a sequence, pytest prints a long traceback, and the message is on the last line that starts with `E`.
@@ -49,7 +49,7 @@ parts/buck_3v3.yaml OK
 stations/bench_01.yaml OK
 fixtures/buck_3v3_bench.yaml OK
 sequences/rail.yaml FAIL
-sequences/rail.yaml: steps.0.limits.v_rail: 'min' is not a limit key. Did you mean 'low'?
+sequences/rail.yaml: steps.within_spec.limits.v_rail: 'min' is not a limit key. Did you mean 'low'?
 testerkit.yaml OK
 
 8 passed, 1 failed
@@ -61,7 +61,9 @@ An assistant runs the same check through the [MCP server](../ai-agents/mcp-serve
 
 Besides the settings, it checks what the files refer to. For example:
 
-- a step's test exists
+- a step's test exists, and has an argument for each name under the step's `params` and `sweeps` (a test that takes `vectors` walks its own sweeps)
+- a sweep has values: `[]` is an error
+- every argument of a step's test gets a value or has a fixture; if not, you get a `warning:` line and the file still passes
 - a station's drivers can be loaded, which imports their Python modules
 - the pins and roles in a fixture exist in its parts and stations
 
@@ -72,6 +74,22 @@ A wrong setting in `testerkit.yaml` ends the check there, because the other file
 If a file fails, the command exits with code 1, so a script can stop on it. `--json` prints the result for a program to read, except after a mistake in an asset.
 
 **A run can still stop on a file that is OK.** The command doesn't find a `default_station` without a station file, for example, or a limit that refers to a missing characteristic (a specified value of the part).
+
+## Refused values
+
+A value that can never be right is refused with one message, which names the file, the key, what is wrong and what to write. `testerkit validate` reports it, a run that loads the file stops before its first step, a save over HTTP or MCP writes nothing, and the [editors](../operator-ui/editing.md) don't take it as it is typed.
+
+| Refused | Where |
+|---|---|
+| a range whose `low` is above its `high` (equal ends are allowed) | `range` of a signal, condition, control, attribute or band, and a band's `when`, in instrument and part definitions |
+| a negative accuracy (`pct_reading`, `pct_range`, `absolute`) or resolution (`bits`, `digits`, `value`) | instrument and part definitions |
+| a negative `sigma` of a simulated reading | `mock_config` of a station or fixture role |
+| `cal_due` before `cal_last` | instrument and fixture assets |
+| a switch route with no channel, one channel twice, or a negative `settling_ms` | fixture connections |
+| a route channel that the switch doesn't have, or an instrument channel or terminal that the instrument doesn't have | fixture connections, when the role's instrument definition lists its `channels` (or the channel its `terminals`) |
+| a unit of another quantity, such as `ac_voltage` in `A` | instrument definitions: the `voltage` of `dc_voltage` and `ac_voltage`, the `current` of `dc_current` and `ac_current`, the `resistance` of `resistance`, and the capability's `unit`. A prefix such as `mV` is fine, and `ac_voltage` may be in `Vpp`, `dBm` or `dB` |
+
+Limits in tests, sequences and profiles have [their own rules](../limits/limits.md#refused-limits).
 
 ## Problem format
 
@@ -90,7 +108,7 @@ stations/bench_01.yaml:13: name: duplicate key
 | Problem | `duplicate key` |
 | Fix | what to change, if TesterKit can tell |
 
-In a list, the field has a number that starts at 0, so `steps.0` is the first step, or the step's name, as in `steps.within_spec.test`.
+A step of a sequence is named, as in `steps.within_spec.test`. In another list, the field has a number that starts at 0.
 
 `Extra inputs are not permitted` means that the setting is unknown, often because it is misspelled. `(and 2 more)` at the end means that the file has further mistakes, which appear once you correct the first. A file that isn't valid YAML gets the YAML reader's own message, which names the line but not the field. For a station or part file, `testerkit validate` stops with a traceback that ends with this message and doesn't name the file. `testerkit station list` or `testerkit part list` names it.
 

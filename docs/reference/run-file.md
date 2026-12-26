@@ -54,7 +54,7 @@ These have the same value on every row of the file. A column without a type is t
 |---|---|
 | `step_name`, `step_index` (int64), `step_path` | the name, the position from 0, and the path through [called sequences](../sequences/called-sequences.md) |
 | `step_type`, `step_target` | the type of step and what it ran |
-| `step_section` | `setup`, `steps` or `cleanup` |
+| `step_section` | the list of the sequence: `setup`, `main` (the `steps` list) or `cleanup` |
 | `step_markers` | the [marks](../sequences/marks.md) |
 | `step_retry` (int64) | the attempt, from 0 |
 | `step_started_at`, `step_ended_at` | start and end (time in UTC) |
