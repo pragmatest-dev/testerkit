@@ -76,7 +76,7 @@ class Field:
     ) -> None:
         self.element = element
         self._label = label
-        self._reported = text
+        self._report(text)
         self._commit = commit
         self.set_needed(needed)
         # "focusout", not "blur": Quasar reports a blur late, after what follows it
@@ -90,7 +90,7 @@ class Field:
         if text == self._reported:
             return
         first = not self._reported and not self.element.value
-        self._reported = text
+        self._report(text)
         if not first:
             self.element.value = text
             return
@@ -100,6 +100,10 @@ class Field:
         self.element.value = text
         self.element._send_update_on_value_change = True
         self.element.update()
+
+    def _report(self, text: str) -> None:
+        self._reported = text
+        self.element.tk_reported = text  # type: ignore[attr-defined]  # for keeping.py
 
     def set_label(self, text: str) -> None:
         """Change what the field is called."""
@@ -128,9 +132,10 @@ class Field:
         _seen(self.element, text)
         if text == self._reported:
             return
-        before, self._reported = self._reported, text
-        if not self._commit(text):
-            self._reported = before
+        before = self._reported
+        self._report(text)
+        if not self._commit(text) and not self.element.is_deleted:
+            self._report(before)
             self.element.value = before
 
 

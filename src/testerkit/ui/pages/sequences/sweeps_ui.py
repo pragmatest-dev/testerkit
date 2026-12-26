@@ -7,6 +7,7 @@ from typing import Any
 from nicegui import ui
 
 from testerkit.ui.editor.elements import el, why
+from testerkit.ui.editor.keeping import redrawn
 from testerkit.ui.editor.sweep_view import SweepShown, SweepTab
 from testerkit.ui.editor.values import count_text
 from testerkit.ui.pages.sequences import params, sweeps
@@ -111,8 +112,7 @@ class SweepPage(LimitsPage):
             box = el("div", "tk-notes")
 
             def sync() -> None:  # the number of passes is known only after a check
-                box.clear()
-                with box:
+                with redrawn(box):
                     for line in self._sweep_warnings():
                         why(line).classes("tk-warn")
 

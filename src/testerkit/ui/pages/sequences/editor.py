@@ -30,6 +30,7 @@ from testerkit.ui.editor.drag import Drop, draggable, on_drag, zone, zone_row
 from testerkit.ui.editor.elements import el, fold_line, hit, unmarked, why
 from testerkit.ui.editor.fit import more_chip
 from testerkit.ui.editor.icons import icon_svg
+from testerkit.ui.editor.keeping import redrawn
 from testerkit.ui.editor.page import open_page
 from testerkit.ui.editor.values import UNITS, as_map, count_text, unit_text
 from testerkit.ui.pages.sequences import editor_data as data
@@ -460,8 +461,7 @@ class SequenceEditorPage(HistoryPage):
             if line is not None:
                 todo = bool(self.left.get(name))
                 line.classes(add="tk-todo") if todo else line.classes(remove="tk-todo")
-            wide.clear()
-            with wide:
+            with redrawn(wide):
                 own = ((c.text, c.tone, c.title or c.text) for c in chips)
                 for text, tone, title in [*found, *own]:
                     chip = el("span", f"tk-chip tk-{tone}", text)
@@ -469,8 +469,7 @@ class SequenceEditorPage(HistoryPage):
                     if short := data.short_chip(text):
                         chip.props["data-short"] = short
                 more_chip()
-            narrow.clear()
-            with narrow:
+            with redrawn(narrow):
                 if found:
                     text, tone, _ = found[0]
                     el("span", f"tk-chip tk-{tone}", text)
@@ -649,9 +648,8 @@ class SequenceEditorPage(HistoryPage):
         box = el("div", "tk-notes")
 
         def sync() -> None:
-            box.clear()
             below = [] if at_fields else list(self.faults.get(name, {}).values())
-            with box:
+            with redrawn(box):
                 for text in [*self.left.get(name, []), *self.warnings.get(name, [])]:
                     if text not in below:
                         why(text).classes("tk-warn")
@@ -772,8 +770,7 @@ class SequenceEditorPage(HistoryPage):
                 found = self.faults.get(name, {}).get(key)
                 if field is not None:
                     field.set_needed(needed or found is not None)
-                line.clear()
-                with line:
+                with redrawn(line):
                     if found:
                         why(found).classes("tk-warn")
 

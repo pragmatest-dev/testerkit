@@ -12,6 +12,7 @@ from testerkit.ui.editor.controls import button
 from testerkit.ui.editor.drag import draggable
 from testerkit.ui.editor.elements import el, hit
 from testerkit.ui.editor.icons import icon_svg
+from testerkit.ui.editor.keeping import redrawn
 
 
 class AddItem(BaseModel):
@@ -77,8 +78,7 @@ class AddList:
         if groups == self._shown:
             return
         self._shown = groups
-        self._box.clear()
-        with self._box:
+        with redrawn(self._box):
             if not groups:
                 ui.label(self._nothing).classes("tk-why")
             for group in groups:

@@ -19,6 +19,7 @@ from testerkit.ui.editor.elements import said
 from testerkit.ui.editor.fit import FIT_SCRIPT
 from testerkit.ui.editor.icons import icon_svg
 from testerkit.ui.editor.keep import KEEP_SCRIPT, TAB_KEYS_SCRIPT
+from testerkit.ui.editor.keeping import redrawn
 from testerkit.ui.editor.offers import OFFERS_SCRIPT
 from testerkit.ui.shared.layout import create_layout
 
@@ -198,8 +199,7 @@ class ChangeNote:
     def clear(self) -> None:
         """Back to the hint."""
         self.element.classes(remove="tk-no")
-        self.element.clear()
-        with self.element:
+        with redrawn(self.element):
             ui.label(self._hint).classes("tk-note-text tk-faint tk-desk")
             with ui.element("div").classes("tk-note-text tk-faint tk-phone-hint"):
                 ui.label(self._phone_hint).classes("inline")
@@ -213,8 +213,7 @@ class ChangeNote:
     def changed(self, text: str, *, undo: bool = True) -> None:
         """Say what was changed."""
         self.element.classes(remove="tk-no")
-        self.element.clear()
-        with self.element:
+        with redrawn(self.element):
             with ui.element("div").classes("tk-note-text"):
                 with ui.element("b"):
                     said(text)
@@ -235,8 +234,7 @@ class ChangeNote:
 
     def _warn(self, heading: str, reason: str) -> None:
         self.element.classes(add="tk-no")
-        self.element.clear()
-        with self.element:
+        with redrawn(self.element):
             with ui.element("div").classes("tk-note-text"):
                 with ui.element("b").classes("tk-warn mr-1"):
                     ui.label(heading).classes("inline")
@@ -360,8 +358,7 @@ class EditorFrame:
         """Redraw the tabs, with ``active`` as the open one. ``note`` follows the last tab."""
         self.tab = active or self.tab
         self._tab_buttons: dict[str, ui.element] = {}
-        self._tab_bar.clear()
-        with self._tab_bar:
+        with redrawn(self._tab_bar):
             for tab in tabs:
                 element = ui.element("button").classes("tk-tab")
                 element.props["type"] = "button"

@@ -201,6 +201,15 @@ def _nav_item(target: str, icon: str, label: str, *, experimental: bool = False)
 
 # The browser warns before a tab with unsaved editor changes is closed. Moving between the
 # app's own pages keeps them, so a link or a navigation of the app does not warn.
+# NiceGUI leaves did_handshake true after a disconnect and throws away what is sent before the
+# new handshake. False makes the page hold it until the server knows the page again.
+_HOLD_UNTIL_HANDSHAKE = """<script>
+(function hold() {
+  if (!window.socket) return void setTimeout(hold, 50);
+  window.socket.on("disconnect", () => { window.did_handshake = false; });
+})();
+</script>"""
+
 _UNSAVED_WARNING = """<script>
 (() => {
   let leaving = false;
@@ -260,6 +269,7 @@ def create_layout(
     # displayed value of .testerkit-date-utc inputs on page load.
     ui.add_head_html(f"<script>{local_date_input_init_script()}</script>")
     ui.add_body_html(_UNSAVED_WARNING)
+    ui.add_body_html(_HOLD_UNTIL_HANDSHAKE)
     ui.query("body").classes("bg-slate-50")
 
     drawer = create_sidebar(fold_below=fold_sidebar_below)

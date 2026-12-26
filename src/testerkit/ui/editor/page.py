@@ -32,6 +32,7 @@ from testerkit.ui.editor.controls import Field, button
 from testerkit.ui.editor.dialogs import FileDiff, Problem, problem_list, save_dialog, yaml_html
 from testerkit.ui.editor.elements import el, hit
 from testerkit.ui.editor.frame import EditorFrame, PanelTab, Tab
+from testerkit.ui.editor.keeping import keeping, redrawn
 from testerkit.ui.editor.references import unsaved_users, wire_key
 from testerkit.ui.editor.values import Refused, some
 from testerkit.ui.shared.components import config_error_card, push_url_state
@@ -382,18 +383,21 @@ class EditorPage:
         if key != self._list_key:
             self._list_key = key
             self._list_sync, self.rows = [], {}
-            self.frame.list.clear()
-            with self.frame.list:
+            with redrawn(self.frame.list):
                 self.draw_list()
-        for sync in self._list_sync:
-            sync()
+                for sync in self._list_sync:
+                    sync()
+        else:
+            for sync in self._list_sync:
+                sync()
         for name, row in self.rows.items():
             picked = name == self.selected
             row.classes(add="tk-on") if picked else row.classes(remove="tk-on")
 
     def render_panel(self) -> None:
         key = self.selection()
-        if key != self._shown:
+        other = key != self._shown
+        if other:
             self._shown = key
             self._panels += 1
             self.frame.panel.element.props["data-item"] = str(self._panels)
@@ -403,9 +407,13 @@ class EditorPage:
         if holds != self._panel_key:
             self._panel_key = holds
             self._panel_sync = []
-            self.draw_panel(key)
-        for sync in self._panel_sync:
-            sync()
+            with keeping(self.frame.panel.element, other_item=other):
+                self.draw_panel(key)
+                for sync in self._panel_sync:
+                    sync()
+        else:
+            for sync in self._panel_sync:
+                sync()
 
     def new_item(self) -> None:
         """The next panel is of another item, also when its key stays the same."""

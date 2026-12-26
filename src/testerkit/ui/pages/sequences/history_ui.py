@@ -13,6 +13,7 @@ from testerkit.ui.editor import readings as kit
 from testerkit.ui.editor import session
 from testerkit.ui.editor.controls import button
 from testerkit.ui.editor.elements import el, hit, why
+from testerkit.ui.editor.keeping import redrawn
 from testerkit.ui.editor.marks import limit_strip
 from testerkit.ui.editor.values import count_text, plain, unit_text
 from testerkit.ui.pages.sequences import editor_data as data
@@ -136,8 +137,7 @@ class HistoryPage(SweepPage):
             if drawn and drawn[0] is past:
                 return
             drawn[:] = [past]
-            box.clear()
-            with box:
+            with redrawn(box):
                 draw()
 
         fill()
