@@ -6,10 +6,6 @@ how hard each case leaned on it. :func:`collect_hardware` /
 samples the WHOLE process tree (main + the store daemons + concurrency
 workers) and buckets each sample under the case currently running
 (``mark()``), so every row gets its own peak RSS and CPU %.
-
-``psutil`` powers it and is an optional extra (``testerkit[benchmark]``).
-Without it, load columns are blank and a note explains why; throughput is
-unaffected.
 """
 
 from __future__ import annotations

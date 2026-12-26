@@ -519,6 +519,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "sbom.py": "reads one run file by path",
     "pytest_plugin/run_records.py": "lists the machine lock directory's run records, not data",
     "data/_session_members.py": "lists the sessions' member lock files, not data",
+    "editing.py": "stamps the project's config and code files; skips the data folder",
     "execution/role_clashes.py": "finds the project's conftest.py files; skips the data folder",
     "execution/test_source.py": "lists the installed source files that define fixtures, not data",
     "execution/dead_output.py": "lists this process's open file descriptors, not data",
