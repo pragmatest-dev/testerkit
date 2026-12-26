@@ -57,7 +57,7 @@ testerkit station setup
 testerkit station check
 ```
 
-`setup` finds the instruments, asks for their roles, and writes the computer's name. For a second bench of the same design, give the same station id. `setup` leaves the station file and the first bench's addresses as they are, and writes this bench's addresses to a file in `assets/`. **Check that its list of changes has every role:** one that is missing keeps the first bench's address. [Set up a station](../stations/set-up-a-station.md#second-bench) shows this case. `check` connects each instrument. Its first line has to name this computer:
+`setup` finds the instruments, asks for their roles, and writes the computer's name. For a second bench of the same design, give the same station id. If the station file already names the first bench's computer, `setup` leaves that file as it is and writes this bench's addresses to a file in `assets/`. **Check that its list of changes has every role:** one that is missing keeps the first bench's address. [Set up a station](../stations/set-up-a-station.md#second-bench) shows this case. `check` connects each instrument. Its first line has to name this computer:
 
 ```text
 station: bench_01 (hostname bench-pc-1)

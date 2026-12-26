@@ -53,7 +53,7 @@ prompt: the prompt 'Pick a fixture variant' has no timeout_seconds and CI is set
 
 ## Phase
 
-A [phase](../profiles/phases.md) is the stage of testing the product is in. Mocks and automatic answers are allowed only in `development`. If your default profile has another phase, such as `production`, the run doesn't start:
+A [phase](../profiles/phases.md) is the stage of testing the product is in. Mocks and automatic answers are allowed only in `development`. If your default profile has another phase, such as `production`, the run doesn't start. The message has a line for each problem, such as:
 
 ```text
 ERROR: phase 'production': the run does not start:

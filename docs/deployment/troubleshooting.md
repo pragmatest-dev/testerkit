@@ -47,7 +47,7 @@ Read the `station:` line at the start of the run, which gives the reason. Then [
 
 Check in this order:
 
-1. **The project.** `testerkit runs` lists the runs of the project you are in. The line `testerkit: results →` at the start of a run names the [folder](../data/data-directory.md) it was saved in.
+1. **The project.** `testerkit runs` lists the runs in the data folder of the project you are in. Projects without `data_dir` share one folder, so their runs are listed together. The line `testerkit: results →` at the start of a run names the [folder](../data/data-directory.md) it was saved in.
 2. **The length of the list.** It has the 20 newest runs. Use `testerkit runs --limit 200` or `--uut-serial-number SN001`.
 3. **Refused runs.** `testerkit runs --refused` lists runs that TesterKit [can't show](../data/refused-runs.md), with the reason.
 4. **A crash or a power cut.** Start `testerkit serve` and wait. If only the run's process ended, the run usually [appears as `aborted`](../data/data-stores.md#crash-behavior) within a minute. If the computer went off, it takes a little over 15 minutes from the run's last event.
