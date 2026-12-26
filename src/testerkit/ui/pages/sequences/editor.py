@@ -33,9 +33,9 @@ from testerkit.ui.editor.icons import icon_svg
 from testerkit.ui.editor.page import open_page
 from testerkit.ui.editor.values import UNITS, as_map, count_text, unit_text
 from testerkit.ui.pages.sequences import editor_data as data
-from testerkit.ui.pages.sequences import library, params, question
+from testerkit.ui.pages.sequences import library, params, question, sweeps
 from testerkit.ui.pages.sequences.kept import Kept
-from testerkit.ui.pages.sequences.limits_ui import LimitsPage
+from testerkit.ui.pages.sequences.sweeps_ui import SweepPage
 
 _GROUPS = {"test": "Tests", "action": "Actions", "call": "Sequences", "prompt": "Operator"}
 _RUNS = {"test": "Test", "action": "Action", "call": "Sequence"}
@@ -44,7 +44,7 @@ _NOTHING = "Nothing in this project matches. A step can only run something that 
 _SEARCH = "Search tests, actions and sequences"
 
 
-class SequenceEditorPage(LimitsPage):
+class SequenceEditorPage(SweepPage):
     kind = "sequence"
     folder = "sequences"
     route = "/sequences"
@@ -112,7 +112,7 @@ class SequenceEditorPage(LimitsPage):
         for problem in here:
             step = self.sequence.at(problem.field or "")
             fix = problem.fix or ""
-            said = f"{problem.problem}. {fix[:1].upper()}{fix[1:]}".strip()
+            said = f"{problem.problem.rstrip('.')}. {fix[:1].upper()}{fix[1:]}".strip()
             self.left.setdefault(step, []).append(said)
             field = (problem.field or "").partition(".prompt.")[2].partition(".")[0]
             if field:
@@ -514,6 +514,7 @@ class SequenceEditorPage(LimitsPage):
                 tuple(line.model_dump_json() for line in params.sequence_params(sequence)),
                 tuple(params.suggested(sequence)),
                 self.new_param,
+                self._sweep_key(None),
             )
         step = sequence.steps[name]
         asked = sequence.rows[name].kind == "prompt"
@@ -523,6 +524,7 @@ class SequenceEditorPage(LimitsPage):
             tuple(sequence.project.specs),
             question.question_of(sequence, name).model_dump_json() if asked else "",
             params.step_params(sequence, name).model_dump_json(),
+            self._sweep_key(name) if self._sweeps_of(sequence.rows[name]) else "",
             tuple(as_map(sequence.all.get("params"))),
             str(sequence.names),
             tuple((o.kind, o.ref, o.listed) for o in self.offers.values()),
@@ -533,11 +535,20 @@ class SequenceEditorPage(LimitsPage):
             tuple(sequence.project.connections),
         )
 
+    def _sweeps_of(self, row: data.Row) -> bool:
+        """Whether a step has a Sweep tab: it has a param to sweep, or sweeps one."""
+        if row.kind == "prompt":
+            return False
+        lines = params.step_params(self.sequence, row.name).lines
+        return any(not line.said for line in lines) or bool(sweeps.loops(self.sequence, row.name))
+
     def draw_panel(self, key: str) -> None:
         name = key.partition("|")[2]
         if name:
             row = self.sequence.rows[name]
             tabs = [("in", "Question" if row.kind == "prompt" else "Params")]
+            if self._sweeps_of(row):
+                tabs.append(("swp", "Sweep"))
             if row.kind == "test":
                 tabs.append(("lim", "Limits"))
             bodies = self.show(
@@ -552,21 +563,26 @@ class SequenceEditorPage(LimitsPage):
                     self._question_panel(row)
                 else:
                     self._params_panel(row)
+            if "swp" in bodies:
+                with bodies["swp"]:
+                    self._sweep_panel(name)
             if "lim" in bodies:
                 with bodies["lim"]:
                     self._limits_panel(row)
             with bodies["prop"]:
                 self._step_panel(row)
         else:
-            tabs = [("in", "Params"), ("prop", "Properties")]
+            tabs = [("in", "Params"), ("swp", "Sweep"), ("prop", "Properties")]
             bodies = self.show("Whole sequence", tabs, "sequence", None)
             with bodies["in"]:
                 self._shared_panel()
+            with bodies["swp"]:
+                self._sweep_panel(None)
             with bodies["prop"]:
                 self._sequence_panel()
         self.yaml_view(
             bodies["yaml"],
-            lambda text: data.step_lines(text, name) if name else range(0),
+            lambda text: sweeps.step_lines(text, name) if name else range(0),
         )
 
     def _panel_buttons(self, name: str) -> None:
@@ -839,8 +855,19 @@ class SequenceEditorPage(LimitsPage):
         elif offered := params.offering(found.lines):
             why(offered)
 
+    def _sweep_link(self, step: str | None, name: str, swept: bool) -> None:
+        """The way from a param to its sweep."""
+        said = "swept ›" if swept else "sweep ›"
+        with hit(
+            "tk-lk tk-swl",
+            lambda: (self._sweep_open if swept else self._sweep_add)(step, name),
+        ) as link:
+            ui.label(said)
+        link.props["aria-label"] = f"{name} is swept. Open the sweep" if swept else f"Sweep {name}"
+
     def _param_line(self, step: str, line: params.ParamLine) -> None:
-        with el("div", "tk-arg"):
+        sweepable = not line.said
+        with el("div", "tk-arg tk-swable" if sweepable else "tk-arg"):
             with el("span", "tk-argname"):
                 el("b", "", line.name)
                 if line.reset:
@@ -849,8 +876,10 @@ class SequenceEditorPage(LimitsPage):
                     with hit("tk-lk", lambda: self._param(step, line.name, "")) as back:
                         ui.label("× remove" if remove else "↺ default")
                     back.props["aria-label"] = f"{line.name}: {said}"
-            if line.swept or line.said:
-                el("span", "tk-mute", "swept" if line.swept else line.said)
+            if line.swept:
+                el("span")
+            elif line.said:
+                el("span", "tk-mute", line.said)
             else:
                 field = text_field(
                     line.name,
@@ -863,6 +892,8 @@ class SequenceEditorPage(LimitsPage):
                 )
                 if line.linked:
                     field.element.classes("tk-ref")
+            if sweepable:
+                self._sweep_link(step, line.name, line.swept)
         if line.note:
             why(line.note).classes("tk-warn")
 
@@ -882,23 +913,24 @@ class SequenceEditorPage(LimitsPage):
         if self.new_param in [line.name for line in lines]:
             self.new_param = ""
         if self.new_param:
-            lines.append(params.ParamLine(name=self.new_param, needs=True))
+            swept = any(
+                s.name == self.new_param for loop in sweeps.loops(self.sequence, None) for s in loop
+            )
+            lines.append(params.ParamLine(name=self.new_param, needs=True, swept=swept))
         if not lines:
             why("Values that several steps share. Add one, then a step can use it.")
         for line in lines:
-            with el("div", "tk-arg"):
+            with el("div", "tk-arg tk-swable"):
                 with el("span", "tk-argname"):
                     el("b", "", line.name)
-                if line.swept:
-                    el("span", "tk-mute", "swept")
-                else:
-                    text_field(
-                        line.name,
-                        line.text,
-                        lambda text, n=line.name: self._param(None, n, text),
-                        needed=line.needs,
-                        bare=True,
-                    )
+                text_field(
+                    line.name,
+                    line.text,
+                    lambda text, n=line.name: self._param(None, n, text),
+                    needed=line.needs and not line.swept,
+                    bare=True,
+                )
+                self._sweep_link(None, line.name, line.swept)
             with el("div", "tk-ub"):
                 used = ", ".join(line.used_by)
                 said = f"is used by {used}" if used else "is not used by any step yet"

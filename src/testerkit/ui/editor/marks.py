@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 from collections.abc import Sequence
 from datetime import date
-from math import log10
+from math import ceil, floor, log10
 
 from nicegui import ui
 from pydantic import BaseModel, ConfigDict
@@ -297,4 +297,63 @@ def condition_chart_svg(windows: Sequence[Window], *, unit: str, axis_unit: str,
     return (
         f'<svg width="100%" viewBox="0 0 352 132" role="img" '
         f'aria-label="{html.escape(label)}">{drawing}</svg>'
+    )
+
+
+_WAVE = 200  # the wave's own horizontal units
+_WAVE_STEPS = 600
+
+
+def run_wave_svg(values: Sequence[float], *, hold: int, total: int, log: bool = False) -> str:
+    """A name's values over a run of ``total`` vectors, each held for ``hold`` of them, like a
+    timing diagram: an outer loop is a slow stair, an inner one repeats."""
+    low, high = min(values), max(values)
+
+    def y(value: float) -> float:
+        if high == low:
+            return 10
+        part = log10(value / low) / log10(high / low) if log else (value - low) / (high - low)
+        return 17 - 14 * part
+
+    drawn = min(total, _WAVE_STEPS)
+    path = "".join(
+        f"{'V' if at else 'M0 '}{y(values[at // hold % len(values)]):.1f}"
+        f"H{(at + 1) / drawn * _WAVE:.2f}"
+        for at in range(drawn)
+    )
+    return (
+        f'<svg class="tk-wave" viewBox="0 0 {_WAVE} 20" preserveAspectRatio="none" '
+        f'aria-hidden="true"><path d="{path}" fill="none" stroke="currentColor" '
+        f'stroke-width="1.4" vector-effect="non-scaling-stroke"/></svg>'
+    )
+
+
+_AXIS_DOTS = 300
+
+
+def value_axis_svg(values: Sequence[float], *, log: bool = False) -> str:
+    """The values on a line from the smallest to the largest, with a tick at each decade of a
+    log scale."""
+    low, high = min(values), max(values)
+    log = log and low > 0 and high > low
+
+    def x(value: float) -> float:
+        if high == low:
+            return 160
+        part = log10(value / low) / log10(high / low) if log else (value - low) / (high - low)
+        return 8 + 304 * part
+
+    ticks = ""
+    if log:
+        for power in range(floor(log10(low)), ceil(log10(high)) + 1):
+            if low * 0.999 <= 10**power <= high * 1.001:
+                at = f"{x(10**power):.1f}"
+                ticks += f'<line x1="{at}" x2="{at}" y1="1" y2="17" stroke="var(--mute)"/>'
+    dots = "".join(
+        f'<circle cx="{x(value):.1f}" cy="9" r="3" fill="var(--act)" fill-opacity=".75"/>'
+        for value in values[:_AXIS_DOTS]
+    )
+    return (
+        '<svg class="tk-axis" width="100%" height="18" viewBox="0 0 320 18" aria-hidden="true">'
+        f'<line x1="4" x2="316" y1="9" y2="9" stroke="var(--line2)"/>{ticks}{dots}</svg>'
     )

@@ -139,20 +139,36 @@ def _called(sequence: Sequence, held: dict[str, Any]) -> dict[str, Any] | None:
         return folder_contents(sequence.ws, "sequences").get(str(held["sequence"]))
 
 
+def shown_value(value: Any) -> str:
+    """A value of a step's ``params:`` as the Params tab shows it."""
+    if link := _link(value):
+        return link
+    if is_output_ref(value):
+        return answer_text(value["output"])
+    return as_typed(value)
+
+
+def default_of(sequence: Sequence, step: str, name: str) -> Any:
+    """The value the argument of a step has without one in the file; ``None`` when none."""
+    held = sequence.steps[step]
+    if "sequence" in held:
+        return as_map((_called(sequence, held) or {}).get("params")).get(name)
+    function = sequence.function(_runs(held))
+    if function is None:
+        return None
+    value = sequence.layers(held).params.get(name)
+    if value is None:
+        value = next((a.default for a in function.arguments if a.name == name), None)
+    return value
+
+
 def known_default(sequence: Sequence, name: str) -> Any:
     """The value the first step that states a default for the argument gives it; ``None``
     when none does."""
-    for held in sequence.steps.values():
-        if "sequence" in held:
-            value = as_map((_called(sequence, held) or {}).get("params")).get(name)
-        else:
-            function = sequence.function(_runs(held))
-            if function is None:
-                continue
-            value = sequence.layers(held).params.get(name)
-            if value is None:
-                value = next((a.default for a in function.arguments if a.name == name), None)
-        if value is not None:
+    for step, held in sequence.steps.items():
+        if "prompt" in held:
+            continue
+        if (value := default_of(sequence, step, name)) is not None:
             return value
     return None
 
@@ -162,7 +178,7 @@ def sequence_params(sequence: Sequence) -> list[ParamLine]:
     return [
         ParamLine(
             name=name,
-            text="" if name in swept or value is None else as_typed(value),
+            text="" if value is None else as_typed(value),
             swept=name in swept,
             needs=value is None and name not in swept,
             used_by=users(sequence, name),

@@ -67,7 +67,8 @@ with its number of vectors. Two or more params show as one count, such as `4 par
 tags that do not fit in the column are counted as `+2`; hover over either for the text. On a phone a step with several measurements says how many
 there are and how many have no limit. The first line is the whole sequence. Picking a
 step opens it in the panel. A test, an action, a call step and the whole sequence have
-**Params**, **Properties** and **YAML**; a test has **Limits** too; a question has **Question** in the place of
+**Params**, **Sweep**, **Properties** and **YAML** (a test or action with no argument to sweep has no
+**Sweep**); a test has **Limits** too; a question has **Question** in the place of
 **Params**. A
 sequence with no step shows **Add the first step** in place of the three headings.
 
@@ -112,16 +113,16 @@ a call.
 
 ### Params
 
-A param is one value sent as it is: `[1, 2]` sends the list. A
-[sweep](../../how-to/execution/sequences.md) repeats a step, and is not edited here.
+A param is one value sent as it is: `[1, 2]` sends the list. A [sweep](#sweep) runs a step once
+for each value.
 
 For a test or an action, **Params** has one line for each argument, in the order of the
 code; for a call step, one for each param that the called file declares. Fixtures and
 station roles are not listed, except an argument that the step sets with `roles:`. A grey
 `default …` is what holds without a value, **needed** marks an argument that nothing gives a
 value (it does not stop **Save**), and **↺ default** takes the value out of the file, as
-emptying the field does. An argument that is swept says **swept** and has no value. An
-argument that the default profile gives says **set by profile** and the profile's name.
+emptying the field does. **sweep ›** beside an argument sweeps it. An argument that is swept says
+**swept ›**, which opens its sweep, and has no value. An argument that the default profile gives says **set by profile** and the profile's name.
 
 | You type | The test gets |
 |---|---|
@@ -145,6 +146,49 @@ steps that use it. **+ Add a param** takes a name and offers the arguments of th
 param named after an argument with a default starts with that value; any other is written
 once you type its value. A step uses the param when you type its name in the step's field, or pick it there.
 **Remove** is refused while anything uses the param.
+
+### Sweep
+
+A sweep runs a step once for each value of a parameter. **Sweep** lists the loops from the
+outermost and slowest down to the fastest: **for each** starts a loop, and **with** names a
+parameter that changes together with it. Beside each loop are a drawing of its values in run
+order and its number of values. The line above gives the step's vectors, per pass and in all
+when the whole sequence repeats.
+
+| To | Do |
+|---|---|
+| Sweep a parameter | Press its name under **Sweep** or **Add a loop**. It gets a loop inside the others, holding the value it had. A fixed value of the step is removed from the file, and the note says which |
+| Change two together | Pick one and, at **changes**, press **with** and the other. Their lists need the same length |
+| Give one its own loop again | Press **separately** |
+| Change the order of the loops | **Move this loop out** and **Move this loop in** |
+| Stop sweeping | The button with the bin beside the name. A parameter left with no value says **needed** on **Params** |
+
+The values of the picked name are given in one of four ways:
+
+| Way | Fields |
+|---|---|
+| **List** | the values with commas between them, numbers or text. A row or a column copied from a spreadsheet can be pasted |
+| **Linear** | **Start**, **Stop**, and **Step** or **Count** |
+| **Log** | **Start**, **Stop**, **Count** |
+| **Repeat** | **Value**, **Times** |
+
+Under the fields the values that come out are drawn and written; a long run of values shows
+the first 30. Changing the way keeps the start, stop and count that still apply, and the note
+says what was dropped. There is no upper limit on the number of values.
+
+What cannot run is said with the message of `testerkit validate` and holds **Save**: an empty
+list, names that change together with lists of different length, a step that does not land on
+the stop (buttons offer the step or the stop that would), a name that the test does not have.
+A `{param:}` or `{output:}` value in the file is shown and kept as written.
+
+A step that states no `sweeps:` shows the loops of its test code, if it has any. A change
+writes the step's own `sweeps:`, which replace them. Loops that the code makes with
+`pytest.mark.parametrize` are not changed here.
+
+On the **Whole sequence** line, **Sweep** loops over the sequence's params: every step runs
+again for each value, and the tab says how many times. A param that is not declared yet is
+declared with the first value. A param that no step uses is pointed out, since looping over it
+changes nothing.
 
 ### Question
 
@@ -178,8 +222,6 @@ a stand-in answer that no longer fits the question.
 Choosing **default** takes the setting out of the file and names the value then in force.
 Connections are offered from the project's fixtures, and roles from its stations. What the
 file states and the panel has no field for is listed under **Also in the file**.
-
-The editor shows sweeps without changing them: edit the file for those.
 
 ### Limits
 

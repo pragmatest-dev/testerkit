@@ -62,6 +62,7 @@ from testerkit.ui.pages.sequences.references import (
     keys_in_step,
     needs_of,
 )
+from testerkit.ui.pages.sequences.sweeps import SequenceSweepEdits
 
 _SECTIONS = {"setup": "Setup", "main": "Main", "cleanup": "Cleanup"}
 _DEFAULTS = {"on_fail": "continue", "on_error": "stop"}
@@ -511,26 +512,6 @@ def count_chip(
     return count_text(count.total, "vector"), "stale" if pending else "act"
 
 
-def step_lines(text: str, name: str) -> range:
-    """The lines (from 0) a file's text spends on one step."""
-    lines = text.splitlines()
-    wanted = rf"(?:^\s*(?:-\s*)?|[{{,]\s*)name:\s*[\"']?{re.escape(name)}[\"']?\s*(?:[,}}#]|$)"
-    found = next((i for i, line in enumerate(lines) if re.search(wanted, line)), None)
-    if found is None:
-        return range(0)
-    start = found
-    while start and not lines[start].lstrip().startswith("- "):
-        start -= 1
-    depth = len(lines[start]) - len(lines[start].lstrip())
-    end = start + 1
-    while end < len(lines):
-        stripped = lines[end].lstrip()
-        if stripped and len(lines[end]) - len(stripped) <= depth:
-            break
-        end += 1
-    return range(start, end)
-
-
 def options(sequence: Sequence, name: str | None, key: str) -> tuple[str, dict[str, str]]:
     """What a dropdown of the panel holds and offers; ``""`` leaves the key out and names
     the value then in force. ``name`` is ``None`` for the whole sequence."""
@@ -553,7 +534,7 @@ def options(sequence: Sequence, name: str | None, key: str) -> tuple[str, dict[s
     return str(own[key]), offered
 
 
-class Editor(LimitEdits):
+class Editor(SequenceSweepEdits, LimitEdits):
     """The changes to one sequence, each as one undo step through the workspace."""
 
     def __init__(self, sequence: Sequence) -> None:

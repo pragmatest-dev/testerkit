@@ -199,6 +199,13 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   measurements a typed cell takes 0.47 s (goal 0.35 s, not met: most of the rest is the YAML
   patcher copying its node tree) and a paste of 20 rows 0.49 s (goal 1 s).
 
+- 2026-12-26: package 7 built: the Sweep tab of a step and of the whole sequence. The kit gained
+  `ui/editor/sweeps.py` (reading and writing `sweeps:`, for a sequence or a profile),
+  `ui/editor/sweep_view.py` (the tab) and two drawings, the run order of a name and its values on a
+  line. With 50 steps, one with 3 loops, a typed list is drawn in 0.29 s median, 0.33 s worst (write
+  54 ms, refusal check 15 ms, read 31 ms, draw 72 ms, rest about 100 ms); its new count follows at
+  0.46 s. The counts of all 37 sweeps in the docs and examples match `pytest --collect-only`.
+
 ## Log
 
 - 2026-12-23: Y256 adopted. Branch `build/safe-config-saving` from `main` 4cdfcd39.

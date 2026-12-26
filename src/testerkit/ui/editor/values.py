@@ -131,6 +131,13 @@ def as_typed(value: Any, taken: Collection[str] = ()) -> str:
     return f"{quote}{value}{quote}"
 
 
+def typed_items(text: str) -> list[str]:
+    """The items typed with commas, or pasted as a row or a column of a spreadsheet; empty
+    ones are left out."""
+    spread = text.replace("\r", "").replace("\n", ",").replace("\t", ",")
+    return [item.strip() for item in _items(spread) if item.strip()]
+
+
 def typed_words(text: str) -> list[str]:
     """The words of a comma separated text, quotes taken off; empty ones are left out."""
     found = []
