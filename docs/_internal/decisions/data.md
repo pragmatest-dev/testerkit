@@ -21,3 +21,8 @@ second format. Not built yet: #196.
 or `profiles/_inline/inline.yaml`;** `_inline/` is reserved in project folders. *Why:* the folder gives
 the kind like any other file, the inline file is deleted after the run, and a project's own
 `inline.yaml` can't collide. Not built yet: #196.
+
+**Y267 – `run_config.yaml` holds configuration only, never test code.** Test code is covered by the
+run's `git_commit` and its `-dirty` mark, and by the `files_committed` setting. *Why (owner):* tests
+can be large, and they are not a run's configuration. An opt-in copy of a run's test files through
+the files store is a later feature (ROADMAP).
