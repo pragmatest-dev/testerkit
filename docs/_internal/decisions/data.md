@@ -33,3 +33,9 @@ guide say what to change, and the user commits it. *Why (owner):* "Configs are e
 give guidance or run tools against existing and they can do change commits." Nobody can repair saved
 results by hand. Replaces Y71 and the part of Y52 that refuses older data, from 0.7.0 on. Not built
 yet: #295.
+
+**Y277 – Every event name is the thing and then what happened to it, in the past tense:**
+`instrument.connected`, `step.started`, `vector.ended`, `site.ended`, `instrument.configured`. The
+thing is the word used in the saved data. No `test.` or `fixture.` in front of another thing. Events
+saved by 0.7.0 or newer are shown under the new names (Y272); a filter with an old name is an error
+that gives the new one. *Why (owner):* "consistency is king". Not built yet: #243.

@@ -78,6 +78,7 @@ suppresses its daemon-notify hop.
 - Operator UI uses NiceGUI with Tailwind CSS classes via `.classes()`
 - **UI inputs:** Use dropdowns/autocomplete for fields with known value sets, even if dynamically populated from data
 - API routes use FastAPI for JSON endpoints
+- **Names follow `docs/_internal/naming.md`** — Read it before you make up a name for a column, setting, option, command or event. If no rule fits, ask the owner (Y279).
 - **UI consistency is a hard rule** — every page must use the same patterns:
   - **Layout primitives**: `page_layout()` shell, `page_header()` title, `data_table()` for any tabular list, `format_datetime()` for any timestamp. All from `testerkit.ui.shared.components`.
   - **Data path**: pages read through the public Query API (`RunsQuery`, `StepsQuery`, `MeasurementsQuery`) — never directly from parquet, ContextVars, or in-process dicts.
