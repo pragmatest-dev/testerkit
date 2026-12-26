@@ -176,7 +176,7 @@ def editor_parts(tick: bool = False) -> None:
         on_new=_say("new"),
         on_undo=undo,
         on_redo=_say("redo"),
-        on_save=lambda: editor.save_dialog(
+        on_save=lambda typed: editor.save_dialog(
             [editor.FileDiff(path="parts/example_part.yaml", diff=DIFF)], _say("saved")
         ),
         on_problems=lambda: editor.problem_list(

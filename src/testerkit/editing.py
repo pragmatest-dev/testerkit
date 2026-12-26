@@ -270,6 +270,8 @@ class _Step:
     label: str
     before: dict[_Key, str | None]
     after: dict[_Key, str | None]
+    saved: bool = False
+    """Whether a save wrote what it did: it is then no unsaved change until it is undone."""
 
 
 class Workspace:
@@ -505,10 +507,33 @@ class Workspace:
         return list(moved.values())
 
     def drop(self, path: Path) -> None:
-        """Drop the unsaved changes and undo steps of one file, under each name it had, and
-        read it again. Other files keep theirs."""
+        """Drop the unsaved changes and undo steps of the file, under each name it had, and
+        read it again. A change that went into several files is dropped from all of them, so
+        :meth:`dropped_with` says which lose theirs with it. Other files keep theirs."""
+        self._forget(self._together(path))
+
+    def dropped_with(self, path: Path) -> list[Path]:
+        """The other files whose unsaved changes :meth:`drop` of *path* drops too."""
+        keys = self._together(path)
+        found = [
+            doc.path
+            for key, doc in self._docs.items()
+            if key in keys and doc.path != path and doc.change != "unchanged"
+        ]
+        return list(dict.fromkeys(found))
+
+    def _together(self, path: Path) -> set[_Key]:
+        """The names of the file, and of every file an unsaved change shares with one of them."""
+        # what is not on disk: a step made and not saved, or one saved and undone
+        unsaved = [set(step.before) for step in self._undo if not step.saved]
+        unsaved += [set(step.before) for step in self._redo if step.saved]
         keys = {key for key, doc in self._docs.items() if doc.path == path}
-        self._forget(keys | {other for key in keys for other in self._linked(key)})
+        while True:
+            more = {other for key in keys for other in self._linked(key)}
+            more.update(*(files for files in unsaved if keys & files))
+            if more <= keys:
+                return keys
+            keys |= more
 
     def _forget(self, keys: set[_Key]) -> None:
         for key in keys:
@@ -608,8 +633,14 @@ class Workspace:
         """
         taken = self.copy()
         read = {key: doc.disk for key, doc in taken._docs.items()}
+        steps, undone = list(self._undo), list(self._redo)
         try:
-            return taken._save()
+            saved = taken._save()
+            for step in steps:
+                step.saved = True
+            for step in undone:
+                step.saved = False
+            return saved
         finally:  # what was written is what the files hold now, also after a failure
             for key, doc in taken._docs.items():
                 if doc.disk is not read[key] and key in self._docs:

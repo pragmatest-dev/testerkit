@@ -78,6 +78,7 @@ class Field:
         self._label = label
         self._report(text)
         self._commit = commit
+        self._committing = False
         self.set_needed(needed)
         # "focusout", not "blur": Quasar reports a blur late, after what follows it
         element.on("focusout", self._leave)
@@ -89,6 +90,8 @@ class Field:
         text = value if isinstance(value, str) else number_text(value)
         if text == self._reported:
             return
+        if not self._committing:  # written over from elsewhere: what was typed is history
+            _received(self.element).pop(self.element.html_id, None)
         first = not self._reported and not self.element.value
         self._report(text)
         if not first:
@@ -130,19 +133,59 @@ class Field:
     def _leave(self) -> None:
         text = self.element.value or ""
         _seen(self.element, text)
+        _received(self.element)[self.element.html_id] = text
         if text == self._reported:
             return
         before = self._reported
         self._report(text)
-        if not self._commit(text) and not self.element.is_deleted:
+        self._committing = True
+        try:
+            taken = self._commit(text)
+        finally:
+            self._committing = False
+        if not taken and not self.element.is_deleted:
             self._report(before)
             self.element.value = before
+
+
+def _frame(element: ui.element) -> ui.element | None:
+    return next((e for e in element.ancestors() if "tk-frame" in e.classes), None)
+
+
+def _received(element: ui.element) -> dict[str, str]:
+    """By field, the text the server last got from the browser, while nothing wrote over it."""
+    frame = _frame(element)
+    if frame is None:
+        return {}
+    if not hasattr(frame, "tk_received"):
+        frame.tk_received = {}  # type: ignore[attr-defined]
+    return frame.tk_received  # type: ignore[attr-defined]
+
+
+def not_received(frame: ui.element, typed: Mapping[str, str]) -> list[tuple[str, str]]:
+    """The fields whose typed text, ``typed`` by element, the server does not have: each with
+    its name and that text."""
+
+    def line(text: str) -> str:  # a one-line input drops line ends
+        return text.replace("\r", "").replace("\n", "")
+
+    received = getattr(frame, "tk_received", {})
+    found = []
+    for element in frame.descendants():
+        reported = getattr(element, "tk_reported", None)
+        text = typed.get(element.html_id)
+        if reported is None or text is None:
+            continue
+        has = {line(reported), line(received.get(element.html_id, reported))}
+        if line(text) not in has:
+            found.append((str(element.props.get("aria-label")), text))
+    return found
 
 
 def _seen(element: ui.element, text: str) -> None:
     """Tell the browser the server has this field's text: ``keep.py`` puts back what it does
     not have when the field is redrawn."""
-    frame = next((e for e in element.ancestors() if "tk-frame" in e.classes), None)
+    frame = _frame(element)
     if frame is None:
         return
     seen = json.loads(frame.props.get("data-seen") or "{}")

@@ -14,6 +14,7 @@ from nicegui.testing.user_interaction import UserInteraction
 from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.editing import Workspace
+from testerkit.ui.editor import session
 from testerkit.ui.editor.page import open_page
 from testerkit.ui.pages.assets import editor
 from testerkit.ui.pages.assets import editor_data as data
@@ -151,3 +152,65 @@ async def test_the_page(tmp_path: Path, monkeypatch: Any) -> None:
             shown._delete()
         await user.should_not_see("needs a serial")
         assert [f.id for f in shown.ws.changed()] == []
+
+
+async def test_read_again_stays_on_the_list_of_assets(tmp_path: Path, monkeypatch: Any) -> None:
+    ws = _project(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(session, "workspace", lambda _root: ws)
+    pages: list[editor.AssetEditorPage] = []
+
+    async def page() -> None:
+        pages.append(editor.AssetEditorPage(Path.cwd(), "", ""))
+        await open_page(pages[-1])
+
+    async with user_simulation(root=lambda: None) as user:
+        ui.page("/assets/edit")(page)
+        await user.open("/assets/edit")
+        await user.should_see("SN-1", retries=50)
+        data.Editor(ws, "one").value("location", "Lab 2")
+        (tmp_path / "assets/one.yaml").write_text(_FILES["assets/one.yaml"] + "location: B3\n")
+        with user:
+            pages[-1].focused()
+        user.find("Read it again").click()
+        user.find("Drop its changes").click()
+        await user.should_see("B3", retries=50)
+    assert not ws.changed()
+
+
+async def test_after_delete_the_keyboard_goes_to_the_row_beside(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    _project(tmp_path)
+    (tmp_path / "assets/two.yaml").write_text(
+        'instrument: dmm\nserial_number: "SN-2"\n', encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
+    pages: list[editor.AssetEditorPage] = []
+    focused: list[list[str]] = []
+
+    async def page() -> None:
+        pages.append(editor.AssetEditorPage(Path.cwd(), "", ""))
+        await open_page(pages[-1])
+
+    def focus(shown: editor.AssetEditorPage) -> None:
+        focused.append([k for k, row in shown.rows.items() if "tk-on" in row.classes])
+
+    monkeypatch.setattr(editor.AssetEditorPage, "focus_row", focus)
+    async with user_simulation(root=lambda: None) as user:
+        ui.page("/assets/edit")(page)
+        await user.open("/assets/edit")
+        await user.should_see("SN-2", retries=50)
+        with user:
+            pages[-1].pick("one")
+        for left in (["two"], []):
+            [delete] = [
+                e
+                for e in user.find(kind=ui.button).elements
+                if e.props.get("aria-label") == "Delete"
+            ]
+            [listener] = list(delete._event_listeners)
+            assert user.client is not None
+            user.client.handle_event({"id": delete.id, "listener_id": listener, "args": []})
+            await user.should_see("Deleted", retries=50)
+            assert focused[-1] == left

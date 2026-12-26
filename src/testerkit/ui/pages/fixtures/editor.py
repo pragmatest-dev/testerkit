@@ -716,9 +716,12 @@ class FixtureEditorPage(EditorPage):
         return self.project.wire_users(name)
 
     def _delete_wire(self, name: str) -> None:
+        pin = self.pin
         self.apply(lambda ed: ed.delete_wire(name, self._users(name)))
         if name not in self.wires:
-            self.frame.panel.close()
+            self.selected = f"n|{pin}" if pin else self.selected  # where the wire was
+            self.render_list()
+            self.render_panel()
 
     def _pin_panel(self, pin: str) -> None:
         bodies = self.show(pin, [("wire", "Wire")], "fixture", None)

@@ -381,6 +381,9 @@ PROFILES = [
     # A fixed value over a sweep is held to the argument's type, as any param is.
     "steps: {rail: {params: {load: text}}}",
     "steps: {first/deep/soak: {params: {load: text}}}",
+    # So is a swept value.
+    "steps: {rail: {sweeps: [{load: [1, text]}]}}",
+    "steps: {first/deep/soak: {sweeps: [{load: [text]}]}}",
     "steps: {rail: {params: {vin: {param: zz}}}}",
     "steps: {rail: {params: {zz: null}}}",
     "steps: {rail: {requires: [swap]}}",

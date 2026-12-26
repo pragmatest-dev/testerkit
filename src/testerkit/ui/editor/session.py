@@ -32,14 +32,16 @@ def workspace(root: Path) -> Workspace:
     return found
 
 
-def say_next(text: str) -> None:
-    """Keep what was done for the page the tab goes to next."""
-    app.storage.tab["tk_said"] = text
+def say_next(text: str, *, undo: bool = False) -> None:
+    """Keep what was done for the page the tab goes to next; ``undo`` when the last step of
+    the history is what it says."""
+    app.storage.tab["tk_said"] = (text, undo)
 
 
-def said_before() -> str:
-    """What the page before said it did; asked once."""
-    return str(app.storage.tab.pop("tk_said", ""))
+def said_before() -> tuple[str, bool]:
+    """What the page before said it did, and whether it can be taken back; asked once."""
+    text, undo = app.storage.tab.pop("tk_said", ("", False))
+    return str(text), bool(undo)
 
 
 async def lost_changes() -> bool:

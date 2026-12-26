@@ -642,3 +642,22 @@ def test_a_name_only_measure_records_is_not_judged(tmp_path: Path) -> None:
     ws = _project(tmp_path, {"sequences/seq.yaml": _PLAIN})
     leak = _rows(ws)["second"].measures[1]
     assert leak.line == "i_leak: recorded, not judged"
+
+
+def test_a_limit_with_only_a_tolerance_is_a_note_and_saves(tmp_path: Path) -> None:
+    step = "steps:\n  - name: rail\n    test: tests/test_bare.py::test_rail\n"
+    ws = _project(
+        tmp_path,
+        {
+            "sequences/seq.yaml": step,
+            "parts/board.yaml": "name: Board\n",
+            "tests/test_bare.py": "def test_rail(verify):\n    verify('v_rail', 3.3)\n",
+        },
+    )
+    _editor(ws).set("rail", "limits", {"v_rail": {"tolerance_pct": 3}})
+    checked = ws.check()
+    assert not checked.problems
+    [warning] = [w for w in checked.warnings["sequences/seq.yaml"] if not w.argument]
+    [said] = data.short_warnings("rail", [warning])
+    assert said.startswith("The limit of `v_rail` states a tolerance but no `nominal`")
+    assert ws.save()

@@ -14,7 +14,7 @@ Claims:
 - low or high with a tolerance: src/testerkit/models/test_config.py, MeasurementLimitConfig._check_limit_shape
 - impossible tolerances, such as a negative one, are accepted: issue 86, not on the page
 - a tolerance with neither nominal nor characteristic is an error when the project has a part: src/testerkit/execution/sidecar.py, _resolve_single
-- validate refuses it where the run is certain to: src/testerkit/execution/sequence.py, _check_bare_tolerance (tests/test_config/test_sequence_models.py, TestBareTolerance)
+- validate and the sequence editor warn where the run would refuse it: src/testerkit/execution/sequence.py, _check_bare_tolerance (tests/test_config/test_sequence_models.py, TestBareTolerance; tests/test_ui/test_editor_sequences.py)
 Runs (copies of the examples, instruments simulated):
 - a negative tolerance and both tolerances in a sequence: testerkit validate refuses them
 - 3.3 with 2 %: 3.234 to 3.366 in testerkit show; 3.31 passes, 3.41 and 3.366 fail, 3.234 passes

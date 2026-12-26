@@ -10,7 +10,12 @@ import pytest
 from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
-from testerkit.execution.sequence import CodeLayers, check_sequence, effective_step
+from testerkit.execution.sequence import (
+    CodeLayers,
+    StepWarning,
+    check_sequence,
+    effective_step,
+)
 from testerkit.execution.sidecar import resolve_limit_config
 from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.enums import Comparator
@@ -378,30 +383,32 @@ def _bare_check(
     code: CodeLayers | None = None,
     profiled: dict[str, set[str]] | None = None,
     limit: dict[str, Any] | None = None,
-) -> None:
+) -> list[StepWarning]:
     stated = {"limits": {"v_rail": limit or {"tolerance_pct": 3}}}
+    warned: list[StepWarning] = []
     check_sequence(
         _seq(STEP | stated | (step or {})),
         Path("sequences/s.yaml"),
         lambda _: (func, code or CodeLayers()),
         parts=[PartDefinition(id="p", name="P")] * parts,
         profiled_limits=profiled,
+        warned=warned,
     )
+    return [w for w in warned if "tolerance" in w.problem]
 
 
 class TestBareTolerance:
-    """A limit that states only a tolerance is refused where the run would refuse it."""
+    """A limit that states only a tolerance is warned about where the run would refuse it."""
 
-    def test_refused_with_the_message_of_the_run(self):
-        with pytest.raises(ConfigError) as at_check:
-            _bare_check()
+    def test_warned_with_the_message_of_the_run(self):
+        [at_check] = _bare_check()
         part = SimpleNamespace(part=PartDefinition(id="p", name="P"))
         cfg = MeasurementLimitConfig(tolerance_pct=3)
         with pytest.raises(ConfigError) as in_a_run:
             resolve_limit_config(cfg, spec_ctx=part, params={}, name="v_rail")
-        assert at_check.value.problem == in_a_run.value.problem
-        assert at_check.value.fix == in_a_run.value.fix
-        assert at_check.value.field == "steps.rail.limits.v_rail"
+        assert at_check.step == "rail"
+        assert "`v_rail` states a tolerance but no `nominal`" in at_check.problem
+        assert at_check.fix == in_a_run.value.fix
 
     @pytest.mark.parametrize(
         "case",
@@ -418,8 +425,8 @@ class TestBareTolerance:
             {"func": _binds_its_own},
         ],
     )
-    def test_allowed_where_the_run_may_not_refuse(self, case):
-        _bare_check(**case)
+    def test_quiet_where_the_run_may_not_refuse(self, case):
+        assert not _bare_check(**case)
 
 
 class TestStepKinds:

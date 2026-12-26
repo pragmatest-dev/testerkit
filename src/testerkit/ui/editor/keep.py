@@ -44,6 +44,7 @@ KEEP_SCRIPT = """<script>
   function put(el, text) {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
     setter.call(el, text);
+    el.tkTyped = text;  // still what was typed, for Save
     el.dispatchEvent(new Event("input", {bubbles: true}));
   }
 

@@ -42,6 +42,22 @@ document.addEventListener("keydown", (event) => {
 });
 </script>"""
 
+# Save brings each text typed into a field that still shows it, so that one the server never
+# got holds the save up. A field that only the server wrote is not looked at: what it shows
+# may be a moment behind.
+_TYPED = """<script>
+document.addEventListener("input", (event) => {
+  if (event.isTrusted) event.target.tkTyped = event.target.value;
+}, true);
+</script>"""
+_SAVE_CLICK = """() => {
+  const typed = {};
+  for (const el of document.querySelectorAll(".tk-frame input[id], .tk-frame textarea[id]")) {
+    if (el.tkTyped === el.value) typed[el.id] = el.value;
+  }
+  emit(typed);
+}"""
+
 _SHOW_PICKED = f"""
 requestAnimationFrame(() => {{
   if (window.innerWidth > {_PHONE}) return;
@@ -254,7 +270,7 @@ class EditorFrame:
         *,
         on_undo: Callable[[], Any],
         on_redo: Callable[[], Any],
-        on_save: Callable[[], Any],
+        on_save: Callable[[dict[str, str]], Any],
         hint: str,
         phone_hint: str,
         files: Sequence[str] | None = None,
@@ -275,6 +291,7 @@ class EditorFrame:
         version = int(_STYLESHEET.stat().st_mtime)
         ui.add_head_html(f'<link rel="stylesheet" href="/static/editor/editor.css?v={version}">')
         ui.add_body_html(_UNDO_KEYS)
+        ui.add_body_html(_TYPED)
         ui.add_body_html(KEEP_SCRIPT)
         ui.add_body_html(TAB_KEYS_SCRIPT)
         ui.add_body_html(OFFERS_SCRIPT)
@@ -320,7 +337,12 @@ class EditorFrame:
                     self._left_count = ui.label("")
                     ui.label("left").classes("tk-left-word")
                 self._left.set_visibility(False)
-                self._save = button("Save", on_save, primary=True)
+                self._save = button("Save", primary=True)
+                self._save.on(
+                    "click",
+                    lambda e: on_save(e.args if isinstance(e.args, dict) else {}),
+                    js_handler=_SAVE_CLICK,
+                )
             self._tab_bar = ui.element("div").classes("tk-tabs")
             self._tab_bar.props["role"] = "tablist"
             self.column: ui.element | None = None

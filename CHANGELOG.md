@@ -17,7 +17,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - A profile's `name: null` under `params:` or `prompts:` removes what only the step sets. The run stopped with "the base has no" that name ([#213](https://github.com/pragmatest-dev/testerkit/issues/213)).
 - An error about a setting that a profile states names the profile's file and `steps.<step>.<field>`, inside a called sequence too. It named the sequence's file, or no file.
 - The message for a limit with `low` above `high` writes whole numbers without `.0`.
-- The operator UI no longer throws away what is clicked or typed while its connection to `testerkit serve` is down: the page holds it until the server knows the page again.
+- `testerkit serve` no longer logs "The parent slot of the element has been deleted" for a page that was closed before it connected.
+- The operator UI no longer throws away what is clicked or typed while its connection to `testerkit serve` is down: the page holds it, also what it was sending when the connection was found dead, and sends it once the server knows the page again. **Save** is refused, naming the field, when a field shows typed text that the server never got.
 - `MeasurementsQuery.parametric` no longer fails when `group_by` names a column that is empty for a row, such as `sequence_id` for a run without a sequence: such rows are grouped under `""`.
 - The message for sweep lists of different length that change together names the two, gives their numbers of values and says how to fix it. The message for a name swept in two items of `sweeps:` uses the same words.
 - **Breaking:** a limit with a value that can never be right is refused when it is loaded: `low` above `high`, a negative `tolerance_pct` or `tolerance_abs`, both tolerances together (the second was ignored), `guardband_pct` below 0 (it widened the limit), and `guardband_pct` above 100 on a two-sided window. This covers markers, sequences, profiles, bands and `{param:}` values ([#86](https://github.com/pragmatest-dev/testerkit/issues/86)).
@@ -33,8 +34,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   measurement's limit may be **in the test**, not that it has none.
 - The sequence editor shows past readings under each limit and on a **History** tab: how many of the last units would fail the limit being typed, and which, each linking to its run.
 - The editor pages read a file again that changed outside them and has no unsaved changes, and
-  say so. A file with unsaved changes keeps them, and **Read it again** drops those of that file
-  only.
+  say so. A file with unsaved changes keeps them: **Save** is refused, and **Read it again** drops
+  them. A change that went into several files is dropped from all of them, and the question names
+  them.
 - The sequence editor lists a name from a module-wide `testerkit_limits` marker only under the
   tests that measure it. On a phone the small links have a larger area to touch, a **Save** that
   cannot be used is no longer reached with the keyboard, and the serial links in History have more
@@ -80,11 +82,14 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - **Breaking:** a sweep with no values (`[]`) in a sequence is refused by `testerkit validate` and before a run starts; it passed with `0 vectors`.
 - An error in a sequence step names the step and not its place in the list: `steps.rail.limits`, where it said `steps.0.limits`.
 - **Breaking:** a value that can never be right is refused by `testerkit validate`, by a run before it starts, by a save over HTTP or MCP and by the editors, with one message. Refused now: a range whose `low:` is above its `high:`; a negative accuracy, resolution or `sigma:` of a simulated reading; an asset whose `cal_due:` is before its `cal_last:`; a switch route with no channel, one channel twice or a negative `settling_ms:`; a switch channel, instrument channel or terminal that the instrument definition does not list; and a unit of another quantity on a `dc_voltage`, `ac_voltage`, `dc_current`, `ac_current` or `resistance` capability of an instrument. A project that holds one stops loading that file: run `testerkit validate` and change what each line says. A project made by `testerkit init` with a bench holds one: in `fixtures/example_fixture.yaml`, write `instrument_channel: "1"` in place of `ch1`, a channel the meter does not have. See [Values that are refused](docs/configuration/validation.md#refused-values).
-- **Breaking:** a swept value of another type than the default of the param it sweeps (in a
-  sequence's `sweeps:`, or in those of a call) is refused like a param's value, by
-  `testerkit validate`, before a run starts and in the editor. Before, the run passed the value
-  to the test. Write values of the default's type.
-- **Breaking:** `testerkit validate` and the sequence editor refuse a sequence's limit that states only a tolerance (`{tolerance_pct: 3}`) with no `nominal` and no characteristic, with the message the run gives. A run with a part loaded already stopped such a step with it, and passed the check before. Give `nominal`, or name a `characteristic:`.
+- **Breaking:** a swept value of another type than the default it stands for is refused like a
+  param's value, by `testerkit validate`, before a run starts and in the editor: in a sequence's
+  `sweeps:` or those of a call, against the default of the param, and in a step's `sweeps:`,
+  against the default of the test's argument. Before, the run passed the value to the test. Write
+  values of the default's type.
+- `testerkit validate` and the sequence editor warn about a sequence's limit that states only a
+  tolerance (`{tolerance_pct: 3}`) with no `nominal` and no characteristic. A run with a part
+  loaded stops the step that judges it; give `nominal`, or name a `characteristic:`.
 - **Breaking:** a prompt with no text (an empty or blank `message:`), and a `limit:` on a prompt with nothing to judge by (`limit: {}`), are refused like the values above: the answer could never be judged, or the operator was asked nothing. Write the text, give the right answer or a bound, or drop `limit:`.
 - A file that is not YAML is reported as `line N is not valid YAML`, without the parser's own words.
 - Messages about a definition file that does not load no longer start with "Value error, ".
