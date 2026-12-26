@@ -21,5 +21,6 @@ Runs (the example project of limits/vary-a-limit, instruments simulated):
 - riple_limit: validate OK, the step errored without a measurement, the message on the page
 - a value set with context.configure before verify: get_param returns it
 - the text on the page: limits 0.04 and 0.07
+- a value saved with observe before verify: get_observation returns it in the function, get_param does not; the limit follows it
 - ripple_limit in a step without temperature: TypeError, the step errored without a measurement
 - check_inline_limits with text: ConfigError
