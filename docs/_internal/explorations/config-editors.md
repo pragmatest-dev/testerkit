@@ -227,6 +227,14 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   project, no characteristic on the step, its test or its limits, and a test that names the
   measurement and passes no `characteristic` or `limit=` and takes no `connections`. A step of a
   called sequence, a prompt's limit and a profile's own limit are left to the run.
+- 2026-12-26: profile plan, package Q3: the sequence editor shows a profile as a layer
+  (`pages/sequences/profile_layer.py`, `profile_ui.py`). The values come from the run's `Layer`; no
+  page merges a profile with a sequence any more. Profile tabs are read only. With 50 steps of 2
+  measurements and 3 profiles, one changing 20 steps, median and worst of 10: opening a profile tab
+  0.46 s and 0.65 s, picking a step there 0.15 s and 0.20 s, a typed limit on the Sequence tab 0.60 s
+  and 0.64 s (0.50 s and 0.61 s without the profile tabs, same project). Goal 0.35 s, missed for the
+  first and the last: the server parses the sequence file with each read, and the Sequence tab
+  lays the default profile over it for its "Own limit" lines. No cache was added.
 
 ## Log
 

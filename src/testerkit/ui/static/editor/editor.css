@@ -69,6 +69,7 @@ body.tk-editor .tk-tab>div,body.tk-editor .tk-tab i>div{display:inline}
 body.tk-editor .tk-tab[aria-selected=true]{background:var(--page);border-color:var(--line2);color:var(--ink);box-shadow:inset 0 2px 0 var(--act)}
 body.tk-editor .tk-tab i{font-style:normal;font-size:11.5px;background:var(--actbg);color:var(--act);border-radius:8px;padding:0 6px;margin-left:5px}
 body.tk-editor .tk-tabs-note{align-self:center;font-size:12px;padding:0 4px 0 12px}
+body.tk-editor .tk-tab-mark{display:inline;margin-left:5px;font-size:11.5px;color:var(--faint)}
 body.tk-editor .tk-list{grid-area:list;display:block;overflow:auto;min-width:0;min-height:0;position:relative;overscroll-behavior:contain}
 body.tk-editor .tk-foot{grid-area:note;display:flex;flex-direction:column;flex-wrap:nowrap;gap:0;min-width:0;position:relative;z-index:16}
 body.tk-editor .tk-moved{display:flex;flex-direction:column;width:100%}
@@ -306,8 +307,7 @@ body.tk-editor .tk-steps .tk-cel.tk-col{display:flex;align-items:center;padding:
 body.tk-editor .tk-steps .tk-cel .q-field{width:100%}
 body.tk-editor .tk-steps .tk-cel input[readonly]{color:var(--mute);text-overflow:ellipsis}
 body.tk-editor .tk-from-part,body.tk-editor .tk-from-part input,body.tk-editor .tk-from-part .tk-inp input:is(.q-field__native,[readonly]){color:var(--act)}
-body.tk-editor :is(.tk-from-test,.tk-from-sequence,.tk-from-profile),body.tk-editor :is(.tk-from-test,.tk-from-sequence) input:not([readonly]){color:var(--mute);font-style:italic}
-body.tk-editor span.tk-from-profile{cursor:pointer}
+body.tk-editor :is(.tk-from-test,.tk-from-sequence),body.tk-editor :is(.tk-from-test,.tk-from-sequence) input:not([readonly]){color:var(--mute);font-style:italic}
 body.tk-editor .tk-limit{display:flex;flex-direction:column;gap:6px;width:100%;border-top:1px solid var(--line);padding-top:8px}
 body.tk-editor .tk-limit:first-child{border-top:0;padding-top:0}
 body.tk-editor .tk-waiting{font-size:12px;margin-right:auto}
@@ -683,3 +683,33 @@ body.tk-editor .tk-by button[aria-pressed=true]{color:var(--act);border-color:va
   body.tk-editor .tk-tg{min-height:32px}
   body.tk-editor .tk-arg.tk-swable{grid-template-columns:minmax(0,2fr) minmax(0,3fr) 64px}
 }
+
+/* a profile's tab: values that are shown, and what differs from the sequence */
+body.tk-editor .tk-colbox{display:contents}
+body.tk-editor .tk-steps .tk-kr.tk-changed::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--act)}
+body.tk-editor .tk-steps .tk-kr:has(.tk-ro) .tk-nm b{font-weight:400;color:var(--mute)}
+body.tk-editor .tk-steps .tk-kr.tk-changed .tk-nm b{font-weight:650;color:var(--ink)}
+body.tk-editor .tk-steps .tk-ro{padding:0 4px}
+/* a changed cell says what was there above what is there, in the column's width */
+body.tk-editor .tk-steps .tk-ro.tk-new{display:flex;flex-direction:column;justify-content:center;line-height:1.15;align-self:stretch}
+body.tk-editor .tk-steps .tk-ro.tk-new>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0;max-width:100%}
+body.tk-editor .tk-steps .tk-ro.tk-new s{font-size:10.5px}
+body.tk-editor .tk-steps .tk-ro.tk-new{background:var(--actbg)}
+body.tk-editor .tk-steps .tk-ro.tk-r{text-align:right}
+body.tk-editor s{text-decoration-thickness:1px;margin-right:5px;font-size:.88em}
+body.tk-editor .tk-arg.tk-ro{min-height:26px}
+body.tk-editor .tk-ro-value{min-width:0;overflow-wrap:anywhere}
+body.tk-editor .tk-own{flex:0 1 auto;min-width:0;font:500 11px/1.15 var(--ui);color:var(--act);white-space:normal;text-align:left}
+/* the line about the default profile has its row; the chips follow below it while the row has room */
+body.tk-editor .tk-steps .tk-with.tk-has-own{flex-wrap:wrap;align-content:center;row-gap:0;max-height:33px}
+body.tk-editor .tk-steps .tk-with.tk-has-own .tk-own{flex:0 0 100%}
+body.tk-editor .tk-ph .tk-own{max-width:112px}
+body.tk-editor .tk-long-own .tk-chip{display:none}
+body.tk-editor .tk-own>div{display:inline}
+body.tk-editor .tk-changelist{display:flex;flex-direction:column;gap:2px;width:100%;overflow-y:auto;min-height:0}
+body.tk-editor .tk-chg-h{font:600 12.5px var(--ui);margin:6px 0 0}
+body.tk-editor .tk-chg{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:2px 8px;width:100%;text-align:left;border:0;background:none;padding:3px 0;font:400 12.5px var(--ui);color:var(--ink);cursor:pointer}
+body.tk-editor .tk-chg:hover{background:var(--sunk)}
+body.tk-editor .tk-chg-note{grid-column:2}
+body.tk-editor .tk-chg>span{white-space:normal;overflow-wrap:anywhere}
+body.tk-editor .tk-chg s{display:block}

@@ -79,10 +79,10 @@ class LimitsPage(EditorPage):
     def _measure_cells(self, step: str, key: str, index: int) -> None:
         """The cells of one measurement: its name, low, high and unit."""
         measure = self.sequence.rows[step].measures[index]
-        shown, name = measure.in_force, measure.name
+        shown, name = measure, measure.name
 
         def now() -> data.Measure:
-            return self.sequence.rows[step].measures[index].in_force
+            return self.sequence.rows[step].measures[index]
 
         with el("span", "tk-hp tk-col tk-cel") as holder:
             holder.props["data-col"] = "name"
@@ -132,9 +132,6 @@ class LimitsPage(EditorPage):
                 holders[-1].mark(f"{step} {name} {column}")
                 with holders[-1]:
                     ui.label()
-        if shown.source == "profile":  # nothing here is typed in: the Limits tab says why
-            for drawn in [*holders, *([text] if text is not None else [])]:
-                drawn.on("click", lambda _: self._open_limits(key), js_handler=_HERE_ONLY)
 
         def sync() -> None:
             own = self.sequence.rows[step].measures[index]
@@ -161,15 +158,9 @@ class LimitsPage(EditorPage):
             if text is not None and said is not None:
                 _style(text, style)
                 _title(text, m.line)
-                said.set_text(m.text.removesuffix(f", set by profile {m.profile}"))
+                said.set_text(m.text)
 
         self.on_list(sync)
-
-    def _open_limits(self, key: str) -> None:
-        with self.frame.element:  # what was clicked may be rebuilt on the way
-            self.select(key)
-            self.frame.panel.select("lim")
-            self.frame.panel.open()
 
     def _no_measure_cells(self, step: str, key: str) -> None:
         """The cells of a test that records nothing the files show: its name can be typed."""
@@ -235,15 +226,14 @@ class LimitsPage(EditorPage):
                 line = why(note)
                 if note == m.unknown:
                     line.classes("tk-warn")
-            if m.source in ("test", "sequence") and not (m.own or m.pending or m.profiled):
+            if m.source in ("test", "sequence") and not (m.own or m.pending):
                 _shade(why(m.line), m)
             self._layers(step, m)
 
     def _past_block(self, step: str, m: data.Measure) -> None:
         """The strip under a limit."""
-        shown = m.in_force
-        if shown.low or shown.high:
-            limit_strip(number_of(shown.low), number_of(shown.high))
+        if m.low or m.high:
+            limit_strip(number_of(m.low), number_of(m.high))
 
     def _form_choice(self, step: str, m: data.Measure) -> None:
         offered = {"": "In the test" if m.unread else "No limit"} if not m.shown_form else {}
@@ -334,24 +324,11 @@ class LimitsPage(EditorPage):
 
     def _layers(self, step: str, m: data.Measure) -> None:
         """What states the limit, the one in force on top, and the way back."""
-        over = m.profiled
-        if not (m.own or m.pending or over):
+        if not (m.own or m.pending):
             return
         with el("div", "tk-layers"):
-            if over:
-                el("span", "tk-mute", f"set by profile {over.profile}")
-                said = over.text.removesuffix(f", set by profile {over.profile}")
-                _shade(el("b", "tk-one tk-under", said), over)
-                if not (m.own or m.pending):
-                    if m.source:  # what it replaces
-                        layers = {"part": "part", "test": "test code"}
-                        layer = layers.get(m.source, "whole sequence")
-                        el("span", "tk-mute", layer)
-                        el("s", "tk-mute tk-one tk-under", m.line.partition(": ")[2])
-                    return
             el("span", "tk-mute", "this step" if m.own else "")
-            words = m.line.partition(": ")[2] if m.own else ""
-            _shade(el("s" if over else "b", "tk-one", words), m)
+            _shade(el("b", "tk-one", m.line.partition(": ")[2] if m.own else ""), m)
             gone = m.pending or (not m.restores and bool(m.unknown))
             with hit("tk-lk", lambda: self._change(lambda e: e.limit_reset(step, m.name))) as back:
                 ui.label("× remove" if gone else "↺")
@@ -394,7 +371,7 @@ def _title(element: ui.element, text: str) -> None:
 
 
 def _style(element: ui.element, style: str) -> None:
-    for name in ("tk-from-part", "tk-from-test", "tk-from-sequence", "tk-from-profile"):
+    for name in ("tk-from-part", "tk-from-test", "tk-from-sequence"):
         if name != style and name in element.classes:
             element.classes(remove=name)
     if style and style not in element.classes:

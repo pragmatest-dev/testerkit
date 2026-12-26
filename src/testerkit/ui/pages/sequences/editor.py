@@ -15,7 +15,7 @@ from nicegui import ui
 from testerkit.editing import CheckResult, EditorProblem
 from testerkit.execution.sequence import StepVectors, StepWarning
 from testerkit.schema_export import FileType
-from testerkit.store import definition_path, scan_sequences
+from testerkit.store import scan_sequences
 from testerkit.ui.editor import session
 from testerkit.ui.editor.addlist import AddGroup, AddItem, AddList, add_sheet
 from testerkit.ui.editor.controls import (
@@ -36,8 +36,8 @@ from testerkit.ui.editor.page import open_page
 from testerkit.ui.editor.values import UNITS, as_map, count_text, fitted_name, unit_text
 from testerkit.ui.pages.sequences import editor_data as data
 from testerkit.ui.pages.sequences import library, params, question, sweeps
-from testerkit.ui.pages.sequences.history_ui import HistoryPage
 from testerkit.ui.pages.sequences.kept import Kept
+from testerkit.ui.pages.sequences.profile_ui import ProfileView
 
 _GROUPS = {"test": "Tests", "action": "Actions", "call": "Sequences", "prompt": "Operator"}
 _RUNS = {"test": "Test", "action": "Action", "call": "Sequence"}
@@ -46,7 +46,7 @@ _NOTHING = "Nothing in this project matches. A step can only run something that 
 _SEARCH = "Search tests, actions and sequences"
 
 
-class SequenceEditorPage(HistoryPage):
+class SequenceEditorPage(ProfileView):
     kind = "sequence"
     folder = "sequences"
     route = "/sequences"
@@ -59,8 +59,10 @@ class SequenceEditorPage(HistoryPage):
     has_column = True
     checks_on_open = True  # the vector counts and the notes come from the check
 
-    def __init__(self, sequence_id: str, root: Path, tab: str, select: str) -> None:
-        super().__init__(sequence_id, root, "steps", select)
+    def __init__(
+        self, sequence_id: str, root: Path, tab: str, select: str, profile: str = ""
+    ) -> None:
+        super().__init__(sequence_id, root, "steps", select, profile)
         self.sequence: data.Sequence
         self.folded: set[str] = set()
         self.counts: dict[str, StepVectors] = {}
@@ -83,6 +85,11 @@ class SequenceEditorPage(HistoryPage):
         super().build(files)
         on_drag(self._refusals, self._dropped)
 
+    def ready(self) -> None:
+        super().ready()
+        if self.layer:
+            self.set_hint()
+
     # -- what every editor states ----------------------------------------------
 
     def disk_ids(self) -> set[str]:
@@ -93,15 +100,17 @@ class SequenceEditorPage(HistoryPage):
         return [p for p in scan_sequences(project_root=self.root).problems if p.id == self.id]
 
     def read(self) -> None:
+        self.read_tabs()
         self.sequence = data.Sequence(
             self.ws,
             self.id,
             self.kept.project(self.ws, self.id),
+            layer=self.layer,
             unwritten=self.unwritten,
             recorded=self.recorded,
         )
         self.offers = {f"{o.kind}|{o.ref}": o for o in library.offers(self.sequence)}
-        self.ticked &= set(self.sequence.steps)
+        self.ticked &= set(self.sequence.steps) if self.editable else set()
         self._keep_saved()
 
     def ask(self) -> CheckResult:
@@ -122,9 +131,11 @@ class SequenceEditorPage(HistoryPage):
                 self.frame.note.changed(text, undo=False)
 
     def take(self, answer: CheckResult) -> list[EditorProblem]:
-        path, _ = definition_path("sequence", self.id, self.root)
-        file = str(path.resolve().relative_to(self.root.resolve()))
+        self.answer = answer
+        sequence_file = self.layer_file("sequence", self.id)
+        file = self.layer_file("profile", self.layer) if self.layer else sequence_file
         self.counts = {count.step: count for count in answer.vectors.get(file, [])}
+        self.base_counts = {count.step: count for count in answer.vectors.get(sequence_file, [])}
         here = [p for p in answer.problems if p.file == file]
         self.broken_now = bool(here)
         self.left, self.warnings, self.faults = {}, {}, {}
@@ -147,12 +158,18 @@ class SequenceEditorPage(HistoryPage):
         return answer.problems
 
     def description(self) -> str:
-        return str(self.sequence.all.get("description") or "")
+        shown = self.sequence.base or self.sequence
+        return str(shown.all.get("description") or "")
 
     def first(self, tab: str) -> str:
         return next((f"s|{name}" for name in self.sequence.rows), "settings")
 
     def list_key(self) -> Any:
+        if not self.editable:  # its cells are drawn as they are, not kept up to date
+            found = tuple(row.model_dump_json() for row in self.sequence.rows.values())
+            base = self.sequence.base
+            was = tuple(row.model_dump_json() for row in base.rows.values()) if base else ()
+            return self.layer, self.sequence.error, found, was, tuple(sorted(self.folded))
         rows = tuple(_shape(row) for row in self.sequence.rows.values())
         order = tuple((key, tuple(names)) for key, names in self.sequence.names.items())
         return rows, order, tuple(sorted(self.folded)), tuple(sorted(self.ticked))
@@ -166,7 +183,8 @@ class SequenceEditorPage(HistoryPage):
         self._want_recorded()
 
     def editor(self) -> data.Editor:
-        return data.Editor(self.sequence)
+        # what is shown on a profile's tab is never written into the sequence file
+        return data.Editor(self.sequence.base or self.sequence)
 
     def named_by(self, id: str) -> list[str]:
         return self.sequence.project.named_by(id)
@@ -178,6 +196,9 @@ class SequenceEditorPage(HistoryPage):
     # -- the list --------------------------------------------------------------
 
     def draw_list(self) -> None:
+        if self.sequence.error:
+            self.layer_error()
+            return
         if self.ticked:
             self._bar()
         with el("div", "tk-kt tk-steps"):
@@ -194,7 +215,8 @@ class SequenceEditorPage(HistoryPage):
                     el("span", classes, text)
             self._whole_row()
             if not self.sequence.rows:  # no sections until there is a step
-                self._empty()
+                if self.editable:
+                    self._empty()
                 return
             for section in self.sequence.sections:
                 folded = section.key in self.folded
@@ -208,10 +230,11 @@ class SequenceEditorPage(HistoryPage):
                     note,
                     folded,
                     lambda k=section.key: self._fold(k),
-                    add=lambda k=section.key: self._add_to(k),
+                    add=(lambda k=section.key: self._add_to(k)) if self.editable else None,
                 )
                 if not folded:
-                    with zone(el("div", "tk-zone"), section.key):
+                    box = el("div", "tk-zone")
+                    with zone(box, section.key) if self.editable else box:
                         for name in section.names:
                             self._step_row(self.sequence.rows[name])
 
@@ -245,11 +268,24 @@ class SequenceEditorPage(HistoryPage):
     # -- adding, moving, copying, deleting and renaming -------------------------
 
     def draw_column(self) -> None:
-        el("h2", "", "Add to the sequence")
-        self.addlist = AddList(self._find, self._add, nothing=_NOTHING, drag=True)
+        self._column_box = el("div", "tk-colbox")
+        self._column_of = None
+        self.sync_column()
 
     def sync_column(self) -> None:
-        if self.addlist is not None:
+        if self._column_box is None:
+            return
+        if self.layer or self._column_of != "":
+            self._column_of = self.layer
+            self.addlist = None
+            with redrawn(self._column_box):
+                if self.layer:
+                    el("h2", "", f"What {self.layer} changes")
+                    self.draw_changes()
+                else:
+                    el("h2", "", "Add to the sequence")
+                    self.addlist = AddList(self._find, self._add, nothing=_NOTHING, drag=True)
+        elif self.addlist is not None:
             self.addlist.refresh()
 
     def _find(self, query: str) -> list[AddGroup]:
@@ -420,29 +456,48 @@ class SequenceEditorPage(HistoryPage):
     def _whole_row(self) -> None:
         with self.row("settings", "tk-whole"):
             el("span", "tk-pickc")
-            self._name("settings", "sequence", "Whole sequence")
-            el("span", "tk-hp tk-col tk-span")
+            said = "Whole sequence" if self.editable else "Whole run"
+            self._name("settings", "sequence", said)
+            el(
+                "span",
+                "tk-hp tk-col tk-span tk-one tk-mute",
+                "" if self.editable else self.whole_said(),
+            )
             self._marks("", lambda: None)
 
     def _step_row(self, row: data.Row) -> None:
         key = f"s|{row.name}"
         classes = ["tk-skipped" if row.skipped else "", "tk-many" if len(row.measures) > 1 else ""]
+        if not self.editable and row.name in self.changed_steps():
+            classes.append("tk-changed")
+        cells = self._measure_cells if self.editable else self.layer_cells
         with self.row(key, " ".join(classes)) as line:
-            zone_row(line)
-            self._pick_cell(row.name)
+            if self.editable:
+                zone_row(line)
+                self._pick_cell(row.name)
+            else:
+                el("span", "tk-pickc")
             self._name(key, row.kind, row.name)
             if row.no_limits:
                 el("span", "tk-hp tk-col tk-nothing", row.no_limits)
             elif row.measures:
-                self._measure_cells(row.name, key, 0)
+                self._cells(cells, row.name, key, 0)
+            elif not self.editable:
+                el("span", "tk-hp tk-col tk-span")
             else:
                 self._no_measure_cells(row.name, key)
             self._marks(row.name, lambda: self.sequence.rows[row.name], line)
             for index in range(1, len(row.measures)):  # a line each, under the step's name
                 el("span", "tk-hp")
                 el("span", "tk-hp")
-                self._measure_cells(row.name, key, index)
+                self._cells(cells, row.name, key, index)
                 el("span", "tk-hp tk-col")
+
+    def _cells(self, draw: Any, step: str, key: str, index: int) -> None:
+        if self.editable:
+            draw(step, key, index)
+        else:
+            draw(step, index)
 
     def _pick_cell(self, name: str) -> None:
         """The handle to drag the step by, and its tick box."""
@@ -478,52 +533,78 @@ class SequenceEditorPage(HistoryPage):
             if line is not None:
                 todo = bool(self.left.get(name))
                 line.classes(add="tk-todo") if todo else line.classes(remove="tk-todo")
+            if now is not None and not self.editable and (was := self.base_row(name)):
+                chips = tuple(data.layer_chips(was, now))
+            own = self.sequence.own_line(name) if self.editable else ""
+            wide.classes(remove="tk-has-own tk-long-own")
+            if own:  # a line that names two fields takes both lines of the row
+                wide.classes(add="tk-has-own tk-long-own" if "," in own else "tk-has-own")
             with redrawn(wide):
-                own = ((c.text, c.tone, c.title or c.text) for c in chips)
-                for text, tone, title in [*found, *own]:
-                    chip = el("span", f"tk-chip tk-{tone}", text)
-                    chip.props["title"] = unmarked(title)
-                    if short := data.short_chip(text):
-                        chip.props["data-short"] = short
+                # first, as a row drops chips from its end
+                if self.editable:
+                    self._own_chip(name)
+                for c in [*found, *chips]:
+                    self._chip(c)
                 more_chip()
             with redrawn(narrow):
                 if found:
-                    text, tone, _ = found[0]
-                    el("span", f"tk-chip tk-{tone}", text)
+                    el("span", f"tk-chip tk-{found[0].tone}", found[0].text)
+                if self.editable:
+                    self._own_chip(name)
                 if summary:
                     measures = now.measures if now else []
-                    blue = len(measures) == 1 and measures[0].in_force.shade == "part"
+                    blue = len(measures) == 1 and measures[0].shade == "part"
                     el("span", "tk-from-part" if blue else "tk-mute", summary)
                 el("span", "tk-chev tk-mute", "▾")
 
         self.on_list(sync)
 
-    def _found(self, name: str) -> list[tuple[str, str, str]]:
-        """What the check says of a row, as chips: text, tone and the whole of it. The most
-        important come first: a row drops chips from its end."""
+    def _chip(self, shown: data.Chip) -> None:
+        chip = el("span", f"tk-chip tk-{shown.tone}")
+        chip.props["title"] = unmarked(shown.title or shown.text)
+        if short := data.short_chip(shown.text):
+            chip.props["data-short"] = short
+        with chip:
+            if shown.was:
+                el("s", "tk-mute", shown.was)
+            el("span", "", shown.text)
+
+    def _own_chip(self, name: str) -> None:
+        """Where the default profile changes a step, the way to its tab."""
+        if line := self.sequence.own_line(name):
+            profile = self.sequence.default_profile[0]
+            with hit("tk-lk tk-own", lambda: self.open_layer(profile)):
+                ui.label(f"{line} ›")
+
+    def _found(self, name: str) -> list[data.Chip]:
+        """What the check says of a row, as chips. The most important come first: a row drops
+        chips from its end."""
         found = []
+
+        def note(text: str, title: str) -> None:
+            found.append(data.Chip(text=text, tone="warn", title=title))
+
         if left := self.left.get(name):
-            found.append((f"{count_text(len(left), 'thing')} left", "warn", " ".join(left)))
+            note(f"{count_text(len(left), 'thing')} left", " ".join(left))
         row = self.sequence.rows.get(name)
         unknown = [m.unknown for m in row.measures if m.unknown] if row else []
         if unfilled := self.unfilled.get(name):
-            found.append(("needs a value", "warn", " ".join(unfilled)))
+            note("needs a value", " ".join(unfilled))
         warned = [w for w in self.warnings.get(name, []) if w not in (unfilled or [])]
         if notes := [*warned, *unknown]:
-            found.append((count_text(len(notes), "note"), "warn", " ".join(notes)))
-        if row is not None:
+            note(count_text(len(notes), "note"), " ".join(notes))
+        if row is not None and not self.editable:
+            if counted := self.count_of(name, row):
+                found.append(counted)
+        elif row is not None:
             said = data.count_chip(
                 self.counts.get(name),
                 loops=row.loops,
                 pending=self.pending,
                 broken=self.broken_now,
             )
-            if row.profile_sweep:
-                changed = f"profile {row.profile_sweep} changes this"
-                text, tone = said or ("", "")
-                said = (f"{text}, {changed}" if text else changed), tone
             if said:
-                found.append((said[0], said[1], said[0]))
+                found.append(data.Chip(text=said[0], tone=said[1]))
         return found
 
     # -- picking ---------------------------------------------------------------
@@ -537,6 +618,8 @@ class SequenceEditorPage(HistoryPage):
     def panel_key(self, key: str) -> Any:
         name = key.partition("|")[2] or None
         sequence = self.sequence
+        if name is None and not self.editable:
+            return (self.layer, str(sequence.all), self.answer is None)
         if name is None:
             found = sequence.all
             return (
@@ -552,6 +635,8 @@ class SequenceEditorPage(HistoryPage):
             )
         step = sequence.steps[name]
         asked = sequence.rows[name].kind == "prompt"
+        if not self.editable:
+            return (self.layer, name, sequence.rows[name].model_dump_json(), self.answer is None)
         return (
             sequence.rows[name].model_dump_json(),
             tuple(sorted(self.recorded.get(name, set()))),
@@ -577,6 +662,9 @@ class SequenceEditorPage(HistoryPage):
         return any(not line.said for line in lines) or bool(sweeps.loops(self.sequence, row.name))
 
     def draw_panel(self, key: str) -> None:
+        if not self.editable:
+            self.draw_layer_panel(key)
+            return
         name = key.partition("|")[2]
         if name:
             row = self.sequence.rows[name]
@@ -666,6 +754,8 @@ class SequenceEditorPage(HistoryPage):
     def _notes(self, name: str, *, at_fields: bool = True) -> None:
         """What the check says of the item, above its fields. Without ``at_fields``, not what
         is said at one of them."""
+        if self.editable and self.sequence.own_line(name):
+            self._own_chip(name)
         box = el("div", "tk-notes")
 
         def sync() -> None:
@@ -1050,7 +1140,7 @@ class SequenceEditorPage(HistoryPage):
 
 def _shape(row: data.Row) -> tuple[Any, ...]:
     """What of a row decides which elements it is drawn with; the rest is kept current."""
-    cells = tuple((m.name, m.in_force.typed, m.in_force.worded) for m in row.measures)
+    cells = tuple((m.name, m.typed, m.worded) for m in row.measures)
     return row.name, row.section, row.kind, row.skipped, row.no_limits, cells
 
 
@@ -1063,6 +1153,8 @@ def open_new_sequence() -> None:
 
 
 @ui.page("/sequences/{sequence_id}/edit")
-async def sequence_editor_page(sequence_id: str, tab: str = "", select: str = "", new: str = ""):
-    page = SequenceEditorPage(sequence_id, Path.cwd(), tab, select)
+async def sequence_editor_page(
+    sequence_id: str, tab: str = "", select: str = "", new: str = "", profile: str = ""
+):
+    page = SequenceEditorPage(sequence_id, Path.cwd(), tab, select, profile)
     await open_page(page, created=bool(new))

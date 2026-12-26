@@ -33,17 +33,17 @@ A `low` above `high` is written, marks both fields and holds **Save**.
 
 - **Blue** numbers come from the part. A sequence names no part, so they are shown only when every part with that spec gives the same; otherwise the line says **from the part** and the panel lists each part.
 - **Black** numbers are stated by the step.
-- **Grey italic** numbers are a limit of the whole sequence, of the test's marker or of the default profile.
+- **Grey italic** numbers are a limit of the whole sequence, or of the test's marker. On a profile's tab, a value that the profile changes is bold.
 
 Empty cells mean that nothing sets a limit: the reading is recorded and not judged, unless the run's phase requires limits. A limit written `name: null`, and a name that the test only records with `measure`, say **recorded, not judged**. A limit that the test hands to the call, `verify(..., limit=...)`, wins over every other: its cells are not typed in.
 
 The page reads a test's markers without running it. When it can't read all of them, a measurement that no file sets a limit for says **in the test**, and no past reading is judged against it.
 
-## The default profile
+## Limits of a profile
 
-A run with no `--test-profile` takes the `default_profile` of `testerkit.yaml`. When that profile runs the sequence and sets a limit of a step, the list shows the profile's numbers under **Low**, **High** and **Unit** in grey italic. You don't type in these cells: selecting one opens the **Limits** tab, which says **set by profile** and its name. Past readings are judged by the profile's limit. The **Limits** tab keeps the step's own entry, struck through, and you can still edit it: a run without the profile is judged by it.
+The list and the **Limits** tab of the **Sequence** tab show the limits of the sequence file, also where a profile sets another. A step whose limit the `default_profile` of `testerkit.yaml` changes says **Own limit:** and the profile's name, because a run with no `--test-profile` is judged by that limit.
 
-A vector count is the sequence file's own. Where the default profile may sweep a step otherwise, the row and the **Sweep** tab add that the profile changes it.
+The [profile's tab](sequence-editor.md#profiles) shows the profile's limit, with the sequence's struck through, and judges past readings by it.
 
 ## Past readings
 

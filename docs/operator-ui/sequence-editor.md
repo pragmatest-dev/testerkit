@@ -1,6 +1,6 @@
 # Sequence editor
 
-The sequence editor changes a [sequence file](../sequences/sequences.md). Open it at `/sequences/<sequence>/edit`, with a click on a row of the [Sequences](sequences.md) screen, or with **New**, which makes a sequence with no steps. [Editing files](editing.md) covers saving, undo and renaming. Renaming the file is refused while a profile, a call step of another sequence or `default_sequence` names it.
+The sequence editor changes a [sequence file](../sequences/sequences.md) and shows what each [profile](#profiles) makes of it. Open it at `/sequences/<sequence>/edit`, with a click on a row of the [Sequences](sequences.md) screen, or with **New**, which makes a sequence with no steps. [Editing files](editing.md) covers saving, undo and renaming. Renaming the file is refused while a profile, a call step of another sequence or `default_sequence` names it.
 
 ## List of steps
 
@@ -69,8 +69,27 @@ Choosing **default** takes the setting out of the file and names the value then 
 
 The counts and notes are those of [`testerkit validate`](../configuration/validation.md) over your unsaved changes. A count is greyed while it is worked out. A swept step is counted once a problem in the file is corrected, and a step whose code can't be read in full says **not counted**. A warning is a note on its step and doesn't stop **Save**; a problem does.
 
+## Profiles
+
+A [profile](../profiles/profiles.md) is a second file that changes a sequence for one situation, such as `production`. When a profile names the sequence with `sequence:`, a row of tabs appears above the list: **Sequence**, then one tab for each such profile, with the number of its changes. **default** marks the `default_profile` of `testerkit.yaml`. The address holds the open profile (`?profile=production`), and changing tabs keeps the picked step.
+
+The **Sequence** tab shows the values of the sequence file, and is where you change them. Where the default profile changes a step, the step's row and panel say so, such as **Own limit: production ›** or **Own sweep: production ›**. A run with no `--test-profile` uses the profile's value. Selecting the line opens the profile's tab.
+
+A profile's tab shows each step as a run of that profile has it, with your unsaved changes to the sequence:
+
+- A changed step has a bar at its left and a bold name. A changed value is shown with the old one struck through.
+- **What production changes**, on a wide window, lists every change. A change that leaves the value as it is says **same as the sequence**. A change that does nothing says why, such as **no effect: the sequence sweeps it**. A change to a step of a [called sequence](../sequences/sequences.md) is listed here, because that step has no row.
+- A skipped step is struck through, and so is a step that is skipped because it needs a skipped one.
+- **Whole run** takes the place of the first line, and shows what the profile sets for the whole run.
+- Past readings are judged by the limit of the open tab.
+
+The tab shows values only. To change the profile, edit `profiles/<name>.yaml`; the **YAML** tab of the panel shows what it states. You can't add, move, rename or delete steps on it.
+
+A profile that doesn't load keeps its tab and shows the problem. While the sequence has a problem, a count of vectors says **not counted: the sequence has a problem**. On a phone, the line under the list says how many changes the profile has, and selecting it lists them.
+
 ## Related pages
 
-- [Limits in the sequence editor](sequence-editor-limits.md): limits, the default profile and past readings.
+- [Limits in the sequence editor](sequence-editor-limits.md): limits and past readings.
+- [Profiles](../profiles/profiles.md): the profile file.
 - [Write a sequence](../sequences/write-a-sequence.md): the file and how to check it.
 - [Editing files](editing.md): saving, undo and unsaved changes.

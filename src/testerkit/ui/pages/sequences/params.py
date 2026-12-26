@@ -275,7 +275,7 @@ def _code(sequence: Sequence, step: str, held: dict[str, Any]) -> Params:
         roles=roles,
         station_roles={*sequence.project.roles, *as_list(sequence.all.get("roles"))},
     )
-    profile, held_by = sequence.default_profile
+    profile, held_by = sequence.given_by
     given = given_by_profile(held_by, sequence.id).get(step, set())
     asked = questions(sequence, step)
     lines = []
