@@ -8,3 +8,8 @@ used. No top-level key, no redaction, saved whatever the git state; the existing
 and the run's `config_hash` is computed from it. *Why (owner):* it may be the only record of what an
 agent's or an unpushed run used, and "it should be the same as our config objects everywhere", with no
 second format. Not built yet: #196.
+
+**Y264 – An inline sequence or profile is saved in `run_config.yaml` at `sequences/_inline/inline.yaml`
+or `profiles/_inline/inline.yaml`;** `_inline/` is reserved in project folders. *Why:* the folder gives
+the kind like any other file, the inline file is deleted after the run, and a project's own
+`inline.yaml` can't collide. Not built yet: #196.
