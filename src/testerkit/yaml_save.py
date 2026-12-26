@@ -349,6 +349,10 @@ class _YamlPatch:
         self.codec = codec
         self.loader = yaml.SafeLoader(text)
         self.root = self.loader.get_single_node()
+        # Reading a value rewrites the merge keys below it, so values come from one copy of
+        # the tree; the loader keeps each value it has read.
+        self.copies: dict[int, Any] = {}
+        copy.deepcopy(self.root, self.copies)
         self.edits: list[_Edit] = []
         self.offset = 0  # how far the file indents a list below its key
         self.bracketed = 0  # how many one-line maps or lists enclose what is being written
@@ -356,7 +360,8 @@ class _YamlPatch:
     # --- positions -----------------------------------------------------------
 
     def value(self, node: yaml.Node) -> Any:
-        return self.loader.construct_object(copy.deepcopy(node), deep=True)
+        """What *node* holds, for comparing only: the same object each time."""
+        return self.loader.construct_object(self.copies[id(node)], deep=True)
 
     def line_start(self, index: int) -> int:
         return self.text.rfind("\n", 0, index) + 1
