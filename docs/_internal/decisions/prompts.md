@@ -29,7 +29,8 @@ stays as in Y112. *Why:* one word to learn, and "confirm" says less than the swi
 switch of Y112.* Not built yet: #227.
 
 **Y218 (83), Y218 (86) – An AI assistant's own answer is marked as the agent's** and accepted only in
-`development` or with mocks. An answer it passes on from a person is the operator's.
+`development` or with mocks. An answer it passes on is saved as
+`agent_relayed` (Y280).
 
 **Y276 – The button that ends a run from a prompt is "Stop run", and it asks once before it does.** The
 second window says that cleanup runs and the result is saved as terminated. The command line has

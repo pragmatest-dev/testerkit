@@ -39,3 +39,18 @@ yet: #295.
 thing is the word used in the saved data. No `test.` or `fixture.` in front of another thing. Events
 saved by 0.7.0 or newer are shown under the new names (Y272); a filter with an old name is an error
 that gives the new one. *Why (owner):* "consistency is king". Not built yet: #243.
+
+**Y280 – A saved value says who or what it came from, not how it was entered,** in one of these words:
+
+- `operator`: a person. A prompt was answered, or an option or a variable was given.
+- `agent_relayed`: an AI assistant passed on a value that the operator named or said yes to.
+- `agent`: an AI assistant chose the value or worked it out.
+- `auto_answer`: TesterKit gave the answer prepared for a prompt (Y275).
+- `code`: the test's Python set it.
+- `config`: a YAML file of the project, or the settings of a CI job.
+- `reported`: the hardware, through its driver.
+
+Over MCP an agent has to say which of its two applies; there is no default. TesterKit can't check that,
+and an agent or a script that types a command looks like a person: the docs say both. *Why (owner):* the
+agent is sometimes the "middle man" and sometimes decides by itself. *Replaces the source words of Y175
+and Y236, and in Y218 (83) that a passed-on answer is the operator's.* Not built yet: #250, #231.
