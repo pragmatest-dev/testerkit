@@ -14,6 +14,7 @@ import json
 import socket
 import time
 
+import psutil
 import pytest
 
 from testerkit.client import TesterKitClient
@@ -82,12 +83,13 @@ def test_finished_run_is_listed_while_the_runs_service_is_up(monkeypatch):
 
 def test_a_runs_service_that_hangs_is_waited_for_briefly_and_left_alone(tmp_path, monkeypatch):
     from testerkit.data import run_store
+    from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
 
     # A service that takes the connection and never answers. Its state file names a process
-    # that does not exist, so that nothing is harmed by one that tries to stop it, and the
-    # process is made to count as alive.
+    # that does not exist, so that nothing is harmed by one that tries to stop it, and it
+    # is made to count as running.
     monkeypatch.setattr(run_store, "_ANNOUNCE_TIMEOUT_S", 0.2, raising=False)
-    monkeypatch.setattr("testerkit.data.runs_duckdb_manager._pid_alive", lambda pid: True)
+    monkeypatch.setattr(RunsDuckDBManager, "running", lambda self: psutil.Process())
     with socket.socket() as silent:
         silent.bind(("127.0.0.1", 0))
         silent.listen()
