@@ -1,0 +1,130 @@
+# Run file
+
+TesterKit saves each [run](../runs/runs.md) in one [Parquet](https://parquet.apache.org/docs/overview/) file, a table format that many programs and languages can read. [Data model](../data/data-model.md) explains runs, steps, vectors and measurements.
+
+Read these files, but don't change them. For a script on this computer, the [query classes](../analysis/query-from-python.md) are shorter.
+
+## File name
+
+```text
+data/runs/runs/2026-12-26/20261226T082802Z_ec0b3300_SN002.parquet
+```
+
+`data` is the project's [data directory](../data/data-directory.md). The folder is the date of the run, and the name has its start time, the first eight characters of its ID and the serial number. Date and time are in UTC. A run without a serial number has a name that ends after the ID.
+
+## Row kinds
+
+The column `record_type` says what a row is:
+
+| `record_type` | One row for | Own values |
+|---|---|---|
+| `run` | the run | its outcome and message, the instruments and the parameters of the sequence |
+| `step` | each attempt of a step | its times, outcome, message, inputs, outputs and measurements |
+| `vector` | each [vector](../data/data-model.md#vector), one set of conditions of a step, such as `vin` = 4.5 V | the same, for these conditions |
+
+The readings of a test with a [sweep](../tests/sweeps.md) of its own are on its `vector` rows, and its `step` row has none. Any other test has them on its `step` row, also in a swept class. Read both kinds to get all readings. A step that was planned but didn't run has a row with an empty `step_outcome`. The order of the rows isn't fixed by their kind: use `step_index`, `step_retry` and `vector_index`.
+
+## Run columns
+
+These have the same value on every row of the file. A column without a type is text. A fact that wasn't known is empty.
+
+| Columns | What they hold |
+|---|---|
+| `run_id`, `session_id` | the IDs of the run and its [session](../data/sessions.md) |
+| `run_started_at`, `run_ended_at` | start and end (time in UTC, microseconds) |
+| `run_outcome`, `run_message` | the [outcome](../runs/outcomes.md), and the reason if there is one |
+| `site_index` (int64), `site_name` | the [site](../fixtures/sites.md), counted from 0 |
+| `uut_serial_number`, `uut_part_number`, `uut_revision`, `uut_lot_number` | the [unit](../runs/unit-identity.md) |
+| `uut_identity_source` | where its identity came from, such as `entered` |
+| `part_definition`, `part_name`, `part_revision` | the [part](../parts/parts.md) file |
+| `station_definition`, `station_name`, `station_location` | the [station](../stations/stations.md) file |
+| `station_serial_number`, `station_manufacturer`, `station_model` | the station's [asset](../stations/assets.md) |
+| `station_hostname`, `machine_id` | the computer |
+| `station_timezone`, `station_utc_offset_minutes` (int32) | its [time zone](../data/time-zones.md) |
+| `fixture_definition`, `fixture_serial_number`, `fixture_manufacturer`, `fixture_model` | the [test fixture](../fixtures/fixtures.md) |
+| `operator_id`, `operator_name` | the operator |
+| `project_name`, `sequence_id`, `profile_id`, `test_phase` | the project, [sequence](../sequences/sequences.md), [profile](../profiles/profiles.md) and [phase](../profiles/phases.md) |
+| `config_hash` | a checksum of the [run configuration](run-config-file.md); two runs with the same one used the same configuration |
+| `git_commit`, `git_branch`, `git_remote` | the version of the project; `-dirty` after the commit means that there were changes not committed |
+| `python_version`, `testerkit_version`, `env_fingerprint` | the software |
+
+## Step columns
+
+| Columns | What they hold |
+|---|---|
+| `step_name`, `step_index` (int64), `step_path` | the name, the position from 0, and the path through [called sequences](../sequences/called-sequences.md) |
+| `step_type`, `step_target` | the type of step and what it ran |
+| `step_section` | `setup`, `steps` or `cleanup` |
+| `step_markers` | the [marks](../sequences/marks.md) |
+| `step_retry` (int64) | the attempt, from 0 |
+| `step_started_at`, `step_ended_at` | start and end (time in UTC) |
+| `step_outcome`, `step_message` | the outcome, and the reason if there is one |
+| `vector_index`, `vector_outer_index`, `vector_retry` (int64) | the position of the vector, of the outer loop, and its attempt; on `step` rows, only `vector_outer_index` can be filled, for a test in a swept class |
+| `vector_started_at`, `vector_ended_at`, `vector_outcome`, `vector_message` | the same facts for the vector |
+
+## Measurement columns
+
+The column `measurements` is a list. Each entry is one [measurement](../tests/measurements.md):
+
+| Field | What it holds |
+|---|---|
+| `name`, `value` (double), `unit` | the reading |
+| `outcome` | `passed`, `failed`, or `done` for a reading that wasn't judged |
+| `timestamp` | when it was taken (time in UTC) |
+| `limit_low`, `limit_high`, `limit_nominal` (double), `limit_comparator` | the [limit](../limits/limits.md) it was compared with |
+| `characteristic`, `spec_ref` | the [specified property](../parts/characteristics.md) and the reference to its source |
+| `uut_pin`, `fixture_connection`, `instrument_role`, `instrument_channel` | the [connection](../fixtures/connections.md) it was taken through |
+
+## Nested values
+
+The columns `inputs` and `outputs` are lists of named values. Each entry has a `name`, a `unit`, a `uut_pin`, a `source_method` and a `value_type`, which says which field holds the value:
+
+| `value_type` | Field |
+|---|---|
+| `scalar:int` | `value_int` |
+| `scalar:float` | `value_double` |
+| `scalar:bool` | `value_bool` |
+| `scalar:str` | `value_text` |
+| `scalar:datetime` | `value_timestamp` |
+| `uri` | `value_text`, a link to a [channel](channels-schema.md) or a [file](files-schema.md) |
+| `list`, `dict` | `value_json` |
+
+The column `instruments` is a list. The `run` row has every instrument, the other rows those the step used:
+
+| Field | What it holds |
+|---|---|
+| `role`, `definition`, `driver` | what the [station file](station-file.md) says |
+| `resource_name`, `protocol` | its [address](../stations/addresses.md) |
+| `manufacturer`, `model`, `serial_number`, `firmware`, `identity_source` | its identity and where that came from |
+| `cal_last`, `cal_due`, `cal_certificate`, `cal_lab`, `cal_source` | its [calibration](../stations/calibration.md) |
+| `mocked`, `connected` (bool) | whether it was [simulated](../stations/mocks.md), and whether it was connected |
+
+## Reading the file
+
+This script uses [PyArrow](https://arrow.apache.org/docs/python/parquet/index.html), which is installed with TesterKit. Run it in the project folder:
+
+```python
+# scripts/read_run_file.py
+from pathlib import Path
+
+import pyarrow.parquet as pq
+
+path = sorted(Path("data/runs/runs").glob("*/*_SN002.parquet"))[-1]
+
+for row in pq.read_table(path).to_pylist():
+    conditions = {i["name"]: i["value_double"] for i in row["inputs"] or []}
+    for m in row["measurements"] or []:
+        print(row["step_name"], conditions, m["name"], m["value"], m["unit"], m["outcome"])
+```
+
+```text
+rail_across_input {'vin': 4.5} v_rail 3.17 V failed
+rail_across_input {'vin': 5.0} v_rail 3.31 V passed
+rail_across_input {'vin': 5.5} v_rail 3.31 V passed
+ripple {} ripple 31.999666889249934 mV passed
+idle_current {} i_idle 0.05 A passed
+```
+
+A list can be empty or missing, so the script has `or []`. It reads only decimal conditions; look at `value_type` for the others.
+
+The file's metadata has the version of this layout, `schema_version`, and `environment_json`, the software that was installed. A file from an older version of TesterKit may lack columns that were added later.
