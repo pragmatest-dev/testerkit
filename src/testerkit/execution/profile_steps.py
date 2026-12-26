@@ -19,7 +19,8 @@ from __future__ import annotations
 import ast
 import fnmatch
 import os
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
@@ -27,20 +28,24 @@ from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import Outcome
+from testerkit.execution.inline import INLINE_NAME, inline_profile_path
 from testerkit.execution.sequence import (
     SkipChoice,
     check_calls,
     check_interface_value,
     kind_phrase,
     load_called,
+    param_refs,
     resolve_names,
     step_level,
     step_requires,
     unmet_requirement,
 )
+from testerkit.models.names_and_units import get_project_root
 from testerkit.models.project import ProfileConfig, ProfileStep
 from testerkit.models.sequence import (
     CLEANUP_REQUIRES_FIX,
+    CODE_STEPS,
     SECTIONS,
     ActionStep,
     CallStep,
@@ -49,9 +54,17 @@ from testerkit.models.sequence import (
     Step,
 )
 from testerkit.models.test_config import MeasurementLimitConfig, TestEntry
-from testerkit.store import find_sequence_file, load_sequence, load_strict, scan_sequences
+from testerkit.store import (
+    find_definition_file,
+    find_sequence_file,
+    load_sequence,
+    load_strict,
+    scan_sequences,
+)
 
 __all__ = [
+    "Laid",
+    "Layer",
     "ambiguous_keys",
     "apply_profile_interface",
     "apply_profile_steps",
@@ -73,6 +86,10 @@ __all__ = [
 ]
 
 _KEYED = ("limits", "params", "prompts", "auto_answers")
+# The maps a profile changes by name; a step's ``roles:`` have no layer beneath the step.
+_BY_NAME = (*_KEYED, "roles")
+# The words an error names a step's list by (``main`` is the older word for ``steps``).
+_LIST_WORDS = ("setup", "steps", "main", "cleanup")
 
 # The fields a ProfileStep may set, by the kind of step it overrides.
 _TEST_FIELDS = frozenset(
@@ -186,6 +203,92 @@ def skip_choices(
     return choices
 
 
+class Laid(NamedTuple):
+    """A sequence with a profile's entries over it; ``replaced`` is :func:`profile_replaced`'s."""
+
+    sequence: SequenceConfig
+    replaced: dict[str, set[str]]
+
+
+class Layer:
+    """One profile, laid over its sequence: the one place a run and a check do it."""
+
+    def __init__(self, profile: ProfileConfig, name: str) -> None:
+        self.profile = profile
+        self.name = name
+
+    def top(self, sequence: SequenceConfig) -> Laid:
+        """The sequence that is run: the profile's ``params:`` and its ``steps:`` over it."""
+        return self.called("", apply_profile_interface(self.name, self.profile, sequence))
+
+    def called(self, prefix: str, sequence: SequenceConfig) -> Laid:
+        """The steps of the sequence at the call path *prefix* (``""`` or ``call/``) laid over."""
+        return Laid(
+            apply_profile_steps(sequence, self.profile, prefix, self.name),
+            profile_replaced(sequence, self.profile, prefix),
+        )
+
+    def blame(self, error: ConfigError, within: str = "") -> ConfigError:
+        """*error* naming the profile's file and ``steps.<key>.<field>`` when the profile
+        states what it is about, else *error* itself. *within* is the call path of the
+        sequence whose step the error's field names.
+        """
+        if error.judged:
+            return error
+        error.judged = True
+        if error.problem.startswith(f"profile {self.name!r}:"):
+            field = error.field
+        else:
+            field = self._stated(error, within)
+            if field is None:
+                return error
+        file = self._file()
+        if file is None:
+            return error
+        blamed = type(error)(file=file, field=field, problem=error.problem, fix=error.fix)
+        blamed.judged = True
+        return blamed
+
+    @contextmanager
+    def blaming(self, within: str = "") -> Iterator[None]:
+        """:meth:`blame` for every error raised inside."""
+        try:
+            yield
+        except ConfigError as exc:
+            blamed = self.blame(exc, within)
+            if blamed is exc:
+                raise
+            raise blamed from exc
+
+    def _stated(self, error: ConfigError, within: str) -> str | None:
+        """The profile's key for the step field *error* names, when its entry states it."""
+        parts = (error.field or "").split(".")
+        if len(parts) < 2 or parts[0] not in _LIST_WORDS:
+            return None
+        key, rest = f"{within}{parts[1]}", parts[2:]
+        entry = self.profile.steps.get(key)
+        if entry is None:
+            return None
+        if not rest and error.param_ref is not None:
+            rest = [
+                field
+                for field in ("params", "sweeps", "limits", "auto_answers", "auto_answer")
+                if field in entry.model_fields_set
+                and error.param_ref in param_refs(getattr(entry, field))
+            ][:1]
+        if not rest or rest[0] not in entry.model_fields_set:
+            return None
+        if rest[0] in _BY_NAME and len(rest) > 1 and rest[1] not in getattr(entry, rest[0]):
+            return None
+        return ".".join(["steps", key, *rest])
+
+    def _file(self) -> Path | None:
+        if self.name == INLINE_NAME:
+            return inline_profile_path()
+        root = get_project_root() or Path.cwd()
+        return find_definition_file(root / "profiles", self.name)
+
+
 def check_profile_steps(
     name: str,
     profile: ProfileConfig,
@@ -238,7 +341,8 @@ def check_profile_steps(
         if isinstance(step, CallStep):
             # The call step the entry makes is held to what the file's own call step is.
             made = override_step(step, entry, name, key)
-            check_calls(owner.model_copy(update={"main": [made]}), owner_file)
+            with Layer(profile, name).blaming(key[: key.rfind("/") + 1]):
+                check_calls(owner.model_copy(update={"main": [made]}), owner_file)
         if owner.section_of(step.name) == "cleanup":
             _check_cleanup_entry(name, key, entry)
 
@@ -332,7 +436,7 @@ def skip_effects(
     def visit(
         owner: SequenceConfig, owner_file: Path, prefix: str, inherited: KnockOn | None
     ) -> list[str]:
-        applied = apply_profile_steps(owner, profile, prefix, name) if profile else owner
+        applied = Layer(profile, name).called(prefix, owner).sequence if profile else owner
         beneath: list[str] = []
         for original, step in zip(owner.all_steps, applied.all_steps, strict=True):
             path = f"{prefix}{step.name}"
@@ -377,35 +481,55 @@ def skip_effects(
 def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = "") -> Step:
     """*step* with *entry*'s fields laid over it, validated as the step model it is.
 
-    ``limits``, ``params``, ``prompts`` and ``auto_answers`` merge by key (an entry of the
-    same name replaces the step's whole; a ``null`` stays, so the removal reaches the
-    layers beneath); every other field replaces whole.
+    ``limits``, ``params``, ``prompts``, ``auto_answers`` and ``roles`` merge by key (an entry of
+    the same name replaces the step's whole); every other field replaces whole. A ``null``
+    takes the step's entry away: under ``limits``, ``params`` and ``prompts`` it stays, so the
+    removal reaches the layers beneath, and where the step has nothing beneath it, it must
+    name an entry of the step.
 
     A fixed value against a sweep of the same name (Y218 (193)): the entry's value takes its
     name out of the step's sweeps, the entry's sweep replaces the step's value, and within
     the step or the entry the sweep wins.
     """
     update: dict[str, Any] = {}
+    taken: set[tuple[str, str]] = set()
     for field in entry.model_fields_set:
         # skip is resolved by step_skip, so the reason can name the file that wrote it.
         if field == "skip":
             continue
         value = getattr(entry, field)
-        if field in _KEYED:
-            value = {**getattr(step, field, {}), **value}
+        if field in _BY_NAME:
+            own = getattr(step, field, {})
+            value = {**own, **value}
+            removed = [n for n, v in getattr(entry, field).items() if v is None]
+            # A step's roles, and a call's or a prompt step's params, have nothing beneath.
+            if field == "roles" or (field == "params" and not isinstance(step, CODE_STEPS)):
+                for n in removed:
+                    if n not in own:
+                        raise _error(
+                            profile,
+                            key or step.name,
+                            f"`{n}: null` removes an entry but the step has no {n!r}",
+                            f"delete the `{n}: null` line, or name an entry the step has",
+                            field=f"steps.{key or step.name}.{field}.{n}",
+                        )
+                    del value[n]
+            elif field in ("params", "prompts"):
+                taken.update((field, n) for n in removed if own.get(n) is not None)
         update[field] = value
     if not update:
         return step
     if entry.model_fields_set & {"params", "sweeps"}:
         names = resolve_names([step_level(step), step_level(entry)])
         if "params" in step.model_fields_set | entry.model_fields_set:
-            params = {**getattr(step, "params", {}), **entry.params}
+            params = update.get("params", getattr(step, "params", {}))
             update["params"] = {n: v for n, v in params.items() if n not in names.lost}
         if "sweeps" in entry.model_fields_set or names.replaced:
             update["sweeps"] = names.sweeps
     try:
         made = type(step).model_validate({**step.model_dump(exclude_unset=True), **update})
         made._list_word = step.list_word
+        made._taken = frozenset(taken)
         return made
     except ValidationError as exc:
         first = exc.errors()[0]

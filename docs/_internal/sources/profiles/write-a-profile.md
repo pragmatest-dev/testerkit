@@ -11,7 +11,9 @@ Code:
 Decisions: Y79, Y90, Y95, Y97, Y118, Y119, Y120, Y127, Y201, Y218 (60), Y218 (76), Y218 (193)
 Claims:
 - "The file name without .yaml is its name": src/testerkit/execution/profiles.py, resolve_active_profile; ProjectConfig.profiles is filled from profiles/<name>.yaml
-- the table of overrides: src/testerkit/execution/profile_steps.py, override_step (the merged fields are in _KEYED), step_skip
+- the table of overrides: src/testerkit/execution/profile_steps.py, override_step (the merged fields are in _BY_NAME), step_skip
+- "name: null takes that entry of the step away": src/testerkit/execution/profile_steps.py, override_step; src/testerkit/execution/sequence.py, effective_step
+- "the message names the profile's file and key", "A mistake in the sequence itself names the sequence's file": src/testerkit/execution/profile_steps.py, Layer.blame
 - "written call/step": src/testerkit/execution/profile_steps.py, check_profile_steps
 - "A value under params replaces a sweep of the same name": src/testerkit/execution/profile_steps.py, override_step
 - "it only checks the one the run uses", "A station file that takes its settings from a listed station, with base:, is allowed too": src/testerkit/execution/profiles.py, validate_phase_wiring

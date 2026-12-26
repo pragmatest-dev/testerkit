@@ -23,9 +23,10 @@ import inspect
 import itertools
 import math
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, NamedTuple, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -69,6 +70,9 @@ from testerkit.store import load_sequence, load_strict, merge_definition
 from testerkit.utils import pending
 from testerkit.utils.generators import generate
 
+if TYPE_CHECKING:
+    from testerkit.execution.profile_steps import Layer
+
 __all__ = [
     "CodeLayers",
     "LevelValues",
@@ -85,6 +89,7 @@ __all__ = [
     "check_calls",
     "is_output_ref",
     "output_refs",
+    "param_refs",
     "step_requires",
     "EffectiveStep",
     "check_declared_params",
@@ -460,6 +465,12 @@ def effective_step(
         code_layer["params"] = code_params
     try:
         merged = merge_definition(code_layer, _layer(sequence), _KEYED_MAPS)
+        # A profile's ``null`` over the step's own value has removed it already.
+        for field_name, name in step._taken:
+            if field_name in step_layer and name not in merged.get(field_name, {}):
+                step_layer[field_name] = {
+                    n: v for n, v in step_layer[field_name].items() if n != name
+                }
         merged = merge_definition(merged, step_layer, _KEYED_MAPS)
     except ConfigError as exc:
         raise ConfigError(
@@ -585,47 +596,47 @@ def _check_auto_answers(step: CodeStep, prompts: Mapping[str, PromptConfig], par
 # --- params: the sequence's interface, `{param: name}` references, delivery to a test ---
 
 
-def _walk_refs(value: Any) -> Iterator[str]:
+def param_refs(value: Any) -> Iterator[str]:
     """Every param name referenced anywhere inside *value* (``{param: name}`` or ``ParamRef``)."""
     if isinstance(value, ParamRef):
         yield value.param
     elif isinstance(value, GeneratorCall):
-        yield from _walk_refs(value.args)
+        yield from param_refs(value.args)
     elif isinstance(value, (SweepEntry, SequenceSweepEntry)):
-        yield from _walk_refs(value.root)
+        yield from param_refs(value.root)
     elif is_param_ref(value):
         yield value["param"]
     elif isinstance(value, SequenceLimit):
-        yield from _walk_refs(value.model_dump(exclude_unset=True))
+        yield from param_refs(value.model_dump(exclude_unset=True))
     elif isinstance(value, dict):
         for item in value.values():
-            yield from _walk_refs(item)
+            yield from param_refs(item)
     elif isinstance(value, list):
         for item in value:
-            yield from _walk_refs(item)
+            yield from param_refs(item)
 
 
 def _step_refs(step: Step) -> Iterator[str]:
-    yield from _walk_refs(step.params)
-    yield from _walk_refs(step.sweeps)
+    yield from param_refs(step.params)
+    yield from param_refs(step.sweeps)
     if not isinstance(step, (CallStep, PromptStep)):
-        yield from _walk_refs(step.limits)
+        yield from param_refs(step.limits)
 
 
 def _stand_in_refs(step: Step) -> Iterator[str]:
     """The names a step's stand-in answers (``auto_answer`` / ``auto_answers``) take as params."""
     if isinstance(step, PromptStep):
-        yield from _walk_refs(step.auto_answer)
+        yield from param_refs(step.auto_answer)
     elif isinstance(step, CODE_STEPS):
-        yield from _walk_refs(step.auto_answers)
+        yield from param_refs(step.auto_answers)
 
 
 def _sequence_refs(sequence: SequenceConfig) -> dict[str, Iterator[str]]:
     """The refs in each of the sequence's own fields that accept ``{param: name}``, by field."""
     return {
-        "sweeps": _walk_refs(sequence.sweeps),
-        "limits": _walk_refs(sequence.limits),
-        "auto_answers": _walk_refs(sequence.auto_answers),
+        "sweeps": param_refs(sequence.sweeps),
+        "limits": param_refs(sequence.limits),
+        "auto_answers": param_refs(sequence.auto_answers),
     }
 
 
@@ -662,12 +673,14 @@ def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
         for name in refs:
             if name not in sequence.params and name not in own:
                 listed = ", ".join(declared) if declared else "none declared"
-                raise ConfigError(
+                error = ConfigError(
                     file=file,
                     field=where,
                     problem=f"`{{param: {name}}}` is not a declared param of this sequence",
                     fix=f"declare `{name}` under the sequence's `params:`; declared: {listed}",
                 )
+                error.param_ref = name
+                raise error
 
 
 def check_auto_answer_names(
@@ -1128,6 +1141,7 @@ def check_sequence(
     given: Mapping[str, Collection[str]] | None = None,
     warned: list[StepWarning] | None = None,
     profiled_limits: Mapping[str, Collection[str]] | None = None,
+    layer: Layer | None = None,
 ) -> list[str]:
     """Resolve and check a sequence; the preview lines of each swept step.
 
@@ -1142,7 +1156,10 @@ def check_sequence(
     *station_roles* are the roles of the station *station*; a step's ``roles:`` and the
     sequence's own ``roles:`` are checked against them, and without them those are not checked.
     *profile_roles* is the profile's ``roles:`` adapter (named *profile*), applied as the run
-    applies it. *parts* are the project's parts, for the condition names of their bands.
+    applies it. *layer* is a profile laid over the sequence and every sequence it calls, as a
+    run of that profile does: it gives its own ``profile_roles``, *profile* and
+    *profiled_limits*, and a fault the profile states is the profile's.
+    *parts* are the project's parts, for the condition names of their bands.
     *counted* takes the :class:`StepVectors` of every step, the called ones included.
     *given* are the names the run's profile gives each step, by step path, and
     *profiled_limits* the limits it sets, which are not judged by the file's.
@@ -1151,9 +1168,23 @@ def check_sequence(
     A sweep name a step's test has no argument for is an error. An argument that gets no value
     is a ``warning:`` line, since which fixtures there are is only certain in a run.
     """
+    replaced: dict[str, set[str]] = {}
+    role_maps: list[Mapping[str, str]] | None = None  # as a run translates them, with a layer
+    if layer is not None:
+        # Imported here: profile_steps builds on this module.
+        from testerkit.execution.profile_steps import check_profile_steps
+
+        check_calls(sequence, file)
+        with layer.blaming():
+            check_profile_steps(layer.name, layer.profile, sequence, file, load_called)
+            sequence, replaced = layer.top(sequence)
+        profile, profile_roles = layer.name, layer.profile.roles
+        role_maps = [dict(profile_roles)] if profile_roles else []
+        profiled_limits = {key: set(entry.limits) for key, entry in layer.profile.steps.items()}
     check_declared_roles(sequence, station_roles, station, file, profile, profile_roles)
-    check_declared_params(sequence, file)
-    check_requires(sequence, file)
+    with _blaming(layer):
+        check_declared_params(sequence, file)
+        check_requires(sequence, file)
     check_calls(sequence, file)
     passes = _passes(sequence, file)
     loop_written = sweep_definitions(sequence.sweeps, None)
@@ -1165,109 +1196,122 @@ def check_sequence(
     prompt_names: set[str] = set()
     all_read = True
     for step in sequence.all_steps:
-        if isinstance(step, PromptStep):
-            vectors: list[_Vectors] = []
+        with _blaming(layer):
+            if isinstance(step, PromptStep):
+                vectors: list[_Vectors] = []
+                for p in passes:
+                    _, layers = plan_prompt_step(p.sequence, step, p.row, file, parts)
+                    vectors.append(_Vectors(p.above, layers))
+                written = [*loop_written, *sweep_definitions(step.sweeps, None)]
+                counted.append(_preview(step.name, vectors, written))
+                previews.extend(counted[-1].lines())
+                continue
+            if isinstance(step, CallStep):
+                previews.extend(
+                    _call_previews(
+                        step,
+                        passes,
+                        file,
+                        file,
+                        load_test,
+                        loop_written,
+                        step.name,
+                        parts,
+                        roles,
+                        counted,
+                        given,
+                        warned,
+                        layer,
+                        replaced,
+                        role_maps,
+                        station_roles,
+                    )
+                )
+                continue
+            func: Callable[..., Any] | None = None
+            code = CodeLayers()
+            if load_test is not None:
+                try:
+                    func, code = load_test(step)
+                except ConfigError as exc:
+                    raise step_test_error(step, exc, file) from exc
+                except LookupError as exc:
+                    raise ConfigError(
+                        file=file,
+                        field=f"{step.where}.{_code_key(step)}",
+                        problem=(
+                            f"step {step.name!r} runs {step.test!r}, which does not resolve ({exc})"
+                        ),
+                        fix="use `path/to/file.py::function` or `package.module::function`",
+                    ) from exc
+            all_read = all_read and not code.partial
+            vectors = []
+            notes: list[str] = []
+            unfilled: list[StepWarning] = []
+            written: list[dict[str, Any]] = []
             for p in passes:
-                _, layers = plan_prompt_step(p.sequence, step, p.row, file, parts)
-                vectors.append(_Vectors(p.above, layers))
-            written = [*loop_written, *sweep_definitions(step.sweeps, None)]
-            counted.append(_preview(step.name, vectors, written))
-            previews.extend(counted[-1].lines())
-            continue
-        if isinstance(step, CallStep):
-            previews.extend(
-                _call_previews(
-                    step,
-                    passes,
-                    file,
-                    file,
-                    load_test,
-                    loop_written,
-                    step.name,
-                    parts,
-                    roles,
-                    counted,
-                    given,
-                    warned,
-                )
-            )
-            continue
-        func: Callable[..., Any] | None = None
-        code = CodeLayers()
-        if load_test is not None:
-            try:
-                func, code = load_test(step)
-            except ConfigError as exc:
-                raise step_test_error(step, exc, file) from exc
-            except LookupError as exc:
-                raise ConfigError(
-                    file=file,
-                    field=f"{step.where}.{_code_key(step)}",
-                    problem=(
-                        f"step {step.name!r} runs {step.test!r}, which does not resolve ({exc})"
-                    ),
-                    fix="use `path/to/file.py::function` or `package.module::function`",
-                ) from exc
-        all_read = all_read and not code.partial
-        vectors = []
-        notes: list[str] = []
-        unfilled: list[StepWarning] = []
-        written: list[dict[str, Any]] = []
-        for p in passes:
-            effective, rows, pass_notes = plan_step(
-                p.sequence,
-                step,
-                code,
-                p.row,
-                file,
-                parts=parts,
-                maybe=fixture_arguments(func) if func is not None else (),
-            )
-            if func is not None:
-                resolve_step_params(
-                    step,
+                effective, rows, pass_notes = plan_step(
                     p.sequence,
-                    func,
-                    effective.params,
-                    file,
-                    p.row,
-                    # A param may replace a sweep that was not read.
-                    effective.params if code.partial else effective.replaced,
-                )
-                found = _check_test_arguments(
                     step,
-                    func,
                     code,
-                    effective,
-                    rows,
-                    roles,
+                    p.row,
                     file,
-                    step.name,
-                    given.get(step.name, ()),
+                    role_maps or (),
+                    replaced.get(step.name, ()),
+                    parts=parts,
+                    maybe=fixture_arguments(func) if func is not None else (),
                 )
-                unfilled.extend(found)
-                notes.extend(w.line() for w in found)
-            check_roles(sequence, step, effective.roles, station_roles, file)
-            if parts and func is not None and not code.partial:
-                set_by_profile = (profiled_limits or {}).get(step.name, ())
-                _check_bare_tolerance(sequence, step, func, effective, code, file, set_by_profile)
-            notes.extend(pass_notes)
-            prompt_names.update(effective.entry.prompts)
-            written = effective.written_sweep_layers
-            vectors.append(_Vectors(p.above, effective.entry.sweeps))
-        if isinstance(step, ActionStep) and func is not None and takes_verify(func):
-            warned.append(_takes_verify_warning(step.name))
-            previews.append(warned[-1].line())
-        previews.extend(dict.fromkeys(notes))
-        warned.extend(dict.fromkeys(unfilled))
-        if code.partial:
-            counted.append(StepVectors(step=step.name, total=None))
-        else:
-            counted.append(_preview(step.name, vectors, [*loop_written, *written]))
-        previews.extend(counted[-1].lines())
+                if func is not None:
+                    resolve_step_params(
+                        step,
+                        p.sequence,
+                        func,
+                        effective.params,
+                        file,
+                        p.row,
+                        # A param may replace a sweep that was not read.
+                        effective.params if code.partial else effective.replaced,
+                    )
+                    found = _check_test_arguments(
+                        step,
+                        func,
+                        code,
+                        effective,
+                        rows,
+                        roles,
+                        file,
+                        step.name,
+                        given.get(step.name, ()),
+                    )
+                    unfilled.extend(found)
+                    notes.extend(w.line() for w in found)
+                check_roles(sequence, step, effective.roles, station_roles, file)
+                if parts and func is not None and not code.partial:
+                    set_by_profile = (profiled_limits or {}).get(step.name, ())
+                    _check_bare_tolerance(
+                        sequence, step, func, effective, code, file, set_by_profile
+                    )
+                notes.extend(pass_notes)
+                prompt_names.update(effective.entry.prompts)
+                written = effective.written_sweep_layers
+                vectors.append(_Vectors(p.above, effective.entry.sweeps))
+            if isinstance(step, ActionStep) and func is not None and takes_verify(func):
+                warned.append(_takes_verify_warning(step.name))
+                previews.append(warned[-1].line())
+            previews.extend(dict.fromkeys(notes))
+            warned.extend(dict.fromkeys(unfilled))
+            if code.partial:
+                counted.append(StepVectors(step=step.name, total=None))
+            else:
+                counted.append(_preview(step.name, vectors, [*loop_written, *written]))
+            previews.extend(counted[-1].lines())
     if all_read:
         check_auto_answer_names(sequence, file, prompt_names)
     return previews
+
+
+def _blaming(layer: Layer | None, within: str = "") -> AbstractContextManager[None]:
+    return nullcontext() if layer is None else layer.blaming(within)
 
 
 class _Pass(NamedTuple):
@@ -1317,6 +1361,10 @@ def _call_previews(
     counted: list[StepVectors],
     given: Mapping[str, Collection[str]],
     warned: list[StepWarning],
+    layer: Layer | None,
+    replaced: dict[str, set[str]],
+    role_maps: Sequence[Mapping[str, str]] | None,
+    station_roles: Collection[str] | None,
 ) -> list[str]:
     """The preview lines of a call step and of the called sequence's steps.
 
@@ -1325,8 +1373,15 @@ def _call_previews(
     *run_file* is the sequence the run is of, which a value error names.
     """
     callee, callee_file = load_called(call, caller_file)
-    check_declared_params(callee, callee_file)
-    check_requires(callee, callee_file)
+    if layer is not None:
+        with layer.blaming(f"{path}/"):
+            callee, taken = layer.called(f"{path}/", callee)
+        replaced.update(taken)
+    if role_maps is not None:
+        role_maps = [dict(call.roles), *role_maps]
+    with _blaming(layer, f"{path}/"):
+        check_declared_params(callee, callee_file)
+        check_requires(callee, callee_file)
     vectors: list[_Vectors] = []
     inner: list[_Pass] = []
     for p in passes:
@@ -1342,87 +1397,98 @@ def _call_previews(
     roles = {*roles, *call.roles, *callee.roles}
     written = [*written, *sweep_definitions(callee.sweeps, None)]
     for step in callee.all_steps:
-        name = f"{path}/{step.name}"
-        if isinstance(step, CallStep):
-            previews.extend(
-                _call_previews(
-                    step,
-                    inner,
-                    callee_file,
-                    run_file,
-                    load_test,
-                    written,
-                    name,
-                    parts,
-                    roles,
-                    counted,
-                    given,
-                    warned,
-                )
-            )
-            continue
-        vectors = []
-        read = True
-        if isinstance(step, PromptStep):
-            own_written = sweep_definitions(step.sweeps, None)
-            for p in inner:
-                _, layers = plan_prompt_step(p.sequence, step, p.row, run_file, parts)
-                vectors.append(_Vectors(p.above, layers))
-        else:
-            func: Callable[..., Any] | None = None
-            code = CodeLayers()
-            if load_test is not None:
-                try:
-                    func, code = load_test(step)
-                except LookupError:
-                    counted.append(StepVectors(step=name, total=None))
-                    continue  # the callee's own check reports it
-            read = not code.partial
-            if isinstance(step, ActionStep) and func is not None and takes_verify(func):
-                warned.append(_takes_verify_warning(name))
-                previews.append(warned[-1].line())
-            own_written = []
-            unfilled: list[StepWarning] = []
-            for p in inner:
-                effective_child, rows, _ = plan_step(
-                    p.sequence,
-                    step,
-                    code,
-                    p.row,
-                    run_file,
-                    parts=parts,
-                    maybe=fixture_arguments(func) if func is not None else (),
-                )
-                if func is not None:
-                    resolve_step_params(
+        with _blaming(layer, f"{path}/"):
+            name = f"{path}/{step.name}"
+            if isinstance(step, CallStep):
+                previews.extend(
+                    _call_previews(
                         step,
-                        p.sequence,
-                        func,
-                        effective_child.params,
+                        inner,
+                        callee_file,
                         run_file,
-                        p.row,
-                        effective_child.params if code.partial else effective_child.replaced,
-                    )
-                    unfilled += _check_test_arguments(
-                        step,
-                        func,
-                        code,
-                        effective_child,
-                        rows,
-                        roles,
-                        run_file,
+                        load_test,
+                        written,
                         name,
-                        given.get(name, ()),
+                        parts,
+                        roles,
+                        counted,
+                        given,
+                        warned,
+                        layer,
+                        replaced,
+                        role_maps,
+                        station_roles,
                     )
-                own_written = effective_child.written_sweep_layers
-                vectors.append(_Vectors(p.above, effective_child.entry.sweeps))
-            previews.extend(dict.fromkeys(w.line() for w in unfilled))
-            warned.extend(dict.fromkeys(unfilled))
-        if read:
-            counted.append(_preview(name, vectors, [*written, *own_written]))
-        else:
-            counted.append(StepVectors(step=name, total=None))
-        previews.extend(counted[-1].lines())
+                )
+                continue
+            vectors = []
+            read = True
+            if isinstance(step, PromptStep):
+                own_written = sweep_definitions(step.sweeps, None)
+                for p in inner:
+                    _, layers = plan_prompt_step(p.sequence, step, p.row, run_file, parts)
+                    vectors.append(_Vectors(p.above, layers))
+            else:
+                func: Callable[..., Any] | None = None
+                code = CodeLayers()
+                if load_test is not None:
+                    try:
+                        func, code = load_test(step)
+                    except LookupError:
+                        counted.append(StepVectors(step=name, total=None))
+                        continue  # the callee's own check reports it
+                read = not code.partial
+                if isinstance(step, ActionStep) and func is not None and takes_verify(func):
+                    warned.append(_takes_verify_warning(name))
+                    previews.append(warned[-1].line())
+                own_written = []
+                unfilled: list[StepWarning] = []
+                for p in inner:
+                    effective_child, rows, _ = plan_step(
+                        p.sequence,
+                        step,
+                        code,
+                        p.row,
+                        run_file,
+                        role_maps or (),
+                        replaced.get(name, ()),
+                        parts=parts,
+                        maybe=fixture_arguments(func) if func is not None else (),
+                    )
+                    if func is not None:
+                        resolve_step_params(
+                            step,
+                            p.sequence,
+                            func,
+                            effective_child.params,
+                            run_file,
+                            p.row,
+                            effective_child.params if code.partial else effective_child.replaced,
+                        )
+                        unfilled += _check_test_arguments(
+                            step,
+                            func,
+                            code,
+                            effective_child,
+                            rows,
+                            roles,
+                            run_file,
+                            name,
+                            given.get(name, ()),
+                        )
+                    if role_maps is not None:
+                        check_roles(
+                            p.sequence, step, effective_child.roles, station_roles, run_file
+                        )
+                    own_written = effective_child.written_sweep_layers
+                    vectors.append(_Vectors(p.above, effective_child.entry.sweeps))
+                previews.extend(dict.fromkeys(w.line() for w in unfilled))
+                warned.extend(dict.fromkeys(unfilled))
+            if read:
+                counted.append(_preview(name, vectors, [*written, *own_written]))
+            else:
+                counted.append(StepVectors(step=name, total=None))
+            previews.extend(counted[-1].lines())
     return previews
 
 

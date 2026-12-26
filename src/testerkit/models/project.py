@@ -88,7 +88,7 @@ class ProfileStep(Clearable):
     characteristics: list[str] = Field(default_factory=list)
     connections: list[str] | dict[str, Any] | None = None
     requires: list[str] = Field(default_factory=list)
-    roles: dict[str, str] = Field(default_factory=dict)
+    roles: dict[str, str | None] = Field(default_factory=dict)
     description: str | None = None
     auto_answers: dict[str, Any] = Field(default_factory=dict)
     marks: list[dict[str, Any]] = Field(default_factory=list)

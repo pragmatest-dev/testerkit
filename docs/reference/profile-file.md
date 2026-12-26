@@ -2,6 +2,8 @@
 
 Every key of a profile file, `profiles/<name>.yaml`.
 
+Under `steps:`, an entry of `limits`, `params`, `prompts`, `auto_answers` or `roles` replaces the step's entry of the same name, and the others stay. `name: null` under `limits`, `params`, `prompts` or `roles` removes one. Every other key replaces the step's setting whole. See [Setting precedence](../configuration/setting-precedence.md#named-entries).
+
 <!-- GENERATED:profile-file-example:start -->
 ```yaml
 # examples/07-profiles/profiles/production.yaml

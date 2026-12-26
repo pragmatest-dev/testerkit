@@ -52,7 +52,7 @@ When a step [calls another sequence](../sequences/called-sequences.md), the thre
 
 ## Named entries
 
-These settings hold named entries, such as `v_rail`: `limits`, `params` (values for the test's arguments), `prompts` (questions to the operator) and `auto_answers` (prepared answers). A later place replaces the whole entry of the same name. Other entries stay.
+These settings hold named entries, such as `v_rail`: `limits`, `params` (values for the test's arguments), `prompts` (questions to the operator), `auto_answers` (prepared answers) and `roles` (other names for [instruments](../stations/roles.md)). A later place replaces the whole entry of the same name. Other entries stay.
 
 If `tight` stated only `v_rail: {high: 3.32}`, the limit would have no `low` and no unit, so a reading of 0 V would pass. State the whole limit: joining two would make one that nobody wrote.
 
@@ -60,11 +60,11 @@ Every other setting is replaced whole. A step with one entry under `mocks` (valu
 
 ## Setting removal
 
-- `v_rail: null` under `limits` records the reading without judging it. It removes a limit of a weaker place, and is allowed when there is none. `null` also removes an entry of `params` or `prompts`.
+- `v_rail: null` under `limits` records the reading without judging it. It removes a limit of a weaker place, and is allowed when there is none. `null` also removes an entry of `params`, `prompts` or `roles`.
 - An empty list, such as `mocks: []`, clears the list. `marks: []` leaves the test's own pytest markers.
 - `null` for `retry` (repeats after a failure), `on_fail`, `on_error` or `timeout_seconds` brings back TesterKit's default.
 
-**Under `params` and `prompts` there must be an entry to remove,** from the marker or the top of the sequence. In a sequence run, otherwise the run stops before the first test.
+**Under `params`, `prompts` and `roles` there must be an entry to remove,** from a weaker place: the marker, the top of the sequence, or the step that a profile's entry changes. In a sequence run, otherwise the run stops before the first test, and the message names the profile's file when the `null` is there.
 
 ## Exceptions
 

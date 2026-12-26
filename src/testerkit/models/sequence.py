@@ -265,6 +265,9 @@ class _Name(BaseModel):
     name: str
     #: The word of the list the step is written in, set by its sequence.
     _list_word: str = PrivateAttr(default="steps")
+    #: ``(map, name)`` of this step's own entries that a profile's ``null`` takes away: nothing
+    #: beneath the step need set them.
+    _taken: frozenset[tuple[str, str]] = PrivateAttr(default=frozenset())
 
     @property
     def list_word(self) -> str:

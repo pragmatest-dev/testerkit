@@ -14,6 +14,7 @@ Claims:
 - the sequence's list is checked: src/testerkit/execution/sequence.py, check_declared_roles
 - "A profile can translate only names in the sequence's roles list": src/testerkit/execution/profile_steps.py, apply_profile_interface
 - "With a list, a step can name only roles in it": src/testerkit/execution/sequence.py, check_roles, translate_roles
+- "an entry replaces the step's entry of the same name", "name: null removes one": src/testerkit/execution/profile_steps.py, override_step
 - what is saved per role: src/testerkit/data/schemas.py, _INSTRUMENT_STRUCT
 Runs:
 - the page's station, test, sequences and profile, simulated: refused without the profile, passed with it; the JSON report has dmm_out as connected

@@ -12,6 +12,11 @@ from typing import Self
 class ConfigError(ValueError):
     """A configuration mistake, rendered as ``<file>:<line>: <field>: <problem>``."""
 
+    #: The undeclared ``{param:}`` name the error is about, when it is about one.
+    param_ref: str | None = None
+    #: Whether a profile's layer has said whose the error is.
+    judged: bool = False
+
     def __init__(
         self,
         *,

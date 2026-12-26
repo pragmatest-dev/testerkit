@@ -97,7 +97,7 @@ steps:
 
 This sequence has no `roles` list, so its steps name the station's roles directly. With a list, a step can name only roles in it, and the profile translates those. A test's `dmm` can become the sequence's `meter` and then the station's `dmm_out`.
 
-A profile can also replace the `roles` of one step, under `steps`. The same rule applies: with a list, it names the sequence's roles.
+A profile can also change the `roles` of one step, under `steps`: an entry replaces the step's entry of the same name, the others stay, and `name: null` removes one. The same rule applies: with a list, it names the sequence's roles.
 
 ## Roles in results
 
