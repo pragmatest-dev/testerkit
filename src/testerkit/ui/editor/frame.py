@@ -15,8 +15,11 @@ from nicegui import ui
 from pydantic import BaseModel, ConfigDict
 
 from testerkit.ui.editor.controls import button, text_field
+from testerkit.ui.editor.elements import said
+from testerkit.ui.editor.fit import FIT_SCRIPT
 from testerkit.ui.editor.icons import icon_svg
 from testerkit.ui.editor.keep import KEEP_SCRIPT, TAB_KEYS_SCRIPT
+from testerkit.ui.editor.offers import OFFERS_SCRIPT
 from testerkit.ui.shared.layout import create_layout
 
 # this wide and narrower, a phone / the navigation folds away; editor.css says the same
@@ -214,7 +217,7 @@ class ChangeNote:
         with self.element:
             with ui.element("div").classes("tk-note-text"):
                 with ui.element("b"):
-                    ui.label(text)
+                    said(text)
             if undo:
                 link = ui.element("button").classes("tk-link")
                 link.props["type"] = "button"
@@ -237,7 +240,7 @@ class ChangeNote:
             with ui.element("div").classes("tk-note-text"):
                 with ui.element("b").classes("tk-warn mr-1"):
                     ui.label(heading).classes("inline")
-                ui.label(reason).classes("inline")
+                said(reason, "inline")
 
 
 class EditorFrame:
@@ -275,6 +278,8 @@ class EditorFrame:
         ui.add_body_html(_UNDO_KEYS)
         ui.add_body_html(KEEP_SCRIPT)
         ui.add_body_html(TAB_KEYS_SCRIPT)
+        ui.add_body_html(OFFERS_SCRIPT)
+        ui.add_body_html(FIT_SCRIPT)
         drawer = create_layout(title or "TesterKit", fold_sidebar_below=_FOLD)
         ui.query("body").classes("tk-editor", remove="bg-slate-50")
         ui.on("tk_undo_key", lambda e: on_redo() if e.args else on_undo())

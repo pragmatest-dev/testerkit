@@ -278,7 +278,7 @@ body.tk-editor .tk-cellpick b{display:block;font-weight:500}
 body.tk-editor .tk-mock{display:grid;grid-template-columns:minmax(0,1.6fr) 74px 74px 32px;gap:6px;align-items:center;width:100%}
 body.tk-editor .tk-mock .tk-ro{grid-column:2/4;font-size:12px}
 /* sequences: one line per step, in the parts of the sequence */
-body.tk-editor .tk-steps :is(.tk-kh,.tk-kr){grid-template-columns:36px minmax(130px,1fr) minmax(124px,1fr) 56px 56px 44px minmax(80px,1.2fr)}
+body.tk-editor .tk-steps :is(.tk-kh,.tk-kr){grid-template-columns:36px minmax(112px,1fr) minmax(70px,.8fr) 52px 52px 40px minmax(108px,1.15fr)}
 body.tk-editor .tk-steps :is(.tk-kh,.tk-kr){column-gap:0}
 body.tk-editor .tk-steps .tk-kh>span{padding:0 8px}
 body.tk-editor .tk-steps .tk-kh>span:nth-child(-n+2){padding-left:0}
@@ -290,7 +290,13 @@ body.tk-editor .tk-steps .tk-nm b{flex:0 1 auto;min-width:0}
 body.tk-editor .tk-steps .tk-skipped .tk-nm b{text-decoration:line-through;color:var(--faint)}
 body.tk-editor .tk-kr.tk-todo::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--warn)}
 body.tk-editor .tk-with{display:flex;flex-wrap:nowrap;align-items:center;gap:4px;overflow:hidden}
-body.tk-editor .tk-with .tk-chip{flex:0 1 auto;min-width:0;display:block;line-height:19px;overflow:hidden;text-overflow:ellipsis}
+body.tk-editor .tk-with .tk-chip{flex:none;min-width:0;display:block;line-height:19px;overflow:hidden;text-overflow:ellipsis}
+body.tk-editor .tk-with .tk-chip.tk-cut{flex:0 1 auto}
+body.tk-editor .tk-with .tk-chip[hidden]{display:none}
+body.tk-editor .tk-more::before{content:attr(data-more)}
+body.tk-editor .tk-steps .tk-with{padding:0 5px}
+body.tk-editor .tk-chip.tk-short{font-size:0}
+body.tk-editor .tk-chip.tk-short::after{content:attr(data-short);font-size:12px}
 body.tk-editor .tk-chip.tk-stale{opacity:.5}
 body.tk-editor .tk-from-part{color:var(--act)}
 body.tk-editor :is(.tk-from-test,.tk-from-sequence){color:var(--mute);font-style:italic}
@@ -341,8 +347,12 @@ body.tk-editor .tk-h3{font:700 13px var(--disp)}
 
 /* one param: its name, its value and, where there are questions, their answers */
 body.tk-editor .tk-arg{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;align-items:center;width:100%;min-height:32px}
-body.tk-editor .tk-arg.tk-ans{grid-template-columns:minmax(0,3fr) minmax(0,4fr) 92px}
-body.tk-editor .tk-arg .tk-inp.tk-wide{grid-column:2/-1}
+body.tk-editor .tk-offering{position:relative;width:100%;min-width:0}
+body.tk-editor .tk-offers{display:none;position:absolute;left:0;right:0;top:100%;z-index:30;max-height:220px;overflow-y:auto;padding:3px;background:var(--raise);border:1px solid var(--line2);border-radius:8px;box-shadow:var(--shadow)}
+body.tk-editor .tk-open>.tk-offers{display:block}
+body.tk-editor .tk-offer{display:flex;gap:8px;justify-content:space-between;align-items:baseline;width:100%;min-height:28px;padding:4px 7px;border:0;border-radius:5px;background:none;color:var(--ink);font:13px var(--ui);text-align:left;cursor:pointer;overflow-wrap:anywhere}
+body.tk-editor .tk-offer[hidden]{display:none}
+body.tk-editor .tk-offer:hover,body.tk-editor .tk-offer.tk-at{background:var(--actbg)}
 body.tk-editor .tk-argname{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:6px;min-width:0;overflow-wrap:anywhere}
 body.tk-editor .tk-lk{background:none;border:0;padding:0;color:var(--act);font:12px var(--ui);cursor:pointer;white-space:nowrap}
 body.tk-editor .tk-inp.tk-ref input{color:var(--act)}
@@ -432,7 +442,7 @@ body.tk-editor .tk-empty h3{margin:0;font:700 16px var(--disp);letter-spacing:0}
   body.tk-editor .tk-frame.tk-open .tk-panel{display:flex}
   body.tk-editor .tk-frame.tk-open .tk-backdrop{display:block;grid-area:list;margin-top:var(--tk-peek,36px);z-index:14;border:0;background:transparent;padding:0}
   body.tk-editor .tk-frame.tk-open .tk-list{padding-bottom:62vh}
-  body.tk-editor .tk-arg.tk-ans{grid-template-columns:minmax(0,3fr) minmax(0,4fr) 112px}
+  body.tk-editor .tk-offer{min-height:44px;font-size:16px}
   body.tk-editor .tk-panel-hd{position:relative;padding-top:22px}
   body.tk-editor .tk-panel-hd::before{content:"";position:absolute;left:50%;top:8px;width:38px;height:4px;margin-left:-19px;border-radius:3px;background:var(--line2)}
   body.tk-editor .tk-bodies{grid-template-rows:auto}

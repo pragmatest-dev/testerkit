@@ -63,7 +63,8 @@ The schema is in [Configuration reference → Sequence](../configuration.md#sequ
 The list shows the steps under **Setup**, **Steps** (**Main** when there is a setup or a
 cleanup step) and **Cleanup**; a heading folds its steps away. Each step has a line for each
 name it measures, with low, high and unit, and shows beside them what else it is set to,
-with its number of vectors. On a phone a step with several measurements says how many
+with its number of vectors. Two or more params show as one count, such as `4 params`, and the
+tags that do not fit in the column are counted as `+2`; hover over either for the text. On a phone a step with several measurements says how many
 there are and how many have no limit. The first line is the whole sequence. Picking a
 step opens it in the panel. A test, an action, a call step and the whole sequence have
 **Params**, **Properties** and **YAML**; a question has **Properties** and **YAML**. A
@@ -124,21 +125,24 @@ argument that the default profile gives says **set by profile** and the profile'
 | You type | The test gets |
 |---|---|
 | `12`, `-3.5`, `1e3` | a number |
+| `007`, `0123` | the text: a number with a leading zero is a code |
 | `true`, `false` | true or false |
 | `[1, 2]` | the list |
 | `ttyUSB0` | the text |
 | `"12"`, `"vin"` | the text between the quotes |
 | `vin`, when the sequence has a param `vin` | the value of that param (the file gets `{param: vin}`) |
+| `answer of ask_threshold`, when an earlier step is that question | what it was answered (the file gets `{output: ask_threshold}`) |
 
 `1, 2` is refused: write `[1, 2]`. So is `{…}`: put quotes around it to send it as text.
 A value of another type than the default is a problem with the message of
-`testerkit validate`, and holds **Save**. Where an earlier step is a question, **answer…**
-takes what it was answered (`{output: step}`).
+`testerkit validate`, and holds **Save**. While a field has the focus, it lists the sequence's
+params and the answers of the earlier questions: tap or click one, or pick it with the arrow
+keys and **Enter**. Typing over the value replaces it.
 
 On the **Whole sequence** line, **Params** lists the sequence's own params, each with the
 steps that use it. **+ Add a param** takes a name and offers the arguments of the steps. A
 param named after an argument with a default starts with that value; any other is written
-once you type its value. A step uses the param when you type its name in the step's field.
+once you type its value. A step uses the param when you type its name in the step's field, or pick it there.
 **Remove** is refused while anything uses the param.
 
 ### Properties

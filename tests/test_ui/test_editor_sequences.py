@@ -579,7 +579,8 @@ async def test_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
         await user.open("/sequences/seq/edit?select=s|third")
         await user.should_see("3 vectors", retries=100)
         await user.should_see("1 note", retries=50)  # an action that judges
-        await user.should_see("Takes `verify`, so it judges")
+        await user.should_see(", so it judges")
+        await user.should_see("verify")
 
         one.change("e", [SetValue(kind="sequence", id="seq", path=_NEEDS, value=["zz"])])
         await user.open("/sequences/seq/edit?select=s|third")

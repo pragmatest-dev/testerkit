@@ -10,11 +10,13 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from typing import Any
 
 from nicegui import ui
 
 from testerkit.ui.editor.icons import icon_svg
+from testerkit.ui.editor.offers import offering
 
 
 def button(
@@ -103,6 +105,11 @@ class Field:
             self.element.props["aria-label"] = text
             self.element.update()
 
+    def take(self, text: str) -> None:
+        """Put ``text`` in the field and report it, as when it was typed."""
+        self.element.value = text
+        self._leave()
+
     def set_needed(self, needed: bool) -> None:
         """Mark the field as missing something a save needs."""
         self.element.classes(add="tk-need") if needed else self.element.classes(remove="tk-need")
@@ -172,24 +179,30 @@ def text_field(
     cell: bool = False,
     bare: bool = False,
     suggest: Sequence[str] = (),
+    offers: Sequence[tuple[str, str]] = (),
 ) -> Field:
     """A field for text. ``on_change`` returns ``False`` to refuse what was typed, which puts
     the old text back. A ``bare`` field has no label above it; ``suggest`` are words the
-    field completes while typing."""
+    field completes while typing, ``offers`` a list it shows while it has the focus (see
+    :mod:`~testerkit.ui.editor.offers`)."""
 
     def commit(text: str) -> bool:
         return on_change(text) is not False
 
-    field = _field(
-        label,
-        value,
-        commit,
-        placeholder=placeholder,
-        needed=needed,
-        cell=cell,
-        right=False,
-        bare=bare,
-    )
+    box = ui.element("div").classes("tk-offering") if offers else None
+    with box or nullcontext():
+        field = _field(
+            label,
+            value,
+            commit,
+            placeholder=placeholder,
+            needed=needed,
+            cell=cell,
+            right=False,
+            bare=bare,
+        )
+    if box is not None:
+        offering(field, box, offers)
     if suggest:  # a list to pick from on a phone, a completion with Tab elsewhere
         field.element.set_autocomplete(list(suggest))
     return field

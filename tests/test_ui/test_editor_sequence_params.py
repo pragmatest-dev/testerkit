@@ -208,7 +208,7 @@ def test_the_lines_of_a_step_follow_the_code(tmp_path: Path) -> None:
     assert (lines["vin"].text, lines["vin"].linked, lines["vin"].default) == ("vin", True, "12")
     assert (lines["name"].text, lines["name"].linked, lines["name"].reset) == ('"vin"', False, True)
     assert lines["nope"].note == "The test has no argument `nope`."
-    assert lines["load"].answers == ["ask"]
+    assert ("answer of ask", "") in lines["load"].offers
 
 
 def test_a_swept_argument_has_no_value_and_a_role_is_said(tmp_path: Path) -> None:
@@ -240,7 +240,7 @@ def test_the_params_of_a_call_are_those_of_the_called_file(tmp_path: Path) -> No
     assert (lines["baud"].default, lines["baud"].needs) == ("115200", False)
     assert (lines["port"].text, lines["port"].default, lines["port"].linked) == ("baud", "a", True)
     assert lines["retries"].needs
-    assert all(not line.answers for line in lines.values())
+    assert not any(text.startswith("answer of") for li in lines.values() for text, _ in li.offers)
 
 
 def test_the_default_profile_gives_a_value(tmp_path: Path) -> None:
@@ -368,6 +368,65 @@ def test_the_first_param_of_a_new_file(tmp_path: Path) -> None:
     assert ws.content("sequence", "fresh")["params"] == {"vin": 5}
 
 
+@pytest.mark.parametrize("text", ["007", "0123", "-007", "00.5"])
+def test_a_code_with_a_leading_zero_is_text(tmp_path: Path, text: str) -> None:
+    assert typed(text) == text
+    ws = _params(tmp_path)
+    _editor(ws).param("rail", "label", text)
+    ws.save()
+    assert f"'{text}'" in _file(ws) or f'"{text}"' in _file(ws)
+    assert load_sequence(tmp_path / "sequences/seq.yaml").all_steps[1].params["label"] == text
+
+
+@pytest.mark.parametrize(("text", "value"), [("0", 0), ("0.5", 0.5), ("-0.5", -0.5), ("1e3", 1e3)])
+def test_a_number_that_starts_with_zero_is_a_number(text: str, value: float) -> None:
+    assert typed(text) == value and type(typed(text)) is type(value)
+
+
+def test_typing_an_answer_takes_it(tmp_path: Path) -> None:
+    ws = _params(tmp_path)
+    _editor(ws).param("rail", "load", "answer of ask")
+    assert _held(ws, "rail") == {"load": {"output": "ask"}}
+    _editor(ws).param("rail", "load", "answer of nobody")
+    assert _held(ws, "rail") == {"load": "answer of nobody"}
+    _editor(ws).param("rail", "load", "5")
+    assert _held(ws, "rail") == {"load": 5}
+
+
+def test_text_that_reads_as_an_answer_is_shown_in_quotes(tmp_path: Path) -> None:
+    ws = _params(tmp_path)
+    _editor(ws).param("rail", "label", '"answer of ask"')
+    lines = {line.name: line for line in params.step_params(_sequence(ws), "rail").lines}
+    assert lines["label"].text == '"answer of ask"' and not lines["label"].answered
+
+
+def test_a_line_offers_what_exists(tmp_path: Path) -> None:
+    ws = _params(tmp_path)
+    lines = {line.name: line for line in params.step_params(_sequence(ws), "rail").lines}
+    assert lines["vin"].offers == [("vin", "whole sequence"), ("answer of ask", "")]
+    assert params.offering(list(lines.values())) == (
+        "A field offers the sequence’s params and earlier answers."
+    )
+    first = {line.name: line for line in params.step_params(_sequence(ws), "usb").lines}
+    assert first["ports"].offers == lines["vin"].offers
+    alone = f"steps:\n  - name: rail\n    test: {T}test_rail\n"
+    ws = _params(tmp_path / "none", alone)
+    found = params.step_params(_sequence(ws), "rail").lines
+    assert all(not line.offers for line in found) and params.offering(found) == ""
+
+
+def test_one_param_is_a_chip_and_more_are_one(tmp_path: Path) -> None:
+    ws = _params(tmp_path)
+    _editor(ws).param("rail", "load", "0.5")
+    assert [c.text for c in _sequence(ws).rows["rail"].chips] == ["load 0.5"]
+    _editor(ws).param("rail", "label", "5V0")
+    _editor(ws).param("rail", "vin", "vin")
+    _editor(ws).set("rail", "skip", True)
+    skipped, many = _sequence(ws).rows["rail"].chips
+    assert (skipped.text, many.text) == ("skipped", "3 params")
+    assert many.title == "load 0.5, label 5V0, vin = vin"
+
+
 def _root() -> None:
     ui.label("root")
 
@@ -381,7 +440,10 @@ async def test_the_params_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     async with user_simulation(root=_root) as user:
         ui.page("/sequences/{sequence_id}/edit")(editor.sequence_editor_page)
         await user.open("/sequences/seq/edit?select=s|usb")
-        await user.should_see("Type vin to use the sequence’s value.", retries=100)
+        said = "A field offers the sequence’s params and earlier answers."
+        await user.should_see(said, retries=100)
+        await user.should_see("whole sequence")
+        await user.should_see("answer of ask")
         _type(user, "ports", "1, 2")
         await user.should_see("Write [1, 2] to send the whole list.", retries=50)
         assert not ws.changed()

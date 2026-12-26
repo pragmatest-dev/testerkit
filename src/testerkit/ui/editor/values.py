@@ -61,11 +61,13 @@ def number(text: str) -> float | None:
 
 
 _NUMBER = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")
+_CODE = re.compile(r"[+-]?0\d")  # ``007`` names something; it is not a quantity
 
 
 def typed(text: str) -> Any:
     """The value a typed text stands for: a number, true or false, a ``[list]``, else text.
-    Quotes make it text. Several numbers with commas and no brackets are refused: they can
+    A number with a leading zero is a code, so text. Quotes
+    make it text. Several numbers with commas and no brackets are refused: they can
     mean a list or one number."""
     found = text.strip()
     if len(found) > 1 and found[0] == found[-1] and found[0] in "\"'":
@@ -78,7 +80,7 @@ def typed(text: str) -> Any:
         raise Refused(f"“{found}” cannot be typed here. Put quotes around it to send it as text.")
     if found.lower() in ("true", "false"):
         return found.lower() == "true"
-    if _NUMBER.fullmatch(found):
+    if _NUMBER.fullmatch(found) and not _CODE.match(found):
         value = float(found)
         if value - value == 0:  # not too large for a number
             return int(found) if found.lstrip("+-").isdigit() else value

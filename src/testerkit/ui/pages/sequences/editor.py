@@ -18,7 +18,8 @@ from testerkit.ui.editor import session
 from testerkit.ui.editor.addlist import AddGroup, AddItem, AddList, add_sheet
 from testerkit.ui.editor.controls import button, choice, number_field, picker, text_field
 from testerkit.ui.editor.drag import Drop, draggable, on_drag, zone, zone_row
-from testerkit.ui.editor.elements import el, fold_line, hit, why
+from testerkit.ui.editor.elements import el, fold_line, hit, unmarked, why
+from testerkit.ui.editor.fit import more_chip
 from testerkit.ui.editor.icons import icon_svg
 from testerkit.ui.editor.page import EditorPage, open_page
 from testerkit.ui.editor.values import as_map, count_text
@@ -340,7 +341,7 @@ class SequenceEditorPage(EditorPage):
         self.folded ^= {key}
         self.render_list()
 
-    def _whole(self) -> tuple[str, ...]:
+    def _whole(self) -> tuple[data.Chip, ...]:
         """The chips of the row of the whole sequence."""
         found = self.sequence.all
         chips = []
@@ -349,7 +350,7 @@ class SequenceEditorPage(EditorPage):
         swept = [n for layer in found.get("sweeps") or [] for n in layer]
         if swept:
             chips.append(f"repeats over {', '.join(swept)}")
-        return tuple(chips)
+        return tuple(data.Chip(text=text) for text in chips)
 
     def _name(self, key: str, icon: str, text: str) -> None:
         with hit("tk-nm", lambda: self.pick(key)):
@@ -361,7 +362,8 @@ class SequenceEditorPage(EditorPage):
             el("span", "tk-pickc")
             self._name("settings", "sequence", "Whole sequence")
             el("span", "tk-hp tk-col tk-span")
-            self._marks("", self._whole(), ", ".join(self._whole()) or "settings")
+            whole = self._whole()
+            self._marks("", whole, ", ".join(chip.text for chip in whole) or "settings")
 
     def _step_row(self, row: data.Row) -> None:
         key = f"s|{row.name}"
@@ -418,11 +420,15 @@ class SequenceEditorPage(EditorPage):
             cell.props["title"] = m.line
 
     def _marks(
-        self, name: str, chips: tuple[str, ...], summary: str, line: ui.element | None = None
+        self,
+        name: str,
+        chips: tuple[data.Chip, ...],
+        summary: str,
+        line: ui.element | None = None,
     ) -> None:
         """The last column of a row, which also says what the check found; on a narrow screen
         a few words in its place."""
-        wide = el("span", "tk-hp tk-col tk-with")
+        wide = el("span", "tk-hp tk-col tk-with tk-fit")
         narrow = el("span", "tk-ph")
 
         def sync() -> None:
@@ -432,8 +438,13 @@ class SequenceEditorPage(EditorPage):
                 line.classes(add="tk-todo") if todo else line.classes(remove="tk-todo")
             wide.clear()
             with wide:
-                for text, tone, title in [*found, *((c, "", c) for c in chips)]:
-                    el("span", f"tk-chip tk-{tone}", text).props["title"] = title
+                own = ((c.text, "", c.title or c.text) for c in chips)
+                for text, tone, title in [*found, *own]:
+                    chip = el("span", f"tk-chip tk-{tone}", text)
+                    chip.props["title"] = unmarked(title)
+                    if short := data.short_chip(text):
+                        chip.props["data-short"] = short
+                more_chip()
             narrow.clear()
             with narrow:
                 if found:
@@ -446,10 +457,13 @@ class SequenceEditorPage(EditorPage):
         self.on_list(sync)
 
     def _found(self, name: str) -> list[tuple[str, str, str]]:
-        """What the check says of a row, as chips: text, tone and the whole of it."""
+        """What the check says of a row, as chips: text, tone and the whole of it. The most
+        important come first: a row drops chips from its end."""
         found = []
         if left := self.left.get(name):
             found.append((f"{count_text(len(left), 'thing')} left", "warn", " ".join(left)))
+        if warnings := self.warnings.get(name):
+            found.append((count_text(len(warnings), "note"), "warn", " ".join(warnings)))
         row = self.sequence.rows.get(name)
         if row is not None:
             said = data.count_chip(
@@ -460,8 +474,6 @@ class SequenceEditorPage(EditorPage):
             )
             if said:
                 found.append((said[0], said[1], said[0]))
-        if warnings := self.warnings.get(name):
-            found.append((count_text(len(warnings), "note"), "warn", " ".join(warnings)))
         return found
 
     # -- picking ---------------------------------------------------------------
@@ -698,18 +710,16 @@ class SequenceEditorPage(EditorPage):
         found = params.step_params(self.sequence, name)
         if found.note:
             why(found.note)
-        answers = any(line.answers for line in found.lines)
         for line in found.lines:
-            self._param_line(name, line, answers)
-        shared = list(as_map(self.sequence.all.get("params")))
+            self._param_line(name, line)
         if not found.lines and not found.note:
             what = {"call": "called sequence", "action": "action"}.get(row.kind, "test")
             why(f"This {what} takes no params.")
-        elif shared and any(not (line.swept or line.said) for line in found.lines):
-            why(f"Type {' or '.join(shared)} to use the sequence’s value.")
+        elif offered := params.offering(found.lines):
+            why(offered)
 
-    def _param_line(self, step: str, line: params.ParamLine, answers: bool) -> None:
-        with el("div", "tk-arg tk-ans" if answers else "tk-arg"):
+    def _param_line(self, step: str, line: params.ParamLine) -> None:
+        with el("div", "tk-arg"):
             with el("span", "tk-argname"):
                 el("b", "", line.name)
                 if line.reset:
@@ -728,20 +738,10 @@ class SequenceEditorPage(EditorPage):
                     placeholder=f"default {line.default}" if line.default else "",
                     needed=line.needs,
                     bare=True,
-                    suggest=list(as_map(self.sequence.all.get("params"))),
+                    offers=line.offers,
                 )
                 if line.linked:
                     field.element.classes("tk-ref")
-                if line.answered:  # the words need the width the list of questions takes
-                    field.element.classes("tk-wide")
-            if line.answers and not line.answered:
-                choice(
-                    f"{line.name}: take an answer",
-                    "",
-                    {"": "answer…", **{q: q for q in line.answers}},
-                    lambda q: q and self.apply(lambda e: e.answer(step, line.name, q)),
-                    cell=True,
-                )
         if line.note:
             why(line.note).classes("tk-warn")
 

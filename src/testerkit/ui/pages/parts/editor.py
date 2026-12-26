@@ -19,7 +19,7 @@ from testerkit.store import scan_parts
 from testerkit.ui import editor
 from testerkit.ui.editor import session
 from testerkit.ui.editor.controls import Field
-from testerkit.ui.editor.elements import el, hit, set_choice, set_content, used_by, why
+from testerkit.ui.editor.elements import el, hit, set_choice, set_content, used_by
 from testerkit.ui.editor.marks import Window, condition_chart_svg, limit_strip_svg
 from testerkit.ui.editor.page import EditorPage, open_page
 from testerkit.ui.editor.values import UNITS
@@ -494,7 +494,7 @@ class PartEditorPage(EditorPage):
                         lambda t, c=column: self._value(name, index, c, t),
                         placeholder="2%" if column == "tolerance" else "",
                     )
-            hint = why("")
+            hint = ui.label("").classes("tk-why")
             with el("div", "tk-row2"):
                 function = editor.choice(
                     "What it is",

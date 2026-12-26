@@ -11,6 +11,7 @@ from nicegui import context, ui
 from pydantic import BaseModel, ConfigDict
 
 from testerkit.ui.editor.controls import button
+from testerkit.ui.editor.elements import said
 from testerkit.ui.editor.icons import icon_svg
 
 _HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
@@ -157,7 +158,7 @@ def problem_list(
             with row:
                 if problem.kind is not None:
                     ui.html(icon_svg(problem.kind), sanitize=False, tag="span")
-                ui.label(problem.text).classes("tk-problem-text")
+                said(problem.text, "tk-problem-text")
                 ui.label(problem.file).classes("tk-mute")
 
     with card:

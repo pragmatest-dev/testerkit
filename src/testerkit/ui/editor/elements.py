@@ -45,9 +45,33 @@ def fold_line(
     line.props["aria-expanded"] = "false" if folded else "true"
 
 
-def why(text: str) -> ui.label:
+def segments(text: str) -> list[tuple[str, bool]]:
+    """A message cut at its backticks: each part, and whether it was between two."""
+    parts = text.split("`")
+    if len(parts) % 2 == 0:  # a mark without its other one is a character
+        return [(text, False)]
+    return [(part, at % 2 == 1) for at, part in enumerate(parts) if part]
+
+
+def unmarked(text: str) -> str:
+    """A message without its backticks, for where nothing can be styled."""
+    return "".join(part for part, _ in segments(text))
+
+
+def said(text: str, classes: str = "") -> ui.element:
+    """A message, each word in backticks in the mono style without the marks."""
+    parts = segments(text)
+    if len(parts) == 1 and not parts[0][1]:
+        return ui.label(parts[0][0]).classes(classes)
+    with ui.element("div").classes(classes) as element:
+        for part, marked in parts:
+            ui.label(part).classes("inline whitespace-pre-wrap" + (" tk-mono" if marked else ""))
+    return element
+
+
+def why(text: str) -> ui.element:
     """A line of explanation."""
-    return ui.label(text).classes("tk-why")
+    return said(text, "tk-why")
 
 
 def used_by(found: list[str], none: str, heading: str = "") -> None:

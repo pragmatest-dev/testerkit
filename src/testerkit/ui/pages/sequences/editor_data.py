@@ -110,6 +110,16 @@ class Measure(BaseModel):
         return value or ("none" if self.low or self.high else "")
 
 
+class Chip(BaseModel):
+    """A short mark of what a step is set to."""
+
+    model_config = ConfigDict(frozen=True)
+
+    text: str
+    title: str = ""
+    """The whole of it, where the text is not."""
+
+
 class Row(BaseModel):
     """One step, as a line of the list."""
 
@@ -123,7 +133,7 @@ class Row(BaseModel):
     measures: list[Measure] = []
     no_limits: str = ""
     """What stands in place of measurements and limits, for a step that has none."""
-    chips: list[str] = []
+    chips: list[Chip] = []
     skipped: bool = False
     loops: bool = False
     """Whether a sweep runs the step more than once."""
@@ -307,32 +317,40 @@ class Sequence:
             return CodeLayers()  # the check says what is wrong
         return code
 
-    def _chips(self, step: dict[str, Any]) -> list[str]:
+    def _chips(self, step: dict[str, Any]) -> list[Chip]:
+        """The marks of a step, the most important first."""
         chips = []
         skip = step.get("skip")
         if skip and str(skip).strip():
             chips.append("skipped" if skip is True else f"skipped: {skip}")
         if "prompt" in step:
-            chips.append(str(as_map(step.get("prompt")).get("prompt_type") or "question"))
+            chips.append(str(as_map(step.get("prompt")).get("prompt_type") or "confirm"))
         swept = {n for layer in as_list(step.get("sweeps")) for n in as_map(layer)}
+        given = []
         for name, value in as_map(step.get("params")).items():
             if name in swept:
                 continue
             ref = as_map(value)
             if "param" in ref:
-                chips.append(f"{name} = {ref['param']}")
+                given.append(f"{name} = {ref['param']}")
             elif "output" in ref:
-                chips.append(f"{name} from {ref['output']}")
+                given.append(f"{name} from {ref['output']}")
             else:
-                chips.append(f"{name} {_flow(value)}")
+                given.append(f"{name} {_flow(value)}")
+        later = []
         retries = as_map(step.get("retry")).get("max_retries")
         if retries:
-            chips.append(f"retry {retries}×")
+            later.append(f"retry {retries}×")
         if step.get("on_fail") == "stop":
-            chips.append("on fail stop")
+            later.append("on fail stop")
         if step.get("on_error") == "continue":
-            chips.append("on error continue")
-        return chips
+            later.append("on error continue")
+        found = [Chip(text=text) for text in chips]
+        if len(given) > 1:
+            found.append(Chip(text=f"{len(given)} params", title=", ".join(given)))
+        else:
+            found += [Chip(text=text) for text in given]
+        return found + [Chip(text=text) for text in later]
 
     # -- limits
 
@@ -626,6 +644,14 @@ def short_warnings(step: str, found: Listed[StepWarning]) -> list[str]:
     return lines
 
 
+def short_chip(text: str) -> str:
+    """What a chip that is wider than its column says instead; empty when it has no shorter
+    words."""
+    if text.startswith("skipped:"):
+        return "skipped"
+    return "not counted" if text.startswith(("counted once", "vector count")) else ""
+
+
 def count_chip(
     count: StepVectors | None, *, loops: bool, pending: bool, broken: bool
 ) -> tuple[str, str] | None:
@@ -751,8 +777,15 @@ class Editor(FileEditor):
                 raise Refused(f"{name} needs a value. Remove the param to take it away.")
             self._drop_param(step, name)
             return
-        linked = step is not None and text in as_map(self.own.get("params"))
-        self._put_param(step, name, {"param": text} if linked else typed(text))
+        if step is not None and text in as_map(self.own.get("params")):
+            self._put_param(step, name, {"param": text})
+            return
+        if step is not None:
+            for question in params.questions(self.sequence, step):
+                if text == params.answer_text(question):
+                    self.answer(step, name, question)
+                    return
+        self._put_param(step, name, typed(text))
 
     def answer(self, step: str, name: str, question: str) -> None:
         """Hand the answer of an earlier question to an argument of a step."""

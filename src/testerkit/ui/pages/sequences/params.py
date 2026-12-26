@@ -50,10 +50,29 @@ class ParamLine(BaseModel):
     reset: bool = False
     """The file's value can be taken out, so the default holds again."""
     note: str = ""
-    answers: list[str] = []
-    """The earlier questions whose answer can be taken."""
+    offers: list[tuple[str, str]] = []
+    """What the field offers: the text to type, and what it is."""
     used_by: list[str] = []
     """For a sequence param: what reads it."""
+
+
+_ANSWER = "answer of "
+
+
+def answer_text(question: str) -> str:
+    """How the answer of a question is shown, and typed."""
+    return f"{_ANSWER}{question}"
+
+
+def offering(lines: list[ParamLine]) -> str:
+    """What the fields of these lines offer, in one line; empty when they offer nothing."""
+    offered = [text for line in lines for text, _ in line.offers]
+    kinds = []
+    if any(not text.startswith(_ANSWER) for text in offered):
+        kinds.append("the sequence’s params")
+    if any(text.startswith(_ANSWER) for text in offered):
+        kinds.append("earlier answers")
+    return f"A field offers {' and '.join(kinds)}." if kinds else ""
 
 
 class Params(BaseModel):
@@ -163,9 +182,20 @@ def step_params(sequence: Sequence, step: str) -> Params:
     return _code(sequence, step, held)
 
 
-def _line(sequence: Sequence, name: str, written: dict[str, Any], **more: Any) -> ParamLine:
-    """A line with what the step's ``params:`` hold for the name."""
+def _line(
+    sequence: Sequence,
+    name: str,
+    written: dict[str, Any],
+    questions: list[str] | None = None,
+    **more: Any,
+) -> ParamLine:
+    """A line with what the step's ``params:`` hold for the name. ``questions`` are those
+    whose answer the argument can take."""
     words = as_map(sequence.all.get("params"))
+    answers = [answer_text(question) for question in questions or []]
+    if not more.get("swept"):
+        more["offers"] = [(word, "whole sequence") for word in words]
+        more["offers"] += [(answer, "") for answer in answers]
     if name not in written:
         return ParamLine(name=name, **more)
     value = written[name]
@@ -176,14 +206,18 @@ def _line(sequence: Sequence, name: str, written: dict[str, Any], **more: Any) -
     if linked:
         text = _link(value)
     elif answered:
-        text = f"answer of {value['output']}"
+        text = answer_text(value["output"])
     else:
-        text = as_typed(value, words)
+        text = as_typed(value, [*words, *answers])
     return ParamLine(name=name, text=text, linked=linked, answered=answered, reset=True, **more)
 
 
-def _questions(sequence: Sequence, step: str) -> list[str]:
-    """The earlier questions that are asked once."""
+def questions(sequence: Sequence, step: str) -> list[str]:
+    """The earlier questions that are asked once. Only a test or an action takes an
+    answer."""
+    held = sequence.steps[step]
+    if "test" not in held and "action" not in held:
+        return []
     return [
         name
         for name in sequence.earlier(step)
@@ -238,7 +272,7 @@ def _code(sequence: Sequence, step: str, held: dict[str, Any]) -> Params:
         station_roles={*sequence.project.roles, *as_list(sequence.all.get("roles"))},
     )
     profile, given = _given_by_profile(sequence, step)
-    questions = _questions(sequence, step)
+    asked = questions(sequence, step)
     lines = []
     for argument in arguments:
         name = argument.name
@@ -267,12 +301,12 @@ def _code(sequence: Sequence, step: str, held: dict[str, Any]) -> Params:
                 default=default,
                 needs=needs,
                 swept=name in swept,
-                answers=[] if name in swept else questions,
+                questions=asked,
             )
         )
     listed = {a.name for a in arguments}
     lines += [
-        _line(sequence, name, written, note=f"The test has no argument `{name}`.")
+        _line(sequence, name, written, asked, note=f"The test has no argument `{name}`.")
         for name in written
         if name not in listed
     ]
