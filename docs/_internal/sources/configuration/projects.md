@@ -1,0 +1,71 @@
+# configuration/projects
+Checked: 7ae39de0
+Code:
+- examples/07-profiles (testerkit.yaml, stations, fixtures, parts, sequences, profiles, instruments, drivers)
+- src/testerkit/models/project.py
+- src/testerkit/models/names_and_units.py
+- src/testerkit/store.py
+- src/testerkit/utils/paths.py
+- src/testerkit/copies.py
+- src/testerkit/models/catalog.py
+- src/testerkit/execution/phase_policy.py
+- src/testerkit/execution/identity.py
+- src/testerkit/execution/audit.py
+- src/testerkit/validation.py
+- src/testerkit/cli/validate.py
+- src/testerkit/data/data_dir.py
+- src/testerkit/execution/profiles.py
+- src/testerkit/execution/metadata.py
+- src/testerkit/execution/_git.py
+- src/testerkit/pytest_plugin/helpers.py
+- src/testerkit/pytest_plugin/hooks.py
+- src/testerkit/ui/shared/services.py
+- src/testerkit/ui/pages/tests/list.py
+Decisions: Y10, Y59, Y64, Y93, Y96, Y127, Y223
+Claims:
+- "a folder with a file named testerkit.yaml": src/testerkit/models/names_and_units.py, find_project_root
+- "What a production run must record ... applies to every product": Y93; src/testerkit/models/project.py, ProjectConfig.phases, PhasePolicy
+- "Without a testerkit.yaml, tests run without defaults": src/testerkit/store.py, load_project_config (default when absent)
+- "one folder in your user account, shared by every project without a data_dir": src/testerkit/data/data_dir.py, resolve_data_dir, global_data_dir (TESTERKIT_HOME moves it)
+- "name is saved with every run": src/testerkit/execution/metadata.py, project_name; src/testerkit/execution/_git.py, get_project_name
+- "Only this setting is required": src/testerkit/models/project.py, ProjectConfig.name (no default)
+- "relative to testerkit.yaml": src/testerkit/store.py, load_project_data_dir
+- "characterization keeps the defaults", "development is built in": src/testerkit/models/project.py, PhasePolicy.setting; src/testerkit/execution/phase_policy.py, check_phase_name; Y223
+- "the serial number of a fixture that has one": src/testerkit/execution/identity.py, fixture serial decision (serialized fixtures only)
+- "measurements linked to a pin or a specified value of the part": src/testerkit/execution/audit.py, audit_traceability
+- "--mock-instruments if pytest's settings file has it": src/testerkit/pytest_plugin/helpers.py, mocks_active; examples/07-profiles/pytest.ini
+- "An unknown setting stops the run": src/testerkit/models/project.py, ProjectConfig.model_config (extra forbid)
+- "Start pytest in the project folder", phases and profiles not applied: src/testerkit/pytest_plugin/hooks.py, pytest_configure (PROJECT_KEY from load_project_defaults); src/testerkit/execution/profiles.py, load_project_defaults; src/testerkit/utils/paths.py, _resolve_root (working directory); src/testerkit/pytest_plugin/helpers.py, mocks_active, _decide_phase_rules
+- "In a folder inside the project, the results still go to data_dir": src/testerkit/data/data_dir.py, resolve_data_dir (searches upward)
+- "these folder names are fixed": src/testerkit/store.py, _KIND_FOLDERS, detect_file_type
+- "what it can measure": src/testerkit/models/catalog.py, InstrumentDefinition; examples/07-profiles/instruments/generic_dmm.yaml
+- "Subfolders don't change the name": src/testerkit/store.py, kind_yaml_files
+- "A run stops when two files of one kind have the same name": src/testerkit/store.py, check_definition_ids; called in src/testerkit/pytest_plugin/hooks.py, pytest_configure
+- "Validation checks each file as the kind of its folder": src/testerkit/cli/validate.py, _validate_project; src/testerkit/store.py, detect_file_type; Y10
+- "or when the station, fixture or sequence it should use has no file": src/testerkit/copies.py, choose_station; src/testerkit/pytest_plugin/helpers.py, _explicit_fixture, _sequence_file
+- "Naming a different sequence than the profile does stops the run": src/testerkit/pytest_plugin/helpers.py, _choose_sequence
+- "Each needs ... its own pytest settings": src/testerkit/pytest_plugin/hooks.py, _step_file (config.rootpath)
+- "The Tests screen lists only the tests in tests/": src/testerkit/ui/shared/services.py, walk_test_files; src/testerkit/ui/pages/tests/list.py
+- default_station, hostname (_by_hostname): src/testerkit/copies.py, choose_station
+- default_fixture: src/testerkit/pytest_plugin/helpers.py, _explicit_fixture
+- default_sequence, "never used just because it is the only one": src/testerkit/pytest_plugin/helpers.py, select_sequence, _choose_sequence
+- default_profile: src/testerkit/execution/profiles.py, resolve_default_profile
+- "The project file has no default for the part": Y96; src/testerkit/pytest_plugin/helpers.py, _choose_part
+- "a run with another part stops", "accepts any part with the pins it connects": src/testerkit/store.py, check_fixture_fit
+- "a run looks up names in that project only": src/testerkit/pytest_plugin/helpers.py, config_search_roots; src/testerkit/store.py, definition loaders
+Runs (copies of examples/07-profiles):
+- pytest: 6 passed; the header names profile, station, part, sequence and fixture with the reason for each
+- pytest in tests/: no profile, no default sequence or fixture applied; results still in the project's data folder; --test-profile production is unknown there
+- a test that prints the mock_instruments fixture, without the addopts of pytest.ini: True from the project folder, False from tests/
+- no testerkit.yaml: results in the shared folder, no defaults
+- default_statoin, no name: pytest stops, no test runs
+- default_station: bench_99, default_profile: develop, default_sequence: rial (without a profile): pytest stops and names the setting or the known names
+- the fixture file in fixtures/sub/: 6 passed; a second file with its name in fixtures/spare/: pytest stops
+- a station file in fixtures/: testerkit validate reports it
+- one station file and no default_station: used; two station files: pytest stops
+- two parts, profile buck_5v: stops without a part number; 6 passed with --uut-part-number DEMO-BUCK-5V; stops with the other part number (fixture parts list)
+- a project folder inside another project, pytest started in the inner one: uses the inner project's files
+- the same profile without a parts list in its fixture: 6 passed with the other part; stops when a connection names a pin the part doesn't have
+- tests/ renamed to checks/ and drivers/ to bench_code/, with their paths in the sequence and station: 6 passed
+- the project in a git repository whose top folder has a pyproject.toml, without pytest settings of its own: the sequence's tests are not found; with its own pytest.ini, or a pytest section in its own pyproject.toml: 6 passed
+- --sequence other while the profile names rail: pytest stops
