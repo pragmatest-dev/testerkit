@@ -1,5 +1,5 @@
 # configuration/projects
-Checked: 7ae39de0
+Checked: d23454b9
 Code:
 - examples/07-profiles (testerkit.yaml, stations, fixtures, parts, sequences, profiles, instruments, drivers)
 - src/testerkit/models/project.py

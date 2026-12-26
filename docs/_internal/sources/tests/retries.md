@@ -1,5 +1,5 @@
 # tests/retries
-Checked: 67b1c66c
+Checked: d23454b9
 Code:
 - examples/02-verify/tests/test_rail.py
 - examples/02-verify/conftest.py

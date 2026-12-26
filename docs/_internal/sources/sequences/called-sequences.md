@@ -1,5 +1,5 @@
 # sequences/called-sequences
-Checked: c6194c1e
+Checked: d23454b9
 Code:
 - src/testerkit/models/sequence.py
 - src/testerkit/execution/sequence.py

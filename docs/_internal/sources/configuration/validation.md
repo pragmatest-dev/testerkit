@@ -1,5 +1,5 @@
 # configuration/validation
-Checked: 9edc7f8b
+Checked: d23454b9
 Code:
 - examples/07-profiles
 - src/testerkit/cli/validate.py
@@ -35,3 +35,4 @@ Runs (copies of examples/07-profiles, without its profiles for the output of the
 - a print in the drivers module appears during validate
 - TCP/IP addresses with no instrument behind them: validate OK
 Open issues that change this page: #153, #156, #174
+- limit:, max_retrys: and lo: in a step: the nearest name and the settings of the step or entry; with a fix, the message covers the last two E lines

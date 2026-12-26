@@ -21,7 +21,7 @@ steps:
 sequences/rail.yaml: steps.0.limits.v_rail: 'min' is not a limit key. Did you mean 'low'?
 ```
 
-The messages on this page are shortened: TesterKit prints the full path of the file. For a sequence, pytest prints a long traceback, and the message is on the last line that starts with `E`.
+The messages on this page are shortened: TesterKit prints the full path of the file. For a sequence, pytest prints a long traceback, and the message is on the last lines that start with `E`.
 
 A run also reads files that it doesn't use. A mistake in any profile stops it, and one in another station, part or asset file can too.
 
@@ -92,7 +92,7 @@ stations/bench_01.yaml:13: name: duplicate key
 
 In a list, the field has a number that starts at 0, so `steps.0` is the first step, or the step's name, as in `steps.within_spec.test`.
 
-`Extra inputs are not permitted` means that the setting is unknown, often because it is misspelled. `(and 2 more)` at the end means that the file has further mistakes, which appear once you correct the first. A file that isn't valid YAML gets the YAML reader's own message, which names the line but not the field. For a station or part file, `testerkit validate` stops with a traceback that ends with this message and doesn't name the file. `testerkit station list` or `testerkit part list` names it.
+`Extra inputs are not permitted` means that the setting is unknown, often because it is misspelled. In a step of a sequence, the fix names the setting with the nearest spelling, if there is one, and lists those that the step or entry takes. `(and 2 more)` at the end means that the file has further mistakes, which appear once you correct the first. A file that isn't valid YAML gets the YAML reader's own message, which names the line but not the field. For a station or part file, `testerkit validate` stops with a traceback that ends with this message and doesn't name the file. `testerkit station list` or `testerkit part list` names it.
 
 ## Retired keys
 
