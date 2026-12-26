@@ -14,7 +14,7 @@ import pyarrow as pa
 import pytest
 from pydantic import BaseModel
 
-from testerkit.analysis.diagnosis import Diagnosis, _input_set_values
+from testerkit.analysis.history import RunHistory, _input_set_values
 from testerkit.analysis.metrics import calculate_ppk
 from testerkit.api import responses
 from testerkit.api.app import _serialize_ref
@@ -197,7 +197,7 @@ def test_every_answer_field_that_can_hold_a_reading_spells_nan() -> None:
 
     seen: set[type[BaseModel]] = set()
     pending = [m for m in vars(responses).values() if isinstance(m, type)]
-    pending += [RunView, Diagnosis]
+    pending += [RunView, RunHistory]
     bare: list[str] = []
     while pending:
         model = pending.pop()

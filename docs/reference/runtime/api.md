@@ -66,11 +66,11 @@ All tools are prefixed `testerkit_`. Each tool's parameter shape and full docstr
 | Tool | Parameters | Summary |
 |---|---|---|
 | `testerkit_channels` | `channel_id`, `session_id`, `last_n`, `max_points`, `project`, `instrument_role`, `instrument_channel`, `uut_pin`, `site`, `kind` | Query channel data from the streaming channel store. |
-| `testerkit_diagnose` | `run_id`, `measurement_name`, `project` | The evidence for why a reading failed. Start here for a limit failure. It names no cause: look for the variable that goes with the bad readings yourself. |
 | `testerkit_dialogs` | `action`, `dialog_id`, `run_id`, `session_id`, `confirmed`, `choice`, `value`, `cancelled`, `answered_by`, `project` | The operator questions waiting in the project: read them, answer them. |
 | `testerkit_discover` | `protocols` | Scan for connected instruments across all protocols. |
 | `testerkit_events` | `session_id`, `event_type`, `role`, `since`, `limit`, `project` | Query events from the event store. |
 | `testerkit_files` | `uri`, `session_id`, `run_id`, `limit`, `project` | List FileStore artifacts (blobs, waveforms, streaming captures). |
+| `testerkit_history` | `run_id`, `measurement_name`, `project` | The evidence for why a reading failed. Start here for a limit failure. It names no cause: look for the variable that goes with the bad readings yourself. |
 | `testerkit_input_set_cells` | `step_path`, `measurement_name`, `since`, `until`, `characteristic`, `uut_pin`, `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id`, `input_set_codes`, `include_retried`, `project` | Cells of one measurement over a window of station days (each station's local calendar date; ``since`` and ``until`` are those dates, passed through unconverted). |
 | `testerkit_input_set_days` | `step_path`, `measurement_name`, `since`, `until`, `characteristic`, `uut_pin`, `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id`, `input_set_codes`, `include_retried`, `project` | The cells of ``testerkit_input_set_cells`` one station day at a time, oldest first. |
 | `testerkit_input_set_values` | `step_path`, `measurement_name`, `since`, `input_set_code`, `until`, `day`, `characteristic`, `uut_pin`, `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id`, `include_retried`, `include`, `outcome`, `limit_low`, `limit_high`, `limit_comparator`, `cell`, `project` | Raw measurement rows of one cell, from a ``testerkit_input_set_cells`` row. |
@@ -131,7 +131,7 @@ JSON has no `NaN` or infinity, so HTTP and MCP answers hold them as the words `"
 | `GET` | `/api/runs/refused` | `RefusedRunsReport` | List the runs the index could not show, with the reason each was refused. |
 | `POST` | `/api/runs/refused/try-adding-again` | `TryAddingAgainResult` | Re-read every refused run file once and report what happened to each run. |
 | `GET` | `/api/runs/{run_id}` | `RunView` | Get a specific test run with steps, instruments, and measurements. |
-| `GET` | `/api/runs/{run_id}/diagnosis` | `Diagnosis` | The evidence for why a reading failed: every reading like it, side by side. |
+| `GET` | `/api/runs/{run_id}/history` | `RunHistory` | The evidence for why a reading failed: every reading like it, side by side. |
 | `GET` | `/api/runs/{run_id}/measurements` | `MeasurementsListResponse` | Get measurements for a test run. |
 | `GET` | `/api/runs/{run_id}/steps` | `StepsListResponse` | List steps for a run, ordered by step_index. |
 | `GET` | `/api/runs/{run_id}/steps/tree` | `StepsTreeResponse` | Hierarchical step tree built from ``step_path``. |

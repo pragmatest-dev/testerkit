@@ -69,6 +69,16 @@ test('the lists are called empty only after they are filled', async () => {
   assert.equal(state.contexts['testerkit.ready'], true);
 });
 
+test('a stopped step does not show Python\'s word for it, but keeps a real reason', async () => {
+  const about = async (message) => {
+    ran('A', 'terminated', [step('soak', 'terminated', { message })]);
+    const [row] = await project.runSteps(runs[0]);
+    return [row.description, project.failure(details[runs[0].run_id])];
+  };
+  assert.deepEqual(await about('KeyboardInterrupt'), ['', undefined]);
+  assert.deepEqual(await about('Stopped at the prompt'), ['Stopped at the prompt', 'Stopped at the prompt']);
+});
+
 test('failed steps: the last attempt counts, setup and cleanup never', () => {
   assert.deepEqual(failedSteps([
     step('retried', 'failed'), step('retried', 'passed'), step('bad', 'failed'),
