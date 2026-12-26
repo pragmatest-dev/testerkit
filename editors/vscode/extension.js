@@ -347,7 +347,7 @@ class Project {
   }
 
   parts(kind, id, file, known) {
-    if (kind === 'sequence') return () => this.stepItems(id, file);
+    if (kind === 'sequence') return () => this.sequenceSteps(id, file);
     if (kind === 'station' && known && Object.keys(known.instruments || {}).length) {
       return Object.entries(known.instruments).map(([role, slot]) => item(role, {
         description: [slot.type, slot.resource_name].filter(Boolean).join(' · '), icon: 'plug',
@@ -356,7 +356,7 @@ class Project {
     return undefined;
   }
 
-  async stepItems(id, file) {
+  async sequenceSteps(id, file) {
     const lines = fs.readFileSync(file, 'utf8').split('\n');
     const found = await this.call('testerkit_project', { action: 'get', type: 'sequence', id });
     // The answer names the main list by the word the file uses.
