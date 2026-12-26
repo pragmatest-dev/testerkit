@@ -1,5 +1,10 @@
 # Operator questions
 
+**Y274 – A question to the operator is a "prompt", and replying is "answer", everywhere a user sees it:**
+files, commands, AI tools, HTTP, events, saved data and texts. Never "dialog" or "respond". Events saved
+by 0.7.0 or newer stay readable (Y272); the old command names are gone. *Why:* people type
+`prompt:`, and had to know to look for "dialogs" to answer it. Not built yet: #228.
+
 **Y75 – One form of question everywhere:** a `prompt:` step, or `prompts:` on a test. It is
 `confirm`, `choice`, `text` or `number`, and may have a `limit:`, judged like any other limit.
 
