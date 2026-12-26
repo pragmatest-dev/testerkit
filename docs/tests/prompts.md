@@ -90,7 +90,7 @@ A prompt can be answered from any of these places, however the run was started:
 - the terminal, if the run was started in one
 - the [operator screens](../operator-ui/live.md) in the browser, where a choice opens with nothing selected
 - TesterKit's command line, from another terminal
-- an [AI agent](../ai-agents/agent-runs.md) that passes on a person's answer. An answer the agent chose itself is accepted only when the run uses [simulated instruments](../stations/mocks.md), and is saved as the agent's.
+- an [AI agent](../ai-agents/agent-runs.md) that passes on a person's answer. An answer the agent chose itself is accepted only when [simulated instruments](../stations/mocks.md) are switched on for the whole run, and is saved as the agent's.
 
 The first valid answer counts. One that doesn't fit, such as text for a number, is refused, and the prompt stays open.
 
