@@ -22,9 +22,12 @@ for it.
 
 1. **List what has to be sourced and measured,** from the limits: quantity, range, and the
    accuracy the tightest limit needs. Give the few hardest ones first.
-2. **Ask what the user has for each,** by measurement: "I need to read ground current from
-   1 µA to 1 mA. What do you have for that?" Do not start from an equipment list of your own.
-   `testerkit instrument list` shows what earlier work in this project already described.
+2. **Scan first, then ask about the rest.** `testerkit discover` lists the instruments that
+   answer, and `testerkit instrument list` what earlier work in this project described. Show
+   what was found and which measurement each could serve, and have the user confirm it is
+   theirs to use. A scan sees only what the installed drivers reach, so an empty one does not
+   mean an empty bench. Then ask by measurement: "I need to read ground current from 1 µA to
+   1 mA. What do you have for that?"
 3. **Answer with a choice per measurement:** the instrument, why it is good enough (its
    accuracy against the limit), and what it cannot do. For a gap, say which limits stay
    untested and what kind of instrument would close it. Check a model's accuracy in its

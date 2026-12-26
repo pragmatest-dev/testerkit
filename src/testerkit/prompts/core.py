@@ -815,8 +815,9 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
                         assert watch is not None  # no terminal: the question went to the relay
                         print(
                             f"\n[Prompt] {config.message}  (waiting for an answer: "
-                            f"testerkit dialogs answer {record.dialog_id} ..., or the operator "
-                            "UI or an agent)",
+                            f"testerkit dialogs answer {record.dialog_id} "
+                            f"{_ANSWER_OPTIONS[config.prompt_type]}, or the operator UI or an "
+                            "agent)",
                             flush=True,
                         )
                         _wait_for_offer(watch, deadline)
@@ -1025,6 +1026,13 @@ def _recorded(
 
 _DIALOG_TYPES = {"confirm": "confirm", "choice": "choice", "text": "input", "number": "input"}
 _DIALOG_TITLES = {"confirm": "Confirm", "choice": "Select", "text": "Input", "number": "Input"}
+# What to add to ``testerkit dialogs answer <id>``, as the waiting line shows it.
+_ANSWER_OPTIONS = {
+    "confirm": "--confirm",
+    "choice": "--choice <index from 0>",
+    "text": "--value <text>",
+    "number": "--value <number>",
+}
 
 
 def select_value(

@@ -51,7 +51,7 @@ Routing is automatic and never your test's concern: the run publishes the
 question on the event log; the operator UI, `testerkit dialogs answer`, the
 `testerkit_dialogs` tool and the run's own terminal can all answer, and the
 first valid answer wins. A run with no terminal prints one line naming the
-question (`testerkit dialogs answer <id> ...`) and waits. Under `CI`, a prompt
+question and the command that answers it, and waits. Under `CI`, a prompt
 with no `timeout_seconds` and no auto-confirm stand-in stops the whole run (like a
 timeout), with a message naming `TESTERKIT_AUTO_CONFIRM`.
 **Pass `--auto-confirm` (or set `TESTERKIT_AUTO_CONFIRM=1`) for CI**: nobody is
