@@ -1,0 +1,64 @@
+# Environment variables
+
+The environment variables you can set for TesterKit. An option on the command line comes before its variable.
+
+## Run settings
+
+| Variable | Meaning | Option |
+|---|---|---|
+| `TESTERKIT_TEST_PROFILE` | the [profile](../profiles/profiles.md) to use | `--test-profile` |
+| `TESTERKIT_TEST_PHASE` | the [phase](../profiles/phases.md), such as `production` | `--test-phase` |
+| `TESTERKIT_MOCK_INSTRUMENTS` | `1` simulates the instruments; any other value turns this off, also when a profile or `testerkit.yaml` asks for it. See [Mocks](../stations/mocks.md) | `--mock-instruments` |
+| `TESTERKIT_AUTO_CONFIRM` | [automatic answers](../tests/automatic-answers.md) to prompts: empty, `0` and `false` are off, `cancel` cancels every prompt, any other value is on | `--auto-confirm` |
+| `TESTERKIT_FIXTURE_SERIAL` | the serial number of the [fixture](../fixtures/fixtures.md) on the bench | `--fixture-serial` |
+| `TESTERKIT_UTC` | `1` makes commands print times in UTC. See [Time zones](../data/time-zones.md) | `--utc` |
+
+A phase that conflicts with the one in the profile is an error, except the option `--test-phase development`.
+
+## Unit identity
+
+| Variable | Meaning | Option |
+|---|---|---|
+| `TESTERKIT_UUT_SERIAL` | serial number | `--uut-serial` |
+| `TESTERKIT_UUT_PART_NUMBER` | part number | `--uut-part-number` |
+| `TESTERKIT_UUT_REVISION` | revision | `--uut-revision` |
+| `TESTERKIT_UUT_LOT_NUMBER` | lot or batch number; read only if `uut_lot_number` is a [required input](../runs/required-inputs.md). The option always works | `--uut-lot-number` |
+| `TESTERKIT_<NAME>` | an input your project requires, with its name in capitals: `work_order` is `TESTERKIT_WORK_ORDER`. See [Required inputs](../runs/required-inputs.md) | `--work-order` |
+
+```bash
+TESTERKIT_UUT_SERIAL=SN001 pytest
+```
+
+[Unit identity](../runs/unit-identity.md) has the order in which TesterKit looks for each value. A variable that stays set applies to every later run in that terminal, so a serial number set this way is also given to the next unit.
+
+## Data location
+
+| Variable | Meaning |
+|---|---|
+| `TESTERKIT_HOME` | the folder for what all projects on this computer share: the reservations of instruments, and in its subfolder `data` the results of projects without a `data_dir`. See [Data directory](../data/data-directory.md) |
+| `TESTERKIT_FILES_BACKEND` | the address where attached files are saved, before `files.backend` in `testerkit.yaml`. See [Storage settings](../data/storage-settings.md) |
+| `TESTERKIT_SERVER_URL` | the server that `testerkit forward` sends to; its option is `--url` |
+| `TESTERKIT_TOKEN` | the token for that server; its option is `--token` |
+
+`data_dir` in `testerkit.yaml` comes before `TESTERKIT_HOME`. Two programs with different values of `TESTERKIT_HOME` don't see each other's instrument [reservations](../stations/reservation.md).
+
+## Tuning
+
+You don't need these for normal use.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TESTERKIT_DAEMON_IDLE_TIMEOUT` | `300` | seconds a [background service](../data/background-services.md) stays running after its last use |
+| `TESTERKIT_DAEMON_SPAWN_TIMEOUT` | `30` | seconds to wait for one to start |
+| `TESTERKIT_DAEMON_CPU_CAP` | `4` | processor cores each one uses; `0` removes the cap. Linux only |
+| `TESTERKIT_RUN_ORPHAN_TIMEOUT` | `900` | seconds without activity after which an unfinished run is closed as `aborted`, if TesterKit can't check its process, such as a run from another computer |
+| `TESTERKIT_MEASUREMENTS_CELL_LIMIT` | `5000` | the most cells in a measurement chart |
+| `TESTERKIT_MEASUREMENTS_TREND_LIMIT` | `10` | the most sets of conditions in a chart by day |
+| `TESTERKIT_MEASUREMENTS_BATCH_LIMIT` | `150` | the most chart requests in one call |
+
+The three chart limits must be whole numbers of at least 1. `testerkit forward` also reads variables that start with `TESTERKIT_FORWARD_` and `TESTERKIT_LIVE_`; each is named beside its option in [Command line](cli.md).
+
+## Related pages
+
+- [pytest options](pytest-options.md): every option of a run.
+- [Setting precedence](../configuration/setting-precedence.md): the order of files, options and variables.
