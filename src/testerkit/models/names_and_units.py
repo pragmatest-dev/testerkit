@@ -17,7 +17,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import AfterValidator, BaseModel, ValidationError, model_validator
+from pydantic import AfterValidator, BaseModel, Field, ValidationError, model_validator
 
 from testerkit.config_errors import ConfigError, ConfigWarning, did_you_mean
 from testerkit.models.config_problem import config_error_from_validation
@@ -40,7 +40,9 @@ class ConditionName(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    description: str | None = None
+    description: str | None = Field(
+        default=None, description="What the condition is, as free text."
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -54,8 +56,13 @@ class Unit(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    quantity: str
-    si_prefix: bool = False
+    quantity: str = Field(
+        description="What the unit measures: a quantity from the units list, such as `voltage`."
+    )
+    si_prefix: bool = Field(
+        default=False,
+        description="Only for TesterKit's own units: `true` is refused for a unit of yours.",
+    )
 
 
 class NamesAndUnits(BaseModel):

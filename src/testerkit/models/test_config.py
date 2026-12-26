@@ -66,7 +66,7 @@ class ParamRef(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    param: str
+    param: str = Field(description="Param of the sequence whose value is used.")
 
 
 def is_param_ref(value: Any) -> bool:
@@ -256,7 +256,9 @@ class MockEntry(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    target: str
+    target: str = Field(
+        description="What is replaced: a fixture and its attribute, such as `dmm.measure_voltage`."
+    )
 
     @model_validator(mode="after")
     def _validate_target_shape(self) -> Self:
@@ -285,11 +287,14 @@ class RetryConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    max_retries: int = Field(default=0, ge=0)
-    delay: float = Field(default=0.0, ge=0.0)
-    # Which verdict is retried: a failure (a missed limit or ``assert``) or an error (no verdict
-    # was possible). None retries both.
-    when: Literal["failed", "errored"] | None = None
+    max_retries: int = Field(
+        default=0, ge=0, description="How many more times the test runs after its first attempt."
+    )
+    delay: float = Field(default=0.0, ge=0.0, description="Seconds between two attempts.")
+    when: Literal["failed", "errored"] | None = Field(
+        default=None,
+        description="Which result is tried again: `failed` or `errored`; left out, both.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -396,14 +401,29 @@ class Limit(BaseModel):
         - spec_ref: Human-readable reference with conditions (e.g., "Table 4.2 @ temp=25")
     """
 
-    low: float | None = None
-    high: float | None = None
-    # A text nominal is the stated answer of a text prompt: only EQ / NE compare it.
-    nominal: float | str | None = None
-    unit: str = ""  # Left out: the limit has no unit, or takes the ``unit=`` of the verify call.
-    characteristic: str | None = None  # Characteristic ID for structured traceability
-    spec_ref: str | None = None  # Human-readable spec reference with conditions
-    comparator: Comparator = Comparator.GELE
+    low: float | None = Field(default=None, description="Lowest value that passes.")
+    high: float | None = Field(default=None, description="Highest value that passes.")
+    nominal: float | str | None = Field(
+        default=None,
+        description="Expected value; it is compared only with the comparators `EQ` and `NE`.",
+    )
+    unit: str = Field(
+        default="", description="Unit of the limit, saved with the reading; it converts nothing."
+    )
+    characteristic: str | None = Field(
+        default=None,
+        description=(
+            "Characteristic of the part that the limit comes from, by its name in the part file."
+        ),
+    )
+    spec_ref: str | None = Field(
+        default=None,
+        description="Where the limit stands in the specification, saved with the reading.",
+    )
+    comparator: Comparator = Field(
+        default=Comparator.GELE,
+        description="How the reading is compared with the limit; `GELE` passes both ends.",
+    )
 
     model_config = {
         "extra": "forbid",
@@ -571,9 +591,13 @@ class SwitchRoute(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    switch_role: str  # Station instrument role for the switch
-    channels: list[str]  # Crosspoints/channels to close
-    settling_ms: float = 0  # ms to wait after closing
+    switch_role: str = Field(description="Role of the switch on the station.")
+    channels: list[str] = Field(
+        description="Channels of the switch that are closed for this connection."
+    )
+    settling_ms: float = Field(
+        default=0, description="Milliseconds to wait after the channels are closed."
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -621,26 +645,45 @@ class FixtureConnection(BaseModel):
     # The connection's key in the fixture's ``connections:`` map, filled in when the
     # definition loads; never authored.
     name: SkipJsonSchema[str] = Field(default="", exclude=True)
-    instrument_role: str  # Station role of the instrument
-    instrument_channel: str | None = None
-    instrument_terminal: str | None = None  # "hi", "lo", "signal", etc.
-    description: str | None = None
+    instrument_role: str = Field(
+        description=(
+            "Role of the instrument that the connection leads to, on the station or built "
+            "into the fixture."
+        )
+    )
+    instrument_channel: str | None = Field(
+        default=None, description="Channel of the instrument, as its driver names it."
+    )
+    instrument_terminal: str | None = Field(
+        default=None, description="Terminal of the channel, such as `hi` or `lo`, as a note."
+    )
+    description: str | None = Field(
+        default=None, description="What the connection is for, as free text."
+    )
 
     # UUT-side mapping (ATML: signal routing)
-    uut_pin: str | None = None  # Reference to Part.pins key
-    net: str | None = None  # Match by schematic net name
+    uut_pin: str | None = Field(
+        default=None, description="Pin of the unit, by its name in the part file."
+    )
+    net: str | None = Field(
+        default=None, description="Net of the unit that the connection leads to, in place of a pin."
+    )
 
-    # Measurement function this connection serves (e.g. dc_voltage,
-    # ac_voltage). Optional. When set, the resolver matches connections
-    # by (uut_pin, function) so a single pin can route to different
-    # instruments for different characteristics (e.g. DMM for DC,
-    # Scope for AC ripple). When unset, the connection is the pin's only
-    # one: a second connection on the pin must set a distinct function, and
-    # an ambiguous lookup is a ConfigError (Y121).
-    function: MeasurementFunction | None = None
+    function: MeasurementFunction | None = Field(
+        default=None,
+        description=(
+            "What is measured or supplied here; required when several connections lead to "
+            "the same pin, so that a test gets the right one."
+        ),
+    )
 
-    # Switch routing (None = direct-wired, no switching needed)
-    route: SwitchRoute | None = None
+    route: SwitchRoute | None = Field(
+        default=None,
+        description=(
+            "Switch channels to close before the instrument is used; left out, the "
+            "connection is wired directly."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -670,14 +713,30 @@ class FixtureConnectionOverride(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    instrument_role: str | None = None
-    instrument_channel: str | None = None
-    instrument_terminal: str | None = None
-    description: str | None = None
-    uut_pin: str | None = None
-    net: str | None = None
-    function: MeasurementFunction | None = None
-    route: SwitchRoute | None = None
+    instrument_role: str | None = Field(
+        default=None, description="Role of the instrument at this site."
+    )
+    instrument_channel: str | None = Field(
+        default=None, description="Channel of the instrument at this site."
+    )
+    instrument_terminal: str | None = Field(
+        default=None, description="Terminal of the channel at this site, as a note."
+    )
+    description: str | None = Field(
+        default=None, description="What the connection is for at this site, as free text."
+    )
+    uut_pin: str | None = Field(
+        default=None, description="Pin of the unit at this site, by its name in the part file."
+    )
+    net: str | None = Field(
+        default=None, description="Net of the unit at this site, in place of a pin."
+    )
+    function: MeasurementFunction | None = Field(
+        default=None, description="What is measured or supplied here at this site."
+    )
+    route: SwitchRoute | None = Field(
+        default=None, description="Switch channels to close at this site."
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -711,12 +770,23 @@ class FixtureSite(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    name: str | None = None  # Optional human label; omit → site is just "site N"
-    connections: dict[str, FixtureConnection | FixtureConnectionOverride] = Field(
-        default_factory=dict
+    name: str | None = Field(
+        default=None,
+        description=(
+            "Name of the site, not a number; left out, the site has only its number, "
+            "counted from 0."
+        ),
     )
-    uut_resource_name: str | None = None  # Per-site UUT connection string
-    description: str | None = None
+    connections: dict[str, FixtureConnection | FixtureConnectionOverride] = Field(
+        default_factory=dict,
+        description=(
+            "Connections of the site: only what differs from the fixture's own `connections`."
+        ),
+    )
+    uut_resource_name: str | None = Field(
+        default=None, description="Address of the unit at this site."
+    )
+    description: str | None = Field(default=None, description="What the site is, as free text.")
 
     @model_validator(mode="before")
     @classmethod
@@ -762,43 +832,81 @@ class FixtureDefinition(BaseModel):
     model_config = {"extra": "forbid"}
 
     id: SkipJsonSchema[str] = Field(exclude=True)
-    name: str | None = None
-    # The fixture definition this one builds on (``base:``): its connections and plain
-    # values are inherited, the variant adds, replaces or removes connections.
-    base: str | None = None
+    name: str | None = Field(
+        default=None, description="Name shown to people; left out, the file name."
+    )
+    base: str | None = Field(
+        default=None,
+        description=(
+            "Fixture definition that this one builds on: it takes over the connections "
+            "and values that this file doesn't change."
+        ),
+    )
 
-    # Part definitions this fixture can wire. Omitted = any part; an empty list is a
-    # load error. Every ``uut_pin`` must exist on every listed part.
-    parts: list[str] | None = None
+    parts: list[str] | None = Field(
+        default=None,
+        description="Parts that the fixture is made for, by file name; left out, any part.",
+    )
 
-    # Station definitions this fixture can wire against. Omitted = any
-    # station; an empty list is a load error. Checked at session start
-    # against the chosen station (or a definition it builds on with ``base:``).
-    stations: list[str] | None = None
+    stations: list[str] | None = Field(
+        default=None,
+        description=(
+            "Stations that the fixture can be used on, by file name; left out, any station."
+        ),
+    )
 
-    # Each physical copy of the fixture carries a serial label when True.
-    serialized: bool = False
-    manufacturer: str | None = None
-    model: str | None = None
-    revision: str | None = None
+    serialized: bool = Field(
+        default=False,
+        description="`true` when each copy of the fixture has a serial number on its label.",
+    )
+    manufacturer: str | None = Field(
+        default=None, description="Manufacturer of the fixture, saved with each run."
+    )
+    model: str | None = Field(
+        default=None,
+        description=(
+            "Model of the fixture, saved with each run; a fixture's driver must report this model."
+        ),
+    )
+    revision: str | None = Field(
+        default=None, description="Revision of the fixture's design, as a note."
+    )
 
-    # UUT connection string (e.g., COM3, /dev/ttyUSB0)
-    uut_resource_name: str | None = None
+    uut_resource_name: str | None = Field(
+        default=None, description="Address of the unit in the fixture, such as `COM3`."
+    )
 
     # An active fixture: a controller the fixture is reached through (``driver`` at
     # ``resource_name``, connected like an instrument under the fixture's id) and/or
     # built-in instruments (same role entries as a station's; one role namespace with
     # the station's).
-    driver: str | None = None
-    resource_name: str | None = None
-    instruments: dict[str, StationInstrumentConfig] = Field(default_factory=dict)
+    driver: str | None = Field(
+        default=None, description="Driver of the fixture's own controller, as a Python import path."
+    )
+    resource_name: str | None = Field(
+        default=None, description="Address of the fixture's own controller."
+    )
+    instruments: dict[str, StationInstrumentConfig] = Field(
+        default_factory=dict,
+        description=(
+            "Instruments that are built into the fixture, by role, written as in a station."
+        ),
+    )
 
-    # UUT-pin ↔ instrument-channel pairings (single-UUT)
-    connections: dict[str, FixtureConnection] = Field(default_factory=dict)
-    # Multi-UUT site list (ordered; site_index = list position, never authored)
-    sites: list[FixtureSite] = Field(default_factory=list)
+    connections: dict[str, FixtureConnection] = Field(
+        default_factory=dict,
+        description=(
+            "Wires from the pins of the unit to the instruments, by the name that tests use."
+        ),
+    )
+    sites: list[FixtureSite] = Field(
+        default_factory=list,
+        description="Places for several units that are tested at the same time, in order.",
+    )
 
-    description: str | None = None
+    description: str | None = Field(
+        default=None, description="What the fixture is for, as free text."
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -1012,12 +1120,33 @@ class PromptConfig(BaseModel):
         """The one-line form (a bare message string) is valid wherever a prompt is."""
         return {"anyOf": [{"type": "string"}, handler(core_schema)]}
 
-    message: str
-    prompt_type: Literal["confirm", "choice", "text", "number"] = "confirm"
-    choices: list[str] | None = None
-    timeout_seconds: int | None = None
-    unit: UnitSymbol | None = None
-    limit: MeasurementLimitConfig | None = None
+    message: str = Field(description="Text that the operator reads.")
+    prompt_type: Literal["confirm", "choice", "text", "number"] = Field(
+        default="confirm",
+        description=(
+            "How the operator answers: with a button, a choice from a list, a text or a number."
+        ),
+    )
+    choices: list[str] | None = Field(
+        default=None, description="Answers to choose from, for the type `choice`."
+    )
+    timeout_seconds: int | None = Field(
+        default=None,
+        description=(
+            "Seconds to wait for the answer before the run stops; left out, the run waits "
+            "without a limit."
+        ),
+    )
+    unit: UnitSymbol | None = Field(
+        default=None, description="Unit of the number that the operator enters."
+    )
+    limit: MeasurementLimitConfig | None = Field(
+        default=None,
+        description=(
+            "What the answer must be to pass: `low` and `high` for a number, `nominal` "
+            "for a text or a choice."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -1112,39 +1241,69 @@ class MeasurementLimitConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    # Condition match (list-of-bands shape). Empty = always matches.
-    # Mirrors :class:`SpecBand.when` on part characteristics.
-    when: dict[str, Any] = Field(default_factory=dict)
+    when: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "Conditions under which this limit applies: a value, a list or a range for "
+            "each condition; left out, always."
+        ),
+    )
 
-    # Nested bands (covered subsets, order meaningless); the innermost row that holds
-    # the params resolves. If none does, the sibling fields on this config are the
-    # catch-all fallback.
-    bands: list[MeasurementLimitConfig] = Field(default_factory=list)
+    bands: list[MeasurementLimitConfig] = Field(
+        default_factory=list,
+        description=(
+            "Limits that each hold under their own conditions (`when`); the narrowest one "
+            "that fits is used."
+        ),
+    )
 
     # Direct limit values
-    low: float | None = None
-    high: float | None = None
-    # A text nominal is the stated answer of a text prompt: only EQ / NE compare it.
-    nominal: float | str | None = None
-    unit: UnitSymbol | None = None
-    # spec_ref = human-readable note about limit origin (documentation)
-    spec_ref: str | None = None
+    low: float | None = Field(default=None, description="Lowest value that passes.")
+    high: float | None = Field(default=None, description="Highest value that passes.")
+    nominal: float | str | None = Field(
+        default=None, description=("Expected value; stated alone, only this value passes.")
+    )
+    unit: UnitSymbol | None = Field(
+        default=None, description="Unit of the limit, saved with the reading; it converts nothing."
+    )
+    spec_ref: str | None = Field(
+        default=None,
+        description="Where the limit stands in the specification, saved with the reading.",
+    )
 
-    # Reference to a PartCharacteristic id on the active part.
-    # When set, the resolver reads part.characteristics[characteristic]
-    # .get_spec_at(active_vector_params) → SpecBand, using .value as the
-    # nominal against which tolerance_pct / tolerance_abs / guardband_pct
-    # are applied. Used in place of the test-level characteristic.
-    characteristic: str | None = None
+    characteristic: str | None = Field(
+        default=None,
+        description=(
+            "Characteristic of the part that the limit comes from, by its name in the part file."
+        ),
+    )
 
-    guardband_pct: float | None = None
-    comparator: Comparator | None = None
+    guardband_pct: float | None = Field(
+        default=None,
+        description=(
+            "How much the limit is tightened, in %: of the distance between two ends, or of "
+            "the end itself when `comparator` is `LE` or `GE`."
+        ),
+    )
+    comparator: Comparator | None = Field(
+        default=None,
+        description="How the reading is compared with the limit; left out, both ends pass.",
+    )
 
-    tolerance_pct: float | None = None
-    tolerance_abs: float | None = None
+    tolerance_pct: float | None = Field(
+        default=None, description="Allowed distance from `nominal`, in % of it."
+    )
+    tolerance_abs: float | None = Field(
+        default=None, description="Allowed distance from `nominal`, in the unit of the limit."
+    )
 
-    # Python callable
-    callable: str | None = None
+    callable: str | None = Field(
+        default=None,
+        description=(
+            "Python function that returns the limit, as an import path such as "
+            "`limits.for_temperature`."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod

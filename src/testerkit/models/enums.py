@@ -40,72 +40,72 @@ class MeasurementFunction(StrEnum):
     """
 
     # DMM functions (IVI-DMM)
-    DC_VOLTAGE = "dc_voltage"
-    AC_VOLTAGE = "ac_voltage"
-    DC_CURRENT = "dc_current"
-    AC_CURRENT = "ac_current"
-    RESISTANCE = "resistance"
-    RESISTANCE_4W = "resistance_4w"
-    CAPACITANCE = "capacitance"
-    INDUCTANCE = "inductance"
-    IMPEDANCE = "impedance"
-    FREQUENCY = "frequency"
-    PERIOD = "period"
-    TEMPERATURE = "temperature"
+    DC_VOLTAGE = "dc_voltage"  # DC voltage
+    AC_VOLTAGE = "ac_voltage"  # AC voltage, as an RMS value
+    DC_CURRENT = "dc_current"  # DC current
+    AC_CURRENT = "ac_current"  # AC current, as an RMS value
+    RESISTANCE = "resistance"  # Resistance with two wires, test leads included
+    RESISTANCE_4W = "resistance_4w"  # Resistance with four wires, without the test leads
+    CAPACITANCE = "capacitance"  # Capacitance
+    INDUCTANCE = "inductance"  # Inductance
+    IMPEDANCE = "impedance"  # Impedance at a given frequency
+    FREQUENCY = "frequency"  # Frequency of a signal
+    PERIOD = "period"  # Time that one cycle of a signal takes
+    TEMPERATURE = "temperature"  # Temperature
 
     # Oscilloscope / waveform capture (IVI-Scope)
-    WAVEFORM = "waveform"
+    WAVEFORM = "waveform"  # Course of a signal over time, captured or generated
 
     # Power supply / load functions (IVI-DCPwr)
-    DC_POWER = "dc_power"
-    AC_POWER = "ac_power"
+    DC_POWER = "dc_power"  # DC power
+    AC_POWER = "ac_power"  # AC power
 
     # SMU functions (combined source-measure)
     # Use DC_VOLTAGE/DC_CURRENT with direction=bidir for SMU
 
     # RF functions (IVI-RFSigGen, IVI-PwrMeter, IVI-SpecAn)
-    RF_POWER = "rf_power"
-    RF_CW = "rf_cw"
+    RF_POWER = "rf_power"  # Power of an RF signal
+    RF_CW = "rf_cw"  # RF carrier without modulation
     RF_AM = "rf_am"  # Amplitude modulation of RF carrier
     RF_FM = "rf_fm"  # Frequency modulation of RF carrier
     RF_PM = "rf_pm"  # Phase modulation of RF carrier
-    RF_SWEEP = "rf_sweep"  # RF frequency/power sweep
-    RF_IQ = "rf_iq"  # IQ vector modulation
+    RF_SWEEP = "rf_sweep"  # RF signal whose frequency or power is swept
+    RF_IQ = "rf_iq"  # RF carrier with IQ (vector) modulation
     RF_PULSE = "rf_pulse"  # Pulse on/off modulation of RF carrier
-    S_PARAMETERS = "s_parameters"
-    SPECTRUM = "spectrum"
-    PHASE_NOISE = "phase_noise"
-    NOISE_FIGURE = "noise_figure"
-    HARMONICS = "harmonics"
+    S_PARAMETERS = "s_parameters"  # Reflection and transmission of an RF network (S-parameters)
+    SPECTRUM = "spectrum"  # Power of a signal over frequency
+    PHASE_NOISE = "phase_noise"  # Phase noise of a carrier at an offset from it
+    NOISE_FIGURE = "noise_figure"  # How much noise a device adds to a signal
+    HARMONICS = "harmonics"  # Power of the harmonics of a signal
 
     # Digital / logic (IVI-Counter, digital I/O)
-    DIGITAL_PATTERN = "digital_pattern"
-    DIGITAL_IO = "digital_io"
-    SERIAL_DATA = "serial_data"
+    DIGITAL_PATTERN = "digital_pattern"  # Sequence of digital states on several lines
+    DIGITAL_IO = "digital_io"  # State of digital lines, high or low
+    SERIAL_DATA = "serial_data"  # Data on a serial bus such as UART, SPI or I2C
 
     # DMM specialty functions
-    DIODE = "diode"
-    CONTINUITY = "continuity"
-    DC_RATIO = "dc_ratio"
+    DIODE = "diode"  # Forward voltage of a diode
+    CONTINUITY = "continuity"  # Whether two points are connected
+    DC_RATIO = "dc_ratio"  # Ratio of two DC voltages
 
     # RLC meter functions (IVI-LCR)
-    QUALITY_FACTOR = "quality_factor"
-    DISSIPATION_FACTOR = "dissipation_factor"
+    QUALITY_FACTOR = "quality_factor"  # Quality factor Q of a coil or capacitor
+    DISSIPATION_FACTOR = "dissipation_factor"  # Dissipation factor D of a capacitor, 1/Q
 
     # Time/edge measurements (IVI-Counter, IVI-Scope)
-    TIME_INTERVAL = "time_interval"
-    PULSE_WIDTH = "pulse_width"
-    DUTY_CYCLE = "duty_cycle"
-    RISE_TIME = "rise_time"
-    FALL_TIME = "fall_time"
+    TIME_INTERVAL = "time_interval"  # Time between two events
+    PULSE_WIDTH = "pulse_width"  # Duration of a pulse
+    DUTY_CYCLE = "duty_cycle"  # Part of a cycle in which a signal is high
+    RISE_TIME = "rise_time"  # Time that a rising edge takes
+    FALL_TIME = "fall_time"  # Time that a falling edge takes
 
     # Phase measurement
-    PHASE = "phase"
+    PHASE = "phase"  # Phase between two signals
 
     # Signal integrity
-    POWER_QUALITY = "power_quality"
-    JITTER = "jitter"
-    EYE_DIAGRAM = "eye_diagram"
+    POWER_QUALITY = "power_quality"  # Quality of an AC supply, such as its power factor
+    JITTER = "jitter"  # Variation of the edges of a signal in time
+    EYE_DIAGRAM = "eye_diagram"  # Eye opening of a serial data signal
 
     # Signal quality metrics (part datasheet specs)
     THD = "thd"  # Total harmonic distortion (also THD+N)
@@ -119,8 +119,8 @@ class MeasurementFunction(StrEnum):
     GROUP_DELAY = "group_delay"  # Phase derivative — "group delay < 2 ns"
 
     # Optical (IVI-OpticalAttenuator, IVI-OpticalPowerMeter)
-    OPTICAL_POWER = "optical_power"
-    WAVELENGTH = "wavelength"
+    OPTICAL_POWER = "optical_power"  # Optical power
+    WAVELENGTH = "wavelength"  # Wavelength of light
 
     # Environmental
     HUMIDITY = "humidity"  # Relative humidity measurement
@@ -129,10 +129,10 @@ class MeasurementFunction(StrEnum):
     CHARGE = "charge"  # Accumulated charge (fC to µC)
 
     # Magnetic field (Gaussmeter)
-    MAGNETIC_FIELD = "magnetic_field"
+    MAGNETIC_FIELD = "magnetic_field"  # Magnetic field (flux density)
 
     # Position/motion (encoder, stage)
-    POSITION = "position"
+    POSITION = "position"  # Position of a stage or an encoder
 
     # Lock-in amplifier
     LOCK_IN_DETECTION = "lock_in_detection"  # Phase-sensitive AC demodulation
@@ -201,28 +201,28 @@ class GroundTopology(StrEnum):
 class ConnectorType(StrEnum):
     """Physical connector type on instrument."""
 
-    BINDING_POST = "binding_post"
-    BANANA = "banana"
-    BNC = "bnc"
-    TERMINAL_BLOCK = "terminal_block"
-    PROBE = "probe"
-    TRIAX = "triax"
-    SMA = "sma"
-    SMB = "smb"
-    SPRING = "spring"
-    PXI = "pxi"
-    SCREW_TERMINAL = "screw_terminal"
-    DSUB = "dsub"
-    VHDCI = "vhdci"
-    APC_35 = "apc_3.5"
-    TYPE_N = "type_n"
-    K_24MM = "k_2.4mm"
-    V_185MM = "v_1.85mm"
-    PHOENIX = "phoenix"
-    TEKVPI = "tekvpi"
-    D_SUB_9 = "d_sub_9"
-    D_SUB_15 = "d_sub_15"
-    PROPRIETARY = "proprietary"
+    BINDING_POST = "binding_post"  # Binding post
+    BANANA = "banana"  # 4 mm banana socket
+    BNC = "bnc"  # BNC, coaxial
+    TERMINAL_BLOCK = "terminal_block"  # Terminal block
+    PROBE = "probe"  # Connection for a probe
+    TRIAX = "triax"  # Triaxial, with shield and guard
+    SMA = "sma"  # SMA, coaxial
+    SMB = "smb"  # SMB, coaxial
+    SPRING = "spring"  # Spring terminal
+    PXI = "pxi"  # PXI backplane connector
+    SCREW_TERMINAL = "screw_terminal"  # Screw terminal
+    DSUB = "dsub"  # D-sub, any number of pins
+    VHDCI = "vhdci"  # VHDCI, high-density
+    APC_35 = "apc_3.5"  # 3.5 mm precision coaxial
+    TYPE_N = "type_n"  # Type N, coaxial
+    K_24MM = "k_2.4mm"  # 2.4 mm precision coaxial
+    V_185MM = "v_1.85mm"  # 1.85 mm precision coaxial (V)
+    PHOENIX = "phoenix"  # Pluggable terminal block of the Phoenix type
+    TEKVPI = "tekvpi"  # TekVPI, for oscilloscope probes
+    D_SUB_9 = "d_sub_9"  # D-sub with 9 pins
+    D_SUB_15 = "d_sub_15"  # D-sub with 15 pins
+    PROPRIETARY = "proprietary"  # Connector of the manufacturer's own
 
 
 # Coaxial connectors that inherently include a shield/ground conductor
@@ -249,19 +249,14 @@ TRIAX_CONNECTORS: frozenset[ConnectorType] = frozenset(
 class MatchDepth(StrEnum):
     """How deep to check when matching capabilities.
 
-    Each level includes all checks from previous levels:
-    - FUNCTION: MeasurementFunction match only
-    - DIRECTION: + direction match
-    - RANGE: + parameter range containment (current default)
-    - ACCURACY: + accuracy comparison
-    - RESOLUTION: + resolution comparison
+    Each level includes all checks from previous levels. ``RANGE`` is the default.
     """
 
-    FUNCTION = "function"
-    DIRECTION = "direction"
-    RANGE = "range"
-    ACCURACY = "accuracy"
-    RESOLUTION = "resolution"
+    FUNCTION = "function"  # The function must be the same
+    DIRECTION = "direction"  # Also the direction must fit
+    RANGE = "range"  # Also the range must include the required one
+    ACCURACY = "accuracy"  # Also the accuracy must be good enough
+    RESOLUTION = "resolution"  # Also the resolution must be fine enough
 
 
 class Comparator(StrEnum):
@@ -269,32 +264,18 @@ class Comparator(StrEnum):
 
     Used for limit checking in both instrument capabilities and part specs.
     The comparator defines how a measured value is compared against limits.
-
-    Single-bound comparators:
-        EQ: value == nominal (exact match)
-        NE: value != nominal (not equal)
-        LT: value < high (less than)
-        LE: value <= high (less than or equal)
-        GT: value > low (greater than)
-        GE: value >= low (greater than or equal)
-
-    Range comparators (two bounds):
-        GELE: low <= value <= high (inclusive range, most common)
-        GELT: low <= value < high (inclusive low, exclusive high)
-        GTLE: low < value <= high (exclusive low, inclusive high)
-        GTLT: low < value < high (exclusive range)
     """
 
-    EQ = "EQ"
-    NE = "NE"
-    LT = "LT"
-    LE = "LE"
-    GT = "GT"
-    GE = "GE"
-    GELE = "GELE"
-    GELT = "GELT"
-    GTLE = "GTLE"
-    GTLT = "GTLT"
+    EQ = "EQ"  # Passes when the value equals `nominal`
+    NE = "NE"  # Passes when the value differs from `nominal`
+    LT = "LT"  # Passes below `high`
+    LE = "LE"  # Passes below `high` and at `high`
+    GT = "GT"  # Passes above `low`
+    GE = "GE"  # Passes above `low` and at `low`
+    GELE = "GELE"  # Passes between `low` and `high`, both included
+    GELT = "GELT"  # Passes between `low` and `high`, only `low` included
+    GTLE = "GTLE"  # Passes between `low` and `high`, only `high` included
+    GTLT = "GTLT"  # Passes between `low` and `high`, neither included
 
 
 class InstrumentType(StrEnum):
@@ -309,32 +290,32 @@ class InstrumentType(StrEnum):
     """
 
     # IVI Foundation classes (https://www.ivifoundation.org/About-IVI/Instrument-Classes.html)
-    DMM = "dmm"
-    OSCILLOSCOPE = "oscilloscope"
-    FUNCTION_GENERATOR = "function_generator"
-    PSU = "psu"
-    AC_POWER_SUPPLY = "ac_power_supply"
-    SWITCH = "switch"
-    POWER_METER = "power_meter"
-    SPECTRUM_ANALYZER = "spectrum_analyzer"
-    RF_SIGNAL_GENERATOR = "rf_signal_generator"
-    UPCONVERTER = "upconverter"
-    DOWNCONVERTER = "downconverter"
-    DIGITIZER = "digitizer"
-    COUNTER = "counter"
+    DMM = "dmm"  # Digital multimeter
+    OSCILLOSCOPE = "oscilloscope"  # Oscilloscope
+    FUNCTION_GENERATOR = "function_generator"  # Function or arbitrary waveform generator
+    PSU = "psu"  # DC power supply
+    AC_POWER_SUPPLY = "ac_power_supply"  # AC power supply
+    SWITCH = "switch"  # Switch or relay matrix
+    POWER_METER = "power_meter"  # RF or optical power meter
+    SPECTRUM_ANALYZER = "spectrum_analyzer"  # Spectrum analyzer
+    RF_SIGNAL_GENERATOR = "rf_signal_generator"  # RF signal generator
+    UPCONVERTER = "upconverter"  # Converter to a higher frequency
+    DOWNCONVERTER = "downconverter"  # Converter to a lower frequency
+    DIGITIZER = "digitizer"  # Digitizer that records waveforms
+    COUNTER = "counter"  # Frequency counter or timer
 
     # Extended types (not in IVI but common in electronics test)
-    SMU = "smu"
-    ELECTRONIC_LOAD = "electronic_load"
-    DAQ = "daq"
-    LCR_METER = "lcr_meter"
-    VNA = "vna"
-    TEMPERATURE_CONTROLLER = "temperature_controller"
-    ELECTROMETER = "electrometer"
-    LOCK_IN_AMPLIFIER = "lock_in_amplifier"
-    CURRENT_SOURCE = "current_source"
-    PULSE_GENERATOR = "pulse_generator"
-    GAUSSMETER = "gaussmeter"
+    SMU = "smu"  # Source-measure unit
+    ELECTRONIC_LOAD = "electronic_load"  # Electronic load
+    DAQ = "daq"  # Data acquisition device
+    LCR_METER = "lcr_meter"  # LCR meter
+    VNA = "vna"  # Vector network analyzer
+    TEMPERATURE_CONTROLLER = "temperature_controller"  # Temperature controller
+    ELECTROMETER = "electrometer"  # Electrometer or picoammeter
+    LOCK_IN_AMPLIFIER = "lock_in_amplifier"  # Lock-in amplifier
+    CURRENT_SOURCE = "current_source"  # Precision current source
+    PULSE_GENERATOR = "pulse_generator"  # Pulse or delay generator
+    GAUSSMETER = "gaussmeter"  # Gaussmeter for magnetic fields
 
 
 _INSTRUMENT_TYPE_SYNONYMS: dict[str, InstrumentType] = {

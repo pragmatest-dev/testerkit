@@ -857,44 +857,44 @@ See [Launch requests](../runs/launch-requests.md).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="detail"></a>`detail` | str | required |  |
-| <a id="problems"></a>`problems` | list[[ConfigProblem](#configproblem)] or None |  |  |
-| <a id="status"></a>`status` | int | `422` |  |
-| <a id="title"></a>`title` | str | `A definition file did not load` |  |
-| <a id="definitionproblemresponse-type"></a>`type` | str | `definition-not-loaded` |  |
+| <a id="detail"></a>`detail` | str | required | What is wrong in this case. |
+| <a id="problems"></a>`problems` | list[[ConfigProblem](#configproblem)] or None |  | Files that did not load, with the reason for each. |
+| <a id="status"></a>`status` | int | `422` | HTTP status of the answer. |
+| <a id="title"></a>`title` | str | `A definition file did not load` | Summary of the kind of problem. |
+| <a id="definitionproblemresponse-type"></a>`type` | str | `definition-not-loaded` | Kind of problem, as a short name. |
 
 ### `RequestNotValidResponse`
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="requestnotvalidresponse-detail"></a>`detail` | str | required |  |
-| <a id="errors"></a>`errors` | list[[RequestErrorDetail](#requesterrordetail) or [ParameterErrorDetail](#parametererrordetail)] | required |  |
-| <a id="requestnotvalidresponse-status"></a>`status` | int | `422` |  |
-| <a id="requestnotvalidresponse-title"></a>`title` | str | `Request not valid` |  |
-| <a id="requestnotvalidresponse-type"></a>`type` | str | `request-not-valid` |  |
+| <a id="requestnotvalidresponse-detail"></a>`detail` | str | required | What is wrong in this case. |
+| <a id="errors"></a>`errors` | list[[RequestErrorDetail](#requesterrordetail) or [ParameterErrorDetail](#parametererrordetail)] | required | Fields and parameters that are wrong, one entry for each. |
+| <a id="requestnotvalidresponse-status"></a>`status` | int | `422` | HTTP status of the answer. |
+| <a id="requestnotvalidresponse-title"></a>`title` | str | `Request not valid` | Summary of the kind of problem. |
+| <a id="requestnotvalidresponse-type"></a>`type` | str | `request-not-valid` | Kind of problem, as a short name. |
 
 ### `ConfigProblem`
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="field"></a>`field` | str or None |  |  |
-| <a id="file"></a>`file` | str | required |  |
-| <a id="fix"></a>`fix` | str or None |  |  |
-| <a id="configproblem-id"></a>`id` | str | required |  |
-| <a id="line"></a>`line` | int or None |  |  |
-| <a id="problem"></a>`problem` | str | required |  |
+| <a id="field"></a>`field` | str or None |  | Key that is wrong, such as `limits.v_rail.low`. |
+| <a id="file"></a>`file` | str | required | Path of the file. |
+| <a id="fix"></a>`fix` | str or None |  | How to correct it. |
+| <a id="configproblem-id"></a>`id` | str | required | File name without `.yaml`. |
+| <a id="line"></a>`line` | int or None |  | Line of the problem, when it is known. |
+| <a id="problem"></a>`problem` | str | required | What is wrong. |
 
 ### `RequestErrorDetail`
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="requesterrordetail-detail"></a>`detail` | str | required |  |
-| <a id="pointer"></a>`pointer` | str | required |  |
+| <a id="requesterrordetail-detail"></a>`detail` | str | required | What is wrong with it. |
+| <a id="pointer"></a>`pointer` | str | required | Field that is wrong, as a JSON Pointer such as `#/since`. |
 
 ### `ParameterErrorDetail`
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="parametererrordetail-detail"></a>`detail` | str | required |  |
-| <a id="parameter"></a>`parameter` | str | required |  |
+| <a id="parametererrordetail-detail"></a>`detail` | str | required | What is wrong with it. |
+| <a id="parameter"></a>`parameter` | str | required | Name of the query parameter that is wrong. |
 <!-- GENERATED:http-api:end -->

@@ -258,7 +258,7 @@ class Clearable(BaseModel):
 class _Name(BaseModel):
     """The ``name:`` every step has."""
 
-    name: str
+    name: str = Field(description="Name of the step in results and in `requires`.")
 
     @field_validator("name", mode="before")
     @classmethod
@@ -293,11 +293,28 @@ class SequenceLimit(MeasurementLimitConfig):
     """A limit entry in a sequence file: its bounds and ``characteristic:`` may be
     ``{param: name}``, read from the sequence's params before the step runs (Y161)."""
 
-    low: float | ParamRef | None = None  # type: ignore[assignment]
-    high: float | ParamRef | None = None  # type: ignore[assignment]
-    nominal: float | str | ParamRef | None = None  # type: ignore[assignment]
-    characteristic: str | ParamRef | None = None  # type: ignore[assignment]
-    bands: list[SequenceLimit] = Field(default_factory=list)  # type: ignore[assignment]
+    low: float | ParamRef | None = Field(  # type: ignore[assignment]
+        default=None, description="Lowest value that passes."
+    )
+    high: float | ParamRef | None = Field(  # type: ignore[assignment]
+        default=None, description="Highest value that passes."
+    )
+    nominal: float | str | ParamRef | None = Field(  # type: ignore[assignment]
+        default=None, description="Expected value; stated alone, only this value passes."
+    )
+    characteristic: str | ParamRef | None = Field(  # type: ignore[assignment]
+        default=None,
+        description=(
+            "Characteristic of the part that the limit comes from, by its name in the part file."
+        ),
+    )
+    bands: list[SequenceLimit] = Field(  # type: ignore[assignment]
+        default_factory=list,
+        description=(
+            "Limits that each hold under their own conditions (`when`); the narrowest one "
+            "that fits is used."
+        ),
+    )
 
 
 class _StepFields(BaseModel):
@@ -305,22 +322,72 @@ class _StepFields(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    # ``name: null`` removes an entry inherited from the sequence or the test's code (Y79).
-    limits: dict[str, SequenceLimit | None] = Field(default_factory=dict)
-    params: dict[str, Any] = Field(default_factory=dict)
-    sweeps: list[SequenceSweepEntry] = Field(default_factory=list)
-    mocks: list[MockEntry] = Field(default_factory=list)
-    retry: RetryConfig | None = None
-    prompts: dict[str, PromptConfig | None] = Field(default_factory=dict)
-    characteristics: list[str] = Field(default_factory=list)
-    connections: list[str] | dict[str, Any] | None = None
-    requires: list[str] = Field(default_factory=list)
-    roles: dict[str, str] = Field(default_factory=dict)
-    description: str | None = None
-    auto_answers: dict[str, Any] = Field(default_factory=dict)
-    marks: list[dict[str, Any]] = Field(default_factory=list)
-    # true or "<reason>": the step is SKIPPED; the reason names this file (Y218 (60)).
-    skip: SkipValue = None
+    limits: dict[str, SequenceLimit | None] = Field(
+        default_factory=dict,
+        description=(
+            "Limits of the step's measurements, by the name of the measurement; `null` "
+            "removes an inherited one."
+        ),
+    )
+    params: dict[str, Any] = Field(
+        default_factory=dict, description="Values that the test receives as arguments, by name."
+    )
+    sweeps: list[SequenceSweepEntry] = Field(
+        default_factory=list,
+        description="Values that the step is repeated with; every combination is one vector.",
+    )
+    mocks: list[MockEntry] = Field(
+        default_factory=list, description="What is mocked in this step, and what the mock returns."
+    )
+    retry: RetryConfig | None = Field(
+        default=None, description="How often and when the step is tried again."
+    )
+    prompts: dict[str, PromptConfig | None] = Field(
+        default_factory=dict,
+        description=(
+            "Questions that the test asks the operator, by name; `null` removes an inherited one."
+        ),
+    )
+    characteristics: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Characteristics of the part that the step tests, by name; the step uses the "
+            "connections at their pins."
+        ),
+    )
+    connections: list[str] | dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Connections that the step uses: a list of names from the fixture, or the "
+            "channels of each instrument role."
+        ),
+    )
+    requires: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Names of the steps that must have ended as passed or done before this one "
+            "runs; otherwise it is skipped."
+        ),
+    )
+    roles: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "Which instrument of the station the step uses for a role that the test names."
+        ),
+    )
+    description: str | None = Field(default=None, description="What the step does, as free text.")
+    auto_answers: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "Answers that TesterKit gives by itself, by the name of the prompt, when a "
+            "run answers prompts automatically."
+        ),
+    )
+    marks: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="`pytest` marks of plugins, such as `flaky`, each with its value.",
+    )
+    skip: SkipValue = Field(default=None, description="`true` or a reason skips the step.")
 
     @model_validator(mode="before")
     @classmethod
@@ -341,23 +408,50 @@ class _StepFields(BaseModel):
 
 
 class _TestKey(BaseModel):
-    test: str
+    test: str = Field(
+        description="Test that the step runs, such as `tests/test_rail.py::test_rail`."
+    )
 
 
 class _SequenceKey(BaseModel):
-    sequence: str
+    sequence: str = Field(
+        description=("Sequence that the step runs: its file name in `sequences/` without `.yaml`.")
+    )
 
 
 class SequenceStep(Clearable, _StepFields, _TestKey, _Name):
     """One test step of a sequence."""
 
-    on_fail: Literal["continue", "stop"] | None = None
-    on_error: Literal["continue", "stop"] | None = None
-    timeout_seconds: TimeoutSeconds = None
+    on_fail: Literal["continue", "stop"] | None = Field(
+        default=None,
+        description=(
+            "What happens after the step failed: `continue` or `stop`; left out, the "
+            "setting of the sequence, and without one `continue`."
+        ),
+    )
+    on_error: Literal["continue", "stop"] | None = Field(
+        default=None,
+        description=(
+            "What happens after an error in the step: `continue` or `stop`; left out, the "
+            "setting of the sequence, and without one `stop`."
+        ),
+    )
+    timeout_seconds: TimeoutSeconds = Field(
+        default=None,
+        description=(
+            "Seconds that the step may take before it is stopped; waiting for an operator "
+            "doesn't count."
+        ),
+    )
 
 
 class _ActionKey(BaseModel):
-    action: str
+    action: str = Field(
+        description=(
+            "Python function that the step runs to do something, not to judge it, such as "
+            "`tests/actions.py::warm_up`."
+        )
+    )
 
 
 class ActionStep(Clearable, _StepFields, _ActionKey, _Name):
@@ -372,9 +466,27 @@ class ActionStep(Clearable, _StepFields, _ActionKey, _Name):
     limits: SkipJsonSchema[dict[str, SequenceLimit | None]] = Field(
         default_factory=dict, exclude=True
     )
-    on_fail: Literal["continue", "stop"] | None = None
-    on_error: Literal["continue", "stop"] | None = None
-    timeout_seconds: TimeoutSeconds = None
+    on_fail: Literal["continue", "stop"] | None = Field(
+        default=None,
+        description=(
+            "What happens after the step failed: `continue` or `stop`; left out, the "
+            "setting of the sequence, and without one `continue`."
+        ),
+    )
+    on_error: Literal["continue", "stop"] | None = Field(
+        default=None,
+        description=(
+            "What happens after an error in the step: `continue` or `stop`; left out, the "
+            "setting of the sequence, and without one `stop`."
+        ),
+    )
+    timeout_seconds: TimeoutSeconds = Field(
+        default=None,
+        description=(
+            "Seconds that the step may take before it is stopped; waiting for an operator "
+            "doesn't count."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -412,15 +524,46 @@ class CallStep(Clearable, _SequenceKey, _Name):
 
     model_config = ConfigDict(extra="forbid")
 
-    params: dict[str, Any] = Field(default_factory=dict)
-    sweeps: list[SequenceSweepEntry] = Field(default_factory=list)
-    requires: list[str] = Field(default_factory=list)
-    roles: dict[str, str] = Field(default_factory=dict)
-    description: str | None = None
-    on_fail: Literal["continue", "stop"] | None = None
-    on_error: Literal["continue", "stop"] | None = None
-    # true or "<reason>": the call and every step in it are SKIPPED (Y218 (60)).
-    skip: SkipValue = None
+    params: dict[str, Any] = Field(
+        default_factory=dict, description="Values for the params of the called sequence, by name."
+    )
+    sweeps: list[SequenceSweepEntry] = Field(
+        default_factory=list,
+        description=(
+            "Values that the called sequence is repeated with; every combination is one vector."
+        ),
+    )
+    requires: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Names of the steps that must have ended as passed or done before this one "
+            "runs; otherwise it is skipped."
+        ),
+    )
+    roles: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "Which instrument of the station the called sequence uses for each of its roles."
+        ),
+    )
+    description: str | None = Field(default=None, description="What the step does, as free text.")
+    on_fail: Literal["continue", "stop"] | None = Field(
+        default=None,
+        description=(
+            "What happens after the step failed: `continue` or `stop`; left out, the "
+            "setting of the sequence, and without one `continue`."
+        ),
+    )
+    on_error: Literal["continue", "stop"] | None = Field(
+        default=None,
+        description=(
+            "What happens after an error in the step: `continue` or `stop`; left out, the "
+            "setting of the sequence, and without one `stop`."
+        ),
+    )
+    skip: SkipValue = Field(
+        default=None, description="`true` or a reason skips the called sequence with all its steps."
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -461,19 +604,46 @@ class PromptStep(Clearable, _Name):
 
     model_config = ConfigDict(extra="forbid")
 
-    prompt: PromptConfig
-    params: dict[str, Any] = Field(default_factory=dict)
-    sweeps: list[SequenceSweepEntry] = Field(default_factory=list)
-    requires: list[str] = Field(default_factory=list)
-    on_fail: Literal["continue", "stop"] | None = None
-    on_error: Literal["continue", "stop"] | None = None
-    description: str | None = None
-    # ``run``: the answer lands on the run record (Y153).
-    level: Literal["run"] | None = None
-    # A CI stand-in answer (Y112); a test step's is ``auto_answers:``.
-    auto_answer: Any = None
-    # true or "<reason>": the step is SKIPPED; the reason names this file (Y218 (60)).
-    skip: SkipValue = None
+    prompt: PromptConfig = Field(description="Question that the step asks the operator.")
+    params: dict[str, Any] = Field(
+        default_factory=dict, description="Values that the text of the prompt can use, by name."
+    )
+    sweeps: list[SequenceSweepEntry] = Field(
+        default_factory=list,
+        description="Values that the prompt is repeated with; every combination is one vector.",
+    )
+    requires: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Names of the steps that must have ended as passed or done before this one "
+            "runs; otherwise it is skipped."
+        ),
+    )
+    on_fail: Literal["continue", "stop"] | None = Field(
+        default=None,
+        description=(
+            "What happens after the step failed: `continue` or `stop`; left out, the "
+            "setting of the sequence, and without one `continue`."
+        ),
+    )
+    on_error: Literal["continue", "stop"] | None = Field(
+        default=None,
+        description=(
+            "What happens after an error in the step: `continue` or `stop`; left out, the "
+            "setting of the sequence, and without one `stop`."
+        ),
+    )
+    description: str | None = Field(default=None, description="What the step does, as free text.")
+    level: Literal["run"] | None = Field(
+        default=None, description="`run` saves the answer with the run, not only with the step."
+    )
+    auto_answer: Any = Field(
+        default=None,
+        description=(
+            "Answer that TesterKit gives by itself when a run answers prompts automatically."
+        ),
+    )
+    skip: SkipValue = Field(default=None, description="`true` or a reason skips the step.")
 
     @model_validator(mode="before")
     @classmethod
@@ -668,28 +838,91 @@ class SequenceConfig(Clearable):
     model_config = ConfigDict(extra="forbid")
 
     id: SkipJsonSchema[str] = Field(exclude=True)
-    # Optional text shown where config is viewed; never in run data (like a step's).
-    description: str | None = None
-    roles: list[str] = Field(default_factory=list)
-    # The instruments the sequence keeps for all its steps, from before its first step until
-    # after its last (launched: the whole run; called: the call, once per pass). Nothing is
-    # added automatically.
-    reserve: list[str] = Field(default_factory=list)
-    params: dict[str, Any] = Field(default_factory=dict)
-    sweeps: list[SequenceSweepEntry] = Field(default_factory=list)
-    limits: dict[str, SequenceLimit | None] = Field(default_factory=dict)
-    retry: RetryConfig | None = None
-    prompts: dict[str, PromptConfig | None] = Field(default_factory=dict)
-    mocks: list[MockEntry] = Field(default_factory=list)
-    marks: list[dict[str, Any]] = Field(default_factory=list)
-    auto_answers: dict[str, Any] = Field(default_factory=dict)
-    on_fail: Literal["continue", "stop"] | None = None
-    on_error: Literal["continue", "stop"] | None = None
-    timeout_seconds: TimeoutSeconds = None
-    # Steps before and after ``steps:``. Every cleanup step runs, whatever happened before.
-    setup: list[Step] = Field(default_factory=list)
-    steps: list[Step] = Field(default_factory=list)
-    cleanup: list[Step] = Field(default_factory=list)
+    description: str | None = Field(
+        default=None, description="What the sequence tests, as free text; not saved with results."
+    )
+    roles: list[str] = Field(
+        default_factory=list,
+        description="Instrument roles that a call of this sequence can assign.",
+    )
+    reserve: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Roles of the instruments that the sequence keeps from before its first step "
+            "until after its last."
+        ),
+    )
+    params: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "Params of the sequence with their values, which steps, a profile or a call can use."
+        ),
+    )
+    sweeps: list[SequenceSweepEntry] = Field(
+        default_factory=list,
+        description=(
+            "Values that the whole sequence is repeated with; every combination is one vector."
+        ),
+    )
+    limits: dict[str, SequenceLimit | None] = Field(
+        default_factory=dict, description="Limits for all steps, by the name of the measurement."
+    )
+    retry: RetryConfig | None = Field(
+        default=None,
+        description=(
+            "How often and when each step is tried again, where a step doesn't say otherwise."
+        ),
+    )
+    prompts: dict[str, PromptConfig | None] = Field(
+        default_factory=dict,
+        description="Questions that the tests ask the operator, by name, for all steps.",
+    )
+    mocks: list[MockEntry] = Field(
+        default_factory=list, description="What is mocked in all steps, and what the mock returns."
+    )
+    marks: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description=(
+            "`pytest` marks of plugins for all steps, such as `flaky`, each with its value."
+        ),
+    )
+    auto_answers: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "Answers that TesterKit gives by itself for all steps, by the name of the prompt."
+        ),
+    )
+    on_fail: Literal["continue", "stop"] | None = Field(
+        default=None,
+        description=(
+            "What happens after a step failed: `continue` or `stop`; left out, `continue`."
+        ),
+    )
+    on_error: Literal["continue", "stop"] | None = Field(
+        default=None,
+        description=(
+            "What happens after an error in a step: `continue` or `stop`; left out, `stop`."
+        ),
+    )
+    timeout_seconds: TimeoutSeconds = Field(
+        default=None,
+        description=(
+            "Seconds that each step may take before it is stopped, where a step doesn't "
+            "say otherwise."
+        ),
+    )
+    setup: list[Step] = Field(
+        default_factory=list, description="Steps that run first, such as switching on the supply."
+    )
+    steps: list[Step] = Field(
+        default_factory=list, description="Steps that test the unit, in order."
+    )
+    cleanup: list[Step] = Field(
+        default_factory=list,
+        description=(
+            "Steps that run last, whatever happened before, such as switching off the supply."
+        ),
+    )
 
     @property
     def all_steps(self) -> list[Step]:

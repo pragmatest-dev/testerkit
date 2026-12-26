@@ -45,10 +45,16 @@ class InstrumentInfo(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    manufacturer: str | None = None
-    model: str | None = None
-    serial: str | None = None
-    firmware: str | None = None
+    manufacturer: str | None = Field(
+        default=None, description="Manufacturer that the instrument reported."
+    )
+    model: str | None = Field(default=None, description="Model that the instrument reported.")
+    serial: str | None = Field(
+        default=None, description="Serial number that the instrument reported."
+    )
+    firmware: str | None = Field(
+        default=None, description="Firmware version that the instrument reported."
+    )
 
     @field_validator("model", "serial", "firmware", mode="before")
     @classmethod
@@ -93,10 +99,14 @@ class CalibrationInfo(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    due_date: date | None = None
-    last_cal: date | None = None
-    certificate: str | None = None
-    lab: str | None = None
+    due_date: date | None = Field(
+        default=None, description="Date on which the calibration expires."
+    )
+    last_cal: date | None = Field(default=None, description="Date of the last calibration.")
+    certificate: str | None = Field(
+        default=None, description="Number or name of the calibration certificate."
+    )
+    lab: str | None = Field(default=None, description="Laboratory that did the calibration.")
 
     def __bool__(self) -> bool:
         """Return True if any calibration field is populated."""
@@ -128,43 +138,52 @@ class InstrumentRecord(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    # Station role (e.g., "dmm", "psu")
-    role: str
+    role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
 
-    # Connection resource (e.g., "GPIB::16::INSTR", "Dev1")
-    resource_name: str
+    resource_name: str = Field(description="Address of the instrument.")
 
-    # Protocol (e.g., "visa", "ni", "serial")
-    protocol: str = "visa"
+    protocol: str = Field(
+        default="visa", description="How the instrument is connected, such as `visa` or `serial`."
+    )
 
-    # Identity from device query
-    info: InstrumentInfo = Field(default_factory=InstrumentInfo)
+    info: InstrumentInfo = Field(
+        default_factory=InstrumentInfo, description="What the instrument reported about itself."
+    )
 
-    # Calibration from config
-    calibration: CalibrationInfo = Field(default_factory=CalibrationInfo)
+    calibration: CalibrationInfo = Field(
+        default_factory=CalibrationInfo, description="Calibration from the instrument's asset file."
+    )
 
-    # Driver class path (e.g., "pymeasure.instruments.keithley.Keithley2000")
-    driver: str | None = None
+    driver: str | None = Field(default=None, description="Import path of the driver.")
 
-    # Instrument definition id (e.g., "keysight_34461a") for capability lookup
-    definition: str | None = None
+    definition: str | None = Field(
+        default=None,
+        description="Instrument definition of the role: its file name without `.yaml`.",
+    )
 
     # The station role's ``serial_number`` pin: the unit the role must find at its resource
-    serial_number: str | None = None
+    serial_number: str | None = Field(
+        default=None, description="Serial number of the unit that must answer at the address."
+    )
 
-    # The model an active fixture's own driver must report (the fixture definition's
-    # ``model``); a role with a definition takes its model from there instead.
-    declared_model: str | None = None
+    declared_model: str | None = Field(
+        default=None, description="Model that the driver of a fixture's controller must report."
+    )
 
     # A calibration due date the driver reported through its ``cal_due`` attribute. Kept apart
     # from ``calibration`` (the asset record) so a disagreement between the two can be seen.
-    reported_cal_due: date | None = None
+    reported_cal_due: date | None = Field(
+        default=None,
+        description="Date on which the calibration expires, as the driver reported it.",
+    )
 
-    # Whether the driver reported an identity at connect
-    identity_reported: bool = False
+    identity_reported: bool = Field(
+        default=False, description="True when the instrument reported who it is."
+    )
 
-    # Whether this instrument is running in mock mode
-    mocked: bool = False
+    mocked: bool = Field(
+        default=False, description="True when a mock was used in place of the instrument."
+    )
 
     def identity_source(self) -> SourceWord:
         """Where the identity came from: the driver, the role's serial pin, or nowhere."""

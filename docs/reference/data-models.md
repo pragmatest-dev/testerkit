@@ -289,18 +289,18 @@ Complete instrument record combining identity and calibration.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="calibration"></a>`calibration` | [CalibrationInfo](#calibrationinfo) |  |  |
-| <a id="declared_model"></a>`declared_model` | str or None |  |  |
-| <a id="instrumentrecord-definition"></a>`definition` | str or None |  |  |
-| <a id="instrumentrecord-driver"></a>`driver` | str or None |  |  |
-| <a id="identity_reported"></a>`identity_reported` | bool | `false` |  |
-| <a id="info"></a>`info` | [InstrumentInfo](#instrumentinfo) |  |  |
-| <a id="instrumentrecord-mocked"></a>`mocked` | bool | `false` |  |
-| <a id="instrumentrecord-protocol"></a>`protocol` | str | `visa` |  |
-| <a id="reported_cal_due"></a>`reported_cal_due` | date or None |  |  |
-| <a id="instrumentrecord-resource_name"></a>`resource_name` | str | required |  |
-| <a id="instrumentrecord-role"></a>`role` | str | required |  |
-| <a id="instrumentrecord-serial_number"></a>`serial_number` | str or None |  |  |
+| <a id="calibration"></a>`calibration` | [CalibrationInfo](#calibrationinfo) |  | Calibration from the instrument's asset file. |
+| <a id="declared_model"></a>`declared_model` | str or None |  | Model that the driver of a fixture's controller must report. |
+| <a id="instrumentrecord-definition"></a>`definition` | str or None |  | Instrument definition of the role: its file name without `.yaml`. |
+| <a id="instrumentrecord-driver"></a>`driver` | str or None |  | Import path of the driver. |
+| <a id="identity_reported"></a>`identity_reported` | bool | `false` | True when the instrument reported who it is. |
+| <a id="info"></a>`info` | [InstrumentInfo](#instrumentinfo) |  | What the instrument reported about itself. |
+| <a id="instrumentrecord-mocked"></a>`mocked` | bool | `false` | True when a mock was used in place of the instrument. |
+| <a id="instrumentrecord-protocol"></a>`protocol` | str | `visa` | How the instrument is connected, such as `visa` or `serial`. |
+| <a id="reported_cal_due"></a>`reported_cal_due` | date or None |  | Date on which the calibration expires, as the driver reported it. |
+| <a id="instrumentrecord-resource_name"></a>`resource_name` | str | required | Address of the instrument. |
+| <a id="instrumentrecord-role"></a>`role` | str | required | Role of the instrument on the station, such as `dmm`. |
+| <a id="instrumentrecord-serial_number"></a>`serial_number` | str or None |  | Serial number of the unit that must answer at the address. |
 
 ### `InstrumentInfo`
 
@@ -308,10 +308,10 @@ Instrument identity queried from device.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="instrumentinfo-firmware"></a>`firmware` | str or None |  |  |
-| <a id="instrumentinfo-manufacturer"></a>`manufacturer` | str or None |  |  |
-| <a id="instrumentinfo-model"></a>`model` | str or None |  |  |
-| <a id="serial"></a>`serial` | str or None |  |  |
+| <a id="instrumentinfo-firmware"></a>`firmware` | str or None |  | Firmware version that the instrument reported. |
+| <a id="instrumentinfo-manufacturer"></a>`manufacturer` | str or None |  | Manufacturer that the instrument reported. |
+| <a id="instrumentinfo-model"></a>`model` | str or None |  | Model that the instrument reported. |
+| <a id="serial"></a>`serial` | str or None |  | Serial number that the instrument reported. |
 
 ### `CalibrationInfo`
 
@@ -319,8 +319,8 @@ Calibration status from configuration.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="certificate"></a>`certificate` | str or None |  |  |
-| <a id="due_date"></a>`due_date` | date or None |  |  |
-| <a id="lab"></a>`lab` | str or None |  |  |
-| <a id="last_cal"></a>`last_cal` | date or None |  |  |
+| <a id="certificate"></a>`certificate` | str or None |  | Number or name of the calibration certificate. |
+| <a id="due_date"></a>`due_date` | date or None |  | Date on which the calibration expires. |
+| <a id="lab"></a>`lab` | str or None |  | Laboratory that did the calibration. |
+| <a id="last_cal"></a>`last_cal` | date or None |  | Date of the last calibration. |
 <!-- GENERATED:data-models:end -->

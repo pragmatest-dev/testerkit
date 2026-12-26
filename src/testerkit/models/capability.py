@@ -92,10 +92,16 @@ class RangeSpec(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    low: float | None = None
-    high: float | None = None
-    comparator: Comparator = Comparator.GELE
-    unit: UnitSymbol = ""
+    low: float | None = Field(
+        default=None, description="Lowest value; left out, there is no lower end."
+    )
+    high: float | None = Field(
+        default=None, description="Highest value; left out, there is no upper end."
+    )
+    comparator: Comparator = Field(
+        default=Comparator.GELE, description="Which ends belong to the range: `GELE` includes both."
+    )
+    unit: UnitSymbol = Field(default="", description="Unit of `low` and `high`.")
 
     @model_validator(mode="before")
     @classmethod
@@ -137,8 +143,8 @@ class PointSpec(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    value: float
-    unit: UnitSymbol = ""
+    value: float = Field(description="The one value that is meant.")
+    unit: UnitSymbol = Field(default="", description="Unit of `value`.")
 
 
 class ListSpec(BaseModel):
@@ -150,8 +156,10 @@ class ListSpec(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    values: list[str | float | bool]
-    unit: UnitSymbol = ""
+    values: list[str | float | bool] = Field(
+        description="The values that are meant; one of them is enough."
+    )
+    unit: UnitSymbol = Field(default="", description="Unit of the values.")
 
 
 WhenValue: TypeAlias = (
@@ -177,11 +185,16 @@ class AccuracySpec(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    pct_reading: float | None = None  # % of reading
-    pct_range: float | None = None  # % of range
-    absolute: float | None = None  # Fixed offset
-    unit: UnitSymbol | None = (
-        None  # Units of absolute value (e.g., "dB") when different from signal
+    pct_reading: float | None = Field(
+        default=None,
+        description="Part of the error that grows with the reading, in % of the reading.",
+    )
+    pct_range: float | None = Field(
+        default=None, description="Part of the error that depends on the range, in % of the range."
+    )
+    absolute: float | None = Field(default=None, description="Fixed part of the error, in `unit`.")
+    unit: UnitSymbol | None = Field(
+        default=None, description="Unit of `absolute`; left out, the unit of the value."
     )
 
     def total_uncertainty(self, value: float, range_max: float) -> float:
@@ -209,10 +222,16 @@ class ResolutionSpec(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    bits: int | None = None  # ADC resolution
-    digits: float | None = None  # Display digits (e.g., 6.5)
-    value: float | None = None  # Absolute resolution
-    unit: UnitSymbol | None = None
+    bits: int | None = Field(default=None, description="Resolution in bits, for a converter.")
+    digits: float | None = Field(
+        default=None, description="Resolution in display digits, such as `6.5`."
+    )
+    value: float | None = Field(
+        default=None, description="Smallest step that can be told apart, in `unit`."
+    )
+    unit: UnitSymbol | None = Field(
+        default=None, description="Unit of `value`; left out, the unit of the signal."
+    )
 
 
 class ChannelTopology(BaseModel):
@@ -232,12 +251,30 @@ class ChannelTopology(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    label: str | None = None  # Display name, e.g., "6V/5A Output"
-    terminals: list[TerminalRole] = Field(default_factory=list)
-    connector: ConnectorType | None = None
-    connector_pin: dict[str, int | str] | None = None  # Terminal role → pin number/name
-    ground: GroundTopology = GroundTopology.SHARED
-    optional: bool = False  # Channel may not be present on all configurations
+    label: str | None = Field(
+        default=None, description="Name of the channel on the front panel, such as `6V/5A Output`."
+    )
+    terminals: list[TerminalRole] = Field(
+        default_factory=list, description="Terminals of the channel, such as `hi` and `lo`."
+    )
+    connector: ConnectorType | None = Field(
+        default=None, description="Kind of connector, as a note."
+    )
+    connector_pin: dict[str, int | str] | None = Field(
+        default=None, description="Pin or contact of each terminal in the connector, as a note."
+    )
+    ground: GroundTopology = Field(
+        default=GroundTopology.SHARED,
+        description=(
+            "How the ground of the channel is connected to the other channels and to earth."
+        ),
+    )
+    optional: bool = Field(
+        default=False,
+        description=(
+            "True for a channel that only some versions of the instrument have, as a note."
+        ),
+    )
 
 
 class SpecBand(BaseModel):
@@ -266,13 +303,34 @@ class SpecBand(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    when: dict[str, WhenValue] = Field(default_factory=dict)
-    range: RangeSpec | None = None  # Derated range at this operating point
-    value: float | str | None = None  # Nominal/typical at this operating point
-    unit: UnitSymbol | None = None  # Override parent unit for this band
-    accuracy: AccuracySpec | None = None
-    resolution: ResolutionSpec | None = None
-    qualifier: SpecQualifier | None = None
+    when: dict[str, WhenValue] = Field(
+        default_factory=dict,
+        description=(
+            "Conditions under which the band applies: a value, a list or a range for each "
+            "condition."
+        ),
+    )
+    range: RangeSpec | None = Field(
+        default=None, description="Range that applies under these conditions."
+    )
+    value: float | str | None = Field(
+        default=None, description="Expected value under these conditions."
+    )
+    unit: UnitSymbol | None = Field(
+        default=None,
+        description=(
+            "Unit of the band's values; left out, the unit of the entry that holds the band."
+        ),
+    )
+    accuracy: AccuracySpec | None = Field(
+        default=None, description="Accuracy that applies under these conditions."
+    )
+    resolution: ResolutionSpec | None = Field(
+        default=None, description="Resolution that applies under these conditions."
+    )
+    qualifier: SpecQualifier | None = Field(
+        default=None, description="How binding the datasheet value is, as a note."
+    )
 
     @field_validator("when", mode="before")
     @classmethod
@@ -321,13 +379,28 @@ class Signal(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    range: RangeSpec | None = None
-    accuracy: AccuracySpec | None = None
-    resolution: ResolutionSpec | None = None
-    value: float | None = None
-    unit: UnitSymbol | None = None
-    bands: list[SpecBand] | None = None
-    qualifier: SpecQualifier | None = None
+    range: RangeSpec | None = Field(default=None, description="Range that the signal covers.")
+    accuracy: AccuracySpec | None = Field(
+        default=None,
+        description="Accuracy of the signal over the whole range, where no band says otherwise.",
+    )
+    resolution: ResolutionSpec | None = Field(
+        default=None,
+        description=(
+            "Resolution of the signal over the whole range, where no band says otherwise."
+        ),
+    )
+    value: float | None = Field(
+        default=None, description="One fixed value, for a signal without a range."
+    )
+    unit: UnitSymbol | None = Field(default=None, description="Unit of the signal.")
+    bands: list[SpecBand] | None = Field(
+        default=None,
+        description="Accuracy, resolution or range that holds only under some conditions.",
+    )
+    qualifier: SpecQualifier | None = Field(
+        default=None, description="How binding the datasheet value is, as a note."
+    )
 
 
 class Condition(BaseModel):
@@ -350,11 +423,19 @@ class Condition(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    range: RangeSpec | None = None
-    options: list[float | str | bool] | None = None
-    unit: UnitSymbol | None = None
-    default: float | str | bool | None = None
-    bands: list[SpecBand] | None = None
+    range: RangeSpec | None = Field(
+        default=None, description="Range of the condition within which the values hold."
+    )
+    options: list[float | str | bool] | None = Field(
+        default=None, description="Values of the condition with which the values hold."
+    )
+    unit: UnitSymbol | None = Field(default=None, description="Unit of the condition.")
+    default: float | str | bool | None = Field(
+        default=None, description="Value that is assumed when the part states none."
+    )
+    bands: list[SpecBand] | None = Field(
+        default=None, description="Ranges of this condition that hold only under other conditions."
+    )
 
 
 class Control(BaseModel):
@@ -383,12 +464,22 @@ class Control(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    range: RangeSpec | None = None
-    options: list[float | str | bool] | None = None
-    unit: UnitSymbol | None = None
-    default: float | str | bool | None = None
-    resolution: ResolutionSpec | None = None
-    bands: list[SpecBand] | None = None
+    range: RangeSpec | None = Field(
+        default=None, description="Range in which the setting can be adjusted."
+    )
+    options: list[float | str | bool] | None = Field(
+        default=None, description="Values that the setting can take."
+    )
+    unit: UnitSymbol | None = Field(default=None, description="Unit of the setting.")
+    default: float | str | bool | None = Field(
+        default=None, description="Value that is assumed when the part states none."
+    )
+    resolution: ResolutionSpec | None = Field(
+        default=None, description="Smallest step in which the setting can be adjusted."
+    )
+    bands: list[SpecBand] | None = Field(
+        default=None, description="Ranges of the setting that hold only under some conditions."
+    )
 
 
 class Attribute(BaseModel):
@@ -424,12 +515,18 @@ class Attribute(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    value: float | str | bool | None = None
-    range: RangeSpec | None = None
-    options: list[float | str | bool] | None = None
-    unit: UnitSymbol | None = None
-    bands: list[SpecBand] | None = None
-    qualifier: SpecQualifier | None = None
+    value: float | str | bool | None = Field(default=None, description="Value of the property.")
+    range: RangeSpec | None = Field(default=None, description="Range of the property.")
+    options: list[float | str | bool] | None = Field(
+        default=None, description="Values that the property can have."
+    )
+    unit: UnitSymbol | None = Field(default=None, description="Unit of the property.")
+    bands: list[SpecBand] | None = Field(
+        default=None, description="Values of the property that hold only under some conditions."
+    )
+    qualifier: SpecQualifier | None = Field(
+        default=None, description="How binding the datasheet value is, as a note."
+    )
 
     @model_validator(mode="after")
     def _require_value_range_or_options(self) -> Self:
@@ -470,14 +567,40 @@ class Capability(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    function: MeasurementFunction
-    direction: Direction
-    signals: dict[str, Signal] = Field(default_factory=dict)
-    conditions: dict[str, Condition] = Field(default_factory=dict)
-    controls: dict[str, Control] = Field(default_factory=dict)
-    attributes: dict[str, Attribute] = Field(default_factory=dict)
-    unit: UnitSymbol | None = None
-    bands: list[SpecBand] = Field(default_factory=list)
+    function: MeasurementFunction = Field(
+        description="What is measured or supplied, such as `dc_voltage`."
+    )
+    direction: Direction = Field(
+        description=(
+            "Direction of the signal, seen from the part or instrument that the file describes."
+        )
+    )
+    signals: dict[str, Signal] = Field(
+        default_factory=dict,
+        description=(
+            "Signals of the function, by name, with the range and accuracy that are "
+            "compared to find a fitting instrument."
+        ),
+    )
+    conditions: dict[str, Condition] = Field(
+        default_factory=dict,
+        description="Conditions under which the values hold, by name, such as `temperature`.",
+    )
+    controls: dict[str, Control] = Field(
+        default_factory=dict,
+        description="Settings that belong to the function, by name, such as `bandwidth`.",
+    )
+    attributes: dict[str, Attribute] = Field(
+        default_factory=dict,
+        description="Fixed properties of the function, by name; nothing compares them.",
+    )
+    unit: UnitSymbol | None = Field(default=None, description="Unit of the values in `bands`.")
+    bands: list[SpecBand] = Field(
+        default_factory=list,
+        description=(
+            "Values, ranges and accuracy, each for its conditions; a part's limits come from here."
+        ),
+    )
 
     @model_validator(mode="after")
     def _validate_band_when_keys(self) -> Self:
@@ -555,8 +678,17 @@ class InstrumentCapability(Capability):
           readback: false
     """
 
-    channels: str | list[str] = Field(default_factory=list)  # Range: "1:4", list, or int
-    readback: bool = False  # Built-in meter, not primary measurement
+    channels: str | list[str] = Field(
+        default_factory=list,
+        description=(
+            "Channels that can do this, as a list or a range such as `1:4`; left out, the "
+            "instrument as a whole."
+        ),
+    )
+    readback: bool = Field(
+        default=False,
+        description=("True for a meter that is built into a supply and reads back its own output."),
+    )
 
     @computed_field
     @property
