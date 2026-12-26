@@ -49,7 +49,7 @@ Give each board's serial number by the name of its site: `--uut-serials left=SN0
 
 ```text
 ERROR: phase 'development': the run does not start:
-  - --uut-serials has 1 serial(s) but fixture has 2 site(s). Fix: correct --uut-serials
+  - --uut-serials names no serial for site right. Fix: add one for every site
 ```
 
 **Type `--uut-serials` for each run.** If it is in `addopts`, pytest's setting for default options, the runs are saved without serial numbers, even if you also type them. The `pytest.ini` of the [`12-parallel-sites` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/12-parallel-sites) has it there: take it out before you copy the file.

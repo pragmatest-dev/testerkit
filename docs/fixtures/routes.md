@@ -70,7 +70,7 @@ A test that takes `routes` or `pins` [reserves](../stations/reservation.md) the 
 
 This works between runs of one user on one computer, if the switch has a `resource_name` in the station file. In any other case, two runs can operate the switch at the same time. Don't start them together.
 
-A route is opened when its `with` block ends or, with `pins`, at the end of the test, also after a failure. **If the program is killed, the relays stay as they are.** Switch off the supplies by hand before you touch the unit. The next run that uses the switch opens the channels that were left closed before its first test.
+A route is opened when its `with` block ends or, with `pins`, at the end of the test, also after a failure. **If the program is killed, the relays stay as they are.** Switch off the supplies by hand before you touch the unit. If the switch has a `resource_name`, the next run that uses it opens the channels that were left closed before its first test. Without one, they stay closed.
 
 ## Settling time
 
