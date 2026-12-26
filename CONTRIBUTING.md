@@ -482,6 +482,8 @@ Every MCP tool needs an equivalent HTTP endpoint (`api/app.py`).
 
 ## Development Workflow
 
+Report a fault or propose a change with one of the [issue templates](.github/ISSUE_TEMPLATE/), and fill in the parts you know. Report a security problem as [SECURITY.md](SECURITY.md) says, not in an issue. Before you open a pull request, read [What a Commit Needs](#what-a-commit-needs).
+
 ### Setup
 
 ```bash
@@ -513,6 +515,31 @@ uv run pyright
 # Run all pre-commit hooks manually across the repo
 uv run pre-commit run --all-files
 ```
+
+### What a Commit Needs
+
+A commit that changes code under `src/testerkit/` also changes something under `tests/`, something under `examples/` and `CHANGELOG.md`. If one of them stays as it is, the commit message says why. One line can name several:
+
+```text
+Tests: unchanged, <reason>
+Examples, changelog: unchanged, <reason>
+```
+
+A docs page that describes the changed code changes too, or the message names the page:
+
+```text
+Docs: unchanged, <reason> (<page>)
+```
+
+The commit hooks check both and print the line to write. CI checks every commit of a pull request or of a push to `main`. Merge commits are not checked.
+
+A docs page is checked against the code at the commit its sources file names under `Checked:`. This lists the pages whose code changed since then, the most changed lines first:
+
+```bash
+python scripts/check_docs_sources.py --review
+```
+
+Changes of only comments, docstrings or blank lines don't count.
 
 ### Testing Your Changes
 

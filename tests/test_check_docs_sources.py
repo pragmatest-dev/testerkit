@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -93,6 +94,31 @@ def test_a_merge_commit_is_not_checked(repo: _Repo) -> None:
     assert repo.commit("merge", _CODE) == 0
 
 
+def test_each_commit_is_checked_against_its_own_sources_files(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sources = "docs/_internal/sources/limits/tolerances.md"
+    changed = {"old": [_CODE], "bad": [_CODE], "good": [_CODE, _PAGE]}
+
+    def git(*args: str) -> str:
+        if args[0] == "rev-list":
+            return "\n".join(changed)
+        if args[0] == "rev-parse":
+            return "/repo\n"
+        if args[0] == "ls-tree":
+            if "-r" in args:
+                return f"{sources}\n"
+            return "" if args[-3] == "old" else args[-1]
+        if args[0] == "diff-tree":
+            return "\n".join(changed[args[-1]])
+        return f"Code:\n- {_CODE}\n" if args[-1].endswith(sources) else "change\n"
+
+    monkeypatch.setattr(check_docs_sources, "_git", git)
+    assert check_docs_sources.main(["--commits", "base..head"]) == 1
+    out = capsys.readouterr().out
+    assert "commit bad" in out and "commit old" not in out and "commit good" not in out
+
+
 def test_file_names_as_arguments_print_their_pages(
     repo: _Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -100,3 +126,86 @@ def test_file_names_as_arguments_print_their_pages(
     monkeypatch.chdir(repo.root / "src")
     assert check_docs_sources.main(["testerkit/limits.py"]) == 0
     assert capsys.readouterr().out == "limits/tolerances\n"
+
+
+_OLD = '''"""Module."""
+
+
+# a comment
+def limit(value):
+    """Say it."""
+    return value
+'''
+
+
+def _review(
+    repo: _Repo, monkeypatch: pytest.MonkeyPatch, files: dict[str, tuple[str, str]]
+) -> None:
+    """Run ``--review`` over *files*, each with its text at the checked commit and now."""
+    page = f"Checked: abc\nCode:\n- {_CODE}\n"
+    repo.write("docs/_internal/sources/limits/tolerances.md", page)
+    repo.write("docs/_internal/sources/b.md", "Checked: abc\nCode:\n- src/testerkit (all of it)\n")
+
+    def git(*args: str) -> str:
+        if args[0] == "rev-parse":
+            return f"{repo.root}\n"
+        if args[0] == "merge-base":
+            return ""
+        if args[0] == "diff":
+            entries = args[args.index("--") + 1 :]
+            return "".join(f"M\t{f}\n" for f in files if f.startswith(entries))
+        commit, path = args[-1].split(":", 1)
+        return files[path][commit == "HEAD"]
+
+    monkeypatch.setattr(check_docs_sources, "_git", git)
+    assert check_docs_sources.main(["--review"]) == 0
+
+
+def test_review_lists_the_pages_with_the_most_changed_lines_first(
+    repo: _Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    other = "src/testerkit/other.py"
+    files = {
+        _CODE: (_OLD, _OLD.replace("return value", "return value * 2")),
+        other: ("", "a = 1\nb = 2\n"),
+    }
+    _review(repo, monkeypatch, files)
+    assert capsys.readouterr().out == (
+        f"b: 4 changed lines since abc\n     2  {_CODE}\n     2  {other}\n"
+        f"limits/tolerances: 2 changed lines since abc\n     2  {_CODE}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("path", "old", "new"),
+    [
+        (_CODE, _OLD, _OLD.replace("a comment", "another").replace("Say it.", "Say more.")),
+        (_CODE, _OLD, _OLD.replace('"""Module."""', "").replace("    return", "\n    return")),
+        ("src/testerkit/names.yaml", "a: 1\n", "# about a\n\na: 1\n"),
+    ],
+)
+def test_review_leaves_out_a_change_of_comments_docstrings_or_blank_lines(
+    repo: _Repo,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    path: str,
+    old: str,
+    new: str,
+) -> None:
+    _review(repo, monkeypatch, {path: (old, new)})
+    assert capsys.readouterr().out == ""
+
+
+def test_review_says_that_a_checked_commit_is_not_in_the_history(
+    repo: _Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def git(*args: str) -> str:
+        if args[0] == "merge-base":
+            raise subprocess.CalledProcessError(1, args)
+        return f"{repo.root}\n"
+
+    monkeypatch.setattr(check_docs_sources, "_git", git)
+    assert check_docs_sources.main(["--review"]) == 0
+    assert capsys.readouterr().out == (
+        "limits/tolerances: Checked: abc is not in this branch's history\n"
+    )
