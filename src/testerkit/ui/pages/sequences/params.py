@@ -11,8 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from testerkit.cli.validate import given_by_profile, run_profile
-from testerkit.config_errors import ConfigError
+from testerkit.cli.validate import given_by_profile
 from testerkit.execution.sequence import (
     CodeLayers,
     NameLevel,
@@ -98,7 +97,7 @@ def _refs(value: Any) -> Iterator[str]:
             yield from _refs(item)
 
 
-def _swept(layers: Any) -> set[str]:
+def swept_keys(layers: Any) -> set[str]:
     return {str(name) for layer in as_list(layers) for name in as_map(layer)}
 
 
@@ -108,7 +107,7 @@ def users(sequence: Sequence, param: str) -> list[str]:
     whole = {key: sequence.all[key] for key in ("limits", "mocks", "prompts", "sweeps")
              if key in sequence.all}  # fmt: skip
     used = [key for key, value in whole.items() if param in _refs(value)]
-    if param in _swept(whole.get("sweeps")) and "sweeps" not in used:
+    if param in swept_keys(whole.get("sweeps")) and "sweeps" not in used:
         used.append("sweeps")
     return found + [f"the whole sequence's {key}" for key in used]
 
@@ -174,7 +173,7 @@ def known_default(sequence: Sequence, name: str) -> Any:
 
 
 def sequence_params(sequence: Sequence) -> list[ParamLine]:
-    swept = _swept(sequence.all.get("sweeps"))
+    swept = swept_keys(sequence.all.get("sweeps"))
     return [
         ParamLine(
             name=name,
@@ -241,7 +240,7 @@ def questions(sequence: Sequence, step: str) -> list[str]:
     ]
 
 
-def _resolved_sweeps(code: CodeLayers, held: dict[str, Any]) -> set[str]:
+def resolved_sweeps(code: CodeLayers, held: dict[str, Any]) -> set[str]:
     """The names a run sweeps: the step's sweeps and the test's own, less those a value takes
     out."""
     written = as_map(held.get("params"))
@@ -252,22 +251,11 @@ def _resolved_sweeps(code: CodeLayers, held: dict[str, Any]) -> set[str]:
             else None
         )
     except ValidationError:
-        return _swept(held.get("sweeps"))  # the check says what is wrong
+        return swept_keys(held.get("sweeps"))  # the check says what is wrong
     names = resolve_names(
         [NameLevel(code.params, code.sweeps or None), NameLevel(written, own)], code.parametrize
     )
     return swept_names(names.sweeps) | swept_names(names.parametrize)
-
-
-def _given_by_profile(sequence: Sequence, step: str) -> tuple[str, set[str]]:
-    """The default profile, and the names it gives the step."""
-    ws = sequence.ws
-    with ws.reading():
-        try:
-            name, profile = run_profile(ws.root)
-        except ConfigError:
-            return "", set()
-    return name, given_by_profile(profile, sequence.id).get(step, set())
 
 
 def _code(sequence: Sequence, step: str, held: dict[str, Any]) -> Params:
@@ -278,7 +266,7 @@ def _code(sequence: Sequence, step: str, held: dict[str, Any]) -> Params:
         note = "The test's code cannot be read, so only the values in the file are listed."
         return Params(lines=lines, note=note)
     code = sequence.layers(held)
-    swept = _resolved_sweeps(code, held)
+    swept = resolved_sweeps(code, held)
     roles = as_map(held.get("roles"))
     arguments = arguments_of(
         function,
@@ -287,7 +275,8 @@ def _code(sequence: Sequence, step: str, held: dict[str, Any]) -> Params:
         roles=roles,
         station_roles={*sequence.project.roles, *as_list(sequence.all.get("roles"))},
     )
-    profile, given = _given_by_profile(sequence, step)
+    profile, held_by = sequence.default_profile
+    given = given_by_profile(held_by, sequence.id).get(step, set())
     asked = questions(sequence, step)
     lines = []
     for argument in arguments:
@@ -338,8 +327,8 @@ def _call(sequence: Sequence, held: dict[str, Any]) -> Params:
         lines = [_line(sequence, name, written) for name in written]
         note = "The called sequence cannot be read, so only the values in the file are listed."
         return Params(lines=lines, note=note)
-    own = _swept(held.get("sweeps"))
-    swept = own | (_swept(called.get("sweeps")) - set(written))
+    own = swept_keys(held.get("sweeps"))
+    swept = own | (swept_keys(called.get("sweeps")) - set(written))
     declared = as_map(called.get("params"))
     lines = [
         _line(

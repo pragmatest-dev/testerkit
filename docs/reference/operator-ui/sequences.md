@@ -280,6 +280,18 @@ cells are not typed in, and the panel says where to change it.
 A `low` above `high` is written, marks both fields and holds **Save**. On a narrow window
 the limits are edited in the panel, and the list shows a summary.
 
+### The default profile
+
+A run with no `--test-profile` takes the `default_profile` of `testerkit.yaml`. When that
+profile runs the sequence and sets a limit of a step, the row, the **Limits** tab and the past
+readings show the profile's limit with **set by profile** and its name. The **Limits** tab
+keeps the step's own entry, struck through, and you can still edit it: a run without the
+profile is judged by it.
+
+A vector count is the sequence file's own. Where the default profile may sweep a step
+otherwise, the row and the **Sweep** tab add **profile dev changes this**, with the profile's
+name. `testerkit validate` counts the file's sweeps too.
+
 ### Past readings
 
 Under each limit on the **Limits** tab, and on the **History** tab, the panel shows what earlier

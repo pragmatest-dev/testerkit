@@ -18,11 +18,12 @@ from testerkit.analysis.measured_names import (
 )
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Edit, RenameKey
+from testerkit.execution.profile_steps import override_step
 from testerkit.execution.sequence import CodeLayers
 from testerkit.execution.sidecar import resolve_limit_config
 from testerkit.models.enums import Comparator
 from testerkit.models.names_and_units import project_names_and_units, resolve_unit
-from testerkit.models.sequence import SequenceLimit
+from testerkit.models.sequence import SequenceLimit, SequenceStep
 from testerkit.models.test_config import Limit, MeasurementLimitConfig, ParamRef
 from testerkit.parts.context import PartContext
 from testerkit.ui.editor.changes import FileEditor, in_view
@@ -49,7 +50,7 @@ _DIRECT = {"low", "high", "unit", "spec_ref", "characteristic", "comparator"}
 # what a part spec's limit is tightened or widened by, shown beside it as text
 _OVERRIDES = ("tolerance_pct", "tolerance_abs", "guardband_pct")
 
-Source = Literal["", "part", "test", "sequence"]
+Source = Literal["", "part", "test", "sequence", "profile"]
 
 
 class Unwritten(BaseModel):
@@ -122,12 +123,24 @@ class Measure(BaseModel):
     notes: list[str] = []
     unknown: str = ""
     """The note that neither the test nor past results have this name."""
+    profile: str = ""
+    """The profile that states the limit, on the :attr:`profiled` one."""
+    profiled: Measure | None = None
+    """The limit of the default profile, where it sets one: a run judges by it, and what
+    the other fields hold is replaced."""
+
+    @property
+    def in_force(self) -> Measure:
+        """What a run of this sequence judges by."""
+        return self.profiled or self
 
     @property
     def shade(self) -> str:
         """Where the numbers or words shown come from: ``part``, ``test``, ``sequence``, or
         empty where the step states them itself."""
-        return "part" if "part" in (self.form, self.source) else self.source
+        if "part" in (self.form, self.source):
+            return "part"
+        return "" if self.source == "profile" else self.source
 
     def side(self, value: str) -> str:
         """What the cell of one side of the limit shows: ``none`` where only the other is
@@ -165,6 +178,8 @@ def measures(
             names.append(name)
     pending = [n for n in sequence.unwritten.names.get(step_name, []) if n not in names]
     names += pending
+    replacing = _profile_limits(sequence, step_name, step)
+    names += [n for n in replacing if n not in names]
     test_char = _test_char(sequence, step, code, layers)
     rows = [
         _measure(
@@ -183,7 +198,49 @@ def measures(
         )
         for name, m in zip(names, rows)
     ]
+    rows = [
+        _replaced(sequence, m, replacing[m.name], test_char) if m.name in replacing else m
+        for m in rows
+    ]
     return rows, layers
+
+
+def _profile_limits(sequence: Sequence, step_name: str, step: dict[str, Any]) -> dict[str, Any]:
+    """The limits the default profile lays over the step, by name, as the run lays them."""
+    name, profile = sequence.default_profile
+    entry = profile.steps.get(step_name) if profile else None
+    if entry is None or not entry.limits:
+        return {}
+    try:
+        made = override_step(SequenceStep.model_validate(step), entry, name, step_name)
+    except (ConfigError, ValidationError):
+        return dict(entry.limits)  # the step does not load; the check says why
+    limits: dict[str, Any] = getattr(made, "limits", entry.limits)
+    return {name: limits[name] for name in entry.limits}
+
+
+def _replaced(sequence: Sequence, m: Measure, raw: Any, test_char: str | None) -> Measure:
+    """``m`` with the default profile's limit, which wins over all but the test's own call."""
+    if m.form == "call" or not m.judged:
+        return m
+    profile = sequence.default_profile[0]
+    found = _layer(sequence, raw, test_char, m.name)
+    said = f"{_words(found)}, set by profile {profile}"
+    kept = ("low", "high", "unit", "raw_unit", "bound", "by_part", "bad")
+    over = Measure(
+        name=m.name,
+        source="profile",
+        profile=profile,
+        form="text",
+        shown_form="text",
+        text=said,
+        line=f"{m.name}: {said}",
+        judged=raw is not None,
+        **{key: found[key] for key in kept if key in found},
+    )
+    unset = (NO_LIMIT, f"The file says `{m.name}: null`, so it is recorded and not judged.")
+    notes = [n for n in m.notes if n not in unset]
+    return m.model_copy(update={"profiled": over, "notes": notes})
 
 
 def _noted(
@@ -859,8 +916,8 @@ class LimitEdits(FileEditor):
             owner, m = found
             if all(value is None for value in values.values()):
                 continue
-            if not m.typed:
-                left.append(f"{where}: {_why_not(m)}")
+            if not m.in_force.typed:
+                left.append(f"{where}: {_why_not(m.in_force)}")
                 continue
             try:
                 entry = self._changed_entry(owner, m, values)

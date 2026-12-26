@@ -93,6 +93,8 @@ class SweepPage(LimitsPage):
 
     def _sweep_panel(self, step: str | None) -> None:
         shown = self._sweep_shown(step)
+        if step is not None and (profile := self.sequence.rows[step].profile_sweep):
+            why(f"profile {profile} changes this")
         if step is not None and shown.loops and "sweeps" not in self.sequence.steps[step]:
             why("These loops are the test’s own. A change here replaces them for this step.")
         tab = SweepTab(

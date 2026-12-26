@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict
 
 from testerkit import store
 from testerkit.analysis.measured_names import names_in_code
+from testerkit.cli.validate import run_profile
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Edit, RenameKey, Workspace
 from testerkit.execution.sequence import (
@@ -35,7 +36,9 @@ from testerkit.execution.test_source import (
     source_loader,
 )
 from testerkit.models.part import PartDefinition
+from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import SequenceStep
+from testerkit.models.test_config import is_param_ref
 from testerkit.ui.editor.project import folder_contents
 from testerkit.ui.editor.values import (
     Refused,
@@ -123,6 +126,8 @@ class Row(BaseModel):
     skipped: bool = False
     loops: bool = False
     """Whether a sweep runs the step more than once."""
+    profile_sweep: str = ""
+    """The default profile, when it changes how often a run sweeps the step."""
 
 
 class Section(BaseModel):
@@ -268,6 +273,34 @@ class Sequence:
         names = list(self.rows)
         return names[: names.index(name)]
 
+    @cached_property
+    def default_profile(self) -> tuple[str, ProfileConfig | None]:
+        """The default profile's name, and the profile when it runs this sequence."""
+        with self.ws.reading():
+            try:
+                name, profile = run_profile(self.ws.root)
+            except ConfigError:
+                return "", None
+        return name, profile if profile is not None and profile.sequence == self.id else None
+
+    def _profile_sweep(self, name: str, kind: str, step: dict[str, Any], code: CodeLayers) -> str:
+        """The default profile's name, when it may sweep the step otherwise than the file."""
+        said, profile = self.default_profile
+        if profile is None:
+            return ""
+        entry = profile.steps.get(name)
+        if kind == "call":  # the entries of the steps inside count too
+            changes = any(
+                (key == name or key.startswith(f"{name}/")) and (made.sweeps or made.params)
+                for key, made in profile.steps.items()
+            )
+        else:
+            swept = params.resolved_sweeps(code, step) | params.swept_keys(self.all.get("sweeps"))
+            changes = entry is not None and bool(entry.sweeps or set(entry.params) & swept)
+        written = [step.get("sweeps"), self.all.get("sweeps")]
+        changes = changes or any(refers(written, param) for param in profile.params)
+        return said if changes else ""
+
     def at(self, field: str) -> str:
         """The step a problem is in, from its field; empty for the file."""
         parts = field.split(".")
@@ -312,6 +345,7 @@ class Sequence:
             chips=self._chips(step),
             skipped=bool(step.get("skip")),
             loops=loops,
+            profile_sweep=self._profile_sweep(name, _SHOWN_KINDS[kind], step, code),
         )
 
     def function(self, ref: str) -> TestFunction | None:
@@ -450,15 +484,25 @@ def unique_name(name: str, taken: Collection[str]) -> str:
     return found
 
 
+def refers(value: Any, param: str) -> bool:
+    """Whether ``{param: <param>}`` stands anywhere in what a file holds."""
+    if is_param_ref(value):
+        return value["param"] == param
+    if isinstance(value, dict):
+        value = list(value.values())
+    return isinstance(value, list) and any(refers(item, param) for item in value)
+
+
 def summary(row: Row) -> str:
     """A step's limits in a few words, for a narrow screen."""
     if row.no_limits or not row.measures:
         return ""
     if len(row.measures) > 1:
         said = count_text(len(row.measures), "measurement")
-        bare = sum(m.text == UNJUDGED or not (m.low or m.high or m.text) for m in row.measures)
+        shown = [m.in_force for m in row.measures]
+        bare = sum(m.text.startswith(UNJUDGED) or not (m.low or m.high or m.text) for m in shown)
         return f"{said}, {bare} without limit" if bare else said
-    return limit_words(row.measures[0])
+    return limit_words(row.measures[0].in_force)
 
 
 def short_warnings(step: str, found: Listed[StepWarning]) -> list[str]:

@@ -55,7 +55,7 @@ class HistoryPage(SweepPage):
         """Note the limits as the files hold them, so call it after each read."""
         if not self.ws.changed():
             self.saved = {
-                (step, m.name): m.bound
+                (step, m.name): m.in_force.bound
                 for step, row in self.sequence.rows.items()
                 for m in row.measures
             }
@@ -149,6 +149,7 @@ class HistoryPage(SweepPage):
         self._in_place(step, "tk-past", lambda: self._under_limit(step, m))
 
     def _under_limit(self, step: str, m: data.Measure) -> None:
+        m = m.in_force
         line, history = self._history(step, m)
         found = self._judged(m, history)
         swept = self.sequence.rows[step].loops
@@ -182,12 +183,13 @@ class HistoryPage(SweepPage):
                 with el("div", "tk-ln1"):
                     el("b", "", m.name)
                     with el("span", "tk-hsaid"):
-                        el("span", "tk-mute", _limit_words(m))
+                        el("span", "tk-mute", _limit_words(m.in_force))
                         show_limits = lambda: self.frame.panel.select("lim")  # noqa: E731
                         button("Change", show_limits, ghost=True, small=True)
                 self._in_place(row.name, "tk-past", lambda m=m: self._history_block(row, m))
 
     def _history_block(self, row: data.Row, m: data.Measure) -> None:
+        m = m.in_force
         line, history = self._history(row.name, m)
         found = self._judged(m, history)
         if not line and not found.marks:

@@ -475,7 +475,7 @@ class SequenceEditorPage(HistoryPage):
                     el("span", f"tk-chip tk-{tone}", text)
                 if summary:
                     measures = now.measures if now else []
-                    blue = len(measures) == 1 and measures[0].shade == "part"
+                    blue = len(measures) == 1 and measures[0].in_force.shade == "part"
                     el("span", "tk-from-part" if blue else "tk-mute", summary)
                 el("span", "tk-chev tk-mute", "▾")
 
@@ -501,6 +501,10 @@ class SequenceEditorPage(HistoryPage):
                 pending=self.pending,
                 broken=self.broken_now,
             )
+            if row.profile_sweep:
+                changed = f"profile {row.profile_sweep} changes this"
+                text, tone = said or ("", "")
+                said = (f"{text}, {changed}" if text else changed), tone
             if said:
                 found.append((said[0], said[1], said[0]))
         return found
@@ -1029,7 +1033,7 @@ class SequenceEditorPage(HistoryPage):
 
 def _shape(row: data.Row) -> tuple[Any, ...]:
     """What of a row decides which elements it is drawn with; the rest is kept current."""
-    cells = tuple((m.name, m.typed, bool(m.text)) for m in row.measures)
+    cells = tuple((m.name, m.in_force.typed, bool(m.in_force.text)) for m in row.measures)
     return row.name, row.section, row.kind, row.skipped, row.no_limits, cells
 
 

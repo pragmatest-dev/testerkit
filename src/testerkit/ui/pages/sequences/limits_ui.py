@@ -76,11 +76,11 @@ class LimitsPage(EditorPage):
 
     def _measure_cells(self, step: str, key: str, index: int) -> None:
         """The cells of one measurement: its name, low, high and unit."""
-        shown = self.sequence.rows[step].measures[index]
-        name = shown.name
+        measure = self.sequence.rows[step].measures[index]
+        shown, name = measure.in_force, measure.name
 
         def now() -> data.Measure:
-            return self.sequence.rows[step].measures[index]
+            return self.sequence.rows[step].measures[index].in_force
 
         with el("span", "tk-hp tk-col tk-cel") as holder:
             holder.props["data-col"] = "name"
@@ -130,8 +130,9 @@ class LimitsPage(EditorPage):
                     ui.label()
 
         def sync() -> None:
+            own = self.sequence.rows[step].measures[index]
             m = now()
-            _renameable(named, m.own or m.pending)
+            _renameable(named, own.own or own.pending)
             named.set_value(m.name)
             _title(named.element, m.line)
             style = f"tk-from-{m.shade}" if m.shade else ""
@@ -221,14 +222,15 @@ class LimitsPage(EditorPage):
                 line = why(note)
                 if note == m.unknown:
                     line.classes("tk-warn")
-            if m.source in ("test", "sequence") and not (m.own or m.pending):
+            if m.source in ("test", "sequence") and not (m.own or m.pending or m.profiled):
                 _shade(why(m.line), m)
             self._layers(step, m)
 
     def _past_block(self, step: str, m: data.Measure) -> None:
         """The strip under a limit."""
-        if m.low or m.high:
-            limit_strip(number_of(m.low), number_of(m.high))
+        shown = m.in_force
+        if shown.low or shown.high:
+            limit_strip(number_of(shown.low), number_of(shown.high))
 
     def _form_choice(self, step: str, m: data.Measure) -> None:
         offered = {"": "No limit"} if not m.shown_form else {}
@@ -319,11 +321,24 @@ class LimitsPage(EditorPage):
 
     def _layers(self, step: str, m: data.Measure) -> None:
         """What states the limit, the one in force on top, and the way back."""
-        if not (m.own or m.pending):
+        over = m.profiled
+        if not (m.own or m.pending or over):
             return
         with el("div", "tk-layers"):
+            if over:
+                el("span", "tk-mute", f"set by profile {over.profile}")
+                said = over.text.removesuffix(f", set by profile {over.profile}")
+                _shade(el("b", "tk-one tk-under", said), over)
+                if not (m.own or m.pending):
+                    if m.source:  # what it replaces
+                        layers = {"part": "part", "test": "test code"}
+                        layer = layers.get(m.source, "whole sequence")
+                        el("span", "tk-mute", layer)
+                        el("s", "tk-mute tk-one tk-under", m.line.partition(": ")[2])
+                    return
             el("span", "tk-mute", "this step" if m.own else "")
-            _shade(el("b", "tk-one", m.line.partition(": ")[2] if m.own else ""), m)
+            words = m.line.partition(": ")[2] if m.own else ""
+            _shade(el("s" if over else "b", "tk-one", words), m)
             gone = m.pending or (not m.restores and bool(m.unknown))
             with hit("tk-lk", lambda: self._change(lambda e: e.limit_reset(step, m.name))) as back:
                 ui.label("× remove" if gone else "↺")
