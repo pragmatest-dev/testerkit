@@ -475,6 +475,8 @@ def visible_fixtures(
     class_name: str | None,
     root: Path,
     on_file: Callable[[Path | None], None] | None = None,
+    *,
+    read: Callable[[Path], TestSource] = TestSource,
 ) -> frozenset[str]:
     """The fixtures a test of *source* can ask for, as far as the files show: TesterKit's and
     pytest's own, the file's and class's, and each ``conftest.py`` above it up to *root*."""
@@ -489,7 +491,7 @@ def visible_fixtures(
             if on_file is not None:
                 on_file(conftest)
             try:
-                fixtures |= fixture_names(parse_file(conftest).body)
+                fixtures |= fixture_names(read(conftest).tree.body)
             except (OSError, SyntaxError, ValueError):
                 pass  # pytest reports a conftest.py it cannot load
     return frozenset(fixtures)
@@ -693,6 +695,8 @@ def _stand_in(signature: inspect.Signature) -> Callable[..., None]:
 def source_loader(
     root: Path,
     on_file: _Read = lambda _: None,
+    *,
+    read: Callable[[Path], TestSource] = TestSource,
 ) -> Callable[[CodeStep], tuple[Callable[..., Any] | None, CodeLayers]]:
     """A ``load_test`` for ``check_sequence`` that reads each step's test and runs nothing.
 
@@ -722,7 +726,7 @@ def source_loader(
         source = sources.get(file)
         if source is None:
             try:
-                source = sources[file] = TestSource(file)
+                source = sources[file] = read(file)
             except (OSError, SyntaxError, ValueError) as exc:
                 if isinstance(exc, SyntaxError):
                     exc.filename = str(file)
@@ -734,7 +738,7 @@ def source_loader(
             return None, CodeLayers(partial=True)
         code = code_layers(function.markers, step.test)
         code.partial = not (function.markers_read and function.signature_read)
-        code.fixtures = visible_fixtures(source, function.class_name, root, on_file)
+        code.fixtures = visible_fixtures(source, function.class_name, root, on_file, read=read)
         return _stand_in(function.signature) if function.signature_read else None, code
 
     return load

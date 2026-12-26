@@ -11,6 +11,8 @@ import inspect
 import re
 from collections.abc import Callable, Collection
 from collections.abc import Sequence as Listed
+from functools import cached_property
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -27,6 +29,7 @@ from testerkit.execution.sequence import (
 )
 from testerkit.execution.test_source import (
     TestFunction,
+    TestSource,
     module_file,
     read_source,
     source_loader,
@@ -130,9 +133,17 @@ class Project:
     """What the sequence editor needs of the project's other files, unsaved changes
     included."""
 
-    def __init__(self, workspace: Workspace) -> None:
+    def __init__(
+        self,
+        workspace: Workspace,
+        sequence_id: str = "",
+        source: Callable[[Path], TestSource] = read_source,
+    ) -> None:
         self.workspace = workspace
         self.root = workspace.root
+        self.sequence_id = sequence_id
+        self.source = source
+        """How a test file is read."""
         with workspace.reading():
             self.parts: list[PartDefinition] = sorted(
                 store.scan_parts(project_root=self.root).items, key=lambda p: p.id or ""
@@ -153,6 +164,14 @@ class Project:
             }
         )
         self.roles = sorted({role for station in stations for role in station.instruments})
+
+    @cached_property
+    def sequences(self) -> tuple[dict[str, dict[str, Any]], set[str]]:
+        """What the project's other sequences state, and the names of those that load."""
+        with self.workspace.reading():
+            stated = folder_contents(self.workspace, "sequences", but=self.sequence_id)
+            loaded = {s.id for s in store.scan_sequences(project_root=self.root).items if s.id}
+        return stated, loaded
 
     def named_by(self, id: str) -> list[str]:
         """The places that name the sequence, which a rename would break."""
@@ -208,7 +227,7 @@ class Sequence:
         self.layers_of: dict[str, dict[str, list[tuple[str, Any]]]] = {}
         self.all: dict[str, Any] = workspace.content("sequence", id)
         self.word = "main" if "main" in self.all else "steps"
-        self._load = source_loader(workspace.root)
+        self._load = source_loader(workspace.root, read=project.source)
         self._code: dict[str, CodeLayers] = {}
         self.steps: dict[str, dict[str, Any]] = {}
         self.paths: dict[str, tuple[str, int]] = {}
@@ -298,7 +317,7 @@ class Sequence:
             file = module_file(target, self.ws.root)
             if file is None:
                 return None
-            function, certain = read_source(file).find(target, rest)
+            function, certain = self.project.source(file).find(target, rest)
         except (LookupError, OSError, SyntaxError, ValueError):
             return None  # the check says what is wrong
         return function if certain else None
@@ -368,7 +387,7 @@ class Sequence:
             func, code = None, CodeLayers(partial=True)
         arguments = None if func is None else set(inspect.signature(func).parameters)
         sweeps = None if arguments is None or "vectors" in arguments else arguments
-        found = names_in_code(self.ws.root, offer.ref)
+        found = names_in_code(self.ws.root, offer.ref, read=self.project.source)
         measured = {n.name for n in found.names} | set(code.limits)
         known = bool(measured) and not (found.has_built_names or found.problem or code.partial)
         return Fits(

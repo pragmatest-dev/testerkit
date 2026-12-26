@@ -142,7 +142,7 @@ def measures(
     ):
         for name, entry in entries.items():
             layers.setdefault(name, []).append((source, entry))
-    found = names_in_code(sequence.ws.root, runs)
+    found = names_in_code(sequence.ws.root, runs, read=sequence.project.source)
     in_code = {n.name: n for n in found.names}
     names = list(in_code)
     for name, stated in layers.items():

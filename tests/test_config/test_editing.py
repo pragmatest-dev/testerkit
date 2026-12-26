@@ -533,3 +533,126 @@ def test_edits_of_one_change_are_made_one_after_another(project: Path) -> None:
         work.change("half", [put(0, 30), put(7, 1)])
     assert work.text("part", "rows") == text
     assert work.undo() == "both" and not work.changed()
+
+
+_COMMENTED = """\
+# A board.
+name: Rail board
+description: rev A   # beside the description
+
+pins:
+  # above VIN
+  VIN:
+    designator: TP1
+    net: VIN_5V   # input
+  # between the pins
+  VOUT:
+    designator: TP2
+    # above the net
+    net: VOUT_3V3
+    # below the net
+  GND: {designator: TP3, net: GND}   # one line
+buses:
+  i2c:
+    - VIN
+    - VOUT   # second
+    # below the list
+"""
+
+
+def _set(path: tuple, value: object) -> SetValue:
+    return SetValue(kind="part", id="commented", path=path, value=value)
+
+
+def _gone(*path: str | int) -> RemoveValue:
+    return RemoveValue(kind="part", id="commented", path=path)
+
+
+_RUNS = {
+    "two values": [_set(("name",), "Board"), _set(("pins", "VIN", "net"), "V5")],
+    "both halves of a pair": [
+        _set(("pins", "VIN", "designator"), "J1"),
+        _set(("pins", "VIN", "net"), "V5"),
+    ],
+    "beside comments": [_set(("description",), "rev B"), _set(("pins", "VIN", "net"), "V5")],
+    "comment above and below": [
+        _set(("pins", "VOUT", "net"), "V33"),
+        _set(("pins", "VOUT", "designator"), "J2"),
+    ],
+    "a one-line map": [
+        _set(("pins", "GND", "net"), "AGND"),
+        _set(("pins", "GND", "designator"), "J3"),
+    ],
+    "new keys": [_set(("pins", "VIN", "type"), "power"), _set(("pins", "VOUT", "type"), "signal")],
+    "a new map then into it": [
+        _set(("pins", "EN"), {"designator": "TP4"}),
+        _set(("pins", "EN", "net"), "EN"),
+    ],
+    "remove a key": [_gone("pins", "VIN", "net"), _set(("pins", "VOUT", "net"), "V33")],
+    "remove the key under a comment": [_gone("pins", "VOUT", "net"), _set(("name",), "Board")],
+    "remove an entry with comments": [_gone("pins", "VOUT"), _set(("name",), "Board")],
+    "a list item removed, another set": [
+        _gone("buses", "i2c", 0),
+        _set(("buses", "i2c", 0), "SDA"),
+        _set(("buses", "i2c", 1), "SCL"),
+    ],
+    "a key removed and set around others": [
+        _gone("description"),
+        _set(("name",), "Board"),
+        _gone("pins"),
+        _set(("pins",), {"VIN": {"designator": "TP1"}}),
+        _set(("description",), "rev C"),
+    ],
+    "remove then add": [_gone("description"), _set(("description",), "rev C")],
+    "list items": [_set(("buses", "i2c", 0), "GND"), _set(("buses", "i2c", 2), "VOUT")],
+    "remove a list item": [_gone("buses", "i2c", 0), _set(("buses", "i2c", 0), "GND")],
+    "remove every list item": [_gone("buses", "i2c", 0), _gone("buses", "i2c", 0)],
+    "remove every key of a map": [
+        _gone("pins", "VIN", "designator"),
+        _gone("pins", "VIN", "net"),
+        _set(("pins", "VIN", "designator"), "J1"),
+    ],
+    "an edit that changes nothing": [_set(("name",), "Rail board"), _set(("name",), "Board")],
+    "back to what it was": [_set(("name",), "Board"), _set(("name",), "Rail board")],
+    "a whole map over comments": [
+        _set(("pins", "VIN"), {"designator": "J1"}),
+        _set(("name",), "Board"),
+    ],
+}
+
+
+def _outcome(project: Path, edits: list, *, one_by_one: bool) -> str:
+    work = Workspace(project)
+    work.open("part", "commented")
+    try:
+        if one_by_one:
+            for edit in edits:
+                work.change("one", [edit])
+        else:
+            work.change("all", edits)
+    except ConfigError as exc:
+        return f"refused: {exc.problem}"
+    return work.text("part", "commented")
+
+
+@pytest.mark.parametrize("name", _RUNS)
+def test_a_run_of_edits_reads_as_if_made_one_after_another(project: Path, name: str) -> None:
+    (project / "parts" / "commented.yaml").write_text(_COMMENTED)
+    edits = _RUNS[name]
+    assert _outcome(project, edits, one_by_one=False) == _outcome(project, edits, one_by_one=True)
+
+
+def test_a_run_of_edits_is_patched_once(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (project / "parts" / "commented.yaml").write_text(_COMMENTED)
+    patches: list[None] = []
+    real = store.patched_definition_text
+    monkeypatch.setattr(
+        store, "patched_definition_text", lambda *a: patches.append(None) or real(*a)
+    )
+    work = Workspace(project)
+    work.open("part", "commented")
+    work.change("two", _RUNS["two values"])
+    assert len(patches) == 1
+    patches.clear()
+    work.change("lost", _RUNS["remove an entry with comments"])
+    assert len(patches) > 1  # a comment would go, so they are made one by one

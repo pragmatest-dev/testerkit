@@ -49,9 +49,9 @@ class FileEditor:
         """Make one change; it is said only when it changed something. With ``copied_from``
         the change copies what that base states into this file, and how much is said. A value
         that can never be right is refused."""
-        self.refuse_impossible(label, edits)
+        trial = self.refuse_impossible(label, edits)
         before = self.ws.text(self.kind, self.id)
-        if self.ws.change(label, edits):
+        if trial is not None and self.ws.take(label, trial):
             after = self.ws.text(self.kind, self.id)
             lost = Counter(store.definition_comments(before))
             lost -= Counter(store.definition_comments(after))
@@ -62,16 +62,17 @@ class FileEditor:
                 self.said += f". {lines} copied into this file from {copied_from}"
             self.said += _lost(list(lost.elements()))
 
-    def refuse_impossible(self, label: str, edits: list[Edit]) -> None:
+    def refuse_impossible(self, label: str, edits: list[Edit]) -> Workspace | None:
         """Refuse a change that gives the file a value that can never be right. One the file
-        already holds refuses nothing, so it can be opened and repaired."""
+        already holds refuses nothing, so it can be opened and repaired. Returns a copy of
+        the workspace with the change made; None for no edits."""
         if not edits:
-            return
+            return None
         trial = self.ws.copy()
         trial.change(label, edits)
         found = impossible(trial, self.kind, self.id)
         if not found:
-            return
+            return trial
         # by what is wrong, not where: removing a row moves the ones below it
         had = Counter(e.problem for e in impossible(self.ws, self.kind, self.id))
         for error in found:
@@ -79,6 +80,7 @@ class FileEditor:
                 had[error.problem] -= 1
             elif self.typing_channels or not isinstance(error, EmptyRoute):
                 raise Refused(in_view(error))
+        return trial
 
     def attempt(self, label: str, edits: list[Edit]) -> None:
         """Make one change the file may refuse; a kind that checks first says why."""

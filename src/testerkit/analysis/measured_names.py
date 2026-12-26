@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import logging
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -15,7 +16,12 @@ from pydantic import BaseModel
 
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.data.read_models import InputSetCellsRequest
-from testerkit.execution.test_source import FunctionNode, module_file, read_source
+from testerkit.execution.test_source import (
+    FunctionNode,
+    TestSource,
+    module_file,
+    read_source,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +68,9 @@ class MeasuredNames(BaseModel):
     problem: str | None = None
 
 
-def names_in_code(project_root: Path, test: str) -> CodeNames:
+def names_in_code(
+    project_root: Path, test: str, *, read: Callable[[Path], TestSource] = read_source
+) -> CodeNames:
     """The names ``verify`` and ``measure`` record in the test a step's ``test:`` names, and in
     the functions of the same file that it calls."""
     target, _, rest = test.partition("::")
@@ -70,7 +78,7 @@ def names_in_code(project_root: Path, test: str) -> CodeNames:
         file = module_file(target, project_root)
         if file is None:
             return CodeNames(problem=f"{target} is not Python source")
-        source = read_source(file)
+        source = read(file)
         function, _ = source.find(target, rest)
         if function is None:
             raise LookupError(f"{target} has no function {rest!r}")

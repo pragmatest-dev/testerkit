@@ -27,10 +27,12 @@ def file_content(workspace: Workspace, path: Path) -> dict[str, Any] | None:
         return None
 
 
-def folder_contents(workspace: Workspace, folder: str) -> dict[str, dict[str, Any]]:
+def folder_contents(
+    workspace: Workspace, folder: str, *, but: str = ""
+) -> dict[str, dict[str, Any]]:
     """By file name, what each definition file of one of the project's folders states."""
     directory = workspace.root / folder
     paths = set(store.definition_files(directory, project_root=workspace.root))
     paths |= {f.path for f in workspace.changed() if f.path.is_relative_to(directory)}
-    found = {path.stem: file_content(workspace, path) for path in sorted(paths)}
+    found = {p.stem: file_content(workspace, p) for p in sorted(paths) if p.stem != but}
     return {name: content for name, content in found.items() if content is not None}

@@ -10,13 +10,16 @@ The working copy of a file is what the file itself states: a value it inherits t
 
 from __future__ import annotations
 
+import copy
 import os
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
 from functools import partial
+from itertools import groupby
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, Field
 
@@ -41,6 +44,7 @@ __all__ = [
     "SaveBlockedError",
     "SetValue",
     "Workspace",
+    "file_stamp",
 ]
 
 KeyPath = tuple[str | int, ...]
@@ -169,13 +173,14 @@ class _Doc:
 
 _Key = tuple[FileType, str]
 
+_ValueEdit = SetValue | RemoveValue
 _Stamp = tuple[int, int, int, int]
 # The files whose content a check can depend on, and the folders that are never looked in.
 _CHECKED_SUFFIXES = (".py", ".yaml", ".yml", ".so", ".pyd")
 _UNWATCHED = frozenset({".git", "__pycache__", "node_modules"})
 
 
-def _stamp(path: str | Path) -> _Stamp | None:
+def file_stamp(path: str | Path) -> _Stamp | None:
     """What changes when the file at *path* does; ``None`` for no file."""
     try:
         found = os.stat(path)
@@ -214,7 +219,7 @@ def _project_stamps(root: Path) -> dict[str, _Stamp | None]:
                     found[entry.path] = None
                     folders.append(entry.path)
             elif entry.name.endswith(_CHECKED_SUFFIXES):
-                found[entry.path] = _stamp(entry.path)
+                found[entry.path] = file_stamp(entry.path)
     return found
 
 
@@ -230,7 +235,7 @@ class _Seen:
         if path is None:
             self.complete = False
         else:
-            self.stamps.setdefault(path, _stamp(path))
+            self.stamps.setdefault(path, file_stamp(path))
 
 
 @dataclass
@@ -249,7 +254,7 @@ class _Unchanged:
         return (
             self.project == project
             and self.stale == stale
-            and all(_stamp(path) == stamp for path, stamp in self.read.items())
+            and all(file_stamp(path) == stamp for path, stamp in self.read.items())
         )
 
 
@@ -382,7 +387,7 @@ class Workspace:
     # -- changes ----------------------------------------------------------
 
     def change(self, label: str, edits: Sequence[Edit]) -> bool:
-        """Make *edits*, to one file or several, one after another, as one undo step.
+        """Make *edits*, to one file or several, in order, as one undo step.
 
         Returns whether they changed any text; when they did not, there is no new step.
 
@@ -393,16 +398,16 @@ class Workspace:
                 Nothing is changed.
         """
         texts: dict[_Key, str | None] = {}
-        for edit in edits:
-            key = (edit.kind, edit.id)
+        for key, run in groupby(edits, lambda edit: (edit.kind, edit.id)):
             doc, current = self._present(*key)
             text = texts.get(key) or current
-            if isinstance(edit, RenameKey):
-                texts[key] = store.renamed_key_text(text, edit.path, edit.name, doc.path)
-            else:
-                data = store.parse_definition_text(text, doc.path)
-                _apply(data, edit, doc.path)
-                texts[key] = store.patched_definition_text(text, data, doc.path)
+            for renaming, found in groupby(run, lambda edit: isinstance(edit, RenameKey)):
+                if renaming:
+                    for edit in cast(Iterator[RenameKey], found):
+                        text = store.renamed_key_text(text, edit.path, edit.name, doc.path)
+                else:
+                    text = _changed(text, list(cast(Iterator[_ValueEdit], found)), doc.path)
+            texts[key] = text
         return self._commit(label, texts)
 
     @property
@@ -435,6 +440,23 @@ class Workspace:
         """The files that the next :meth:`undo` (or :meth:`redo`) would change."""
         steps = self._redo if redo else self._undo
         return list(steps[-1].before) if steps else []
+
+    def take(self, label: str, trial: Workspace) -> bool:
+        """Make the changes of *trial*, a :meth:`copy` of this one, here as one undo step,
+        without writing them a second time. Returns whether any text changed."""
+        for key, doc in trial._docs.items():
+            self._docs.setdefault(key, replace(doc, text=doc.original))
+        return self._commit(label, {key: doc.text for key, doc in trial._docs.items()})
+
+    def state_besides(self, kind: FileType, id: str) -> object:
+        """What the loaders read, the file of (*kind*, *id*) left out: equal to an earlier
+        answer while no other file of the project changed, on disk or unsaved."""
+        unsaved = {
+            doc.path: doc.text
+            for key, doc in self._docs.items()
+            if key != (kind, id) and doc.change != "unchanged"
+        }
+        return _project_stamps(self.root), unsaved
 
     def copy(self) -> Workspace:
         """The same unsaved changes and history, to change apart from these."""
@@ -722,7 +744,58 @@ class Workspace:
             doc.disk = store.write_definition_text(doc.path, doc.text, original=doc.disk)
 
 
-def _apply(data: dict[str, Any], edit: SetValue | RemoveValue, file: Path) -> None:
+def _changed(text: str, edits: list[_ValueEdit], file: Path) -> str:
+    """*text* with *edits* made. They are written in one patch where that reads as one
+    after another would; else, and where it is refused or takes a comment with it, one
+    patch is written for each."""
+    if len(edits) > 1 and _reads_alike(text, edits, file):
+        try:
+            once = _patched(text, edits, file)
+        except store.UnwritableChangeError:
+            pass
+        else:
+            kept = Counter(store.definition_comments(once))
+            if not Counter(store.definition_comments(text)) - kept:
+                return once
+    for edit in edits:
+        text = _patched(text, [edit], file)
+    return text
+
+
+def _reads_alike(text: str, edits: list[_ValueEdit], file: Path) -> bool:
+    """Whether one patch writes *edits* as one patch each would. So it is for values written
+    over plain ones and for new entries, each at a place of its own. A removal, a map or list
+    that is written over, and two edits of one place can come out another way."""
+    data = store.parse_definition_text(text, file)
+    taken: list[KeyPath] = []
+    for edit in edits:
+        if isinstance(edit, RemoveValue):
+            return False
+        for place in taken:
+            depth = min(len(place), len(edit.path))
+            if edit.path[:depth] == place[:depth]:
+                return False
+        taken.append(edit.path)
+        holder: Any = data
+        for step in edit.path:
+            try:
+                holder = holder[step]
+            except (KeyError, IndexError, TypeError):
+                break  # a new entry
+        else:
+            if isinstance(holder, dict | list) or isinstance(edit.value, dict | list):
+                return False
+    return True
+
+
+def _patched(text: str, edits: list[_ValueEdit], file: Path) -> str:
+    data = store.parse_definition_text(text, file)
+    for edit in edits:
+        _apply(data, copy.deepcopy(edit), file)  # a later edit can change what one set
+    return store.patched_definition_text(text, data, file)
+
+
+def _apply(data: dict[str, Any], edit: _ValueEdit, file: Path) -> None:
     """Make *edit* in *data*, a file's content."""
 
     def refuse(problem: str, fix: str) -> ConfigError:

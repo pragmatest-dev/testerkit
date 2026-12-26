@@ -34,6 +34,7 @@ from testerkit.ui.editor.page import open_page
 from testerkit.ui.editor.values import UNITS, as_map, count_text, unit_text
 from testerkit.ui.pages.sequences import editor_data as data
 from testerkit.ui.pages.sequences import library, params, question
+from testerkit.ui.pages.sequences.kept import Kept
 from testerkit.ui.pages.sequences.limits_ui import LimitsPage
 
 _GROUPS = {"test": "Tests", "action": "Actions", "call": "Sequences", "prompt": "Operator"}
@@ -69,6 +70,7 @@ class SequenceEditorPage(LimitsPage):
         self.ticked: set[str] = set()
         self.offers: dict[str, library.Offer] = {}
         """What can be added, by ``kind|ref``."""
+        self.kept = Kept()
         self.addlist: AddList | None = None
         self.new_param = ""
         """A param typed into "Add a param" that waits for its value."""
@@ -90,7 +92,7 @@ class SequenceEditorPage(LimitsPage):
         self.sequence = data.Sequence(
             self.ws,
             self.id,
-            data.Project(self.ws),
+            self.kept.project(self.ws, self.id),
             unwritten=self.unwritten,
             recorded=self.recorded,
         )
