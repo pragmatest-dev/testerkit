@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import ast
 import functools
+import importlib
+import importlib.machinery
 import inspect
 import sys
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
@@ -30,6 +32,8 @@ __all__ = [
     "TestFunction",
     "TestSource",
     "arguments_of",
+    "find_class",
+    "visible_fixtures",
     "fixture_names",
     "functions_in",
     "module_file",
@@ -458,6 +462,31 @@ def _plugin_fixtures() -> frozenset[str]:
     return frozenset(names)
 
 
+def visible_fixtures(
+    source: TestSource,
+    class_name: str | None,
+    root: Path,
+    on_file: Callable[[Path | None], None] | None = None,
+) -> frozenset[str]:
+    """The fixtures a test of *source* can ask for, as far as the files show: TesterKit's and
+    pytest's own, the file's and class's, and each ``conftest.py`` above it up to *root*."""
+    fixtures = _plugin_fixtures() | fixture_names(source.tree.body)
+    for owner in source.classes:
+        if owner.name == class_name:
+            fixtures |= fixture_names(owner.body)
+    root = root.resolve()
+    for folder in source.path.resolve().parents:
+        conftest = folder / "conftest.py"
+        if folder.is_relative_to(root) and conftest.is_file():
+            if on_file is not None:
+                on_file(conftest)
+            try:
+                fixtures |= fixture_names(parse_file(conftest).body)
+            except (OSError, SyntaxError, ValueError):
+                pass  # pytest reports a conftest.py it cannot load
+    return frozenset(fixtures)
+
+
 def arguments_of(
     function: TestFunction,
     root: Path,
@@ -471,19 +500,7 @@ def arguments_of(
     *given* are the names the step's ``params:`` and ``sweeps:`` set, *roles* those its
     ``roles:`` set, *station_roles* the roles of the stations and of the sequence.
     """
-    source = TestSource(function.file)
-    fixtures = _plugin_fixtures() | fixture_names(source.tree.body)
-    for owner in source.classes:
-        if owner.name == function.class_name:
-            fixtures |= fixture_names(owner.body)
-    root = root.resolve()
-    for folder in function.file.resolve().parents:
-        conftest = folder / "conftest.py"
-        if folder.is_relative_to(root) and conftest.is_file():
-            try:
-                fixtures |= fixture_names(parse_file(conftest).body)
-            except (OSError, SyntaxError, ValueError):
-                pass  # pytest reports a conftest.py it cannot load
+    fixtures = visible_fixtures(TestSource(function.file), function.class_name, root)
 
     def kind(argument: Argument) -> Literal["value", "fixture", "role", "unknown"]:
         if argument.name in roles:
@@ -541,6 +558,120 @@ def module_file(target: str, root: Path) -> Path | None:
     return file.resolve() if file else None
 
 
+_Read = Callable[[Path | None], None]
+"""Told each file an answer depends on before it is read, or ``None`` for an answer that no
+file's change would show."""
+
+
+def _in_project(path: Path, root: Path) -> bool:
+    path = path.resolve()
+    return path.is_relative_to(root.resolve()) and "site-packages" not in path.parts
+
+
+def _makes_modules(file: Path | None) -> bool:
+    """Whether a package's ``__init__.py`` may give it modules that no file shows."""
+    if file is None:
+        return False
+    try:
+        text = file.read_bytes()
+    except OSError:
+        return True
+    return b"__path__" in text or b"sys.modules" in text
+
+
+def _project_module(module_path: str, root: Path, on_file: _Read) -> Path | None:
+    """The source file of a driver's module when it is the project's own; ``None`` when it is
+    installed or cannot be read for certain.
+
+    Raises:
+        ModuleNotFoundError: importing it from *root* would certainly fail.
+    """
+    first, *rest = module_path.split(".")
+    if first in sys.builtin_module_names:
+        return None
+    importlib.invalidate_caches()
+    spec = importlib.machinery.PathFinder.find_spec(first, [str(root), *sys.path])
+    for finder in sys.meta_path if spec is None else ():
+        find = getattr(finder, "find_spec", None)
+        spec = find(first, None) if find else None
+        if spec is not None:
+            break
+    if spec is None:
+        on_file(None)  # an install gives it
+        raise ModuleNotFoundError(f"No module named {first!r}")
+    file = Path(spec.origin) if spec.origin and spec.origin.endswith(".py") else None
+    folders = [Path(entry) for entry in spec.submodule_search_locations or ()]
+    places = folders or ([file] if file else [])
+    if not places or not all(_in_project(place, root) for place in places):
+        for place in places:
+            on_file(place)
+        return None
+    name = first
+    for part in rest:
+        if not folders:
+            raise ModuleNotFoundError(f"No module named '{name}.{part}'; {name!r} is not a package")
+        name = f"{name}.{part}"
+        packages = [folder / part for folder in folders if (folder / part).is_dir()]
+        regular = next((p for p in packages if (p / "__init__.py").is_file()), None)
+        module = next((f for folder in folders if (f := folder / f"{part}.py").is_file()), None)
+        compiled = [*importlib.machinery.EXTENSION_SUFFIXES, ".pyc"]
+        if regular is not None:
+            file, folders = regular / "__init__.py", [regular]
+        elif any((folder / f"{part}{end}").is_file() for folder in folders for end in compiled):
+            return None
+        elif module is not None:
+            file, folders = module, []
+        elif packages:
+            file, folders = None, packages
+        elif _makes_modules(file):
+            return None
+        else:
+            raise ModuleNotFoundError(f"No module named {name!r}")
+    return file
+
+
+# What can give a module a name that its text does not show.
+_HIDDEN_NAMES = frozenset({"setattr", "exec", "eval", "vars", "globals"})
+
+
+def _hides_names(tree: ast.Module) -> bool:
+    return any(
+        isinstance(node, ast.Global)
+        or (isinstance(node, ast.Name) and node.id in _HIDDEN_NAMES)
+        or (isinstance(node, ast.Attribute) and node.attr in ("modules", "__dict__"))
+        for node in ast.walk(tree)
+    )
+
+
+def find_class(driver_path: str, root: Path, on_file: _Read = lambda _: None) -> None:
+    """Look for the class of a ``package.module.Class`` driver in the project's code, running
+    none of it. An installed module, and one that cannot be read for certain, is not judged.
+
+    Raises:
+        ImportError, AttributeError, ValueError: what importing it would certainly raise.
+    """
+    module_path, class_name = driver_path.rsplit(".", 1)
+    if not module_path or module_path.startswith("."):
+        return
+    file = _project_module(module_path, root, on_file)
+    if file is None:
+        return
+    on_file(file)
+    try:
+        tree = parse_file(file)
+    except (OSError, SyntaxError, ValueError):
+        return
+    scope = _Scope(tree.body)
+    if class_name in scope.names or scope.dynamic or _hides_names(tree):
+        return
+    folder = file.parent
+    if file.name == "__init__.py" and (
+        (folder / f"{class_name}.py").is_file() or (folder / class_name).is_dir()
+    ):
+        return
+    raise AttributeError(f"module {module_path!r} has no attribute {class_name!r}")
+
+
 def _stand_in(signature: inspect.Signature) -> Callable[..., None]:
     """A function with a test's signature, for the checks that read it."""
 
@@ -553,11 +684,12 @@ def _stand_in(signature: inspect.Signature) -> Callable[..., None]:
 
 def source_loader(
     root: Path,
+    on_file: _Read = lambda _: None,
 ) -> Callable[[CodeStep], tuple[Callable[..., Any] | None, CodeLayers]]:
     """A ``load_test`` for ``check_sequence`` that reads each step's test and runs nothing.
 
     What it cannot read is ``CodeLayers.partial``, and no function when the arguments are not
-    known. Each file is read once.
+    known. Each file is read once. *on_file* is told what the answers depend on.
     """
     # The plugin package imports the run's hooks, which import a user of this module.
     from testerkit.pytest_plugin.step_code import code_layers
@@ -566,9 +698,19 @@ def source_loader(
 
     def load(step: CodeStep) -> tuple[Callable[..., Any] | None, CodeLayers]:
         target, _, rest = step.test.partition("::")
-        file = module_file(target, root)
+        by_path = "/" in target or target.endswith(".py")
+        if by_path:
+            on_file((root / target).resolve())
+        try:
+            file = module_file(target, root)
+        except LookupError:
+            if not by_path:
+                on_file(None)
+            raise
         if file is None:
+            on_file(None)
             return None, CodeLayers(partial=True)
+        on_file(file)
         source = sources.get(file)
         if source is None:
             try:
@@ -576,7 +718,7 @@ def source_loader(
             except (OSError, SyntaxError, ValueError) as exc:
                 if isinstance(exc, SyntaxError):
                     exc.filename = str(file)
-                how = "does not import" if "/" in target or target.endswith(".py") else None
+                how = "does not import" if by_path else None
                 problem = f"{target} {how}" if how else f"no module {target}"
                 raise LookupError(f"{problem}: {exc}") from exc
         function, certain = source.find(target, rest)
@@ -584,6 +726,7 @@ def source_loader(
             return None, CodeLayers(partial=True)
         code = code_layers(function.markers, step.test)
         code.partial = not (function.markers_read and function.signature_read)
+        code.fixtures = visible_fixtures(source, function.class_name, root, on_file)
         return _stand_in(function.signature) if function.signature_read else None, code
 
     return load

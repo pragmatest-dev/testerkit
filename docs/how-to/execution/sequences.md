@@ -70,7 +70,7 @@ A sequence can carry a `description:` at the top of the file, shown by `testerki
 
 `auto_answers` is described under [Answer prompts in CI](operator-prompts.md#answer-prompts-in-ci).
 
-`testerkit validate sequences/buck.yaml` checks the file, imports each step's test to confirm it resolves and has an argument for each of the step's `params:`, and prints a preview line for every step that loops ([`testerkit validate`](../../reference/cli.md#testerkit-validate)):
+`testerkit validate sequences/buck.yaml` checks the file, imports each step's test to confirm it resolves and has an argument for each of the step's `params:` and `sweeps:` names, and prints a preview line for every step that loops ([`testerkit validate`](../../reference/cli.md#testerkit-validate)):
 
 ```text
 sequences/buck.yaml OK
@@ -581,7 +581,15 @@ The preview works out each pass with the values that pass has: a sweep can depen
   a: 8 vectors = 3 (top=2) + 5 (top=4)
 ```
 
-`testerkit validate` checks prompt steps and call steps too: a prompt step's message placeholders and stand-in, and a call's `params:` and `sweeps:` against the called sequence. A swept prompt step or call step gets a preview line like any other. It also reports a `requires:` that names no step, and a `roles:` target that is not a role of the station a run would use. That station is the one `pytest` would choose ([how one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen)); when nothing chooses one, it checks every station a run could select. When the project has a `default_profile`, `validate` applies that [profile](profiles.md)'s `roles:` mapping first, as a run does. It does not check a `sweeps:` key or a fixture against the test's arguments, or whether the test uses a re-pointed role; `pytest` reports those as load errors before any step runs. `testerkit validate` with no path also reports a `default_sequence` in `testerkit.yaml` that names no sequence file.
+`testerkit validate` checks prompt steps and call steps too: a prompt step's message placeholders and stand-in, and a call's `params:` and `sweeps:` against the called sequence. A swept prompt step or call step gets a preview line like any other. It also reports a `requires:` that names no step, and a `roles:` target that is not a role of the station a run would use. That station is the one `pytest` would choose ([how one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen)); when nothing chooses one, it checks every station a run could select. When the project has a `default_profile`, `validate` applies that [profile](profiles.md)'s `roles:` mapping first, as a run does. It does not check whether the test uses a re-pointed role; `pytest` reports that as a load error before any step runs. `testerkit validate` with no path also reports a `default_sequence` in `testerkit.yaml` that names no sequence file.
+
+It checks each test step against its test. A `params:` or `sweeps:` name the test has no argument for is an error, except a sweep name on a test that takes `vectors`, which walks its sweeps itself. A sweep with no values (`[]`) is an error too. An argument that gets no value (no `params:`, `sweeps:` or `roles:` entry, no default and no fixture) is a `warning:` line, and the file still passes:
+
+```text
+  warning: step 'load': argument `amps` of `tests/test_power.py::test_load` is not a fixture and gets no value; give it one under the step's `params:` (arguments: verify, amps), or give it a default in the test
+```
+
+`validate` looks for fixtures in TesterKit, pytest, the test's file and each `conftest.py` above it, and counts the station's roles. A fixture from another pytest plugin, or one imported from another file, gets the warning although the run finds it. `pytest` knows every fixture, and does not run a sequence in which an argument gets no value.
 
 ## Errors you can expect
 
@@ -602,6 +610,7 @@ A mistake in the sequence file, or in how it meets the tests, is a load error th
 | A prompt `limit:` that cannot judge the answer (any limit on a confirm prompt, or a text or choice prompt's limit without a text `nominal`) | the prompt's type and the limit it takes |
 | A test argument with no value, default or fixture | the file, step and argument |
 | A `params:` or sweep name the test has no argument for | the test's arguments |
+| A sweep with no values (`[]`) | the step and the name to give a value or remove |
 | A sweep generator other than `linear`, `logarithmic` or `repeat`, or a range string | the generator form to write (or the three generators) |
 | A `roles:` target that is not a role of the active station | the station's roles |
 | A fixture wider than function scope that takes a re-pointed role | the fixture to make function-scoped |

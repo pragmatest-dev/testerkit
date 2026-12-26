@@ -132,7 +132,7 @@ class TestAction:
 
     def test_limits_on_an_action_are_refused_as_an_unsupported_key(self) -> None:
         error = _refused(steps=[{"name": "go", "action": T, "limits": {"v": {"low": 1}}}])
-        assert error.field == "steps.0.limits"
+        assert error.field == "steps.go.limits"
         assert "takes no `limits:`" in error.problem
         assert "use `test:`" in (error.fix or "")
 

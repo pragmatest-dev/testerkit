@@ -13,7 +13,8 @@ from __future__ import annotations
 import os
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -22,12 +23,14 @@ from pydantic import BaseModel, Field
 from testerkit import store
 from testerkit.cli.validate import ValidationReport, validate_project
 from testerkit.config_errors import ConfigError
-from testerkit.execution.test_source import source_loader
+from testerkit.execution.sequence import StepVectors
+from testerkit.execution.test_source import find_class, source_loader
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.models.definition_files import SaveResult
 from testerkit.schema_export import FileType
 
 __all__ = [
+    "CheckResult",
     "Edit",
     "EditorProblem",
     "FileSave",
@@ -102,6 +105,15 @@ class EditorProblem(ConfigProblem):
     the file then."""
 
 
+class CheckResult(BaseModel):
+    """What one check of the unsaved changes says. ``warnings`` and ``vectors`` are by file,
+    for the sequences that have any; a file with a problem has neither."""
+
+    problems: list[EditorProblem]
+    warnings: dict[str, list[str]]
+    vectors: dict[str, list[StepVectors]]
+
+
 class SaveBlockedError(ConfigError):
     """The unsaved changes add problems; nothing was written. ``problems`` is all of them."""
 
@@ -157,6 +169,89 @@ class _Doc:
 
 _Key = tuple[FileType, str]
 
+_Stamp = tuple[int, int, int, int]
+# The files whose content a check can depend on, and the folders that are never looked in.
+_CHECKED_SUFFIXES = (".py", ".yaml", ".yml", ".so", ".pyd")
+_UNWATCHED = frozenset({".git", "__pycache__", "node_modules"})
+
+
+def _stamp(path: str | Path) -> _Stamp | None:
+    """What changes when the file at *path* does; ``None`` for no file."""
+    try:
+        found = os.stat(path)
+    except OSError:
+        return None
+    return found.st_mtime_ns, found.st_ctime_ns, found.st_size, found.st_ino
+
+
+def _project_stamps(root: Path) -> dict[str, _Stamp | None]:
+    """A stamp of every config and code file of the project, and the name of every folder.
+    Virtual environments, the data folder and projects inside this one are left out."""
+    try:
+        data_dir = str(store.load_project_data_dir(root) or "")
+    except ValueError:  # testerkit.yaml does not load
+        data_dir = ""
+    found: dict[str, _Stamp | None] = {}
+    seen: set[tuple[int, int]] = set()  # a link can lead back to a folder above it
+    folders = [str(root)]
+    while folders:
+        folder = folders.pop()
+        try:
+            here = os.stat(folder)
+            with os.scandir(folder) as scan:
+                entries = list(scan)
+        except OSError:
+            continue
+        if (here.st_dev, here.st_ino) in seen:
+            continue
+        seen.add((here.st_dev, here.st_ino))
+        names = {entry.name for entry in entries}
+        if folder != str(root) and names & {"pyvenv.cfg", "testerkit.yaml"}:
+            continue
+        for entry in entries:
+            if entry.is_dir():
+                if entry.name not in _UNWATCHED and entry.path != data_dir:
+                    found[entry.path] = None
+                    folders.append(entry.path)
+            elif entry.name.endswith(_CHECKED_SUFFIXES):
+                found[entry.path] = _stamp(entry.path)
+    return found
+
+
+@dataclass
+class _Seen:
+    """The files a check's answer depends on, as they were before it read them."""
+
+    stamps: dict[Path, _Stamp | None] = field(default_factory=dict)
+    complete: bool = True
+    """``False``: a change could go unnoticed, so the answer is not kept."""
+
+    def __call__(self, path: Path | None) -> None:
+        if path is None:
+            self.complete = False
+        else:
+            self.stamps.setdefault(path, _stamp(path))
+
+
+@dataclass
+class _Unchanged:
+    """What ``validate`` says about the files without the unsaved changes."""
+
+    project: dict[str, _Stamp | None]
+    stale: dict[Path, str | None]
+    """The open texts that are not what the disk holds."""
+    read: dict[Path, _Stamp | None]
+    files: set[str]
+    """The files with a problem."""
+    unseen: bool
+
+    def holds(self, project: dict[str, _Stamp | None], stale: dict[Path, str | None]) -> bool:
+        return (
+            self.project == project
+            and self.stale == stale
+            and all(_stamp(path) == stamp for path, stamp in self.read.items())
+        )
+
 
 @dataclass
 class _Step:
@@ -178,6 +273,8 @@ class Workspace:
         self._redo: list[_Step] = []
         self._links: dict[_Key, set[_Key]] = {}
         """Which names one file has been renamed between, both ways."""
+        self._before: _Unchanged | None = None
+        """The kept answer for the unchanged files."""
 
     # -- files ------------------------------------------------------------
 
@@ -364,11 +461,18 @@ class Workspace:
         self._links.clear()
         self._undo.clear()
         self._redo.clear()
+        self._before = None
 
     # -- checking and saving ----------------------------------------------
 
     def problems(self) -> list[EditorProblem]:
-        """What ``testerkit validate`` would report once saved.
+        """The problems of :meth:`check`."""
+        return self.check().problems
+
+    def check(self) -> CheckResult:
+        """What ``testerkit validate`` would report once saved, from one run of it over the
+        unsaved text. A second run, over the files as they are, says what was there before;
+        its answer is kept until a file it depends on changes.
 
         Problems are judged by file: one ``existed_before`` when its file had any problem
         without the changes. ``validate`` checks nothing else while ``testerkit.yaml`` does not
@@ -377,22 +481,45 @@ class Workspace:
         Safe to call from a worker thread. The project's test files are read, never run.
         """
         docs = [doc for doc in list(self._docs.values()) if doc.change != "unchanged"]
-        now = _found(self._validate({doc.path: doc.text for doc in docs}))
-        if not docs:
-            return [_editor_problem(problem, self.root, True) for problem in now]
-        report = self._validate({doc.path: doc.original for doc in docs})
-        had = {problem.file for problem in _found(report)}
-        had |= {str(new.path) for new, old in self._renames().values() if str(old.path) in had}
-        unseen = report.not_checked is not None
+        if docs:
+            report = self._validate({doc.path: doc.text for doc in docs}, _Seen())
+            before = self._unchanged(docs)
+            had = before.files | {
+                str(new.path)
+                for new, old in self._renames().values()
+                if str(old.path) in before.files
+            }
+            unseen = before.unseen
+        else:  # this run is the answer for the unchanged files too
+            project, seen = _project_stamps(self.root), _Seen()
+            report = self._validate({}, seen)
+            self._keep(project, {}, seen, report)
+            had, unseen = set(), False
         changed = {doc.path for doc in docs}
-        return [
-            _editor_problem(
-                problem,
-                self.root,
-                problem.file in had or (unseen and Path(problem.file) not in changed),
-            )
-            for problem in now
-        ]
+        return CheckResult(
+            problems=[
+                _editor_problem(
+                    problem,
+                    self.root,
+                    not docs
+                    or problem.file in had
+                    or (unseen and Path(problem.file) not in changed),
+                )
+                for problem in _found(report)
+            ],
+            warnings={
+                result.file: warnings
+                for result in report.files
+                if (
+                    warnings := [
+                        line.removeprefix("warning: ")
+                        for line in result.previews
+                        if line.startswith("warning: ")
+                    ]
+                )
+            },
+            vectors={result.file: result.vectors for result in report.files if result.vectors},
+        )
 
     def preview(self) -> list[SaveResult]:
         """One unified diff per changed file; ``version`` is the version the change was made to.
@@ -441,6 +568,7 @@ class Workspace:
             for key, doc in taken._docs.items():
                 if doc.disk is not read[key] and key in self._docs:
                     self._docs[key].disk = doc.disk
+            self._before = None
 
     def _save(self) -> list[SaveResult]:
         """:meth:`save`, of a copy that nothing else changes."""
@@ -535,10 +663,41 @@ class Workspace:
                 if doc.text is not None:
                     store.check_definition_loads(key[0], doc.path)
 
-    def _validate(self, texts: dict[Path, str | None]) -> ValidationReport:
+    def _unchanged(self, docs: list[_Doc]) -> _Unchanged:
+        """The kept answer for the files without the changes, else a new one."""
+        stale = {
+            doc.path: doc.original
+            for doc in docs
+            if store.read_definition_bytes(doc.path) != doc.disk
+        }
+        # Stamped before the run: an edit made while it runs is seen by the next check.
+        project = _project_stamps(self.root)
+        kept = self._before
+        if kept is not None and kept.holds(project, stale):
+            return kept
+        seen = _Seen()
+        return self._keep(project, stale, seen, self._validate(stale, seen))
+
+    def _keep(
+        self,
+        project: dict[str, _Stamp | None],
+        stale: dict[Path, str | None],
+        seen: _Seen,
+        report: ValidationReport,
+    ) -> _Unchanged:
+        files = {problem.file for problem in _found(report)}
+        answer = _Unchanged(project, stale, seen.stamps, files, report.not_checked is not None)
+        self._before = answer if seen.complete else None
+        return answer
+
+    def _validate(self, texts: dict[Path, str | None], seen: _Seen) -> ValidationReport:
         # Set here, not by the caller: a context variable does not follow into a thread.
         with store.pending_texts(texts):
-            return validate_project(self.root, load_test=source_loader(self.root))
+            return validate_project(
+                self.root,
+                load_test=source_loader(self.root, seen),
+                find_driver=partial(find_class, root=self.root, on_file=seen),
+            )
 
     def _check_unmoved(self, key: _Key) -> None:
         kind, id = key

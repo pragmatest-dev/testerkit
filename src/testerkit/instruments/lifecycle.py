@@ -11,7 +11,7 @@ import importlib
 import logging
 import sys
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -69,14 +69,17 @@ def _import_driver_class(driver_path: str) -> type:
     return getattr(module, class_name)
 
 
-def require_driver_class(role: str, driver_path: str) -> type:
+def require_driver_class(
+    role: str, driver_path: str, find: Callable[[str], Any] | None = None
+) -> Any:
     """The class at *driver_path*, or a ``ConfigError`` naming the role and the import problem.
 
     The one place the "driver could not be loaded" error is written: a run start, the
-    pool and ``testerkit validate`` all raise it.
+    pool, ``testerkit validate`` and the editors all raise it. *find* looks for the class
+    instead of importing it, raising what the import would.
     """
     try:
-        return _import_driver_class(driver_path)
+        return (find or _import_driver_class)(driver_path)
     except (ImportError, AttributeError, ValueError) as exc:
         raise ConfigError(
             field=f"instruments.{role}.driver",

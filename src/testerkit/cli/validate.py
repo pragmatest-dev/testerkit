@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -13,7 +14,7 @@ from pydantic import BaseModel, Field
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError, with_file
 from testerkit.execution.profile_steps import skip_effects
-from testerkit.execution.sequence import load_called
+from testerkit.execution.sequence import StepVectors, load_called
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.models.names_and_units import reset_project_root, set_project_root
 from testerkit.schema_export import FileType
@@ -28,6 +29,8 @@ if TYPE_CHECKING:
     from testerkit.models.station import StationDefinition
 
     LoadTest = Callable[[CodeStep], tuple[Callable[..., object] | None, CodeLayers]]
+    # Raises what importing the driver path would; returns anything when it would not.
+    FindDriver = Callable[[str], object]
 
 
 @main.command()
@@ -103,6 +106,8 @@ class FileResult(BaseModel):
     status: Literal["OK", "FAIL"]
     errors: list[str] = Field(default_factory=list)
     previews: list[str] = Field(default_factory=list)
+    # The counts behind the sweep lines of ``previews``, for the editors.
+    vectors: list[StepVectors] = Field(default_factory=list, exclude=True)
     # The errors with their file, field and fix apart, for the editors.
     problems: list[ConfigProblem] = Field(default_factory=list, exclude=True)
 
@@ -133,21 +138,27 @@ def validate_project(
     paths: Sequence[Path] = (),
     file_type: FileType | None = None,
     load_test: LoadTest | None = None,
+    find_driver: FindDriver | None = None,
 ) -> ValidationReport:
     """Validate *paths* (relative ones against *root*), or the project's standard folders.
 
     The project is *root*: nothing reads or changes the working directory. *load_test* finds
-    a sequence step's test, as ``check_sequence`` takes it; without it each test is imported.
+    a sequence step's test, as ``check_sequence`` takes it, and *find_driver* a station
+    role's driver class; without them the project's code is imported.
     """
     token = set_project_root(root)
     try:
-        return _validate_project(root, paths, file_type, load_test)
+        return _validate_project(root, paths, file_type, load_test, find_driver)
     finally:
         reset_project_root(token)
 
 
 def _validate_project(
-    root: Path, paths: Sequence[Path], file_type: FileType | None, load_test: LoadTest | None
+    root: Path,
+    paths: Sequence[Path],
+    file_type: FileType | None,
+    load_test: LoadTest | None,
+    find_driver: FindDriver | None,
 ) -> ValidationReport:
     from testerkit.execution.profile_steps import check_discovered_steps, check_profile
     from testerkit.execution.role_clashes import conftest_clashes
@@ -249,12 +260,14 @@ def _validate_project(
         ]
         kind = file_type or detect_file_type(f, project_root=root)
         previews: list[str] = []
+        vectors: list[StepVectors] = []
         if not errors and kind == "sequence":
             try:
                 profile_name, profile_roles = _run_profile_roles(root)
                 sequence = load_sequence(f)
                 for station in _stations_for_run(root, stations) or [None]:
                     roles = set(station.instruments) if station is not None else None
+                    counted: list[StepVectors] = []
                     lines = check_sequence(
                         sequence,
                         f,
@@ -264,8 +277,12 @@ def _validate_project(
                         profile_roles,
                         profile_name,
                         scan_parts(project_root=root).items,
+                        counted,
                     )
-                    previews = previews or lines
+                    # One station's preview stands for all; a warning of any of them counts.
+                    added = [n for n in lines if n.startswith("warning:") and n not in previews]
+                    previews = [*previews, *added] if previews else lines
+                    vectors = vectors or counted
                 previews = [*previews, *_skip_lines("", None, sequence, f)]
             except ValueError as exc:
                 errors = [exc]
@@ -289,7 +306,7 @@ def _validate_project(
                 errors = [with_file(exc, f)]
         if not errors and kind == "station" and f.resolve() not in templates:
             try:
-                _check_station_roles(f, root)
+                _check_station_roles(f, root, find_driver)
             except ConfigError as exc:
                 errors = [exc]
             else:
@@ -303,7 +320,9 @@ def _validate_project(
             report.files.append(FileResult.failure(rel, f, errors))
             report.failed += 1
         else:
-            report.files.append(FileResult(file=str(rel), status="OK", previews=previews))
+            report.files.append(
+                FileResult(file=str(rel), status="OK", previews=previews, vectors=vectors)
+            )
             report.passed += 1
     return report
 
@@ -402,7 +421,7 @@ def _station_template_files(root: Path) -> set[Path]:
     return {path.resolve() for path in templates}
 
 
-def _check_station_roles(path: Path, root: Path) -> None:
+def _check_station_roles(path: Path, root: Path, find_driver: FindDriver | None) -> None:
     """Every station role names a driver that loads or a resource to open, unless it says
     ``mock: true`` (Y218 (5), (23)); the error names the file that declares the role."""
     from testerkit.instruments.lifecycle import (
@@ -414,7 +433,7 @@ def _check_station_roles(path: Path, root: Path) -> None:
     from testerkit.store import declaring_file, load_station, resolve_catalog_ref
 
     station = load_station(path)
-    with project_drivers(root):
+    with project_drivers(root) if find_driver is None else nullcontext():
         for role, entry in station.instruments.items():
             if entry.mock is True:
                 continue
@@ -426,7 +445,7 @@ def _check_station_roles(path: Path, root: Path) -> None:
                 if not has_something_to_open(driver, entry.resource_name):
                     raise no_driver_error(role)
                 if driver:
-                    require_driver_class(role, driver)
+                    require_driver_class(role, driver, find_driver)
             except ConfigError as exc:
                 raise with_file(exc, declaring_file(path, role, kind="station")) from exc
 
@@ -508,10 +527,21 @@ def _check_fixture_fits(root: Path, file: Path, selectable) -> None:
 
 def _test_loader(root, import_step_test, code_layers):
     """A step's test and the configuration its markers carry, for ``check_sequence``."""
+    from testerkit.execution.test_source import module_file, read_source, visible_fixtures
 
     def load(step):
         func, marks = import_step_test(step.test, root)
-        return func, code_layers(marks, step.test)
+        code = code_layers(marks, step.test)
+        target, _, rest = step.test.partition("::")
+        names = rest.split("::")
+        try:
+            file = module_file(target, root)
+            if file is not None:
+                owner = names[0] if len(names) == 2 else None
+                code.fixtures = visible_fixtures(read_source(file), owner, root)
+        except (LookupError, OSError, SyntaxError, ValueError):
+            pass  # it imported: only its fixtures are not listed
+        return func, code
 
     return load
 

@@ -64,7 +64,8 @@ def test_an_error_names_the_field_with_the_word_used(word: str) -> None:
             SequenceConfig.model_validate({"id": "s", word: [step]})
         return str(config_error_from_validation(caught.value, Path("s.yaml")))
 
-    assert f"{word}.0.limits.v.units" in error(_STEP | {"limits": {"v": {"units": {"param": "u"}}}})
+    unit = {"limits": {"v": {"units": {"param": "u"}}}}
+    assert f"{word}.rail.limits.v.units" in error(_STEP | unit)
     assert f"{word}.rail.prompt.message" in error({"name": "rail", "prompt": {"message": "{x}"}})
     needs = _STEP | {"requires": ["rail"]}
     sequence = SequenceConfig.model_validate({"id": "s", word: [needs]})

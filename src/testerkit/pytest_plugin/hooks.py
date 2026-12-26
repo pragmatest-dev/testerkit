@@ -40,6 +40,7 @@ from testerkit.config_errors import (
     ConfigWarning,
     did_you_mean,
     show_config_warning,
+    with_file,
 )
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._collection_indices import StepKey, assign_indices
@@ -165,6 +166,8 @@ from testerkit.execution.sequence import (
     step_requires,
     sweep_definitions,
     swept_names,
+    unfilled_arguments,
+    unknown_sweep,
     unmet_requirement,
     unused_params,
 )
@@ -4713,7 +4716,6 @@ def _parametrize_mark_rows(mark: pytest.Mark) -> list[dict[str, Any]]:
 _STEP_POSITION: pytest.StashKey[int] = pytest.StashKey()
 _STEP_TEST: pytest.StashKey[str] = pytest.StashKey()
 # Names pytest itself supplies to a test; they are not looked up as fixtures.
-_BUILTIN_ARGUMENTS = frozenset({"request"})
 # The groups a sequence step records inside, outermost first: the sequence's own ``sweeps``
 # loop, a call step per row of its sweeps, a called sequence's own loop. Each with the row
 # of its sweeps the step runs in (equal rows are still separate iterations).
@@ -6020,30 +6022,14 @@ class SequenceFile(pytest.File):
 
     def _check_arguments(self, planned: _PlannedItem) -> None:
         """Every argument of a step's test has a value or a fixture, before any step runs (Y21)."""
-        arguments = planned.arguments
         supplied = {*planned.params, *planned.roles, *(k for row in planned.rows for k in row)}
-        for name, parameter in arguments.items():
-            if (
-                name in supplied
-                or name in _BUILTIN_ARGUMENTS
-                or parameter.default is not inspect.Parameter.empty
-                or parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
-                or fixture_is_defined(planned.home, name)
-            ):
-                continue
-            step = planned.step
-            raise ConfigError(
-                file=self.path,
-                field=f"{step.where}.params.{name}",
-                problem=(
-                    f"step {step.name!r}: argument `{name}` of `{step.test}` is not a "
-                    "fixture and gets no value"
-                ),
-                fix=(
-                    f"give it one under the step's `params:` (arguments: {', '.join(arguments)}), "
-                    "or give it a default in the test"
-                ),
-            )
+        for error in unfilled_arguments(
+            planned.step,
+            planned.arguments,
+            supplied,
+            lambda name: fixture_is_defined(planned.home, name),
+        ):
+            raise with_file(error, self.path)
 
     def _plan(
         self,
@@ -6088,19 +6074,9 @@ class SequenceFile(pytest.File):
         roles = effective.roles
         check_roles(sequence, step, roles, get_registered_instrument_roles(), self.path)
         walks_vectors = "vectors" in arguments
-        if not walks_vectors:
-            for row in rows:
-                for name in row:
-                    if name not in arguments:
-                        raise ConfigError(
-                            file=self.path,
-                            field=f"{step.where}.sweeps.{name}",
-                            problem=f"`{step.test}` has no argument `{name}`",
-                            fix=(
-                                f"use one of its arguments: {', '.join(arguments) or 'none'}, "
-                                "or take the `vectors` fixture to walk the sweeps yourself"
-                            ),
-                        )
+        error = unknown_sweep(step, arguments, (name for row in rows for name in row))
+        if error is not None:
+            raise with_file(error, self.path)
         return _PlannedItem(
             step=step,
             func=func,

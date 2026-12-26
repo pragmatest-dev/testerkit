@@ -610,8 +610,19 @@ _STEP_CLASSES: dict[str, type[BaseModel]] = {
 }
 
 
-def _step_error(exc: ValidationError) -> ConfigError:
-    """The first error of a step as a ``ConfigError`` on the step-kind-neutral field."""
+def _step_name(steps: Any, index: Any) -> str | None:
+    """The name of the step at *index* of the list as it was given."""
+    try:
+        step = steps[index]
+    except (IndexError, KeyError, TypeError):
+        return None
+    name = step.get("name") if isinstance(step, dict) else getattr(step, "name", None)
+    return name if isinstance(name, str) and name else None
+
+
+def _step_error(exc: ValidationError, steps: Any) -> ConfigError:
+    """The first error of a step as a ``ConfigError`` on a field that names the step, not its
+    place in the list or its kind."""
     errors = exc.errors()
     # A ConfigError raised inside a validator says more than a union branch's type error.
     error = next(
@@ -621,10 +632,19 @@ def _step_error(exc: ValidationError) -> ConfigError:
     kind = loc[1] if len(loc) > 1 and loc[1] in _STEP_CLASSES else None
     if kind is not None:
         del loc[1]
+    name = _step_name(steps, error["loc"][0]) if loc else None
+    if name is not None:
+        loc[0] = name
     inner = error.get("ctx", {}).get("error")
     if isinstance(inner, ConfigError):
+        own = inner.field
+        if name is not None and own is not None:
+            listed = f"{_LIST_WORD.get()}.{name}"  # a validator that names the step itself
+            if own == listed or own.startswith(f"{listed}."):
+                own = own.removeprefix(listed).removeprefix(".")
         # A field validator's location already ends with the field it names.
-        own = inner.field if inner.field and (not loc or loc[-1] != inner.field) else None
+        if not own or (loc and loc[-1] == own):
+            own = None
         field = ".".join([*loc, own] if own else loc)
         return ConfigError(problem=inner.problem, field=field, fix=inner.fix, line=inner.line)
     problem = error["msg"].removeprefix("Value error, ")
@@ -783,7 +803,7 @@ class SequenceConfig(Clearable):
     def _locate_step_errors(
         cls, value: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
     ) -> Any:
-        """A step's error names its field without the step kind (``steps.0.limits``) and
+        """A step's error names its field by the step's name (``steps.rail.limits``) and
         carries a fix."""
         assert info.field_name is not None
         word = _LIST_WORD.get()
@@ -791,7 +811,7 @@ class SequenceConfig(Clearable):
         try:
             return handler(value)
         except ValidationError as exc:
-            raise _step_error(exc) from exc
+            raise _step_error(exc, value) from exc
         finally:
             _LIST_WORD.reset(token)
 

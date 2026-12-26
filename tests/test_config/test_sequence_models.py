@@ -677,12 +677,12 @@ class TestStepErrorsAreNeutralAndHaveAFix:
 
     def test_an_extra_key_on_a_prompt_step(self):
         error = self._error({"name": "p", "prompt": "ok", "limits": {"v": {"low": 1}}})
-        assert error.field == "steps.0.limits"
+        assert error.field == "steps.p.limits"
         assert error.fix
         assert "Fix:" in str(error)
 
     def test_a_step_name_with_a_slash(self):
         error = self._error({"name": "a/b", "test": "t.py::t"})
-        assert error.field == "steps.0.name"
+        assert error.field == "steps.a/b.name"
         assert error.fix
         assert "Fix:" in str(error)
