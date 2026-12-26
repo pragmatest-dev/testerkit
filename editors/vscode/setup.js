@@ -98,8 +98,8 @@ function installSteps(root, found, uv) {
 const shown = (step) => step.map((word) => (/[\s>]/.test(word) ? `"${word}"` : word)).join(' ');
 
 /** Shows the commands, and runs them in a terminal one after the other once the user agrees. */
-async function runSteps(root, title, button, steps) {
-  const detail = `In ${root}:\n\n${steps.map(shown).join('\n')}`;
+async function runSteps(root, title, button, steps, about) {
+  const detail = `${about ? about + '\n\n' : ''}In ${root}:\n\n${steps.map(shown).join('\n')}`;
   if (await vscode.window.showInformationMessage(title, { modal: true, detail }, button) !== button) return false;
   for (const [command, ...args] of steps) {
     const name = path.basename(command).replace(/\.exe$/, '') + ' ' + args.slice(0, 3).filter((a) => !path.isAbsolute(a)).join(' ');
@@ -163,4 +163,4 @@ async function choosePython(root) {
   if (file) await vscode.workspace.getConfiguration('testerkit').update('python', file, vscode.ConfigurationTarget.Workspace);
 }
 
-module.exports = { NEEDS, choosePython, create, inside, install, installSteps, look, older, pythonOf, stateOf };
+module.exports = { NEEDS, choosePython, create, inside, install, installSteps, look, older, pythonOf, runSteps, stateOf };

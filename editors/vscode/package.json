@@ -44,6 +44,12 @@
         }
       }
     },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "testerkit",
+        "label": "TesterKit"
+      }
+    ],
     "viewsContainers": {
       "activitybar": [
         {
@@ -141,6 +147,11 @@
       {
         "command": "testerkit.choosePython",
         "title": "Choose Python",
+        "category": "TesterKit"
+      },
+      {
+        "command": "testerkit.setupAssistant",
+        "title": "Set Up AI Assistant",
         "category": "TesterKit"
       },
       {
@@ -310,6 +321,10 @@
         {
           "command": "testerkit.install",
           "when": "testerkit.setup == missing || testerkit.setup == old"
+        },
+        {
+          "command": "testerkit.setupAssistant",
+          "when": "testerkit.project"
         },
         {
           "command": "testerkit.runStep",

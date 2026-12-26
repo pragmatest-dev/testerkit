@@ -60,7 +60,7 @@ Set a breakpoint in a test or a driver, and choose **Debug Test** on the test or
 
 **An output that a step switched on stays on while you are stopped.** The step's [`timeout_seconds`](../sequences/timeouts.md) doesn't end it while the debugger is attached. [Debug a test](../tests/debug-a-test.md) says what happens to the cleanup steps when you quit.
 
-The TesterKit extension adds **Run step** and **Debug** above each step of a sequence file, and a list of runs. It needs TesterKit 0.8.0 or later. Build it from a copy of the [TesterKit repository](https://github.com/pragmatest-dev/testerkit/tree/main/editors/vscode), with Node.js 22 or later installed:
+The TesterKit extension adds **Run step** and **Debug** above each step of a sequence file, and a list of runs. It also gives Copilot TesterKit's [tools](../ai-agents/mcp-server.md), in VS Code 1.101 or later. For another assistant, use its command **Set Up AI Assistant**. The extension needs TesterKit 0.8.0 or later. Build it from a copy of the [TesterKit repository](https://github.com/pragmatest-dev/testerkit/tree/main/editors/vscode), with Node.js 22 or later installed:
 
 ```bash
 cd editors/vscode

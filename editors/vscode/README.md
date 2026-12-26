@@ -14,11 +14,15 @@ Run TesterKit sequences from the editor and see what happened.
 - **Each step's last result** beside it in the sequence file: passed or failed, the reading, the unit and the time.
 - **Rerun failed**, above a sequence whose last run failed and on a failed run: only the failed steps, on the same unit,
   profile and station. Setup and cleanup run too.
-- **A run that TesterKit does not start** (a phase that requires every step, say) tells you so, and offers the whole
-  sequence when you had picked some of its steps.
+- **A run that does not start** (a phase that requires every step, or a file that does not load) tells you so. When only the
+  steps you picked were refused, it offers the whole sequence.
 - **Step**, in the Run and Debug panel while a run is paused: the step's inputs, limits, observations, station and part,
   also when the test does not take `context`. Drag it higher if you like; VS Code puts it last.
 - A run's page opens in a tab beside the code.
+- **AI assistants**: Copilot gets TesterKit's tools from the extension, in VS Code 1.101 or newer. For Claude Code, Cursor, Cline
+  and Codex, **Set Up AI Assistant** runs the matching `testerkit setup` command. It is in the Command Palette, and in the
+  Project section while the assistant in your editor does not have the tools. They can start runs and change project
+  files; whether the assistant asks first depends on its own settings.
 
 TesterKit itself comes from your project's Python, never from the extension, so the editor, the terminal and your
 tests use the same one. The panel says what is missing and offers to fix it:

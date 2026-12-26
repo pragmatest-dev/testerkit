@@ -43,7 +43,7 @@ For another assistant, use its name: `claude-desktop`, `copilot`, `cursor`, `cod
 | `copilot` | `.vscode/mcp.json` | `.github/skills/` | `.github/copilot-instructions.md`, `AGENTS.md` |
 | `cursor` | `.cursor/mcp.json` | `.cursor/skills/` | `AGENTS.md` |
 | `codex` | nothing | `.agents/skills/` | `AGENTS.md` |
-| `cline` | `cline_mcp_settings.json` in VS Code's user settings folder | none | none |
+| `cline` | `~/.cline/data/settings/cline_mcp_settings.json`, for all projects | none | none |
 | `claude-desktop` | `testerkit.mcpb`, a file you double-click to install | inside that file | none |
 
 - **Your own text stays.** In a `CLAUDE.md` or `AGENTS.md` that exists, the command changes only the part between `<!-- testerkit:start -->` and `<!-- testerkit:end -->`, and adds that part if it is missing. Other servers in a settings file stay too.

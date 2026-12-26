@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import click
@@ -262,7 +263,6 @@ def setup_claude_desktop(legacy: bool, print_only: bool):
     Example:
         testerkit setup claude-desktop
     """
-    import os
     import sys
     import zipfile
 
@@ -542,12 +542,22 @@ def setup_codex(print_only: bool):
     click.echo(toml_snippet)
 
 
+def _cline_settings_file() -> Path:
+    """Where Cline keeps its MCP servers, with the environment variables it honors."""
+    if explicit := os.environ.get("CLINE_MCP_SETTINGS_PATH"):
+        return Path(explicit)
+    home = Path(os.environ.get("CLINE_DIR") or Path.home() / ".cline")
+    data = Path(os.environ.get("CLINE_DATA_DIR") or home / "data")
+    return data / "settings" / "cline_mcp_settings.json"
+
+
 @setup.command("cline")
 @click.option("--print-only", is_flag=True, help="Print config instead of installing")
 def setup_cline(print_only: bool):
     """Configure TesterKit MCP server for Cline (VS Code extension).
 
-    Creates or updates cline_mcp_settings.json in VS Code settings.
+    Creates or updates ~/.cline/data/settings/cline_mcp_settings.json, which
+    Cline reads for every project.
 
     Example:
         testerkit setup cline
@@ -559,22 +569,7 @@ def setup_cline(print_only: bool):
         click.echo(json.dumps(config, indent=2))
         return
 
-    # Try to find VS Code settings directory
-    home = Path.home()
-    vscode_dirs = [
-        home / ".config" / "Code" / "User",  # Linux
-        home / "Library" / "Application Support" / "Code" / "User",  # macOS
-        home / "AppData" / "Roaming" / "Code" / "User",  # Windows
-    ]
-
-    settings_dir = next((d for d in vscode_dirs if d.exists()), None)
-
-    if not settings_dir:
-        click.echo("VS Code settings directory not found. Add manually:")
-        click.echo(json.dumps(config, indent=2))
-        return
-
-    mcp_file = settings_dir / "cline_mcp_settings.json"
+    mcp_file = _cline_settings_file()
     _write_mcp_config(mcp_file)
     click.echo("Restart VS Code to use TesterKit tools with Cline.")
 
