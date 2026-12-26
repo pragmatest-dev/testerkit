@@ -6,7 +6,7 @@ from pathlib import Path
 from nicegui import ui
 from starlette.responses import RedirectResponse
 
-from testerkit.docs_tree import OLD_SECTIONS, docs_dir, load_sidebar
+from testerkit.docs_tree import OLD_SECTIONS, docs_dir, load_redirects, load_sidebar
 from testerkit.ui.pages.docs.heading_ids import render_docs_html
 from testerkit.ui.pages.docs.sidebar import render_sidebar, topic_of, written_sidebar
 
@@ -62,6 +62,14 @@ def _find_page_section(page_name: str) -> str | None:
             page_path = section_dir / f"{page_name}.md"
             if page_path.exists():
                 return section
+    return None
+
+
+def _moved(address: str) -> RedirectResponse | None:
+    """The way to the new page, for an old address whose file is gone."""
+    new = load_redirects().get(address)
+    if new and not (DOCS_DIR / f"{address}.md").is_file() and (DOCS_DIR / f"{new}.md").is_file():
+        return RedirectResponse(f"/docs/{new}")
     return None
 
 
@@ -678,6 +686,10 @@ def section_index(section: str):
     if section.endswith(".md"):
         section = section[:-3]
 
+    # ``/docs/tutorial`` is the address of that section's index page.
+    if moved := _moved(section) or _moved(f"{section}/index"):
+        return moved
+
     # A topic folder's own address leads to its first page, so relative links resolve.
     if section not in KNOWN_SECTIONS and _listed_address(f"{section}/index"):
         return RedirectResponse(f"/docs/{section}/index")
@@ -709,6 +721,9 @@ def doc_page(section: str, page: str):
     # Strip .md extension if present (from markdown links)
     if page.endswith(".md"):
         page = page[:-3]
+
+    if moved := _moved(f"{section}/{page}"):
+        return moved
 
     if _listed_address(f"{section}/{page}/index"):
         return RedirectResponse(f"/docs/{section}/{page}/index")

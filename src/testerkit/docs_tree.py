@@ -100,6 +100,16 @@ def load_sidebar() -> Sidebar:
     return parse_sidebar(path.read_text(encoding="utf-8")) if path.is_file() else Sidebar()
 
 
+def load_redirects() -> dict[str, str]:
+    """``docs/redirects.txt``: the address of each replaced page, and its new one."""
+    path = docs_dir() / "redirects.txt"
+    if not path.is_file():
+        return {}
+    lines = path.read_text(encoding="utf-8").splitlines()
+    pairs = (line.split() for line in lines if line.strip() and not line.startswith("#"))
+    return {old: new for old, new in pairs}
+
+
 def topic_folders(sidebar: Sidebar) -> list[str]:
     """The folders under ``docs/`` that the sidebar's pages live in, in sidebar order."""
     return list(dict.fromkeys(address.split("/", 1)[0] for address in sidebar.addresses()))

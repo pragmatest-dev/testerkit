@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import pytest
 from nicegui import ui
 from nicegui.testing.user import User
 from nicegui.testing.user_simulation import user_simulation
@@ -69,6 +70,13 @@ async def test_a_written_page_shows_the_sidebar_with_its_topic_open() -> None:
         topics = {e.text: e.value for e in user.find(ui.expansion).elements}
         assert topics["Get started"] is True
         assert "Sequences" not in topics or topics["Sequences"] is False
+
+
+async def test_an_old_address_opens_the_new_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(page, "load_redirects", lambda: {"gone/away": "get-started/index"})
+    async with _viewer() as user:
+        await user.open("/docs/gone/away")
+        await user.should_see("Get started")
 
 
 async def test_an_old_section_keeps_its_own_sidebar() -> None:

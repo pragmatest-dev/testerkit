@@ -154,6 +154,7 @@ packages = ["src/testerkit"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "docs/sidebar.txt" = "testerkit/_docs/sidebar.txt"
+"docs/redirects.txt" = "testerkit/_docs/redirects.txt"
 # The two examples the MCP server shows an agent.
 "examples/06-station-instruments/parts" = "testerkit/_examples/06-station-instruments/parts"
 "examples/06-station-instruments/stations" = "testerkit/_examples/06-station-instruments/stations"
