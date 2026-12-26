@@ -27,6 +27,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - Where a test's markers cannot be read without running it, the sequence editor says that a
   measurement's limit may be **in the test**, not that it has none.
 - The sequence editor shows past readings under each limit and on a **History** tab: how many of the last units would fail the limit being typed, and which, each linking to its run.
+- The editor pages read a file again that changed outside them and has no unsaved changes, and
+  say so. A file with unsaved changes keeps them, and **Read it again** drops those of that file
+  only.
 - The operator UI edits parts. `/parts/{id}/edit` shows a part's specs, pins, buses and settings, with undo and redo; **Save** shows the change to each file before it writes. Past readings are drawn on the condition row a run would take at the conditions they recorded, and on none when those are not all known. A part file, pin, spec or bus can be renamed, keeping the file's comments; a change that has to remove a comment says so before the save. Unsaved changes are held by `testerkit serve` until saved, per browser tab, a new file that was never saved can be dropped, and typed text and the cursor stay while the page redraws. The part page has an **Edit** button and the parts list a **New** button.
 - The operator UI edits assets. `/assets/edit` lists every physical item with its calibration, soonest to run out on top, and adds, changes, renames and deletes asset files, saving as the part editor does. An asset's page and the Instruments Inventory tab have an **Edit** button.
 - The operator UI edits instrument definitions. `/instruments/{id}/edit` shows what a model measures and supplies, with the values your parts need on each range, and its channels; it renames them only when nothing is wired to them. A definition's page has an **Edit** button and the Instruments page a **New** button.

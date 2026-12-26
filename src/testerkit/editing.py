@@ -485,6 +485,32 @@ class Workspace:
         self._redo.clear()
         self._before = None
 
+    def reread(self) -> list[Path]:
+        """Forget each file that has no unsaved change and no longer holds what was read, so it
+        is read again; its undo steps go with it. Returns those files."""
+        moved = {
+            key: doc.path
+            for key, doc in self._docs.items()
+            if doc.change == "unchanged" and store.read_definition_bytes(doc.path) != doc.disk
+        }
+        self._forget(set(moved))
+        return list(moved.values())
+
+    def drop(self, path: Path) -> None:
+        """Drop the unsaved changes and undo steps of one file, under each name it had, and
+        read it again. Other files keep theirs."""
+        keys = {key for key, doc in self._docs.items() if doc.path == path}
+        self._forget(keys | {other for key in keys for other in self._linked(key)})
+
+    def _forget(self, keys: set[_Key]) -> None:
+        for key in keys:
+            self._docs.pop(key, None)
+            self._links.pop(key, None)
+        # a step kept would put an old text back over what the file holds now
+        self._undo = [step for step in self._undo if not keys & step.before.keys()]
+        self._redo = [step for step in self._redo if not keys & step.before.keys()]
+        self._before = None
+
     # -- checking and saving ----------------------------------------------
 
     def problems(self) -> list[EditorProblem]:

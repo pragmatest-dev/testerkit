@@ -50,6 +50,7 @@ document.addEventListener("keydown", (event) => {
   all[all.indexOf(cell) + 1]?.querySelector("input")?.focus();
 });
 </script>"""
+_FOCUS = "<script>window.addEventListener('focus', () => emitEvent('tk_focus'));</script>"
 _NAME_IT = "requestAnimationFrame(() => document.querySelector('.tk-tn input')?.select())"
 _FOCUS_ROW = (
     "requestAnimationFrame(() => requestAnimationFrame(() =>"
@@ -195,6 +196,7 @@ class EditorPage:
 
     def build(self, files: list[str]) -> None:
         ui.add_body_html(_KEYS)
+        ui.add_body_html(_FOCUS)
         self.frame = EditorFrame(
             title=self.title,
             kind=self.kind.capitalize(),
@@ -245,8 +247,7 @@ class EditorPage:
             ui.run_javascript(_NAME_IT)  # the cursor in the file's name
         if self.pending:
             self.checks.check()
-        if self.ws.changed() and self._moved():
-            self._conflict()
+        self.show_moved()
         self.ready()
 
     def say_impossible(self) -> None:
@@ -292,18 +293,30 @@ class EditorPage:
                 self.frame.note.refused(_WAIT)
                 self.render()
                 return None
+            read = self.look_again()
+            if read and self._gone(read):
+                return None
             editing = self.editor()
+            before = f"{read}. " if read else ""
             try:
                 result = change(editing)
             except Refused as refused:
-                self.frame.note.refused(str(refused))
+                self.frame.note.refused(f"{before}{refused}")
                 result = None
             except ConfigError as exc:
-                self.frame.note.refused(self.short(f"{exc.problem}. {exc.fix or ''}".strip()))
+                said = f"{exc.problem}. {exc.fix or ''}".strip()
+                self.frame.note.refused(self.short(before + said))
+                result = None
+            except (IndexError, KeyError):
+                if not read:
+                    raise
+                self.frame.note.refused(f"{before}What you changed is not there any more.")
                 result = None
             else:
                 if editing.said:
-                    self.frame.note.changed(editing.said)
+                    self.frame.note.changed(before + editing.said)
+                elif read:
+                    self.frame.note.changed(read, undo=False)
                 key = follow(result) if follow else ""
                 if key:
                     self.selected = self._shown = key  # the same item under another name
@@ -320,13 +333,82 @@ class EditorPage:
         session.mark_unsaved(bool(self.ws.changed()))
         self.checks.check()
 
+    # -- files changed outside --------------------------------------------------
+
+    def look_again(self) -> str:
+        """Read again what changed outside and has no unsaved changes here; the sentence that
+        says so, empty when there was none. Each changed file that keeps unsaved changes gets
+        its line."""
+        paths = self.ws.reread()
+        self.show_moved()
+        if not paths:
+            return ""
+        self.on_disk = self.disk_ids()
+        if not self.one_file or self._exists():
+            self.read()
+        names = ", ".join(self._name_of(path) for path in paths)
+        return f"{names} changed outside and {'was' if len(paths) == 1 else 'were'} read again"
+
+    def focused(self) -> None:
+        """The page got the focus back."""
+        if not self.opened or self._saving:
+            return
+        with self.frame.element:
+            read = self.look_again()
+            if read and not self._gone(read):
+                self._changed()
+                self.frame.note.changed(read, undo=False)
+
+    def _gone(self, said: str) -> bool:
+        """Whether the shown file is one that went; the page then leaves it."""
+        if not self.one_file or self._exists():
+            return False
+        session.say_next(said)
+        # the page of a file that no longer loads says why
+        there = store.definition_path(self.kind, self.id, self.root)[1]
+        ui.navigate.to(self.url(self.id) if there else self.route)
+        return True
+
+    def show_moved(self) -> None:
+        with redrawn(self.frame.moved):
+            for path in self._moved():
+                with el("div"):
+                    name = self._name_of(path)
+                    ui.label(f"{name} changed on disk. Your unsaved changes are kept.")
+                    button("Read it again", lambda _=None, p=path: self._ask_drop(p), small=True)
+
+    def _name_of(self, path: Path) -> str:
+        return self.short(str(path.resolve()))
+
+    def _ask_drop(self, path: Path) -> None:
+        with self.frame.element, ui.dialog().classes("tk-dialog") as dialog:
+            with ui.card().classes("tk-card"):
+                with el("h2"):
+                    ui.label(f"Read {self._name_of(path)} again?")
+                ui.label(
+                    "Your unsaved changes to this file are dropped. Changes to other files "
+                    "are kept."
+                ).classes("tk-path")
+                with el("div", "tk-actions"):
+                    button("Keep my changes", dialog.close)
+                    button("Drop its changes", lambda: self._discard([path]), primary=True)
+        dialog.open()
+
     def undo(self) -> None:
         if self.opened and not self._saving:
+            self._reread_first()
             files = self.ws.step_files()
             self._step(self.ws.undo(), files, "Took back a change to")
 
+    def _reread_first(self) -> None:
+        with self.frame.element:
+            if read := self.look_again():
+                self._changed()
+                self.frame.note.changed(read, undo=False)
+
     def redo(self) -> None:
         if self.opened and not self._saving:
+            self._reread_first()
             files = self.ws.step_files(redo=True)
             self._step(self.ws.redo(), files, "Made again a change to")
 
@@ -512,6 +594,9 @@ class EditorPage:
     def rename_file(self, text: str) -> None:
         """Give the shown file, or the picked row's, another name."""
         with self.frame.element:  # what was clicked may be rebuilt on the way
+            read = self.look_again()
+            if read and self._gone(read):
+                return
             editing = self.editor()
             try:
                 if self._saving:
@@ -676,24 +761,28 @@ class EditorPage:
         return moved
 
     def _conflict(self, reason: str = "") -> None:
-        names = ", ".join(str(p.relative_to(self.root)) for p in self._moved())
+        moved = self._moved()
+        names = ", ".join(self._name_of(p) for p in moved)
         said = self.short(reason or f"{names} changed on disk after you started editing.")
         with ui.dialog().classes("tk-dialog") as dialog, ui.card().classes("tk-card"):
             with el("h2"):
                 ui.label("Saving is refused")
             ui.label(
-                f"{said} To go on, drop all unsaved changes and read the files again, "
-                "then make your changes once more."
+                f"{said} To go on, drop your unsaved changes to {names or 'it'} and read it "
+                "again, then make them once more. Changes to other files are kept."
             ).classes("tk-path")
             with el("div", "tk-actions"):
                 button("Keep editing", dialog.close)
-                button("Drop my changes and read again", self._discard, primary=True)
+                drop = "Drop its changes and read again"
+                button(drop, lambda: self._discard(moved), primary=True)
         dialog.open()
 
-    def _discard(self) -> None:
-        self.ws.discard()
-        session.mark_unsaved(False)
-        ui.navigate.to(self.url(self.id))
+    def _discard(self, paths: list[Path]) -> None:
+        for path in paths:
+            self.ws.drop(path)
+        session.mark_unsaved(bool(self.ws.changed()))
+        found = self.ws.current_id(self.kind, self.id) if self.one_file else self.id
+        ui.navigate.to(self.url(found) if found else self.route)
 
     def _diffs(self) -> list[FileDiff]:
         """What a save would write, as the dialog shows it."""
@@ -775,6 +864,7 @@ async def open_page(page: EditorPage, *, created: bool = False) -> None:
     page.build(sorted({*page.on_disk, page.id} - {""}))
     await ui.context.client.connected()
     page.ws = workspace = session.workspace(page.root)
+    read = [str(path.resolve()) for path in workspace.reread()]
     fresh = not workspace.changed()
     if fresh:
         workspace.discard()  # nothing to keep: read the files as they are now
@@ -799,6 +889,10 @@ async def open_page(page: EditorPage, *, created: bool = False) -> None:
             said = f"{exc.problem}. Correct the file, then reload this page."
             page.frame.note.refused(page.short(said))
     said = session.said_before()
+    if read:
+        names = ", ".join(page.short(path) for path in read)
+        said = f"{names} changed outside and {'was' if len(read) == 1 else 'were'} read again"
+    ui.on("tk_focus", lambda _: page.focused())
     if said:
         page.frame.note.changed(said)
     if fresh and await session.lost_changes():

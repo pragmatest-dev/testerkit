@@ -145,8 +145,13 @@ you tab on before the redraw. The left and right arrow keys move along a row of 
 
 **Save looks off** when nothing has changed, or while your changes add a problem
 that `testerkit validate` would report. Pressing it then says why. The **left**
-button lists what is still needed. If a file changed on disk after you started
-editing, Save is refused: drop your changes, then make them again.
+button lists what is still needed.
+
+**Changed outside.** A file that you edit elsewhere and that has no unsaved changes in the page
+is read again when the page is opened, when it gets the focus and before a change, and the line
+under the list says so. The undo steps of that file go with it. A file with unsaved changes
+keeps them: a line says that it changed on disk, **Read it again** drops the changes to that
+file alone, after a question, and Save is refused until then. This holds on every editor page.
 
 ## Underlying data
 

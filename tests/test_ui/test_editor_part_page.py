@@ -509,7 +509,7 @@ async def test_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
         _save(user)  # the dialog's Save
         await user.should_see("Saving is refused", retries=100)
         assert _file(Workspace(tmp_path)).endswith("# someone else\n")
-        user.find("Drop my changes and read again").click()
+        user.find("Drop its changes and read again").click()
         await user.open("/parts/board/edit")
         await user.should_see("+ Add a spec", retries=50)
         await user.should_not_see("Saving is refused")

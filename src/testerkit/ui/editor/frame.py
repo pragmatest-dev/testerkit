@@ -334,7 +334,11 @@ class EditorFrame:
             backdrop.props["tabindex"] = "-1"
             self.panel = SidePanel(self.element)
             backdrop.on("click", lambda _: self.panel.close())
-            self.note = ChangeNote(hint, phone_hint, on_undo, on_new)
+            with ui.element("div").classes("tk-foot"):
+                self.moved = ui.element("div").classes("tk-moved")
+                """A line for each file that changed on disk under unsaved changes."""
+                self.moved.props["role"] = "status"
+                self.note = ChangeNote(hint, phone_hint, on_undo, on_new)
         self.list.on("keydown.escape", self.panel.close)
         self.set_tabs(tabs, self.tab, note=tabs_note)
         self.set_state(can_undo=False, can_redo=False, can_save=False, save_hint="Nothing changed")

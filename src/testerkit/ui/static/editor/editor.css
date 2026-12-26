@@ -70,7 +70,11 @@ body.tk-editor .tk-tab[aria-selected=true]{background:var(--page);border-color:v
 body.tk-editor .tk-tab i{font-style:normal;font-size:11.5px;background:var(--actbg);color:var(--act);border-radius:8px;padding:0 6px;margin-left:5px}
 body.tk-editor .tk-tabs-note{align-self:center;font-size:12px;padding:0 4px 0 12px}
 body.tk-editor .tk-list{grid-area:list;display:block;overflow:auto;min-width:0;min-height:0;position:relative;overscroll-behavior:contain}
-body.tk-editor .tk-note{grid-area:note;display:flex;flex-wrap:nowrap;gap:12px;align-items:center;min-height:40px;padding:5px 16px;border-top:1px solid var(--line);background:var(--raise);min-width:0;position:relative;z-index:16}
+body.tk-editor .tk-foot{grid-area:note;display:flex;flex-direction:column;flex-wrap:nowrap;gap:0;min-width:0;position:relative;z-index:16}
+body.tk-editor .tk-moved{display:flex;flex-direction:column;width:100%}
+body.tk-editor .tk-moved:empty{display:none}
+body.tk-editor .tk-moved>div{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;min-height:36px;padding:4px 16px;border-top:1px solid var(--warn);background:var(--warnbg);overflow-wrap:anywhere}
+body.tk-editor .tk-note{width:100%;display:flex;flex-wrap:nowrap;gap:12px;align-items:center;min-height:40px;padding:5px 16px;border-top:1px solid var(--line);background:var(--raise);min-width:0;position:relative;z-index:16}
 body.tk-editor .tk-note.tk-no{background:var(--warnbg);border-top-color:var(--warn)}
 body.tk-editor .tk-note-text{min-width:0;flex:1}
 body.tk-editor .tk-note-text b{font-weight:600}

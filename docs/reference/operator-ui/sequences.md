@@ -282,6 +282,9 @@ example because their values are built in the code, a measurement that no file s
 for says **in the test**, and no past reading is judged against it. You can still give the
 step a limit of its own.
 
+A sequence, profile or other file that changes outside the page is handled as on every
+[editor page](parts.md#editor--partsidedit).
+
 A `low` above `high` is written, marks both fields and holds **Save**. On a narrow window
 the limits are edited in the panel, and the list shows a summary.
 
