@@ -61,6 +61,7 @@ _SKILLS = Path(testerkit.__file__).parent / "skills"
 _AGENTS = _REPO / ".claude" / "agents"
 _TEMPLATES = Path(testerkit.__file__).parent / "instruments"
 _DRIFT_FILE = Path(__file__).with_name("docs_known_drift.toml")
+_PLANNED_FILE = Path(__file__).with_name("docs_planned_pages.txt")
 
 # The known-drift list may only shrink: lower this when an entry is deleted.
 _MAX_KNOWN_DRIFT = 2
@@ -609,6 +610,15 @@ def _anchors(path: Path) -> frozenset[str]:
     return frozenset(ids)
 
 
+@cache
+def _planned_pages() -> frozenset[Path]:
+    """Pages of the new structure that may be linked to before they are written."""
+    if not _PLANNED_FILE.exists():
+        return frozenset()
+    lines = _PLANNED_FILE.read_text().splitlines()
+    return frozenset(_DOCS / f"{line}.md" for line in lines if line and not line.startswith("#"))
+
+
 def _check_links(page: Page) -> list[Problem]:
     problems: list[Problem] = []
     text = _blank_fences(page)
@@ -622,7 +632,8 @@ def _check_links(page: Page) -> list[Problem]:
             where = f"{page.name}:{number}"
             resolved = page.path if not path_part else (page.path.parent / path_part).resolve()
             if not resolved.exists():
-                problems.append(Problem(where, "link", f"{target}: no such file"))
+                if resolved not in _planned_pages():
+                    problems.append(Problem(where, "link", f"{target}: no such file"))
                 continue
             if fragment and resolved.suffix == ".md" and resolved.is_relative_to(_DOCS):
                 if fragment not in _anchors(resolved):
