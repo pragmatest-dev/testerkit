@@ -712,6 +712,13 @@ def sequence_loop(sequence: SequenceConfig, file: Path) -> list[SweepEntry]:
         entries = _resolve_sweeps(sequence.sweeps, sequence.params)
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
+    for name, problem in _mistyped(entries, sequence.params):
+        raise ConfigError(
+            file=file,
+            field=f"sweeps.{name}",
+            problem=problem,
+            fix=f"give `{name}` a {type_word(sequence.params[name])}",
+        )
     for entry in entries:
         for name in entry.root:
             if name not in sequence.params:
@@ -1697,16 +1704,24 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
                         ),
                         fix=f"use one of its params: {declared}",
                     )
-        for name, value in step.params.items():
-            problem = check_interface_value(name, value, callee.params.get(name))
-            if problem is not None:
-                raise ConfigError(
-                    file=file,
-                    field=f"{step.where}.params.{name}",
-                    problem=f"step {step.name!r}: {problem}",
-                    fix=f"pass `{name}` a {type_word(callee.params[name])}, "
-                    f"or change `{name}`'s default in `{step.sequence}`",
-                )
+        try:
+            swept = _resolve_sweeps(step.sweeps, sequence.params)
+        except ConfigError:
+            swept = []  # the planning of the step says what is wrong
+        found = [
+            ("params", name, problem)
+            for name, value in step.params.items()
+            if (problem := check_interface_value(name, value, callee.params.get(name)))
+        ]
+        found += [("sweeps", *one) for one in _mistyped(swept, callee.params)]
+        for where, name, problem in found:
+            raise ConfigError(
+                file=file,
+                field=f"{step.where}.{where}.{name}",
+                problem=f"step {step.name!r}: {problem}",
+                fix=f"pass `{name}` a {type_word(callee.params[name])}, "
+                f"or change `{name}`'s default in `{step.sequence}`",
+            )
         if sequence.roles:
             for name, target in step.roles.items():
                 if target not in sequence.roles:
@@ -2021,6 +2036,19 @@ def check_interface_value(name: str, value: Any, default: Any) -> str | None:
         f"`{name}` is {value!r} ({type_word(value)}), but the interface default "
         f"{default!r} makes it a {type_word(default)}"
     )
+
+
+def _mistyped(
+    entries: Sequence[SweepEntry], params: Mapping[str, Any]
+) -> Iterator[tuple[str, str]]:
+    """Each swept name whose value is of another type than the param's default, and what
+    `check_interface_value` says of it."""
+    for entry in entries:
+        for name, values in entry.root.items():
+            for value in values:
+                problem = check_interface_value(name, value, params.get(name))
+                if problem is not None:
+                    yield name, problem
 
 
 def _type_ok(value: Any, default: Any) -> bool:
