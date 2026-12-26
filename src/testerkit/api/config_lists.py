@@ -263,15 +263,12 @@ def _assume_code(
 ) -> tuple[SequenceConfig, CodeStep, CodeLayers]:
     """*owner* and *step* with what only the test's code can answer stood in for.
 
-    The view never runs the test's code. A ``name: null`` that removes a limit, prompt or param
+    The view never runs the test's code. A ``name: null`` that removes a prompt or param
     no file defines is taken to remove one the code defines; an ``auto_answers`` entry for a
     prompt no file defines is left to the run, which loads the code and checks it.
     """
     code = CodeLayers()
     for layer in (owner, step):
-        for name, limit in layer.limits.items():
-            if limit is None:
-                code.limits[name] = MeasurementLimitConfig(low=0)
         for name, prompt in layer.prompts.items():
             if prompt is None:
                 code.prompts[name] = PromptConfig(message="")

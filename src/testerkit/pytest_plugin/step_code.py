@@ -122,7 +122,7 @@ def code_layers(marks: Iterable[pytest.Mark], test: str) -> CodeLayers:
             for name, spec in mark.kwargs.items():
                 layers.limits[name] = (
                     spec
-                    if isinstance(spec, MeasurementLimitConfig)
+                    if spec is None or isinstance(spec, MeasurementLimitConfig)
                     else MeasurementLimitConfig.model_validate(spec)
                 )
         elif mark.name == "testerkit_prompts":

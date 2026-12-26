@@ -350,7 +350,7 @@ Lowest first: the test's own inline markers, the sequence's top-level values, th
 
 | Marker | Rule |
 |---|---|
-| `testerkit_limits`, `testerkit_prompts` | Merged by name (measurement name, prompt name). A later layer replaces the whole entry of the same name; a new name adds; `name: null` removes. |
+| `testerkit_limits`, `testerkit_prompts` | Merged by name (measurement name, prompt name). A later layer replaces the whole entry of the same name; a new name adds; `name: null` removes (for a limit also when there is none: the value is recorded, not judged). |
 | `testerkit_auto_answers` | Merged by prompt name; the sequence's top-level `auto_answers:` and the step's win over the marker, the step's over the sequence's. |
 | `testerkit_params` | The step's `params:` merge by name over the marker's; a step's value wins. |
 | `testerkit_sweeps`, `testerkit_mocks`, `testerkit_retry`, `testerkit_characteristics`, `testerkit_connections` | A step that states the field uses its own value and replaces the test's own marker for it whole. A step that does not state it leaves the marker in force. |

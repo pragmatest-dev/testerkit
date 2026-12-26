@@ -67,7 +67,7 @@ Whether a measurement is judged depends on its limit, and a `verify` can find on
 | State | The value is | Outcome |
 |---|---|---|
 | A limit is configured | Judged against it | `PASSED` or `FAILED` |
-| `name: null` removes an inherited limit | Recorded, not judged, in every phase | `DONE` |
+| `name: null` under `limits:`, with or without a limit below it | Recorded, not judged, in every phase | `DONE` |
 | Nothing is set | Decided by the run's phase | `ERRORED`, or `DONE` with one warning per measurement name for the run |
 
 "Nothing is set" is `ERRORED` when the run's phase requires `verify_limit_configured` (on by default in every phase except `development`; `phases.<phase>.verify_limit_configured` in `testerkit.yaml` sets it), because a `verify` with no limit is a configuration mistake, not a unit that failed. The error names the measurement, the phase and the requirement, and says how to fix it. The yield views count an `ERRORED` run against yield today. A planned change leaves out a run that errored with nothing failed, and shows the number of such units beside the yield. In a phase that does not require it, the value is recorded and the step is `DONE`. See [`verify` with no limit](../../how-to/execution/limits.md#verify-with-no-limit--the-phase-decides) and [Phase requirements](../../reference/configuration.md#phase-requirements).

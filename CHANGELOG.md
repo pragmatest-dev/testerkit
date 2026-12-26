@@ -10,6 +10,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Fixed
+
+- `name: null` under `limits:` records the value without judging it also when no other limit has that name: on a step, at the top of a sequence, in a profile over a step's own limit, and when only the part's characteristic has the name. The row carries no limit from the part either. `testerkit_limits(name=None)` on a test works in a sequence and in `testerkit validate`. The "has no limit" warning also suggests a name written as `null` ([#255](https://github.com/pragmatest-dev/testerkit/issues/255)).
+
 ### Added
 
 - Whatever an agent can read through an MCP tool can be read from the command line under the same name: `testerkit events`, `history`, `steps`, `channels`, `match`, `open` and the rest, `testerkit schema show` and `schema enums`, `docs show template:<name>`, `discover --protocol`, `dialogs --data-dir`, and the run filters on `testerkit runs` ([#186](https://github.com/pragmatest-dev/testerkit/issues/186)).

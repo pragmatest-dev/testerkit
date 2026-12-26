@@ -145,7 +145,7 @@ class CodeLayers:
     the step states the same names under its ``params:`` or ``sweeps:``.
     """
 
-    limits: dict[str, MeasurementLimitConfig] = field(default_factory=dict)
+    limits: dict[str, MeasurementLimitConfig | None] = field(default_factory=dict)
     prompts: dict[str, PromptConfig] = field(default_factory=dict)
     sweeps: list[SweepEntry] = field(default_factory=list)
     params: dict[str, Any] = field(default_factory=dict)
@@ -335,7 +335,8 @@ def effective_step(
     code_sweeps = without_names(code.sweeps, names.replaced)
     code_layer: dict[str, Any] = {}
     if code.limits:
-        code_layer["limits"] = dict(code.limits)
+        # A code ``null`` is no entry here; ``removed_limits`` below carries it.
+        code_layer["limits"] = {n: v for n, v in code.limits.items() if v is not None}
     if code.prompts:
         code_layer["prompts"] = dict(code.prompts)
     if code_sweeps:
