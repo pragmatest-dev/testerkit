@@ -221,6 +221,12 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   limit that states only a tolerance is accepted by the model, because only the step knows which
   characteristic it has; the number of vectors under a profile that changes sweeps is the sequence's
   own, marked; "set by profile" is cut off in the list's limit columns.
+- 2026-12-26: the branch took `main`'s new user documentation. The list shows a profile's limit as
+  numbers, the short chip for an unknown count is "not counted", and `check_sequence` refuses a
+  tolerance with nothing to be of. It refuses only where the run is certain to: a part in the
+  project, no characteristic on the step, its test or its limits, and a test that names the
+  measurement and passes no `characteristic` or `limit=` and takes no `connections`. A step of a
+  called sequence, a prompt's limit and a profile's own limit are left to the run.
 
 ## Log
 

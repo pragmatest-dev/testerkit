@@ -1050,7 +1050,7 @@ class SequenceEditorPage(HistoryPage):
 
 def _shape(row: data.Row) -> tuple[Any, ...]:
     """What of a row decides which elements it is drawn with; the rest is kept current."""
-    cells = tuple((m.name, m.in_force.typed, bool(m.in_force.text)) for m in row.measures)
+    cells = tuple((m.name, m.in_force.typed, m.in_force.worded) for m in row.measures)
     return row.name, row.section, row.kind, row.skipped, row.no_limits, cells
 
 

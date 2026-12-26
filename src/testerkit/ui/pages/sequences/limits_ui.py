@@ -18,6 +18,8 @@ from testerkit.ui.pages.sequences import limits
 
 _COLUMNS = ("low", "high", "unit")
 _ADD = "+ measurement"
+# The row's own click would close the panel again on a phone.
+_HERE_ONLY = "(e) => { e.stopPropagation(); emit(); }"
 
 
 class LimitsPage(EditorPage):
@@ -117,8 +119,9 @@ class LimitsPage(EditorPage):
                     )
                     cells[column] = field
                 holders.append(holder)
-        elif shown.text:
+        elif shown.worded:
             text = el("span", "tk-hp tk-col tk-span tk-one")
+            text.mark(f"{step} {name} text")
             with text:
                 said = ui.label()
         else:
@@ -126,8 +129,12 @@ class LimitsPage(EditorPage):
                 holders.append(
                     el("span", f"tk-hp tk-col tk-one {'tk-un' if column == 'unit' else 'tk-r'}")
                 )
+                holders[-1].mark(f"{step} {name} {column}")
                 with holders[-1]:
                     ui.label()
+        if shown.source == "profile":  # nothing here is typed in: the Limits tab says why
+            for drawn in [*holders, *([text] if text is not None else [])]:
+                drawn.on("click", lambda _: self._open_limits(key), js_handler=_HERE_ONLY)
 
         def sync() -> None:
             own = self.sequence.rows[step].measures[index]
@@ -154,9 +161,15 @@ class LimitsPage(EditorPage):
             if text is not None and said is not None:
                 _style(text, style)
                 _title(text, m.line)
-                said.set_text(m.text)
+                said.set_text(m.text.removesuffix(f", set by profile {m.profile}"))
 
         self.on_list(sync)
+
+    def _open_limits(self, key: str) -> None:
+        with self.frame.element:  # what was clicked may be rebuilt on the way
+            self.select(key)
+            self.frame.panel.select("lim")
+            self.frame.panel.open()
 
     def _no_measure_cells(self, step: str, key: str) -> None:
         """The cells of a test that records nothing the files show: its name can be typed."""
@@ -381,7 +394,7 @@ def _title(element: ui.element, text: str) -> None:
 
 
 def _style(element: ui.element, style: str) -> None:
-    for name in ("tk-from-part", "tk-from-test", "tk-from-sequence"):
+    for name in ("tk-from-part", "tk-from-test", "tk-from-sequence", "tk-from-profile"):
         if name != style and name in element.classes:
             element.classes(remove=name)
     if style and style not in element.classes:

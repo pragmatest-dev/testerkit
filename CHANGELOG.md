@@ -80,7 +80,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   sequence's `sweeps:`, or in those of a call) is refused like a param's value, by
   `testerkit validate`, before a run starts and in the editor. Before, the run passed the value
   to the test. Write values of the default's type.
-- **Breaking:** a question with no text (an empty or blank `message:`), and a `limit:` on a question with nothing to judge by (`limit: {}`), are refused like the values above: the answer could never be judged, or the operator was asked nothing. Write the text, give the right answer or a bound, or drop `limit:`. The messages about a prompt's limit say `question` where they said `prompt`.
+- **Breaking:** `testerkit validate` and the sequence editor refuse a sequence's limit that states only a tolerance (`{tolerance_pct: 3}`) with no `nominal` and no characteristic, with the message the run gives. A run with a part loaded already stopped such a step with it, and passed the check before. Give `nominal`, or name a `characteristic:`.
+- **Breaking:** a prompt with no text (an empty or blank `message:`), and a `limit:` on a prompt with nothing to judge by (`limit: {}`), are refused like the values above: the answer could never be judged, or the operator was asked nothing. Write the text, give the right answer or a bound, or drop `limit:`.
 - A file that is not YAML is reported as `line N is not valid YAML`, without the parser's own words.
 - Messages about a definition file that does not load no longer start with "Value error, ".
 - `testerkit validate` refuses a fixture asset whose `sites:` name a site the fixture does not have.

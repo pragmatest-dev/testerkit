@@ -286,6 +286,7 @@ def _validate_project(
                         counted,
                         given,
                         warned,
+                        _limits_of_profile(profile, f.stem),
                     )
                     warnings = list(dict.fromkeys([*warnings, *warned]))
                     # One station's preview stands for all; a warning of any of them counts.
@@ -494,6 +495,13 @@ def given_by_profile(profile: ProfileConfig | None, sequence_id: str) -> dict[st
         path: {*entry.params, *entry.roles, *swept_names(entry.sweeps)}
         for path, entry in profile.steps.items()
     }
+
+
+def _limits_of_profile(profile: ProfileConfig | None, sequence_id: str) -> dict[str, set[str]]:
+    """By step path, the limits *profile* sets on the steps of the sequence it runs."""
+    if profile is None or profile.sequence != sequence_id:
+        return {}
+    return {path: set(entry.limits) for path, entry in profile.steps.items()}
 
 
 def run_profile(root: Path) -> tuple[str, ProfileConfig | None]:

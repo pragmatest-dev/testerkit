@@ -27,7 +27,7 @@ def headline(
     if broken:
         return "counted once the problem is corrected", ""
     if count is None or count.total is None:
-        return "vector count not known", ""
+        return "not counted", ""
     said = count_text(count.total, "vector")
     if count.terms:
         terms = (

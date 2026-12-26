@@ -16,7 +16,7 @@ from testerkit.execution.profile_steps import apply_profile_steps
 from testerkit.models.sequence import SequenceStep
 from testerkit.store import load_profile, load_sequence
 from testerkit.ui.editor import session
-from testerkit.ui.pages.sequences import editor
+from testerkit.ui.pages.sequences import editor, history_ui
 from tests.test_ui.test_editor_sequences import _editor, _file, _project, _sequence
 
 _TEST = """\
@@ -100,6 +100,45 @@ def test_a_sweep_the_default_profile_changes_is_said(tmp_path: Path) -> None:
         "swept": "dev",
         "still": "",
     }
+
+
+async def test_the_list_shows_the_profiles_numbers(tmp_path: Path, monkeypatch) -> None:
+    ws = _made(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(session, "workspace", lambda _root: ws)
+    drawn: list[tuple[float | None, float | None]] = []
+    strip = history_ui.limit_strip
+
+    def record(low, high, *args, **kwargs):
+        drawn.append((low, high))
+        return strip(low, high, *args, **kwargs)
+
+    monkeypatch.setattr(history_ui, "limit_strip", record)
+
+    def root() -> None:
+        ui.sub_pages({})
+
+    async with user_simulation(root=root) as user:
+        ui.page("/sequences/{sequence_id}/edit")(editor.sequence_editor_page)
+        await user.open("/sequences/seq/edit")
+        await user.should_see("3.2", retries=50)
+        said = "v_rail: 3.2 to 3.4 V, set by profile dev"
+        cells = {}
+        for column, text in (("low", "3.2"), ("high", "3.4"), ("unit", "V")):
+            (cell,) = user.find(marker=f"rail v_rail {column}").elements
+            (label,) = cell.default_slot.children
+            assert isinstance(label, ui.label) and label.text == text
+            assert cell.props["title"] == said
+            assert "tk-from-profile" in cell.classes
+            cells[column] = cell
+        (words,) = user.find(marker="rail v_off text").elements
+        assert [c.text for c in words.default_slot.children] == ["recorded, not judged"]  # type: ignore[attr-defined]
+
+        user.find(marker="rail v_rail high").click()
+        (limits_tab,) = user.find(marker="tab lim").elements
+        assert limits_tab.props["aria-selected"] == "true"
+        await user.should_see("set by profile dev")
+    assert (3.2, 3.4) in drawn and (1.0, 5.0) not in drawn
 
 
 async def test_the_page_says_who_sets_the_limit(tmp_path: Path, monkeypatch) -> None:

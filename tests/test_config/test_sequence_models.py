@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
-from testerkit.execution.sequence import effective_step
+from testerkit.execution.sequence import CodeLayers, check_sequence, effective_step
 from testerkit.execution.sidecar import resolve_limit_config
 from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.enums import Comparator
+from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileStep
 from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, SequenceStep
 from testerkit.models.test_config import (
@@ -354,6 +356,70 @@ class TestFields:
 
 def _seq(*steps: dict[str, Any]) -> SequenceConfig:
     return SequenceConfig.model_validate({"id": "s", "steps": list(steps)})
+
+
+def _records_rail(verify):
+    verify("v_rail", 3.3)
+
+
+def _records_names(verify, name):
+    verify(name, 3.3)
+
+
+def _binds_its_own(verify):
+    verify("v_rail", 3.3, characteristic="rail")
+
+
+def _bare_check(
+    func: Any = _records_rail,
+    *,
+    step: dict[str, Any] | None = None,
+    parts: int = 1,
+    code: CodeLayers | None = None,
+    profiled: dict[str, set[str]] | None = None,
+    limit: dict[str, Any] | None = None,
+) -> None:
+    stated = {"limits": {"v_rail": limit or {"tolerance_pct": 3}}}
+    check_sequence(
+        _seq(STEP | stated | (step or {})),
+        Path("sequences/s.yaml"),
+        lambda _: (func, code or CodeLayers()),
+        parts=[PartDefinition(id="p", name="P")] * parts,
+        profiled_limits=profiled,
+    )
+
+
+class TestBareTolerance:
+    """A limit that states only a tolerance is refused where the run would refuse it."""
+
+    def test_refused_with_the_message_of_the_run(self):
+        with pytest.raises(ConfigError) as at_check:
+            _bare_check()
+        part = SimpleNamespace(part=PartDefinition(id="p", name="P"))
+        cfg = MeasurementLimitConfig(tolerance_pct=3)
+        with pytest.raises(ConfigError) as in_a_run:
+            resolve_limit_config(cfg, spec_ctx=part, params={}, name="v_rail")
+        assert at_check.value.problem == in_a_run.value.problem
+        assert at_check.value.fix == in_a_run.value.fix
+        assert at_check.value.field == "steps.rail.limits.v_rail"
+
+    @pytest.mark.parametrize(
+        "case",
+        [
+            {"parts": 0},  # no part is loaded, so the run records and judges nothing
+            {"step": {"characteristics": ["rail"]}},
+            {"code": CodeLayers(characteristics=["rail"])},
+            {"code": CodeLayers(partial=True)},
+            {"step": {"skip": True}},
+            {"limit": {"nominal": 3.3, "tolerance_pct": 3}},
+            {"limit": {"characteristic": "rail", "tolerance_pct": 3}},
+            {"profiled": {"rail": {"v_rail"}}},  # the profile's limit judges it
+            {"func": _records_names},  # the test may never record v_rail
+            {"func": _binds_its_own},
+        ],
+    )
+    def test_allowed_where_the_run_may_not_refuse(self, case):
+        _bare_check(**case)
 
 
 class TestStepKinds:

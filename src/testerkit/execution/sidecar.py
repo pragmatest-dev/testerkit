@@ -116,6 +116,16 @@ def check_limit_names(
             )
 
 
+def bare_tolerance_error(field: str | None = None) -> ConfigError:
+    """A tolerance with nothing to be a tolerance of, as a run and the check say it."""
+    return ConfigError(
+        field=field,
+        problem="the limit states a tolerance but no `nominal` and no `characteristic:`",
+        fix="state `nominal`, name a `characteristic:`, or mark the test with "
+        "`testerkit_characteristics`",
+    )
+
+
 def _part_characteristic(spec_ctx: Any, char_id: str, params: Mapping[str, Any]) -> Any:
     """The part's characteristic ``char_id``; a name the part lacks is a ``ConfigError``, and
     so is a condition name of its bands that *params* does not supply."""
@@ -277,11 +287,7 @@ def _resolve_single(
     elif cfg.callable:
         limit = evaluate_callable_limit(cfg.callable, context)
     elif states_tolerance and spec_ctx is not None:
-        raise ConfigError(
-            problem="the limit states a tolerance but no `nominal` and no `characteristic:`",
-            fix="state `nominal`, name a `characteristic:`, or mark the test with "
-            "`testerkit_characteristics`",
-        )
+        raise bare_tolerance_error()
     else:
         return None
 

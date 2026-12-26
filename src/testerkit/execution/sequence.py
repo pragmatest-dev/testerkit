@@ -31,7 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import Outcome
-from testerkit.execution.sidecar import limit_characteristics
+from testerkit.execution.sidecar import bare_tolerance_error, limit_characteristics
 from testerkit.models.capability import (
     describe_values,
     describe_when,
@@ -49,6 +49,7 @@ from testerkit.models.sequence import (
     PromptStep,
     SequenceConfig,
     SequenceLimit,
+    SequenceStep,
     Step,
     check_stand_in,
 )
@@ -1068,6 +1069,47 @@ def action_judges_text(name: str, *, takes_verify: bool) -> str:
     return f"action {name!r} {what}; the verdict counts. {_JUDGES_FIX}"
 
 
+def _check_bare_tolerance(
+    sequence: SequenceConfig,
+    step: CodeStep,
+    func: Callable[..., Any],
+    effective: EffectiveStep,
+    code: CodeLayers,
+    file: Path,
+    set_by_profile: Collection[str],
+) -> None:
+    """Refuse a limit of the file that states only a tolerance, where a run with a part loaded
+    is certain to refuse it: the test records that name, and nothing names or can bind a
+    characteristic."""
+    limits = effective.entry.limits
+    if not isinstance(step, SequenceStep) or step.skip:
+        return
+    if effective.entry.characteristics or code.characteristics:
+        return
+    if any(limit is not None and limit.characteristic for limit in limits.values()):
+        return
+    try:
+        source = inspect.getsource(inspect.unwrap(func))
+        arguments = inspect.signature(func).parameters
+    except (OSError, TypeError, ValueError):
+        return
+    if "characteristic" in source or "limit=" in source or "connections" in arguments:
+        return
+    for name in sorted({*step.limits, *sequence.limits} - set(set_by_profile)):
+        limit = limits.get(name)
+        if limit is None or (limit.tolerance_pct is None and limit.tolerance_abs is None):
+            continue
+        stated = (limit.low, limit.high, limit.nominal, limit.callable)
+        if limit.bands or any(value is not None for value in stated):
+            continue
+        if f'"{name}"' not in source and f"'{name}'" not in source:
+            continue
+        error = bare_tolerance_error(
+            f"{step.where}.limits.{name}" if name in step.limits else f"limits.{name}"
+        )
+        raise _with_file(error, file)
+
+
 def _takes_verify_warning(name: str) -> StepWarning:
     problem = f"action {name!r} takes `verify`, so it judges; the verdict counts"
     return StepWarning(step=name, problem=problem, fix=_JUDGES_FIX)
@@ -1085,6 +1127,7 @@ def check_sequence(
     counted: list[StepVectors] | None = None,
     given: Mapping[str, Collection[str]] | None = None,
     warned: list[StepWarning] | None = None,
+    profiled_limits: Mapping[str, Collection[str]] | None = None,
 ) -> list[str]:
     """Resolve and check a sequence; the preview lines of each swept step.
 
@@ -1101,7 +1144,8 @@ def check_sequence(
     *profile_roles* is the profile's ``roles:`` adapter (named *profile*), applied as the run
     applies it. *parts* are the project's parts, for the condition names of their bands.
     *counted* takes the :class:`StepVectors` of every step, the called ones included.
-    *given* are the names the run's profile gives each step, by step path.
+    *given* are the names the run's profile gives each step, by step path, and
+    *profiled_limits* the limits it sets, which are not judged by the file's.
     *warned* takes the :class:`StepWarning` behind every ``warning:`` line.
 
     A sweep name a step's test has no argument for is an error. An argument that gets no value
@@ -1204,6 +1248,9 @@ def check_sequence(
                 unfilled.extend(found)
                 notes.extend(w.line() for w in found)
             check_roles(sequence, step, effective.roles, station_roles, file)
+            if parts and func is not None and not code.partial:
+                set_by_profile = (profiled_limits or {}).get(step.name, ())
+                _check_bare_tolerance(sequence, step, func, effective, code, file, set_by_profile)
             notes.extend(pass_notes)
             prompt_names.update(effective.entry.prompts)
             written = effective.written_sweep_layers

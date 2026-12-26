@@ -146,6 +146,7 @@ class SidePanel:
                         element.props["type"] = "button"
                         element.props["role"] = "tab"
                         element.on("click", lambda _, key=tab.key: self.select(key))
+                        element.mark(f"tab {tab.key}")
                         with element:
                             ui.label(tab.label)
                         self._tabs[tab.key] = element

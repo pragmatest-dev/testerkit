@@ -527,7 +527,7 @@ def short_chip(text: str) -> str:
     words."""
     if text.startswith("skipped:"):
         return "skipped"
-    return "not counted" if text.startswith(("counted once", "vector count")) else ""
+    return "not counted" if text.startswith("counted once") else ""
 
 
 def count_chip(
@@ -543,7 +543,7 @@ def count_chip(
     if count is None and pending:
         return "counting vectors", "stale"
     if count is None or count.total is None:
-        return "vector count not known", "stale" if pending else ""
+        return "not counted", "stale" if pending else ""
     return count_text(count.total, "vector"), "stale" if pending else "act"
 
 

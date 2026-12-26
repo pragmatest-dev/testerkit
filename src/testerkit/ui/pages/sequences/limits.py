@@ -141,10 +141,17 @@ class Measure(BaseModel):
     @property
     def shade(self) -> str:
         """Where the numbers or words shown come from: ``part``, ``test``, ``sequence``, or
-        empty where the step states them itself."""
+        ``profile``, or empty where the step states them itself."""
         if "part" in (self.form, self.source):
             return "part"
-        return "" if self.source == "profile" else self.source
+        return self.source
+
+    @property
+    def worded(self) -> bool:
+        """Whether the list shows words in place of the cells Low, High and Unit. A profile's
+        limit with numbers shows the numbers."""
+        numbers = self.source == "profile" and bool(self.low or self.high)
+        return bool(self.text) and not numbers
 
     def side(self, value: str) -> str:
         """What the cell of one side of the limit shows: ``none`` where only the other is

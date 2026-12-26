@@ -345,7 +345,7 @@ def test_an_unknown_count_is_not_zero() -> None:
     assert data.count_chip(known, loops=True, pending=False, broken=False) == ("6 vectors", "act")
     assert data.count_chip(known, loops=True, pending=True, broken=False) == ("6 vectors", "stale")
     assert data.count_chip(unknown, loops=True, pending=False, broken=False) == (
-        "vector count not known",
+        "not counted",
         "",
     )
     assert data.count_chip(None, loops=True, pending=True, broken=False) == (
@@ -359,7 +359,7 @@ def test_an_unknown_count_is_not_zero() -> None:
     assert data.count_chip(None, loops=False, pending=False, broken=False) is None
     # a loop that only the unread part of the code declares
     assert data.count_chip(unknown, loops=False, pending=False, broken=False) == (
-        "vector count not known",
+        "not counted",
         "",
     )
 
