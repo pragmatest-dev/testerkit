@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from testerkit.config_errors import ConfigError
 from testerkit.data.models import TestVector
 from testerkit.execution import lifeline
 from testerkit.execution._state import (
@@ -1302,7 +1303,10 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
         if name in stand_ins:
             values = {**request.node.stash.get(STEP_PARAMS, {}), **item_vector_params(request.node)}
             stand_in = resolve_stand_in(stand_ins[name], values)
-        answer = ask_prompt(entry, stand_in)
+        try:
+            answer = ask_prompt(entry, stand_in)
+        except ConfigError as exc:
+            pytest.fail(str(exc), pytrace=False)
         # The answer is a typed output of the step; a prompt with a ``limit:`` is judged by the
         # same resolver as ``verify``, and a miss fails the test.
         record_answer(name, entry, answer, output=True)
