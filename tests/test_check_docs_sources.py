@@ -93,6 +93,31 @@ def test_a_merge_commit_is_not_checked(repo: _Repo) -> None:
     assert repo.commit("merge", _CODE) == 0
 
 
+def test_each_commit_is_checked_against_its_own_sources_files(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sources = "docs/_internal/sources/limits/tolerances.md"
+    changed = {"old": [_CODE], "bad": [_CODE], "good": [_CODE, _PAGE]}
+
+    def git(*args: str) -> str:
+        if args[0] == "rev-list":
+            return "\n".join(changed)
+        if args[0] == "rev-parse":
+            return "/repo\n"
+        if args[0] == "ls-tree":
+            if "-r" in args:
+                return f"{sources}\n"
+            return "" if args[-3] == "old" else args[-1]
+        if args[0] == "diff-tree":
+            return "\n".join(changed[args[-1]])
+        return f"Code:\n- {_CODE}\n" if args[-1].endswith(sources) else "change\n"
+
+    monkeypatch.setattr(check_docs_sources, "_git", git)
+    assert check_docs_sources.main(["--commits", "base..head"]) == 1
+    out = capsys.readouterr().out
+    assert "commit bad" in out and "commit old" not in out and "commit good" not in out
+
+
 def test_file_names_as_arguments_print_their_pages(
     repo: _Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

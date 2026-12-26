@@ -99,6 +99,17 @@ repos:
         require_serial: true
         stages: [commit-msg]
 
+      # A commit that changes code under src/testerkit/ changes tests, examples and CHANGELOG.md
+      # too, or says why not: `Tests, examples: unchanged, <reason>` (scripts/check_change_parts.py).
+      # CI runs this and docs-sources on every commit (.github/workflows/commit-checks.yml).
+      - id: change-parts
+        name: change-parts
+        entry: uv run python scripts/check_change_parts.py --commit-msg
+        language: system
+        always_run: true
+        require_serial: true
+        stages: [commit-msg]
+
       # Verify reference docs match what the generators would produce
       # from current source. Drift fails the commit; regenerate with
       # `uv run python scripts/generate_reference_docs.py --all`.

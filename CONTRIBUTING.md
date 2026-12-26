@@ -514,6 +514,23 @@ uv run pyright
 uv run pre-commit run --all-files
 ```
 
+### What a Commit Needs
+
+A commit that changes code under `src/testerkit/` also changes something under `tests/`, something under `examples/` and `CHANGELOG.md`. If one of them stays as it is, the commit message says why. One line can name several:
+
+```text
+Tests: unchanged, <reason>
+Examples, changelog: unchanged, <reason>
+```
+
+A docs page that describes the changed code changes too, or the message names the page:
+
+```text
+Docs: unchanged, <reason> (<page>)
+```
+
+The commit hooks check both and print the line to write. CI checks every commit of a pull request or of a push to `main`. Merge commits are not checked.
+
 ### Testing Your Changes
 
 **Unit tests**: Add to `tests/` directory
