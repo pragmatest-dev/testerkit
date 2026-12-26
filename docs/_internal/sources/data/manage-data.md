@@ -1,0 +1,19 @@
+# data/manage-data
+Checked: 9edc7f8b
+Code:
+- src/testerkit/cli/data_cmd.py
+- src/testerkit/data/retention.py
+- src/testerkit/data/_runs_prune.py
+- src/testerkit/data/_events_prune.py
+Decisions: Y218 (179), (183), (186)
+Claims:
+- "Nothing is overwritten": src/testerkit/cli/data_cmd.py, _merge_data_dir, _copy_into
+- "left out unless you add `--include-starter`": src/testerkit/cli/data_cmd.py, data_promote, _is_starter_parquet
+- the prune table: src/testerkit/data/retention.py, prune_all, _prune_runs, _prune_files_ref_aware, _prune_channels_ref_aware, _why_events_kept
+- "only when it is known to have arrived": src/testerkit/data/retention.py, _why_kept
+- "stops with `Refusing to prune`": src/testerkit/data/retention.py, _is_project_owned
+- "the import doesn't include it", "stops after ten files": src/testerkit/cli/data_cmd.py, _merge_data_dir, data_import
+Runs:
+- cp -r of a data directory, testerkit data import of the copy into an empty project, testerkit runs: the runs are listed
+- testerkit data import twice, promote --dry-run, promote, prune of each store with the clock 100 days ahead (dry and real), prune of the shared folder, reindex: the output on the page (paths shortened, two of five runs shown)
+- prune --dry-run of the shared folder: refused; with data_dir set to that folder: accepted

@@ -1,0 +1,69 @@
+# Events
+
+An event is one entry in TesterKit's record of what happened, with the time it happened. The start of a step, a measurement and the connection of an instrument are events.
+
+A saved run holds the results. The events also hold the order in which things happened, including what happened outside a run, such as connecting the instruments before the first test. You don't write events yourself.
+
+## Event
+
+The [`08-waveform-evidence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/08-waveform-evidence) has one test. It captures a waveform from a simulated oscilloscope and checks two values calculated from it. These are the events of one run, in order:
+
+| Time | Event type | What happened |
+|---|---|---|
+| 03:28:32 | `session.started` | `pytest` started |
+| 03:28:39 | `run.started` | the run of unit SN001 began |
+| 03:28:39 | `test.steps_discovered` | the steps to run were listed |
+| 03:28:39 | `test.step_started` | `test_psu_step_response` began |
+| 03:28:41 | `channel.started` | the first data arrived in the channel `scope_step` |
+| 03:28:41 | `test.observation` | the waveform was linked to the step |
+| 03:28:41 | `test.measurement` | `rise_time_us` = 11.0, passed |
+| 03:28:41 | `test.measurement` | `overshoot_v` = 0.0388, passed |
+| 03:28:41 | `test.step_ended` | the step passed |
+| 03:28:41 | `run.ended` | the run passed |
+| 03:28:41 | `channel.ended` | the channel closed |
+| 03:28:41 | `session.ended` | `pytest` finished |
+| 03:28:42 | `run.materialized` | the run file was saved |
+
+Every event has a type, the time it happened in UTC, and the ID of its [session](sessions.md). The rest depends on the type: a `test.measurement` has the name, value, unit, limits and outcome.
+
+## Event groups
+
+The first part of the type is its group:
+
+| Group | What it records |
+|---|---|
+| `session` | the start and end of a session |
+| `run` | the start, the end and the saving of a run |
+| `test` | steps, [vectors](data-model.md#vector), measurements and other recorded values |
+| `fixture` | connecting, identifying and disconnecting an instrument |
+| `instrument` | a setting changed, a call that configures, a [reservation](../stations/reservation.md) taken or released |
+| `route` | a [switch route](../fixtures/routes.md) closed or opened |
+| `channel` | the start and end of a [channel](channels.md) |
+| `file` | the start and end of a file written during the test |
+| `dialog` | a [question to the operator](../tests/prompts.md) and its answer |
+| `site` | the start and end of each [site](../fixtures/sites.md) when units are tested at the same time |
+
+The `fixture` group is about the instruments, not about pytest fixtures. [Events](../reference/event-types.md) in the reference lists every type with its fields.
+
+The samples of a channel are not events. `channel.started` is recorded once for each signal in a session, however many samples follow.
+
+## Events and runs
+
+While a run is going on, its state in the operator UI comes from its events. When `run.ended` arrives, TesterKit collects the run's events, writes the [run file](../reference/run-file.md) and records `run.materialized`.
+
+The events are saved during the test, so a run whose process was killed can still get a file: see [Crash behavior](data-stores.md#crash-behavior).
+
+Events of a run carry its run ID. Some have only the session ID: the start and end of the session, connecting an instrument before the run began, setting an instrument that the session opened, and the start and end of its channels. To see everything around a run, list the events of its session.
+
+## Event uses
+
+- **Follow the order of a failure.** The settings of an instrument, its reservations and the measurements stand in one list with their times.
+- **See what happened without a run.** A script that [connects to the station](../runs/bench-sessions.md) leaves events too.
+
+For results, such as the yield of a part or the history of a measurement, use the [saved runs](../analysis/query-from-python.md).
+
+## Related pages
+
+- [Read events](read-events.md): list the events of a run or a session.
+- [Events screen](../operator-ui/events.md): the filters and columns.
+- [Event types](../reference/event-types.md): every type and its fields.
