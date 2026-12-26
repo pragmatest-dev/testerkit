@@ -1436,6 +1436,8 @@ ontology_ignored:
     reason: "Value shape {param: name} inside sweep values; no identity of its own."
   - model: testerkit.models.test_config.SequenceSweepEntry
     reason: "A sweep level as written in a sequence file; resolves to a SweepEntry."
+  - model: testerkit.models.sequence.Clearable
+    reason: "Mixin: how a sequence or profile model reads a written null apart from a key left out."
   - model: testerkit.models.sequence.CallStep
     reason: "A sequence step that runs another sequence; it sets only the callee's params, sweeps and roles."
   - model: testerkit.models.sequence.ActionStep

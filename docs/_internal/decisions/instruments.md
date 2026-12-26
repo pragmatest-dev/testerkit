@@ -1,0 +1,86 @@
+# Instruments, stations and fixtures
+
+**Y38 – The station says where, the instrument says who.** A station role gives the address; what
+answers there reports its make, model and serial number, and that finds its calibration record.
+
+**Y60 – Four words, one job each:** a **role** is the name a test asks for (`dmm`), a **type** is a
+class of instrument, a **definition** is one model's file, an **asset** is one physical unit.
+
+**Y46, Y156, Y163 – Roles bind by name.** When names differ, a step's `roles:` translates a test's
+name into the sequence's, and the profile's `roles:` translates the sequence's into the station's.
+It holds for everything the step uses.
+
+**Y40, Y135 – Users bring their own drivers.** TesterKit wraps drivers from any library and never
+sends vendor commands of its own.
+
+## Identity and calibration
+
+**Y41, Y257 – Only a clear mismatch stops a run,** in every phase: a full identity (make and model)
+that differs from the station file. Anything unclear runs with a warning. *Why:* a run is never
+stopped on a guess about a driver; the stricter rule blocked four of six ordinary drivers.
+*Replaces Y239 and Y250.*
+
+**Y198, Y218 (42) – What the chosen tests use is connected and checked before step 1,** and only
+that. An instrument looked up by name inside a test is checked at first use. *Why (owner):* "I don't
+like the surprise of a step ending a run perhaps hours into it". The rest of the bench may be off.
+
+**Y262 – A value that can never be right is refused everywhere:** by the editors, by `testerkit validate`
+and by a run before it starts, with the same message. For example a range that starts above its end, a
+negative accuracy, a switch channel the switch does not have, a negative wait. *Why:* a mistake typed
+into a file must not pass unseen. Limits: #86. *Not built yet: #190.*
+
+**Y84 – A calibration date the driver reports is used** (`cal_due`); nothing is asked of a driver that
+has none.
+
+**Y226 – An instrument name in both `conftest.py` and the station is an error,** before anything
+connects. *Why:* the test would silently use the other one.
+
+**Y61, Y177, Y182 – Hardware that reports its serial is not asked about.** The unit's or fixture's
+driver connects first. A serial also given must match, or the run stops.
+
+**Y178 – A part number the unit reports checks the chosen part;** it never chooses it.
+
+## Stations
+
+**Y63, Y167 – `base:` links designs only.** A second bench of the same design is an asset record, not
+another station file. A design with no addresses that others build on cannot be selected.
+
+**Y62, Y189 – Facts about one bench live in the project's files,** never in a file for the whole
+machine. The station is found by hostname; `--station` overrides.
+
+**Y96 – "The only one there is" is used for hardware,** and announced. With a second file it becomes
+an error that lists them. *Why:* adding a file must not change the answer silently.
+
+**Y171 – The generic instrument definitions are templates to copy.** TesterKit ships no vendor
+definitions, and `base:` works only within the project.
+
+## Fixtures
+
+**Y67, Y139 – A step needs a fixture only when its test asks for wiring** (pins or connections). A
+limit from the part never needs one.
+
+**Y121 – One connection per pin and function.** Two that could both serve are an error.
+
+**Y122 – A site states only what differs** from the fixture's shared connections.
+
+**Y69 – A fixture says which parts and stations it fits.** The instruments it needs follow from its
+connections.
+
+**Y123 – A wiring check is an ordinary step.** *Why (owner):* "anyone can write a step and not rely on
+magic".
+
+## Sharing and switches
+
+**Y241 – An instrument is shared when more than one site uses it,** listed in the fixture or not.
+*Not built, not for 0.8.0.* Until then the fixture lists a connection for it.
+
+**Y218 (184), Y218 (189) – A step reserves what it takes, for the whole step, and never waits in the
+middle of a test.** A sequence keeps what its `reserve:` names until its cleanup ends.
+*Why:* two sites waiting for each other would hang.
+
+**Y48, Y199 – A closed route belongs to the run that closed it.** Others wait; each run opens only its
+own routes. Whoever talks to the switch protects it. *Why:* opening everything would cut another
+site's power.
+
+**Y228 – `context.changed` remembers a value only if the test asked about it,** and forgets it when
+the vector breaks right after the change.

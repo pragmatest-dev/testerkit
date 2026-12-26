@@ -44,7 +44,7 @@ from testerkit.models.config_problem import ConfigProblem
 from testerkit.models.definition_files import DefinitionFiles
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig, ProfileEntry
-from testerkit.models.sequence import SequenceConfig
+from testerkit.models.sequence import CLEARABLE_KEYS, SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.prompts.relay import OpenDialog
@@ -213,7 +213,12 @@ _D = TypeVar("_D", bound=BaseModel)
 
 def with_id(response_cls: type[_D], definition: BaseModel, **extra: Any) -> _D:
     """The definition as its response model, which carries the id (and any *extra* fields)."""
-    return response_cls.model_validate({**dict(definition), **extra})
+    stated = {
+        key: value
+        for key, value in definition
+        if key not in CLEARABLE_KEYS or key in definition.model_fields_set
+    }
+    return response_cls.model_validate({**stated, **extra})
 
 
 def definition_response(
@@ -288,7 +293,14 @@ class ProfilesListResponse(BaseModel):
 
 
 LimitLayer = Literal["profile", "step", "sequence default", "removed by profile", "removed by step"]
-SettingLayer = Literal["profile", "step", "sequence default", "profile default"]
+SettingLayer = Literal[
+    "profile",
+    "step",
+    "sequence default",
+    "profile default",
+    "removed by profile",
+    "removed by step",
+]
 
 
 class LimitOrigin(BaseModel):
@@ -305,7 +317,8 @@ class SettingView(BaseModel):
     and its layer."""
 
     name: str
-    value: str
+    # ``None`` when a layer's ``null`` removed an inherited stop or timeout setting.
+    value: str | None = None
     origin: SettingLayer
 
 

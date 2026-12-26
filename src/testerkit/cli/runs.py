@@ -19,6 +19,7 @@ from testerkit.data.measurement_text import (
     number_text,
     observed_lines,
 )
+from testerkit.data.models import Outcome
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
 
 if TYPE_CHECKING:
@@ -71,6 +72,17 @@ def _find_parquet_for_run(run_id: str, data_dir: str) -> Path | None:
     return Path(row.file_path) if row is not None and row.file_path else None
 
 
+# The options of ``testerkit runs`` that filter on a run column.
+_RUN_FILTERS = (
+    "uut_serial_number",
+    "uut_part_number",
+    "uut_lot_number",
+    "station_definition",
+    "station_hostname",
+    "test_phase",
+    "outcome",
+)
+
 # ``ctx.meta`` key carrying ``testerkit runs --data-dir X`` to its subcommands.
 _GROUP_DATA_DIR = "testerkit.runs.data_dir"
 
@@ -105,11 +117,24 @@ _GROUP_DATA_DIR = "testerkit.runs.data_dir"
         "Also enabled by setting TESTERKIT_UTC=1 in the environment."
     ),
 )
+@click.option("--uut-serial-number", default=None, help="Only runs of this unit")
+@click.option("--uut-part-number", default=None, help="Only runs of this part number")
+@click.option("--uut-lot-number", default=None, help="Only runs of this lot")
+@click.option("--station-definition", default=None, help="Only runs on this station file's id")
+@click.option("--station-hostname", default=None, help="Only runs on this computer")
+@click.option("--test-phase", default=None, help="Only runs of this phase")
+@click.option(
+    "--outcome",
+    type=click.Choice([o.value for o in Outcome]),
+    default=None,
+    help="Only runs that ended so",
+)
 @click.option(
     "--refused",
     is_flag=True,
     help="List the runs the index could not show (older or newer format, damaged, not added) "
-    "with the reason each was refused. Cannot be combined with --limit, --since or --until.",
+    "with the reason each was refused. Cannot be combined with --limit, --since, --until "
+    "or a filter.",
 )
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
 @click.pass_context
@@ -120,6 +145,13 @@ def runs(
     since: str | None,
     until: str | None,
     utc_mode: bool,
+    uut_serial_number: str | None,
+    uut_part_number: str | None,
+    uut_lot_number: str | None,
+    station_definition: str | None,
+    station_hostname: str | None,
+    test_phase: str | None,
+    outcome: str | None,
     refused: bool,
     as_json: bool,
 ):
@@ -134,10 +166,11 @@ def runs(
     data_dir = _get_data_dir(data_dir)
 
     if refused:
-        for option in ("limit", "since", "until"):
+        for option in ("limit", "since", "until", *_RUN_FILTERS):
             if ctx.get_parameter_source(option) is not click.core.ParameterSource.DEFAULT:
                 raise click.UsageError(
-                    f"--refused lists every refused run; --{option} does not apply."
+                    f"--refused lists every refused run; "
+                    f"--{option.replace('_', '-')} does not apply."
                 )
         try:
             with RunsQuery(_data_dir=data_dir) as q:
@@ -161,7 +194,17 @@ def runs(
         with RunsQuery(_data_dir=data_dir) as q:
             _wait_for_index(q)
             test_runs = q.list_recent(
-                limit=limit, since=since_utc, until=until_utc, include_incomplete=True
+                limit=limit,
+                since=since_utc,
+                until=until_utc,
+                include_incomplete=True,
+                serial=uut_serial_number,
+                part=uut_part_number,
+                lot=uut_lot_number,
+                station_definition=station_definition,
+                station=station_hostname,
+                phase=test_phase,
+                outcome=outcome,
             )
             notice = q.refused_files().notice_lines(display_data_dir(data_dir))
     except FlightPermanentError as exc:

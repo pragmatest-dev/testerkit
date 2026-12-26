@@ -212,6 +212,29 @@ class BufferedIPCWriter:
         return self._row_count
 
 
+def read_ipc_salvaging(path: Path) -> tuple[pa.Table | None, bool]:
+    """The rows of an Arrow IPC stream file that can be read, and whether that is all of it.
+
+    For a caller that will later skip or delete the file, where :func:`read_ipc_batches`
+    alone cannot say that something was left unread. A file that cannot be opened reads as
+    no rows, not complete.
+    """
+    batches: list[pa.RecordBatch] = []
+    try:
+        if path.stat().st_size == 0:
+            return None, True
+        with pa.OSFile(str(path), "rb") as source:
+            reader = ipc.open_stream(source)
+            for batch in reader:
+                batch.validate(full=True)
+                batches.append(batch)
+            # Damage can look like the end-of-stream marker: the reader then stops early.
+            complete = source.tell() == source.size()
+    except (OSError, ValueError, KeyError, pa.ArrowException):  # ArrowException: e.g. memory
+        complete = False
+    return (pa.Table.from_batches(batches) if batches else None), complete
+
+
 def read_ipc_batches(path: Path) -> pa.Table | None:
     """Read all batches from an Arrow IPC stream. Returns None on error."""
     if not path.exists() or path.stat().st_size == 0:

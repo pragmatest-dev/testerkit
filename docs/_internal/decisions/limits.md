@@ -1,0 +1,63 @@
+# Limits, specs and bands
+
+**Y22, Y24 – One form for every limit, band condition and range:** `low`, `high`, `comparator`,
+`unit`; a tolerance is `nominal` with `tolerance_pct` or `tolerance_abs`. Both ends count as
+inside by default. `min`/`max` and `lower`/`upper` are errors that name the right word.
+*Why:* one way to say each thing; the saved data uses the same words.
+
+**Y230 – A limit that cannot judge anything is an error before it is used.** A number with only
+`nominal`, `EQ` without `nominal`, an empty limit. *Why:* otherwise every value passes.
+*Not built: #85.*
+
+**Y242 – `NaN` fails every limit; no value at all is an error.** *Why:* `NaN` says "no valid
+result", such as the rise time of a rail that never rose; an empty reading is usually a mistake in
+the code.
+
+**Y124 – A `verify` without a limit: the phase decides.** Required: the step errors. Not required:
+recorded, with one warning. A limit written as `null` always means "record, do not judge".
+*Why:* test code must not change for a phase that has no limits yet.
+
+**Y28, Y82 – No automatic uncertainty and no margin for a whole phase.** A margin is
+`guardband_pct` on one limit. *Why:* margins are sized per measurement; one percentage for a
+phase fits none of them.
+
+**Y164 – A one-sided check on a part's spec uses the matching edge.** `LE` on 3.3 V ±2 % checks
+≤ 3.366 V.
+
+**Y72 – An unknown unit in a file is an error at load,** never during the run.
+
+**Y266 – An editor suggests the names a test measures,** read from its code (a name written directly in
+`verify` or `measure`) and from past results. Any name can be typed; an unknown one gets a note, not a
+refusal. *Why:* a mistyped name gives a limit that checks nothing, and a list the test author must keep
+goes out of date. *Not built yet: #190.*
+
+**Y268 – An editor shows numbers for a limit from the part only when all parts with that spec agree.**
+Otherwise it says "from the part" and lists each part's numbers in the panel. The file holds the link to
+the spec, never copied numbers. *Why:* a sequence names no part, so one part's numbers could be read as
+true for all. *Not built yet: #190.*
+
+## Bands
+
+**Y34 – The narrowest band that fits wins; the order never matters.** Two bands that overlap
+without one lying inside the other are an error at load. *Why:* moving lines in a file must not
+change a verdict. *Replaces "first match wins" in Y23.*
+
+**Y23 – No band fits: an error,** never "no limit". A top-level value is the fallback when one is
+written. *Why:* a gap in the spec must not pass a unit.
+
+**Y168, Y22 – Condition names are free and must match exactly.** No built-in list and no synonyms;
+a name that nothing supplies is an error. *Why:* TesterKit cannot know everyone's names, but a
+misspelled one would silently choose the wrong limit. *A marker still ignores it: #96.
+Replaces the name list of Y24 and Y25.*
+
+**Y81 – Bands are the only way to vary a limit.** `lookup` and `steps` are gone; formulas wait on
+the roadmap. *Why:* three ways that overlap are harder to learn and to get right.
+
+**Y207 – `bands_covered` is a check a phase asks for,** never a default. *Why:* names are free, so
+a difference in spelling looks like a gap and would stop good runs. *Replaces Y206.*
+
+## Pins
+
+**Y233 – A loop over connections never skips a check,** and a limit from the part is only checked
+at that characteristic's own pins. A loop with nothing to visit is an error. *Why:* a loop that ran
+zero times passed a failing check unseen.

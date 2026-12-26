@@ -89,7 +89,7 @@ from testerkit.models.config_problem import (
 from testerkit.models.definition_files import SaveResult
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig
-from testerkit.models.sequence import SequenceConfig
+from testerkit.models.sequence import CLEARABLE_KEYS, Clearable, SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
@@ -740,12 +740,14 @@ def _type_options(annotation: Any) -> list[Any]:
 
 def _entry_type(annotation: Any, key: str) -> tuple[Any, bool]:
     """The type of *key* in a mapping typed *annotation*, and whether ``null`` is content
-    there: an entry of a map whose values may be null."""
+    there: an entry of a map whose values may be null, or a key a ``null`` clears an inherited
+    setting through."""
     options = _type_options(annotation)
     for option in options:
         if isinstance(option, type) and issubclass(option, BaseModel):
             if key in option.model_fields:
-                return option.model_fields[key].annotation, False
+                clears = issubclass(option, Clearable) and key in CLEARABLE_KEYS
+                return option.model_fields[key].annotation, clears
     for option in options:
         if get_origin(option) is dict:
             value = get_args(option)[1]
@@ -1183,9 +1185,8 @@ TERMINAL TOPOLOGY:
 """
 
 
-def _read_file(path: str, project: str) -> dict[str, Any]:
-    """Read a file from the project directory."""
-    # Special template paths
+def read_template(path: str) -> dict[str, Any] | None:
+    """The shipped template *path* names (``template:test``), or ``None``."""
     if path == "template:test":
         return {
             "type": "template",
@@ -1217,6 +1218,15 @@ def _read_file(path: str, project: str) -> dict[str, Any]:
             "name": "capability_interfaces",
             "content": CAPABILITY_INTERFACES,
         }
+
+    return None
+
+
+def _read_file(path: str, project: str) -> dict[str, Any]:
+    """Read a file from the project directory."""
+    template = read_template(path)
+    if template is not None:
+        return template
 
     # Security: only allow reading from project directory
     root = get_project_root(project)
@@ -1508,11 +1518,13 @@ def dialogs_tool(
         return problem(exc.status, exc.detail)
 
 
-def run_status_tool(run_id: str, project: str | None = None) -> dict[str, Any]:
+def run_status_tool(
+    run_id: str, project: str | None = None, *, data_dir: Path | None = None
+) -> dict[str, Any]:
     """Status of any run in the project, however it was started: the object
     ``GET /api/runs/{run_id}/status`` gives."""
     try:
-        data_dir = _resolve_data_dir(project)
+        data_dir = data_dir or _resolve_data_dir(project)
     except ConfigError as exc:
         return definition_problem(exc)
     status = status_of_run(run_id, launched=get_runner().get_status(run_id), data_dir=data_dir)
@@ -2109,6 +2121,8 @@ def events_tool(
     since: str | None = None,
     limit: int = 100,
     project: str | None = None,
+    *,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Query events from the event store (MCP tool wrapper)."""
     return events_query(
@@ -2117,13 +2131,13 @@ def events_tool(
         role,
         since,
         limit,
-        data_dir=_resolve_data_dir(project),
+        data_dir=data_dir or _resolve_data_dir(project),
     )
 
 
-def sessions_tool(project: str | None = None) -> dict[str, Any]:
+def sessions_tool(project: str | None = None, *, data_dir: Path | None = None) -> dict[str, Any]:
     """List known sessions (MCP tool wrapper)."""
-    return sessions_query(data_dir=_resolve_data_dir(project))
+    return sessions_query(data_dir=data_dir or _resolve_data_dir(project))
 
 
 def channels_tool(
@@ -2137,6 +2151,8 @@ def channels_tool(
     uut_pin: str | None = None,
     site: str | None = None,
     kind: str | None = None,
+    *,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Query channel data (MCP tool wrapper)."""
     return channels_query(
@@ -2149,7 +2165,7 @@ def channels_tool(
         uut_pin=uut_pin,
         site=site,
         kind=kind,
-        data_dir=_resolve_data_dir(project),
+        data_dir=data_dir or _resolve_data_dir(project),
     )
 
 
@@ -2159,6 +2175,8 @@ def files_tool(
     run_id: str | None = None,
     limit: int = 50,
     project: str | None = None,
+    *,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """List FileStore artifacts (MCP tool wrapper)."""
     return files_query(
@@ -2166,7 +2184,7 @@ def files_tool(
         session_id=session_id,
         run_id=run_id,
         limit=limit,
-        data_dir=_resolve_data_dir(project),
+        data_dir=data_dir or _resolve_data_dir(project),
     )
 
 
@@ -2175,6 +2193,8 @@ def steps_tool(
     action: Literal["list", "tree"] = "list",
     project: str | None = None,
     include_incomplete: bool = False,
+    *,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Query the steps table for a run.
 
@@ -2185,13 +2205,16 @@ def steps_tool(
         project: Project root path.
         include_incomplete: Also return the steps that are running, waiting or never ran.
     """
+    if action not in ("list", "tree"):
+        return problem(400, f"Unknown action '{action}'. Valid: ['list', 'tree']")
+
     from testerkit.api.schemas import load_run_steps
 
     rows = load_run_steps(
         run_id,
         tree=action == "tree",
         include_incomplete=include_incomplete,
-        data_dir=_resolve_data_dir(project),
+        data_dir=data_dir or _resolve_data_dir(project),
     )
     if rows is None:
         return problem(404, f"Run '{run_id}' not found")
@@ -2272,11 +2295,15 @@ def runs_tool(
         q.close()
 
 
-def diagnose_tool(
-    run_id: str, measurement_name: str | None = None, project: str | None = None
+def history_tool(
+    run_id: str,
+    measurement_name: str | None = None,
+    project: str | None = None,
+    *,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """The evidence for why a run's readings failed: the object
-    ``GET /api/runs/{run_id}/diagnosis`` gives.
+    ``GET /api/runs/{run_id}/history`` gives.
 
     Args:
         run_id: The run's id, or a start of it that only one run has.
@@ -2284,16 +2311,16 @@ def diagnose_tool(
             Left out, every failed reading of the run.
         project: Project root path.
     """
-    from testerkit.analysis.diagnosis import load_diagnosis
+    from testerkit.analysis.history import load_history
 
-    diagnosis = load_diagnosis(
+    history = load_history(
         run_id,
         measurement_name,
-        data_dir=_resolve_data_dir(project),
+        data_dir=data_dir or _resolve_data_dir(project),
     )
-    if diagnosis is None:
+    if history is None:
         return problem(404, f"Run '{run_id}' not found")
-    return diagnosis.model_dump(mode="json")
+    return history.model_dump(mode="json")
 
 
 def schema_tool(yaml_type: str | None = None) -> dict[str, Any]:
@@ -2442,6 +2469,8 @@ def input_set_cells_tool(
     input_set_codes: list[str] | None = None,
     include_retried: bool = False,
     project: str | None = None,
+    *,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Cells of one measurement over a window of station days (each station's local calendar
     date; ``since`` and ``until`` are those dates, passed through unconverted).
@@ -2492,7 +2521,7 @@ def input_set_cells_tool(
         )
     except ValidationError as exc:
         return _request_not_valid(exc)
-    with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
+    with MeasurementsQuery(_data_dir=data_dir or _resolve_data_dir(project)) as store:
         cells = store.input_set_cells(request)
     return cells_limit_refusal(len(cells)) or {"data": [c.model_dump(mode="json") for c in cells]}
 
@@ -2511,6 +2540,8 @@ def input_set_days_tool(
     input_set_codes: list[str] | None = None,
     include_retried: bool = False,
     project: str | None = None,
+    *,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """The cells of ``testerkit_input_set_cells`` one station day at a time, oldest day first.
 
@@ -2566,7 +2597,7 @@ def input_set_days_tool(
     refusal = trend_codes_refusal(request.input_set_codes)
     if refusal is not None:
         return refusal
-    with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
+    with MeasurementsQuery(_data_dir=data_dir or _resolve_data_dir(project)) as store:
         days = store.input_set_days(request)
     return cells_limit_refusal(len(days)) or {"data": [d.model_dump(mode="json") for d in days]}
 
@@ -2577,6 +2608,8 @@ def input_sets_tool(
     characteristic: str | None = None,
     uut_pin: str | None = None,
     project: str | None = None,
+    *,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """The input sets seen on one measurement: each one's ``input_set_code`` (as a cell of
     ``testerkit_input_set_cells`` carries it) and its full canonical set, a JSON list of
@@ -2603,7 +2636,7 @@ def input_sets_tool(
         )
     except ValidationError as exc:
         return _request_not_valid(exc)
-    with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
+    with MeasurementsQuery(_data_dir=data_dir or _resolve_data_dir(project)) as store:
         return {"data": [r.model_dump(mode="json") for r in store.input_sets(identity)]}
 
 
@@ -2611,6 +2644,8 @@ def measurement_identities_tool(
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
     project: str | None = None,
+    *,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """The measurement identities (step, name, characteristic ID, pin) seen on each part and
     station, narrowed to ``uut_part_number`` and ``station_hostname`` when given.
@@ -2622,7 +2657,7 @@ def measurement_identities_tool(
     """
     from testerkit.analysis.measurements_query import MeasurementsQuery
 
-    with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
+    with MeasurementsQuery(_data_dir=data_dir or _resolve_data_dir(project)) as store:
         rows = store.measurement_identities(part=uut_part_number, station=station_hostname)
         return {"data": [r.model_dump(mode="json") for r in rows]}
 
@@ -2633,6 +2668,8 @@ def station_day_label_tool(
     since: str | None = None,
     until: str | None = None,
     project: str | None = None,
+    *,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """The label for the station days of the runs of ``uut_part_number`` and
     ``station_hostname``.
@@ -2670,7 +2707,7 @@ def station_day_label_tool(
             [], parameter_errors=parameter_errors
         ).model_dump(mode="json")
     first, last = days["since"], days["until"]
-    with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
+    with MeasurementsQuery(_data_dir=data_dir or _resolve_data_dir(project)) as store:
         label = store.station_day_label(
             part=uut_part_number, station=station_hostname, since=first, until=last
         )
@@ -2698,6 +2735,8 @@ def input_set_values_tool(
     limit_comparator: str | None = None,
     cell: dict[str, Any] | None = None,
     project: str | None = None,
+    *,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Raw measurement rows of one cell, from a ``testerkit_input_set_cells`` row.
 
@@ -2770,7 +2809,7 @@ def input_set_values_tool(
         )
     except ValidationError as exc:
         return _request_not_valid(exc)
-    with MeasurementsQuery(_data_dir=_resolve_data_dir(project)) as store:
+    with MeasurementsQuery(_data_dir=data_dir or _resolve_data_dir(project)) as store:
         try:
             rows = store.input_set_values(request)
         except IncludeFieldTypeError as exc:

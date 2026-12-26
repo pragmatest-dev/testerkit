@@ -37,7 +37,7 @@ def test_a_reading_has_its_stored_names_on_every_route() -> None:
         for name, model in answered.items()
         if {"measurement_name", "limit_low"} & set(model.get("properties", {}))
     }
-    assert {"MeasurementView", "ReadingDiagnosis", "SameRunReading"} <= set(readings)
+    assert {"MeasurementView", "ReadingHistory", "SameRunReading"} <= set(readings)
     short = {
         name: found for name, p in readings.items() if (found := p & {"value", "unit", "outcome"})
     }

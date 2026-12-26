@@ -1,0 +1,28 @@
+# Data
+
+Not carried over from the old log yet: search it for older `data` decisions.
+
+**Y10 – A file's kind comes from its folder, never from its content;** its id is its file name. A
+name or folder may carry only what fails loudly when wrong. *Why (owner):* "I don't love encoding
+important information into file names."
+
+**Y265 – A `testerkit.yaml` inside a kind folder is a load error** that says to rename the file.
+Elsewhere below the root it may be a separate project. *Why:* one file must not have two kinds.
+Not built yet: #260.
+
+**Y263 – Each run saves the configuration it used as one `run_config.yaml` in the files store:**
+a flat map of project path to that file's text, exactly as written, holding only the files the run
+used. No top-level key, no redaction, saved whatever the git state; the existing loaders read it back,
+and the run's `config_hash` is computed from it. *Why (owner):* it may be the only record of what an
+agent's or an unpushed run used, and "it should be the same as our config objects everywhere", with no
+second format. Not built yet: #196.
+
+**Y264 – An inline sequence or profile is saved in `run_config.yaml` at `sequences/_inline/inline.yaml`
+or `profiles/_inline/inline.yaml`;** `_inline/` is reserved in project folders. *Why:* the folder gives
+the kind like any other file, the inline file is deleted after the run, and a project's own
+`inline.yaml` can't collide. Not built yet: #196.
+
+**Y269 – `run_config.yaml` holds configuration only, never test code.** Test code is covered by the
+run's `git_commit` and its `-dirty` mark, and by the `files_committed` setting. *Why (owner):* tests
+can be large, and they are not a run's configuration. An opt-in copy of a run's test files through
+the files store is a later feature (ROADMAP).

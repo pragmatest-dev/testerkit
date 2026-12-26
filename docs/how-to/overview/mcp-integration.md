@@ -19,7 +19,7 @@ This page is the operational how-to: registering TesterKit with each supported A
 | OpenAI Codex | `testerkit setup codex` | Projects the 12 Agent Skills into `.agents/skills/`, creates / updates `./AGENTS.md`, and prints the MCP server entry for `~/.codex/config.toml` (Codex's home config — TesterKit doesn't write another tool's home config) |
 | GitHub Copilot Chat | `testerkit setup copilot` | Project-local `.vscode/mcp.json`, projects the 12 Agent Skills into `.github/skills/`, and creates / updates `.github/copilot-instructions.md` plus `./AGENTS.md` |
 | Cursor | `testerkit setup cursor` | Project-local `.cursor/mcp.json`, projects the 12 Agent Skills into `.cursor/skills/`, and creates / updates `./AGENTS.md` |
-| Cline (VS Code) | `testerkit setup cline` | `cline_mcp_settings.json` in VS Code User settings (`~/.config/Code/User/` on Linux, `~/Library/Application Support/Code/User/` on macOS, `~/AppData/Roaming/Code/User/` on Windows) — MCP-only, no skills directory |
+| Cline (VS Code) | `testerkit setup cline` | `~/.cline/data/settings/cline_mcp_settings.json`, which Cline reads for every project — MCP-only, no skills directory |
 | Anything else | `testerkit mcp serve` directly | You configure your AI client manually |
 
 All four native-skills clients (Claude Code, Codex, Cursor, Copilot) read `SKILL.md` directly from their skills path — no per-tool adapter or reformatting. See [reference/skills](../../reference/overview/skills.md) for the full skill inventory and why every client reads the same `SKILL.md`.
@@ -83,9 +83,11 @@ Then hand the agent the datasheet. See [Datasheet → tests](../instruments/data
 | `testerkit_input_set_values` | Return the raw readings behind one cell | Takes a cell row from `testerkit_input_set_cells` as `cell`; optional `include` adds the vector's input or output values to each row |
 | `testerkit_runs` | Query the runs view (filtered, paginated) | Same data the operator-UI runs list reads |
 | `testerkit_steps` | Query the steps view (one row per step execution) | Step-level rollup with outcome and timing |
-| `testerkit_diagnose` | Why did a reading fail? | Every reading like it with what was recorded, and which variables go with it; [details below](#testerkit_diagnose) |
+| `testerkit_history` | Why did a reading fail? | Every reading like it with what was recorded, and which variables go with it; [details below](#testerkit_history) |
 
 For each tool's full parameter list and return shape, see [`api.md`](../../reference/runtime/api.md#tools).
+
+Whatever a tool reads, the command line reads too. `testerkit_events` is `testerkit events` (underscores become hyphens), with the tool's parameters as options and `--data-dir` in place of `project`; `testerkit match` takes `--project`. `--json` prints the object the tool returns. `runs`, `metrics`, `discover` and `dialogs` have their own options and output. `testerkit_schema` is `testerkit schema show`, `testerkit_project`'s reads are `part show`, `station list` and the like, `docs show` and `schema enums`, and a run is started with `pytest`. See the [CLI reference](../../reference/cli.md).
 
 ### `testerkit_project`
 
@@ -136,6 +138,7 @@ testerkit_project(action="validate", path="instruments/bench_dmm.yaml", project=
 
 - A field left out stays as it is. This applies at every depth, so sending one instrument role leaves the others alone.
 - `null` removes a field, and a field with a default goes back to it. On a definition with `base:`, `null` also removes an inherited role or value.
+- `on_fail`, `on_error` and `timeout_seconds` of a sequence or profile are the exception: `null` is written, and cancels what would be inherited. A save that leaves one out keeps it, and a save cannot remove such a key from the file; edit the file for that.
 - Where the file itself gives `null` a meaning, `null` is written instead: an entry of a map whose values may be empty, such as a profile's or step's `limits` and `prompts`, a `params` entry, or a role's `mock_config`. To remove such an entry, save twice: first the whole map as `null` (`limits: null`), then the entries you want to keep.
 - A list that you send is the whole new list. Its items are compared with the file's to keep their comments: an item that is equal, or has the same `name`, is the same item wherever it moved. Where one item is left over on each side between the same two recognised neighbours, it is that item, changed. An item renamed and moved in one save counts as one removed and one added, so its comments go with it. Where several changed between the same neighbours and one of them holds comments, the save is refused: make the changes in separate saves.
 
@@ -357,16 +360,16 @@ When only some runs recorded an offset, `; older runs in UTC` ends the parenthes
 
 The HTTP route is `GET /api/metrics/station-day-label`, and the Python call is [`MeasurementsQuery.station_day_label`](../../reference/data/query-api.md#measurementsquerystation_day_label). For where the offset comes from and how to set it, see [station time](../../concepts/data/sessions.md#station-time) and [setting the station's time zone](../configuration/configuring-stations.md#setting-the-stations-time-zone).
 
-### `testerkit_diagnose`
+### `testerkit_history`
 
 Gives the evidence for why a reading failed, from the stored history. It names no cause: the agent, or you, finds the variable that matters in the evidence, and a test confirms it. It reads only; it runs nothing and calls no model.
 
 ```python
-testerkit_diagnose(run_id="a4f8b201", project=project)
-testerkit_diagnose(run_id="a4f8b201", measurement_name="dropout_voltage", project=project)
+testerkit_history(run_id="a4f8b201", project=project)
+testerkit_history(run_id="a4f8b201", measurement_name="dropout_voltage", project=project)
 ```
 
-With `run_id` alone it looks at every failed reading of the run (the final attempt of a retried test). With `measurement_name` it looks at that measurement at every condition of the run, passed or failed. `GET /api/runs/{run_id}/diagnosis?measurement_name=...` returns the same object. An unknown run is an error (404). A run that has not finished, a run with no failed reading and a name the run did not record are not errors: `message` says which.
+With `run_id` alone it looks at every failed reading of the run (the final attempt of a retried test). With `measurement_name` it looks at that measurement at every condition of the run, passed or failed. `GET /api/runs/{run_id}/history?measurement_name=...` returns the same object. An unknown run is an error (404). A run that has not finished, a run with no failed reading and a name the run did not record are not errors: `message` says which.
 
 For each reading in `readings`:
 
@@ -385,7 +388,7 @@ Beside `readings`, the result has an `overview`: CSV with one line per run of th
 
 `text` at the top level says the summary, the three strongest patterns and what changed together as short lines, without the table.
 
-**Which readings are compared.** Finished runs with the same part number and test phase, and the same measurement name, characteristic, pin and conditions (input values). A measurement with a characteristic is compared across steps; one without is compared only within its step.
+**Which readings are compared.** Finished runs with the same part number and test phase, and the same step, measurement name, characteristic, pin and conditions (input values). The same name recorded by another step is another measurement, so a sweep run under its own step name is not in this history.
 
 **Which variables.** The run's station, fixture, operator, lot, revisions, code version and limits; each instrument's serial number, firmware and calibration due date, as `<role>.serial_number` and so on; which instruments were mocked; values recorded for the [whole run](../execution/test-context.md#record-run-level-values), such as room temperature; and values observed with the reading. Waveforms and files are left out.
 

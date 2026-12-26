@@ -107,12 +107,17 @@ class PartContext:
 
         Raises:
             KeyError: If characteristic not found.
+            ConfigError: If conditions are given and a `when:` name of the characteristic's
+                bands is not among them.
         """
         char = self.part.characteristics.get(char_id)
         if char is None:
             raise KeyError(f"PartCharacteristic '{char_id}' not found in part '{self.part.id}'")
 
-        from testerkit.execution.limits import derive_limit
+        from testerkit.execution.limits import check_condition_names, derive_limit
+
+        if conditions:  # a misspelled name would leave a wider band to judge by
+            check_condition_names(char, conditions, char_id=char_id, part_id=self.part.id)
 
         cmp = comparator or Comparator.GELE
 

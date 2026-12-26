@@ -14,12 +14,12 @@ what actually happened.
 ```bash
 testerkit runs --since 1h                 # 1. find it — run_id, UUT serial, station, outcome
 testerkit show <run_id>                   # 2. read it — per-step outcomes, first failure
+testerkit history <run_id>                # 3. a limit failed: the same reading in the other runs
 ```
 
-Then read events (MCP `testerkit_events(session_id=, event_type=, role=,
-since=)`, or the operator UI `/events` page) for the ordered timeline
-(connect, mock, retry, failure). There is no standalone `testerkit events`
-CLI command. `testerkit show <run_id> -v` adds each step's `step_path` and
+For the ordered timeline (connect, mock, retry, failure) read the events: `testerkit events`
+(`--session-id`, `--event-type`, `--role`, `--since`), MCP `testerkit_events`, or the
+operator UI `/events` page. `testerkit show <run_id> -v` adds each step's `step_path` and
 parquet file as a location locator; `--env` swaps in the captured
 environment snapshot; `-f html|pdf|json|csv` writes a report instead of
 printing. For the UI: `/results/<run_id>` (finished) or `/live/<run_id>`
@@ -29,7 +29,7 @@ printing. For the UI: `/results/<run_id>` (finished) or `/live/<run_id>`
 
 | Signature in `testerkit show` | Class | Go to |
 |---|---|---|
-| a measurement's `[failed]` next to a plausible-looking value | limit fail (`testerkit_diagnose`) | §2 |
+| a measurement's `[failed]` next to a plausible-looking value | limit fail (`testerkit history`) | §2 |
 | a step's outcome is `error` (not `failed`) before any measurement prints | instrument/driver error | §3 |
 | the run never appears in `testerkit runs` at all | config validation / collection error | §4 |
 | `testerkit show` looks stale, or a new run is missing | stale index | §5 |
@@ -39,9 +39,13 @@ printing. For the UI: `/results/<run_id>` (finished) or `/live/<run_id>`
 
 ## 2. Limit fail — why, and where did the limit come from?
 
-Start with MCP `testerkit_diagnose(run_id=...)` (HTTP:
-`GET /api/runs/{run_id}/diagnosis`). It gives the evidence and names no cause;
-finding the variable that matters is your job:
+Start with `testerkit history <run_id>` (MCP `testerkit_history(run_id=...)`, HTTP
+`GET /api/runs/{run_id}/history`), before you export or collect runs yourself: it already
+holds the same reading from the other runs. It gives the evidence and names no cause;
+finding the variable that matters is your job. The plain output ends with every check of
+every run side by side. In the object (`--json`, MCP, HTTP), `readings`
+has one entry per failed reading, and `table`, `patterns`, `always_together` and
+`never_recorded` are inside each entry; `overview` is beside `readings`.
 
 1. **Read `table`** (CSV, oldest first). Look for a variable that goes with the
    bad readings: unit, lot, station, fixture, an instrument, operator, code
@@ -53,7 +57,8 @@ finding the variable that matters is your job:
 2. **Decide whether anything stands out.** `patterns` gives each single
    variable's averages and `chance`, how often shuffled readings look as strong.
    It does not see drift, combinations or intermittent faults, so judge those
-   from the table. Among many variables one always looks strongest: being first
+   from the table: read each station's rows on their own, in order. A bench that drifts
+   looks ordinary in its average, because its early readings were good. Among many variables one always looks strongest: being first
    in the list is not evidence. An observed value can be the same measurement
    seen another way (the output voltage, for a dropout): a result, not a cause.
 3. **If nothing stands out, say so and stop there**: the readings look like
@@ -68,6 +73,7 @@ finding the variable that matters is your job:
    temperature.
 5. **Report it as suspected**, with the readings that show it, and offer the one
    test that would confirm it: change only that variable, on the same units.
+   To tell the unit from the bench, that test is the same unit on another station.
    Retest without touching anything before reseating. One good retest does not
    prove what fixed it. Run a test only with the user's approval; never start a
    run or retest on your own.

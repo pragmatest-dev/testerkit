@@ -183,6 +183,24 @@ testerkit validate            # check any YAML you emitted
 Run the test, and if you emitted any station / part YAML, `testerkit
 validate` it before declaring done — correct by construction.
 
+While you build, run only the test you are changing (`pytest tests/test_rail.py::test_line_reg`, or
+`-k line_reg`). Run the whole suite when the parts work, once per station.
+
+## 7. A test that will judge many units
+
+One run cannot tell a bad unit from a bench that is drifting: both miss the same limit, and
+instruments that agree with each other do not rule the bench out. So:
+
+- **Do not claim more than the run shows.** A failed limit means "this unit failed on this bench".
+  Do not print or document a verdict such as "bad part" from one run.
+- **A failure is confirmed on another station**, or, with only one, by running a known-good unit
+  on the same station. Failing twice on the same bench confirms nothing. Write this in the
+  instructions you leave the operator, before any step that scraps a unit.
+- **Keep a known-good unit** and tell the operator to run it on every station from time to time and
+  after a failure. Its readings are what shows a bench moving while units still pass.
+- **Record what could differ between runs**: serial, lot, station, fixture serial and anything
+  about the surroundings the limits depend on. A cause nobody recorded cannot be found later.
+
 ## Best-practice defaults
 - **Right-size:** smallest artifact for the request; no station/part YAML for a one-off.
 - **Verb by the Measurement test;** `measure`→`verify` is a one-word upgrade.

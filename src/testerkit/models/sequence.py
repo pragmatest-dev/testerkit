@@ -18,10 +18,13 @@ from pydantic import (
     ConfigDict,
     Discriminator,
     Field,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
     Tag,
     ValidationError,
     ValidatorFunctionWrapHandler,
     field_validator,
+    model_serializer,
     model_validator,
 )
 from pydantic.json_schema import SkipJsonSchema
@@ -233,6 +236,25 @@ def _check_fields(data: Any, *, old_keys: dict[str, str], step_level: bool) -> N
             )
 
 
+#: The keys a ``null`` clears an inherited setting through (Y218 (96)).
+CLEARABLE_KEYS = ("on_fail", "on_error", "timeout_seconds")
+
+
+class Clearable(BaseModel):
+    """A model with keys where a written ``null`` and a key left out differ."""
+
+    @model_serializer(mode="wrap")
+    def _omit_unstated(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
+        """In JSON a ``null`` of such a key is a clear, so a key nobody stated is left out: what
+        is read can be sent back to save without clearing anything."""
+        data = handler(self)
+        if info.mode_is_json() and isinstance(data, dict):
+            for key in CLEARABLE_KEYS:
+                if key not in self.model_fields_set and data.get(key, False) is None:
+                    del data[key]
+        return data
+
+
 class _Name(BaseModel):
     """The ``name:`` every step has."""
 
@@ -326,7 +348,7 @@ class _SequenceKey(BaseModel):
     sequence: str
 
 
-class SequenceStep(_StepFields, _TestKey, _Name):
+class SequenceStep(Clearable, _StepFields, _TestKey, _Name):
     """One test step of a sequence."""
 
     on_fail: Literal["continue", "stop"] | None = None
@@ -338,7 +360,7 @@ class _ActionKey(BaseModel):
     action: str
 
 
-class ActionStep(_StepFields, _ActionKey, _Name):
+class ActionStep(Clearable, _StepFields, _ActionKey, _Name):
     """A step of code that does something and is not meant to judge.
 
     It runs exactly like a ``test:`` step and takes the same keys, except ``limits:``: it
@@ -379,7 +401,7 @@ CodeStep = SequenceStep | ActionStep
 CODE_STEPS = (SequenceStep, ActionStep)
 
 
-class CallStep(_SequenceKey, _Name):
+class CallStep(Clearable, _SequenceKey, _Name):
     """A step that runs another sequence; it sets only what the callee declares (Y161).
 
     ``params`` and ``sweeps`` are keyed by the callee's params; ``roles`` maps the callee's
@@ -434,7 +456,7 @@ class CallStep(_SequenceKey, _Name):
         return data
 
 
-class PromptStep(_Name):
+class PromptStep(Clearable, _Name):
     """A step that asks the operator: one dialog, optionally judged."""
 
     model_config = ConfigDict(extra="forbid")
@@ -640,7 +662,7 @@ Section = Literal["setup", "steps", "cleanup"]
 SECTIONS: tuple[Section, ...] = ("setup", "steps", "cleanup")
 
 
-class SequenceConfig(BaseModel):
+class SequenceConfig(Clearable):
     """Schema for ``sequences/<id>.yaml``: sequence-wide defaults and the ordered steps."""
 
     model_config = ConfigDict(extra="forbid")

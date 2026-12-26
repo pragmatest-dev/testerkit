@@ -149,10 +149,10 @@ def _knock_ons(profile_id: str) -> dict[str, tuple[str, str]]:
     detail = profile_detail(profile_id)
     assert detail is not None
     return {
-        step.path: (setting.value, setting.origin)
+        step.path: (value, setting.origin)
         for step in detail.steps
         for setting in step.settings
-        if setting.name == "skip" and "requires" in setting.value
+        if setting.name == "skip" and "requires" in (value := setting.value or "")
     }
 
 
@@ -377,6 +377,29 @@ def test_timeout_seconds_shows_with_the_layer_it_comes_from(project: Path) -> No
     assert shown["rail"]["timeout_seconds"] == ("30", "step")
     assert shown["other"]["timeout_seconds"] == ("10", "profile default")
     assert shown["third"]["timeout_seconds"] == ("5", "profile")
+
+
+def test_a_null_setting_clears_what_it_inherits_and_shows_as_removed(project: Path) -> None:
+    (project / "sequences" / "buck.yaml").write_text(
+        "on_fail: stop\non_error: continue\ntimeout_seconds: 90\nsteps:\n"
+        "  - {name: rail, test: tests/test_rail.py::test_rail, timeout_seconds: 30}\n"
+        "  - {name: other, test: tests/test_rail.py::test_rail, timeout_seconds: null}\n"
+        "  - {name: third, test: tests/test_rail.py::test_rail}\n"
+    )
+    (project / "profiles" / "tuned.yaml").write_text(
+        "sequence: buck\non_fail: null\ntimeout_seconds: null\nsteps:\n  third: {on_error: null}\n"
+    )
+
+    detail = profile_detail("tuned")
+
+    assert detail is not None
+    shown = {s.path: {x.name: (x.value, x.origin) for x in s.settings} for s in detail.steps}
+    removed = (None, "removed by profile")
+    assert shown["rail"]["on_fail"] == removed
+    assert shown["rail"]["timeout_seconds"] == ("30", "step")  # the step is more specific
+    assert shown["other"]["timeout_seconds"] == (None, "removed by step")
+    assert shown["third"]["timeout_seconds"] == removed
+    assert shown["third"]["on_error"] == removed
 
 
 def test_settings_that_do_not_apply_to_a_step_are_not_shown(project: Path) -> None:

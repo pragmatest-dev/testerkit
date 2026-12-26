@@ -17,7 +17,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import CODE_STEPS, CallStep, SequenceConfig, SequenceLimit
-from testerkit.store import dump_yaml, load_profile, load_sequence
+from testerkit.store import dump_yaml, load_profile, load_sequence, sparse_dump
 
 #: The name an inline sequence and an inline profile run under (their file's stem).
 INLINE_NAME = "inline"
@@ -157,7 +157,7 @@ def _write(path: Path, model: SequenceConfig | ProfileConfig) -> str:
     path.parent.mkdir(mode=0o700, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as file:
-        file.write(dump_yaml(model.model_dump(exclude_defaults=True)))
+        file.write(dump_yaml(sparse_dump(model)))
     return str(path)
 
 

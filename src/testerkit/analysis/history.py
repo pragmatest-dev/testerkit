@@ -7,7 +7,7 @@ alone would look as strong, which variables the data cannot tell apart, and what
 recorded. It names no cause: that is for the reader, and a test confirms it. Nothing here calls a
 model.
 
-:func:`diagnose_reading` is pure over rows already read; :func:`load_diagnosis` reads them through
+:func:`reading_history` is pure over rows already read; :func:`load_history` reads them through
 the public query classes.
 """
 
@@ -119,7 +119,7 @@ class Pattern(BaseModel):
     chance: Number
 
 
-class ReadingDiagnosis(BaseModel):
+class ReadingHistory(BaseModel):
     """One reading beside every reading like it.
 
     ``table`` is CSV, oldest first: one line per reading with every variable that changed.
@@ -150,7 +150,7 @@ class ReadingDiagnosis(BaseModel):
     never_recorded: list[str]
 
 
-class Diagnosis(BaseModel):
+class RunHistory(BaseModel):
     """The evidence for a run's readings. ``message`` says why there is none. ``never_changed``
     holds what every reading's own ``never_changed`` would repeat.
 
@@ -164,7 +164,7 @@ class Diagnosis(BaseModel):
     uut_serial_number: str | None = None
     message: str | None = None
     never_changed: Annotated[dict[str, Recorded], SPELLED] = {}
-    readings: list[ReadingDiagnosis] = []
+    readings: list[ReadingHistory] = []
     overview: str = ""
     overview_checks_left_out: int = 0
     text: str
@@ -358,9 +358,9 @@ def _summary(row: MeasurementRow, others: Sequence[MeasurementRow], repeats: int
     return said
 
 
-def diagnose_reading(
+def reading_history(
     target: ConditionedReading, readings: Sequence[ConditionedReading]
-) -> ReadingDiagnosis:
+) -> ReadingHistory:
     """The evidence around ``target`` in ``readings``: the same measurement's readings, at every
     condition, this one included."""
     row = target.row
@@ -435,7 +435,7 @@ def diagnose_reading(
         unit,
     )
 
-    return ReadingDiagnosis(
+    return ReadingHistory(
         measurement_name=row.measurement_name or "",
         step_path=row.step_path,
         characteristic=row.characteristic,
@@ -498,7 +498,7 @@ def _against_nominal(
     return f"{conditions or 'no conditions'}: {text}"
 
 
-def diagnosis_text(diagnosis: ReadingDiagnosis, unit_name: str | None = None) -> str:
+def history_text(diagnosis: ReadingHistory, unit_name: str | None = None) -> str:
     """One reading's evidence as short lines, without the table."""
     d = diagnosis
     title = d.measurement_name + (f" at {d.conditions}" if d.conditions else "")
@@ -583,74 +583,56 @@ def _input_set_values(input_set: str) -> dict[str, object]:
     return values
 
 
-class _Measurement(BaseModel, frozen=True):
-    """Which readings are "the same measurement": any step when it has a characteristic."""
+def input_set_conditions(input_set: str) -> str:
+    """An input set's canonical text as the conditions line: ``load_current=150 mA, ...``."""
+    return conditions_text(_input_set_values(input_set))
 
-    name: str
-    characteristic: str | None
-    uut_pin: str | None
-    step_path: str | None
 
-    @classmethod
-    def of(
-        cls, name: str, characteristic: str | None, uut_pin: str | None, step_path: str | None
-    ) -> _Measurement:
-        return cls(
-            name=name,
-            characteristic=characteristic,
-            uut_pin=uut_pin,
-            step_path=None if characteristic else step_path,
-        )
+def _identity(
+    name: str, characteristic: str | None, uut_pin: str | None, step_path: str | None
+) -> MeasurementIdentity:
+    """Which readings are "the same measurement": step, name, characteristic ID and pin, the
+    identity the measurement queries take."""
+    return MeasurementIdentity(
+        step_path=step_path or "",
+        measurement_name=name,
+        characteristic=characteristic,
+        uut_pin=uut_pin,
+    )
 
 
 def _readings_of(
-    query: MeasurementsQuery, measurement: _Measurement, run: RunRow
+    query: MeasurementsQuery, identity: MeasurementIdentity, run: RunRow
 ) -> list[ConditionedReading]:
-    """Every finalized final-attempt reading of ``measurement`` on the run's part and test
+    """Every finalized final-attempt reading of ``identity`` on the run's part and test
     phase, at every condition. The input-set values call is per input set, so the set a row
     came back for is the set it was taken at."""
-    steps = {
-        row.step_path
-        for row in query.measurement_identities(part=run.uut_part_number)
-        if row.step_path is not None
-        and row.measurement_name == measurement.name
-        and row.characteristic == measurement.characteristic
-        and row.uut_pin == measurement.uut_pin
-        and measurement.step_path in (None, row.step_path)
-    }
     readings: list[ConditionedReading] = []
-    for step_path in sorted(steps):
-        identity = MeasurementIdentity(
-            step_path=step_path,
-            measurement_name=measurement.name,
-            characteristic=measurement.characteristic,
-            uut_pin=measurement.uut_pin,
+    for input_set in query.input_sets(identity):
+        rows = query.input_set_values(
+            InputSetValuesRequest(
+                **identity.model_dump(),
+                input_set_code=input_set.input_set_code,
+                since=_EVERY_DAY,
+                uut_part_number=run.uut_part_number,
+                test_phase=[run.test_phase] if run.test_phase else None,
+            )
         )
-        for input_set in query.input_sets(identity):
-            rows = query.input_set_values(
-                InputSetValuesRequest(
-                    **identity.model_dump(),
-                    input_set_code=input_set.input_set_code,
-                    since=_EVERY_DAY,
-                    uut_part_number=run.uut_part_number,
-                    test_phase=[run.test_phase] if run.test_phase else None,
-                )
+        conditions = input_set_conditions(input_set.input_set)
+        readings.extend(
+            ConditionedReading(
+                input_set_code=input_set.input_set_code, conditions=conditions, row=row
             )
-            conditions = conditions_text(_input_set_values(input_set.input_set))
-            readings.extend(
-                ConditionedReading(
-                    input_set_code=input_set.input_set_code, conditions=conditions, row=row
-                )
-                for row in rows
-                if row.uut_part_number == run.uut_part_number and row.test_phase == run.test_phase
-            )
+            for row in rows
+            if row.uut_part_number == run.uut_part_number and row.test_phase == run.test_phase
+        )
     return readings
 
 
 class _Check(BaseModel, frozen=True):
     """One column of the overview: a measurement at one set of conditions."""
 
-    measurement: _Measurement
+    measurement: MeasurementIdentity
     input_set_code: str | None
 
 
@@ -667,7 +649,7 @@ def _differs(value: float, others: Sequence[float]) -> float:
 def _check_names(checks: dict[_Check, dict[str, Any]]) -> dict[_Check, str]:
     """A short name for each check: its measurement and the conditions that tell it apart from
     the measurement's other checks, then its pin and step if two would still read the same."""
-    alike: dict[_Measurement, list[dict[str, object]]] = {}
+    alike: dict[MeasurementIdentity, list[dict[str, object]]] = {}
     for check, row in checks.items():
         alike.setdefault(check.measurement, []).append(_input_set_values(row["input_set"] or "[]"))
     names: dict[_Check, str] = {}
@@ -679,7 +661,7 @@ def _check_names(checks: dict[_Check, dict[str, Any]]) -> dict[_Check, str]:
                 if any(other.get(name) != value for other in alike[check.measurement])
             }
         )
-        names[check] = " ".join(filter(None, (check.measurement.name, conditions)))
+        names[check] = " ".join(filter(None, (check.measurement.measurement_name, conditions)))
     for part in ("uut_pin", "step_path"):
         taken = list(names.values())
         names = {
@@ -724,7 +706,7 @@ def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
         "ORDER BY measurement_timestamp, step_retry, vector_retry, ordinal"
     ):
         check = _Check(
-            measurement=_Measurement.of(
+            measurement=_identity(
                 row["measurement_name"], row["characteristic"], row["uut_pin"], row["step_path"]
             ),
             input_set_code=row["input_set_code"],
@@ -878,12 +860,12 @@ def _vector_key(row: dict[str, Any]) -> tuple[Any, ...]:
     return tuple(row[name] for name in _VECTOR)
 
 
-def load_diagnosis(
+def load_history(
     run_id: str,
     measurement_name: str | None = None,
     *,
     data_dir: Path | str | None = None,
-) -> Diagnosis | None:
+) -> RunHistory | None:
     """The evidence for a run's readings: every failed reading, or with ``measurement_name`` that
     measurement at every condition, passed or failed. ``None`` for an unknown run."""
     with RunsQuery(_data_dir=data_dir) as runs:
@@ -894,8 +876,8 @@ def load_diagnosis(
             time.sleep(0.25)
     full_id = run.run_id or run_id
 
-    def nothing(message: str) -> Diagnosis:
-        return Diagnosis(
+    def nothing(message: str) -> RunHistory:
+        return RunHistory(
             run_id=full_id,
             uut_serial_number=run.uut_serial_number,
             message=message,
@@ -908,7 +890,7 @@ def load_diagnosis(
     steps = view.steps if view else []
     recorded = [(step.step_path, m) for step in steps for m in step.measurements]
     wanted = dict.fromkeys(
-        _Measurement.of(m.measurement_name, m.characteristic, m.uut_pin, step_path)
+        _identity(m.measurement_name, m.characteristic, m.uut_pin, step_path)
         for step_path, m in recorded
         if (
             m.measurement_name == measurement_name
@@ -917,7 +899,7 @@ def load_diagnosis(
         )
     )
 
-    readings: list[ReadingDiagnosis] = []
+    readings: list[ReadingHistory] = []
     overview, left_out = "", 0
     if wanted:
         with MeasurementsQuery(_data_dir=data_dir) as query, RunsQuery(_data_dir=data_dir) as runs:
@@ -934,7 +916,7 @@ def load_diagnosis(
                     ),
                     key=lambda r: _order(r.row),
                 )
-                readings.extend(diagnose_reading(t, rows) for t in targets)
+                readings.extend(reading_history(t, rows) for t in targets)
             if readings:
                 overview, left_out = _overview(runs, run)
 
@@ -959,12 +941,12 @@ def load_diagnosis(
         reading.never_changed = {
             name: value for name, value in reading.never_changed.items() if name not in shared
         }
-    return Diagnosis(
+    return RunHistory(
         run_id=full_id,
         uut_serial_number=run.uut_serial_number,
         never_changed=shared,
         readings=readings,
         overview=overview,
         overview_checks_left_out=left_out,
-        text="\n\n".join(diagnosis_text(r, run.uut_serial_number) for r in readings),
+        text="\n\n".join(history_text(r, run.uut_serial_number) for r in readings),
     )

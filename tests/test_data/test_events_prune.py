@@ -16,6 +16,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import duckdb
+import psutil
 import pyarrow as pa
 import pytest
 from pyarrow import flight
@@ -283,12 +284,16 @@ def test_nothing_to_drop_leaves_the_index_alone(index, tmp_path: Path) -> None:
     assert path.stat().st_mtime_ns == stamp
 
 
-def test_ask_daemon_deletes_through_the_action(served, tmp_path: Path) -> None:
+def test_ask_daemon_deletes_through_the_action(
+    served, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     location, conn, _ = served
     _put(conn, GONE, 3)
     state = {"pid": os.getpid(), "location": location}
     mgr = _events_prune.DuckDBDaemonManager(tmp_path)
     (tmp_path / mgr._state_name).write_text(json.dumps(state))
+    command = ["testerkit.data._duckdb_daemon", str(tmp_path)]
+    monkeypatch.setattr(psutil.Process, "cmdline", lambda self: command)
 
     _events_prune._ask_daemon_to_delete(mgr, {GONE}, [])
 
@@ -301,7 +306,7 @@ class TestPruneAllUsesTheSamePinnedSet:
     ) -> None:
         calls: list[list[Path]] = []
         monkeypatch.setattr(retention, "prune_events_index", lambda d, files: calls.append(files))
-        monkeypatch.setattr(retention, "_date_dir_is_forwarded", lambda *_: True)
+        monkeypatch.setattr(retention, "_why_events_kept", lambda *_: None)
         events = project_dir / "events"
         first = _events_file(events, date.today() - timedelta(days=91), GONE)
         second = _events_file(events, date.today() - timedelta(days=90), SPAN)
@@ -345,7 +350,7 @@ class TestPruneAllUsesTheSamePinnedSet:
     ) -> None:
         calls: list[list[Path]] = []
         monkeypatch.setattr(retention, "prune_events_index", lambda d, files: calls.append(files))
-        monkeypatch.setattr(retention, "_date_dir_is_forwarded", lambda *_: True)
+        monkeypatch.setattr(retention, "_why_events_kept", lambda *_: None)
         events = project_dir / "events"
         old = date.today() - timedelta(days=90)
         gone = _events_file(events, old, GONE)

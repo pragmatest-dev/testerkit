@@ -42,7 +42,13 @@ from testerkit.execution.profile_steps import (
     skip_effects,
     static_tests,
 )
-from testerkit.execution.sequence import CodeLayers, SkipChoice, effective_step, load_called
+from testerkit.execution.sequence import (
+    CodeLayers,
+    SkipChoice,
+    cascade,
+    effective_step,
+    load_called,
+)
 from testerkit.models.asset import Asset, kind_of_asset
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProfileStep
 from testerkit.models.sequence import (
@@ -224,6 +230,34 @@ def _layer(field: str, entry: ProfileStep | None, step: Step) -> SettingLayer:
     return "sequence default"
 
 
+def _policy_view(
+    setting: str,
+    entry: ProfileStep | None,
+    original: Step,
+    step: Step,
+    profile: ProfileConfig,
+    owner: SequenceConfig,
+) -> SettingView | None:
+    """``on_fail``, ``on_error`` or ``timeout_seconds`` as :func:`cascade` finds it: the value and
+    the layer that states it, or the layer whose ``null`` removes an inherited one."""
+    value = cascade(setting, step, profile, owner)
+    if setting in step.model_fields_set:
+        in_entry = entry is not None and setting in entry.model_fields_set
+        origin: SettingLayer = _layer(setting, entry, original)
+        removed: SettingLayer = "removed by profile" if in_entry else "removed by step"
+        below = (original if in_entry else None, profile, owner)
+    elif setting in profile.model_fields_set:
+        origin, removed, below = "profile default", "removed by profile", (owner,)
+    else:
+        origin, removed, below = "sequence default", "removed by step", ()
+    if value is not None:
+        text = f"{value:g}" if setting == "timeout_seconds" else value
+        return SettingView(name=setting, value=text, origin=origin)
+    if any(getattr(source, setting, None) is not None for source in below):
+        return SettingView(name=setting, value=None, origin=removed)
+    return None
+
+
 def _assume_code(
     owner: SequenceConfig, step: CodeStep
 ) -> tuple[SequenceConfig, CodeStep, CodeLayers]:
@@ -337,22 +371,9 @@ def _step_view(
             continue  # a call or prompt step has no clock
         if in_cleanup and setting != "timeout_seconds":
             continue  # a cleanup step never stops anything, whatever is inherited
-        own = getattr(step, setting, None)
-        if own is not None:
-            value, origin = own, _layer(setting, entry, original)
-        elif getattr(profile, setting, None) is not None:
-            value, origin = getattr(profile, setting), "profile default"
-        elif getattr(owner, setting, None) is not None:
-            value, origin = getattr(owner, setting), "sequence default"
-        else:
-            continue
-        settings.append(
-            SettingView(
-                name=setting,
-                value=f"{value:g}" if setting == "timeout_seconds" else value,
-                origin=origin,
-            )
-        )
+        view = _policy_view(setting, entry, original, step, profile, owner)
+        if view is not None:
+            settings.append(view)
     skipping = skip if skip is not None and skip.skips else None
     knocked_on = effects.knock_on.get(path)
     if skipping is not None:

@@ -20,6 +20,7 @@ from testerkit.cli import (  # noqa: F401,E402
     part,
     profile,
     project,
+    reads,
     runs,
     schema_cmd,
     sequence,

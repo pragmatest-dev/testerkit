@@ -1164,7 +1164,13 @@ def record_answer(
             context.observe(name, answer, unit=config.unit, level=level)
     if config.limit is None:
         return
-    limit = resolve_limit(config.limit, name=name)
+    try:
+        limit = resolve_limit(config.limit, name=name)
+    except ConfigError as exc:
+        run_scope = get_current_run_scope()
+        if is_number and run_scope is not None:
+            run_scope.measure(name, answer, unit=config.unit, refused=exc)  # recorded, then raised
+        raise
     if limit is None:
         if is_number:
             measure(name, answer, unit=config.unit)

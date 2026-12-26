@@ -64,3 +64,5 @@ check each against the new shape:
 - [ ] Tag `vX.Y.Z`
 - [ ] Publish to PyPI (`testerkit`)
 - [ ] GitHub release notes from the CHANGELOG section
+- [ ] Open issues labelled `unreleased` are now in a release: take the label off
+      (`gh issue list --label unreleased --state open --json number -q '.[].number' | xargs -I{} gh issue edit {} --remove-label unreleased`)
