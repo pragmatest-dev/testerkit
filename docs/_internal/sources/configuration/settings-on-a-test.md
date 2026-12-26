@@ -1,0 +1,62 @@
+# configuration/settings-on-a-test
+Checked: 7ae39de0
+Code:
+- examples/03-inline-limits (tests/test_rail.py, conftest.py, README.md)
+- examples/04-sequence (sequences/rail.yaml, README.md)
+- examples/06-station-instruments (tests/test_rail.py, sequences/rail.yaml)
+- src/testerkit/pytest_plugin/hooks.py
+- src/testerkit/pytest_plugin/markers.py
+- src/testerkit/pytest_plugin/step_code.py
+- src/testerkit/pytest_plugin/autouse.py
+- src/testerkit/execution/sequence.py
+- src/testerkit/execution/profile_steps.py
+- src/testerkit/execution/verify.py
+- src/testerkit/execution/run_scope.py
+- src/testerkit/execution/sidecar.py
+- src/testerkit/models/sequence.py
+- src/testerkit/models/project.py
+- src/testerkit/models/test_config.py
+- src/testerkit/utils/generators.py
+- src/testerkit/expand.py
+- src/testerkit/store.py
+Decisions: S1, S2, Y11, Y15, Y79, Y124, Y223; examples/03-inline-limits/README.md ("Why this shape")
+Claims:
+- "the same test can have different settings in each place that uses it": S1, S2; src/testerkit/models/sequence.py, SequenceStep
+- "TesterKit's own markers start with testerkit_": src/testerkit/pytest_plugin/hooks.py, the marker list registered at configure
+- "the reading, 3.31 V", "a simulated power supply and multimeter": examples/03-inline-limits/conftest.py, psu, dmm; pytest.ini, testerkit.yaml
+- "A marker can also be on a test class, for all its tests": src/testerkit/pytest_plugin/autouse.py, limits_of; src/testerkit/pytest_plugin/hooks.py, _hoist_testerkit_marks (in a sequence)
+- "ignored, without a warning": src/testerkit/execution/run_scope.py, _resolve_measurement_limit; src/testerkit/execution/verify.py, _perform_verify
+- "the step's entry replaces the marker's whole entry", "Limits with other names stay": src/testerkit/execution/sequence.py, effective_step; src/testerkit/store.py, merge_definition; Y79
+- "Every TesterKit marker has this form in a step that runs a test": src/testerkit/pytest_plugin/hooks.py, the registered markers (limits, sweeps, params, retry, mocks, prompts, auto_answers, characteristics, connections); src/testerkit/models/sequence.py, _StepFields, which has a field for each. An action step has no limits (ActionStep), a call and a prompt step take fewer (CallStep, PromptStep), the top of a sequence has no characteristics or connections (SequenceConfig)
+- "A marker can hold, for example, a function", "only YAML values": src/testerkit/models/test_config.py, MockEntry (further keys as given)
+- "linear": src/testerkit/expand.py, linear; src/testerkit/utils/generators.py, GENERATOR_ARGUMENTS; src/testerkit/models/test_config.py, GeneratorCall
+- "Only in files": src/testerkit/models/sequence.py, _StepFields.requires, SequenceStep.on_fail; no such marker is registered
+- "whether the sequence continues after a failure": src/testerkit/pytest_plugin/hooks.py, StepPolicy, _policy_of
+- "v_rail: null removes a limit stated elsewhere, so the reading is saved without being judged", "unless a file states null for the limit": src/testerkit/execution/verify.py, _perform_verify (removed limit); src/testerkit/store.py, merge_definition; src/testerkit/execution/profile_steps.py, discovered_removals; not in a marker: src/testerkit/pytest_plugin/step_code.py, code_layers
+- "a limit's low or high can be a parameter": src/testerkit/models/sequence.py, SequenceLimit; src/testerkit/execution/sequence.py, _resolve_limits; not without a sequence: src/testerkit/execution/profile_steps.py, discovered_entry
+- "unless a profile or the part gives a limit": src/testerkit/execution/run_scope.py, _resolve_measurement_limit; src/testerkit/execution/sidecar.py, resolve_characteristic_limit (a characteristic with the reading's name)
+- "the steps that must succeed first": Y19, passed or done; src/testerkit/execution/sequence.py, unmet_requirement
+- "with or without a sequence", "params and auto_answers need a step or a marker": src/testerkit/execution/profile_steps.py, _DISCOVERED_FIELDS, check_discovered_steps
+- "no longer judges the reading", "with only a warning", "stops with an error": src/testerkit/execution/verify.py, _record_unjudged, _require_limit; Y124
+- "without the unit, which was part of the limit": src/testerkit/execution/verify.py, _record_unjudged (no limit, so no unit)
+- "development ... used when you choose none", "By default, it requires no limit", "In every other phase, a test that checks a reading without a limit stops with an error": src/testerkit/models/project.py, DEVELOPMENT, DEFAULT_ON, PhasePolicy.setting; Y223
+Runs (copies of the examples, instruments simulated):
+- pytest tests/test_rail.py::test_rail_within_spec in 03: 1 passed, v_rail 3.31 V, limit 3.2 to 3.4
+- the marker deleted, pytest --sequence rail with the page's file: 1 passed, first output on the page; without the sequence: 1 passed with a warning, second output on the page
+- the marker kept, the step's limit 3.32 to 3.4, also with that limit at the top of the sequence, and in a profile without a sequence: failed at 3.32 each time
+- the marker kept, a step that states only another limit: the marker's limit applies
+- limit= in verify 3.2 to 3.4, the step's limit 3.32 to 3.4: passed, no warning
+- one test in two steps, limits 3.2 to 3.4 and 3.32 to 3.4: one passed, one failed
+- sweeps, params, retry, mocks, prompts and auto_answers as markers and as step settings: the same values, tries and answers in both; sweeps with linear(...) and {linear: ...}
+- characteristics and connections, both shapes of connections, as markers and as step settings (copy of 06): the same connections and limits
+- a mock marker with a function as side_effect: passed; a Python object in the YAML: testerkit validate refuses it
+- an unregistered marker testerkit_on_fail: pytest's unknown-marker warning, no effect
+- a profile without a sequence that states params or auto_answers for a test: pytest stops
+- a marker on a class and one on a module: both apply
+- a test without a limit in production (project without instruments, files_committed off): ConfigError, no limit
+- testerkit validate sequences/rail.yaml with the page's file: OK
+- a marker with v_rail 3.32 to 3.4 V and v_two, a step with only {high: 3.5} for v_rail: v_rail passed with limit <= 3.5 and no unit, v_two judged by the marker
+- the marker deleted, no sequence, a reading of 3.9: 1 passed with a warning, saved as done
+- a profile that names the sequence and states the step's limit, params and auto_answers: the limit applies
+- a marker with v_rail=None, and one with {"param": ...} as low: pytest ends with an internal error
+- testerkit show <run id> of the two runs: the output on the page, first lines left out
