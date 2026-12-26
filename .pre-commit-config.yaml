@@ -106,7 +106,7 @@ repos:
         name: reference-docs-drift
         entry: uv run python scripts/generate_reference_docs.py --all --check
         language: system
-        files: ^(scripts/generate_reference_docs\.py|src/testerkit/(data/(events|models)\.py|data/channels/models\.py|models/.*\.py|api/(app|models|responses)\.py|mcp/server\.py|cli/.*\.py|grafana/cli\.py|pytest_plugin/hooks\.py|analysis/(runs|steps|measurements)_query\.py|analysis/measurement_facets\.py)|docs/reference/(configuration|cli|data/(event-types|models|query-api)|runtime/api|overview/pytest-native)\.md)$
+        files: ^(scripts/generate_reference_docs\.py|src/testerkit/(data/(events|models|event_log|event_store|read_models|_store)\.py|data/channels/models\.py|models/(.*\.py|names_and_units\.yaml)|api/.*\.py|mcp/server\.py|cli/.*\.py|grafana/cli\.py|pytest_plugin/hooks\.py|execution/phase_policy\.py|utils/generators\.py|queries\.py|analysis/(runs_query|steps_query|measurements_query|measurement_facets)\.py)|examples/.*\.yaml|docs/sidebar\.txt|docs/reference/[^/]+\.md|docs/reference/(data/(event-types|models|query-api)|runtime/api|overview/pytest-native)\.md)$
         pass_filenames: false
         require_serial: true
 
