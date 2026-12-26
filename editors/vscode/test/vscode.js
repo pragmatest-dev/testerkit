@@ -12,7 +12,7 @@ class TreeItem { constructor(label, collapsibleState) { this.label = label; this
 class Task { constructor(definition, scope, name, source, execution) { Object.assign(this, { definition, name, source, execution }); } }
 class ProcessExecution { constructor(process, args, options) { Object.assign(this, { process, args, options }); } }
 
-const state = { settings: {}, answers: [], shown: [], contexts: {}, tasks: [], started: new Emitter(), ended: new Emitter() };
+const state = { settings: {}, answers: [], shown: [], contexts: {}, tasks: [], installed: [], app: 'Visual Studio Code', folders: [], providers: {}, started: new Emitter(), ended: new Emitter() };
 const say = (kind) => async (text, ...rest) => {
   state.shown.push({ kind, text, buttons: rest.filter((r) => typeof r === 'string'), options: rest.find((r) => typeof r === 'object') });
   return state.answers.shift();
@@ -23,22 +23,33 @@ const vscode = {
   TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 }, StatusBarAlignment: { Left: 1 }, TaskScope: { Workspace: 2 },
   DecorationRangeBehavior: {}, TaskRevealKind: {}, TaskPanelKind: {}, ConfigurationTarget: { Workspace: 2 },
   Uri: { file: (fsPath) => ({ fsPath }), parse: (text) => ({ text }) },
-  commands: { async executeCommand(name, ...args) { if (name === 'setContext') state.contexts[args[0]] = args[1]; } },
-  extensions: { getExtension: () => undefined },
+  commands: { registerCommand() {}, async executeCommand(name, ...args) { if (name === 'setContext') state.contexts[args[0]] = args[1]; } },
+  env: { get appName() { return state.app; } },
+  extensions: { getExtension: (id) => (state.installed.includes(id) ? { id } : undefined), onDidChange() {} },
+  McpStdioServerDefinition: class { constructor(label, command, args, env, version) { Object.assign(this, { label, command, args, env, version }); } },
   tasks: {
     onDidStartTaskProcess: state.started.event, onDidEndTaskProcess: state.ended.event,
     async executeTask(task) { state.tasks.push(task); return { task }; },
   },
   window: {
     visibleTextEditors: [], terminals: [],
+    createOutputChannel: () => ({ appendLine() {}, show() {} }), onDidChangeVisibleTextEditors() {},
     createTreeView: () => ({}), createTextEditorDecorationType: () => ({}), createStatusBarItem: () => ({ show() {} }),
     showInputBox: async (options) => { state.shown.push({ kind: 'input', options }); return state.answers.shift(); },
     showErrorMessage: say('error'), showInformationMessage: say('info'), showQuickPick: say('pick'),
   },
-  workspace: { getConfiguration: () => ({ get: (key) => state.settings[key] }) },
+  workspace: {
+    getConfiguration: () => ({ get: (key) => state.settings[key] }),
+    get workspaceFolders() { return state.folders; }, onDidChangeConfiguration() {}, onDidChangeWorkspaceFolders() {}, onDidChangeTextDocument() {},
+    createFileSystemWatcher: () => ({ onDidCreate() {}, onDidChange() {}, onDidDelete() {}, dispose() {} }),
+  },
+  lm: { registerMcpServerDefinitionProvider: (id, provider) => { state.providers[id] = provider; } },
+  languages: { registerCodeLensProvider() {} },
+  debug: { onDidChangeActiveStackItem() {}, registerDebugAdapterTrackerFactory() {} },
+  RelativePattern: Thing,
 };
 
 const load = Module._load;
 Module._load = (request, ...rest) => (request === 'vscode' ? vscode : load(request, ...rest));
 
-module.exports = { state, reset() { Object.assign(state, { settings: {}, answers: [], shown: [], contexts: {}, tasks: [] }); vscode.window.terminals = []; }, window: vscode.window };
+module.exports = { state, reset() { Object.assign(state, { settings: {}, answers: [], shown: [], contexts: {}, tasks: [], installed: [], app: 'Visual Studio Code', folders: [], providers: {} }); vscode.window.terminals = []; }, window: vscode.window };

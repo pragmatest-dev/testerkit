@@ -5,10 +5,12 @@ const net = require('net');
 const path = require('path');
 const vscode = require('vscode');
 const { Mcp } = require('./mcp');
+const assistants = require('./assistants');
 const setup = require('./setup');
 
 const RUN_POLL_MS = 2000;
 const MARK_RUNS = 10;
+const PYTEST_INTERRUPTED = 2;  // pytest's exit code for a stopped run, and for files that do not load
 const PYTEST_REFUSED = 4;  // pytest's exit code for a run that was not started
 const KINDS = [
   ['sequence', 'Sequences', 'list-ordered'],
@@ -115,6 +117,8 @@ class Project {
     this.details = new Map();
     this.debugging = new Map();
     this.live = new Map();  // The runs started here that are still going: name to process id.
+    this.stopped = new Set();  // Those of them stopped from here.
+    this.ending = null;
     this.whole = new Map();  // By run: how to start its whole sequence, when only some steps were picked.
     this.stepRows = [];
     this.lastRuns = '';
@@ -323,13 +327,18 @@ class Project {
 
   projectItems() {
     const broken = new Set(this.problems.map((f) => path.resolve(this.root, f.file)));
-    return KINDS.map(([kind, title, icon]) => {
+    const kinds = KINDS.map(([kind, title, icon]) => {
       const files = this.files(kind);
       return item(title, {
         icon, description: String(files.length), open: kind === 'sequence',
         children: files.length ? files.map((file) => this.fileItem(kind, file, broken.has(file))) : undefined,
       });
     });
+    const assistant = assistants.toSetUp(this.root);
+    return assistant ? [item('Set Up AI Assistant', {  // First: at the end, a longer project hides it.
+      icon: 'sparkle', description: assistant.label, tooltip: `${assistant.label} does not have TesterKit's tools in this project.`,
+      command: { command: 'testerkit.setupAssistant', title: 'Set Up AI Assistant' },
+    }), ...kinds] : kinds;
   }
 
   fileItem(kind, file, broken) {
@@ -496,8 +505,7 @@ class Project {
   }
 
   /** A run TesterKit refused (a phase that requires every step, a wrong name): nothing ran. pytest prints the reason first. */
-  async refused(name) {
-    const whole = this.whole.get(name);
+  async refused(name, whole = this.whole.get(name)) {
     const all = 'Run Whole Sequence';
     const got = await vscode.window.showErrorMessage(
       `The run did not start: ${name}. Scroll up in its terminal for the reason.`, ...(whole ? [all] : []));
@@ -507,21 +515,45 @@ class Project {
   /** Follows the runs started here, to stop them. */
   watchTasks() {
     const show = () => vscode.commands.executeCommand('setContext', 'testerkit.live', this.live.size > 0);
+    const began = new Map();
     const ours = (task) => task.definition.type === 'testerkit' && this.whole.has(task.name);
     return [
-      vscode.tasks.onDidStartTaskProcess((e) => { if (ours(e.execution.task)) { this.live.set(e.execution.task.name, e.processId); show(); } }),
+      vscode.tasks.onDidStartTaskProcess((e) => {
+        const { name } = e.execution.task;
+        if (!ours(e.execution.task)) return;
+        this.live.set(name, e.processId);
+        began.set(name, Date.now());
+        this.stopped.delete(name);
+        show();
+      }),
       vscode.tasks.onDidEndTaskProcess((e) => {
         const { name } = e.execution.task;
         if (!ours(e.execution.task)) return;
         this.live.delete(name);
         show();
         if (e.exitCode === PYTEST_REFUSED) this.refused(name);
+        else if (e.exitCode === PYTEST_INTERRUPTED && !this.stopped.has(name)) {
+          this.ending = this.neverStarted(name, began.get(name)).catch((error) => log(error.message));
+        }
       }),
     ];
   }
 
+  /** pytest ends a stopped run and one whose files do not load with the same code. Only the stopped one left a run. */
+  async neverStarted(name, since) {
+    for (let looks = 0; looks < 5; looks++) {
+      if (looks) await this.pause(500);  // A run that just ended may still be on its way in.
+      await this.poll();
+      if (this.unavailable || this.runs.some((r) => name.startsWith(r.uut_serial_number + ' ') && Date.parse(r.started_at) >= since - 1000)) return;
+    }
+    await this.refused(name, null);  // Nor would the whole sequence load.
+  }
+
+  pause(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
+
   /** Ctrl+C in the run's terminal: the step ends and the cleanup runs. More of them never skip the cleanup. */
   async interrupt(name) {
+    this.stopped.add(name);
     for (const terminal of vscode.window.terminals) {
       if (await terminal.processId === this.live.get(name)) terminal.sendText('\x03', false);
     }
@@ -830,6 +862,14 @@ async function activate(context) {
   const empty = vscode.window.createTreeView('testerkit.empty', { treeDataProvider: { getTreeItem: (it) => it, getChildren: () => [] } });
   let project = null;
   let using = null;
+  let version;
+  const tools = new vscode.EventEmitter();  // What Copilot gets has changed.
+  if (vscode.lm?.registerMcpServerDefinitionProvider) {  // From VS Code 1.101 on.
+    context.subscriptions.push(vscode.lm.registerMcpServerDefinitionProvider('testerkit', {
+      onDidChangeMcpServerDefinitions: tools.event,
+      provideMcpServerDefinitions: async () => (using ? assistants.copilotServers(project.root, await project.command(), version) : []),
+    }));
+  }
 
   /** Shows the project, or what is missing before there is one. */
   const look = async () => {
@@ -846,6 +886,7 @@ async function activate(context) {
     if (state !== 'ready') {
       if (using) project.close();
       using = null;
+      tools.fire();
       return;
     }
     const now = `${found.python} ${found.version}`;
@@ -856,6 +897,8 @@ async function activate(context) {
       context.subscriptions.push(project);
       follow(folder);
     }
+    version = found.version;
+    tools.fire();  // Now that there is a project to ask.
     await project.open();
   };
   let checking = Promise.resolve();
@@ -921,6 +964,10 @@ async function activate(context) {
       const run = arg?.run || project.runs.find((r) => BAD.has(r.outcome) && (!sequence || r.sequence_id === sequence));
       return run ? project.rerunFailed(run) : vscode.window.showInformationMessage('No failed run in the last 100.');
     },
+    setupAssistant: async () => {
+      await assistants.setUp(project.root, await project.command());
+      project.project.refresh();
+    },
     copyRunId: (it) => vscode.env.clipboard.writeText(it.run.run_id),
     refresh: () => project.refresh(),
     showLog: () => output.show(),
@@ -977,7 +1024,13 @@ async function activate(context) {
       context.subscriptions.push(arrivals);
     }
   }
-  context.subscriptions.push(empty,
+  for (const folder of folders()) {
+    const list = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, '.vscode/mcp.json'));
+    for (const event of [list.onDidCreate, list.onDidChange, list.onDidDelete]) event(() => tools.fire());
+    context.subscriptions.push(list);
+  }
+  context.subscriptions.push(empty, tools,
+    vscode.extensions.onDidChange(() => project?.project.refresh()),
     vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('testerkit.python')) check(); }),
     vscode.workspace.onDidChangeWorkspaceFolders(check));
   await check();
