@@ -69,6 +69,7 @@ class FixtureEditorPage(EditorPage):
         self.said_missing: list[str] = []
         self.by_pin: dict[str, list[str]] = {}
         self.notes: list[str] = []
+        self.drawn_note = ""
         self.all_terminals = False
 
     # -- what every editor states ----------------------------------------------
@@ -102,6 +103,7 @@ class FixtureEditorPage(EditorPage):
         served = self.project.served(self.fixture, self.site)
         self.served, self.said_missing, self.by_pin = served.specs, served.missing, served.pins
         self.notes = self.project.notes(self.fixture)
+        self.drawn_note = self.project.drawn_note(self.fixture)
 
     def _tab(self, key: str) -> None:
         if self.opened:
@@ -226,6 +228,7 @@ class FixtureEditorPage(EditorPage):
             repr(self.wires),
             repr(self._drawn),
             tuple(self.notes),
+            self.drawn_note,
             self._no_drawing(),
         )
 
@@ -262,6 +265,8 @@ class FixtureEditorPage(EditorPage):
             )
         for text in self.notes:
             el("p", "tk-say tk-warn", text)
+        if self.drawn_note:
+            el("p", "tk-say", self.drawn_note)
         nothing, page = self._no_drawing()
         if nothing:
             with el("div", "tk-empty"):
@@ -519,7 +524,8 @@ class FixtureEditorPage(EditorPage):
         with bodies["used"]:
             specs = [spec for _, spec in self.served.get(name, [])]
             used_by(list(dict.fromkeys(specs)), "No spec is measured through this wire.", "Specs")
-            used_by(self._steps(name), "No step uses it yet.", "Steps")
+            none = f"No step uses it yet. {data.UNSEARCHED}"
+            used_by(self._steps(name), none, "Steps")
         self.yaml_view(bodies["yaml"], lambda text: self._lines(text, name))
 
     def _lines(self, text: str, name: str) -> range:

@@ -9,7 +9,7 @@ from typing import Any, TypeVar
 
 from testerkit import store
 from testerkit.config_errors import ConfigError
-from testerkit.editing import EditorProblem, Workspace
+from testerkit.editing import Workspace
 from testerkit.models.asset import InstrumentAsset
 from testerkit.models.config_problem import DefinitionScan
 from testerkit.models.project import ProjectConfig
@@ -250,45 +250,6 @@ def site_users(workspace: Workspace, id: str, site: str, assets: Sequence[object
         for a in assets
         if getattr(a, "fixture", None) in takes and site in getattr(a, "sites", {})
     ]
-
-
-def unclosed_routes(workspace: Workspace) -> list[EditorProblem]:
-    """Each wire of a changed fixture that goes through a switch and closes no channel. The
-    fixture loads with it, so only the editor holds the save."""
-    saved = Workspace(workspace.root)
-    found = []
-    for file in workspace.changed():
-        if file.kind != "fixture" or file.change == "deleted":
-            continue
-        before = _unclosed(saved.content("fixture", file.id)) if file.change == "changed" else set()
-        content = workspace.content("fixture", file.id)
-        for field, wire, site in sorted(_unclosed(content)):
-            found.append(
-                EditorProblem(
-                    id=file.id,
-                    file=file.path.relative_to(workspace.root).as_posix(),
-                    field=field,
-                    problem=f"{wire}{site} needs a switch channel",
-                    fix=None,
-                    existed_before=(field, wire, site) in before,
-                )
-            )
-    return found
-
-
-def _unclosed(content: dict[str, Any]) -> set[tuple[str, str, str]]:
-    """The (field, wire, "at site") of each route with an empty channel list."""
-    places = [("connections", "", content.get("connections"))]
-    for index, site in enumerate(as_list(content.get("sites"))):
-        name = as_map(site).get("name") or index
-        wires = as_map(site).get("connections")
-        places.append((f"sites[{index}].connections", f" at site {name}", wires))
-    return {
-        (f"{field}.{wire}.route.channels", str(wire), where)
-        for field, where, wires in places
-        for wire, entry in as_map(wires).items()
-        if "route" in as_map(entry) and as_map(as_map(entry)["route"]).get("channels") == []
-    }
 
 
 def builds_on(id: str, contents: dict[str, dict[str, Any]]) -> list[str]:

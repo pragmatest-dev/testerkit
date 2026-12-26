@@ -19,7 +19,6 @@ from testerkit.cli.validate import validate
 from testerkit.editing import Workspace
 from testerkit.models.enums import MeasurementFunction
 from testerkit.ui.editor.page import open_page
-from testerkit.ui.editor.references import unclosed_routes
 from testerkit.ui.editor.values import Refused
 from testerkit.ui.pages.fixtures import editor
 from testerkit.ui.pages.fixtures import editor_data as data
@@ -199,7 +198,9 @@ def test_what_does_not_load_is_named_and_not_drawn_from(
     assert project.station_of(ed.fixture) == "bench"
     notes = project.notes(ed.fixture)
     assert notes[0].startswith("stations/aaa.yaml does not load: ")
-    assert notes[-1] == "These are the instruments of Bench. The fixture also lists aaa."
+    assert project.drawn_note(ed.fixture) == (
+        "These are the instruments of Bench. The fixture also lists aaa."
+    )
 
     (tmp_path / "fixtures" / "one.yaml").write_text(
         "name: One\nparts: [board]\nstations: [aaa]\n", encoding="utf-8"
@@ -287,15 +288,17 @@ def test_what_can_never_be_right_is_refused_or_held(
 ) -> None:
     ws, _, ed = _open(tmp_path, monkeypatch)
     ed.route("v33", "switch_role", "mux", None)
-    assert [p.problem for p in unclosed_routes(ws)] == ["v33 needs a switch channel"]
-    assert not unclosed_routes(ws)[0].existed_before
+    held = [p for p in ws.problems() if not p.existed_before]
+    assert [p.problem for p in held] == ["the switch route closes no channel"]
     _, ed = _again(ws)
-    with pytest.raises(Refused, match="mux has no channel ch9. It has ch1, ch2, ch3."):
+    with pytest.raises(Refused, match="has no channel 'ch9'; it has ch1, ch2, ch3"):
         ed.route("v33", "channels", "ch1, ch9", None)
     ed.route("v33", "channels", "ch1", None)
-    assert unclosed_routes(ws) == []
+    assert ws.problems() == []
+    with pytest.raises(Refused, match="closes no channel"):
+        _again(ws)[1].route("v33", "channels", "", None)
     _, ed = _again(ws)
-    with pytest.raises(Refused, match="0 or more"):
+    with pytest.raises(Refused, match="wait below zero"):
         ed.route("v33", "settling_ms", "-5", None)
     with pytest.raises(Refused, match="Another site is already called left"):
         ed.add_site()

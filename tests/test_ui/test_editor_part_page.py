@@ -214,7 +214,7 @@ def test_rows_that_touch_and_pasted_rows(tmp_path: Path) -> None:
     _editor(ws).condition("rail", warm, "temperature", "high", "60")
     _editor(ws).condition("rail", warm, "temperature", "low", "25")
     assert _rows(ws)["rail", cold].when == "temperature -40 to 0 °C"
-    with pytest.raises(data.Refused, match="must not be above"):
+    with pytest.raises(data.Refused, match="below its start"):
         _editor(ws).condition("rail", warm, "temperature", "high", "10")
 
     said = _editor(ws).paste("rail", 0, "3\t3.3\t3.6\n4\t6\nx\ty")

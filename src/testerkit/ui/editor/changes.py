@@ -9,10 +9,11 @@ from collections.abc import Callable
 from typing import Any
 
 from testerkit import store
-from testerkit.config_errors import ConfigError
-from testerkit.editing import Edit, RemoveValue, SetValue, Workspace
+from testerkit.config_errors import ConfigError, EmptyRoute, ImpossibleValue
+from testerkit.editing import Edit, KeyPath, RemoveValue, SetValue, Workspace
 from testerkit.schema_export import FileType
-from testerkit.ui.editor.values import Refused, as_map, count_text, some
+from testerkit.ui.editor.values import Refused, as_list, as_map, count_text, some
+from testerkit.validation import yaml_errors
 
 
 class FileEditor:
@@ -40,9 +41,15 @@ class FileEditor:
         """The entries of one map, those the file takes over from another included."""
         return as_map(self.own.get(mapping))
 
+    typing_channels = False
+    """Set while the channels of a route are typed: only then is a route that closes none
+    refused, since picking a switch or wiring through one names no channel yet."""
+
     def commit(self, label: str, edits: list[Edit], *, copied_from: str = "") -> None:
         """Make one change; it is said only when it changed something. With ``copied_from``
-        the change copies what that base states into this file, and how much is said."""
+        the change copies what that base states into this file, and how much is said. A value
+        that can never be right is refused."""
+        self.refuse_impossible(label, edits)
         before = self.ws.text(self.kind, self.id)
         if self.ws.change(label, edits):
             after = self.ws.text(self.kind, self.id)
@@ -54,6 +61,24 @@ class FileEditor:
                 lines = count_text(added, "line")
                 self.said += f". {lines} copied into this file from {copied_from}"
             self.said += _lost(list(lost.elements()))
+
+    def refuse_impossible(self, label: str, edits: list[Edit]) -> None:
+        """Refuse a change that gives the file a value that can never be right. One the file
+        already holds refuses nothing, so it can be opened and repaired."""
+        if not edits:
+            return
+        trial = self.ws.copy()
+        trial.change(label, edits)
+        found = impossible(trial, self.kind, self.id)
+        if not found:
+            return
+        # by what is wrong, not where: removing a row moves the ones below it
+        had = Counter(e.problem for e in impossible(self.ws, self.kind, self.id))
+        for error in found:
+            if had[error.problem]:
+                had[error.problem] -= 1
+            elif self.typing_channels or not isinstance(error, EmptyRoute):
+                raise Refused(str(error))
 
     def attempt(self, label: str, edits: list[Edit]) -> None:
         """Make one change the file may refuse; a kind that checks first says why."""
@@ -190,6 +215,91 @@ class FileEditor:
             raise Refused(f"{new} is taken.") from exc
         self.said = f"Renamed to {new}"
         return new
+
+
+def impossible(workspace: Workspace, kind: FileType, id: str) -> list[ImpossibleValue]:
+    """The values that can never be right in the file as it would be saved, as ``validate``
+    words them, the file named from the project."""
+    root = workspace.root
+    with workspace.reading():
+        try:
+            path, _ = store.definition_path(kind, id, root)
+        except ConfigError:
+            return []
+        errors = yaml_errors(path, file_type=kind, project_root=root)
+        found = [x for e in errors if isinstance(e, ImpossibleValue) for x in e.every]
+    if kind == "fixture":
+        found += _channel_errors(checkable(workspace, id), id)
+    return [
+        e.relocated(file=e.file.relative_to(root)) if e.file and e.file.is_relative_to(root) else e
+        for e in found
+    ]
+
+
+def repairable(workspace: Workspace, kind: FileType, id: str) -> bool:
+    """Whether the file does not load only for values that can never be right, so that an
+    editor can show it and have them put right."""
+    root = workspace.root
+    with workspace.reading():
+        try:
+            path, _ = store.definition_path(kind, id, root)
+        except ConfigError:
+            return False
+        errors = yaml_errors(path, file_type=kind, project_root=root)
+    return bool(errors) and all(isinstance(e, ImpossibleValue) and e.alone for e in errors)
+
+
+def _channel_errors(workspace: Workspace, id: str) -> list[ImpossibleValue]:
+    """The channels and terminals the fixture names that no instrument has."""
+    root = workspace.root
+    with workspace.reading():
+        try:
+            path, _ = store.definition_path("fixture", id, root)
+            fixture = store.load_fixture(path)
+            stations = [
+                station
+                for station, chain in store.selectable_stations(root)
+                if store.fixture_fits_station(fixture, chain)
+            ]
+            return [
+                error
+                for station in stations or [None]
+                for error in store.fixture_channel_errors(fixture, station, project_root=root)
+            ]
+        except ConfigError:
+            return []  # a file that does not load is reported by its own load
+
+
+def checkable(workspace: Workspace, id: str) -> Workspace:
+    """A copy of fixture *id* with its routes that do not load put right (or left out, when
+    one closes no channel), so the rest can be checked; the workspace itself when none."""
+    try:
+        content = workspace.content("fixture", id)
+    except ConfigError:
+        return workspace
+    places: list[tuple[KeyPath, Any]] = [(("connections",), content.get("connections"))]
+    for index, site in enumerate(as_list(content.get("sites"))):
+        places.append((("sites", index, "connections"), as_map(site).get("connections")))
+    edits: list[Edit] = []
+    for path, wires in places:
+        for name, wire in as_map(wires).items():
+            route = as_map(as_map(wire).get("route"))
+            at = (*path, name, "route")
+            channels = route.get("channels")
+            if channels == []:
+                edits.append(RemoveValue(kind="fixture", id=id, path=at))
+                continue
+            once = list(dict.fromkeys(as_list(channels)))
+            if len(once) < len(as_list(channels)):
+                edits.append(SetValue(kind="fixture", id=id, path=(*at, "channels"), value=once))
+            wait = route.get("settling_ms")
+            if isinstance(wait, int | float) and wait < 0:
+                edits.append(SetValue(kind="fixture", id=id, path=(*at, "settling_ms"), value=0))
+    if not edits:
+        return workspace
+    trial = workspace.copy()
+    trial.change("", edits)
+    return trial
 
 
 def _lost(comments: list[str]) -> str:

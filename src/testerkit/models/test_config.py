@@ -24,7 +24,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, EmptyRoute, ImpossibleValue
 from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides
 from testerkit.models.capability import check_band_list, parse_when_value
 from testerkit.models.enums import Comparator, MeasurementFunction
@@ -580,6 +580,33 @@ class SwitchRoute(BaseModel):
     def _reject_old_keys(cls, data: Any) -> Any:
         _reject_old_fixture_keys(data, {"switch": "`switch_role:`"})
         return data
+
+    @field_validator("channels")
+    @classmethod
+    def _closes_something_once(cls, channels: list[str]) -> list[str]:
+        if not channels:
+            raise EmptyRoute(
+                problem="the switch route closes no channel",
+                fix='list the channels to close, such as `channels: ["1"]`, or remove `route:` '
+                "for a direct wire",
+            )
+        twice = next((c for i, c in enumerate(channels) if c in channels[:i]), None)
+        if twice is not None:
+            raise ImpossibleValue(
+                problem=f"the switch route names channel {twice!r} twice",
+                fix="list each channel once",
+            )
+        return channels
+
+    @field_validator("settling_ms")
+    @classmethod
+    def _wait_is_not_negative(cls, settling_ms: float) -> float:
+        if settling_ms < 0:
+            raise ImpossibleValue(
+                problem=f"`settling_ms: {settling_ms:g}` is a wait below zero",
+                fix="write 0 or more milliseconds",
+            )
+        return settling_ms
 
 
 class FixtureConnection(BaseModel):

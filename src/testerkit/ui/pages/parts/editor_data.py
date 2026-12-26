@@ -861,9 +861,6 @@ def _bounded(spec: Any, column: str, end: float | None) -> dict[str, Any]:
         found.pop(column, None)
     else:
         found[column] = end
-    low, high = found.get("low"), found.get("high")
-    if low is not None and high is not None and low > high:
-        raise Refused(f"From ({plain(low)}) must not be above To ({plain(high)}).")
     return found
 
 

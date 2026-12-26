@@ -27,12 +27,12 @@ from testerkit.editing import (
 )
 from testerkit.schema_export import FileType
 from testerkit.ui.editor import session
-from testerkit.ui.editor.changes import FileEditor
+from testerkit.ui.editor.changes import FileEditor, impossible, repairable
 from testerkit.ui.editor.controls import Field, button
 from testerkit.ui.editor.dialogs import FileDiff, Problem, problem_list, save_dialog, yaml_html
 from testerkit.ui.editor.elements import el, hit
 from testerkit.ui.editor.frame import EditorFrame, PanelTab, Tab
-from testerkit.ui.editor.references import unclosed_routes, unsaved_users, wire_key
+from testerkit.ui.editor.references import unsaved_users, wire_key
 from testerkit.ui.editor.values import Refused, some
 from testerkit.ui.shared.components import config_error_card, push_url_state
 
@@ -215,6 +215,14 @@ class EditorPage:
                 self._conflict()
         self.ready()
 
+    def say_impossible(self) -> None:
+        """Name the value to repair, when a file the page shows holds one."""
+        ids = [self.id] if self.one_file else self.files()
+        found = [e for id in ids for e in impossible(self.ws, self.kind, id)]
+        if found:
+            more = f" (and {len(found) - 1} more)" if len(found) > 1 else ""
+            self.frame.note.to_repair(f"{found[0]}{more}")
+
     def files(self) -> list[str]:
         """The files there are, with the unsaved new names and without the old ones."""
         changes = [f for f in self.ws.changed() if f.kind == self.kind]
@@ -322,14 +330,9 @@ class EditorPage:
         self.render_panel()
         self.render_state()
 
-    def standing(self) -> list[EditorProblem]:
-        """What stands in the way of a save: what the check found, and what only the editor
-        holds a save for."""
-        return [*self.problems, *unclosed_routes(self.ws)]
-
     def render_state(self) -> None:
         changed = bool(self.ws.changed())
-        new = [p for p in self.standing() if not p.existed_before]
+        new = [p for p in self.problems if not p.existed_before]
         self.frame.set_state(
             can_undo=self.ws.can_undo and not self._saving,
             can_redo=self.ws.can_redo and not self._saving,
@@ -580,7 +583,7 @@ class EditorPage:
                 text=text, file=Path(problem.file).stem, kind=kind if kind in _ICONS else None
             )
 
-        found = self.standing()
+        found = self.problems
         new = [p for p in found if not p.existed_before]
         old = [p for p in found if p.existed_before]
         items = [shown(p) for p in new]
@@ -659,7 +662,7 @@ class EditorPage:
             files = self._diffs()
             if not files:
                 self.frame.note.refused("Nothing changed, so there is nothing to save.")
-            elif any(not p.existed_before for p in self.standing()):
+            elif any(not p.existed_before for p in self.problems):
                 self._list_problems()
             else:
                 save_dialog(files, lambda: self._write(files))
@@ -734,11 +737,14 @@ async def open_page(page: EditorPage, *, created: bool = False) -> None:
     if page.one_file:
         page.frame.set_files(page.files(), page.id)
     broken = page.broken()
+    if broken and page.one_file and repairable(workspace, page.kind, page.id):
+        broken = []
     if page.one_file and page.id not in unsaved and (broken or page.id not in page.on_disk):
         page.cannot_open(broken)
     else:
         try:
             page.start(created=created)
+            page.say_impossible()
         except ConfigError as exc:
             said = f"{exc.problem}. Correct the file, then reload this page."
             page.frame.note.refused(page.short(said))

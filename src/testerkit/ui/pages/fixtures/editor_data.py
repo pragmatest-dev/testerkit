@@ -14,7 +14,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from testerkit import store
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, ImpossibleValue
 from testerkit.editing import Edit, RenameKey, Workspace
 from testerkit.matching.service import (
     CapabilityRequirement,
@@ -27,7 +27,7 @@ from testerkit.models.enums import InstrumentType
 from testerkit.models.part import PartCharacteristic, PartDefinition, Pin
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
-from testerkit.ui.editor.changes import FileEditor
+from testerkit.ui.editor.changes import FileEditor, checkable
 from testerkit.ui.editor.project import folder_contents
 from testerkit.ui.editor.references import (
     References,
@@ -186,18 +186,24 @@ class Project(References):
         return f"{file} does not load: {reason}."
 
     def notes(self, fixture: Fixture) -> list[str]:
-        """What to say above the drawing: what does not load, and which station is drawn."""
+        """What to warn of above the drawing: what does not load."""
         drawn = self.station_of(fixture)
         listed = fixture.listed("stations")
         said = [self.missing("station", s) for s in listed or ([drawn] if drawn else [])]
         said += [self.missing("part", p) for p in fixture.listed("parts")]
-        if len(listed) > 1 and drawn:
-            others = ", ".join(s for s in listed if s != drawn)
-            said.append(
-                f"These are the instruments of {self.station_name(drawn)}. "
-                f"The fixture also lists {others}."
-            )
         return [s for s in said if s]
+
+    def drawn_note(self, fixture: Fixture) -> str:
+        """Which station is drawn, when the fixture lists more than one."""
+        drawn = self.station_of(fixture)
+        listed = fixture.listed("stations")
+        if len(listed) < 2 or not drawn:
+            return ""
+        others = ", ".join(s for s in listed if s != drawn)
+        return (
+            f"These are the instruments of {self.station_name(drawn)}. "
+            f"The fixture also lists {others}."
+        )
 
     # -- the part side ----------------------------------------------------------
 
@@ -438,7 +444,9 @@ def _pinned(name: str, pin: Pin) -> Pinned:
 def fit_problem(
     workspace: Workspace, id: str, selectable: list[tuple[StationDefinition, list[str]]]
 ) -> str:
-    """Why the fixture does not load, or does not fit its parts and stations; else empty."""
+    """Why the fixture does not load, or does not fit its parts and stations; else empty.
+    A route that does not load is put right first, so the rest is still checked."""
+    workspace = checkable(workspace, id)
     root = workspace.root
     with workspace.reading():
         try:
@@ -446,11 +454,11 @@ def fit_problem(
             fixture = store.load_fixture(path)
             store.check_fixture_against(fixture, selectable, project_root=root)
         except ConfigError as exc:
-            return exc.problem
+            return str(exc) if isinstance(exc, ImpossibleValue) else exc.problem
     return ""
 
 
-_UNSEARCHED = "Names inside test code are not searched."
+UNSEARCHED = "Names inside test code are not searched."
 _WORDS = {
     "uut_pin": "pin",
     "function": "use",
@@ -487,6 +495,7 @@ class Editor(FileEditor):
         copied, self._copied = self._copied, ""
         if not edits:
             return
+        self.refuse_impossible(label, edits)
         stations = self.project.selectable()
         # this file and every one built on it, of those that load and fit now
         sound = [
@@ -771,9 +780,7 @@ class Editor(FileEditor):
 
     def delete_wire(self, name: str, users: list[str]) -> None:
         if users:
-            raise Refused(
-                f"{name} is used by {some(users)}. Take it out there first. {_UNSEARCHED}"
-            )
+            raise Refused(f"{name} is used by {some(users)}. Take it out there first. {UNSEARCHED}")
         edits: list[Edit] = []
         sites = copy.deepcopy(self.fixture.sites)
         cut = False
@@ -814,7 +821,7 @@ class Editor(FileEditor):
         if users:
             raise Refused(
                 f"{name} is used by {some(users)}. Renaming it here would cut "
-                f"{'them' if len(users) > 1 else 'that'} loose. {_UNSEARCHED}"
+                f"{'them' if len(users) > 1 else 'that'} loose. {UNSEARCHED}"
             )
         label = f"{name} is {new} now"
         edits: list[Edit] = [
@@ -844,21 +851,13 @@ class Editor(FileEditor):
             value = number(text)
             if value is None:
                 route.pop("settling_ms", None)
-            elif value < 0:
-                raise Refused("The wait is a number of milliseconds, 0 or more.")
             else:
                 route["settling_ms"] = value
-        if part != "settling_ms":
-            self._check_channels(str(route.get("switch_role") or ""), route.get("channels"))
-        self.set_wire(name, {"route": route}, site, f"Switch of {name} changed")
-
-    def _check_channels(self, role: str, channels: Any) -> None:
-        """Refuse a channel the switch does not have, when its definition says which it has."""
-        found = next((r for r in self.project.roles(self.fixture) if r.name == role), None)
-        has = [c for c, _ in found.channels] if found else []
-        bad = next((c for c in as_list(channels) if has and str(c) not in has), None)
-        if bad is not None:
-            raise Refused(f"{role} has no channel {bad}. It has {', '.join(has)}.")
+        self.typing_channels = part == "channels"
+        try:
+            self.set_wire(name, {"route": route}, site, f"Switch of {name} changed")
+        finally:
+            self.typing_channels = False
 
     # -- sites ---------------------------------------------------------------------
 

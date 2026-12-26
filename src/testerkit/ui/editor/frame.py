@@ -224,12 +224,19 @@ class ChangeNote:
 
     def refused(self, reason: str) -> None:
         """Say why nothing was changed."""
+        self._warn("Not done.", reason)
+
+    def to_repair(self, reason: str) -> None:
+        """Say what the file holds that has to be changed."""
+        self._warn("To repair.", reason)
+
+    def _warn(self, heading: str, reason: str) -> None:
         self.element.classes(add="tk-no")
         self.element.clear()
         with self.element:
             with ui.element("div").classes("tk-note-text"):
                 with ui.element("b").classes("tk-warn mr-1"):
-                    ui.label("Not done.").classes("inline")
+                    ui.label(heading).classes("inline")
                 ui.label(reason).classes("inline")
 
 

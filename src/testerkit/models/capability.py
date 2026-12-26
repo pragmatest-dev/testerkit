@@ -26,11 +26,18 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any, Protocol, Self, TypeAlias, TypeVar
+from typing import Annotated, Any, Protocol, Self, TypeAlias, TypeVar
 
-from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, ImpossibleValue
 from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides
 from testerkit.models.enums import (
     Comparator,
@@ -154,6 +161,34 @@ class ListSpec(BaseModel):
     unit: UnitSymbol = ""
 
 
+def _check_order(found: RangeSpec, field: str | None = None) -> RangeSpec:
+    """A range whose low end is above its high end holds no value."""
+    if found.low is None or found.high is None or found.low <= found.high:
+        return found
+    low, high = _flow(found.low), _flow(found.high)
+    unit = f" {found.unit}" if found.unit else ""
+    raise ImpossibleValue(
+        field=field,
+        problem=f"the range starts at {low}{unit} and ends at {high}{unit}, below its start",
+        fix=f"write `low:` no higher than `high:`, such as {{low: {high}, high: {low}}}",
+    )
+
+
+def _zero_or_more(model: BaseModel, names: Sequence[str], what: str) -> None:
+    for name in names:
+        value = getattr(model, name)
+        if value is not None and value < 0:
+            raise ImpossibleValue(
+                field=name,
+                problem=f"`{name}: {_flow(value)}` is below zero; {what} is 0 or more",
+                fix=f"write `{name}: {_flow(abs(value))}`",
+            )
+
+
+OrderedRange: TypeAlias = Annotated[RangeSpec, AfterValidator(_check_order)]
+"""A range of an instrument or part definition: ``low`` is not above ``high``."""
+
+
 WhenValue: TypeAlias = (
     RangeSpec | PointSpec | ListSpec | str | float | bool | list[str | float | bool]
 )
@@ -184,6 +219,11 @@ class AccuracySpec(BaseModel):
         None  # Units of absolute value (e.g., "dB") when different from signal
     )
 
+    @model_validator(mode="after")
+    def _not_negative(self) -> Self:
+        _zero_or_more(self, ("pct_reading", "pct_range", "absolute"), "an accuracy")
+        return self
+
     def total_uncertainty(self, value: float, range_max: float) -> float:
         """Calculate total uncertainty at a given value and range.
 
@@ -213,6 +253,11 @@ class ResolutionSpec(BaseModel):
     digits: float | None = None  # Display digits (e.g., 6.5)
     value: float | None = None  # Absolute resolution
     unit: UnitSymbol | None = None
+
+    @model_validator(mode="after")
+    def _not_negative(self) -> Self:
+        _zero_or_more(self, ("bits", "digits", "value"), "a resolution")
+        return self
 
 
 class ChannelTopology(BaseModel):
@@ -267,7 +312,7 @@ class SpecBand(BaseModel):
     model_config = {"extra": "forbid"}
 
     when: dict[str, WhenValue] = Field(default_factory=dict)
-    range: RangeSpec | None = None  # Derated range at this operating point
+    range: OrderedRange | None = None  # Derated range at this operating point
     value: float | str | None = None  # Nominal/typical at this operating point
     unit: UnitSymbol | None = None  # Override parent unit for this band
     accuracy: AccuracySpec | None = None
@@ -279,6 +324,14 @@ class SpecBand(BaseModel):
     def _parse_when(cls, when: Any) -> Any:
         if isinstance(when, dict):
             return {key: parse_when_value(spec) for key, spec in when.items()}
+        return when
+
+    @field_validator("when")
+    @classmethod
+    def _when_ranges_in_order(cls, when: dict[str, WhenValue]) -> dict[str, WhenValue]:
+        for name, spec in when.items():
+            if isinstance(spec, RangeSpec):
+                _check_order(spec, name)
         return when
 
     @model_validator(mode="after")
@@ -321,7 +374,7 @@ class Signal(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    range: RangeSpec | None = None
+    range: OrderedRange | None = None
     accuracy: AccuracySpec | None = None
     resolution: ResolutionSpec | None = None
     value: float | None = None
@@ -350,7 +403,7 @@ class Condition(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    range: RangeSpec | None = None
+    range: OrderedRange | None = None
     options: list[float | str | bool] | None = None
     unit: UnitSymbol | None = None
     default: float | str | bool | None = None
@@ -383,7 +436,7 @@ class Control(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    range: RangeSpec | None = None
+    range: OrderedRange | None = None
     options: list[float | str | bool] | None = None
     unit: UnitSymbol | None = None
     default: float | str | bool | None = None
@@ -425,7 +478,7 @@ class Attribute(BaseModel):
     model_config = {"extra": "forbid"}
 
     value: float | str | bool | None = None
-    range: RangeSpec | None = None
+    range: OrderedRange | None = None
     options: list[float | str | bool] | None = None
     unit: UnitSymbol | None = None
     bands: list[SpecBand] | None = None
@@ -537,6 +590,17 @@ class Capability(BaseModel):
         return self
 
 
+# The signal that carries a function's quantity and its base unit, as the shipped generic
+# instrument definitions write them. A function not here is not checked.
+FUNCTION_UNITS: dict[MeasurementFunction, tuple[str, str]] = {
+    MeasurementFunction.DC_VOLTAGE: ("voltage", "V"),
+    MeasurementFunction.AC_VOLTAGE: ("voltage", "V"),
+    MeasurementFunction.DC_CURRENT: ("current", "A"),
+    MeasurementFunction.AC_CURRENT: ("current", "A"),
+    MeasurementFunction.RESISTANCE: ("resistance", "ohm"),
+}
+
+
 class InstrumentCapability(Capability):
     """Instrument capability + channels + operational metadata.
 
@@ -557,6 +621,37 @@ class InstrumentCapability(Capability):
 
     channels: str | list[str] = Field(default_factory=list)  # Range: "1:4", list, or int
     readback: bool = False  # Built-in meter, not primary measurement
+
+    @model_validator(mode="after")
+    def _unit_of_the_function(self) -> Self:
+        """The function's own signal is written in a unit of its quantity."""
+        known = FUNCTION_UNITS.get(self.function)
+        if known is None:
+            return self
+        name, base = known
+        written = [("unit", self.unit)]
+        signal = self.signals.get(name)
+        if signal is not None:
+            at = f"signals.{name}"
+            written.append((f"{at}.unit", signal.unit))
+            if signal.range is not None:
+                written.append((f"{at}.range.unit", signal.range.unit))
+            for index, band in enumerate(signal.bands or []):
+                written.append((f"{at}.bands.{index}.unit", band.unit))
+                if band.range is not None:
+                    written.append((f"{at}.bands.{index}.range.unit", band.range.unit))
+        names = project_names_and_units()
+        for field, unit in written:
+            if unit and resolve_unit(unit, names).base != base:
+                raise ImpossibleValue(
+                    field=field,
+                    problem=(
+                        f"{self.function.value} is read in {base}, and {unit!r} is a unit of "
+                        f"{resolve_unit(unit, names).quantity.replace('_', ' ')}"
+                    ),
+                    fix=f"write {base}, or {base} with a prefix such as m{base}",
+                )
+        return self
 
     @computed_field
     @property

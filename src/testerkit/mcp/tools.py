@@ -55,7 +55,7 @@ from testerkit.api.run_status import status_of_run
 from testerkit.api.runner import get_runner, served_project_root
 from testerkit.cli.docs_cmd import docs_page_text
 from testerkit.cli.validate import validate_project
-from testerkit.config_errors import ConfigError, did_you_mean
+from testerkit.config_errors import ConfigError, ImpossibleValue, did_you_mean
 from testerkit.data.channels.models import (
     ChannelDescriptor,
     ChannelKind,
@@ -83,16 +83,19 @@ from testerkit.models.config_problem import (
     DefinitionProblemResponse,
     NotFoundProblem,
     RequestNotValidResponse,
+    config_error_from_validation,
     is_problem,
     problem,
 )
 from testerkit.models.definition_files import SaveResult
+from testerkit.models.names_and_units import project_root_for
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import CLEARABLE_KEYS, Clearable, SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
+    ASSET_MODELS,
     NEW_FILE,
     StaleVersionError,
     UnwritableChangeError,
@@ -869,6 +872,28 @@ def _current_content(
     return merge_definition(base_data, own, kind.keyed_maps)
 
 
+def _impossible_value(
+    kind: _SaveKind, entity_type: str, path: Path, id: str, content: dict[str, Any]
+) -> ImpossibleValue | None:
+    """The value of *content* that can never be right, in the words ``validate`` uses for it
+    in the file; ``path`` is the file, or the folder a new one goes to."""
+    if entity_type == "profile" or "id" in content:
+        return None
+    path = path if path.suffix else path / f"{id}.yaml"
+    try:
+        model = kind.model
+        if entity_type == "asset":
+            model = ASSET_MODELS[asset_kind(content)]
+        with project_root_for(path):
+            model.model_validate({"id": id} | content)
+    except ValidationError as exc:
+        found = config_error_from_validation(exc, path)
+        return found if isinstance(found, ImpossibleValue) else None
+    except ConfigError:
+        return None  # the schema check below says what is wrong
+    return None
+
+
 def _asset_file(content: dict[str, Any], id: str, root: Path) -> Path | None:
     """The file an asset save would write when none is named *id*: the file of the same
     definition and serial number, if *content* states both."""
@@ -911,6 +936,9 @@ def _save_definition(
     expected = NEW_FILE if path is None else version
     current = _current_content(kind, path, content, root)
     merged = _merge_patch(current, content, kind.model)
+    impossible = _impossible_value(kind, entity_type, path or root / kind.folder, id, merged)
+    if impossible is not None:
+        return definition_problem(impossible)
     schema_errors = _validate_against_schema(entity_type, id, merged)
     if schema_errors:
         return RequestNotValidResponse.from_errors(

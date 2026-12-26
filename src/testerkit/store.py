@@ -49,6 +49,7 @@ from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from testerkit.config_errors import (
     ConfigError,
+    ImpossibleValue,
 )
 from testerkit.models.asset import (
     Asset,
@@ -60,7 +61,7 @@ from testerkit.models.asset import (
     asset_kind,
     kind_of_asset,
 )
-from testerkit.models.capability import band_nesting_notes
+from testerkit.models.capability import ChannelTopology, band_nesting_notes
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import (
     ConfigProblem,
@@ -126,6 +127,7 @@ _YAML_LOAD_ERRORS = (yaml.YAMLError, ValidationError, OSError, ValueError)
 
 
 _M = TypeVar("_M", bound=BaseModel)
+_E = TypeVar("_E", bound=ConfigError)
 _L = TypeVar("_L")
 
 
@@ -182,6 +184,9 @@ __all__ = [
     "save_catalog_entry",
     # Fixture
     "check_fixture_fit",
+    "channel_problem",
+    "fixture_channel_errors",
+    "selectable_stations",
     "fixture_fits_station",
     "fixture_parts_to_check",
     "get_fixture",
@@ -343,6 +348,15 @@ def _one_read(path: Path) -> Iterator[str]:
         yield version_of(data)
 
 
+def _not_readable(exc: Exception, path: Path) -> ConfigError:
+    """The error for text that is not YAML (or not text): the line, not the parser's words."""
+    mark = getattr(exc, "problem_mark", None)
+    if mark is None:
+        return ConfigError(file=path, problem=str(exc))
+    line = mark.line + 1
+    return ConfigError(file=path, line=line, problem=f"line {line} is not valid YAML")
+
+
 def read_yaml(path: Path, *, hold_sweeps: bool = False) -> dict[str, Any]:
     """Read a YAML file and return parsed dict (or empty dict).
 
@@ -355,9 +369,7 @@ def read_yaml(path: Path, *, hold_sweeps: bool = False) -> dict[str, Any]:
     try:
         loaded = _load_yaml_text(_file_text(path), path) or {}
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
-        mark = getattr(exc, "problem_mark", None)
-        line = None if mark is None else mark.line + 1
-        raise ConfigError(file=path, line=line, problem=str(exc)) from exc
+        raise _not_readable(exc, path) from exc
     return expand_ranges(loaded, path, hold_sweeps=hold_sweeps)
 
 
@@ -951,9 +963,7 @@ def _fill_role_types(data: dict[str, Any], path: Path) -> None:
         config["type"] = definition.type
 
 
-def _blame_base_file(
-    path: Path, exc: ConfigError, folder_name: str, keyed_maps: tuple[str, ...]
-) -> ConfigError:
+def _blame_base_file(path: Path, exc: _E, folder_name: str, keyed_maps: tuple[str, ...]) -> _E:
     """Re-point *exc* from the variant *path* to the nearest file in its chain that holds the field.
 
     The merged data is validated, so a mistake inherited from a base file surfaces against
@@ -978,9 +988,7 @@ def _blame_base_file(
         if base_path is None:
             break
         current = base_path
-    return ConfigError(
-        file=current, line=exc.line, field=exc.field, problem=exc.problem, fix=exc.fix
-    )
+    return exc.relocated(file=current)
 
 
 def station_base_chain(path: Path) -> list[str]:
@@ -1523,12 +1531,130 @@ def fixture_fits_station(fixture: FixtureDefinition, station_chain: Sequence[str
     return fixture.stations is None or any(name in fixture.stations for name in station_chain)
 
 
+def channel_problem(
+    role: str,
+    definition: str,
+    channels: Mapping[str, ChannelTopology],
+    *,
+    channel: str | None = None,
+    terminal: str | None = None,
+) -> tuple[str, str] | None:
+    """What an instrument of *definition* lacks: the channel, or the terminal of the channel
+    (of any channel, when none is named). Returns ``(problem, fix)``, or ``None`` when it has
+    them or the definition states none to compare with."""
+    if not channels:
+        return None
+    what = f"`{role}` ({definition})"
+    if channel is not None and channel not in channels:
+        has = ", ".join(channels)
+        return f"{what} has no channel {channel!r}; it has {has}", f"write one of: {has}"
+    if terminal is None:
+        return None
+    looked = [channels[channel]] if channel is not None else list(channels.values())
+    found = list(dict.fromkeys(str(t) for topology in looked for t in topology.terminals))
+    if not found or terminal in found:
+        return None
+    where = f"channel {channel!r} of {what}" if channel is not None else what
+    has = ", ".join(found)
+    return f"{where} has no terminal {terminal!r}; it has {has}", f"write one of: {has}"
+
+
+def fixture_channel_errors(
+    fixture: FixtureDefinition,
+    station: StationDefinition | None = None,
+    *,
+    project_root: Path | None = None,
+    path: Path | None = None,
+) -> list[ImpossibleValue]:
+    """Each switch channel, instrument channel and terminal the fixture names that the
+    instrument does not have, when its definition is loaded and states them.
+
+    The roles are the station's and the fixture's own. *path* is the fixture's file, found
+    by its id when not given; an inherited connection names the file that states it.
+    """
+    roles = (
+        station_with_fixture(station, fixture).instruments
+        if station is not None
+        else fixture.instruments
+    )
+    definitions: dict[str, InstrumentDefinition | None] = {}
+
+    def channels_of(role: str) -> tuple[str, Mapping[str, ChannelTopology]]:
+        config = roles.get(role)
+        name = config.definition if config is not None else None
+        if not name:
+            return "", {}
+        if name not in definitions:
+            try:
+                definitions[name] = resolve_catalog_ref(name, project_root=project_root)
+            except ValueError:
+                definitions[name] = None  # its own load reports it
+        found = definitions[name]
+        return name, found.channels if found is not None else {}
+
+    if path is None:
+        path = _unique_hit(get_fixture_paths(project_root), fixture.id, "fixture")
+    errors: dict[tuple[str, str], ImpossibleValue] = {}
+
+    def add(field: str, found: tuple[str, str] | None) -> None:
+        if found is None:
+            return
+        error = ImpossibleValue(file=path, field=field, problem=found[0], fix=found[1])
+        if path is not None and pending.is_file(path):
+            error = _blame_base_file(path, error, "fixtures", _FIXTURE_KEYED_MAPS)
+        errors.setdefault((field, found[0]), error)
+
+    for site_index in range(len(fixture.sites) or 1):
+        own = fixture.sites[site_index].connections if fixture.sites else {}
+        for key, connection in fixture.site_connections(site_index).items():
+            at = f"sites.{site_index}.connections.{key}" if key in own else f"connections.{key}"
+            role = connection.instrument_role
+            name, channels = channels_of(role)
+            channel = connection.instrument_channel
+            add(f"{at}.instrument_channel", channel_problem(role, name, channels, channel=channel))
+            if channel is None or channel in channels:
+                terminal = connection.instrument_terminal
+                add(
+                    f"{at}.instrument_terminal",
+                    channel_problem(role, name, channels, channel=channel, terminal=terminal),
+                )
+            if connection.route is None:
+                continue
+            switch = connection.route.switch_role
+            name, channels = channels_of(switch)
+            for one in connection.route.channels:
+                add(f"{at}.route.channels", channel_problem(switch, name, channels, channel=one))
+    found = list(errors.values())
+    if found:
+        found[0].every = list(found)
+    return found
+
+
+def selectable_stations(
+    project_root: Path | None = None,
+) -> list[tuple[StationDefinition, list[str]]]:
+    """Each station that loads and a run could select, with its ``base:`` chain."""
+    files = definition_files(_resolve_root(project_root) / "stations", project_root=project_root)
+    loaded: dict[Path, StationDefinition] = {}
+    for path in files:
+        with suppress(ValueError):
+            loaded[path] = load_station(path)
+    assets = scan_assets(project_root=project_root, skip_broken_definitions=True).items
+    templates = station_templates(list(loaded), assets=assets, project_root=project_root)
+    return [
+        (station, station_base_chain(path))
+        for path, station in loaded.items()
+        if path not in templates
+    ]
+
+
 def check_fixture_fit(
     fixture: FixtureDefinition,
     parts: Sequence[PartDefinition],
     station: StationDefinition | None = None,
     *,
     part_chain: Sequence[str] | None = None,
+    project_root: Path | None = None,
 ) -> None:
     """Raise a ``ConfigError`` when *fixture* does not fit the parts and the station (Y69, Y100).
 
@@ -1536,6 +1662,8 @@ def check_fixture_fit(
       pins include those inherited through ``base:``). A connection wired by ``net``
       alone has no pin to check.
     - Every ``instrument_role`` and ``switch_role`` exists on *station*.
+    - Every channel and terminal named is one the instrument definition states, where it
+      states any (:func:`fixture_channel_errors`).
     - When the fixture lists ``parts:`` and *part_chain* (the chosen part's id followed by
       each definition it builds on) is given, one of them must be listed.
 
@@ -1581,6 +1709,9 @@ def check_fixture_fit(
                         ),
                         fix="use one of the station's roles, or add the role to the station",
                     )
+    errors = fixture_channel_errors(fixture, station, project_root=project_root)
+    if errors:
+        raise errors[0]
 
 
 def fixture_parts_to_check(
@@ -1619,7 +1750,7 @@ def check_fixture_against(
     parts = fixture_parts_to_check(fixture, None, project_root=project_root)
     fitting = [station for station, chain in selectable if fixture_fits_station(fixture, chain)]
     for station in fitting or [None]:
-        check_fixture_fit(fixture, parts, station)
+        check_fixture_fit(fixture, parts, station, project_root=project_root)
 
 
 def part_base_chain(path: Path, *, files: list[Path] | None = None) -> list[str]:
@@ -1669,6 +1800,17 @@ def save_fixture(
         "fixtures",
         project_root,
     )
+    fitting = [
+        station
+        for station, chain in selectable_stations(project_root)
+        if fixture_fits_station(fixture, chain)
+    ]
+    for station in fitting or [None]:
+        errors = fixture_channel_errors(
+            fixture, station, project_root=project_root, path=target_file
+        )
+        if errors:
+            raise errors[0]
 
     def load_base(ref: str) -> FixtureDefinition | None:
         return get_fixture(ref, project_root=project_root)
@@ -1793,7 +1935,10 @@ def load_part(path: Path, parts_dir: Path | None = None) -> PartDefinition:
         merge=lambda base, variant: merge_definition(base, variant, _PART_KEYED_MAPS),
         seen=[],
     )
-    return _validate_with_filename_id(PartDefinition, data, path)
+    try:
+        return _validate_with_filename_id(PartDefinition, data, path)
+    except ImpossibleValue as exc:  # one inherited through `base:` names the file to edit
+        raise _blame_base_file(path, exc, "parts", _PART_KEYED_MAPS) from exc
 
 
 _PART_KEYED_MAPS = ("pins", "signal_groups", "characteristics")
@@ -1970,7 +2115,10 @@ def load_catalog_entry(
 ) -> InstrumentDefinition:
     """Load a single catalog entry from a YAML file, resolving inheritance."""
     data = _read_catalog_data(path, catalog_dir)
-    return _validate_with_filename_id(InstrumentDefinition, _with_catalog_defaults(data), path)
+    try:
+        return _validate_with_filename_id(InstrumentDefinition, _with_catalog_defaults(data), path)
+    except ImpossibleValue as exc:  # one inherited through `base:` names the file to edit
+        raise _blame_base_file(path, exc, "instruments", ("channels", "attributes")) from exc
 
 
 def _read_catalog_data(
@@ -2304,7 +2452,7 @@ def save_catalog_entry(
 # Assets: load / get / list / save / cross-file checks
 # =============================================================================
 
-_ASSET_MODELS: dict[str, type[Asset]] = {
+ASSET_MODELS: dict[str, type[Asset]] = {
     "instrument": InstrumentAsset,
     "fixture": FixtureAsset,
     "station": StationAsset,
@@ -2319,7 +2467,7 @@ def load_asset(path: Path) -> Asset:
         kind = asset_kind(data)
     except ConfigError as exc:
         raise ConfigError(file=path, field=exc.field, problem=exc.problem, fix=exc.fix) from exc
-    return _validate_with_filename_id(_ASSET_MODELS[kind], data, path)
+    return _validate_with_filename_id(ASSET_MODELS[kind], data, path)
 
 
 def same_serial(a: str, b: str) -> bool:
@@ -2956,9 +3104,7 @@ def parse_definition_text(text: str, path: Path) -> dict[str, Any]:
     try:
         data = _load_yaml_text(text, path) or {}
     except yaml.YAMLError as exc:
-        mark = getattr(exc, "problem_mark", None)
-        line = None if mark is None else mark.line + 1
-        raise ConfigError(file=path, line=line, problem=str(exc)) from exc
+        raise _not_readable(exc, path) from exc
     _require_mapping(data, path)
     return data
 
