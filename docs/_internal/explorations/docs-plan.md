@@ -75,7 +75,7 @@ The writer fixes what it finds, one page at a time, and each page that changed a
 1. the mechanics: sidebar, redirects, commit check, docs viewer
 2. the pages: every new page, its sources file, and the removal of the old pages
 
-Decision commits that this branch carries reach `main` first, each as its own commit, together with the branch `docs/changelog-0.7.3`. The squash happens when no lane is writing; a lane that continues afterwards starts from the new `main`. The branch `docs/topics` stays on GitHub with the history of each page. This is an exception for this work, and other branches still merge without a squash.
+Decision commits that this branch carries reach `main` first, each as its own commit, together with the branches `docs/changelog-0.7.3` and `fix/vscode-stopped-step`, unless another session merged them already. The squash happens when no lane is writing; a lane that continues afterwards starts from the new `main`. The branch `docs/topics` stays on GitHub with the history of each page. This is an exception for this work, and other branches still merge without a squash.
 
 ## Lanes
 
@@ -168,21 +168,21 @@ The coordinator updates this table when a topic is merged into the docs branch.
 |---|---|---|---|---|
 | Overview | 1 | 1 | reading 1, accuracy 4 | 2026-12-25 |
 | Get started, the rest | 15 | | | |
-| Tests | 20 | | | |
-| Limits | 16 | | | |
+| Tests | 20 | 20 | reading and accuracy, as a group | 2026-12-25 |
+| Limits | 16 | 16 | reading done, accuracy running | |
 | Sequences | 15 | | | |
 | Parts | 6 | | | |
 | Stations and instruments | 22 | | | |
 | Fixtures | 8 | | | |
 | Profiles and phases | 8 | 8 | per page, then as a topic | 2026-12-25 |
-| Runs | 14 | | | |
+| Runs | 14 | 14 | reading and accuracy, as a group | 2026-12-25 |
 | Operator UI | 22 | | | |
 | Deployment | 8 | | | |
-| Data | 19 | | | |
+| Data | 19 | 19 | reading done, accuracy running | |
 | Analysis | 21 | | | |
 | AI agents | 8 | | | |
 | Integrations | 10 | | | |
-| Configuration | 8 | | | |
+| Configuration | 8 | 8 | per page, the last four as a group | 2026-12-25 |
 | Reference | 40 | | | |
 
 ## Questions carried from the first plan
