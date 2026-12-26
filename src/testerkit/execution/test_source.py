@@ -47,7 +47,14 @@ Kind = inspect.Parameter
 
 # The markers that carry a step's configuration; the others change nothing a check reads.
 _CONFIG_MARKS = frozenset(
-    {"testerkit_limits", "testerkit_prompts", "testerkit_params", "testerkit_sweeps", "parametrize"}
+    {
+        "testerkit_limits",
+        "testerkit_prompts",
+        "testerkit_params",
+        "testerkit_sweeps",
+        "testerkit_characteristics",
+        "parametrize",
+    }
 )
 _METHOD_DECORATORS = frozenset({"staticmethod", "classmethod"})
 
@@ -197,7 +204,8 @@ class _Marks:
                     return [], False
                 kwargs[keyword.arg] = self.value(keyword.value)
         except (ValueError, TypeError, SyntaxError):
-            return [], False
+            # Characteristics built in code change no check: the rest of the test still reads.
+            return [], name == "testerkit_characteristics"
         return [getattr(pytest.mark, name).with_args(*args, **kwargs).mark], True
 
     def value(self, node: ast.expr) -> Any:

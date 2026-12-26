@@ -126,6 +126,12 @@ def code_layers(marks: Iterable[pytest.Mark], test: str) -> CodeLayers:
                     if isinstance(spec, MeasurementLimitConfig)
                     else MeasurementLimitConfig.model_validate(spec)
                 )
+        elif mark.name == "testerkit_characteristics":
+            found = mark.args[0] if len(mark.args) == 1 else mark.args
+            if isinstance(found, list | tuple):
+                layers.characteristics = [str(c) for c in found]
+            else:
+                layers.characteristics = [str(found)]
         elif mark.name == "testerkit_prompts":
             for name, spec in mark.kwargs.items():
                 layers.prompts[name] = (

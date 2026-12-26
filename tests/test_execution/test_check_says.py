@@ -217,7 +217,8 @@ def test_check_gives_problems_warnings_and_counts_from_one_run(
     result = work.check()
     assert result.problems == []
     (warning,) = result.warnings["sequences/s.yaml"]
-    assert warning.startswith("step 'c': argument `load`")
+    assert (warning.step, warning.argument) == ("c", "load")
+    assert warning.line().startswith("warning: step 'c': argument `load`")
     assert [v.total for v in result.vectors["sequences/p.yaml"]] == [6]
     assert len(runs) == 2  # with the change, and the files as they were
     for name in ("d", "e"):

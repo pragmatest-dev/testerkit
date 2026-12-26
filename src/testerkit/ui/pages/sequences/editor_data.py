@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from collections.abc import Sequence as Listed
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -16,7 +17,7 @@ from testerkit import store
 from testerkit.analysis.measured_names import names_in_code
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Workspace
-from testerkit.execution.sequence import CodeLayers, StepVectors
+from testerkit.execution.sequence import CodeLayers, StepVectors, StepWarning
 from testerkit.execution.sidecar import resolve_limit_config
 from testerkit.execution.test_source import source_loader
 from testerkit.models.part import PartDefinition
@@ -43,6 +44,7 @@ _SAID = {
     "skip": "skip reason",
 }
 NO_LIMIT = "No limit. Recorded, not judged; a phase that requires limits stops here."
+_UNJUDGED = "recorded, not judged"  # a limit written ``null``
 # the fields of a step with no control of their own
 _ALSO = ("mocks", "marks", "prompts", "characteristics", "auto_answers", "roles")
 _ALSO_LIMIT = ("bands", "callable", "guardband_pct", "comparator", "spec_ref", "tolerance_abs")
@@ -65,6 +67,11 @@ class Measure(BaseModel):
     """The whole of it in words, for the panel."""
     by_part: list[str] = []
     """One line per part, when the parts give different numbers."""
+
+    def side(self, value: str) -> str:
+        """What the cell of one side of the limit shows: ``none`` where only the other is
+        set."""
+        return value or ("none" if self.low or self.high else "")
 
 
 class Row(BaseModel):
@@ -190,8 +197,8 @@ class Sequence:
         names = list(self.rows)
         return names[: names.index(name)]
 
-    def at(self, field: str, problem: str) -> str:
-        """The step a problem is in, from its field and its words; empty for the file."""
+    def at(self, field: str) -> str:
+        """The step a problem is in, from its field; empty for the file."""
         parts = field.split(".")
         for i, part in enumerate(parts):
             if part not in ("setup", "steps", "main", "cleanup") or i + 1 == len(parts):
@@ -204,8 +211,7 @@ class Sequence:
                 for name, path in self.paths.items():
                     if path == (word, int(following)) and i + 3 >= len(parts):
                         return name
-        named = re.search(r"(?:step|action) '(\w+)", problem)
-        return named[1] if named and named[1] in self.steps else ""
+        return ""
 
     # -- one step
 
@@ -280,14 +286,38 @@ class Sequence:
         written |= {n: (c, "sequence") for n, c in as_map(self.all.get("limits")).items()}
         written |= {n: (c, "") for n, c in as_map(step.get("limits")).items()}
         names = [n.name for n in names_in_code(self.ws.root, runs).names]
-        for name, (cfg, source) in written.items():
-            if source != "sequence" and cfg is not None and name not in names:
+        for name, (_, source) in written.items():
+            if (source != "sequence" or name in code.limits) and name not in names:
                 names.append(name)
-        characteristics = as_list(step.get("characteristics"))
-        test_char = str(characteristics[0]) if len(characteristics) == 1 else None
-        return [self._measure(name, *written.get(name, (None, "")), test_char) for name in names]
+        test_char = self._test_char(step, code, written)
+        return [self._measure(name, written.get(name), test_char) for name in names]
 
-    def _measure(self, name: str, raw: Any, source: str, test_char: str | None) -> Measure:
+    def _test_char(
+        self, step: dict[str, Any], code: CodeLayers, written: dict[str, tuple[Any, str]]
+    ) -> str | None:
+        """The one characteristic of the step, which a limit that states no values takes: of
+        those the step, the sequence or the test names, else of those its limits name."""
+        stated = next((s for s in (step, self.all) if "characteristics" in s), None)
+        named = as_list(stated["characteristics"]) if stated else code.characteristics
+        if not named:
+            limits = (cfg for cfg, _ in written.values() if cfg is not None)
+            found = (
+                c.characteristic
+                if isinstance(c, MeasurementLimitConfig)
+                else as_map(c).get("characteristic")
+                for c in limits
+            )
+            named = list(dict.fromkeys(c for c in found if isinstance(c, str)))
+        return str(named[0]) if len(named) == 1 else None
+
+    def _measure(
+        self, name: str, written: tuple[Any, str] | None, test_char: str | None
+    ) -> Measure:
+        """One measurement as the run judges it. ``written`` is its limit entry and the layer
+        that states it, ``None`` when no layer does; the entry itself is ``None`` for one
+        written ``null``."""
+        raw, source = written or (None, "")
+
         def made(text: str = "", **values: Any) -> Measure:
             origin = values.setdefault("source", source)
             said = {"test": "in the test", "sequence": "whole sequence"}.get(origin, "")
@@ -298,10 +328,12 @@ class Sequence:
             line = f"{name}: " + ", ".join(x for x in (numbers or NO_LIMIT, said) if x)
             return Measure(name=name, text=text, line=line, **values)
 
-        if raw is None:
+        if written is None:
             if not any(name in p.characteristics for p in self.project.parts):
                 return made()
             entry = MeasurementLimitConfig(characteristic=name)
+        elif raw is None:
+            return made(_UNJUDGED)
         else:
             try:
                 entry = (
@@ -425,7 +457,9 @@ def summary(row: Row) -> str:
     if row.no_limits or not row.measures:
         return ""
     if len(row.measures) > 1:
-        return count_text(len(row.measures), "limit")
+        said = count_text(len(row.measures), "measurement")
+        bare = sum(m.text == _UNJUDGED or not (m.low or m.high or m.text) for m in row.measures)
+        return f"{said}, {bare} without limit" if bare else said
     [m] = row.measures
     if m.text:
         return m.text
@@ -434,6 +468,29 @@ def summary(row: Row) -> str:
     if m.low or m.high:
         return f"{'≤' if m.high else '≥'} {m.high or m.low} {m.unit}".strip()
     return "no limit"
+
+
+def short_warnings(step: str, found: Listed[StepWarning]) -> list[str]:
+    """What the panel and the row of ``step`` say of its warnings. The step is known there, so
+    it is named only for a step inside a call."""
+    unfilled: dict[str, list[str]] = {}
+    lines = []
+    for warning in found:
+        inner = warning.step.removeprefix(step).removeprefix("/")
+        lead = f"{inner}: " if inner else ""
+        if warning.argument:
+            unfilled.setdefault(lead, []).append(f"`{warning.argument}`")
+        else:
+            said = f"takes `verify`, so it judges; the verdict counts. {warning.fix}."
+            lines.append(lead + (said if inner else said[:1].upper() + said[1:]))
+    for lead, names in unfilled.items():
+        if len(names) == 1:
+            said = f"{names[0]} gets no value. No fixture with that name was found. Give it one"
+        else:
+            listed = f"{', '.join(names[:-1])} and {names[-1]}"
+            said = f"{listed} get no value. No fixtures with those names were found. Give each one"
+        lines.append(f"{lead}{said} under Params in the file, or a default in the test.")
+    return lines
 
 
 def count_chip(
@@ -521,7 +578,10 @@ class Editor(FileEditor):
 
     def set(self, step: str | None, key: str, value: Any) -> None:
         """Set a key of a step, or of the sequence when ``step`` is ``None``. Nothing, or
-        an empty text, takes the key out."""
+        an empty text, takes the key out. A skip reason of ``true`` is written as the value
+        ``true``, and a blank one takes the key out."""
+        if key == "skip" and isinstance(value, str):
+            value = True if value.strip() == "true" else value if value.strip() else None
         path, own = self._at(step)
         said = _SAID.get(key, key.replace("_", " "))
         label = f"{step}: {said} changed" if step else f"{said.capitalize()} changed"

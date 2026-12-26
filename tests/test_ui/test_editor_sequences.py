@@ -6,13 +6,21 @@ The projects here are temporary and hold no run history, so no daemon starts.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 
 import pytest
 from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
-from testerkit.editing import Workspace
-from testerkit.execution.sequence import StepVectors
+from testerkit.editing import SetValue, Workspace
+from testerkit.execution._state import (
+    pushed_active_characteristic,
+    set_active_limits,
+    set_active_part_context,
+)
+from testerkit.execution.run_scope import _resolve_measurement_limit
+from testerkit.execution.sequence import StepVectors, plan_step
+from testerkit.execution.test_source import source_loader
 from testerkit.models.sequence import (
     ActionStep,
     CallStep,
@@ -20,6 +28,10 @@ from testerkit.models.sequence import (
     SequenceConfig,
     SequenceStep,
 )
+from testerkit.models.test_config import Limit
+from testerkit.parts.context import PartContext
+from testerkit.pytest_plugin import autouse
+from testerkit.store import load_part, load_sequence
 from testerkit.ui.editor import session
 from testerkit.ui.pages.sequences import editor
 from testerkit.ui.pages.sequences import editor_data as data
@@ -364,9 +376,185 @@ def test_where_a_problem_is(tmp_path: Path) -> None:
         "cleanup.power_off.action",
         "steps.0.steps.ask.prompt.choices",
     ):
-        assert sequence.at(field, "") in ("check_rail", "power_on", "power_off", "ask"), field
-    assert sequence.at("sweeps.vin", "") == ""
-    assert sequence.at("sweeps.load", "step 'again': no") == "again"
+        assert sequence.at(field) in ("check_rail", "power_on", "power_off", "ask"), field
+    assert sequence.at("sweeps.vin") == ""
+    assert sequence.at("") == ""
+
+
+_MARKED = """\
+import pytest
+
+
+@pytest.mark.testerkit_limits(v_rail={"low": 3.0, "high": 3.5, "unit": "V"})
+def test_marked(verify):
+    verify("v_rail", 3.3, unit="V")
+
+
+@pytest.mark.testerkit_characteristics("rail")
+@pytest.mark.testerkit_limits(v_rail={"tolerance_pct": 10})
+def test_scoped(verify):
+    verify("v_rail", 3.3, unit="V")
+
+
+def test_named(verify):
+    verify("rail", 3.3, unit="V")
+
+
+def test_three(verify):
+    verify("v_rail", 3.3, unit="V")
+    verify("v_low", 3.3, unit="V")
+    verify("i_leak", 1.0, unit="uA")
+"""
+
+# step: the test it runs and the rest of the step
+_AS_THE_RUN = {
+    "by_name": ("test_named", ""),
+    "one_spec_other_name": ("test_three", "characteristics: [rail]"),
+    "step": ("test_marked", "limits: {v_rail: {high: 9, unit: V}}"),
+    "step_null": ("test_marked", "limits: {v_rail: null}"),
+    "marker": ("test_marked", ""),
+    "marker_spec": ("test_scoped", ""),
+    "step_spec": ("test_three", "characteristics: [rail], limits: {v_low: {tolerance_pct: 4}}"),
+    "other_spec": (
+        "test_three",
+        "limits: {v_rail: {characteristic: rail}, v_low: {tolerance_pct: 4}}",
+    ),
+}
+
+
+def _as_the_run(root: Path, whole: str = "") -> Workspace:
+    steps = "".join(
+        f"  - {{name: {name}, test: tests/test_marked.py::{test}{', ' if rest else ''}{rest}}}\n"
+        for name, (test, rest) in _AS_THE_RUN.items()
+    )
+    return _project(
+        root,
+        {
+            "tests/test_marked.py": _MARKED,
+            "parts/b.yaml": _PART.format(name="B", pct=2),
+            "sequences/seq.yaml": f"{whole}steps:\n{steps}",
+        },
+    )
+
+
+@pytest.mark.parametrize("whole", ["", "limits: {v_rail: {low: 1, high: 2, unit: V}}\n"])
+def test_a_limit_is_what_the_run_judges_by(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, whole: str
+) -> None:
+    ws = _as_the_run(tmp_path, whole)
+    rows = _rows(ws)
+    path = tmp_path / "sequences/seq.yaml"
+    sequence, load = load_sequence(path), source_loader(tmp_path)
+    part = load_part(tmp_path / "parts/b.yaml")
+    for step in sequence.all_steps:
+        assert isinstance(step, SequenceStep)
+        _, code = load(step)
+        effective, _, _ = plan_step(sequence, step, code, {}, path, parts=[part])
+        limits = effective.entry.limits
+        stated = effective.entry.characteristics or code.characteristics
+        monkeypatch.setattr(autouse, "_extract_characteristic_marker_ids", lambda _: stated)
+        chars = autouse._scope_characteristics(cast(pytest.Item, None), limits)
+        for measure in rows[step.name].measures:
+            limit = None
+            if measure.name not in effective.removed_limits:
+                set_active_limits(limits)
+                set_active_part_context(PartContext(part))
+                try:
+                    if len(chars) == 1:
+                        with pushed_active_characteristic(chars[0]):
+                            limit = _resolve(measure.name)
+                    else:
+                        limit = _resolve(measure.name)
+                finally:
+                    set_active_limits({})
+                    set_active_part_context(None)
+            run = ("", "")
+            if limit is not None:
+                run = tuple("" if v is None else f"{v:.10g}" for v in (limit.low, limit.high))
+            assert (measure.low, measure.high) == run, (step.name, measure.name)
+            removed = measure.name in effective.removed_limits
+            assert (measure.text == "recorded, not judged") == removed, (step.name, measure.name)
+
+
+def _resolve(name: str) -> Limit | None:
+    return _resolve_measurement_limit(name, False, None, None, None, None, None, None)
+
+
+def test_a_line_for_each_measurement(tmp_path: Path) -> None:
+    rows = _rows(_as_the_run(tmp_path))
+    three = rows["step_spec"]
+    assert [m.name for m in three.measures] == ["v_rail", "v_low", "i_leak"]
+    assert data.summary(three) == "3 measurements, 2 without limit"
+    assert data.summary(rows["by_name"]) == "3.234 to 3.366 V"
+    assert data.summary(rows["step_null"]) == "recorded, not judged"
+    high = data.Measure(name="v", high="9", unit="V")
+    assert (high.side(high.low), high.side(high.high)) == ("none", "9")
+    bare = data.Measure(name="v")
+    assert (bare.side(bare.low), bare.side(bare.high)) == ("", "")
+
+
+def test_skip_takes_true_and_blank_takes_it_out(tmp_path: Path) -> None:
+    ws = _project(tmp_path, {"sequences/seq.yaml": _PLAIN})
+    for typed, held in (("true", True), ("  ", None), ("broken jig", "broken jig"), ("", None)):
+        _editor(ws).set("first", "skip", typed)
+        assert ws.content("sequence", "seq")["steps"][0].get("skip") == held, typed
+
+
+_WARNED = """\
+def test_scope(scope, bandwidth):
+    pass
+
+
+def test_judges(verify):
+    pass
+"""
+_NOTES = """\
+steps:
+  - {name: ripple, test: tests/test_w.py::test_scope}
+  - {name: judges, action: tests/test_w.py::test_judges}
+  - {name: call, sequence: inner}
+"""
+_INNER = "steps: [{name: deep, test: tests/test_w.py::test_scope, params: {bandwidth: 1}}]\n"
+
+
+def test_a_warning_keeps_its_line_and_is_short_in_the_panel(tmp_path: Path) -> None:
+    ws = _project(
+        tmp_path,
+        {
+            "tests/test_w.py": _WARNED,
+            "sequences/seq.yaml": _NOTES,
+            "sequences/inner.yaml": _INNER,
+        },
+    )
+    found = ws.check().warnings["sequences/seq.yaml"]
+    no_value = (
+        "warning: step {0!r}: argument `{1}` of `tests/test_w.py::test_scope` gets no value, "
+        "and no fixture with that name was found; give it one under the step's `params:` "
+        "(arguments: scope, bandwidth), or give it a default in the test"
+    )
+    assert [w.line() for w in found] == [
+        no_value.format("ripple", "scope"),
+        no_value.format("ripple", "bandwidth"),
+        "warning: action 'judges' takes `verify`, so it judges; the verdict counts. Use "
+        "`test:` for a step that judges, or remove the judging from the code",
+        no_value.format("call/deep", "scope"),
+    ]
+    assert [w.step for w in found] == ["ripple", "ripple", "judges", "call/deep"]
+    assert data.short_warnings("ripple", found[:2]) == [
+        "`scope` and `bandwidth` get no value. No fixtures with those names were found. "
+        "Give each one under Params in the file, or a default in the test."
+    ]
+    assert data.short_warnings("judges", [found[2]]) == [
+        "Takes `verify`, so it judges; the verdict counts. Use `test:` for a step that "
+        "judges, or remove the judging from the code."
+    ]
+    assert data.short_warnings("call", [found[3]]) == [
+        "deep: `scope` gets no value. No fixture with that name was found. "
+        "Give it one under Params in the file, or a default in the test."
+    ]
+
+
+_NEEDS = ("steps", 2, "requires")
 
 
 def _root() -> None:
@@ -395,10 +583,11 @@ async def test_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
         await user.open("/sequences/seq/edit?select=s|third")
         await user.should_see("3 vectors", retries=100)
         await user.should_see("1 note", retries=50)  # an action that judges
-        await user.should_see("takes `verify`, so it judges")
+        await user.should_see("Takes `verify`, so it judges")
 
-        _type(user, "Skip reason", "   ")
-        await user.should_see("`skip:` has an empty reason", retries=100)
+        one.change("e", [SetValue(kind="sequence", id="seq", path=_NEEDS, value=["zz"])])
+        await user.open("/sequences/seq/edit?select=s|third")
+        await user.should_see("which is not a step", retries=100)
         one.undo()
         await user.open("/sequences/seq/edit?select=s|third")
         await user.should_see("3 vectors", retries=100)

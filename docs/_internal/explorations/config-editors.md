@@ -171,6 +171,8 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
 - 2026-12-26: package 3 built: `/sequences/{id}/edit` opens, shows, edits properties and saves. The kit
   gained a folding heading, a picker of several names, a page hook for the whole check result, and no New
   button for a kind that cannot fill a new file.
+- 2026-12-26: package 3 reviewed: a line per measurement, `null` limits and the test's characteristic
+  marker read as a run reads them, and step warnings passed to the editors as data.
 
 ## Log
 

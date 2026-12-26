@@ -12,7 +12,7 @@ from typing import Any
 from nicegui import ui
 
 from testerkit.editing import CheckResult, EditorProblem
-from testerkit.execution.sequence import StepVectors
+from testerkit.execution.sequence import StepVectors, StepWarning
 from testerkit.store import definition_path, scan_sequences
 from testerkit.ui.editor.controls import choice, number_field, picker, text_field
 from testerkit.ui.editor.elements import el, fold_line, hit, why
@@ -67,12 +67,14 @@ class SequenceEditorPage(EditorPage):
         self.broken_now = bool(here)
         self.left, self.warnings = {}, {}
         for problem in here:
-            step = self.sequence.at(problem.field or "", problem.problem)
+            step = self.sequence.at(problem.field or "")
             fix = problem.fix or ""
             said = f"{problem.problem}. {fix[:1].upper()}{fix[1:]}".strip()
             self.left.setdefault(step, []).append(said)
+        found: dict[str, list[StepWarning]] = {}
         for warning in answer.warnings.get(file, []):
-            self.warnings.setdefault(self.sequence.at("", warning), []).append(warning)
+            found.setdefault(warning.step.partition("/")[0], []).append(warning)
+        self.warnings = {step: data.short_warnings(step, w) for step, w in found.items()}
         return answer.problems
 
     def description(self) -> str:
@@ -92,7 +94,7 @@ class SequenceEditorPage(EditorPage):
         return self.sequence.project.named_by(id)
 
     def place(self, problem: EditorProblem) -> tuple[str, str, str]:
-        name = self.sequence.at(problem.field or "", problem.problem)
+        name = self.sequence.at(problem.field or "")
         return self.tab, f"s|{name}" if name else "settings", name
 
     # -- the list --------------------------------------------------------------
@@ -150,35 +152,43 @@ class SequenceEditorPage(EditorPage):
     def _whole_row(self) -> None:
         with self.row("settings", "tk-whole"):
             self._name("settings", "sequence", "Whole sequence")
-            el("span", "tk-hp")
-            el("span", "tk-hp tk-span")
+            el("span", "tk-hp tk-col tk-span")
             self._marks("", self._whole(), ", ".join(self._whole()) or "settings")
 
     def _step_row(self, row: data.Row) -> None:
         key = f"s|{row.name}"
-        with self.row(key, "tk-skipped" if row.skipped else "") as line:
+        classes = ["tk-skipped" if row.skipped else "", "tk-many" if len(row.measures) > 1 else ""]
+        with self.row(key, " ".join(classes)) as line:
             self._name(key, row.kind, row.name)
-            names = ", ".join(m.name for m in row.measures)
-            el("span", "tk-hp tk-one tk-mute", names).props["title"] = names
-            self._limit_cells(row)
+            first, *others = row.measures or [None]
+            if row.no_limits:
+                el("span", "tk-hp tk-col tk-nothing", row.no_limits)
+            else:
+                self._limit_cells(first)
             self._marks(row.name, tuple(row.chips), data.summary(row), line)
+            for measure in others:  # a line each, under the step's name and beside its chips
+                el("span", "tk-hp")
+                self._limit_cells(measure)
+                el("span", "tk-hp tk-col")
 
-    def _limit_cells(self, row: data.Row) -> None:
-        if row.no_limits:
-            el("span", "tk-hp tk-span tk-nothing", row.no_limits)
+    def _limit_cells(self, m: data.Measure | None) -> None:
+        """The cells of one measurement: its name, low, high and unit."""
+        if m is None:  # a test that records nothing the files show
+            el("span", "tk-hp tk-col")
+            el("span", "tk-hp tk-col tk-span")
             return
-        if len(row.measures) != 1:
-            said = count_text(len(row.measures), "limit") if row.measures else ""
-            el("span", "tk-hp tk-span tk-mute", said)
-            return
-        [m] = row.measures
+        el("span", "tk-hp tk-col tk-one tk-mute", m.name).props["title"] = m.name
         style = f"tk-from-{m.source}" if m.source else ""
         if m.text:
-            cell = el("span", f"tk-hp tk-span tk-one {style}", m.text)
+            cell = el("span", f"tk-hp tk-col tk-span tk-one {style}", m.text)
             cell.props["title"] = m.line
             return
-        for text, classes in ((m.low, "tk-r"), (m.high, "tk-r"), (m.unit, "tk-un")):
-            cell = el("span", f"tk-hp tk-one {classes} {style}", text)
+        for text, classes in (
+            (m.side(m.low), f"tk-r {style if m.low else 'tk-mute'}"),
+            (m.side(m.high), f"tk-r {style if m.high else 'tk-mute'}"),
+            (m.unit, f"tk-un {style}"),
+        ):
+            cell = el("span", f"tk-hp tk-col tk-one {classes}", text)
             cell.props["title"] = m.line
 
     def _marks(
@@ -186,7 +196,7 @@ class SequenceEditorPage(EditorPage):
     ) -> None:
         """The last column of a row, which also says what the check found; on a narrow screen
         a few words in its place."""
-        wide = el("span", "tk-hp tk-with")
+        wide = el("span", "tk-hp tk-col tk-with")
         narrow = el("span", "tk-ph")
 
         def sync() -> None:
@@ -311,6 +321,8 @@ class SequenceEditorPage(EditorPage):
     def _text(self, label: str, name: str | None, key: str, placeholder: str) -> None:
         def text() -> str:
             value = self._held(name).get(key)
+            if key == "skip" and value is True:
+                return "true"
             return value if isinstance(value, str) else ""
 
         field = text_field(
@@ -379,8 +391,7 @@ class SequenceEditorPage(EditorPage):
                     unknown=[c for c in chosen if c not in known],
                 )
         with el("div", "tk-row2"):
-            skipped = step.get("skip") is True
-            self._text("Skip reason", name, "skip", "skipped" if skipped else "not skipped")
+            self._text("Skip reason", name, "skip", "not skipped")
             self._text("Description", name, "description", "optional")
         if row.measures:
             ui.label("Limits").classes("tk-h3")

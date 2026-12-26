@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, TypeVar
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import Outcome
@@ -159,10 +159,28 @@ class CodeLayers:
     sweeps: list[SweepEntry] = field(default_factory=list)
     params: dict[str, Any] = field(default_factory=dict)
     parametrize: list[SweepEntry] = field(default_factory=list)
+    characteristics: list[str] = field(default_factory=list)
     # The code could only be read in part: what depends on the rest is not checked.
     partial: bool = False
     # The fixtures the test can ask for, as far as the files show; a run asks pytest.
     fixtures: frozenset[str] = frozenset()
+
+
+class StepWarning(BaseModel):
+    """A warning about one step. ``step`` is named as in :class:`StepVectors`; ``argument`` is
+    the argument of its test that gets no value, empty for a warning about something else."""
+
+    model_config = ConfigDict(frozen=True)
+
+    step: str
+    problem: str
+    fix: str
+    argument: str = ""
+
+    def line(self) -> str:
+        """The line ``validate`` prints."""
+        joint = ". " if self.fix[:1].isupper() else "; "
+        return f"warning: {self.problem}{joint}{self.fix}"
 
 
 class LevelValues(BaseModel):
@@ -977,9 +995,9 @@ def _check_test_arguments(
     file: Path,
     name: str,
     given: Collection[str],
-) -> list[str]:
+) -> list[StepWarning]:
     """The sweep names and arguments of one step's test in one pass: a name the test does not
-    take raises, an argument with no value is a warning line. Which fixtures there are is not
+    take raises, an argument with no value is a warning. Which fixtures there are is not
     all known without a run. *given* are the names the run's profile gives the step."""
     parameters = inspect.signature(func).parameters
     swept = dict.fromkeys(key for row in rows for key in row)
@@ -994,7 +1012,12 @@ def _check_test_arguments(
     supplied = {*effective.params, *effective.roles, *given, *(key for row in rows for key in row)}
     known = {*code.fixtures, *roles}
     return [
-        f"warning: {e.problem}; {e.fix}"
+        StepWarning(
+            step=name,
+            problem=e.problem,
+            fix=e.fix or "",
+            argument=(e.field or "").rpartition(".")[2],
+        )
         for e in unfilled_arguments(
             step, parameters, supplied, known.__contains__, name, all_fixtures_known=False
         )
@@ -1009,13 +1032,18 @@ def takes_verify(func: Callable[..., Any]) -> bool:
         return False
 
 
+_JUDGES_FIX = "Use `test:` for a step that judges, or remove the judging from the code"
+
+
 def action_judges_text(name: str, *, takes_verify: bool) -> str:
     """The warning for an ``action:`` step whose code judges: its verdict counts."""
     what = "takes `verify`, so it judges" if takes_verify else "judged (an `assert` or a `verify`)"
-    return (
-        f"action {name!r} {what}; the verdict counts. "
-        "Use `test:` for a step that judges, or remove the judging from the code"
-    )
+    return f"action {name!r} {what}; the verdict counts. {_JUDGES_FIX}"
+
+
+def _takes_verify_warning(name: str) -> StepWarning:
+    problem = f"action {name!r} takes `verify`, so it judges; the verdict counts"
+    return StepWarning(step=name, problem=problem, fix=_JUDGES_FIX)
 
 
 def check_sequence(
@@ -1029,6 +1057,7 @@ def check_sequence(
     parts: Sequence[PartDefinition] = (),
     counted: list[StepVectors] | None = None,
     given: Mapping[str, Collection[str]] | None = None,
+    warned: list[StepWarning] | None = None,
 ) -> list[str]:
     """Resolve and check a sequence; the preview lines of each swept step.
 
@@ -1046,6 +1075,7 @@ def check_sequence(
     applies it. *parts* are the project's parts, for the condition names of their bands.
     *counted* takes the :class:`StepVectors` of every step, the called ones included.
     *given* are the names the run's profile gives each step, by step path.
+    *warned* takes the :class:`StepWarning` behind every ``warning:`` line.
 
     A sweep name a step's test has no argument for is an error. An argument that gets no value
     is a ``warning:`` line, since which fixtures there are is only certain in a run.
@@ -1058,6 +1088,7 @@ def check_sequence(
     loop_written = sweep_definitions(sequence.sweeps, None)
     previews: list[str] = []
     counted = [] if counted is None else counted
+    warned = [] if warned is None else warned
     given = given or {}
     roles = {*(station_roles or ()), *sequence.roles}
     prompt_names: set[str] = set()
@@ -1086,6 +1117,7 @@ def check_sequence(
                     roles,
                     counted,
                     given,
+                    warned,
                 )
             )
             continue
@@ -1106,6 +1138,7 @@ def check_sequence(
         all_read = all_read and not code.partial
         vectors = []
         notes: list[str] = []
+        unfilled: list[StepWarning] = []
         written: list[dict[str, Any]] = []
         for p in passes:
             effective, rows, pass_notes = plan_step(
@@ -1128,27 +1161,29 @@ def check_sequence(
                     # A param may replace a sweep that was not read.
                     effective.params if code.partial else effective.replaced,
                 )
-                notes.extend(
-                    _check_test_arguments(
-                        step,
-                        func,
-                        code,
-                        effective,
-                        rows,
-                        roles,
-                        file,
-                        step.name,
-                        given.get(step.name, ()),
-                    )
+                found = _check_test_arguments(
+                    step,
+                    func,
+                    code,
+                    effective,
+                    rows,
+                    roles,
+                    file,
+                    step.name,
+                    given.get(step.name, ()),
                 )
+                unfilled.extend(found)
+                notes.extend(w.line() for w in found)
             check_roles(sequence, step, effective.roles, station_roles, file)
             notes.extend(pass_notes)
             prompt_names.update(effective.entry.prompts)
             written = effective.written_sweep_layers
             vectors.append(_Vectors(p.above, effective.entry.sweeps))
         if isinstance(step, ActionStep) and func is not None and takes_verify(func):
-            previews.append(f"warning: {action_judges_text(step.name, takes_verify=True)}")
+            warned.append(_takes_verify_warning(step.name))
+            previews.append(warned[-1].line())
         previews.extend(dict.fromkeys(notes))
+        warned.extend(dict.fromkeys(unfilled))
         if code.partial:
             counted.append(StepVectors(step=step.name, total=None))
         else:
@@ -1205,6 +1240,7 @@ def _call_previews(
     roles: Collection[str],
     counted: list[StepVectors],
     given: Mapping[str, Collection[str]],
+    warned: list[StepWarning],
 ) -> list[str]:
     """The preview lines of a call step and of the called sequence's steps.
 
@@ -1245,6 +1281,7 @@ def _call_previews(
                     roles,
                     counted,
                     given,
+                    warned,
                 )
             )
             continue
@@ -1266,9 +1303,10 @@ def _call_previews(
                     continue  # the callee's own check reports it
             read = not code.partial
             if isinstance(step, ActionStep) and func is not None and takes_verify(func):
-                previews.append(f"warning: {action_judges_text(name, takes_verify=True)}")
+                warned.append(_takes_verify_warning(name))
+                previews.append(warned[-1].line())
             own_written = []
-            warned: list[str] = []
+            unfilled: list[StepWarning] = []
             for p in inner:
                 effective_child, rows, _ = plan_step(
                     p.sequence,
@@ -1289,7 +1327,7 @@ def _call_previews(
                         p.row,
                         effective_child.params if code.partial else effective_child.replaced,
                     )
-                    warned += _check_test_arguments(
+                    unfilled += _check_test_arguments(
                         step,
                         func,
                         code,
@@ -1302,7 +1340,8 @@ def _call_previews(
                     )
                 own_written = effective_child.written_sweep_layers
                 vectors.append(_Vectors(p.above, effective_child.entry.sweeps))
-            previews.extend(dict.fromkeys(warned))
+            previews.extend(dict.fromkeys(w.line() for w in unfilled))
+            warned.extend(dict.fromkeys(unfilled))
         if read:
             counted.append(_preview(name, vectors, [*written, *own_written]))
         else:

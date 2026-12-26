@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from testerkit import store
 from testerkit.cli.validate import ValidationReport, validate_project
 from testerkit.config_errors import ConfigError
-from testerkit.execution.sequence import StepVectors
+from testerkit.execution.sequence import StepVectors, StepWarning
 from testerkit.execution.test_source import find_class, source_loader
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.models.definition_files import SaveResult
@@ -110,7 +110,7 @@ class CheckResult(BaseModel):
     for the sequences that have any; a file with a problem has neither."""
 
     problems: list[EditorProblem]
-    warnings: dict[str, list[str]]
+    warnings: dict[str, list[StepWarning]]
     vectors: dict[str, list[StepVectors]]
 
 
@@ -507,17 +507,7 @@ class Workspace:
                 )
                 for problem in _found(report)
             ],
-            warnings={
-                result.file: warnings
-                for result in report.files
-                if (
-                    warnings := [
-                        line.removeprefix("warning: ")
-                        for line in result.previews
-                        if line.startswith("warning: ")
-                    ]
-                )
-            },
+            warnings={result.file: result.warnings for result in report.files if result.warnings},
             vectors={result.file: result.vectors for result in report.files if result.vectors},
         )
 

@@ -60,11 +60,12 @@ The schema is in [Configuration reference → Sequence](../configuration.md#sequ
 
 ## Editor — `/sequences/{id}/edit`
 
-The list shows one line per step, under **Setup**, **Steps** (**Main** when there is a
-setup or a cleanup) and **Cleanup**; a heading folds its steps away. Each line shows the
-names the step measures, their low, high and unit, and what else the step is set to,
-with its number of vectors. The first line is the whole sequence. Picking a line opens it
-in the panel, which has **Properties** and **YAML**.
+The list shows the steps under **Setup**, **Steps** (**Main** when there is a setup or a
+cleanup) and **Cleanup**; a heading folds its steps away. Each step has a line for each
+name it measures, with low, high and unit, and shows beside them what else it is set to,
+with its number of vectors. On a phone a step with several measurements says how many
+there are and how many have no limit. The first line is the whole sequence. Picking a
+step opens it in the panel, which has **Properties** and **YAML**.
 
 | Picked | What you set in Properties |
 |---|---|
@@ -81,8 +82,13 @@ them, and it does not add, move or delete steps: edit the file for those.
 **Limits.** Blue numbers come from the part. A sequence names no part, so numbers are shown
 only when every part with that spec gives the same; otherwise the line says **from the
 part** and the panel lists each part. Grey numbers are a limit of the whole sequence or of
-the test's own marker, and the panel says which. A measurement without a limit has empty
-cells: it is recorded and not judged, unless the run's phase requires limits.
+the test's own marker, and the panel says which. Where only one side of a limit is set,
+the other says **none**. A measurement without a limit has empty cells: it is recorded and
+not judged, unless the run's phase requires limits. A limit written `null` says
+**recorded, not judged**.
+
+**Skipping.** A text under **Skip reason** skips the step and records the text; `true`
+skips it with no reason. An empty field runs the step.
 
 **Vectors and notes.** The counts and notes are those of `testerkit validate` over your
 unsaved changes. A count is greyed while it is being worked out. While the file has a

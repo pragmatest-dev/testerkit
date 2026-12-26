@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError, with_file
 from testerkit.execution.profile_steps import skip_effects
-from testerkit.execution.sequence import StepVectors, load_called, swept_names
+from testerkit.execution.sequence import StepVectors, StepWarning, load_called, swept_names
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.models.names_and_units import reset_project_root, set_project_root
 from testerkit.schema_export import FileType
@@ -108,6 +108,8 @@ class FileResult(BaseModel):
     previews: list[str] = Field(default_factory=list)
     # The counts behind the sweep lines of ``previews``, for the editors.
     vectors: list[StepVectors] = Field(default_factory=list, exclude=True)
+    # The ``warning:`` lines of ``previews`` as data, for the editors.
+    warnings: list[StepWarning] = Field(default_factory=list, exclude=True)
     # The errors with their file, field and fix apart, for the editors.
     problems: list[ConfigProblem] = Field(default_factory=list, exclude=True)
 
@@ -261,6 +263,7 @@ def _validate_project(
         kind = file_type or detect_file_type(f, project_root=root)
         previews: list[str] = []
         vectors: list[StepVectors] = []
+        warnings: list[StepWarning] = []
         if not errors and kind == "sequence":
             try:
                 profile_name, profile = _run_profile(root)
@@ -270,6 +273,7 @@ def _validate_project(
                 for station in _stations_for_run(root, stations) or [None]:
                     roles = set(station.instruments) if station is not None else None
                     counted: list[StepVectors] = []
+                    warned: list[StepWarning] = []
                     lines = check_sequence(
                         sequence,
                         f,
@@ -281,7 +285,9 @@ def _validate_project(
                         scan_parts(project_root=root).items,
                         counted,
                         given,
+                        warned,
                     )
+                    warnings = list(dict.fromkeys([*warnings, *warned]))
                     # One station's preview stands for all; a warning of any of them counts.
                     added = [n for n in lines if n.startswith("warning:") and n not in previews]
                     previews = [*previews, *added] if previews else lines
@@ -324,7 +330,13 @@ def _validate_project(
             report.failed += 1
         else:
             report.files.append(
-                FileResult(file=str(rel), status="OK", previews=previews, vectors=vectors)
+                FileResult(
+                    file=str(rel),
+                    status="OK",
+                    previews=previews,
+                    vectors=vectors,
+                    warnings=warnings,
+                )
             )
             report.passed += 1
     return report
