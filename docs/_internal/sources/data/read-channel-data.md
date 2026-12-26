@@ -22,3 +22,5 @@ Runs:
 - channels.window: one batch of history
 - testerkit serve: the Channels screen and the page of dmm.voltage in a browser
 - channels.query after two sessions: samples of both; received_at in local time; start with a zone, without a zone, and as text (AttributeError)
+
+- 2026-12-25: commands `testerkit runs` (filters), `testerkit events` and `testerkit channels` run on main f1fa48c8 (src/testerkit/cli/runs.py, src/testerkit/cli/reads.py).

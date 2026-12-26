@@ -18,6 +18,24 @@ testerkit serve
 
 **Channels** lists each signal with its latest value, its type and its instrument. Click one to see its chart and its samples. The chart grows while samples arrive. For the signals of one run, open the run under **Results** and choose its **Channels** tab.
 
+## Command
+
+`testerkit channels` prints the samples of one signal:
+
+```bash
+testerkit channels dmm.voltage --instrument-role dmm --last-n 3
+```
+
+```text
+received_at               value       session_id
+------------------------  ----------  ------------------------------------
+2026-12-25T22:38:04-0700  3.34659196  c7ef9442-f85c-4415-b436-774b54120872
+2026-12-25T22:38:04-0700  3.35086659  c7ef9442-f85c-4415-b436-774b54120872
+2026-12-25T22:38:04-0700  3.35086222  c7ef9442-f85c-4415-b436-774b54120872
+```
+
+`--instrument-role dmm` selects the readings that TesterKit recorded from the multimeter, as explained below.
+
 ## Saved samples
 
 `channels.query` returns the saved samples as an [Arrow table](https://arrow.apache.org/docs/python/generated/pyarrow.Table.html). Run the Python code on this page in the project folder:

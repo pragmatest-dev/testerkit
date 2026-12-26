@@ -1,6 +1,6 @@
 # Read events
 
-List the [events](events.md) of a run or a session: in the operator UI, through an AI agent, or in Python. You need a project with at least one run. The output here comes from the [`08-waveform-evidence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/08-waveform-evidence), after `pytest --uut-serial SN001`.
+List the [events](events.md) of a run or a session: in the operator UI, in the terminal, through an AI agent, or in Python. You need a project with at least one run. The output here comes from the [`08-waveform-evidence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/08-waveform-evidence), after `pytest --uut-serial SN001`.
 
 ## Screen
 
@@ -18,9 +18,26 @@ For one run, choose **Results**, open the run and choose its **Events** tab. The
 | 2026-12-25 20:28:41 | `channel.started` | | scope_step (V) |
 | 2026-12-25 20:28:41 | `test.measurement` | | rise_time_us = 11.0 (passed) |
 
-The screen shows local time; the Python output below is in UTC. Some rows are left out here. Click a row to see all the fields of the event.
+The screen and the command show local time; the Python output below is in UTC. Some rows are left out here. Click a row to see all the fields of the event.
 
 For all sessions together, choose **Events** in the sidebar. You can filter by event type, by role (the name of an instrument, such as `dmm`) and by start time. The screen shows the latest 100 events that match, oldest first. Raise **Limit** to see more. The address in the browser keeps the filters, so you can bookmark it.
+
+## Command
+
+`testerkit events` prints the latest 100 events, oldest first. Filter by session, event type, role or start time:
+
+```bash
+testerkit events --event-type test.measurement --since 1h
+```
+
+```text
+occurred_at               event_type        session_id                            run_id         outcome
+------------------------  ----------------  ------------------------------------  -------------  -------
+2026-12-25T22:37:45-0700  test.measurement  8cc298c4-e787-4d05-8753-571eeb081b56  b6af69b2-5e15  passed
+2026-12-25T22:37:45-0700  test.measurement  8cc298c4-e787-4d05-8753-571eeb081b56  b6af69b2-5e15  passed
+```
+
+The table has only the main fields. `--json` prints them all, such as a measurement's name and value.
 
 ## Agent tool
 

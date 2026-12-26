@@ -4,24 +4,23 @@ At the end you have the runs of one unit, and for each run the bench, the instru
 
 ## Unit history
 
-List the runs and find the serial number:
+List the runs of a serial number:
 
 ```bash
-testerkit runs
+testerkit runs --uut-serial-number SN001
 ```
 
 ```text
 Run ID         Started                    UUT Serial  Project     Station   Outcome  Phase
 ------------------------------------------------------------------------------------------------
-e8da229f-3934  2026-12-25T20:41:16-0700   SN002       buck-tests  bench_01  passed   production
 ccd21fef-cf70  2026-12-25T20:40:10-0700   SN001       buck-tests  bench_01  passed   production
 ```
 
-The command shows the latest runs. It can't filter by serial number; use `--limit` or `--since 30d` to see more.
+The command shows the unit's latest runs; set `--limit` to see more. You can also filter by part number, lot, phase, outcome and station, for example with `--outcome failed`. `testerkit runs --help` lists the options.
 
 In the operator UI, the [UUTs screen](../operator-ui/uuts.md) has one row for each serial number, with its part number, lot, number of runs, passed and failed runs, and last run. On the page of a run, the **UUT History** tab lists up to ten other runs of the same unit, from the latest 100 runs of all units.
 
-From Python, ask for the serial number directly. You get the latest 50 runs of the unit; set `limit` to get more:
+In Python, give the serial number as `serial`. You get the latest 50 runs of the unit; set `limit` to get more:
 
 ```python
 from testerkit.queries import RunsQuery

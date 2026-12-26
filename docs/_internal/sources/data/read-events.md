@@ -20,3 +20,5 @@ Runs:
 - events_tool(session_id, event_type="test.measurement"): events and count; GET /api/events with the same filter
 - python list_events.py in a copy of examples/08-waveform-evidence: the output on the page
 - list_events.py with `with queries.RunsQuery()`: the same lines, with the times and values of the new run
+
+- 2026-12-25: commands `testerkit runs` (filters), `testerkit events` and `testerkit channels` run on main f1fa48c8 (src/testerkit/cli/runs.py, src/testerkit/cli/reads.py).

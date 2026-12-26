@@ -17,3 +17,5 @@ Claims:
 - "the latest 50 runs": src/testerkit/analysis/runs_query.py, RunsQuery.list_recent
 Runs:
 - testerkit runs, show -f html, show -f json, show --env, sbom -o and the Python example on the runs of data/traceability: the output on the page (columns narrowed)
+
+- 2026-12-25: commands `testerkit runs` (filters), `testerkit events` and `testerkit channels` run on main f1fa48c8 (src/testerkit/cli/runs.py, src/testerkit/cli/reads.py).
