@@ -266,9 +266,9 @@ def _validate_project(
         warnings: list[StepWarning] = []
         if not errors and kind == "sequence":
             try:
-                profile_name, profile = _run_profile(root)
+                profile_name, profile = run_profile(root)
                 profile_roles = dict(profile.roles) if profile is not None else {}
-                given = _given_by_profile(profile, f.stem)
+                given = given_by_profile(profile, f.stem)
                 sequence = load_sequence(f)
                 for station in _stations_for_run(root, stations) or [None]:
                     roles = set(station.instruments) if station is not None else None
@@ -486,7 +486,7 @@ def _selectable_stations(root: Path) -> list[tuple[Path, StationDefinition, list
         return []  # a station file that does not load is reported on that file
 
 
-def _given_by_profile(profile: ProfileConfig | None, sequence_id: str) -> dict[str, set[str]]:
+def given_by_profile(profile: ProfileConfig | None, sequence_id: str) -> dict[str, set[str]]:
     """By step path, the test arguments *profile* gives the steps of the sequence it runs."""
     if profile is None or profile.sequence != sequence_id:
         return {}
@@ -496,7 +496,7 @@ def _given_by_profile(profile: ProfileConfig | None, sequence_id: str) -> dict[s
     }
 
 
-def _run_profile(root: Path) -> tuple[str, ProfileConfig | None]:
+def run_profile(root: Path) -> tuple[str, ProfileConfig | None]:
     """The name and profile a plain ``pytest`` run would use (Y156)."""
     from testerkit.execution.profiles import (
         ProfileError,

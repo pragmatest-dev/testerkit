@@ -65,8 +65,9 @@ cleanup step) and **Cleanup**; a heading folds its steps away. Each step has a l
 name it measures, with low, high and unit, and shows beside them what else it is set to,
 with its number of vectors. On a phone a step with several measurements says how many
 there are and how many have no limit. The first line is the whole sequence. Picking a
-step opens it in the panel, which has **Properties** and **YAML**. A sequence with no step
-shows **Add the first step** in place of the three headings.
+step opens it in the panel. A test, an action, a call step and the whole sequence have
+**Params**, **Properties** and **YAML**; a question has **Properties** and **YAML**. A
+sequence with no step shows **Add the first step** in place of the three headings.
 
 ### Adding steps
 
@@ -95,7 +96,7 @@ message: write the message in the file before you run it.
   puts a step before one it needs or takes an answer from, or puts into cleanup a step that
   needs another or can stop the run.
 - **Rename** a step by typing over its name at the top of the panel.
-- **Another test** is picked in the list at the top of Properties. Settings that the new
+- **Another test** is picked in the list at the top of Params. Settings that the new
   test or sequence cannot take are dropped, and the note names them.
 - **Delete** a step with the button at the top of the panel. It is refused while another
   step takes its answer with `{output:}`.
@@ -106,6 +107,39 @@ A rename, a delete and another test follow through to every place that names the
 one change that **Undo** takes back: `requires:`, `{output:}`, the sequence's
 `auto_answers:`, and the `steps:` of each profile that runs the sequence, itself or through
 a call.
+
+### Params
+
+A param is one value sent as it is: `[1, 2]` sends the list. A
+[sweep](../../how-to/execution/sequences.md) repeats a step, and is not edited here.
+
+For a test or an action, **Params** has one line for each argument, in the order of the
+code; for a call step, one for each param that the called file declares. Fixtures and
+station roles are not listed, except an argument that the step sets with `roles:`. A grey
+`default …` is what holds without a value, **needed** marks an argument that nothing gives a
+value (it does not stop **Save**), and **↺ default** takes the value out of the file, as
+emptying the field does. An argument that is swept says **swept** and has no value. An
+argument that the default profile gives says **set by profile** and the profile's name.
+
+| You type | The test gets |
+|---|---|
+| `12`, `-3.5`, `1e3` | a number |
+| `true`, `false` | true or false |
+| `[1, 2]` | the list |
+| `ttyUSB0` | the text |
+| `"12"`, `"vin"` | the text between the quotes |
+| `vin`, when the sequence has a param `vin` | the value of that param (the file gets `{param: vin}`) |
+
+`1, 2` is refused: write `[1, 2]`. So is `{…}`: put quotes around it to send it as text.
+A value of another type than the default is a problem with the message of
+`testerkit validate`, and holds **Save**. Where an earlier step is a question, **answer…**
+takes what it was answered (`{output: step}`).
+
+On the **Whole sequence** line, **Params** lists the sequence's own params, each with the
+steps that use it. **+ Add a param** takes a name and offers the arguments of the steps. A
+param named after an argument with a default starts with that value; any other is written
+once you type its value. A step uses the param when you type its name in the step's field.
+**Remove** is refused while anything uses the param.
 
 ### Properties
 
@@ -118,8 +152,8 @@ Choosing **default** takes the setting out of the file and names the value then 
 Connections are offered from the project's fixtures, and roles from its stations. What the
 file states and the panel has no field for is listed under **Also in the file**.
 
-The editor shows measurements, limits, parameters, sweeps and the text of questions without
-changing them: edit the file for those.
+The editor shows measurements, limits, sweeps and the text of questions without changing
+them: edit the file for those.
 
 **Limits.** Blue numbers come from the part. A sequence names no part, so numbers are shown
 only when every part with that spec gives the same; otherwise the line says **from the

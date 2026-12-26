@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from typing import Any
 
 UNITS = "V mV uV kV A mA uA ohm kohm Mohm W mW dBm Hz kHz MHz s ms us degC % F uF nF H".split()
@@ -57,6 +58,75 @@ def number(text: str) -> float | None:
     if value - value != 0:
         raise Refused(f"“{text}” is not a number.")
     return int(value) if re.fullmatch(r"\s*-?\d+\s*", text) else value
+
+
+_NUMBER = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")
+
+
+def typed(text: str) -> Any:
+    """The value a typed text stands for: a number, true or false, a ``[list]``, else text.
+    Quotes make it text. Several numbers with commas and no brackets are refused: they can
+    mean a list or one number."""
+    found = text.strip()
+    if len(found) > 1 and found[0] == found[-1] and found[0] in "\"'":
+        return found[1:-1]
+    if found.startswith("["):
+        if not found.endswith("]"):
+            raise Refused(f"“{found}” has no closing ]. Write a list as [1, 2].")
+        return [typed(item) for item in _items(found[1:-1])]
+    if found.startswith("{"):
+        raise Refused(f"“{found}” cannot be typed here. Put quotes around it to send it as text.")
+    if found.lower() in ("true", "false"):
+        return found.lower() == "true"
+    if _NUMBER.fullmatch(found):
+        value = float(found)
+        if value - value == 0:  # not too large for a number
+            return int(found) if found.lstrip("+-").isdigit() else value
+    parts = [part.strip() for part in found.split(",")]
+    if len(parts) > 1 and all(_NUMBER.fullmatch(part) for part in parts):
+        raise Refused(
+            f"“{found}” is not one value. Write [{', '.join(parts)}] to send the whole list."
+        )
+    return found
+
+
+def _items(text: str) -> list[str]:
+    """The items of a list, split at the commas outside quotes and inner brackets."""
+    items, start, depth, quote = [], 0, 0, ""
+    for at, char in enumerate(text):
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "\"'" and not text[start:at].strip():
+            quote = char
+        elif char in "[]":
+            depth += 1 if char == "[" else -1
+        elif char == "," and not depth:
+            items.append(text[start:at])
+            start = at + 1
+    items.append(text[start:])
+    return items if text.strip() else []
+
+
+def as_typed(value: Any, taken: Collection[str] = ()) -> str:
+    """A value as it can be typed again; text that would read as something else, or is one of
+    ``taken``, is in quotes."""
+    if isinstance(value, dict):
+        inner = ", ".join(f"{key}: {as_typed(item)}" for key, item in value.items())
+        return "{" + inner + "}"
+    if isinstance(value, list):
+        return "[" + ", ".join(as_typed(item, taken) for item in value) + "]"
+    if value is None:
+        return "null"
+    if not isinstance(value, str):
+        return plain(value)
+    try:
+        same = typed(value) == value and value != "" and not set(value) & set(",[]")
+    except Refused:
+        same = False
+    if same and value not in taken:
+        return value
+    quote = "'" if '"' in value else '"'
+    return f"{quote}{value}{quote}"
 
 
 def count_text(count: int, word: str) -> str:

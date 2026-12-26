@@ -21,9 +21,9 @@ from testerkit.ui.editor.drag import Drop, draggable, on_drag, zone, zone_row
 from testerkit.ui.editor.elements import el, fold_line, hit, why
 from testerkit.ui.editor.icons import icon_svg
 from testerkit.ui.editor.page import EditorPage, open_page
-from testerkit.ui.editor.values import count_text
+from testerkit.ui.editor.values import as_map, count_text
 from testerkit.ui.pages.sequences import editor_data as data
-from testerkit.ui.pages.sequences import library
+from testerkit.ui.pages.sequences import library, params
 
 _GROUPS = {"test": "Tests", "action": "Actions", "call": "Sequences", "prompt": "Operator"}
 _RUNS = {"test": "Test", "action": "Action", "call": "Sequence"}
@@ -57,6 +57,8 @@ class SequenceEditorPage(EditorPage):
         self.offers: dict[str, library.Offer] = {}
         """What can be added, by ``kind|ref``."""
         self.addlist: AddList | None = None
+        self.new_param = ""
+        """A param typed into "Add a param" that waits for its value."""
 
     def build(self, files: list[str]) -> None:
         super().build(files)
@@ -481,10 +483,15 @@ class SequenceEditorPage(EditorPage):
                 str(found.get("reserve")),
                 tuple(sequence.also(None)),
                 tuple(sequence.project.roles),
+                tuple(line.model_dump_json() for line in params.sequence_params(sequence)),
+                tuple(params.suggested(sequence)),
+                self.new_param,
             )
         step = sequence.steps[name]
         return (
             sequence.rows[name].model_dump_json(),
+            params.step_params(sequence, name).model_dump_json(),
+            tuple(as_map(sequence.all.get("params"))),
             str(sequence.names),
             tuple((o.kind, o.ref, o.listed) for o in self.offers.values()),
             str(step.get("requires")),
@@ -498,14 +505,24 @@ class SequenceEditorPage(EditorPage):
         name = key.partition("|")[2]
         if name:
             row = self.sequence.rows[name]
+            tabs = [] if row.kind == "prompt" else [("in", "Params")]
             bodies = self.show(
-                name, [("prop", "Properties")], row.kind, lambda text: self._rename(name, text)
+                name,
+                [*tabs, ("prop", "Properties")],
+                row.kind,
+                lambda text: self._rename(name, text),
             )
             self._panel_buttons(name)
+            if tabs:
+                with bodies["in"]:
+                    self._params_panel(row)
             with bodies["prop"]:
                 self._step_panel(row)
         else:
-            bodies = self.show("Whole sequence", [("prop", "Properties")], "sequence", None)
+            tabs = [("in", "Params"), ("prop", "Properties")]
+            bodies = self.show("Whole sequence", tabs, "sequence", None)
+            with bodies["in"]:
+                self._shared_panel()
             with bodies["prop"]:
                 self._sequence_panel()
         self.yaml_view(
@@ -630,8 +647,6 @@ class SequenceEditorPage(EditorPage):
     def _step_panel(self, row: data.Row) -> None:
         name, step = row.name, self.sequence.steps[row.name]
         self._notes(name)
-        if row.kind != "prompt":
-            self._runs(row)
         cleanup = row.section == "cleanup"
         code = row.kind in ("test", "action")
         if not cleanup:
@@ -672,6 +687,140 @@ class SequenceEditorPage(EditorPage):
                 for line in measure.by_part:
                     why(line).classes("tk-indent")
         self._also(name)
+
+    # -- params ----------------------------------------------------------------
+
+    def _params_panel(self, row: data.Row) -> None:
+        name = row.name
+        self._notes(name)
+        with el("div", "tk-runs"):
+            self._runs(row)
+        found = params.step_params(self.sequence, name)
+        if found.note:
+            why(found.note)
+        answers = any(line.answers for line in found.lines)
+        for line in found.lines:
+            self._param_line(name, line, answers)
+        shared = list(as_map(self.sequence.all.get("params")))
+        if not found.lines and not found.note:
+            what = {"call": "called sequence", "action": "action"}.get(row.kind, "test")
+            why(f"This {what} takes no params.")
+        elif shared and any(not (line.swept or line.said) for line in found.lines):
+            why(f"Type {' or '.join(shared)} to use the sequence’s value.")
+
+    def _param_line(self, step: str, line: params.ParamLine, answers: bool) -> None:
+        with el("div", "tk-arg tk-ans" if answers else "tk-arg"):
+            with el("span", "tk-argname"):
+                el("b", "", line.name)
+                if line.reset:
+                    remove = bool(line.note)
+                    said = "remove" if remove else "set back"
+                    with hit("tk-lk", lambda: self._param(step, line.name, "")) as back:
+                        ui.label("× remove" if remove else "↺ default")
+                    back.props["aria-label"] = f"{line.name}: {said}"
+            if line.swept or line.said:
+                el("span", "tk-mute", "swept" if line.swept else line.said)
+            else:
+                field = text_field(
+                    line.name,
+                    line.text,
+                    lambda text: self._param(step, line.name, text),
+                    placeholder=f"default {line.default}" if line.default else "",
+                    needed=line.needs,
+                    bare=True,
+                    suggest=list(as_map(self.sequence.all.get("params"))),
+                )
+                if line.linked:
+                    field.element.classes("tk-ref")
+                if line.answered:  # the words need the width the list of questions takes
+                    field.element.classes("tk-wide")
+            if line.answers and not line.answered:
+                choice(
+                    f"{line.name}: take an answer",
+                    "",
+                    {"": "answer…", **{q: q for q in line.answers}},
+                    lambda q: q and self.apply(lambda e: e.answer(step, line.name, q)),
+                    cell=True,
+                )
+        if line.note:
+            why(line.note).classes("tk-warn")
+
+    def _param(self, step: str | None, name: str, text: str) -> bool:
+        """Set a param; ``False`` when what was typed is refused."""
+
+        def change(editing: data.Editor) -> bool:
+            editing.param(step, name, text)
+            return True
+
+        return bool(self.apply(change))
+
+    def _shared_panel(self) -> None:
+        """The params of the whole sequence."""
+        self._notes("")
+        lines = params.sequence_params(self.sequence)
+        if self.new_param in [line.name for line in lines]:
+            self.new_param = ""
+        if self.new_param:
+            lines.append(params.ParamLine(name=self.new_param, needs=True))
+        if not lines:
+            why("Values that several steps share. Add one, then a step can use it.")
+        for line in lines:
+            with el("div", "tk-arg"):
+                with el("span", "tk-argname"):
+                    el("b", "", line.name)
+                if line.swept:
+                    el("span", "tk-mute", "swept")
+                else:
+                    text_field(
+                        line.name,
+                        line.text,
+                        lambda text, n=line.name: self._param(None, n, text),
+                        needed=line.needs,
+                        bare=True,
+                    )
+            with el("div", "tk-ub"):
+                used = ", ".join(line.used_by)
+                said = f"is used by {used}" if used else "is not used by any step yet"
+                el("span", "tk-mute", f"{line.name} {said}")
+                remove = button(
+                    "Remove",
+                    lambda _, n=line.name: self._remove_param(n),
+                    ghost=True,
+                    small=True,
+                )
+                remove.props["aria-label"] = f"Remove {line.name}"
+        with el("div", "tk-arg-add"):
+            text_field(
+                "Add a param",
+                "",
+                self._add_param,
+                placeholder="+ Add a param",
+                bare=True,
+                suggest=params.suggested(self.sequence),
+            )
+
+    def _add_param(self, text: str) -> bool:
+        """Add the param typed. The field is emptied either way."""
+        if not text.strip():
+            return False
+
+        def change(editing: data.Editor) -> str:
+            if not editing.add_param(text):
+                self.new_param = data.fitted_name(text)
+            return "added"
+
+        with self.frame.element:  # what was typed in is rebuilt on the way
+            if self.apply(change):
+                self.redraw_panel()
+        return False
+
+    def _remove_param(self, name: str) -> None:
+        with self.frame.element:
+            if name == self.new_param:
+                self.new_param = ""
+                self.redraw_panel()
+            else:
+                self.apply(lambda e: e.remove_param(name))
 
     def _sequence_panel(self) -> None:
         self._notes("")

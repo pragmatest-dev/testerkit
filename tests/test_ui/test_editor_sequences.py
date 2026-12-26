@@ -539,16 +539,14 @@ def test_a_warning_keeps_its_line_and_is_short_in_the_panel(tmp_path: Path) -> N
     ]
     assert [w.step for w in found] == ["ripple", "ripple", "judges", "call/deep"]
     assert data.short_warnings("ripple", found[:2]) == [
-        "`scope` and `bandwidth` get no value. No fixtures with those names were found. "
-        "Give each one under Params in the file, or a default in the test."
+        "`scope` and `bandwidth` get no value: no fixtures with those names were found."
     ]
     assert data.short_warnings("judges", [found[2]]) == [
         "Takes `verify`, so it judges; the verdict counts. Use `test:` for a step that "
         "judges, or remove the judging from the code."
     ]
     assert data.short_warnings("call", [found[3]]) == [
-        "deep: `scope` gets no value. No fixture with that name was found. "
-        "Give it one under Params in the file, or a default in the test."
+        "deep: `scope` gets no value: no fixture with that name was found."
     ]
 
 

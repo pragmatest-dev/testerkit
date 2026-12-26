@@ -140,10 +140,11 @@ def _field(
     needed: bool,
     cell: bool,
     right: bool,
+    bare: bool = False,
 ) -> Field:
-    """An input, under its label unless it is a ``cell`` of a list."""
+    """An input, under its label unless it is a ``cell`` of a list or ``bare``."""
     shown = None
-    if cell:
+    if cell or bare:
         element = ui.input(value=text)
     else:
         with ui.element("div").classes("tk-f"):
@@ -169,16 +170,29 @@ def text_field(
     placeholder: str = "",
     needed: bool = False,
     cell: bool = False,
+    bare: bool = False,
+    suggest: Sequence[str] = (),
 ) -> Field:
-    """A field for text."""
+    """A field for text. ``on_change`` returns ``False`` to refuse what was typed, which puts
+    the old text back. A ``bare`` field has no label above it; ``suggest`` are words the
+    field completes while typing."""
 
     def commit(text: str) -> bool:
-        on_change(text)
-        return True
+        return on_change(text) is not False
 
-    return _field(
-        label, value, commit, placeholder=placeholder, needed=needed, cell=cell, right=False
+    field = _field(
+        label,
+        value,
+        commit,
+        placeholder=placeholder,
+        needed=needed,
+        cell=cell,
+        right=False,
+        bare=bare,
     )
+    if suggest:  # a list to pick from on a phone, a completion with Tab elsewhere
+        field.element.set_autocomplete(list(suggest))
+    return field
 
 
 def number_field(

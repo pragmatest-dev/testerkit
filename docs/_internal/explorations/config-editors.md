@@ -173,6 +173,11 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   button for a kind that cannot fill a new file.
 - 2026-12-26: package 3 reviewed: a line per measurement, `null` limits and the test's characteristic
   marker read as a run reads them, and step warnings passed to the editors as data.
+- 2026-12-26: package 5 built: the Params tab, with the params of the whole sequence. The test picker moved
+  to it. The kit gained reading typed text as a value (number, list, true or false, text), its reverse, a
+  field without a label and word completion on a text field; a refused text field now puts the old text back.
+  Unlike the mockup, adding a sequence param links no step to it, removing a used one is refused, a new one
+  with no known default is not written until it has a value, and an earlier answer is picked from a list.
 - 2026-12-26: package 4 built: steps are added from a column (a sheet from **+ Add** where there is no room
   for it), moved by dragging or with arrows, renamed, given another test, ticked and changed together, and
   deleted, with every reference following in one undo step. New makes a sequence with no steps. The kit

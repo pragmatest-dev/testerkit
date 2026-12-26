@@ -338,6 +338,18 @@ body.tk-editor .tk-bl i{font-style:normal;color:var(--mute);font-size:12px;displ
 body.tk-editor .tk-why{font-size:12px;color:var(--mute);line-height:1.45}
 body.tk-editor .tk-nd{color:var(--warn);font-size:12px;font-weight:500}
 body.tk-editor .tk-h3{font:700 13px var(--disp)}
+
+/* one param: its name, its value and, where there are questions, their answers */
+body.tk-editor .tk-arg{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;align-items:center;width:100%;min-height:32px}
+body.tk-editor .tk-arg.tk-ans{grid-template-columns:minmax(0,3fr) minmax(0,4fr) 92px}
+body.tk-editor .tk-arg .tk-inp.tk-wide{grid-column:2/-1}
+body.tk-editor .tk-argname{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:6px;min-width:0;overflow-wrap:anywhere}
+body.tk-editor .tk-lk{background:none;border:0;padding:0;color:var(--act);font:12px var(--ui);cursor:pointer;white-space:nowrap}
+body.tk-editor .tk-inp.tk-ref input{color:var(--act)}
+body.tk-editor .tk-runs{width:100%;padding-bottom:9px;border-bottom:1px solid var(--line)}
+body.tk-editor .tk-ub{display:flex;align-items:center;gap:8px;width:100%;font-size:12px}
+body.tk-editor .tk-ub>span{flex:1;min-width:0;overflow-wrap:anywhere}
+body.tk-editor .tk-arg-add{width:100%}
 body.tk-editor .tk-ul{margin:0;padding:0;list-style:none;width:100%}
 body.tk-editor .tk-ul li{padding:5px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 body.tk-editor .tk-chart{display:block;width:100%}
@@ -420,6 +432,7 @@ body.tk-editor .tk-empty h3{margin:0;font:700 16px var(--disp);letter-spacing:0}
   body.tk-editor .tk-frame.tk-open .tk-panel{display:flex}
   body.tk-editor .tk-frame.tk-open .tk-backdrop{display:block;grid-area:list;margin-top:var(--tk-peek,36px);z-index:14;border:0;background:transparent;padding:0}
   body.tk-editor .tk-frame.tk-open .tk-list{padding-bottom:62vh}
+  body.tk-editor .tk-arg.tk-ans{grid-template-columns:minmax(0,3fr) minmax(0,4fr) 112px}
   body.tk-editor .tk-panel-hd{position:relative;padding-top:22px}
   body.tk-editor .tk-panel-hd::before{content:"";position:absolute;left:50%;top:8px;width:38px;height:4px;margin-left:-19px;border-radius:3px;background:var(--line2)}
   body.tk-editor .tk-bodies{grid-template-rows:auto}

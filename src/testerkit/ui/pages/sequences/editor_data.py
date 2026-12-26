@@ -26,14 +26,28 @@ from testerkit.execution.sequence import (
     is_output_ref,
 )
 from testerkit.execution.sidecar import resolve_limit_config
-from testerkit.execution.test_source import source_loader
+from testerkit.execution.test_source import (
+    TestFunction,
+    module_file,
+    read_source,
+    source_loader,
+)
 from testerkit.models.part import PartDefinition
 from testerkit.models.sequence import SequenceLimit, SequenceStep
 from testerkit.models.test_config import Limit, MeasurementLimitConfig, ParamRef
 from testerkit.parts.context import PartContext
 from testerkit.ui.editor.changes import FileEditor
 from testerkit.ui.editor.project import folder_contents
-from testerkit.ui.editor.values import Refused, as_list, as_map, count_text, plain, unit_text
+from testerkit.ui.editor.values import (
+    Refused,
+    as_list,
+    as_map,
+    count_text,
+    plain,
+    typed,
+    unit_text,
+)
+from testerkit.ui.pages.sequences import params
 from testerkit.ui.pages.sequences.library import Offer
 from testerkit.ui.pages.sequences.references import (
     Fits,
@@ -246,7 +260,7 @@ class Sequence:
     def _row(self, name: str, section: str, step: dict[str, Any]) -> Row:
         kind = next((k for k in _SHOWN_KINDS if k in step), "test")
         runs = "" if kind == "prompt" else str(step.get(kind) or "")
-        code = self._layers(name, step) if kind in ("test", "action") else CodeLayers()
+        code = self.layers(step) if kind in ("test", "action") else CodeLayers()
         prompt = as_map(step.get("prompt"))
         measures: list[Measure] = []
         nothing = {
@@ -271,7 +285,20 @@ class Sequence:
             loops=loops,
         )
 
-    def _layers(self, name: str, step: dict[str, Any]) -> CodeLayers:
+    def function(self, ref: str) -> TestFunction | None:
+        """The function a step's ``test:`` or ``action:`` names, when its file shows it."""
+        target, _, rest = ref.partition("::")
+        try:
+            file = module_file(target, self.ws.root)
+            if file is None:
+                return None
+            function, certain = read_source(file).find(target, rest)
+        except (LookupError, OSError, SyntaxError, ValueError):
+            return None  # the check says what is wrong
+        return function if certain else None
+
+    def layers(self, step: dict[str, Any]) -> CodeLayers:
+        """What the markers of the step's test carry."""
         target = str(step.get("test") or step.get("action") or "")
         try:
             loaded = SequenceStep.model_validate({"name": "step", "test": target})
@@ -509,6 +536,11 @@ def _call_limit(written: dict[str, float | str] | None) -> Limit | None:
         return None  # the run refuses it, and says why
 
 
+def _same(one: Any, other: Any) -> bool:
+    """Equal and written alike: ``1``, ``1.0`` and ``true`` are three values."""
+    return repr(one) == repr(other)
+
+
 def _resolved(
     entry: MeasurementLimitConfig, spec_ctx: PartContext | None, char: str | None
 ) -> Limit | None:
@@ -586,11 +618,11 @@ def short_warnings(step: str, found: Listed[StepWarning]) -> list[str]:
             lines.append(lead + (said if inner else said[:1].upper() + said[1:]))
     for lead, names in unfilled.items():
         if len(names) == 1:
-            said = f"{names[0]} gets no value. No fixture with that name was found. Give it one"
+            said = f"{names[0]} gets no value: no fixture with that name was found."
         else:
             listed = f"{', '.join(names[:-1])} and {names[-1]}"
-            said = f"{listed} get no value. No fixtures with those names were found. Give each one"
-        lines.append(f"{lead}{said} under Params in the file, or a default in the test.")
+            said = f"{listed} get no value: no fixtures with those names were found."
+        lines.append(f"{lead}{said}")
     return lines
 
 
@@ -706,6 +738,65 @@ class Editor(FileEditor):
     def listed(self, step: str | None, key: str, names: list[str]) -> None:
         """Set a list of names; none takes the key out."""
         self.set(step, key, names)
+
+    # -- params
+
+    def param(self, step: str | None, name: str, text: str) -> None:
+        """Set the value typed for an argument of a step, or for a param of the whole
+        sequence when ``step`` is ``None``. In a step a bare name of a sequence param is a
+        link to it. An empty text takes the step's value out."""
+        text = text.strip()
+        if not text:
+            if step is None:
+                raise Refused(f"{name} needs a value. Remove the param to take it away.")
+            self._drop_param(step, name)
+            return
+        linked = step is not None and text in as_map(self.own.get("params"))
+        self._put_param(step, name, {"param": text} if linked else typed(text))
+
+    def answer(self, step: str, name: str, question: str) -> None:
+        """Hand the answer of an earlier question to an argument of a step."""
+        self._put_param(step, name, {"output": question})
+
+    def _put_param(self, step: str | None, name: str, value: Any) -> None:
+        path, own = self._at(step)
+        held = own.get("params")
+        if name in as_map(held) and _same(as_map(held)[name], value):
+            return
+        label = f"{step}: {name} changed" if step else f"{name} changed"
+        if isinstance(held, dict):
+            self.commit(label, [self._set((*path, "params", name), value)])
+        else:
+            self.commit(label, [self._set((*path, "params"), {name: value})])
+
+    def _drop_param(self, step: str, name: str) -> None:
+        path, own = self._at(step)
+        held = as_map(own.get("params"))
+        if name not in held:
+            return
+        place = (*path, "params") if len(held) == 1 else (*path, "params", name)
+        self.commit(f"{step}: {name} set back", [self._remove(place)])
+
+    def add_param(self, text: str) -> bool:
+        """Declare a param of the whole sequence with the default a step's code has for it.
+        ``False`` when none has one: a param is written only with a value."""
+        name = fitted_name(text)
+        if not name:
+            raise Refused("A param needs a name.")
+        if name in as_map(self.own.get("params")):
+            raise Refused(f"{name} is already a param.")
+        value = params.known_default(self.sequence, name)
+        if value is None:
+            return False
+        self._put_param(None, name, value)
+        return True
+
+    def remove_param(self, name: str) -> None:
+        if found := params.users(self.sequence, name):
+            raise Refused(f"{name} is used by {', '.join(found)}. Take it out there first.")
+        held = as_map(self.own.get("params"))
+        place = ("params",) if len(held) == 1 else ("params", name)
+        self.commit(f"Removed {name}", [self._remove(place)])
 
     # -- the steps themselves
 
