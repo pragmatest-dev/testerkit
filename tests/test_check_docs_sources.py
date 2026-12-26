@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
-import subprocess
 from pathlib import Path
+from subprocess import CalledProcessError
 
 import pytest
 
@@ -201,7 +201,7 @@ def test_review_says_that_a_checked_commit_is_not_in_the_history(
 ) -> None:
     def git(*args: str) -> str:
         if args[0] == "merge-base":
-            raise subprocess.CalledProcessError(1, args)
+            raise CalledProcessError(1, args)
         return f"{repo.root}\n"
 
     monkeypatch.setattr(check_docs_sources, "_git", git)
