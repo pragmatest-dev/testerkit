@@ -3,6 +3,7 @@ unsaved changes. No UI code here."""
 
 from __future__ import annotations
 
+import re
 from typing import Any, TypeVar
 
 from testerkit import store
@@ -110,6 +111,12 @@ class References:
                         seen.setdefault((key, wire.model_dump_json()), wire)
             found += [(name, key, wire) for (key, _), wire in seen.items()]
         return found
+
+
+def wire_key(field: str) -> str:
+    """The fixture editor's key of the wire a problem's field names; else ``settings``."""
+    found = re.search(r"connections?[ .]'?([\w-]+)", field)
+    return f"w|{found[1]}" if found else "settings"
 
 
 def step_files(workspace: Workspace) -> dict[str, dict[str, Any]]:

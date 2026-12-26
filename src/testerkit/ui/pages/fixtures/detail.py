@@ -1,5 +1,7 @@
 """Fixture detail page."""
 
+from urllib.parse import quote
+
 from nicegui import ui
 
 from testerkit.config_errors import ConfigError
@@ -57,11 +59,17 @@ def _render_fixture_detail(fixture_id: str, config, parts: dict):
                 with ui.row().classes("items-center gap-4"):
                     ui.icon("hub").classes("text-2xl text-slate-600")
                     ui.label(config.name or fixture_id).classes("text-xl font-semibold")
-                ui.button(
-                    "Back",
-                    icon="arrow_back",
-                    on_click=lambda: ui.navigate.to("/fixtures"),
-                ).props("flat")
+                with ui.row().classes("gap-2"):
+                    ui.button(
+                        "Edit",
+                        icon="edit",
+                        on_click=lambda: ui.navigate.to(f"/fixtures/{quote(fixture_id)}/edit"),
+                    ).props("color=primary dense")
+                    ui.button(
+                        "Back",
+                        icon="arrow_back",
+                        on_click=lambda: ui.navigate.to("/fixtures"),
+                    ).props("flat")
 
         with ui.card_section():
             with ui.grid(columns=3).classes("gap-6"):

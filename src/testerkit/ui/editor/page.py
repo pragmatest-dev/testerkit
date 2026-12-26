@@ -32,7 +32,7 @@ from testerkit.ui.editor.controls import Field, button
 from testerkit.ui.editor.dialogs import FileDiff, Problem, problem_list, save_dialog, yaml_html
 from testerkit.ui.editor.elements import el, hit
 from testerkit.ui.editor.frame import EditorFrame, PanelTab, Tab
-from testerkit.ui.editor.references import unsaved_users
+from testerkit.ui.editor.references import unsaved_users, wire_key
 from testerkit.ui.editor.values import Refused, some
 from testerkit.ui.shared.components import config_error_card, push_url_state
 
@@ -581,6 +581,12 @@ class EditorPage:
     def _go_to(self, problem: EditorProblem) -> None:
         with self.frame.element:  # what was clicked may be rebuilt on the way
             path = Path(problem.file)
+            if path.parts[0] != self.folder and path.parts[0] == "fixtures":
+                # the fixture editor shows the wire; what was said goes with it
+                session.say_next(f"{problem.problem}. {problem.fix or ''}".strip())
+                key = quote(wire_key(problem.field or ""))
+                ui.navigate.to(f"/fixtures/{quote(path.stem)}/edit?select={key}")
+                return
             if path.parts[0] != self.folder:
                 fix = f" {problem.fix}" if problem.fix else ""
                 self.frame.note.changed(f"In {problem.file}: {problem.problem}.{fix}", undo=False)

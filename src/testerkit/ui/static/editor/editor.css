@@ -418,3 +418,69 @@ body.tk-editor .tk-empty h3{margin:0;font:700 16px var(--disp);letter-spacing:0}
   body.tk-editor .q-btn.tk-left{min-width:38px;padding:0 6px}
   body.tk-editor .tk-top{padding:0 8px;gap:4px}
 }
+
+/* fixtures: the part's pins, the instruments' terminals and the wires between them */
+body.tk-editor .tk-wd{--rh:30px;display:grid;grid-template-columns:minmax(150px,200px) minmax(110px,1fr) minmax(150px,200px);max-width:920px;margin:12px 14px 6px;position:relative}
+body.tk-editor .tk-wd.tk-narrow{display:none}
+body.tk-editor .tk-wd :is(.tk-pins,.tk-terms){display:block;min-width:0}
+body.tk-editor :is(.tk-pinr,.tk-tr){height:var(--rh);display:flex;flex-wrap:nowrap;align-items:center;gap:8px;width:100%;min-width:0;border:0;background:none;color:inherit;font:inherit;padding:0;cursor:pointer;text-align:left}
+body.tk-editor .tk-pinr{justify-content:flex-end;border-radius:7px 0 0 7px;padding-left:8px}
+body.tk-editor .tk-pinr b{font-weight:500}
+body.tk-editor .tk-pinr .tk-loc{margin-right:auto;font-size:12px;white-space:nowrap}
+body.tk-editor :is(.tk-pinr,.tk-tr):hover{background:var(--sunk)}
+body.tk-editor :is(.tk-pinr,.tk-tr).tk-on{background:var(--actbg);color:var(--act)}
+body.tk-editor .tk-tr{border-radius:0 7px 7px 0;white-space:nowrap}
+body.tk-editor .tk-tr .tk-one *{display:inline}
+body.tk-editor .tk-tr .tk-one{flex:1;min-width:0}
+body.tk-editor .tk-tr em{margin-left:auto;margin-right:8px;font-style:normal;color:var(--act);font-weight:600}
+body.tk-editor .tk-tr.tk-dimt{opacity:.45}
+body.tk-editor .tk-unknown{color:var(--warn)}
+body.tk-editor .tk-jk{width:12px;height:12px;border-radius:9px;border:2px solid var(--line2);background:var(--page);flex:none;position:relative;z-index:2}
+body.tk-editor .tk-pinr .tk-jk{margin-right:-6px}
+body.tk-editor .tk-tr .tk-jk{margin-left:-6px}
+body.tk-editor .tk-jk.tk-fill{background:var(--rail);border-color:var(--rail)}
+body.tk-editor .tk-jk.tk-want{border-color:var(--warn)}
+body.tk-editor .tk-on>.tk-jk{background:var(--act);border-color:var(--act)}
+body.tk-editor .tk-can>.tk-jk{border-color:var(--act)}
+body.tk-editor .tk-trh{height:var(--rh);display:flex;flex-wrap:nowrap;align-items:flex-end;gap:8px;padding:0 0 3px 14px;font-size:13px;min-width:0;white-space:nowrap}
+body.tk-editor .tk-trh b{font:700 13.5px var(--disp)}
+body.tk-editor .tk-trh .tk-one{max-width:130px}
+body.tk-editor .tk-mid{position:relative;min-width:0}
+body.tk-editor .tk-mid svg.tk-wires{display:block;width:100%}
+body.tk-editor .tk-wire{fill:none;stroke:var(--dot);stroke-width:1.8;vector-effect:non-scaling-stroke;pointer-events:none}
+body.tk-editor .tk-wire.tk-near{stroke:var(--act)}
+body.tk-editor .tk-wire.tk-shared{stroke-dasharray:5 4}
+body.tk-editor .tk-wire.tk-mine{stroke:var(--act)}
+body.tk-editor .tk-wire.tk-on{stroke:var(--act);stroke-width:3.2}
+body.tk-editor .tk-wire.tk-bad{stroke:var(--warn);stroke-width:2.6}
+body.tk-editor .tk-hit{fill:none;stroke:transparent;stroke-width:14;vector-effect:non-scaling-stroke;cursor:pointer;pointer-events:stroke}
+body.tk-editor .tk-swbx{position:absolute;left:38%;width:24%;box-sizing:border-box;border:1.5px solid var(--rail);border-radius:8px;background:var(--raise);text-align:center;font-size:12px;overflow:hidden;pointer-events:none}
+body.tk-editor .tk-swbx b{display:block;height:calc(var(--rh) * .7);line-height:calc(var(--rh) * .7);font:700 12.5px/calc(var(--rh) * .7) var(--disp);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.tk-editor .tk-swbx button{display:block;width:100%;height:calc(var(--rh) * .75);border:0;border-top:1px solid var(--line);background:none;color:var(--mute);font:12px var(--ui);padding:0 3px;pointer-events:auto;cursor:pointer;white-space:nowrap;overflow:hidden}
+body.tk-editor .tk-swbx button.tk-on{background:var(--actbg);color:var(--act);font-weight:600}
+body.tk-editor .tk-say{padding:6px 14px;margin:0;color:var(--mute)}
+body.tk-editor .tk-say.tk-warn{color:var(--warn);font-weight:500}
+body.tk-editor .tk-chain{font-weight:600;margin:0;overflow-wrap:anywhere}
+body.tk-editor .q-btn.tk-btn[aria-pressed=true]{background:var(--actbg);border-color:var(--act);color:var(--act)}
+body.tk-editor .tk-toggles .q-btn.tk-btn{text-transform:none}
+body.tk-editor .tk-row3{gap:6px;align-items:flex-start}
+body.tk-editor .tk-site{display:flex;flex-wrap:nowrap;gap:6px;align-items:center}
+body.tk-editor .q-field.tk-inp.tk-add-to{width:120px;flex:none}
+body.tk-editor .q-btn.tk-btn.tk-allt{margin:8px 14px}
+@media (min-width:821px) and (max-width:1180px){
+  body.tk-editor .tk-wd{grid-template-columns:130px minmax(90px,1fr) 130px}
+  body.tk-editor .tk-trh .tk-one{max-width:80px}
+}
+@media (max-width:820px){
+  body.tk-editor .tk-wd{--rh:36px;grid-template-columns:fit-content(40%) minmax(64px,1fr) minmax(116px,34%);margin:10px 8px 4px}
+  body.tk-editor .tk-wd.tk-narrow{display:grid}
+  body.tk-editor .tk-pinr{gap:6px;padding-left:2px}
+  body.tk-editor .tk-pinr .tk-loc,body.tk-editor .tk-trh .tk-one{display:none}
+  body.tk-editor .tk-tr{gap:6px;padding-right:2px}
+  body.tk-editor .tk-tr em{margin-right:2px}
+  body.tk-editor .tk-swbx{left:26%;width:48%}
+  /* the panel is a sheet at the bottom, so the terminals above it can still be tapped */
+  body.tk-editor .tk-frame.tk-wiring .tk-panel{align-self:end;margin-top:0;height:auto;max-height:46vh}
+  body.tk-editor .tk-frame.tk-wiring.tk-open .tk-backdrop{display:none}
+  body.tk-editor .tk-frame.tk-wiring.tk-open .tk-list{padding-bottom:50vh}
+}
