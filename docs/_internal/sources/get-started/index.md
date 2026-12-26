@@ -1,9 +1,7 @@
 # get-started/index
 Checked: 7ae39de0
 Code:
-- pyproject.toml
 - LICENSE
-- CHANGELOG.md
 - .github/workflows/ci.yml
 - examples/02-verify/tests/test_rail.py
 - examples/02-verify/conftest.py
