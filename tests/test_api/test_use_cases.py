@@ -233,7 +233,7 @@ def test_a_report_can_name_the_instruments_and_say_they_were_mocked(bench: _Benc
 
 
 def test_a_failed_reading_can_be_explained(bench: _Bench) -> None:
-    diagnosis = bench.get(f"/runs/{bench.debug}/diagnosis")
+    diagnosis = bench.get(f"/runs/{bench.debug}/history")
     assert [r["step_path"] for r in diagnosis["readings"]] == ["line"]
     assert bench.serial in diagnosis["text"] and "3.5 to 3.6 V" in diagnosis["text"]
 

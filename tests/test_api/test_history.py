@@ -18,7 +18,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fastmcp import Client
 
-from testerkit.analysis.diagnosis import (
+from testerkit.analysis.history import (
     ConditionedReading,
     ReadingDiagnosis,
     diagnose_reading,
@@ -260,14 +260,14 @@ def test_stored_runs_give_the_same_object_over_mcp_and_http(dry_run: str) -> Non
         async with Client(create_mcp_server()) as mcp:
             results = []
             for arguments in calls:
-                result = await mcp.call_tool("testerkit_diagnose", arguments, raise_on_error=False)
+                result = await mcp.call_tool("testerkit_history", arguments, raise_on_error=False)
                 results.append((result.is_error, result.structured_content or {}))
             return results
 
     failed, named, unnamed, unknown = asyncio.run(over_mcp())
     for arguments, (is_error, body) in zip(calls[:3], (failed, named, unnamed), strict=True):
         query = {k: v for k, v in arguments.items() if k != "run_id"}
-        response = client.get(f"/api/runs/{arguments['run_id']}/diagnosis", params=query)
+        response = client.get(f"/api/runs/{arguments['run_id']}/history", params=query)
         assert not is_error
         assert response.json() == body
 

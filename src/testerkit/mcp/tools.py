@@ -2274,11 +2274,11 @@ def runs_tool(
         q.close()
 
 
-def diagnose_tool(
+def history_tool(
     run_id: str, measurement_name: str | None = None, project: str | None = None
 ) -> dict[str, Any]:
     """The evidence for why a run's readings failed: the object
-    ``GET /api/runs/{run_id}/diagnosis`` gives.
+    ``GET /api/runs/{run_id}/history`` gives.
 
     Args:
         run_id: The run's id, or a start of it that only one run has.
@@ -2286,16 +2286,16 @@ def diagnose_tool(
             Left out, every failed reading of the run.
         project: Project root path.
     """
-    from testerkit.analysis.diagnosis import load_diagnosis
+    from testerkit.analysis.history import load_history
 
-    diagnosis = load_diagnosis(
+    history = load_history(
         run_id,
         measurement_name,
         data_dir=_resolve_data_dir(project),
     )
-    if diagnosis is None:
+    if history is None:
         return problem(404, f"Run '{run_id}' not found")
-    return diagnosis.model_dump(mode="json")
+    return history.model_dump(mode="json")
 
 
 def schema_tool(yaml_type: str | None = None) -> dict[str, Any]:

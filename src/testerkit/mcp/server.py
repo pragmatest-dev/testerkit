@@ -52,7 +52,7 @@ Tools shipped (22 + 1 prompt):
 - ``testerkit_input_set_values`` — Raw rows of one cell
 - ``testerkit_runs`` — Query the runs summary table
 - ``testerkit_steps`` — Query the steps table for one run
-- ``testerkit_diagnose`` — Why a reading failed: history, possible causes, next check
+- ``testerkit_history`` — The evidence for why a reading failed: its history
 - Prompt ``datasheet-to-test`` — Full workflow guide
 
 Tool names are part of agent prompts and therefore part of the
@@ -82,11 +82,11 @@ from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.mcp.tools import (
     channels_tool,
     definition_problem,
-    diagnose_tool,
     dialogs_tool,
     discover_tool,
     events_tool,
     files_tool,
+    history_tool,
     input_set_cells_tool,
     input_set_days_tool,
     input_set_values_tool,
@@ -315,7 +315,7 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
 - `testerkit_project(action="lookup_enum", id="FRES")` — Resolve datasheet abbreviation
 - `testerkit_project(action="enum_reference")` — Full enum abbreviation table
 - `testerkit_open(type="part|station|run", id="...")` — Get UI URL
-- `testerkit_diagnose(run_id=...)` — Why a reading failed, and the next check to offer
+- `testerkit_history(run_id=...)` — The evidence for why a reading failed
 
 ## Key Rules
 
@@ -1362,11 +1362,11 @@ def create_mcp_server() -> FastMCP:
         return _marked(steps_tool(run_id, action, project, include_incomplete))  # type: ignore[arg-type]
 
     # -------------------------------------------------------------------------
-    # Tool: testerkit_diagnose
+    # Tool: testerkit_history
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_diagnose", annotations=ToolAnnotations(readOnlyHint=True))
-    def diagnose(
+    @mcp.tool(name="testerkit_history", annotations=ToolAnnotations(readOnlyHint=True))
+    def history(
         run_id: str,
         measurement_name: str | None = None,
         project: str | None = None,
@@ -1390,7 +1390,7 @@ def create_mcp_server() -> FastMCP:
                 Left out, every failed reading of the run.
             project: Project root path.
         """
-        return _marked(diagnose_tool(run_id, measurement_name, project))
+        return _marked(history_tool(run_id, measurement_name, project))
 
     # -------------------------------------------------------------------------
     # Prompt: datasheet-to-test workflow

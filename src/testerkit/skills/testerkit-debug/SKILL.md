@@ -29,7 +29,7 @@ printing. For the UI: `/results/<run_id>` (finished) or `/live/<run_id>`
 
 | Signature in `testerkit show` | Class | Go to |
 |---|---|---|
-| a measurement's `[failed]` next to a plausible-looking value | limit fail (`testerkit_diagnose`) | §2 |
+| a measurement's `[failed]` next to a plausible-looking value | limit fail (`testerkit_history`) | §2 |
 | a step's outcome is `error` (not `failed`) before any measurement prints | instrument/driver error | §3 |
 | the run never appears in `testerkit runs` at all | config validation / collection error | §4 |
 | `testerkit show` looks stale, or a new run is missing | stale index | §5 |
@@ -39,8 +39,8 @@ printing. For the UI: `/results/<run_id>` (finished) or `/live/<run_id>`
 
 ## 2. Limit fail — why, and where did the limit come from?
 
-Start with MCP `testerkit_diagnose(run_id=...)` (HTTP:
-`GET /api/runs/{run_id}/diagnosis`). It gives the evidence and names no cause;
+Start with MCP `testerkit_history(run_id=...)` (HTTP:
+`GET /api/runs/{run_id}/history`). It gives the evidence and names no cause;
 finding the variable that matters is your job:
 
 1. **Read `table`** (CSV, oldest first). Look for a variable that goes with the

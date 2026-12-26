@@ -7,7 +7,7 @@ alone would look as strong, which variables the data cannot tell apart, and what
 recorded. It names no cause: that is for the reader, and a test confirms it. Nothing here calls a
 model.
 
-:func:`diagnose_reading` is pure over rows already read; :func:`load_diagnosis` reads them through
+:func:`diagnose_reading` is pure over rows already read; :func:`load_history` reads them through
 the public query classes.
 """
 
@@ -150,7 +150,7 @@ class ReadingDiagnosis(BaseModel):
     never_recorded: list[str]
 
 
-class Diagnosis(BaseModel):
+class ReadingHistory(BaseModel):
     """The evidence for a run's readings. ``message`` says why there is none. ``never_changed``
     holds what every reading's own ``never_changed`` would repeat.
 
@@ -855,12 +855,12 @@ def _vector_key(row: dict[str, Any]) -> tuple[Any, ...]:
     return tuple(row[name] for name in _VECTOR)
 
 
-def load_diagnosis(
+def load_history(
     run_id: str,
     measurement_name: str | None = None,
     *,
     data_dir: Path | str | None = None,
-) -> Diagnosis | None:
+) -> ReadingHistory | None:
     """The evidence for a run's readings: every failed reading, or with ``measurement_name`` that
     measurement at every condition, passed or failed. ``None`` for an unknown run."""
     with RunsQuery(_data_dir=data_dir) as runs:
@@ -871,8 +871,8 @@ def load_diagnosis(
             time.sleep(0.25)
     full_id = run.run_id or run_id
 
-    def nothing(message: str) -> Diagnosis:
-        return Diagnosis(
+    def nothing(message: str) -> ReadingHistory:
+        return ReadingHistory(
             run_id=full_id,
             uut_serial_number=run.uut_serial_number,
             message=message,
@@ -936,7 +936,7 @@ def load_diagnosis(
         reading.never_changed = {
             name: value for name, value in reading.never_changed.items() if name not in shared
         }
-    return Diagnosis(
+    return ReadingHistory(
         run_id=full_id,
         uut_serial_number=run.uut_serial_number,
         never_changed=shared,

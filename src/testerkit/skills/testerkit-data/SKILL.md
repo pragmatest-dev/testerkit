@@ -121,7 +121,7 @@ MCP testerkit_sessions(project=)          # session index
 |---|---|
 | `testerkit_runs(action="list"\|"get", run_id=...)` | `testerkit runs` / `RunsQuery` |
 | `testerkit_steps(run_id=..., action="list"\|"tree")` | `StepsQuery.list_for_run` / `.tree_for_run` |
-| `testerkit_diagnose(run_id=..., measurement_name=...)` | why a reading failed (`GET /api/runs/{run_id}/diagnosis`); see `testerkit-debug` |
+| `testerkit_history(run_id=..., measurement_name=...)` | why a reading failed (`GET /api/runs/{run_id}/history`); see `testerkit-debug` |
 | `testerkit_channels` / `testerkit_files` / `testerkit_events` / `testerkit_sessions` | channel / file / event / session reads |
 
 ## Deeper
