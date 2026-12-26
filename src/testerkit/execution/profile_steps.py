@@ -39,6 +39,7 @@ from testerkit.execution.sequence import (
     resolve_names,
     step_level,
     step_requires,
+    swept_names,
     unmet_requirement,
 )
 from testerkit.models.names_and_units import get_project_root
@@ -65,6 +66,7 @@ from testerkit.store import (
 __all__ = [
     "Laid",
     "Layer",
+    "ambiguous_key_error",
     "ambiguous_keys",
     "apply_profile_interface",
     "apply_profile_steps",
@@ -76,11 +78,13 @@ __all__ = [
     "discovered_removals",
     "discovered_replaced",
     "discovered_skip",
+    "no_test_error",
     "override_step",
     "profile_replaced",
     "skip_choices",
     "skip_effects",
     "static_tests",
+    "test_files",
     "step_skip",
     "unmatched_keys",
 ]
@@ -269,6 +273,11 @@ class Layer:
         entry = self.profile.steps.get(key)
         if entry is None:
             return None
+        limit_stated = rest[:1] == ["limits"] and len(rest) > 1 and rest[1] in entry.limits
+        if error.gap_names and not limit_stated:
+            # The gap is the profile's when the vectors that fall in it are.
+            swept = {"sweeps": swept_names(entry.sweeps), "params": entry.params}
+            rest = [f for f, names in swept.items() if error.gap_names & set(names)][:1]
         if not rest and error.param_ref is not None:
             rest = [
                 field
@@ -815,6 +824,7 @@ def static_tests(
     functions: Sequence[str] = ("test",),
     classes: Sequence[str] = ("Test",),
     skip_dirs: Sequence[str] = (".*", "build", "dist", "node_modules", "venv", "*.egg"),
+    on_file: Callable[[Path, ast.Module | None], None] | None = None,
 ) -> list[tuple[str | None, str, str]]:
     """Every test the project's test files define, read without importing them.
 
@@ -822,36 +832,70 @@ def static_tests(
     top-level test class, with the node id written as pytest prints it (no ``[...]``).
     Parametrized and generated tests appear once under their base name. Used to tell a profile
     key naming a test the run did not collect (narrowed away by a path) from one naming no
-    test at all.
+    test at all. *on_file* is told every test file and its tree, ``None`` when it does not
+    parse.
     """
     tests: list[tuple[str | None, str, str]] = []
+    for path in test_files(root, scan=scan, files=files, skip_dirs=skip_dirs):
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (SyntaxError, UnicodeDecodeError, OSError):
+            tree = None
+        if on_file is not None:
+            on_file(path, tree)
+        if tree is None:
+            continue
+        rel = path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
+        for node in tree.body:
+            is_def = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            if is_def and _name_matches(node.name, functions):
+                tests.append((None, node.name, f"{rel}::{node.name}"))
+            elif isinstance(node, ast.ClassDef) and _name_matches(node.name, classes):
+                for item in node.body:
+                    is_method = isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    if is_method and _name_matches(item.name, functions):
+                        nid = f"{rel}::{node.name}::{item.name}"
+                        tests.append((node.name, item.name, nid))
+    return tests
+
+
+def test_files(
+    root: Path,
+    *,
+    scan: Sequence[Path] | None = None,
+    files: Sequence[str] = ("test_*.py", "*_test.py"),
+    skip_dirs: Sequence[str] = (".*", "build", "dist", "node_modules", "venv", "*.egg"),
+) -> Iterator[Path]:
+    """The files that :func:`static_tests` reads."""
     for base in scan or [root]:
         for folder, dirs, names in os.walk(base):
             dirs[:] = [d for d in dirs if not _name_matches_glob(d, skip_dirs)]
             for file_name in sorted(names):
-                if not _name_matches_glob(file_name, files):
-                    continue
-                path = Path(folder) / file_name
-                try:
-                    tree = ast.parse(path.read_text(encoding="utf-8"))
-                except (SyntaxError, UnicodeDecodeError, OSError):
-                    continue
-                rel = path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
-                for node in tree.body:
-                    is_def = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                    if is_def and _name_matches(node.name, functions):
-                        tests.append((None, node.name, f"{rel}::{node.name}"))
-                    elif isinstance(node, ast.ClassDef) and _name_matches(node.name, classes):
-                        for item in node.body:
-                            is_method = isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
-                            if is_method and _name_matches(item.name, functions):
-                                nid = f"{rel}::{node.name}::{item.name}"
-                                tests.append((node.name, item.name, nid))
-    return tests
+                if _name_matches_glob(file_name, files):
+                    yield Path(folder) / file_name
 
 
 def _name_matches_glob(name: str, patterns: Sequence[str]) -> bool:
     return any(fnmatch.fnmatch(name, pat) for pat in patterns)
+
+
+def ambiguous_key_error(name: str, key: str, nodes: Sequence[str]) -> ConfigError:
+    """A key of a profile without a sequence that names several tests."""
+    return ConfigError(
+        field=f"steps.{key}",
+        problem=f"profile {name!r}: `steps.{key}` matches {len(nodes)} tests",
+        fix=f"use a node id instead: {', '.join(nodes)}",
+    )
+
+
+def no_test_error(name: str, key: str) -> ConfigError:
+    """A key of a profile without a sequence that names no test."""
+    return ConfigError(
+        field=f"steps.{key}",
+        problem=f"profile {name!r}: `steps.{key}` matches no test",
+        fix="use a test name, `Class/method`, or a pytest node id; remove the entry "
+        "if the test is gone",
+    )
 
 
 def ambiguous_keys(

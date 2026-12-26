@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from testerkit.cli.validate import validate_project
 from testerkit.config_errors import ConfigError
 from testerkit.execution.profile_steps import Layer
 from testerkit.execution.sequence import StepVectors, check_sequence
@@ -263,11 +264,46 @@ def test_a_step_two_calls_deep_is_changed_for_one_call_only(pytester: pytest.Pyt
     assert "4 tests collected" in out, out
 
 
+GAP = f"""
+steps:
+  - name: gap
+    test: {_T}test_need
+    params: {{vin: 25}}
+    limits:
+      t: {{bands: [{{when: {{vin: 25}}, high: 3}}]}}
+  - {{name: warmup, sequence: warm}}
+"""
+
+
+@pytest.mark.parametrize(
+    ("entry", "field"),
+    [
+        ("gap: {sweeps: [{vin: [25, 55]}]}", "steps.gap.sweeps"),
+        ("gap: {params: {vin: 55}}", "steps.gap.params"),
+        ("warmup/soak: {sweeps: [{vin: [25, 55]}]}", "steps.warmup/soak.sweeps"),
+    ],
+    ids=["sweep", "param", "inside a call"],
+)
+def test_a_band_gap_the_profile_makes_is_the_profiles(
+    pytester: pytest.Pytester, entry: str, field: str
+) -> None:
+    warm = (
+        f'steps:\n  - {{name: soak, test: "{_T}test_need", params: {{vin: 25}}, '
+        "limits: {t: {bands: [{when: {vin: 25}, high: 3}]}}}\n"
+    )
+    profile = _project(pytester, f"steps:\n  {entry}\n", buck=GAP, warm=warm)
+    error = _fault(pytester)
+    assert (error.file, error.field) == (profile, field)
+
+
 # -- the table: ``check_sequence`` with a layer and pytest's collection -----------------------
 
 TABLE_TESTS = TESTS + textwrap.dedent(
     """
     def test_temp(temp=25, verify=None):
+        pass
+
+    def test_walk(vectors):
         pass
     """
 )
@@ -290,6 +326,7 @@ steps:
     limits:
       t: {{bands: [{{when: {{temp: 25}}, high: 3}}]}}
   - {{name: ask, prompt: {{message: go}}, params: {{tag: 1}}}}
+  - {{name: walk, test: "{_T}test_walk", sweeps: [{{n: [1]}}]}}
   - {{name: first, sequence: mid}}
   - {{name: second, sequence: mid, requires: [rail]}}
 """
@@ -302,6 +339,7 @@ params: {{temp: 25}}
 steps:
   - {{name: soak, test: "{_T}test_vin", sweeps: [{{load: [1, 2, 3]}}]}}
   - {{name: need, test: "{_T}test_need", params: {{vin: 12}}}}
+  - {{name: walk, test: "{_T}test_walk", sweeps: [{{n: [1]}}]}}
 """
 
 # Each is the body of a profile of ``buck``: what a run applies, and what it refuses.
@@ -332,11 +370,17 @@ PROFILES = [
     "steps: {second/deep/soak: {sweeps: [{vin: [1, 2]}, {load: [3, 4]}]}}",
     "steps: {first/deep/need: {params: {vin: null}}}",
     "steps: {first/deep/soak: {retry: null, skip: why}}",
+    # A test that walks `vectors` takes the value that replaced its sweep.
+    "steps: {walk: {params: {n: 2}}}",
+    "steps: {first/deep/walk: {params: {n: 2}}}",
     # What a run refuses.
     "steps: {rail: {sweeps: [{zz: [1, 2]}]}}",
     "steps: {first/deep/soak: {sweeps: [{zz: [1, 2]}]}}",
     "steps: {rail: {params: {zz: 1}}}",
     "steps: {rail: {params: {vin: text}}}",
+    # A fixed value over a sweep is held to the argument's type, as any param is.
+    "steps: {rail: {params: {load: text}}}",
+    "steps: {first/deep/soak: {params: {load: text}}}",
     "steps: {rail: {params: {vin: {param: zz}}}}",
     "steps: {rail: {params: {zz: null}}}",
     "steps: {rail: {requires: [swap]}}",
@@ -369,19 +413,28 @@ def test_the_check_answers_as_collection_does(pytester: pytest.Pytester) -> None
     path = _project(pytester, "", buck=TABLE_BUCK, mid=TABLE_MID, warm=TABLE_WARM)
     (pytester.path / "tests" / "test_rail.py").write_text(TABLE_TESTS)
     differ = []
+    refused = []
     for body in PROFILES:
         path.write_text(f"sequence: buck\n{body}\n")
         collected = _Collected()
         result = run_pytest(pytester, *ARGS, "--collect-only", plugins=[collected])
         out = result.stdout.str() + result.stderr.str()
         counted: list[StepVectors] = []
+        report = validate_project(pytester.path, load_test=source_loader(pytester.path))
+        (of_profile,) = [r for r in report.files if r.file == "profiles/p.yaml"]
+        if (of_profile.status == "OK") != (result.ret == 0):
+            refused.append(f"{body}: validate says {of_profile.errors}; run: {out[-600:]}")
         try:
             _check(pytester, counted)
         except ConfigError as exc:
-            if result.ret == 0 or str(exc) not in out:
+            # Every fault of the table is the profile's: it names its file, or says its name.
+            whose = exc.file == path or "profile `p`" in exc.problem
+            if result.ret == 0 or str(exc) not in out or not whose:
                 differ.append(f"{body}: check says {exc}; run: {out[-600:]}")
             continue
         totals = {c.step: c.total for c in counted if c.step in collected.vectors}
         if result.ret != 0 or totals != collected.vectors:
             differ.append(f"{body}: check {totals}; run {dict(collected.vectors)} {out[-600:]}")
     assert not differ, "\n\n".join(differ)
+    # ``testerkit validate`` refuses what the run refuses, each as a problem of the profile.
+    assert not refused, "\n\n".join(refused)

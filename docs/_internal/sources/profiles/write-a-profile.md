@@ -17,7 +17,7 @@ Claims:
 - "written call/step": src/testerkit/execution/profile_steps.py, check_profile_steps
 - "A value under params replaces a sweep of the same name": src/testerkit/execution/profile_steps.py, override_step
 - "it only checks the one the run uses", "A station file that takes its settings from a listed station, with base:, is allowed too": src/testerkit/execution/profiles.py, validate_phase_wiring
-- "validate finds unknown keys, and step names that aren't in the profile's sequence": src/testerkit/cli/validate.py, which calls check_profile
+- "validate lays the profile over its sequence": src/testerkit/cli/validate_profiles.py, check_profile_file
 - "whether they come from the sequence or the profile": src/testerkit/cli/profile.py, profile_show (--json)
 - "use the full pytest name": src/testerkit/execution/profile_steps.py, discovered_keys, ambiguous_keys
 - "Settings that only a sequence has are refused under steps:": src/testerkit/execution/profile_steps.py, check_discovered_steps
@@ -32,6 +32,7 @@ Runs (a project with the sequence power_board and simulated drivers of its own):
 - --sequence other with a profile of power_board: refused
 - an unknown key (sequense): refused by pytest and by testerkit validate
 - limits with v_rial, rail of 3.22 V: 4 passed, no message; testerkit validate says OK
+- testerkit validate profiles/lab.yaml of the page's project prints the vectors of rail (run again for profile checks)
 - params: {vin: 5.0} on rail: rail runs once
 - verify with limit= in the code and a tighter limit in the profile, rail of 3.22 V: passed
 - testerkit validate profiles/lab.yaml, testerkit profile list, profile show lab, profile show lab --json: as on the page (the list on the page was printed before rail_only.yaml is added there)

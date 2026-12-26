@@ -14,6 +14,8 @@ class ConfigError(ValueError):
 
     #: The undeclared ``{param:}`` name the error is about, when it is about one.
     param_ref: str | None = None
+    #: The condition names of the bands a planned vector fell between, for a band gap.
+    gap_names: frozenset[str] = frozenset()
     #: Whether a profile's layer has said whose the error is.
     judged: bool = False
 

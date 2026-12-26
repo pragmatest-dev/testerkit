@@ -137,7 +137,7 @@ To use a profile whenever you don't name one, make it the [default profile](prof
 
 ## Profile inspection
 
-You can check a profile without running a test. `testerkit validate` finds unknown keys, and step names that aren't in the profile's sequence:
+You can check a profile without running a test. `testerkit validate` finds unknown keys, and lays the profile over its sequence to find what would stop a run of it, such as a sweep of a name the test doesn't have. See [Profile checks](../configuration/validation.md#profile-checks). Under an OK profile, it lists the vectors of each swept step:
 
 ```bash
 testerkit validate profiles/lab.yaml
@@ -145,6 +145,8 @@ testerkit validate profiles/lab.yaml
 
 ```text
 profiles/lab.yaml OK
+  rail: vin(5) = [4.5, 4.75, 5.0, 5.25, 5.5]
+  rail: 5 vectors = vin(5)
 
 1 passed, 0 failed
 ```

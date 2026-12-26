@@ -114,6 +114,7 @@ from testerkit.execution.phase_policy import (
 from testerkit.execution.profile_steps import (
     REPLACED_WHOLE,
     Layer,
+    ambiguous_key_error,
     ambiguous_keys,
     check_discovered_steps,
     check_profile_steps,
@@ -121,6 +122,7 @@ from testerkit.execution.profile_steps import (
     discovered_removals,
     discovered_replaced,
     discovered_skip,
+    no_test_error,
     skip_choices,
     static_tests,
     unmatched_keys,
@@ -2314,11 +2316,7 @@ def _check_profile_keys(config: pytest.Config) -> None:
     name = get_active_profile_name() or ""
     try:
         for key, nodes in ambiguous_keys(profile, seen.tests).items():
-            raise ConfigError(
-                field=f"steps.{key}",
-                problem=f"profile {name!r}: `steps.{key}` matches {len(nodes)} tests",
-                fix=f"use a node id instead: {', '.join(nodes)}",
-            )
+            raise ambiguous_key_error(name, key, nodes)
         missing = unmatched_keys(profile, seen.tests)
         if missing and command_line_test_paths(config):
             elsewhere = static_tests(
@@ -2331,12 +2329,7 @@ def _check_profile_keys(config: pytest.Config) -> None:
             )
             missing = unmatched_keys(profile, [*seen.tests, *elsewhere])
         if missing:
-            raise ConfigError(
-                field=f"steps.{missing[0]}",
-                problem=f"profile {name!r}: `steps.{missing[0]}` matches no test",
-                fix="use a test name, `Class/method`, or a pytest node id; remove the entry "
-                "if the test is gone",
-            )
+            raise no_test_error(name, missing[0])
     except ConfigError as exc:
         raise pytest.UsageError(str(exc)) from exc
 

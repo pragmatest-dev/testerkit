@@ -833,7 +833,7 @@ def check_when_names(
         for row in vectors:
             if select_band(cfg.bands, {**params, **row}) is None:
                 applies = ", ".join(describe_when(band.when) for band in cfg.bands)
-                raise ConfigError(
+                gap = ConfigError(
                     file=file,
                     field=field,
                     problem=(
@@ -842,6 +842,8 @@ def check_when_names(
                     ),
                     fix="add a band whose `when:` covers it, or give the limit its own low/high",
                 )
+                gap.gap_names = frozenset(name for band in cfg.bands for name in band.when)
+                raise gap
     return notes
 
 

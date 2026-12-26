@@ -1,0 +1,260 @@
+"""``testerkit validate``, the part about profiles: each is laid over its sequence as a run
+does it, and counted and checked there."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from functools import partial
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from testerkit.cli.validate_discovered import check_discovered
+from testerkit.config_errors import ConfigError, with_file
+from testerkit.copies import no_such_fixture, no_such_station
+from testerkit.execution.phase_policy import check_phase_name
+from testerkit.execution.profile_steps import (
+    Layer,
+    apply_profile_interface,
+    check_profile,
+    skip_effects,
+)
+from testerkit.execution.sequence import (
+    StepVectors,
+    StepWarning,
+    check_calls,
+    check_sequence,
+    load_called,
+)
+from testerkit.models.sequence import CallStep
+from testerkit.store import (
+    definition_files,
+    find_sequence_file,
+    load_sequence,
+    load_strict,
+    scan_parts,
+)
+
+if TYPE_CHECKING:
+    from testerkit.cli.validate import LoadTest
+    from testerkit.models.project import ProfileConfig, ProjectConfig
+    from testerkit.models.sequence import SequenceConfig
+    from testerkit.models.station import StationDefinition
+
+
+NOT_COUNTED = "not counted: the sequence has a problem"
+
+
+@dataclass
+class ProfileCheck:
+    """What one profile's check says."""
+
+    errors: list[Exception] = field(default_factory=list)
+    previews: list[str] = field(default_factory=list)
+    vectors: list[StepVectors] = field(default_factory=list)
+    warnings: list[StepWarning] = field(default_factory=list)
+
+
+def settings_problems(
+    root: Path, path: Path, profile: ProfileConfig, project: ProjectConfig
+) -> list[Exception]:
+    """What the profile names that the project does not have: its phase, fixture and
+    stations."""
+    found: list[ConfigError] = []
+    if profile.test_phase is not None:
+        try:
+            check_phase_name(profile.test_phase, project)
+        except ConfigError as exc:
+            found.append(exc)
+    if profile.fixture:
+        fixtures = definition_files(root / "fixtures", project_root=root)
+        if profile.fixture not in {f.stem for f in fixtures}:
+            missing = no_such_fixture("profile fixture", profile.fixture, fixtures)
+            found.append(ConfigError(field="fixture", problem=missing.problem, fix=missing.fix))
+    stations = definition_files(root / "stations", project_root=root)
+    for listed in profile.stations or []:
+        if listed not in {f.stem for f in stations}:
+            missing = no_such_station("the profile's `stations:`", listed, stations)
+            found.append(ConfigError(field="stations", problem=missing.problem, fix=missing.fix))
+    return [with_file(error, path) for error in found]
+
+
+def check_profile_file(
+    root: Path,
+    path: Path,
+    profile: ProfileConfig,
+    load_test: LoadTest,
+    stations: list[tuple[StationDefinition, list[str]]],
+    sequences: Mapping[Path, bool],
+    project: ProjectConfig | None,
+    on_file: Callable[[Path | None], None] = lambda _: None,
+) -> ProfileCheck:
+    """The profile of *path*: what it names, and the sequence it lays itself over.
+    *project* is ``None`` when the project's files do not load."""
+    found = ProfileCheck()
+    if project is not None:
+        found.errors += settings_problems(root, path, profile, project)
+    if profile.sequence:
+        of_sequence = _against_sequence(
+            root, path, profile, load_test, stations, sequences, on_file
+        )
+        # An error that names no file is the profile's.
+        found.errors += [
+            with_file(e, path) if isinstance(e, ConfigError) else e for e in of_sequence.errors
+        ]
+        found.previews, found.vectors = of_sequence.previews, of_sequence.vectors
+        found.warnings = of_sequence.warnings
+    elif profile.steps:
+        check_discovered(root, path, profile, found, on_file)
+    return found
+
+
+def _against_sequence(
+    root: Path,
+    path: Path,
+    profile: ProfileConfig,
+    load_test: LoadTest,
+    stations: list[tuple[StationDefinition, list[str]]],
+    sequences: Mapping[Path, bool],
+    on_file: Callable[[Path | None], None],
+) -> ProfileCheck:
+    """The profile of *path*, held to the sequence it names. *sequences* says of each
+    sequence file of this validation, by its real path, whether it failed."""
+    name = path.stem
+    found = ProfileCheck()
+    assert profile.sequence
+    file = find_sequence_file(profile.sequence, project_root=root)
+    if file is None:
+        try:
+            check_profile(name, profile, root)  # says which sequences there are
+        except ValueError as exc:
+            found.errors.append(exc)
+        return found
+    failed = sequences.get(file.resolve())
+    on_file(file)
+    try:
+        sequence = load_strict(load_sequence, file)
+        _tell_called(sequence, file, on_file)
+        check_calls(sequence, file)
+    except ValueError as exc:
+        return _not_counted() if failed else ProfileCheck(errors=[exc])
+    parts = scan_parts(project_root=root).items
+    theirs: list[Exception] = []
+    passed = False
+    for station in _stations_of(profile, stations):
+        roles = set(station.instruments) if station is not None else None
+        check = partial(
+            check_sequence,
+            sequence,
+            file,
+            load_test,
+            roles,
+            station.id if station is not None else "",
+            parts=parts,
+        )
+        counted: list[StepVectors] = []
+        warned: list[StepWarning] = []
+        try:
+            lines = check(counted=counted, warned=warned, layer=Layer(profile, name))
+        except ValueError as exc:
+            if _named(exc) == path.resolve():
+                return ProfileCheck(errors=[exc])
+            if not _has_it_too(check, exc):
+                return ProfileCheck(errors=[_of_the_profile(exc, name, path)])
+            theirs.append(exc)
+        else:
+            passed = True
+            _merge(found, lines, counted, warned)
+    if theirs:
+        if failed:
+            return _not_counted()
+        # A station that cannot run the sequence at all says nothing about the profile,
+        # unless the profile lists it or there is no other.
+        if failed is None or profile.stations is not None or not passed:
+            return ProfileCheck(errors=[theirs[0]])
+    interfaced = apply_profile_interface(name, profile, sequence)
+    found.previews += skip_lines(name, profile, interfaced, file)
+    return found
+
+
+def _tell_called(
+    sequence: SequenceConfig, file: Path, on_file: Callable[[Path | None], None]
+) -> None:
+    """Tell *on_file* every sequence *sequence* calls, directly or through others."""
+    found = {file}
+    callers = [(sequence, file)]
+    for caller, caller_file in callers:  # grows while it is walked
+        for step in caller.all_steps:
+            if isinstance(step, CallStep):
+                callee, callee_file = load_called(step, caller_file)
+                if callee_file not in found:
+                    found.add(callee_file)
+                    on_file(callee_file)
+                    callers.append((callee, callee_file))
+
+
+def _not_counted() -> ProfileCheck:
+    return ProfileCheck(previews=[NOT_COUNTED])
+
+
+def _named(error: Exception) -> Path | None:
+    file = error.file if isinstance(error, ConfigError) else None
+    return None if file is None else file.resolve()
+
+
+def _has_it_too(check: Callable[[], object], error: Exception) -> bool:
+    """Whether the sequence gives *error* without the profile."""
+    try:
+        check()
+    except ValueError as exc:
+        return _what(exc) == _what(error)
+    return False
+
+
+def _what(error: Exception) -> tuple[str | None, str]:
+    if isinstance(error, ConfigError):
+        return error.field, error.problem
+    return None, str(error)
+
+
+def _of_the_profile(error: Exception, name: str, path: Path) -> Exception:
+    """*error*, which is there only with the profile, as an error of the profile's file."""
+    if not isinstance(error, ConfigError):
+        return ConfigError(file=path, problem=f"profile {name!r}: {error}")
+    said = error.problem
+    if not said.startswith(f"profile {name!r}:"):
+        said = f"profile {name!r}: {said}"
+    return ConfigError(file=path, field=error.field, problem=said, fix=error.fix)
+
+
+def skip_lines(
+    name: str, profile: ProfileConfig | None, sequence: SequenceConfig, file: Path
+) -> list[str]:
+    """One line per step the skips knock out at run time, with its cause (Y218 (76), (77))."""
+    effects = skip_effects(name, profile, sequence, file, load_called)
+    return [
+        *(f"{path}: skipped, {knock.why}" for path, knock in effects.knock_on.items()),
+        *(f"{path}: not run, {why}" for path, why in effects.contained.items()),
+    ]
+
+
+def _stations_of(
+    profile: ProfileConfig, stations: list[tuple[StationDefinition, list[str]]]
+) -> list[StationDefinition | None]:
+    """The stations the profile lists, or a base of which it lists, else every selectable one."""
+    listed = profile.stations
+    chosen = [s for s, chain in stations if listed is None or set(chain) & set(listed)]
+    return [*chosen] or [None]
+
+
+def _merge(
+    found: ProfileCheck,
+    lines: list[str],
+    counted: list[StepVectors],
+    warned: list[StepWarning],
+) -> None:
+    """One station's preview stands for all; a warning of any of them counts."""
+    added = [n for n in lines if n.startswith("warning:") and n not in found.previews]
+    found.previews = [*found.previews, *added] if found.previews else lines
+    found.vectors = found.vectors or counted
+    found.warnings = list(dict.fromkeys([*found.warnings, *warned]))

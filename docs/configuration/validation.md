@@ -65,13 +65,32 @@ Besides the settings, it checks what the files refer to. For example:
 - a station's drivers can be loaded, which imports their Python modules
 - the pins and roles in a fixture exist in its parts and stations
 
+A profile is checked as a run of it applies it, see [Profile checks](#profile-checks).
+
 A file that [builds on](base-definitions.md) a wrong file fails too. For a station or fixture, the message names the file with the mistake. For an instrument definition or part, it can name the file that builds on it, so correct the base first.
 
 A wrong setting in `testerkit.yaml` ends the check there, because the other files depend on it. The output says that they were not checked. After a mistake in an asset, only that message is printed, without the results of the other files.
 
 If a file fails, the command exits with code 1, so a script can stop on it. `--json` prints the result for a program to read, except after a mistake in an asset.
 
-**A run can still stop on a file that is OK.** The command doesn't find a `default_station` without a station file, for example, or a limit that refers to a missing characteristic (a specified value of the part).
+**A run can still stop on a file that is OK.** The command doesn't find a `default_station` without a station file, for example, a limit that refers to a missing characteristic (a specified value of the part), or a profile that turns mocks on in a [phase](../profiles/phases.md) that refuses them.
+
+## Profile checks
+
+For a [profile](../profiles/profiles.md) with a `sequence:`, the command lays the profile over the sequence and checks what a run of the profile would check: the steps the profile names, its sweeps, params, `requires` and `roles`, and the bands of each limit against the vectors the profile gives. It does this with each station that the profile's `stations:` lists, or with each station of the project. Under an OK profile, you see its own numbers of vectors.
+
+A mistake that the profile makes is reported for the profile's file, with the key in that file:
+
+```text
+profiles/lab.yaml: steps.rail.sweeps.vinn: step 'rail': `tests/test_power_board.py::test_rail` has no argument `vinn`
+  Fix: use one of its arguments: vin, verify, or take the `vectors` fixture to walk the sweeps yourself
+```
+
+A mistake that the sequence has without the profile is reported once, for the sequence. Its profiles then show `not counted: the sequence has a problem`. If you check only the profile, the profile fails with the sequence's message.
+
+The command also checks that the profile's `test_phase` is declared, and that its `fixture` and each of its `stations` has a file.
+
+For a profile without a `sequence:`, the command reads the project's test files and doesn't run them. A name under `steps:` that matches no test, or two tests, is a mistake, and so is a sweep of a name the test has no argument for. Reading doesn't show every test: a file that isn't valid Python, imports a test, or has a test class with a base class is read only in part. In a project with such a file, a name that matches no test is a `note:`, and the profile passes.
 
 ## Refused values
 

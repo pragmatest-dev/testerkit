@@ -25,12 +25,14 @@ from pydantic import BaseModel, Field
 
 from testerkit import store
 from testerkit.cli.validate import ValidationReport, validate_project
+from testerkit.cli.validate_kept import KeptProfiles
 from testerkit.config_errors import ConfigError
 from testerkit.execution.sequence import StepVectors, StepWarning
 from testerkit.execution.test_source import find_class, source_loader
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.models.definition_files import SaveResult
 from testerkit.schema_export import FileType
+from testerkit.utils import pending
 
 __all__ = [
     "CheckResult",
@@ -189,6 +191,11 @@ def file_stamp(path: str | Path) -> _Stamp | None:
     return found.st_mtime_ns, found.st_ctime_ns, found.st_size, found.st_ino
 
 
+def _mark(path: Path) -> object:
+    """What the file at *path* holds: its unsaved text, else its stamp."""
+    return pending.pending_text(path) if pending.is_pending(path) else file_stamp(path)
+
+
 def _project_stamps(root: Path) -> dict[str, _Stamp | None]:
     """A stamp of every config and code file of the project, and the name of every folder.
     Virtual environments, the data folder and projects inside this one are left out."""
@@ -280,6 +287,7 @@ class Workspace:
         """Which names one file has been renamed between, both ways."""
         self._before: _Unchanged | None = None
         """The kept answer for the unchanged files."""
+        self._profiles = KeptProfiles(_mark)
 
     # -- files ------------------------------------------------------------
 
@@ -731,10 +739,12 @@ class Workspace:
     def _validate(self, texts: dict[Path, str | None], seen: _Seen) -> ValidationReport:
         # Set here, not by the caller: a context variable does not follow into a thread.
         with store.pending_texts(texts):
+            profiles = self._profiles.run(seen)
             return validate_project(
                 self.root,
-                load_test=source_loader(self.root, seen),
+                load_test=source_loader(self.root, profiles.note),
                 find_driver=partial(find_class, root=self.root, on_file=seen),
+                kept=profiles,
             )
 
     def _check_unmoved(self, key: _Key) -> None:

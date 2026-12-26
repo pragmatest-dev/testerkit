@@ -3,6 +3,8 @@ Checked: 9edc7f8b
 Code:
 - examples/07-profiles
 - src/testerkit/cli/validate.py
+- src/testerkit/cli/validate_profiles.py
+- src/testerkit/cli/validate_discovered.py
 - src/testerkit/validation.py
 - src/testerkit/config_errors.py
 - src/testerkit/store.py
@@ -20,6 +22,8 @@ Claims:
 - "stops before the first test": src/testerkit/pytest_plugin/hooks.py, pytest_configure, and the collector that calls load_sequence
 - "The list commands still work": Y143; src/testerkit/store.py, scan_stations, scan_sequences, scan_parts, scan_fixtures, scan_catalog_entries
 - folders, files skipped, drivers, pins and roles, exit code, --json: src/testerkit/cli/validate.py, _validate_project, _check_station_roles, _check_fixture_fits, validate; src/testerkit/store.py, definition_files
+- profile checks: src/testerkit/cli/validate_profiles.py, check_profile_file, settings_problems, _against_sequence; src/testerkit/cli/validate_discovered.py; tests/test_execution/test_validate_profiles.py
+- "mocks in a phase that refuses them" passes: src/testerkit/pytest_plugin/phase_check.py, check_launch is made at the run only
 - "A mistake in testerkit.yaml ends the check there": Y215; src/testerkit/cli/validate.py, _project_problem
 - the parts of a message: src/testerkit/config_errors.py, ConfigError; "(and 2 more)": src/testerkit/models/config_problem.py, config_error_from_validation
 - retired keys: Y71; src/testerkit/models/test_config.py, _reject_old_fixture_keys; src/testerkit/models/project.py, ProfileConfig; src/testerkit/models/sequence.py
@@ -36,4 +40,4 @@ Runs (copies of examples/07-profiles, without its profiles for the output of the
 - default_station: bench_99, and a limit with an unknown characteristic: validate OK; pytest stops, or the step errors
 - a print in the drivers module appears during validate
 - TCP/IP addresses with no instrument behind them: validate OK
-Open issues that change this page: #153, #156, #174
+Open issues that change this page: #153, #156, #174, #285

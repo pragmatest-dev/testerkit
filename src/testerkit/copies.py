@@ -97,6 +97,18 @@ def no_such_station(selector: str, value: str, files: Sequence[Path]) -> ConfigE
     )
 
 
+def no_such_fixture(selector: str, value: str, files: Sequence[Path]) -> ConfigError:
+    found = ", ".join(path.stem for path in files)
+    return ConfigError(
+        field=selector,
+        problem=(
+            f"{selector} {value!r} matches no fixture definition "
+            f"({'found: ' + found if found else 'no fixture files found'})"
+        ),
+        fix=f"name an existing fixture definition, or add fixtures/{value}.yaml",
+    )
+
+
 def _stations(assets: Sequence[Asset]) -> list[StationAsset]:
     return [asset for asset in assets if isinstance(asset, StationAsset)]
 
