@@ -36,6 +36,7 @@ from testerkit.execution.profiles import (
     resolve_default_profile,
 )
 from testerkit.execution.sites import site_label
+from testerkit.execution.test_source import read_source
 from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.matching import service as matching_service
 from testerkit.matching.service import MatchBuckets
@@ -906,14 +907,12 @@ def _function_to_row(node: Any, class_name: str | None) -> TestFunctionRow:
 
 
 def walk_test_module(py_path: Path) -> TestModuleRow:
-    """AST-walk one test module, populate a :class:`TestModuleRow`.
+    """Read one test module, without running it, into a :class:`TestModuleRow`.
 
     Picks up: top-level ``def test_*`` and ``class Test*`` (with their
     ``def test_*`` methods) and the decorators on each. Survives parse
     errors — the row gets a ``parse_error`` and an empty test list.
     """
-    import ast
-
     cwd = Path.cwd()
     rel = py_path.relative_to(cwd) if py_path.is_relative_to(cwd) else py_path
     parent = rel.parent
@@ -924,26 +923,19 @@ def walk_test_module(py_path: Path) -> TestModuleRow:
     )
 
     try:
-        tree = ast.parse(py_path.read_text(encoding="utf-8"))
+        source = read_source(py_path)
     except (OSError, SyntaxError) as exc:
         row.parse_error = str(exc)
         return row
 
-    classes: list[str] = []
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
-            classes.append(node.name)
-            for item in node.body:
-                if isinstance(
-                    item, (ast.FunctionDef, ast.AsyncFunctionDef)
-                ) and item.name.startswith("test_"):
-                    row.tests.append(_function_to_row(item, node.name))
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
-            "test_"
-        ):
-            row.tests.append(_function_to_row(node, None))
-
-    row.classes = classes
+    row.tests = [
+        _function_to_row(f.node, f.class_name)
+        for f in source.functions
+        if not f.conditional
+        and f.name.startswith("test_")
+        and (f.class_name is None or f.class_name.startswith("Test"))
+    ]
+    row.classes = [c.name for c in source.classes if c.name.startswith("Test")]
     return row
 
 

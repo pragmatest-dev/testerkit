@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -20,11 +20,14 @@ from testerkit.schema_export import FileType
 from testerkit.utils import pending
 
 if TYPE_CHECKING:
+    from testerkit.execution.sequence import CodeLayers
     from testerkit.models.asset import Asset
     from testerkit.models.part import PartDefinition
     from testerkit.models.project import ProfileConfig
-    from testerkit.models.sequence import SequenceConfig
+    from testerkit.models.sequence import CodeStep, SequenceConfig
     from testerkit.models.station import StationDefinition
+
+    LoadTest = Callable[[CodeStep], tuple[Callable[..., object] | None, CodeLayers]]
 
 
 @main.command()
@@ -126,21 +129,25 @@ class ValidationReport(BaseModel):
 
 
 def validate_project(
-    root: Path, paths: Sequence[Path] = (), file_type: FileType | None = None
+    root: Path,
+    paths: Sequence[Path] = (),
+    file_type: FileType | None = None,
+    load_test: LoadTest | None = None,
 ) -> ValidationReport:
     """Validate *paths* (relative ones against *root*), or the project's standard folders.
 
-    The project is *root*: nothing reads or changes the working directory.
+    The project is *root*: nothing reads or changes the working directory. *load_test* finds
+    a sequence step's test, as ``check_sequence`` takes it; without it each test is imported.
     """
     token = set_project_root(root)
     try:
-        return _validate_project(root, paths, file_type)
+        return _validate_project(root, paths, file_type, load_test)
     finally:
         reset_project_root(token)
 
 
 def _validate_project(
-    root: Path, paths: Sequence[Path], file_type: FileType | None
+    root: Path, paths: Sequence[Path], file_type: FileType | None, load_test: LoadTest | None
 ) -> ValidationReport:
     from testerkit.execution.profile_steps import check_discovered_steps, check_profile
     from testerkit.execution.role_clashes import conftest_clashes
@@ -251,7 +258,7 @@ def _validate_project(
                     lines = check_sequence(
                         sequence,
                         f,
-                        _test_loader(root, import_step_test, code_layers),
+                        load_test or _test_loader(root, import_step_test, code_layers),
                         roles,
                         station.id if station is not None else "",
                         profile_roles,

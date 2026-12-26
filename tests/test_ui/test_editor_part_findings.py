@@ -182,10 +182,10 @@ def test_a_save_writes_what_there_was_when_it_started(
     validate = editing.validate_project
     meanwhile = [True]
 
-    def slow(root: Path) -> Any:
+    def slow(root: Path, **options: Any) -> Any:
         if meanwhile.pop() if meanwhile else False:  # typed while the check runs
             _editor(ws).add_spec()
-        return validate(root)
+        return validate(root, **options)
 
     monkeypatch.setattr(editing, "validate_project", slow)
     ws.save()

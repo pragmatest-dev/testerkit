@@ -520,6 +520,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "pytest_plugin/run_records.py": "lists the machine lock directory's run records, not data",
     "data/_session_members.py": "lists the sessions' member lock files, not data",
     "execution/role_clashes.py": "finds the project's conftest.py files; skips the data folder",
+    "execution/test_source.py": "lists the installed source files that define fixtures, not data",
     "execution/dead_output.py": "lists this process's open file descriptors, not data",
     # Forwarder: reads the window of recent date folders (looked up by name from a
     # per-store watermark); the first pass, with no watermark, reconciles once.

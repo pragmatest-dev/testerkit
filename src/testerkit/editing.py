@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from testerkit import store
 from testerkit.cli.validate import ValidationReport, validate_project
 from testerkit.config_errors import ConfigError
+from testerkit.execution.test_source import source_loader
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.models.definition_files import SaveResult
 from testerkit.schema_export import FileType
@@ -373,7 +374,7 @@ class Workspace:
         without the changes. ``validate`` checks nothing else while ``testerkit.yaml`` does not
         load, so after that every problem of an unchanged file counts as there before too.
 
-        Safe to call from a worker thread. ``validate`` may import the project's test files.
+        Safe to call from a worker thread. The project's test files are read, never run.
         """
         docs = [doc for doc in list(self._docs.values()) if doc.change != "unchanged"]
         now = _found(self._validate({doc.path: doc.text for doc in docs}))
@@ -537,7 +538,7 @@ class Workspace:
     def _validate(self, texts: dict[Path, str | None]) -> ValidationReport:
         # Set here, not by the caller: a context variable does not follow into a thread.
         with store.pending_texts(texts):
-            return validate_project(self.root)
+            return validate_project(self.root, load_test=source_loader(self.root))
 
     def _check_unmoved(self, key: _Key) -> None:
         kind, id = key

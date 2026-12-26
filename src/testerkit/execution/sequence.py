@@ -153,6 +153,8 @@ class CodeLayers:
     sweeps: list[SweepEntry] = field(default_factory=list)
     params: dict[str, Any] = field(default_factory=dict)
     parametrize: list[SweepEntry] = field(default_factory=list)
+    # The code could only be read in part: what depends on the rest is not checked.
+    partial: bool = False
 
 
 class EffectiveStep(BaseModel):
@@ -358,7 +360,7 @@ def effective_step(
         ) from exc
     defaults = {**sequence.params, **(values or {})}
     merged["limits"] = _resolve_limits(step, merged.get("limits", {}), defaults)
-    _check_auto_answers(step, merged.get("prompts", {}))
+    _check_auto_answers(step, merged.get("prompts", {}), code.partial)
     try:
         check_prompt_limits(merged.get("prompts", {}), merged.get("limits", {}))
     except ConfigError as exc:
@@ -445,10 +447,12 @@ def _substitute(value: Any, defaults: Mapping[str, Any]) -> Any:
     return value
 
 
-def _check_auto_answers(step: CodeStep, prompts: Mapping[str, PromptConfig]) -> None:
+def _check_auto_answers(step: CodeStep, prompts: Mapping[str, PromptConfig], partial: bool) -> None:
     """Each stand-in the step states names a prompt the step has, and a choice among its choices."""
     for key, answer in step.auto_answers.items():
         prompt = prompts.get(key)
+        if prompt is None and partial:
+            continue
         if prompt is None:
             raise ConfigError(
                 field=f"{step.where}.auto_answers.{key}",
@@ -725,16 +729,20 @@ def plan_step(
         effective = effective_step(sequence, step, code, values, role_maps, replaced_by_profile)
         rows = sweep_rows(effective.entry.sweeps)
         params = _resolved_params(effective.params, sequence, values)
-        notes = check_when_names(
-            step.name,
-            effective.entry.limits,
-            [{**values, **row} for row in rows],
-            file,
-            params,
-            parts=parts,
-            own=_own_limits(sequence, step, code),
-            maybe=maybe,
-            where=step.where,
+        notes = (
+            []  # a name may come from code that was not read
+            if code.partial
+            else check_when_names(
+                step.name,
+                effective.entry.limits,
+                [{**values, **row} for row in rows],
+                file,
+                params,
+                parts=parts,
+                own=_own_limits(sequence, step, code),
+                maybe=maybe,
+                where=step.where,
+            )
         )
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
@@ -833,7 +841,7 @@ def action_judges_text(name: str, *, takes_verify: bool) -> str:
 def check_sequence(
     sequence: SequenceConfig,
     file: Path,
-    load_test: Callable[[CodeStep], tuple[Callable[..., Any], CodeLayers]] | None = None,
+    load_test: Callable[[CodeStep], tuple[Callable[..., Any] | None, CodeLayers]] | None = None,
     station_roles: Collection[str] | None = None,
     station: str = "",
     profile_roles: Mapping[str, str] | None = None,
@@ -863,6 +871,7 @@ def check_sequence(
     loop_written = sweep_definitions(sequence.sweeps, None)
     previews: list[str] = []
     prompt_names: set[str] = set()
+    all_read = True
     for step in sequence.all_steps:
         if isinstance(step, PromptStep):
             vectors: list[_Vectors] = []
@@ -892,6 +901,7 @@ def check_sequence(
                     ),
                     fix="use `path/to/file.py::function` or `package.module::function`",
                 ) from exc
+        all_read = all_read and not code.partial
         vectors = []
         notes: list[str] = []
         written: list[dict[str, Any]] = []
@@ -913,7 +923,8 @@ def check_sequence(
                     effective.params,
                     file,
                     p.row,
-                    effective.replaced,
+                    # A param may replace a sweep that was not read.
+                    effective.params if code.partial else effective.replaced,
                 )
             check_roles(sequence, step, effective.roles, station_roles, file)
             notes.extend(pass_notes)
@@ -923,8 +934,10 @@ def check_sequence(
         if isinstance(step, ActionStep) and func is not None and takes_verify(func):
             previews.append(f"warning: {action_judges_text(step.name, takes_verify=True)}")
         previews.extend(dict.fromkeys(notes))
-        previews.extend(_preview(step.name, vectors, [*loop_written, *written]))
-    check_auto_answer_names(sequence, file, prompt_names)
+        if not code.partial:
+            previews.extend(_preview(step.name, vectors, [*loop_written, *written]))
+    if all_read:
+        check_auto_answer_names(sequence, file, prompt_names)
     return previews
 
 
@@ -967,7 +980,7 @@ def _call_previews(
     passes: Sequence[_Pass],
     caller_file: Path,
     run_file: Path,
-    load_test: Callable[[CodeStep], tuple[Callable[..., Any], CodeLayers]] | None,
+    load_test: Callable[[CodeStep], tuple[Callable[..., Any] | None, CodeLayers]] | None,
     above_written: Sequence[Mapping[str, Any]],
     path: str,
     parts: Sequence[PartDefinition],
@@ -1001,6 +1014,7 @@ def _call_previews(
             )
             continue
         vectors = []
+        counted = True
         if isinstance(step, PromptStep):
             own_written = sweep_definitions(step.sweeps, None)
             for p in inner:
@@ -1014,6 +1028,7 @@ def _call_previews(
                     func, code = load_test(step)
                 except LookupError:
                     continue  # the callee's own check reports it
+            counted = not code.partial
             if isinstance(step, ActionStep) and func is not None and takes_verify(func):
                 previews.append(f"warning: {action_judges_text(name, takes_verify=True)}")
             own_written = []
@@ -1035,11 +1050,12 @@ def _call_previews(
                         effective_child.params,
                         run_file,
                         p.row,
-                        effective_child.replaced,
+                        effective_child.params if code.partial else effective_child.replaced,
                     )
                 own_written = effective_child.written_sweep_layers
                 vectors.append(_Vectors(p.above, effective_child.entry.sweeps))
-        previews.extend(_preview(name, vectors, [*written, *own_written]))
+        if counted:
+            previews.extend(_preview(name, vectors, [*written, *own_written]))
     return previews
 
 

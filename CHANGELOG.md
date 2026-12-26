@@ -45,6 +45,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- The operator UI no longer runs a project's test files to check an edit: it reads them. `testerkit validate` still imports them.
 - **Breaking:** a value that can never be right is refused by `testerkit validate`, by a run before it starts, by a save over HTTP or MCP and by the editors, with one message. Refused now: a range whose `low:` is above its `high:`; a negative accuracy, resolution or `sigma:` of a simulated reading; an asset whose `cal_due:` is before its `cal_last:`; a switch route with no channel, one channel twice or a negative `settling_ms:`; a switch channel, instrument channel or terminal that the instrument definition does not list; and a unit of another quantity on a `dc_voltage`, `ac_voltage`, `dc_current`, `ac_current` or `resistance` capability of an instrument. A project that holds one stops loading that file: run `testerkit validate` and change what each line says. A project made by `testerkit init` with a bench holds one: in `fixtures/example_fixture.yaml`, write `instrument_channel: "1"` in place of `ch1`, a channel the meter does not have. See [Values that are refused](docs/reference/configuration.md#values-that-are-refused).
 - A file that is not YAML is reported as `line N is not valid YAML`, without the parser's own words.
 - Messages about a definition file that does not load no longer start with "Value error, ".

@@ -11,12 +11,12 @@ fixture written there, not one that a ``conftest.py`` only imports. The run asks
 
 from __future__ import annotations
 
-import ast
 import os
 from collections.abc import Collection, Iterator
 from pathlib import Path
 
 from testerkit.config_errors import ConfigError
+from testerkit.execution.test_source import fixture_names, parse_file
 from testerkit.models.names_and_units import find_project_root
 from testerkit.store import (
     declaring_file,
@@ -52,7 +52,7 @@ def conftest_clashes(root: Path, station_file: Path, roles: Collection[str]) -> 
     """
     found: dict[str, Path] = {}
     for conftest in _conftest_files(root):
-        for name in _fixture_names(conftest):
+        for name in _conftest_fixtures(conftest):
             if name in roles:
                 found.setdefault(name, conftest)
     return [role_clash(role, conftest, station_file) for role, conftest in sorted(found.items())]
@@ -84,35 +84,9 @@ def _conftest_files(root: Path) -> Iterator[Path]:
             yield here / "conftest.py"
 
 
-def _fixture_names(conftest: Path) -> set[str]:
+def _conftest_fixtures(conftest: Path) -> set[str]:
     """The fixtures *conftest* defines at module level."""
     try:
-        tree = ast.parse(conftest.read_bytes(), filename=str(conftest))
+        return fixture_names(parse_file(conftest).body)
     except (OSError, SyntaxError, ValueError):
         return set()  # pytest reports a conftest.py it cannot load
-    names: set[str] = set()
-    pending: list[ast.AST] = list(tree.body)
-    while pending:
-        node = pending.pop()
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            names.update(
-                name
-                for decorator in node.decorator_list
-                if (name := _fixture_name(decorator, node.name))
-            )
-        elif not isinstance(node, ast.ClassDef):
-            pending.extend(ast.iter_child_nodes(node))  # under ``if`` / ``try``
-    return names
-
-
-def _fixture_name(decorator: ast.expr, function: str) -> str | None:
-    """The fixture name *decorator* gives *function*, or ``None`` when it is not a fixture."""
-    call = decorator if isinstance(decorator, ast.Call) else None
-    target = call.func if call is not None else decorator
-    spelled = target.attr if isinstance(target, ast.Attribute) else getattr(target, "id", None)
-    if spelled != "fixture":
-        return None
-    for keyword in call.keywords if call is not None else []:
-        if keyword.arg == "name" and isinstance(keyword.value, ast.Constant):
-            return str(keyword.value.value)
-    return function

@@ -15,14 +15,12 @@ from pydantic import BaseModel
 
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.data.read_models import InputSetCellsRequest
-from testerkit.pytest_plugin.step_code import step_file
+from testerkit.execution.test_source import FunctionNode, module_file, read_source
 
 logger = logging.getLogger(__name__)
 
 _VERBS = ("verify", "measure")
 _RECEIVERS = ("context", "testerkit")
-
-_Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 class CodeName(BaseModel):
@@ -63,15 +61,20 @@ def names_in_code(project_root: Path, test: str) -> CodeNames:
     the functions of the same file that it calls."""
     target, _, rest = test.partition("::")
     try:
-        tree = ast.parse(step_file(target, project_root).read_bytes())
-        start = _find_test(tree, target, rest)
+        file = module_file(target, project_root)
+        if file is None:
+            return CodeNames(problem=f"{target} is not Python source")
+        source = read_source(file)
+        function, _ = source.find(target, rest)
+        if function is None:
+            raise LookupError(f"{target} has no function {rest!r}")
+        tree, start = source.tree, function.node
     except SyntaxError as exc:
         return CodeNames(problem=f"{target} has a syntax error on line {exc.lineno}: {exc.msg}")
-    # Finding a dotted name imports its parent packages, which can raise anything.
-    except Exception as exc:  # noqa: BLE001
+    except (LookupError, OSError, ValueError) as exc:
         return CodeNames(problem=str(exc))
 
-    functions = {node.name: node for node in tree.body if isinstance(node, _Function)}
+    functions = {node.name: node for node in tree.body if isinstance(node, FunctionNode)}
     found: list[tuple[int, int, str]] = []
     built = False
     queue = [start]
@@ -98,23 +101,6 @@ def names_in_code(project_root: Path, test: str) -> CodeNames:
         names=[CodeName(name=name, line=line) for name, line in first.items()],
         has_built_names=built,
     )
-
-
-def _find_test(tree: ast.Module, target: str, rest: str) -> _Function:
-    parts = rest.split("::") if rest else []
-    body = tree.body
-    if len(parts) == 2:
-        classes = [n for n in body if isinstance(n, ast.ClassDef) and n.name == parts[0]]
-        if not classes:
-            raise LookupError(f"{target} has no class {parts[0]!r}")
-        body = classes[-1].body
-        parts = parts[1:]
-    if len(parts) != 1:
-        raise LookupError(f"{target} has no test named {rest!r}")
-    functions = [n for n in body if isinstance(n, _Function) and n.name == parts[0]]
-    if not functions:
-        raise LookupError(f"{target} has no function {rest!r}")
-    return functions[-1]
 
 
 def _is_verb(func: ast.expr) -> bool:
