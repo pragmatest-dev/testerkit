@@ -62,6 +62,17 @@ To change a definition that exists, the assistant has to send the version it rea
 
 **A Python test file has no such check.** Saving one replaces the file with that name. Keep the project in Git, so that you can see and undo it.
 
+## Validation
+
+`testerkit_project` with `action="validate"` returns what `testerkit validate --json` prints: each file with its status and errors, and how many passed and failed. Without `path`, or with `.`, it checks the [whole project](../configuration/validation.md#validate-command). With `path`, it checks that file or folder:
+
+```text
+testerkit_project(action="validate", project="/path/to/project")
+testerkit_project(action="validate", path="stations", project="/path/to/project")
+```
+
+The HTTP API has the same check as `GET /api/validate`, where `path` is optional too.
+
 ## HTTP API
 
 In the [HTTP API](../reference/http-api.md) of `testerkit serve`, lists, filters and errors have the same names. This tool call and this request return the same object:
