@@ -31,6 +31,14 @@ switch of Y112.* Not built yet: #227.
 **Y218 (83), Y218 (86) – An AI assistant's own answer is marked as the agent's** and accepted only in
 `development` or with mocks. An answer it passes on from a person is the operator's.
 
+**Y276 – The button that ends a run from a prompt is "Stop run", and it asks once before it does.** The
+second window says that cleanup runs and the result is saved as terminated. The command line has
+`--stop` and asks nothing; the variable for auto answers takes `stop`; the saved event says `stopped`,
+and `cancelled` in events saved by 0.7.0 or newer is read as that (Y272). "Cancel" is never a word for
+ending a run. No third button on a prompt: closing the window (Esc) leaves the prompt open, and an
+author who expects "can't do this" offers it as a choice. *Why (owner):* with more modes "every dialog
+gets longer". And Cancel looked like closing the window, but lost the run. Not built yet: #241.
+
 **Y227 – A choice opens with nothing selected.** *Why:* an operator in a hurry would confirm an answer
 nobody chose.
 
