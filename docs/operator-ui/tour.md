@@ -1,0 +1,60 @@
+# Operator UI
+
+The operator UI is a set of browser screens for starting tests, answering their questions and reading the results.
+
+## Server
+
+In the [project](../configuration/projects.md) folder, run this and open the address it prints:
+
+```bash
+testerkit serve
+```
+
+```text
+testerkit: stopping serve stops its runs and waits for their cleanup
+NiceGUI ready to go on http://127.0.0.1:8000
+```
+
+Ctrl+C in that terminal stops the server and the runs started from it.
+
+## Screens
+
+![The operator UI: the sidebar with ACTIVE TESTS and the groups of screens, the bell at the top right, and the Dashboard](../_assets/operator-ui/tour.png)
+
+**ACTIVE TESTS** appears at the top while a test runs or asks a question. The bell at the top right lists the open questions. Below, the sidebar has these groups:
+
+**NAVIGATION**: start tests and read results.
+
+- [Dashboard](dashboard.md): stations and the latest runs.
+- [Launch](launch.md): start a run, which opens its [live page](live.md).
+- [Results](results.md): the list of runs. Each opens its [run page](run-page.md).
+- [Metrics](metrics.md): yield, failures and time.
+- [Measurements](measurements.md): one measurement across runs.
+
+**DATA STORES**: what the runs recorded.
+
+- [Events](events.md): everything that happened, in order.
+- [Channels](channels.md): recorded signals.
+- [Files](files.md): saved pictures, logs and data.
+
+**CONFIGURATION**: the project's files.
+
+- [System designer](designer.md): draw the wiring between a part and a station (experimental).
+- [Stations](stations.md), [Parts](parts.md), [Fixtures](fixtures.md), [Instruments](instruments.md), [UUTs](uuts.md), [Tests](tests.md), [Sequences](sequences.md), [Profiles](profiles.md): the project's setup.
+
+**DOCUMENTATION**: these pages.
+
+## File status
+
+The lists under **CONFIGURATION** use the same words:
+
+- **Configured**: the project has a file for this entry.
+- **Observed**: saved runs name it, but the project has no file for it. It has no page to open.
+- **Error**: its file doesn't load. The row names the problem.
+
+Where a list has the choices **All**, **Configured** and **Observed**, the address keeps your choice. **⚠ 1 with problems** beside the title counts the files that don't load. Click it to show only those.
+
+## Related pages
+
+- [Operator guide](operator-guide.md): test one unit, from start to result.
+- [Custom pages](custom-pages.md): add a screen of your own.

@@ -1,0 +1,33 @@
+# Profiles
+
+The Profiles screen shows what each profile runs and which limits apply to every step when you use it. Open it at `/profiles`.
+
+![The Steps table of the profile production: for each step the test it runs, its description and its limits with the place that sets them](../_assets/operator-ui/profiles.png)
+
+## Contents
+
+The list has one row for each file in `profiles/`, with its **Phase**, **Sequence**, **Stations**, **Fixture** and the number of steps it changes. A file that doesn't load has the status [**Error**](tour.md#file-status).
+
+A profile's own page has:
+
+- **Summary:** the same choices
+- **Steps:** the whole sequence as the profile leaves it. Each limit names the layer it comes from, the place that sets it. In `v_rail (profile): +/-1% from rail_3v3`, `v_rail` is the measurement, `rail_3v3` the part's [characteristic](../parts/characteristics.md), and the profile sets the limit. `(sequence default)` and `(step)` are set in the sequence. A limit the profile takes away is `(removed by profile)`. **State**, at the far right, says when a step is skipped, and by which layer.
+- **Keys:** the steps that each entry under the profile's `steps:` applies to
+- **Profile YAML:** the profile's own file
+
+The steps table has no sweeps. When a profile changes one, you see it in **Profile YAML** only.
+
+## Actions
+
+- Click a profile to open its page.
+- Click **Launch Test** there to open the [Launch](launch.md) screen with this profile chosen. Nothing runs until you start it.
+
+## Empty state
+
+"No profiles configured." asks you to add a file in `profiles/`.
+
+## Related pages
+
+- [Profiles](../profiles/profiles.md): what a profile is.
+- [Setting precedence](../configuration/setting-precedence.md): which layer wins when several set the same value.
+- `testerkit profile show <profile>` prints one profile as written.
