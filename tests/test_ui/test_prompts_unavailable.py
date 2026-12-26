@@ -16,6 +16,7 @@ from nicegui.testing.user_simulation import user_simulation
 from testerkit.data.data_dir import project_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import DialogOpened, DialogResponded
+from testerkit.prompts.relay import OpenDialog
 from testerkit.ui.shared import dialogs as dialogs_module
 from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_dialogs
 from tests.polling import wait_until
@@ -213,6 +214,22 @@ async def test_the_bell_says_prompts_are_unavailable_when_the_project_cannot_be_
     async with user_simulation(main_file=_MAIN) as user:
         await user.open("/")
         await user.should_see(kind=ui.label, content="Prompts unavailable", retries=50)
+
+
+async def test_a_prompt_with_several_lines_shows_them_as_lines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One prompt can list everything to connect: the browser must not run the lines together."""
+    message = "Connect these leads:\n1. Supply + to VIN\n2. Load + to VOUT"
+    question = OpenDialog(
+        id=uuid.uuid4(), type="confirm", title="Confirm", message=message, session_id="s"
+    )
+    monkeypatch.setattr(dialogs_module, "get_open_dialogs", lambda **_: [question])
+    async with user_simulation(root=dialogs_module.create_dialog_container) as user:
+        await user.open("/")
+        await user.should_see(kind=ui.label, content="Supply + to VIN", retries=50)
+        (label,) = user.find(kind=ui.label, content="Supply + to VIN").elements
+        assert "whitespace-pre-wrap" in label.classes
 
 
 def test_the_open_questions_of_the_project_reach_the_ui_through_its_real_subscription() -> None:

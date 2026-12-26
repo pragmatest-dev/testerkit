@@ -214,7 +214,9 @@ def create_dialog_container(session_id: str | None = None) -> Callable[[str], No
                             ui.label(dialog.title).classes("text-lg font-semibold")
 
                         with ui.card_section():
-                            ui.label(dialog.message).classes("text-slate-600 mb-4")
+                            ui.label(dialog.message).classes(
+                                "text-slate-600 mb-4 whitespace-pre-wrap"
+                            )
 
                             # Dialog-specific content
                             if dialog.type == "confirm":

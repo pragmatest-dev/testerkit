@@ -40,8 +40,11 @@ for it.
    can do, not only its make and model: `testerkit-datasheets`, quick entry for a well-known
    model. The next bench starts from it. Then write the station and the fixture (§2, §4)
    from the agreed table.
-6. **Let the run guide the wiring.** Ask for each connection with a confirm prompt, outputs
-   off (`testerkit-interactive`), in a bring-up test of its own, not in every run.
+6. **Let the run guide the wiring with one prompt,** outputs off (`testerkit-interactive`):
+   the whole connection list, one per line, and a single Confirm. Not a prompt per lead: a
+   click proves nothing, the check in step 7 does. Ask again only where the work has to stop,
+   such as a change of wiring between two tests. Keep it in a bring-up sequence, not in every
+   run.
 7. **Check the wiring before the first real test,** as an ordinary test: low voltage, low
    current limit, one lead's effect at a time. A confirm only says that somebody clicked.
    When a reading is wrong, name the leads whose exchange explains all the readings, then
