@@ -2825,14 +2825,14 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 `analysis/diagnosis` · Concept
 
 - **Answers:** What does TesterKit report about a failed reading?
-- **Owns:** the diagnosis of a run (`testerkit_diagnose`, `GET /runs/{id}/diagnosis`)
+- **Owns:** the diagnosis of a run (`testerkit_history`, `testerkit history`, `GET /runs/{id}/history`)
 - **Sections:** Diagnosis · Same reading elsewhere · Patterns · Report limits · Surfaces
 - **Why:** no recorded reason: ask the owner
 - **Shows:** the diagnosis of the failed `v_rail` reading from Failed units
 - **Needs:** Failed units (`analysis/failed-units`)
 - **Links:** Ask an agent about results (`ai-agents/ask-about-results`); Comparable results (`analysis/comparable-results`); MCP tools (`reference/mcp-tools`)
 - **From:** `pub:how-to/data/mcp-debug-failures`
-- **Note:** NEW as a concept. It has no command and no screen in main; say which surfaces have it. Tell the owner.
+- **Note:** NEW as a concept. It has no screen; the command, tool and HTTP address are named history.
 
 #### Comparable results
 
@@ -4071,7 +4071,7 @@ Every item of the inventory and its home. "Home" is the page that explains it; "
 | `testerkit_open`, `testerkit_schema` | MCP server `ai-agents/mcp-server` | MCP tools `reference/mcp-tools` |
 | `testerkit_runs`, `testerkit_steps`, `testerkit_events`, `testerkit_sessions`, `testerkit_channels`, `testerkit_files` | Ask an agent about results `ai-agents/ask-about-results` | MCP tools `reference/mcp-tools` |
 | `testerkit_metrics` | Metrics `analysis/metrics` | MCP tools `reference/mcp-tools` |
-| `testerkit_diagnose` | Diagnosis `analysis/diagnosis` | MCP tools `reference/mcp-tools` |
+| `testerkit_history` | Diagnosis `analysis/diagnosis` | MCP tools `reference/mcp-tools` |
 | `testerkit_input_sets`, `testerkit_input_set_cells`, `testerkit_input_set_days`, `testerkit_input_set_values`, `testerkit_measurement_identities`, `testerkit_station_day_label` | Explore measurements `analysis/explore-measurements` | MCP tools `reference/mcp-tools` |
 | prompt `datasheet-to-test` | Datasheet to tests `ai-agents/datasheet-to-tests` | MCP tools `reference/mcp-tools` |
 | shipped Agent Skills (`testerkit-tests`, `-stations`, `-parts`, `-mocks`, `-profiles`, `-sites`, `-interactive`, `-capture`, `-data`, `-analysis`, `-debug`, `-datasheets`); project instructions file | Skills `ai-agents/skills` | Skills `ai-agents/skills` |
