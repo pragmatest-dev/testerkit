@@ -110,7 +110,7 @@ Turn it on when your instrument definitions give accuracy in bands. If no part i
 
 ## Mocks and auto-confirm
 
-[Mocks](../stations/mocks.md) are simulated instruments. Auto-confirm gives automatic answers to the [questions a test asks the operator](../tests/prompts.md). A made-up reading or answer says nothing about the unit.
+[Mocks](../stations/mocks.md) take the place of drivers and return the values you gave them. Auto-confirm gives automatic answers to the [questions a test asks the operator](../tests/prompts.md). A made-up reading or answer says nothing about the unit.
 
 If you ask for either one outside `development`, the run doesn't start. This isn't a policy, so you can't turn it off. A mocked instrument that a test asks for only while it runs stops the run at that step.
 

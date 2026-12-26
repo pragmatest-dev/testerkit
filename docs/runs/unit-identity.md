@@ -35,7 +35,7 @@ TesterKit uses the first source that applies, from the left. Names in capitals a
 
 If several part files fit, `development` refuses the start instead of asking. Without part files, their variables are ignored, but the options work.
 
-**A unit can report its own serial number.** The part file then names a [UUT driver](../parts/uut-drivers.md), the Python class that talks to the unit. TesterKit connects the unit before the first test and reads it. With simulated instruments the unit is simulated too, and reports nothing.
+**A unit can report its own serial number.** The part file then names a [UUT driver](../parts/uut-drivers.md), the Python class that talks to the unit. TesterKit connects the unit before the first test and reads it. With [mocks](../stations/mocks.md), objects that take the place of drivers and return preset values, the unit is replaced by a mock too, and reports nothing.
 
 **What the unit reports is checked.** If it differs from the serial number you give, or from the part number or revision in the part file, the start is [refused](runs.md#refused-start): no test runs and no run is saved. If it reports no serial number, a wrong one is accepted.
 

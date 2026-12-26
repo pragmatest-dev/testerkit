@@ -11,7 +11,7 @@ Every [pytest marker](https://docs.pytest.org/en/stable/how-to/mark.html) Tester
 | [`testerkit_retry`](#testerkit_retry) | how often a test is run again |
 | [`testerkit_characteristics`](#testerkit_characteristics) | the part characteristics the test measures |
 | [`testerkit_connections`](#testerkit_connections) | the fixture connections the test uses |
-| [`testerkit_mocks`](#testerkit_mocks) | simulated replies, for this test only |
+| [`testerkit_mocks`](#testerkit_mocks) | mock values, for this test only |
 | [`testerkit_prompts`](#testerkit_prompts) | questions for the operator |
 | [`testerkit_auto_answers`](#testerkit_auto_answers) | prepared answers to them |
 | [`testerkit_params`](#testerkit_params) | values for the test's own arguments |
@@ -26,7 +26,7 @@ A marker on a test class applies to its tests, except `testerkit_params`, which 
 
 ## Arguments
 
-This file uses markers from the list. `dmm` is the multimeter of the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), simulated by `mock_instruments: true` in its `testerkit.yaml`, and `vout_measure` is a connection in its fixture file.
+This file uses markers from the list. `dmm` is the multimeter of the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), mocked by `mock_instruments: true` in its `testerkit.yaml`, and `vout_measure` is a connection in its fixture file.
 
 ```python
 # tests/test_rail_markers.py

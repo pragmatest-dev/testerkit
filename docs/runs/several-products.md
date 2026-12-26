@@ -128,7 +128,7 @@ ERROR: revision: the unit (drivers.boards.PowerBoard) reports revision 'A', but 
 
 - **The report never chooses the part.** It only checks it.
 - **The board must answer before the bench powers it,** because it is read before the station's instruments connect. If yours can't, compare it in a [setup step](../sequences/setup-and-cleanup.md) of the sequence.
-- **With simulated instruments** there is no check.
+- **With [mocks](../stations/mocks.md), objects that take the place of drivers,** there is no check.
 
 ## Related pages
 

@@ -2,7 +2,7 @@
 
 At the end, each instrument has its calibration dates, and a run in a phase that turns on `instruments_in_calibration` doesn't start if an instrument its tests take as an argument is past its date. You need a [station file](set-up-a-station.md) whose roles have a `definition`. [Calibration](calibration.md) explains how the dates are used.
 
-The output on this page comes from two simulated drivers. On your bench, `testerkit station check` and `pytest` contact the real instruments.
+The output on this page comes from two stand-in driver classes. On your bench, `testerkit station check` and `pytest` contact the real instruments.
 
 ## Asset record
 

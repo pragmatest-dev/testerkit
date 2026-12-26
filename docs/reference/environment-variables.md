@@ -8,7 +8,7 @@ The environment variables you can set for TesterKit. An option on the command li
 |---|---|---|
 | `TESTERKIT_TEST_PROFILE` | the [profile](../profiles/profiles.md) to use | `--test-profile` |
 | `TESTERKIT_TEST_PHASE` | the [phase](../profiles/phases.md), such as `production` | `--test-phase` |
-| `TESTERKIT_MOCK_INSTRUMENTS` | `1` simulates the instruments; any other value turns this off, also when a profile or `testerkit.yaml` asks for it. See [Mocks](../stations/mocks.md) | `--mock-instruments` |
+| `TESTERKIT_MOCK_INSTRUMENTS` | `1` replaces the instruments with mocks; any other value turns this off, also when a profile or `testerkit.yaml` asks for it. See [Mocks](../stations/mocks.md) | `--mock-instruments` |
 | `TESTERKIT_AUTO_CONFIRM` | [automatic answers](../tests/automatic-answers.md) to prompts: empty, `0` and `false` are off, `cancel` cancels every prompt, any other value is on | `--auto-confirm` |
 | `TESTERKIT_FIXTURE_SERIAL` | the serial number of the [fixture](../fixtures/fixtures.md) on the bench | `--fixture-serial` |
 | `TESTERKIT_UTC` | `1` makes commands print times in UTC. See [Time zones](../data/time-zones.md) | `--utc` |

@@ -33,7 +33,7 @@ A session does not hold the history of a unit. To find all its runs, [look for i
 
 A script or a notebook connects with `testerkit.connect`, the Python function that gives it the instruments of a station. The session ends when that connection is closed: see [Bench sessions](../runs/bench-sessions.md).
 
-A start of `pytest` can also give a session without a run: when no test is selected, or when a rule of the [phase](../profiles/phases.md), the stage of testing the product is in, refuses the start, for example because the instruments are simulated.
+A start of `pytest` can also give a session without a run: when no test is selected, or when a rule of the [phase](../profiles/phases.md), the stage of testing the product is in, refuses the start, for example because the instruments are [mocks](../stations/mocks.md), objects that take the place of drivers.
 
 The plugin [pytest-xdist](https://pytest-xdist.readthedocs.io/en/stable/), which spreads tests over several processes, is another exception. Used from the command line, it gives each process that runs tests a session and a run of its own, and the `pytest` you started has a session without a run.
 

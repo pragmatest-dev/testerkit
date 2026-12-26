@@ -1,6 +1,6 @@
 # Find a run
 
-At the end you have found a [run](../runs/runs.md), the saved results of testing one unit once, and know which step and reading decided its outcome. You need a project with saved runs. The runs below are of a 3.3 V power board, tested with simulated instruments.
+At the end you have found a [run](../runs/runs.md), the saved results of testing one unit once, and know which step and reading decided its outcome. You need a project with saved runs. The runs below are of a 3.3 V power board, tested without real instruments.
 
 ## Search
 

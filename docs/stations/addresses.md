@@ -6,7 +6,7 @@ The address belongs to the bench. It is in the station file, so when an instrume
 
 ## Resource name
 
-The address is part of a [role](roles.md), an instrument's entry in the [station file](stations.md#station-file). This is part of one from the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), which simulates its instruments:
+The address is part of a [role](roles.md), an instrument's entry in the [station file](stations.md#station-file). This is part of one from the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), whose instruments are [mocks](mocks.md), objects that take the place of the drivers:
 
 ```yaml
 # stations/bench_01.yaml (under instruments:)

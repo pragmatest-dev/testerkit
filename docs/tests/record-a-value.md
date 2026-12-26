@@ -12,7 +12,7 @@ At the end of this page, one test saves a condition, a read-back, a signal over 
 | Any other result, such as a read-back, a text or a file | `observe` | No |
 | Samples of one signal over time | `stream` | No |
 
-This test uses them all, in a copy of the [`02-verify` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/02-verify), which simulates its instruments:
+This test uses them all, in a copy of the [`02-verify` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/02-verify), whose instruments are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values:
 
 ```python
 # tests/test_rail_report.py

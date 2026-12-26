@@ -1,6 +1,6 @@
 # 2. Saved measurements
 
-You save each reading with its limit, then see what a failure and an error look like. You need the project from [lesson 1](plain-test.md). The instruments are still simulated.
+You save each reading with its limit, then see what a failure and an error look like. You need the project from [lesson 1](plain-test.md). The instruments are still [mocks](../../stations/mocks.md).
 
 ## Starting point
 
@@ -58,7 +58,7 @@ A [measurement](../../tests/measurements.md) has its value, unit, limit and outc
 
 ## Failure
 
-Make the simulated board bad. In `tests/conftest.py`, change the reading of `dmm`:
+Make the board look bad. In `tests/conftest.py`, change the reading of `dmm`:
 
 ```python
 # tests/conftest.py (excerpt)
@@ -90,7 +90,7 @@ Measurements:
 
 ## Error
 
-A meter that doesn't answer says nothing about the board. Replace the same line to simulate one:
+A meter that doesn't answer says nothing about the board. Replace the same line to make the mock act like one:
 
 ```python
 # tests/conftest.py (excerpt)

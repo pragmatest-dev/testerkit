@@ -19,7 +19,7 @@ def test_rail_within_spec(verify, psu, dmm) -> None:
 The test is run by pytest, a testing library for Python. `verify`, `psu` and `dmm` are [pytest fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are): functions that prepare something a test needs. pytest finds each one by its name in the brackets, calls it, and passes what it returns to the test.
 
 - `V_RAIL` is the limit: the reading passes from 3.2 V to 3.4 V, both ends included.
-- `psu` and `dmm` give the test the power supply and the multimeter. The example defines them in [`conftest.py`](https://docs.pytest.org/en/stable/reference/fixtures.html#conftest-py-sharing-fixtures-across-multiple-files), the file where pytest looks for shared fixtures. The example needs no hardware: both instruments are simulated, and the multimeter always reads 3.31 V.
+- `psu` and `dmm` give the test the power supply and the multimeter. The example defines them in [`conftest.py`](https://docs.pytest.org/en/stable/reference/fixtures.html#conftest-py-sharing-fixtures-across-multiple-files), the file where pytest looks for shared fixtures. The example needs no hardware: both instruments are [mocks](../stations/mocks.md), objects that take the place of drivers and return the values you gave them, and the multimeter always reads 3.31 V.
 - `verify` comes from TesterKit. It saves the reading under the name `v_rail`, with its limit, then fails the test if the reading is outside.
 
 The example never switches the supply off. [Write a test](../tests/write-a-test.md) shows how a test leaves a real bench safe.

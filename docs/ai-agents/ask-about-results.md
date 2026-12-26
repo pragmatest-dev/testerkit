@@ -2,7 +2,7 @@
 
 At the end, you can have an AI assistant find [runs](../runs/runs.md), show why a unit failed and get the yield. You need an assistant that is [connected to TesterKit](connect-an-agent.md), and saved runs.
 
-The assistant only reads here. No instrument is contacted. PB-100 is a power board, and `v_rail` is its 3.3 V supply rail. The results come from simulated instruments, with one unit, SN105, made to read high. The tool calls are ones that answer the request; your assistant may choose others.
+The assistant only reads here. No instrument is contacted. PB-100 is a power board, and `v_rail` is its 3.3 V supply rail. The results were made without real instruments, with one unit, SN105, set to read high. The tool calls are ones that answer the request; your assistant may choose others.
 
 ## Run search
 

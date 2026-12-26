@@ -2,7 +2,7 @@
 
 At the end you have a test that measures at the pin of a specified property, and results that name the pin and the instrument. You need a [fixture file](wire-a-fixture.md) that wires the pin.
 
-The example adds a test to the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), where the instruments are simulated. Without a file with connections, the test looks like this:
+The example adds a test to the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), where the instruments are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. Without a file with connections, the test looks like this:
 
 ```python
 # tests/test_output.py

@@ -100,7 +100,7 @@ To turn a policy on, write `true`, in `development` too. [Policies](policies.md)
 
 ## Refused runs
 
-What can be known at launch is checked before an instrument is connected. The problems found are listed together, each with its fix. This example asks for simulated instruments and [automatic answers](policies.md#mocks-and-auto-confirm), and leaves out a step:
+What can be known at launch is checked before an instrument is connected. The problems found are listed together, each with its fix. This example asks for mock instruments and [automatic answers](policies.md#mocks-and-auto-confirm), and leaves out a step:
 
 ```bash
 pytest -v --test-profile line --uut-serial PB-0001 --mock-instruments --auto-confirm -k rail

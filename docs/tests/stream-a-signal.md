@@ -2,7 +2,7 @@
 
 At the end of this page, a test and a script each record a voltage over time, and you watch it on a screen as it grows. The samples go to a [channel](../data/channels.md), a named signal with the time of each sample.
 
-The files are those of a copy of the [`09-instrument-streaming` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/09-instrument-streaming), whose multimeter, `dmm`, is simulated.
+The files are those of a copy of the [`09-instrument-streaming` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/09-instrument-streaming), whose driver for the multimeter, `dmm`, is a stand-in class that makes up its readings.
 
 You don't need a stream for the plain readings of a station's instruments. TesterKit already records each one, here in the channel `dmm.voltage`. Use a stream for a value you calculate, or to give a signal a name of its own.
 

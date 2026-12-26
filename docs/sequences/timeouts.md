@@ -39,7 +39,7 @@ Only the time in the test or action itself counts. This time doesn't:
 
 ## Timeout result
 
-Here the simulated multimeter never replied to `rail`:
+Here a stand-in for the multimeter never replied to `rail`:
 
 ```text
 Step Results:
@@ -79,4 +79,4 @@ To avoid this, switch outputs off in a cleanup step or in a fixture's teardown.
 
 - [Failures and errors](failures-and-errors.md): what runs after a timeout.
 - [Setup and cleanup](setup-and-cleanup.md): leave the bench safe.
-- [Control the flow](control-the-flow.md): try a time limit with a simulated instrument.
+- [Control the flow](control-the-flow.md): try a time limit without hardware.

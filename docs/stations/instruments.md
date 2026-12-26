@@ -42,7 +42,7 @@ def test_rail(psu, dmm, verify):
         psu.disable_output()
 ```
 
-**This controls real instruments.** Before you run it, put your own addresses in the station file. Check that 5 V and 0.5 A suit your board, and that the rail settles within the wait. [Simulation](#simulation) shows how to run it without them.
+**This controls real instruments.** Before you run it, put your own addresses in the station file. Check that 5 V and 0.5 A suit your board, and that the rail settles within the wait. [Mocks](#mocks) shows how to run it without them.
 
 `psu` and `dmm` are the names in the station file. For each name there, TesterKit creates a [pytest fixture](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are), which gives the connected instrument to a test that has the name as an argument. `set_voltage` and `measure_dc_voltage` are methods of your own driver classes. [`verify`](../tests/measurements.md) is from TesterKit.
 
@@ -92,9 +92,9 @@ After connecting, TesterKit compares the model that the instrument reports with 
 
 While a test runs, the instruments it takes are [reserved](reservation.md): another test on the same computer that needs one waits. For example, two boards tested side by side can share one multimeter.
 
-## Simulation
+## Mocks
 
-With `pytest --mock-instruments`, TesterKit connects nothing and gives each test a [mock](mocks.md), a stand-in that returns the values in `mock_config`. Every `measure_dc_voltage()` above then returns 3.31. [Outside the `development` phase](../profiles/policies.md#mocks-and-auto-confirm), a run doesn't start with mocks.
+With `pytest --mock-instruments`, TesterKit connects nothing and gives each test a [mock](mocks.md), an object that takes the place of the driver and returns the values in `mock_config`. Every `measure_dc_voltage()` above then returns 3.31. [Outside the `development` phase](../profiles/policies.md#mocks-and-auto-confirm), a run doesn't start with mocks.
 
 ## Recorded data
 

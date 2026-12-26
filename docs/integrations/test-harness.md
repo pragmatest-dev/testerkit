@@ -66,7 +66,7 @@ PYTHONPATH=. python scripts/run_harness.py
 passed 17cee289-8dfd-4634-b758-b0c281ec4252
 ```
 
-**`mock=True` simulates the instruments.** Without it, the script switches on the real supply: check the voltages, the current limit and the settling time for your board first. `connect` opens a [bench session](../runs/bench-sessions.md). With real instruments, `PYTHONPATH=.` is needed so that the station finds drivers in the project folder. On Windows, set the variable first.
+**`mock=True` replaces the instruments with [mocks](../stations/mocks.md), which return the values in the station file.** Without `mock=True`, the script switches on the real supply: check the voltages, the current limit and the settling time for your board first. `connect` opens a [bench session](../runs/bench-sessions.md). With real instruments, `PYTHONPATH=.` is needed so that the station finds drivers in the project folder. On Windows, set the variable first.
 
 ## Vectors
 

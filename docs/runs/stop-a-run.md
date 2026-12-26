@@ -21,7 +21,7 @@ cleanup:
     action: tests/test_board.py::test_power_off
 ```
 
-The `test_` functions are your own code. A `test` judges the unit. An `action` only does something, such as switching the supply on. The supply is simulated.
+The `test_` functions are your own code. A `test` judges the unit. An `action` only does something, such as switching the supply on. No real supply was used for the output on this page.
 
 Without a sequence, use a [pytest fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html#yield-fixtures-recommended), a function that prepares something a test needs. The code after its `yield` runs when the test ends or is stopped, but not if the stop comes before the `yield`.
 

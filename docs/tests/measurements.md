@@ -14,7 +14,7 @@ def test_rail_within_spec(verify, psu, dmm) -> None:
     verify("v_rail", dmm.measure_dc_voltage(), limit=V_RAIL)
 ```
 
-[pytest](https://docs.pytest.org/en/stable/), a testing library, runs the test. `psu` and `dmm` are the power supply and the multimeter, which the example defines in `conftest.py`, pytest's file for shared definitions, and simulates. `V_RAIL` is the limit. `verify` is an [argument](tests.md#arguments) that TesterKit provides. The tests here leave the supply on; [Write a test](write-a-test.md) shows a safe end.
+[pytest](https://docs.pytest.org/en/stable/), a testing library, runs the test. `psu` and `dmm` are the power supply and the multimeter, which the example defines in `conftest.py`, pytest's file for shared definitions. Both are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. `V_RAIL` is the limit. `verify` is an [argument](tests.md#arguments) that TesterKit provides. The tests here leave the supply on; [Write a test](write-a-test.md) shows a safe end.
 
 With Python's `assert` alone, the test can fail but no measurement is saved. `verify` saves the value and fails the test if it is outside the limit. `assert` fits a check without a number, such as a firmware version.
 
@@ -27,7 +27,7 @@ Measurements:
   v_rail: 3.31 V [passed]  limit 3.2 to 3.4
 ```
 
-With the simulated multimeter set to 3.12 V:
+With the mock multimeter set to 3.12 V:
 
 ```text
 Measurements:

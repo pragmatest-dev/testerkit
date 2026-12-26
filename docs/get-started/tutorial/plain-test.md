@@ -6,7 +6,7 @@ You write a test for a power board that makes 3.3 V from 5 V, using only pytest.
 
 The project `first_board` has an example test that already uses TesterKit. Delete `tests/test_example.py`. You replace `tests/conftest.py` below, and write a new test.
 
-Nothing in lessons 1 to 7 touches hardware. The instruments are simulated with [`MagicMock`](https://docs.python.org/3/library/unittest.mock.html#unittest.mock.MagicMock), an object from Python's standard library that accepts any call and returns the values you give it.
+Nothing in lessons 1 to 7 touches hardware. The instruments are [mocks](../../stations/mocks.md). A mock is an object that takes the place of a driver, the code that talks to an instrument. It returns the values you gave it. These are made with [`MagicMock`](https://docs.python.org/3/library/unittest.mock.html#unittest.mock.MagicMock) from Python's standard library, which accepts any call.
 
 ## The test
 
@@ -121,5 +121,5 @@ TesterKit saved that the tests ran. It has no readings, because `assert` doesn't
 ## Related pages
 
 - [Tests](../../tests/tests.md): what TesterKit adds to a pytest test.
-- [Mocks](../../stations/mocks.md): TesterKit's own simulated instruments.
+- [Mocks](../../stations/mocks.md): TesterKit's own way to make them.
 - [`01-vanilla`](https://github.com/pragmatest-dev/testerkit/tree/main/examples/01-vanilla): a similar project to download.

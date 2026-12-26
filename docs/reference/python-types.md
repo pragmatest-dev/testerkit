@@ -118,7 +118,7 @@ The outcome of a measurement, step or run. Each equals its text: `Outcome.PASSED
 
 `Mock(cls, **values)`
 
-A stand-in for an instrument: an object that `isinstance` accepts as your driver class `cls` and that opens no connection. The class's own `__init__` doesn't run, so attributes set there don't exist.
+A mock: an object that takes the place of a driver and returns the values you gave it. `isinstance` accepts it as your driver class `cls`, and it opens no connection. The class's own `__init__` doesn't run, so attributes set there don't exist.
 
 Each keyword names a method or property of the class. Its value decides the reply:
 

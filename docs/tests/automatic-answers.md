@@ -24,7 +24,7 @@ steps:
     auto_answer: "green"
 ```
 
-The file is added to the [`04-sequence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/04-sequence). `rail_within_spec` runs a test from the example, which checks a simulated 3.3 V supply rail. The other steps are prompts. `seat_board` has no `prompt_type`, so it is a `confirm` prompt, which only asks to confirm.
+The file is added to the [`04-sequence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/04-sequence). `rail_within_spec` runs a test from the example, which checks a 3.3 V supply rail with mock instruments. The other steps are prompts. `seat_board` has no `prompt_type`, so it is a `confirm` prompt, which only asks to confirm.
 
 Run it without an operator:
 
@@ -106,12 +106,12 @@ A [rehearsal](../profiles/rehearsals.md), which applies another phase's rules bu
 
 ## Agent answers
 
-An [AI agent](../ai-agents/agent-runs.md) that starts a run with TesterKit's tools for agents can use auto-confirm only when [simulated instruments](../stations/mocks.md) are switched on for the whole run. Otherwise the run doesn't start.
+An [AI agent](../ai-agents/agent-runs.md) that starts a run with TesterKit's tools for agents can use auto-confirm only when [mock instruments](../stations/mocks.md) are switched on for the whole run. Otherwise the run doesn't start.
 
 With auto-confirm off, an agent can answer a run's open prompts:
 
-- **An answer a person gave it** is accepted with simulated and real instruments, and is saved as the operator's.
-- **An answer it chose itself** is accepted only when simulated instruments are switched on for the whole run, and is saved as the agent's. Otherwise the prompt stays open.
+- **An answer a person gave it** is accepted with mock and real instruments, and is saved as the operator's.
+- **An answer it chose itself** is accepted only when mock instruments are switched on for the whole run, and is saved as the agent's. Otherwise the prompt stays open.
 
 ## Related pages
 

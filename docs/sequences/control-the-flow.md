@@ -1,10 +1,10 @@
 # Control the flow
 
-You'll change one sequence in small edits: its order, a dependency, a stop after a failure and a time limit. You need a [project](../configuration/projects.md) with TesterKit installed. The instruments are simulated, so no hardware is needed.
+You'll change one sequence in small edits: its order, a dependency, a stop after a failure and a time limit. You need a [project](../configuration/projects.md) with TesterKit installed. No hardware is needed, because two small classes stand in for the instruments.
 
 ## Order
 
-In an empty project, create these files. The first simulates a multimeter and a supply. The rail is too low on purpose:
+In an empty project, create these files. The first has the classes that stand in for a multimeter and a supply. The rail is too low on purpose:
 
 ```python
 # conftest.py

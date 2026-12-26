@@ -33,7 +33,7 @@ steps:
         callable: "limits.ripple_limit"
 ```
 
-`ripple` is the name of the [measurement](../tests/measurements.md) that `tests/test_ripple.py` takes with `verify("ripple", ...)`. [Vary a limit](vary-a-limit.md#sequence-bands) shows the test and its simulated instruments. Each reading is saved with the limit worked out for it:
+`ripple` is the name of the [measurement](../tests/measurements.md) that `tests/test_ripple.py` takes with `verify("ripple", ...)`. [Vary a limit](vary-a-limit.md#sequence-bands) shows the test and the classes that stand in for its instruments. Each reading is saved with the limit worked out for it:
 
 ```text
 Measurements:

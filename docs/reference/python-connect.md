@@ -23,7 +23,7 @@ with connect("bench_01", mock=True) as station:
     print(sorted(station.instruments))
 ```
 
-`bench_01` is the station file of the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments). **`mock=True` simulates the instruments. Without it, the program controls whatever answers at the addresses in the file.** Check them, and change 5 V, 0.5 A and the settling time to what your unit needs. It prints:
+`bench_01` is the station file of the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments). **`mock=True` replaces the instruments with [mocks](../stations/mocks.md). Without it, the program controls whatever answers at the addresses in the file.** Check them, and change 5 V, 0.5 A and the settling time to what your unit needs. It prints:
 
 ```text
 3.31
@@ -38,7 +38,7 @@ with connect("bench_01", mock=True) as station:
 |---|---|
 | `station` | the name of the station file; left out, `default_station` in `testerkit.yaml` |
 | `data_dir` | where to save; left out, the project's [data directory](../data/data-directory.md) |
-| `mock` | `True` simulates every instrument |
+| `mock` | `True` replaces every instrument with a mock |
 
 Returns a station connection. A `with` block starts and stops it. Without one, call `start()` and `stop()`.
 
@@ -121,7 +121,7 @@ A [reservation](../stations/reservation.md) keeps other TesterKit programs on th
 Resource 'SIM::1::INSTR' in use by PID 1274872 (station_definition='bench_sim', role='dmm', since 2026-12-26T07:52:37.870580+00:00)
 ```
 
-A simulated instrument is never in use.
+A mock is never in use.
 
 ### `station.reserve`
 

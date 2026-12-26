@@ -6,7 +6,7 @@ TesterKit calculates it from the saved runs when you ask. For a single unit, sta
 
 ## Available metrics
 
-Ten boards of part PB-100 were tested in the [phase](../profiles/phases.md) `production`, the stage of testing they are in. Two were tested again. The readings come from simulated instruments:
+Ten boards of part PB-100 were tested in the [phase](../profiles/phases.md) `production`, the stage of testing they are in. Two were tested again. The readings were made without real instruments:
 
 ```bash
 testerkit metrics summary --test-phase production

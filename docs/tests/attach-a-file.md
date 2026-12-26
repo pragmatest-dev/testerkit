@@ -2,9 +2,9 @@
 
 At the end of this page, a photo, a log and a file of your own format are saved with the run, and you can open them on its page. [Inputs and outputs](inputs-and-outputs.md) explains `observe`, which saves them. For an oscilloscope trace, use a [waveform](capture-a-waveform.md), which you can plot.
 
-The files are those of a copy of the [`10-artifacts-and-byte-streams` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/10-artifacts-and-byte-streams), which simulates a power supply and a camera.
+The files are those of a copy of the [`10-artifacts-and-byte-streams` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/10-artifacts-and-byte-streams), where Python code stands in for a power supply and a camera.
 
-Two of the tests use the supply through `powered_psu`, the fixture from [Write a test](write-a-test.md#safe-exit) that switches it off, also after an error. Create a `conftest.py` with it, starting with `import time` and `import pytest`. The example's simulated supply lacks three functions that the fixture calls:
+Two of the tests use the supply through `powered_psu`, the fixture from [Write a test](write-a-test.md#safe-exit) that switches it off, also after an error. Create a `conftest.py` with it, starting with `import time` and `import pytest`. The example's supply class lacks three functions that the fixture calls:
 
 ```python
 # drivers/psu.py (excerpt)

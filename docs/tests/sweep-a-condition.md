@@ -2,7 +2,7 @@
 
 At the end of this page, a test checks a 3.3 V rail over a range of input voltages, set in code or in a sequence. Read [Sweeps](sweeps.md) first; it explains vectors, layers and who loops.
 
-Work in a copy of the [`02-verify` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/02-verify), which simulates its instruments. Add the `powered_psu` fixture and `tests/test_output_voltage.py` from [Write a test](write-a-test.md#safe-exit). The fixture switches the supply off after each test.
+Work in a copy of the [`02-verify` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/02-verify), whose instruments are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. Add the `powered_psu` fixture and `tests/test_output_voltage.py` from [Write a test](write-a-test.md#safe-exit). The fixture switches the supply off after each test.
 
 ## Marker
 
@@ -125,7 +125,7 @@ steps:
     test: tests/test_output_voltage.py::test_output_voltage
 ```
 
-With `measure_dc_voltage=3.12` for the simulated multimeter in `conftest.py`, `testerkit show` with the run's ID prints, in part:
+With `measure_dc_voltage=3.12` for the mock multimeter in `conftest.py`, `testerkit show` with the run's ID prints, in part:
 
 ```text
 Step Results:

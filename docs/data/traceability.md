@@ -55,7 +55,7 @@ The run has one entry for each role of the station. This is the multimeter of th
 
 In `identity_source` and `cal_source`, `reported` means the instrument's driver gave the value. `config` means it comes from your files: the serial number from the station, the calibration from an [asset file](../stations/assets.md), the record of one physical instrument. `none` means it is not known.
 
-A simulated instrument has `mocked` true, and no serial number or calibration from your files.
+A [mock](../stations/mocks.md), an object that takes the place of a driver and returns the values you gave it, has `mocked` true, and no serial number or calibration from your files.
 
 ## Operator
 

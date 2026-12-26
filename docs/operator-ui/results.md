@@ -12,9 +12,9 @@ Each row is a [run](../runs/runs.md): **Outcome**, **Serial**, **Part Number**, 
 
 The list updates when a run starts or ends.
 
-### Simulated runs
+### Runs with mocks
 
-**No screen marks a run with simulated instruments.** A pass made with **Mock Hardware** checked looks like a real one here. Simulated runs are always in the `development` phase, but `development` can also have runs with real instruments. To find out, open the run's `run_config.json` on the [Files](files.md) screen: it lists `--mock-instruments` for a run launched with the box checked.
+**No screen marks a run with [mocks](../stations/mocks.md).** Mocks take the place of the instruments and return preset values. A pass made with **Mock Hardware** checked looks like a real one here. Runs with mocks are always in the `development` phase, but `development` can also have runs with real instruments. To find out, open the run's `run_config.json` on the [Files](files.md) screen: it lists `--mock-instruments` for a run launched with the box checked.
 
 ## Actions
 

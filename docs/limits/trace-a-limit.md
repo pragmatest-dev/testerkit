@@ -2,7 +2,7 @@
 
 You find the limit that judged a reading and the file it was written in. You need the id of a run, from `testerkit runs`, and to know what a [limit](limits.md) is.
 
-The run here is from the [`05-part-spec` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/05-part-spec), with simulated instruments. It was started with `pytest --test-profile tight --uut-serial SN001`. The profile isn't in the example:
+The run here is from the [`05-part-spec` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/05-part-spec), with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. It was started with `pytest --test-profile tight --uut-serial SN001`. The profile isn't in the example:
 
 ```yaml
 # profiles/tight.yaml

@@ -8,7 +8,7 @@ A measurement is one reading with a verdict. A channel keeps the readings around
 
 ## Channel
 
-The [`09-instrument-streaming` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/09-instrument-streaming) reads a simulated multimeter 50 times a second. Shortened, its script is:
+The [`09-instrument-streaming` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/09-instrument-streaming) reads a multimeter 50 times a second. A class in the example stands in for the instrument. Shortened, its script is:
 
 ```python
 # scripts/live_dmm_monitor.py (shortened)

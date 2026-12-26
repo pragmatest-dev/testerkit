@@ -1,6 +1,6 @@
 # Datasheet to tests
 
-At the end, an AI assistant has turned a product's datasheet into a test that runs on simulated instruments and, if you want, into a part, a station and more. You need an assistant that is [connected to TesterKit](connect-an-agent.md) and the datasheet as a file.
+At the end, an AI assistant has turned a product's datasheet into a test that runs with [mocks](../stations/mocks.md) and, if you want, into a part, a station and more. A mock is an object that takes the place of a driver and returns the values you gave it. You need an assistant that is [connected to TesterKit](connect-an-agent.md) and the datasheet as a file.
 
 The assistant follows a fixed workflow from the [`testerkit-datasheets` skill](skills.md). It asks for your approval, and you can stop when you have what you need.
 
@@ -27,7 +27,7 @@ The assistant first shows the part number, pins and characteristics it found, an
 
 | Stage | You get |
 |---|---|
-| One test | `tests/test_buck_3v3.py` with the limits in the code, and simulated instruments in `tests/conftest.py` |
+| One test | `tests/test_buck_3v3.py` with the limits in the code, and mock instruments in `tests/conftest.py` |
 | Sequence | the limits in `sequences/buck_3v3.yaml`, where you can change them without code |
 | Part | `parts/buck_3v3.yaml` with the datasheet's characteristics, so that limits can refer to them |
 | Station | a file for each instrument in `instruments/` and one for the bench in `stations/`, for real hardware |
@@ -54,7 +54,7 @@ def test_rail_within_spec(verify, psu, dmm):
         psu.disable_output()
 ```
 
-`verify` comes from TesterKit and judges and saves a reading. `psu` and `dmm` are the simulated supply and multimeter from `conftest.py`. A pass says nothing about a real board, because the simulated multimeter returns a value the assistant chose.
+`verify` comes from TesterKit and judges and saves a reading. `psu` and `dmm` are the mock supply and multimeter from `conftest.py`. A pass says nothing about a real board, because the mock multimeter returns a value the assistant chose.
 
 **The workflow's own pattern sets no current limit, doesn't wait and leaves the supply on,** so name these points in your request.
 
@@ -64,7 +64,7 @@ def test_rail_within_spec(verify, psu, dmm):
 
 The assistant waits for you before it saves the test, the sequence, the part, the station and a profile. In the station stage it writes the instrument files before it asks. A stage you decline is skipped, and the next one is still offered.
 
-In the station stage, the assistant removes the simulated instruments from `conftest.py`, because the station now provides `psu` and `dmm`. **From then on, a role without `mock: true` is a real instrument,** unless instruments are simulated for the whole run. It needs a [driver](../stations/drivers.md) that you bring. Do the [review](#review) before the next run.
+In the station stage, the assistant removes the mock instruments from `conftest.py`, because the station now provides `psu` and `dmm`. **From then on, a role without `mock: true` is a real instrument,** unless instruments are mocked for the whole run. It needs a [driver](../stations/drivers.md) that you bring. Do the [review](#review) before the next run.
 
 ## Review
 

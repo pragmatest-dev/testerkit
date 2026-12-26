@@ -51,7 +51,7 @@ cleanup:
 
 ## Unmet requirement
 
-If a required step ended in any other way, the step is skipped, and the reason is saved. In this run, the simulated multimeter read 3.05 V at `rail`:
+If a required step ended in any other way, the step is skipped, and the reason is saved. In this run, a stand-in for the multimeter read 3.05 V at `rail`:
 
 ```text
 Step Results:

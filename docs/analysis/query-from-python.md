@@ -17,7 +17,7 @@ Start your script in the project folder. That is how the classes find the projec
 
 ## Runs
 
-The runs on this page are of a 3.3 V power board with simulated instruments. This script lists the latest ones, then the steps of a failed one:
+The runs on this page are of a 3.3 V power board, tested without real instruments. This script lists the latest ones, then the steps of a failed one:
 
 ```python
 # scripts/failed_steps.py

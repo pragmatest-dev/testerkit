@@ -53,7 +53,7 @@ What stops the real run stops the rehearsal too, such as a file that isn't commi
 
 ## Development override
 
-`--test-phase development` keeps the profile's limits and steps and drops production's policies. Use it while the tests are changing: the files don't have to be committed, the serial number can be missing, and instruments can be [simulated](../stations/mocks.md).
+`--test-phase development` keeps the profile's limits and steps and drops production's policies. Use it while the tests are changing: the files don't have to be committed, the serial number can be missing, and instruments can be [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values.
 
 `development` is the only phase you can switch a profile to.
 

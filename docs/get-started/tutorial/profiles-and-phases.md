@@ -1,6 +1,6 @@
 # 7. Profiles and phases
 
-You run one sequence with different limits, and keep production results apart from the rest. You need the project from [lesson 6](station-and-fixture.md). The instruments are still simulated.
+You run one sequence with different limits, and keep production results apart from the rest. You need the project from [lesson 6](station-and-fixture.md). The instruments are still [mocks](../../stations/mocks.md).
 
 ## Starting point
 
@@ -92,7 +92,7 @@ ERROR: phase 'production': the run does not start:
   - requirement 'files_committed' (built in): the test files are not committed: not in a git repository with a commit. Fix: commit them, or set `files_committed: false` under phases.production in testerkit.yaml
 ```
 
-"Requirement" means a policy. A production result from a simulated meter would say nothing about the board, so mocks run only in `development`. You fix both points in the next lesson.
+"Requirement" means a policy. A production result from a mock meter would say nothing about the board, so mocks run only in `development`. You fix both points in the next lesson.
 
 ## Rehearsal
 

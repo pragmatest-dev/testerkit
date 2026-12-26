@@ -33,7 +33,7 @@ Measurements:
   v_in: 5 V [done]
 ```
 
-The tests check a 3.3 V supply board, the unit under test (UUT), with simulated instruments. They run without a [sequence](../sequences/sequences.md), a file that lists the steps in order, so `test_burn_in` still starts after the error in `test_ripple`.
+The tests check a 3.3 V supply board, the unit under test (UUT), with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. They run without a [sequence](../sequences/sequences.md), a file that lists the steps in order, so `test_burn_in` still starts after the error in `test_ripple`.
 
 ## Judged outcomes
 

@@ -2,7 +2,7 @@
 
 You link the limit of a 3.3 V rail to the part, so that the limit follows the specification. You need a [sequence](../sequences/sequences.md) with a step that measures the rail, and to know what a [spec limit](spec-limits.md) is.
 
-The files are from the [`05-part-spec` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/05-part-spec), shortened here. `mock_instruments: true` in its `testerkit.yaml` and `--mock-instruments` in its `pytest.ini` simulate the instruments; the simulated rail is 3.31 V. Work in a copy. For a real bench, remove both settings and put your own drivers and addresses in `conftest.py`.
+The files are from the [`05-part-spec` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/05-part-spec), shortened here. `mock_instruments: true` in its `testerkit.yaml` and `--mock-instruments` in its `pytest.ini` replace the instruments with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values; the rail always reads 3.31 V. Work in a copy. For a real bench, remove both settings and put your own drivers and addresses in `conftest.py`.
 
 ## Characteristic
 

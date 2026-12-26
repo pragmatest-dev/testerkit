@@ -2,7 +2,7 @@
 
 At the end of this page you have a sequence that gives the operator instructions, asks questions and saves the answers. It relies on [Prompts](prompts.md), which explains the types of prompt and how an answer is judged, and on [Sequences](../sequences/sequences.md).
 
-The files here are additions to a copy of the [`04-sequence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/04-sequence), which simulates a power supply and a multimeter.
+The files here are additions to a copy of the [`04-sequence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/04-sequence), which has a power supply and a multimeter. Both are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values.
 
 ## Prompt step
 
@@ -61,7 +61,7 @@ def test_reset_line(prompt, measure, dmm) -> None:
     measure("reset_line", dmm.measure_dc_voltage(), unit="V")
 ```
 
-`prompt`, `measure` and `dmm` are [fixtures](tests.md#arguments), which pytest passes to the test. The first two are from TesterKit. `dmm`, the simulated multimeter, is defined in the example's `conftest.py`. `prompt("hold_reset")` shows the message, waits and returns the answer. A prompt that the test never asks for is not shown, and nothing reports it.
+`prompt`, `measure` and `dmm` are [fixtures](tests.md#arguments), which pytest passes to the test. The first two are from TesterKit. `dmm`, the mock multimeter, is defined in the example's `conftest.py`. `prompt("hold_reset")` shows the message, waits and returns the answer. A prompt that the test never asks for is not shown, and nothing reports it.
 
 An entry under `prompts` takes the same settings as the `prompt` of a step, such as `prompt_type` and `limit`. To keep the message beside the test instead, use the [marker](prompts.md#prompts-in-tests) `testerkit_prompts`, a label above the test.
 

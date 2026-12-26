@@ -18,7 +18,7 @@ def test_rail_within_spec(verify, psu, dmm) -> None:
     verify("v_rail", dmm.measure_dc_voltage())
 ```
 
-- The arguments are [pytest fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are), functions that prepare something a test needs. `psu` and `dmm`, a simulated power supply and multimeter, are defined in [`conftest.py`](https://docs.pytest.org/en/stable/reference/fixtures.html#conftest-py-sharing-fixtures-across-multiple-files), the file for shared fixtures.
+- The arguments are [pytest fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are), functions that prepare something a test needs. `psu` and `dmm`, a [mock](../stations/mocks.md) power supply and multimeter, are defined in [`conftest.py`](https://docs.pytest.org/en/stable/reference/fixtures.html#conftest-py-sharing-fixtures-across-multiple-files), the file for shared fixtures. A mock takes the place of a driver and returns preset values.
 - `verify` comes from TesterKit. It saves the reading, 3.31 V, as `v_rail` and compares it with the limit of that name.
 
 A marker can also be on a test class, for all its tests.

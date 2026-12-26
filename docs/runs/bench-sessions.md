@@ -6,7 +6,7 @@ A bench session is a connection from your own Python code to the instruments of 
 
 ## Bench session
 
-This works in the [`09-instrument-streaming` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/09-instrument-streaming), whose multimeter is simulated:
+This works in the [`09-instrument-streaming` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/09-instrument-streaming), where a class stands in for the multimeter:
 
 ```python
 from testerkit import connect
@@ -33,7 +33,7 @@ KeyError: "Instrument role 'psu' not found in station 'bench_01'. Available: ['d
 
 At the end of the block, also after an error or Ctrl-C, TesterKit calls `disconnect()` on each connected driver, or `close()` if it has no `disconnect()`. **An output stays on unless your driver or your script switches it off.** A process ended with `kill -9` or in the Windows Task Manager disconnects nothing.
 
-`connect("bench_01", mock=True)` replaces every instrument with a [mock](../stations/mocks.md), a stand-in without hardware. The setting `mock_instruments` in `testerkit.yaml` applies to test runs and not to `connect()`: without `mock=True`, a script uses the real instruments, except a role with `mock: true` in the station file.
+`connect("bench_01", mock=True)` replaces every instrument with a [mock](../stations/mocks.md), an object that takes the place of a driver and returns the values you gave it. The setting `mock_instruments` in `testerkit.yaml` applies to test runs and not to `connect()`: without `mock=True`, a script uses the real instruments, except a role with `mock: true` in the station file.
 
 ## Recorded data
 

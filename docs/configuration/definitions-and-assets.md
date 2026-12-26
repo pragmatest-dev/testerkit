@@ -61,7 +61,7 @@ location: Bay 3
 
 `instrument` names the definition. The asset also applies to `bench_psu`, which builds on `generic_psu`. A role without a `definition` gets no asset.
 
-When a run connects a supply that reports this serial number, TesterKit finds the asset and saves the calibration with the run. A due date that the driver itself reports is saved instead of the asset's. After the asset's due date, the run [warns or stops](../stations/calibration.md). The example's runs save no calibration, because its instruments are [simulated](../stations/mocks.md).
+When a run connects a supply that reports this serial number, TesterKit finds the asset and saves the calibration with the run. A due date that the driver itself reports is saved instead of the asset's. After the asset's due date, the run [warns or stops](../stations/calibration.md). The example's runs save no calibration, because its instruments are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values.
 
 Every asset needs a serial number. For an instrument, write exactly what it reports. If it reports none, choose any text, and set it as the role's `serial_number` in the station file or the station's asset. Put digits in quotes, or YAML reads a number. The file name is free.
 

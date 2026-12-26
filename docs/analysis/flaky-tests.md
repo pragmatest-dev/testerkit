@@ -6,7 +6,7 @@ A run is `passed` if the last attempt of each step passed. The list of runs ther
 
 ## Retried steps
 
-`testerkit show` prints every attempt of a step. This run of a power board passed, but the ripple on its supply rail was over the limit the first time. The output is shortened, and the instruments are simulated:
+`testerkit show` prints every attempt of a step. This run of a power board passed, but the ripple on its supply rail was over the limit the first time. The output is shortened, and the readings were made without real instruments:
 
 ```bash
 testerkit show e222bd09-eaa3

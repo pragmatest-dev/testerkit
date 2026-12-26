@@ -15,14 +15,14 @@ The Launch Test screen starts a run from the browser. Open it at `/launch`. The 
 | **Test Path** | Only the tests in this folder. You can't pick a single file. |
 | **Station** | The bench. Lists the stations that fit the part, and the one the run would choose. If none fits, it lists all of them and says so. |
 | **Profile** | The [profile](../profiles/profiles.md). With **(none)**, the project's default profile applies. |
-| **Mock Hardware** | Simulated instruments. |
+| **Mock Hardware** | The instruments are [mocks](../stations/mocks.md), objects that take the place of drivers and return preset values. |
 | **Operator** | Your name. |
 
 The project's [required inputs](../runs/required-inputs.md) follow as extra fields. The run asks for those you leave empty.
 
 **Station** starts with the one the run would choose, and the reason, such as "Bench 01 (default_station)".
 
-**Mock Hardware** starts as the run would set it, and follows the profile until you change it. **Unchecked, the run controls the real instruments.** Checked, the unit isn't tested, and [Results](results.md#simulated-runs) doesn't mark the run as simulated.
+**Mock Hardware** starts as the run would set it, and follows the profile until you change it. **Unchecked, the run controls the real instruments.** Checked, the unit isn't tested, and [Results](results.md#runs-with-mocks) doesn't mark the run as one with mocks.
 
 ## Actions
 

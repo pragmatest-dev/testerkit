@@ -60,7 +60,7 @@ ERROR: phase 'development': the run does not start:
 pytest --fixture two_up --uut-serials left=SN001,right=SN002 --mock-instruments
 ```
 
-`--mock-instruments` simulates the instruments with the values in your [station file](../stations/run-without-hardware.md). Leave it out to measure the real boards. To see that your test passes the channel on, simulate a different value for each:
+`--mock-instruments` replaces the instruments with [mocks](../stations/mocks.md), which return the values in your [station file](../stations/run-without-hardware.md#mock-values). Leave it out to measure the real boards. To see that your test passes the channel on, give the mock a different value for each:
 
 ```yaml
 # stations/bench_01.yaml (under instruments:)

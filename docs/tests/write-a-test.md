@@ -2,7 +2,7 @@
 
 At the end of this page, a test applies 5 V to a board, judges its 3.3 V rail and switches the supply off, also when the test fails. You need TesterKit [installed](../get-started/quickstart.md), and the idea of a [test and its arguments](tests.md).
 
-Work in a copy of the [`02-verify` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/02-verify). It simulates its instruments, so nothing on your bench is switched on.
+Work in a copy of the [`02-verify` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/02-verify). Its instruments are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values, so nothing on your bench is switched on.
 
 ## Test file
 
@@ -96,7 +96,7 @@ Measurements:
   output_voltage: 3.31 V [passed]  limit 3.2 to 3.4
 ```
 
-The run is simulated because the example has `mock_instruments: true` in `testerkit.yaml` and `--mock-instruments` in `pytest.ini`. **In a project with neither, plain `pytest` uses the real instruments.**
+The run uses mocks because the example has `mock_instruments: true` in `testerkit.yaml` and `--mock-instruments` in `pytest.ini`. **In a project with neither, plain `pytest` uses the real instruments.**
 
 Before you use real instruments, put your own [drivers](../stations/bring-a-driver.md) and addresses in place of the example's. Check that 5 V and 0.5 A suit your board, and that the rail settles within the wait. Then add `--no-mock-instruments` to the `pytest` command.
 

@@ -33,7 +33,7 @@ def test_rail(dmm, verify, channel):
 - `verify` is a fixture from TesterKit. It saves the reading as `v_rail` and compares it with the step's limit of that name.
 - `channel` gets its value from the step's `params`.
 
-With simulated instruments, the saved run shows for these steps:
+With stand-ins for the instruments, the saved run shows for these steps:
 
 ```text
 Step Results:

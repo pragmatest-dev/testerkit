@@ -1,6 +1,6 @@
 # 5. The part
 
-You write the specification of the board in a file, and let the limit follow it. You need the project from [lesson 4](sequence.md). The instruments are still simulated.
+You write the specification of the board in a file, and let the limit follow it. You need the project from [lesson 4](sequence.md). The instruments are still [mocks](../../stations/mocks.md).
 
 ## Starting point
 

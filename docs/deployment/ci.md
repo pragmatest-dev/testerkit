@@ -31,7 +31,7 @@ No station file names the CI server, so the run uses `default_station` from `tes
 
 ## Mocks
 
-`--mock-instruments` replaces every instrument of the station with a [mock](../stations/mocks.md), a simulated instrument that returns the values in the station file. On the command line, it overrides the setting in `testerkit.yaml` and in the profile. An instrument that your own `conftest.py` creates is replaced only if that code [asks for it](../stations/mocks.md#mock).
+`--mock-instruments` replaces every instrument of the station with a [mock](../stations/mocks.md), an object that takes the place of a driver and returns the values in the station file. On the command line, it overrides the setting in `testerkit.yaml` and in the profile. An instrument that your own `conftest.py` creates is replaced only if that code [asks for it](../stations/mocks.md#mock).
 
 **A mocked run doesn't load your drivers.** With a misspelled driver in the station file, it still passes. `testerkit validate` loads them and finds the mistake:
 

@@ -28,7 +28,7 @@ Read [Tests](../tests/tests.md) first. Tests that create their instruments in co
   - [Find instruments](find-instruments.md): what this computer can see.
 - [Identity checks](identity-checks.md): is it the right instrument?
 - [Reservation](reservation.md): one instrument, several runs.
-- [Mocks](mocks.md): simulated instruments.
+- [Mocks](mocks.md): objects that take the place of drivers and return the values you gave them.
   - [Run without hardware](run-without-hardware.md): test on any computer.
 - [Instrument definitions](instrument-definitions.md): a model and what it can do.
   - [Write a definition](write-a-definition.md): from the datasheet to a file.

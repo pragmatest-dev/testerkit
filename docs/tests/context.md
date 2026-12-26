@@ -57,7 +57,7 @@ def supply(context, psu):
     return psu
 ```
 
-`psu` is the simulated power supply of the example. `vin`, the input voltage, comes from a [sweep](sweeps.md), which runs a test under several conditions, or from a [parameter](../sequences/parameters.md) in a sequence. When neither sets it, `get_param` gives 5.0, and `None` without the second value. In a test that loops over the sweep itself with `vectors`, the fixture runs before the loop and gets 5.0.
+`psu` is the example's power supply. It is a [mock](../stations/mocks.md), an object that takes the place of a driver and returns preset values. `vin`, the input voltage, comes from a [sweep](sweeps.md), which runs a test under several conditions, or from a [parameter](../sequences/parameters.md) in a sequence. When neither sets it, `get_param` gives 5.0, and `None` without the second value. In a test that loops over the sweep itself with `vectors`, the fixture runs before the loop and gets 5.0.
 
 ## Limits
 
@@ -106,7 +106,7 @@ def test_rail_repeated(context, measure, psu, dmm, vin: float, reading: int) -> 
     measure("v_rail", dmm.measure_dc_voltage(), unit="V")
 ```
 
-`dmm` is the simulated multimeter, and `measure` saves a number without judging it. The marker `testerkit_sweeps` runs the test for each `vin`, and within it for each `reading`, a counter. The examples here leave the supply on; [Write a test](write-a-test.md) shows a safe end.
+`dmm` is the mock multimeter, and `measure` saves a number without judging it. The marker `testerkit_sweeps` runs the test for each `vin`, and within it for each `reading`, a counter. The examples here leave the supply on; [Write a test](write-a-test.md) shows a safe end.
 
 ```text
 Setting 5.0 V

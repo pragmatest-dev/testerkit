@@ -6,7 +6,7 @@ You don't choose a store. TesterKit picks it from what you record, as the table 
 
 ## Store contents
 
-The [`10-artifacts-and-byte-streams` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/10-artifacts-and-byte-streams) runs one test with a simulated power supply. The test takes a photo, writes a log while it reads the supply, and checks the average voltage. After one run, the data directory holds:
+The [`10-artifacts-and-byte-streams` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/10-artifacts-and-byte-streams) runs one test with a class that stands in for the power supply. The test takes a photo, writes a log while it reads the supply, and checks the average voltage. After one run, the data directory holds:
 
 ```text
 data/

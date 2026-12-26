@@ -26,7 +26,7 @@ with connect("bench_01", mock=True) as station:
     print(log.uri.rsplit("/", 1)[-1])
 ```
 
-`bench_01` is a station file, and `mock=True` simulates its instruments. The program doesn't use them. It prints:
+`bench_01` is a station file, and `mock=True` replaces its instruments with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. The program doesn't use them. It prints:
 
 ```text
 [0.041, 0.042, 0.043]

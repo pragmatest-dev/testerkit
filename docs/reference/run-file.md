@@ -97,7 +97,7 @@ The column `instruments` is a list. The `run` row has every instrument, the othe
 | `resource_name`, `protocol` | its [address](../stations/addresses.md) |
 | `manufacturer`, `model`, `serial_number`, `firmware`, `identity_source` | its identity and where that came from |
 | `cal_last`, `cal_due`, `cal_certificate`, `cal_lab`, `cal_source` | its [calibration](../stations/calibration.md) |
-| `mocked`, `connected` (bool) | whether it was [simulated](../stations/mocks.md), and whether it was connected |
+| `mocked`, `connected` (bool) | whether it was a [mock](../stations/mocks.md), and whether it was connected |
 
 ## Reading the file
 

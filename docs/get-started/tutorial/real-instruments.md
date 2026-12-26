@@ -6,7 +6,7 @@ You connect the project to a real multimeter and a real power supply, and make a
 
 ## Starting point
 
-The instruments are simulated: in `conftest.py` after the Quickstart, or in the station file after lesson 7.
+The instruments are [mocks](../../stations/mocks.md): in `conftest.py` after the Quickstart, or in the station file after lesson 7.
 
 ## Drivers
 
@@ -106,7 +106,7 @@ E       testerkit.execution.verify.LimitFailure: v_rail = 0.0002 V fails limit 3
 
 This failure is what you want to see: the meter answered, with a reading near 0 V. If the meter doesn't answer, the test stops with an error instead, and no reading is saved. Now power your board from its own supply, connect the meter to its 3.3 V rail, and run again. For another voltage, change the limit in `tests/test_example.py`.
 
-[Lesson 1](plain-test.md) continues from here. It replaces `conftest.py` with simulated instruments, so keep `drivers/bench.py` for later.
+[Lesson 1](plain-test.md) continues from here. It replaces `conftest.py` with mock instruments, so keep `drivers/bench.py` for later.
 
 ### Two instruments
 

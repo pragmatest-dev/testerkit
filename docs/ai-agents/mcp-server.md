@@ -97,7 +97,7 @@ Each tool that reads results also has a command of the same name. `testerkit his
 
 The server marks `testerkit_run` as a tool that needs your approval for each call, because a run can switch on real outputs. The assistant decides whether to ask. Check that yours does before you connect a real bench.
 
-The approval shows the arguments of the call. Look at `mock_instruments` first: `true` simulates the instruments, and `false` controls the real ones. If it is missing, the project's settings decide.
+The approval shows the arguments of the call. Look at `mock_instruments` first: `true` replaces the instruments with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values, and `false` controls the real ones. If it is missing, the project's settings decide.
 
 ## Related pages
 

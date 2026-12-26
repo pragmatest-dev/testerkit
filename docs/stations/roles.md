@@ -25,7 +25,7 @@ instruments:
       measure_dc_voltage: 5.02
 ```
 
-You choose the names. `type` is the kind of [instrument](instruments.md), `driver` the Python class that talks to it and `resource_name` its [address](addresses.md). `mock_config` holds readings for a [simulated run](mocks.md), as with `pytest --mock-instruments`. Without that option, a run connects to the addresses, so replace them with your own.
+You choose the names. `type` is the kind of [instrument](instruments.md), `driver` the Python class that talks to it and `resource_name` its [address](addresses.md). `mock_config` holds readings for a run with [mocks](mocks.md), objects that take the place of the drivers, as with `pytest --mock-instruments`. Without that option, a run connects to the addresses, so replace them with your own.
 
 A test takes a role as an argument. The limit comes from the sequence below:
 
@@ -101,7 +101,7 @@ A profile can also replace the `roles` of one step, under `steps`. The same rule
 
 ## Roles in results
 
-A run saves the station's name for the instrument. After the run with the profile, `dmm_out` is in the results, not `dmm`. Each role of the station is saved with its address and driver, whether it was simulated, and whether the run connected it. The report from `testerkit show <run id> -f json` lists them under `instruments`.
+A run saves the station's name for the instrument. After the run with the profile, `dmm_out` is in the results, not `dmm`. Each role of the station is saved with its address and driver, whether it was a mock, and whether the run connected it. The report from `testerkit show <run id> -f json` lists them under `instruments`.
 
 ## Related pages
 

@@ -32,7 +32,7 @@ In the browser, on the **Launch Test** page, `http://localhost:8000/launch`:
 | Profile | `characterization` |
 | Mock Hardware | checked |
 
-`characterization` is a [profile](../profiles/profiles.md), a named set of settings, and `development` is the [phase](../profiles/phases.md), the stage of testing the product is in. `mock_instruments` simulates the instruments. With `false`, the run controls the real ones, except a role with `mock: true` in the station file.
+`characterization` is a [profile](../profiles/profiles.md), a named set of settings, and `development` is the [phase](../profiles/phases.md), the stage of testing the product is in. `mock_instruments` replaces the instruments with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. With `false`, the run controls the real ones, except a role with `mock: true` in the station file.
 
 **A field you leave out is decided by the run,** in the same [order](run-selection.md) as for `pytest`.
 

@@ -16,7 +16,7 @@ def test_rail_with_conditions(verify, observe, context, psu, dmm) -> None:
     verify("v_rail", dmm.measure_dc_voltage(), limit=V_RAIL)
 ```
 
-[pytest](https://docs.pytest.org/en/stable/), a testing library, runs the test and passes in its [arguments](tests.md#arguments). `psu` and `dmm` are the simulated power supply and multimeter of the [`02-verify` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/02-verify), defined in `conftest.py`, pytest's file for shared definitions. The others are from TesterKit: `verify` judges a number against a limit, `observe` saves an output, and `context.configure` saves an input. The tests here leave the supply on; [Write a test](write-a-test.md) shows a safe end.
+[pytest](https://docs.pytest.org/en/stable/), a testing library, runs the test and passes in its [arguments](tests.md#arguments). `psu` and `dmm` are the [mock](../stations/mocks.md) power supply and multimeter of the [`02-verify` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/02-verify), defined in `conftest.py`, pytest's file for shared definitions. The others are from TesterKit: `verify` judges a number against a limit, `observe` saves an output, and `context.configure` saves an input. The tests here leave the supply on; [Write a test](write-a-test.md) shows a safe end.
 
 TesterKit's `show` command prints the output as `observed`, under the test, and the input after `at`, beside the measurement:
 
@@ -29,7 +29,7 @@ Measurements:
   v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5
 ```
 
-Without the input, the result says that the rail was at 3.31 V, but not at which input voltage. The output shows what the supply reported just before; this simulated one always reports 5 V.
+Without the input, the result says that the rail was at 3.31 V, but not at which input voltage. The output shows what the supply reported just before; this mock always reports 5 V.
 
 ## Inputs
 
@@ -108,7 +108,7 @@ With `autouse=True`, no test has to ask for it. Inside a test, add `level="run"`
 
 ## Linked evidence
 
-For a [waveform](waveforms.md), TesterKit stores the samples separately and saves a reference to them as the output. This test runs in the [`08-waveform-evidence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/08-waveform-evidence), where `conftest.py` defines `scope`, a simulated oscilloscope. The supply driver there has no call to switch the output on:
+For a [waveform](waveforms.md), TesterKit stores the samples separately and saves a reference to them as the output. This test runs in the [`08-waveform-evidence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/08-waveform-evidence), where `conftest.py` defines `scope`, a mock oscilloscope. The supply driver there has no call to switch the output on:
 
 ```python
 # tests/test_overshoot.py

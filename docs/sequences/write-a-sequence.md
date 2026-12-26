@@ -2,9 +2,9 @@
 
 At the end, you have a [sequence](sequences.md) that a plain `pytest` runs, and you know how to check its file. You need a project with at least one [test](../tests/write-a-test.md).
 
-The files are from the [`04-sequence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/04-sequence). It simulates its instruments, because its `testerkit.yaml` has `mock_instruments: true` and its `conftest.py` then returns simulated drivers.
+The files are from the [`04-sequence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/04-sequence). Its instruments are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values: its `testerkit.yaml` has `mock_instruments: true`, and its `conftest.py` then returns mocks.
 
-**Its tests are for simulated instruments.** They switch the supply on without a current limit or a wait for the rail to settle, and never off. For a real bench, move the switching into [actions](actions.md) under `setup` and `cleanup`, and check that your board allows every value of `vin`.
+**Its tests are for mock instruments.** They switch the supply on without a current limit or a wait for the rail to settle, and never off. For a real bench, move the switching into [actions](actions.md) under `setup` and `cleanup`, and check that your board allows every value of `vin`.
 
 ## Sequence file
 

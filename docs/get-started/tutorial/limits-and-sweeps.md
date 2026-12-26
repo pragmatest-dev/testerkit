@@ -1,6 +1,6 @@
 # 3. Limits and sweeps on the test
 
-You state the limit and the input voltages above the test, so that its code only measures. You need the project from [lesson 2](saved-measurements.md), with the simulated meter back at 3.31 V.
+You state the limit and the input voltages above the test, so that its code only measures. You need the project from [lesson 2](saved-measurements.md), with the mock meter back at 3.31 V.
 
 ## Starting point
 

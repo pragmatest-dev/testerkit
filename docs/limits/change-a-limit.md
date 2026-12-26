@@ -2,7 +2,7 @@
 
 You change a limit or a spec, check the new one, and find the boards that were judged by the old one. You need to know where the limit is written; see [Trace a limit](trace-a-limit.md).
 
-The example is the [`05-part-spec` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/05-part-spec) with simulated instruments and a profile added.
+The example is the [`05-part-spec` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/05-part-spec) with a profile added. Its instruments are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values.
 
 ## Place of change
 
@@ -29,7 +29,7 @@ steps:
 
 ## Check
 
-Run `testerkit validate` to check the files. Then test a board, and print the run with `testerkit show <run_id>`. The simulated rail is 3.31 V.
+Run `testerkit validate` to check the files. Then test a board, and print the run with `testerkit show <run_id>`. The mock multimeter always reads 3.31 V.
 
 Board SN001, before the change:
 

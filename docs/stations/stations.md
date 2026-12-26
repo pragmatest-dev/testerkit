@@ -23,7 +23,7 @@ instruments:
     resource_name: TCPIP::192.168.1.102::INSTR
 ```
 
-The example simulates its instruments, with `mock_instruments: true` in `testerkit.yaml`, so `pytest` in the example's main folder contacts none of these addresses. In your own file, replace every address.
+The example replaces its instruments with [mocks](mocks.md), objects that return preset values, with `mock_instruments: true` in `testerkit.yaml`, so `pytest` in the example's main folder contacts none of these addresses. In your own file, replace every address.
 
 The file's name without `.yaml`, `bench_01`, is the station's id, which commands use. `name` is a label for people; without it, the label is the id. `psu` and `dmm` are [roles](roles.md), the names tests use for the [instruments](instruments.md). `driver` is the Python class that talks to the instrument, and `resource_name` is its [address](addresses.md).
 

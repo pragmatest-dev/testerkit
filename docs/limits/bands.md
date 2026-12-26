@@ -26,7 +26,7 @@ steps:
 ```
 
 - `temperature` is the condition, here in °C. The [sweep](../tests/sweeps.md) runs the test once with each value and passes the value to the test.
-- `ripple` is the name of the [measurement](../tests/measurements.md). The test, in `tests/test_ripple.py`, sets the temperature and takes the reading with `verify("ripple", ...)`, TesterKit's function to judge a reading. [Vary a limit](vary-a-limit.md) has the test and its simulated instruments.
+- `ripple` is the name of the [measurement](../tests/measurements.md). The test, in `tests/test_ripple.py`, sets the temperature and takes the reading with `verify("ripple", ...)`, TesterKit's function to judge a reading. [Vary a limit](vary-a-limit.md) has the test and the classes that stand in for its instruments.
 - `when` states the conditions of a band. `high` is the limit under them, in volts, peak to peak (`Vpp`).
 - `GTLE` means above `low` and at most `high`, so 50 belongs to the first band.
 

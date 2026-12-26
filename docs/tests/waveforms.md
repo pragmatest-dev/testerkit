@@ -17,7 +17,7 @@ def test_psu_step_response(observe, verify, psu, scope) -> None:
     verify("overshoot_v", overshoot_v, Limit(low=0, high=0.5, unit="V"))
 ```
 
-[pytest](https://docs.pytest.org/en/stable/), a testing library, runs the test and passes in its [arguments](tests.md#arguments). `psu` and `scope` are a simulated power supply and oscilloscope, defined in `conftest.py`, pytest's file for shared definitions. The two `compute_` functions are in the test file, and `Limit` is TesterKit's class for a limit. The test leaves the supply at 5 V; [Write a test](write-a-test.md) shows a safe end.
+[pytest](https://docs.pytest.org/en/stable/), a testing library, runs the test and passes in its [arguments](tests.md#arguments). `psu` and `scope` are a power supply and an oscilloscope, defined in `conftest.py`, pytest's file for shared definitions. Both are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. The two `compute_` functions are in the test file, and `Limit` is TesterKit's class for a limit. The test leaves the supply at 5 V; [Write a test](write-a-test.md) shows a safe end.
 
 `observe` and `verify` are from TesterKit. `verify` judges a number against a limit; given a waveform, it stops the test with an error. `observe` saves the trace, as the evidence behind the numbers: an overshoot of 0.6 V is only a peak, and the trace also shows how the voltage settled. TesterKit links the trace to both numbers because the same test saved them. If the number alone is enough, leave out `observe`.
 

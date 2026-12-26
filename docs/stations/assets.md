@@ -6,7 +6,7 @@ You need one to record an instrument's calibration, and for a second bench of th
 
 ## Asset
 
-Assets are YAML files in the project's `assets/` folder. This one is from the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), which simulates its instruments:
+Assets are YAML files in the project's `assets/` folder. This one is from the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), whose instruments are [mocks](mocks.md), objects that take the place of the drivers and return preset values:
 
 ```yaml
 # assets/generic_psu_SIM-PSU-001.yaml

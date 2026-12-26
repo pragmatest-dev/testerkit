@@ -38,7 +38,7 @@ def test_rail_holds_across_input(verify, psu, dmm, vin: float) -> None:
     verify("v_rail", dmm.measure_dc_voltage())
 ```
 
-`verify`, `psu` and `dmm` are [pytest fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are), functions that prepare something a test needs. `psu` and `dmm` give the test the power supply and the multimeter, both simulated. The example defines them in [`conftest.py`](https://docs.pytest.org/en/stable/reference/fixtures.html#conftest-py-sharing-fixtures-across-multiple-files), the file where pytest looks for shared fixtures. `verify` comes from TesterKit: it saves the reading as `v_rail` and checks it against the limit of that name in the sequence.
+`verify`, `psu` and `dmm` are [pytest fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are), functions that prepare something a test needs. `psu` and `dmm` give the test the power supply and the multimeter, both [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. The example defines them in [`conftest.py`](https://docs.pytest.org/en/stable/reference/fixtures.html#conftest-py-sharing-fixtures-across-multiple-files), the file where pytest looks for shared fixtures. `verify` comes from TesterKit: it saves the reading as `v_rail` and checks it against the limit of that name in the sequence.
 
 This tree is drawn from the saved run of the unit with serial number SN001. The other steps of the sequence and the times are left out:
 
@@ -55,7 +55,7 @@ Run: unit SN001, sequence rail, passed
         └── Measurement: v_rail = 3.31 V, limit 3.2 to 3.4 V, passed
 ```
 
-The readings are all the same because the simulated multimeter always reads 3.31 V.
+The readings are all the same because the mock multimeter always reads 3.31 V.
 
 `passed` is an outcome, the verdict on each level. [Outcomes](../runs/outcomes.md) describes how a failed measurement affects the levels above it.
 
