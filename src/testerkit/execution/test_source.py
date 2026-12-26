@@ -685,13 +685,14 @@ def find_class(driver_path: str, root: Path, on_file: _Read = lambda _: None) ->
     raise AttributeError(f"module {module_path!r} has no attribute {class_name!r}")
 
 
-def _stand_in(signature: inspect.Signature) -> Callable[..., None]:
-    """A function with a test's signature, for the checks that read it."""
+def _stand_in(function: TestFunction) -> Callable[..., None]:
+    """A function with a test's signature and source, for the checks that read them."""
 
     def test(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("a test that was only read cannot be run")
 
-    test.__signature__ = signature  # type: ignore[attr-defined]
+    test.__signature__ = function.signature  # type: ignore[attr-defined]
+    test.tk_source = lambda: ast.unparse(function.node)  # type: ignore[attr-defined]
     return test
 
 
@@ -742,6 +743,6 @@ def source_loader(
         code = code_layers(function.markers, step.test)
         code.partial = not (function.markers_read and function.signature_read)
         code.fixtures = visible_fixtures(source, function.class_name, root, on_file, read=read)
-        return _stand_in(function.signature) if function.signature_read else None, code
+        return _stand_in(function) if function.signature_read else None, code
 
     return load

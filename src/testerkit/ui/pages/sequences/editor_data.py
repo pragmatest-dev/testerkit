@@ -510,7 +510,11 @@ def short_warnings(step: str, found: Listed[StepWarning]) -> list[str]:
         if warning.argument:
             unfilled.setdefault(lead, []).append(f"`{warning.argument}`")
         else:
-            said = f"takes `verify`, so it judges; the verdict counts. {warning.fix}."
+            if warning.problem.startswith("action "):
+                said = f"takes `verify`, so it judges; the verdict counts. {warning.fix}."
+            else:
+                fix = warning.fix[:1].upper() + warning.fix[1:]
+                said = f"{warning.problem}. {fix}."
             lines.append(lead + (said if inner else said[:1].upper() + said[1:]))
     for lead, names in unfilled.items():
         if len(names) == 1:

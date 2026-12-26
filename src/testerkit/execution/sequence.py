@@ -1075,12 +1075,12 @@ def _check_bare_tolerance(
     func: Callable[..., Any],
     effective: EffectiveStep,
     code: CodeLayers,
-    file: Path,
     set_by_profile: Collection[str],
-) -> None:
-    """Refuse a limit of the file that states only a tolerance, where a run with a part loaded
-    is certain to refuse it: the test records that name, and nothing names or can bind a
-    characteristic."""
+) -> Iterator[StepWarning]:
+    """Warn about a limit of the file that states only a tolerance, where a run with a part
+    loaded would refuse it: the test names it, and nothing names or can bind a characteristic.
+    Not certain (the name may be in a branch that does not run, or another profile may give the
+    whole limit), so the file is not refused."""
     limits = effective.entry.limits
     if not isinstance(step, SequenceStep) or step.skip:
         return
@@ -1089,7 +1089,8 @@ def _check_bare_tolerance(
     if any(limit is not None and limit.characteristic for limit in limits.values()):
         return
     try:
-        source = inspect.getsource(inspect.unwrap(func))
+        read = getattr(func, "tk_source", None)  # a test that was read, not imported
+        source = read() if read else inspect.getsource(inspect.unwrap(func))
         arguments = inspect.signature(func).parameters
     except (OSError, TypeError, ValueError):
         return
@@ -1104,10 +1105,13 @@ def _check_bare_tolerance(
             continue
         if f'"{name}"' not in source and f"'{name}'" not in source:
             continue
-        error = bare_tolerance_error(
-            f"{step.where}.limits.{name}" if name in step.limits else f"limits.{name}"
+        error = bare_tolerance_error()
+        yield StepWarning(
+            step=step.name,
+            problem=f"the limit of `{name}` states a tolerance but no `nominal` and no "
+            "`characteristic:`; the run errors where the step judges it",
+            fix=error.fix or "",
         )
-        raise _with_file(error, file)
 
 
 def _takes_verify_warning(name: str) -> StepWarning:
@@ -1233,6 +1237,7 @@ def check_sequence(
                     p.row,
                     # A param may replace a sweep that was not read.
                     effective.params if code.partial else effective.replaced,
+                    rows,
                 )
                 found = _check_test_arguments(
                     step,
@@ -1250,7 +1255,11 @@ def check_sequence(
             check_roles(sequence, step, effective.roles, station_roles, file)
             if parts and func is not None and not code.partial:
                 set_by_profile = (profiled_limits or {}).get(step.name, ())
-                _check_bare_tolerance(sequence, step, func, effective, code, file, set_by_profile)
+                found = list(
+                    _check_bare_tolerance(sequence, step, func, effective, code, set_by_profile)
+                )
+                unfilled.extend(found)
+                notes.extend(w.line() for w in found)
             notes.extend(pass_notes)
             prompt_names.update(effective.entry.prompts)
             written = effective.written_sweep_layers
@@ -1402,6 +1411,7 @@ def _call_previews(
                         run_file,
                         p.row,
                         effective_child.params if code.partial else effective_child.replaced,
+                        rows,
                     )
                     unfilled += _check_test_arguments(
                         step,
@@ -2126,13 +2136,15 @@ def resolve_step_params(
     file: Path,
     values: Mapping[str, Any] | None = None,
     replaced: Collection[str] = (),
+    rows: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """The values a step hands to its test: constants or resolved ``{param: name}``.
 
     *params* are the step's effective params (:attr:`EffectiveStep.params`: the test's own
     ``testerkit_params`` marker under the step's). *values* are this pass's sequence-loop
     values, which win over the declared defaults. A name the test has no argument for, or a
-    value whose type differs from the argument's code default, is a :class:`ConfigError`.
+    value whose type differs from the argument's code default, is a :class:`ConfigError`; so
+    is such a value in ``rows``, the step's vectors, for a name the step sweeps.
     """
     arguments = inspect.signature(func).parameters
     accepted = ", ".join(arguments) or "none"
@@ -2150,22 +2162,32 @@ def resolve_step_params(
                 fix=f"use one of its arguments: {accepted}",
             )
         value = _resolve(raw, {**sequence.params, **(values or {})})
-        default = arguments[name].default
-        # An ``{output:}`` is an earlier prompt's answer, known only when the run gets there.
-        if (
-            default is not inspect.Parameter.empty
-            and default is not None
-            and not is_output_ref(value)
-        ):
-            if not _type_ok(value, default):
-                raise ConfigError(
-                    file=file,
-                    field=field,
-                    problem=(
-                        f"{value!r} is {kind_phrase(value)}, but the test's default for "
-                        f"`{name}` ({default!r}) is {kind_phrase(default)}"
-                    ),
-                    fix=f"give `{name}` {kind_phrase(default)}",
-                )
+        _check_argument(name, value, arguments[name], field, file)
         resolved[name] = value
+    own = swept_names(step.sweeps)
+    for row in rows:
+        for name, value in row.items():
+            # ``null`` and lists go to the test as they are.
+            if name in own and name in arguments and not isinstance(value, list | None):
+                _check_argument(name, value, arguments[name], f"{step.where}.sweeps.{name}", file)
     return resolved
+
+
+def _check_argument(
+    name: str, value: Any, argument: inspect.Parameter, field: str, file: Path
+) -> None:
+    """Refuse a value of another type than the default of the test's argument."""
+    default = argument.default
+    # An ``{output:}`` is an earlier prompt's answer, known only when the run gets there.
+    if default is inspect.Parameter.empty or default is None or is_output_ref(value):
+        return
+    if not _type_ok(value, default):
+        raise ConfigError(
+            file=file,
+            field=field,
+            problem=(
+                f"{value!r} is {kind_phrase(value)}, but the test's default for "
+                f"`{name}` ({default!r}) is {kind_phrase(default)}"
+            ),
+            fix=f"give `{name}` {kind_phrase(default)}",
+        )

@@ -6,11 +6,18 @@ Pytester subprocess runs write to the project data dir; runs are found by a uniq
 from __future__ import annotations
 
 import textwrap
+from pathlib import Path
 
 import pytest
 
 from testerkit.analysis.steps_query import StepsQuery
-from testerkit.execution.sequence import check_declared_params, effective_step, unused_params
+from testerkit.config_errors import ConfigError
+from testerkit.execution.sequence import (
+    check_declared_params,
+    effective_step,
+    resolve_step_params,
+    unused_params,
+)
 from testerkit.models.sequence import SequenceConfig, SequenceStep
 from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import (
@@ -329,3 +336,42 @@ def test_a_param_used_only_in_the_sequences_own_auto_answers_is_neither_unused_n
     )
     assert unused_params(sequence) == ["spare"]
     check_declared_params(sequence, tmp_path / "buck.yaml")  # raises if a ref were undeclared
+
+
+def test_a_swept_value_of_the_wrong_type_stops_the_run(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+steps:
+  - name: rail_a
+    test: tests/test_rail.py::test_rail
+    sweeps: [{{vin: [a, 2]}}]
+""",
+        test_src=VIN_TEST,
+    )
+    result = run_pytest(pytester, "--sequence", "buck")
+    assert result.ret != 0
+    out = "\n".join(result.outlines + result.errlines)
+    assert "'a' is text, but the test's default for `vin` (5.0) is a number" in out
+
+
+def test_a_swept_value_is_checked_like_a_param(tmp_path: Path) -> None:
+    def func(vin: float = 12.0, table: list[int] = [1]) -> None: ...  # noqa: B006
+
+    step = SequenceStep.model_validate(
+        {"name": "rail", "test": "t.py::func", "sweeps": [{"vin": [1]}, {"table": [2]}]}
+    )
+    sequence = SequenceConfig.model_validate({"id": "seq", "steps": [step]})
+
+    def check(row: dict[str, object]) -> None:
+        resolve_step_params(step, sequence, func, {}, tmp_path / "seq.yaml", rows=[row])
+
+    # a whole number for a decimal default, null, a list and a name the step does not sweep
+    check({"vin": 2, "table": [1, 2], "other": "x"})
+    check({"vin": None})
+    with pytest.raises(ConfigError, match="'a' is text, but the test's default for `vin`") as found:
+        check({"vin": "a"})
+    assert found.value.field == "steps.rail.sweeps.vin"
+    with pytest.raises(ConfigError, match="for `table`"):
+        check({"table": 2})

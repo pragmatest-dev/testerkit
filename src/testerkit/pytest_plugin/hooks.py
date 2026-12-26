@@ -6067,7 +6067,7 @@ class SequenceFile(pytest.File):
             fixture_arguments(func),
         )
         params = resolve_step_params(
-            step, sequence, func, effective.params, self.path, pass_row, effective.replaced
+            step, sequence, func, effective.params, self.path, pass_row, effective.replaced, rows
         )
         roles = effective.roles
         check_roles(sequence, step, roles, get_registered_instrument_roles(), self.path)

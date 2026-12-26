@@ -151,7 +151,7 @@ Measurements:
 The supply stays on between the voltages, because only the caller switches it off. If the called sequence has a `cleanup` of its own, it runs after each value.
 
 - **The names under `sweeps` are parameters of the called sequence,** as under `params`. If a name is in both, the sweep applies.
-- **Swept values are not compared with the default.** `supply: [low]` passes `testerkit validate`, and the text reaches `power_on`. Read the values before you run.
+- **Swept values are compared with the default.** `supply: [low]` is refused by `testerkit validate` and before a run starts, because the default of `supply` is a number.
 
 [Sweeps](../tests/sweeps.md) shows how to vary two parameters together.
 
