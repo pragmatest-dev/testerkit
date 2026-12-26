@@ -167,21 +167,21 @@ The coordinator updates this table when a topic is merged into the docs branch.
 | Topic | Pages | Written | Reviewed | Shown to the owner |
 |---|---|---|---|---|
 | Overview | 1 | 1 | reading 1, accuracy 4 | 2026-12-25 |
-| Get started, the rest | 15 | | | |
+| Get started, the rest | 12 | 12 | reading and a newcomer walk-through, as a group |  |
 | Tests | 20 | 20 | reading and accuracy, as a group | 2026-12-25 |
 | Limits | 16 | 16 | reading and accuracy, as a group | 2026-12-25 |
 | Sequences | 15 | 15 | reading and accuracy, as a group | 2026-12-25 |
-| Parts | 6 | 6 | reading done, accuracy running |  |
+| Parts | 6 | 6 | reading and accuracy, as a group |  |
 | Stations and instruments | 22 | 22 | reading and accuracy, as a group | 2026-12-25 |
-| Fixtures | 8 | 8 | reading done, accuracy next |  |
+| Fixtures | 8 | 8 | reading and accuracy, as a group |  |
 | Profiles and phases | 8 | 8 | per page, then as a topic | 2026-12-25 |
 | Runs | 14 | 14 | reading and accuracy, as a group | 2026-12-25 |
-| Operator UI | 22 | 22 | reading done, corrections running |  |
-| Deployment | 8 | 7 | reading done, corrections running |  |
+| Operator UI | 22 | 22 | reading and accuracy, as a group |  |
+| Deployment | 8 | 7 | the seven: reading and accuracy; Network access on hold |  |
 | Data | 19 | 19 | reading and accuracy, as a group | 2026-12-25 |
-| Analysis | 21 | 7 | the seven: reading done, accuracy running |  |
+| Analysis | 21 | 17 | the seventeen: reading and accuracy; three being written, one on hold |  |
 | AI agents | 8 | 8 | reading and accuracy, as a group | 2026-12-25 |
-| Integrations | 10 | | | |
+| Integrations | 10 | 9 | the nine: reading and accuracy; the server page on hold |  |
 | Configuration | 8 | 8 | per page, the last four as a group | 2026-12-25 |
 | Reference | 40 | | | |
 
