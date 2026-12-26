@@ -3847,6 +3847,7 @@ dependencies = [
     { name = "numpy" },
     { name = "orjson" },
     { name = "platformdirs" },
+    { name = "psutil" },
     { name = "pyarrow" },
     { name = "pydantic" },
     { name = "pytest" },
@@ -3869,9 +3870,6 @@ all-exporters = [
     { name = "h5py" },
     { name = "nptdms" },
     { name = "semi-ate-stdf" },
-]
-benchmark = [
-    { name = "psutil" },
 ]
 grafana = [
     { name = "buenavista" },
@@ -3912,7 +3910,6 @@ dev = [
     { name = "nisyscfg" },
     { name = "playwright" },
     { name = "pre-commit" },
-    { name = "psutil" },
     { name = "pymupdf" },
     { name = "pyright" },
     { name = "pyserial" },
@@ -3947,7 +3944,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=1.24" },
     { name = "orjson", specifier = ">=3.9" },
     { name = "platformdirs", specifier = ">=4.0" },
-    { name = "psutil", marker = "extra == 'benchmark'", specifier = ">=5.9" },
+    { name = "psutil", specifier = ">=7.1" },
     { name = "pyarrow", specifier = ">=14.0" },
     { name = "pydantic", specifier = ">=2.5" },
     { name = "pymeasure", marker = "extra == 'pymeasure'", specifier = ">=0.14" },
@@ -3977,7 +3974,6 @@ dev = [
     { name = "nisyscfg", specifier = ">=0.2" },
     { name = "playwright", specifier = ">=1.58.0" },
     { name = "pre-commit", specifier = ">=4.0" },
-    { name = "psutil", specifier = ">=5.9" },
     { name = "pymupdf", specifier = ">=1.26.7" },
     { name = "pyright" },
     { name = "pyserial", specifier = ">=3.5" },

@@ -92,17 +92,6 @@ ran, so a maintainer can read either one cold. A second run on the same day gets
 a time-suffixed folder so nothing is clobbered. `.benchmarks/` is git-ignored,
 so these stay local until you choose to send one.
 
-## Richer capture (optional)
-
-The CPU/RAM footprint needs `psutil`. Install the extra:
-
-```bash
-pip install "testerkit[benchmark]"
-```
-
-Without it, the benchmark still runs and reports every rate and capacity; the
-footprint line is omitted.
-
 ## Reporting a performance problem
 
 1. Run `testerkit benchmark` (or `testerkit benchmark --full` for the full picture).
