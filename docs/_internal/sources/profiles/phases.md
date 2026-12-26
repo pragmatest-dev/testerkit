@@ -25,7 +25,8 @@ Claims:
 - "Results within a phase can only be compared if its runs met the same conditions": the reason recorded in Y223
 - "TesterKit asks for it, and doesn't start the run until it has one": src/testerkit/execution/identity.py, resolve_serial (an empty answer stops the run); src/testerkit/pytest_plugin/hooks.py, _resolve_unit_serial
 - "starts with the default policies on", "a serial number", "a limit for each reading a test checks": src/testerkit/models/project.py, DEFAULT_ON, PhasePolicy.setting
-- "development starts with none": src/testerkit/models/project.py, PhasePolicy.setting
+- "the place for a test solution that isn't finished", "nothing is required": the owner's reason, given 2026-12-26: its own default policies allow a quick start while pieces are missing, and fast iteration
+- "It starts with no policies": src/testerkit/models/project.py, PhasePolicy.setting
 - "the only phase in which TesterKit lets you simulate instruments": src/testerkit/pytest_plugin/phase_check.py, check_launch, _mock_problems
 - "If you name one phase and the profile another, the run doesn't start", "The exception is development": src/testerkit/pytest_plugin/helpers.py, requested_test_phase
 - "Every phase except development has to be set up in the project": src/testerkit/execution/phase_policy.py, check_phase_name
