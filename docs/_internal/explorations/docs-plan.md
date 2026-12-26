@@ -65,11 +65,24 @@ A lane is one writer in its own worktree and branch, which starts its own review
 |---|---|---|
 | Pattern (coordinator) | Overview, then Profiles and phases | 9 |
 | 1. Test design | Tests, Limits, Sequences | 51 |
-| 2. Hardware | Configuration, Stations and instruments, Fixtures, Parts | 43 |
+| 2. Hardware | Configuration, Stations and instruments, Fixtures, Parts | 44 |
 | 3. Operation | Runs, Operator UI, Deployment | 44 |
 | 4. Results | Data, Analysis, AI agents, Integrations | 58 |
-| 5. Reference | the mechanics below, then Reference | 40 |
+| 5. Reference | the mechanics below, by a Sonnet agent; then Reference | 40 |
 | Last | the rest of Get started, whose lessons link to everything | 15 |
+
+### How a lane runs
+
+A lane works on one topic at a time. Each topic has one **lead** in the lane's worktree. The lead writes no pages. It keeps the order, starts the agents, and commits.
+
+1. For each page the lead starts a fresh **writer** (steps 1 to 5 of "One page"), then the **reading reviewer**, then the **accuracy reviewer**, one after another. Findings go back to the same writer. One page is finished and committed before the next one starts.
+2. Every agent gets the paths of this plan, the style guide and the structure, the address of its page, and the worktree. It reads its instructions there. The lead doesn't rewrite them.
+3. The lead reads each page itself before committing. A review that says "no findings" without saying what was checked is done again.
+4. Finished pages of the topic are the pattern for the next ones: a writer reads the two before its own.
+5. Nobody edits the published pages in the old folders, `tests/` or `src/`. The old pages are removed and redirected once, at the end.
+6. The lead commits only the page and its sources file, and never pushes. The coordinator pushes and merges.
+7. Product faults, missing reasons, contract errors and doubts go into the lane's report file outside the repository. Its path is in the lead's instructions.
+8. When the topic review is done, the lead reports and stops. The coordinator starts the next topic with a fresh lead.
 
 **Inside a topic:** concept pages, then guides, then the landing.
 
@@ -109,7 +122,7 @@ Runs:
 
 Claims name a function, not a line number, because lines move.
 
-**Proposed check (not agreed yet).** On commit, a script takes the changed code files and lists the pages whose sources name them. The commit goes through when those pages changed too, or when its message has a line `Docs: unchanged, <reason>` that names them. A code file that no page names is listed as a gap.
+**Commit check (agreed 2026-12-25).** On commit, a script takes the changed code files and lists the pages whose sources name them. The commit goes through when those pages changed too, or when its message has a line `Docs: unchanged, <reason>` that names them. A code file that no page names is listed as a gap.
 
 **Issues.** An issue that changes behavior names its pages, found with the same script. The agent that fixes it follows "One page" from step 2 for each of them, reviews included. The pull request says which pages changed.
 
@@ -147,7 +160,7 @@ The coordinator updates this table when a topic is merged into the docs branch.
 | Analysis | 21 | | | |
 | AI agents | 8 | | | |
 | Integrations | 10 | | | |
-| Configuration | 7 | | | |
+| Configuration | 8 | | | |
 | Reference | 40 | | | |
 
 ## Questions carried from the first plan

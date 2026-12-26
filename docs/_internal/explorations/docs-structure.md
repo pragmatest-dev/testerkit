@@ -4,7 +4,7 @@ A structure for TesterKit's user documentation, designed from the product outwar
 
 - **Written:** 2026-12-25, against `main` at `7ae39de0`.
 - **Method:** the inventory was read from the code first (configuration models, pytest plugin, command line, HTTP routes, MCP server, screens, data stores, analysis). The structure was then designed from that list and from other documentation sites, and only afterwards compared with the current plan.
-- **Size:** 260 pages in 17 topics: 13 landing, 103 concept, 71 guide, 10 lesson, 1 progression, 39 reference, 3 comparison, 19 screen, 1 troubleshooting.
+- **Size:** 261 pages in 17 topics: 13 landing, 104 concept, 71 guide, 10 lesson, 1 progression, 39 reference, 3 comparison, 19 screen, 1 troubleshooting.
 - **Reader:** a test engineer on a bench or a production line, who may know LabVIEW or TestStand and may not know pytest. Also the operator, the person who analyses yield, the person who runs station PCs, and AI agents that read the docs.
 
 ## Deviations from the brief, and what looked wrong in it
@@ -389,6 +389,7 @@ Pages marked as held or waiting are listed in section 7.
 |---|---|---|
 | Configuration `configuration/index` | Landing | How do the files fit together? |
 | Projects `configuration/projects` | Concept | What is a TesterKit project, and what does testerkit.yaml hold? |
+| Definitions and assets `configuration/definitions-and-assets` | Concept | Which files describe a design, and which describe one physical unit? |
 | Settings on a test `configuration/settings-on-a-test` | Concept | How can a setting sit on the test in code and later move to a file? |
 | Setting precedence `configuration/setting-precedence` | Concept | When a setting is written in several places, which one applies? |
 | Base definitions `configuration/base-definitions` | Concept | How does one file build on another? |
@@ -3306,6 +3307,19 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 - **Links:** Quickstart (`get-started/quickstart`); Run selection (`runs/run-selection`); Data directory (`data/data-directory`); Project file (`reference/project-file`)
 - **From:** `pub:reference/configuration`, `draft:choose-your-starting-point.md`, `draft:several-products-on-one-bench.md`
 
+#### Definitions and assets
+
+`configuration/definitions-and-assets` · Concept
+
+- **Answers:** Which files describe a design, and which describe one physical unit?
+- **Owns:** the split itself, for every kind of file: instrument, station and fixture have a definition and assets; a part's physical unit is the UUT, which has no file and is named by its serial number at the run
+- **Sections:** Definition · Asset · File kinds · First bench · Second bench · Base definitions
+- **Why:** Y63, Y167 (a second bench of the same design is an asset record, not another station file), Y60 (role, type, definition, asset: one job each), Y59 (definitions in their folders, physical copies in `assets/`).
+- **Shows:** examples/06-station-instruments: a definition and `assets/generic_psu_SIM-PSU-001.yaml`
+- **Links:** Assets (`stations/assets`); Stations (`stations/stations`); Instrument definitions (`stations/instrument-definitions`); Fixtures (`fixtures/fixtures`); Parts (`parts/parts`); Unit identity (`runs/unit-identity`); Base definitions (`configuration/base-definitions`)
+- **From:** `pub:concepts/configuration/index`
+- **Note:** Asked for by the owner, 2026-12-25. The word is "asset", never "instance". Say that one bench can be a single station file with its addresses, and when assets are needed; that an asset can't change the design; that `base:` makes one design from another and never describes a second copy. The home pages of station, instrument, fixture and part each say in one sentence which side they are on, and link here. A step that uses a test belongs to Steps (`sequences/steps`).
+
 #### Settings on a test
 
 `configuration/settings-on-a-test` · Concept
@@ -4726,7 +4740,7 @@ They are filed by Diátaxis folder, so one concept is spread over a concept page
 
 Still weak after the walks:
 
-- The sidebar is long: 260 pages. It only works if topics are collapsed until opened and guides sit under their concept. If the site cannot nest three levels, Stations and instruments (22 pages) is the first topic to split.
+- The sidebar is long: 261 pages. It only works if topics are collapsed until opened and guides sit under their concept. If the site cannot nest three levels, Stations and instruments (22 pages) is the first topic to split.
 - Sites are in Fixtures because the file that declares them is a fixture. A reader who thinks "run two units" looks in Runs; Runs links there, and the landing of Runs lists it.
 - Prompts are in Tests, answering them is in Runs, the dialog is in Operator UI. Each is one home, but it is three places for one bench event.
 - Concept pages of 400 to 700 words multiply clicks. That is the cost of one home per concept and short scrolls.
@@ -4737,7 +4751,7 @@ Still weak after the walks:
 |---|---|---|
 | 1 | TofuPilot as the model; topic sidebar | 17 topics; each opens with a landing or its concept page; concept and child pages as on TofuPilot (principles 1, 6) |
 | 2 | Comprehensive, with the missing explanation | coverage matrix; 18 pages the plan has no page for; each concept on its own page |
-| 3 | Every configuration concept has a page, and so do running, data, analysis, operator and agent concepts | matrix sections for every file kind; 103 concept pages |
+| 3 | Every configuration concept has a page, and so do running, data, analysis, operator and agent concepts | matrix sections for every file kind; 104 concept pages |
 | 4 | A why for every feature, from the record | "Why" field in every contract; "no recorded reason" where there is none; question 4 |
 | 5 | Simple to advanced, following the examples (the Tutorial page) | topic order 2 to 8; tutorial re-cut; "Before this topic" on landings |
 | 6 | The kind of page decides the approach | section 3: Lesson and Progression start from the code without the thing; Concept starts with the thing |
