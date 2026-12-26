@@ -570,11 +570,11 @@ A contract inherits the review findings that docs-plan.md attaches to the plan p
 
 #### Overview
 
-`get-started/index` · Landing
+`get-started/index` · Landing (the exception: it also explains the product, with one example, in up to 900 words)
 
 - **Answers:** What is TesterKit, what is it built on, and does it fit my work?
 - **Owns:** the product in one page; the design principles; why pytest; what TesterKit leaves to the user (drivers) and never does (call an AI model)
-- **Sections:** TesterKit · Design principles · Built on pytest · Saved results · Fit · Next steps
+- **Sections:** Design principles · Built on pytest · Saved results · Suitability · Next steps
 - **Why:** The principles come first and pytest follows from two of them: use established libraries, and be AI-native (owner, 2026-12-25). Principles: README "Design principles" and CLAUDE.md philosophy. Reasons for pytest, in the owner's words: it is the most used testing library in Python, so AI knows it well; it has well-known ways to extend it and a large ecosystem of existing tools; VS Code and other editors support it directly. TesterKit extends it with the concerns of hardware testing. "Everything is a file" is a principle of its own (owner, 2026-12-25): tests and settings are text files, which end users own completely and AI understands easily; results are files too, in the open formats Parquet and Arrow.
 - **Shows:** examples/01-vanilla test and its saved run
 - **Links:** Quickstart (`get-started/quickstart`); Tutorial (`get-started/tutorial/index`); Existing pytest project (`get-started/existing-pytest-project`); Drivers (`stations/drivers`); AI agents (`ai-agents/index`)

@@ -28,11 +28,13 @@ The writer finishes a page completely before starting the next one.
 3. **Run** the example in an empty scratch project whose `testerkit.yaml` sets `data_dir`. Never use the shared data folder. Clear it afterwards.
 4. **Write** `docs/<topic>/<page>.md` at the address in the contract, and `docs/_internal/sources/<topic>/<page>.md` beside it (see "Sources file").
 5. **Cut.** Read it once only to delete.
-6. **Accuracy review by a fresh agent.** It gets the page, not the sources file. It finds each statement's proof in the code by itself, runs every command, opens every link, and returns each error with the file and line that contradicts it.
-7. **Fix, then review again with another fresh agent,** until a review finds no error. A fix is a rewrite, so it is always reviewed.
-8. **Reading review by a fresh agent** that knows test engineering and no TesterKit. It gets the page and the style guide. It marks each word used before it is explained, each name in an example that isn't identified, each question left open, each rejected form of writing and each section name that isn't clear alone.
-9. **Fix.** If a fact changed, go back to step 6.
+6. **Reading review by a fresh agent** that knows test engineering and no TesterKit. It gets the page and the style guide. It marks each word used before it is explained, each name in an example that isn't identified, each question left open, each rejected form of writing, each section name that isn't clear alone, and what can be cut. This comes first because it changes the most text.
+7. **Fix.**
+8. **Accuracy review by a fresh agent.** It gets the page, not the sources file. It finds each statement's proof in the code by itself, runs every command, opens every external link, and returns each error with the file and line that contradicts it.
+9. **Fix, then review again** until a review finds no error. The second review covers the sentences that changed and what they touch; it is a full one when the page's structure changed. A sentence that is only removed needs no review.
 10. **Commit** the page with its sources file. One page, one commit.
+
+**Links and front matter.** Link to a page by its address in the structure with `.md`, also when it isn't written yet. Leave out front matter until the viewer reads it (Mechanics); the kind and the question stand in the contract.
 
 If the third accuracy review still finds errors, stop that page, report it and go on.
 
@@ -46,7 +48,7 @@ When every page of a topic is finished, one fresh agent reads the topic from its
 - names, values and files in the examples agree between pages
 - every link goes where it says, and guides stand under their concept
 
-The writer fixes what it finds, one page at a time, and each page that changed a fact gets step 6 again. The coordinator then reads the topic, merges it and shows the owner.
+The writer fixes what it finds, one page at a time, and each page that changed a fact gets step 8 again. The coordinator then reads the topic, merges it and shows the owner.
 
 ## The whole
 
@@ -129,7 +131,7 @@ The coordinator updates this table when a topic is merged into the docs branch.
 
 | Topic | Pages | Written | Reviewed | Shown to the owner |
 |---|---|---|---|---|
-| Overview | 1 | | | |
+| Overview | 1 | 1 | reading 1, accuracy 4 | 2026-12-25 |
 | Get started, the rest | 15 | | | |
 | Tests | 20 | | | |
 | Limits | 16 | | | |
