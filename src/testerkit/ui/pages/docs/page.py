@@ -1,35 +1,24 @@
 """Generic documentation page renderer."""
 
-import importlib.resources
 import re
 from pathlib import Path
 
 from nicegui import ui
+from starlette.responses import RedirectResponse
 
+from testerkit.docs_tree import OLD_SECTIONS, docs_dir, load_sidebar
 from testerkit.ui.pages.docs.heading_ids import render_docs_html
+from testerkit.ui.pages.docs.sidebar import render_sidebar, topic_of, written_sidebar
+
+DOCS_DIR = docs_dir()
+
+# The sections of the old structure, which keep their own sidebar.
+KNOWN_SECTIONS = set(OLD_SECTIONS)
 
 
-def _resolve_docs_dir() -> Path:
-    """Locate the docs directory across wheel and editable installs.
-
-    Wheel installs bundle the curated user-facing tiers at
-    ``testerkit/_docs/`` via the ``[tool.hatch.build.targets.wheel.force-include]``
-    rules in ``pyproject.toml``. Editable / source installs don't get
-    the bundle, so we fall back to the repo's ``docs/`` directory above
-    ``src/testerkit/``. If neither exists the downstream ``.exists()``
-    checks in the route handlers 404 naturally.
-    """
-    pkg_root = Path(str(importlib.resources.files("testerkit")))
-    bundled = pkg_root / "_docs"
-    if bundled.exists():
-        return bundled
-    return pkg_root.parent.parent / "docs"
-
-
-DOCS_DIR = _resolve_docs_dir()
-
-# Known documentation sections
-KNOWN_SECTIONS = {"tutorial", "integration", "concepts", "how-to", "reference"}
+def _listed_address(address: str) -> bool:
+    """Whether *address* is a written page of the sidebar."""
+    return address in load_sidebar().addresses() and (DOCS_DIR / f"{address}.md").is_file()
 
 
 def _get_section_title(section: str) -> str:
@@ -78,6 +67,9 @@ def _find_page_section(page_name: str) -> str | None:
 
 def _create_docs_layout(section: str | None = None, page: str | None = None):
     """Create docs layout with breadcrumb in header."""
+    address = f"{section}/{page}"
+    sidebar = written_sidebar(DOCS_DIR)
+    topic = topic_of(sidebar, address)
     from testerkit.ui.shared.layout import create_sidebar
 
     # Cache-bust the stylesheet by mtime so end users always see CSS
@@ -312,7 +304,16 @@ def _create_docs_layout(section: str | None = None, page: str | None = None):
     with ui.header().classes("bg-white border-b border-slate-200 shadow-sm"):
         with ui.row().classes("gap-2 text-sm items-center"):
             ui.link("Docs", "/docs").classes("text-slate-500 hover:text-blue-600")
-            if section:
+            if topic:
+                entries = [e for e in topic.walk() if e.address]
+                ui.icon("chevron_right").classes("text-xs text-slate-400")
+                ui.link(topic.title, f"/docs/{entries[0].address}").classes(
+                    "text-slate-500 hover:text-blue-600"
+                )
+                ui.icon("chevron_right").classes("text-xs text-slate-400")
+                title = next(e.title for e in entries if e.address == address)
+                ui.label(title).classes("text-slate-800 font-medium")
+            elif section:
                 ui.icon("chevron_right").classes("text-xs text-slate-400")
                 if page:
                     ui.link(_get_section_title(section), f"/docs/{section}").classes(
@@ -397,11 +398,6 @@ def _page_title(path: Path, fallback_slug: str) -> str:
         return _extract_title_from_markdown(path.read_text())
     except OSError:
         return fallback_slug.replace("-", " ").title()
-
-
-def _flatten_outline(outline: list[tuple[str | None, list[tuple[str, str]]]]) -> list[str]:
-    """Return the slug order from a parsed outline — drives prev/next nav."""
-    return [slug for _, items in outline for _, slug in items]
 
 
 def _numeric_prefix(slug: str) -> str | None:
@@ -496,10 +492,15 @@ class _DocsMarkdown(ui.markdown):
 def _render_doc_page_content(section: str, page: str):
     """Render the content of a documentation page (without layout)."""
     md_path = DOCS_DIR / section / f"{page}.md"
+    address = f"{section}/{page}"
+    listed = _listed_address(address)
 
     with ui.element("div").classes("docs-layout"):
         # Sidebar navigation (sticky)
-        _render_sidebar_nav(section, page)
+        if listed:
+            render_sidebar(DOCS_DIR, address)
+        else:
+            _render_sidebar_nav(section, page)
 
         # Main content (scrolls with window). Reference pages get a wider
         # container (max-w-5xl) so the heavy field/type/default tables
@@ -521,19 +522,28 @@ def _render_doc_page_content(section: str, page: str):
 
                 # Next/prev navigation — prominent button cards so the next step is
                 # the obvious continuation, not a footnote.
-                outline = _parse_section_outline(section)
-                ordered = _flatten_outline(outline)
-                if page in ordered:
-                    idx = ordered.index(page)
-                    title_for = {slug: title for _, items in outline for title, slug in items}
+                # Previous and next stay inside the topic, or inside the old section.
+                if listed:
+                    topic = topic_of(written_sidebar(DOCS_DIR), address)
+                    assert topic is not None  # a listed page is in one
+                    items = [(e.title, e.address) for e in topic.walk() if e.address]
+                    group_title, here = topic.title, address
+                    base = "/docs"
+                else:
+                    items = [i for _, group in _parse_section_outline(section) for i in group]
+                    group_title, here = _get_section_title(section), page
+                    base = f"/docs/{section}"
+                ordered = [slug for _, slug in items]
+                if here in ordered:
+                    idx = ordered.index(here)
+                    title_for = {slug: title for title, slug in items}
                     prev_slug = ordered[idx - 1] if idx > 0 else None
                     next_slug = ordered[idx + 1] if idx < len(ordered) - 1 else None
 
-                    section_title = _get_section_title(section)
                     # Show "Step N of M" position for tutorial pages (they
                     # read sequentially). Other sections aren't a path.
-                    if section == "tutorial":
-                        ui.label(f"{section_title} · Step {idx + 1} of {len(ordered)}").classes(
+                    if section == "tutorial" and not listed:
+                        ui.label(f"{group_title} · Step {idx + 1} of {len(ordered)}").classes(
                             "mt-4 text-center text-xs text-slate-500"
                         )
 
@@ -544,10 +554,10 @@ def _render_doc_page_content(section: str, page: str):
                     )
                     with ui.row().classes("mt-8 pt-8 border-t border-slate-200 gap-4 w-full"):
                         if prev_slug:
-                            with ui.link(target=f"/docs/{section}/{prev_slug}").classes(
+                            with ui.link(target=f"{base}/{prev_slug}").classes(
                                 btn_base + " text-left"
                             ):
-                                ui.label(f"← Previous · {section_title}").classes(
+                                ui.label(f"← Previous · {group_title}").classes(
                                     "text-xs uppercase tracking-wide text-slate-500"
                                 )
                                 ui.label(title_for[prev_slug]).classes(
@@ -556,10 +566,10 @@ def _render_doc_page_content(section: str, page: str):
                         else:
                             ui.element("div").classes("flex-1")
                         if next_slug:
-                            with ui.link(target=f"/docs/{section}/{next_slug}").classes(
+                            with ui.link(target=f"{base}/{next_slug}").classes(
                                 btn_base + " text-right"
                             ):
-                                ui.label(f"Next · {section_title} →").classes(
+                                ui.label(f"Next · {group_title} →").classes(
                                     "text-xs uppercase tracking-wide text-slate-500"
                                 )
                                 ui.label(title_for[next_slug]).classes(
@@ -668,6 +678,10 @@ def section_index(section: str):
     if section.endswith(".md"):
         section = section[:-3]
 
+    # A topic folder's own address leads to its first page, so relative links resolve.
+    if section not in KNOWN_SECTIONS and _listed_address(f"{section}/index"):
+        return RedirectResponse(f"/docs/{section}/index")
+
     # If this isn't a known section, it might be a page name from a relative link
     # (e.g., clicked "01-first-test.md" from /docs/tutorial → /docs/01-first-test.md)
     # Try to find which section contains this page and render it
@@ -695,6 +709,9 @@ def doc_page(section: str, page: str):
     # Strip .md extension if present (from markdown links)
     if page.endswith(".md"):
         page = page[:-3]
+
+    if _listed_address(f"{section}/{page}/index"):
+        return RedirectResponse(f"/docs/{section}/{page}/index")
 
     _create_docs_layout(section, page)
     _render_doc_page_content(section, page)
