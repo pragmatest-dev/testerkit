@@ -6,8 +6,10 @@ result is a sequence is for the loader and ``validate`` to say.
 
 from __future__ import annotations
 
+import copy
+import inspect
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from collections.abc import Sequence as Listed
 from typing import Any, Literal
 
@@ -16,8 +18,13 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from testerkit import store
 from testerkit.analysis.measured_names import names_in_code
 from testerkit.config_errors import ConfigError
-from testerkit.editing import Workspace
-from testerkit.execution.sequence import CodeLayers, StepVectors, StepWarning
+from testerkit.editing import Edit, RenameKey, Workspace
+from testerkit.execution.sequence import (
+    CodeLayers,
+    StepVectors,
+    StepWarning,
+    is_output_ref,
+)
 from testerkit.execution.sidecar import resolve_limit_config
 from testerkit.execution.test_source import source_loader
 from testerkit.models.part import PartDefinition
@@ -26,7 +33,15 @@ from testerkit.models.test_config import Limit, MeasurementLimitConfig, ParamRef
 from testerkit.parts.context import PartContext
 from testerkit.ui.editor.changes import FileEditor
 from testerkit.ui.editor.project import folder_contents
-from testerkit.ui.editor.values import as_list, as_map, count_text, plain, unit_text
+from testerkit.ui.editor.values import Refused, as_list, as_map, count_text, plain, unit_text
+from testerkit.ui.pages.sequences.library import Offer
+from testerkit.ui.pages.sequences.references import (
+    Fits,
+    Profiles,
+    answers_of,
+    keys_in_step,
+    needs_of,
+)
 
 _SECTIONS = {"setup": "Setup", "main": "Main", "cleanup": "Cleanup"}
 _DEFAULTS = {"on_fail": "continue", "on_error": "stop"}
@@ -43,8 +58,15 @@ _SAID = {
     "timeout_seconds": "timeout",
     "skip": "skip reason",
 }
+SKIPPED = "Skipped for now"
+"""The reason a skip of the bar of picked steps writes."""
 NO_LIMIT = "No limit. Recorded, not judged; a phase that requires limits stops here."
 _UNJUDGED = "recorded, not judged"  # a limit written ``null``
+# what a call step may hold, besides its name
+_CALL_KEYS = frozenset(
+    {"sequence", "params", "sweeps", "requires", "roles", "description", "on_fail",
+     "on_error", "skip"}
+)  # fmt: skip
 # the fields of a step with no control of their own
 _ALSO = ("mocks", "marks", "prompts", "characteristics", "auto_answers", "roles")
 _ALSO_LIMIT = ("bands", "callable", "guardband_pct", "comparator", "spec_ref", "tolerance_abs")
@@ -171,10 +193,10 @@ class Sequence:
         self.steps: dict[str, dict[str, Any]] = {}
         self.paths: dict[str, tuple[str, int]] = {}
         self.rows: dict[str, Row] = {}
-        sections = []
+        self.names: dict[str, list[str]] = {}
         for key in _SECTIONS:
-            word = self.word if key == "main" else key
-            names = []
+            word = self.word_of(key)
+            names = self.names[key] = []
             for index, step in enumerate(as_list(self.all.get(word))):
                 step = as_map(step)
                 name = str(step.get("name") or f"{word} {index + 1}")
@@ -182,13 +204,19 @@ class Sequence:
                 self.paths[name] = (word, index)
                 names.append(name)
                 self.rows[name] = self._row(name, key, step)
-            if names:
-                sections.append((key, names))
-        beside = any(key != "main" for key, _ in sections)
+        beside = any(self.names[key] for key in _SECTIONS if key != "main")
         self.sections = [
-            Section(key=k, title="Steps" if k == "main" and not beside else _SECTIONS[k], names=n)
-            for k, n in sections
+            Section(
+                key=k,
+                title="Steps" if k == "main" and not beside else _SECTIONS[k],
+                names=self.names[k],
+            )
+            for k in _SECTIONS
         ]
+
+    def word_of(self, section: str) -> str:
+        """The key of the file that holds the list of a section."""
+        return self.word if section == "main" else section
 
     def earlier(self, name: str) -> list[str]:
         """The steps one can need: those before it, but none for a cleanup step."""
@@ -395,6 +423,38 @@ class Sequence:
                 lines.append(f"{part_id}: {count_text(len(answers), 'band')}")
         return made("from the part", source="part", by_part=lines)
 
+    # -- another test
+
+    def fits(self, offer: Offer) -> Fits:
+        """What of a step's settings the test or sequence of ``offer`` can take."""
+        if offer.kind == "call":
+            with self.ws.reading():
+                called = folder_contents(self.ws, "sequences").get(offer.ref, {})
+            return Fits(
+                fields=_CALL_KEYS,
+                arguments=set(as_map(called.get("params"))),
+                sweeps=set(as_map(called.get("params"))),
+                roles=set(as_list(called.get("roles"))) or None,
+            )
+        try:
+            loaded = SequenceStep.model_validate({"name": "step", "test": offer.ref})
+            func, code = self._load(loaded)
+        except (ConfigError, LookupError, ValueError):
+            func, code = None, CodeLayers(partial=True)
+        arguments = None if func is None else set(inspect.signature(func).parameters)
+        sweeps = None if arguments is None or "vectors" in arguments else arguments
+        found = names_in_code(self.ws.root, offer.ref)
+        measured = {n.name for n in found.names} | set(code.limits)
+        known = bool(measured) and not (found.has_built_names or found.problem or code.partial)
+        return Fits(
+            fields=None,
+            arguments=arguments,
+            sweeps=sweeps,
+            roles=arguments,
+            limits=set() if offer.kind == "action" else measured if known else None,
+            prompts=None if code.partial else set(code.prompts),
+        )
+
     # -- what has no control
 
     def also(self, name: str | None) -> list[str]:
@@ -450,6 +510,20 @@ def _range(low: str, high: str) -> str:
     if low and high:
         return f"{low} to {high}"
     return f"at most {high}" if high else f"at least {low}" if low else ""
+
+
+def fitted_name(text: str) -> str:
+    """``text`` as a step's name may be written: letters, digits and ``_``, no digit first;
+    empty when nothing of it is left."""
+    name = re.sub(r"[^A-Za-z0-9_]+", "_", text.strip()).strip("_")
+    return f"_{name}" if name[:1].isdigit() else name
+
+
+def unique_name(name: str, taken: Collection[str]) -> str:
+    found, number = name, 2
+    while found in taken:
+        found, number = f"{name}_{number}", number + 1
+    return found
 
 
 def summary(row: Row) -> str:
@@ -605,3 +679,285 @@ class Editor(FileEditor):
     def listed(self, step: str | None, key: str, names: list[str]) -> None:
         """Set a list of names; none takes the key out."""
         self.set(step, key, names)
+
+    # -- the steps themselves
+
+    def _lists(self) -> dict[str, list[dict[str, Any]]]:
+        """A copy of the steps of each section, to change and write back."""
+        own = self.own
+        return {
+            key: copy.deepcopy(as_list(own.get(self.sequence.word_of(key)))) for key in _SECTIONS
+        }
+
+    def _written(self, lists: dict[str, list[dict[str, Any]]]) -> list[Edit]:
+        """The edits that give the file these lists. A list left empty is taken out, but
+        not the main one, whose word the file chose."""
+        own, edits = self.own, []
+        for key, steps in lists.items():
+            word = self.sequence.word_of(key)
+            if steps == as_list(own.get(word)):
+                continue
+            if steps or key == "main":
+                edits.append(self._set((word,), steps))
+            elif word in own:
+                edits.append(self._remove((word,)))
+        return edits
+
+    def _section(self, name: str) -> str:
+        return self.sequence.rows[name].section
+
+    def add(
+        self,
+        offer: Offer,
+        *,
+        section: str | None = None,
+        after: str | None = None,
+        index: int | None = None,
+    ) -> str:
+        """Add a step that runs what ``offer`` names, and return its name. It goes to
+        ``index`` of ``section``; without one, after the step ``after`` when that is in the
+        section (or no section is named), else at the section's end."""
+        if after in self.sequence.rows and section in (None, self._section(after)):
+            section = self._section(after)
+            if index is None:
+                index = self.sequence.names[section].index(after) + 1
+        section = section or "main"
+        lists = self._lists()
+        name = unique_name(fitted_name(offer.name) or "step", self.sequence.steps)
+        step: dict[str, Any] = {"name": name}
+        if offer.kind == "prompt":
+            step["prompt"] = {"message": "", "prompt_type": "confirm"}
+        else:
+            step[_KEY_OF_KIND[offer.kind]] = offer.ref
+        lists[section].insert(len(lists[section]) if index is None else index, step)
+        self.commit(f"Added {name}", self._written(lists))
+        return name
+
+    def refusal(self, name: str, section: str, index: int) -> str:
+        """Why the step cannot go before the step now at ``index`` of ``section``; empty
+        when it can."""
+        step = self.sequence.steps[name]
+        if section == "cleanup":
+            if requires := [str(n) for n in as_list(step.get("requires"))]:
+                return f"A cleanup step always runs, so it cannot require {', '.join(requires)}."
+            if answers := answers_of(step):
+                return (
+                    "A cleanup step always runs, so it cannot take the answer of "
+                    f"{', '.join(answers)}."
+                )
+            if "stop" in (step.get("on_fail"), step.get("on_error")):
+                return "A cleanup step cannot stop the run."
+        names = {key: list(found) for key, found in self.sequence.names.items()}
+        from_section = self._section(name)
+        if from_section == section and names[section].index(name) < index:
+            index -= 1
+        names[from_section].remove(name)
+        names[section].insert(index, name)
+        order = [n for found in names.values() for n in found]
+        was = list(self.sequence.rows)
+
+        def broken(first: str, later: str) -> bool:
+            """Whether the move puts ``first`` after ``later``, which needs it."""
+            if first not in order or order.index(first) < order.index(later):
+                return False
+            return was.index(first) < was.index(later)
+
+        for needed, how in needs_of(step):
+            if broken(needed, name):
+                return f"{name} {how} {needed}, so it must come after it."
+        for other, held in self.sequence.steps.items():
+            for needed, how in needs_of(held):
+                if needed == name and other != name and broken(name, other):
+                    return f"{other} {how} {name}, so it must stay before it."
+        return ""
+
+    def move(self, name: str, section: str, index: int) -> None:
+        """Put the step before the step now at ``index`` of ``section`` (at its end for the
+        length of it)."""
+        if reason := self.refusal(name, section, index):
+            raise Refused(reason)
+        lists = self._lists()
+        from_section = self._section(name)
+        at = self.sequence.names[from_section].index(name)
+        if from_section == section and at < index:
+            index -= 1
+        item = lists[from_section].pop(at)
+        lists[section].insert(index, item)
+        self.commit(f"Moved {name}", self._written(lists))
+
+    def step(self, name: str, by: int) -> None:
+        """Move the step one place up (``-1``) or down (``1``): inside its section, and over
+        the end of it into the one beside."""
+        section = self._section(name)
+        names = self.sequence.names[section]
+        at = names.index(name) + by
+        if 0 <= at < len(names):
+            self.move(name, section, at if by < 0 else at + 1)
+            return
+        keys = list(_SECTIONS)
+        beside = keys.index(section) + by
+        if 0 <= beside < len(keys):
+            other = keys[beside]
+            self.move(name, other, len(self.sequence.names[other]) if by < 0 else 0)
+
+    def rename(self, name: str, text: str) -> str:
+        """Give the step another name, everywhere it is named; returns it."""
+        wanted = fitted_name(text)
+        if not wanted:
+            raise Refused("A step needs a name.")
+        new = unique_name(wanted, [n for n in self.sequence.steps if n != name])
+        if new == name:
+            return name
+        path, _ = self._at(name)
+        edits: list[Edit] = [self._set((*path, "name"), new)]
+        for other, held in self.sequence.steps.items():
+            where = self._at(other)[0]
+            if name in (requires := as_list(held.get("requires"))):
+                edits.append(
+                    self._set((*where, "requires"), [new if n == name else n for n in requires])
+                )
+            for key, value in as_map(held.get("params")).items():
+                if is_output_ref(value) and value["output"] == name:
+                    edits.append(self._set((*where, "params", key, "output"), new))
+        if self._answers(name):
+            edits.append(
+                RenameKey(kind="sequence", id=self.id, path=("auto_answers", name), name=new)
+            )
+        edits += Profiles(self.ws, self.id).renamed(name, new)
+        self.commit(f"Renamed to {new}", edits)
+        if new != wanted:
+            self.said = f"{wanted} is taken, so this is {new}"
+        elif new != text.strip():
+            self.said = f"Renamed to {new}. A name uses letters, digits and _"
+        return new
+
+    def _answers(self, name: str) -> bool:
+        """Whether the sequence's ``auto_answers:`` holds a stand-in for the question
+        ``name``."""
+        return "prompt" in self.sequence.steps[name] and name in as_map(
+            self.own.get("auto_answers")
+        )
+
+    def delete(self, names: list[str]) -> None:
+        """Take the steps out, and every reference to them; one whose answer another takes
+        is refused."""
+        going = set(names)
+        for other, held in self.sequence.steps.items():
+            if other not in going and (used := [n for n in answers_of(held) if n in going]):
+                raise Refused(
+                    f"{other} takes the answer of {used[0]}. Change {other}, or delete it too."
+                )
+        profiles = Profiles(self.ws, self.id)
+        if found := profiles.takes_answer(going):
+            profile, key, used = found
+            raise Refused(
+                f"Profile {profile}, step {key}, takes the answer of {used}. Change the "
+                "profile first."
+            )
+        lists = self._lists()
+        freed = []
+        for key, steps in lists.items():
+            kept = []
+            for step in steps:
+                if str(step.get("name")) in going:
+                    continue
+                requires = as_list(step.get("requires"))
+                if going.intersection(requires):
+                    freed.append(str(step.get("name")))
+                    step["requires"] = [n for n in requires if n not in going]
+                    if not step["requires"]:
+                        del step["requires"]
+                kept.append(step)
+            lists[key] = kept
+        answered = [n for n in names if self._answers(n)]
+        edits = self._written(lists)
+        if answered:
+            left = [n for n in as_map(self.own.get("auto_answers")) if n not in answered]
+            paths = [("auto_answers", n) for n in answered] if left else [("auto_answers",)]
+            edits += [self._remove(path) for path in paths]
+        edits += profiles.deleted(going)
+        said = ", ".join(names) if len(names) < 3 else count_text(len(names), "step")
+        label = f"Deleted {said}"
+        if freed:
+            them = "them" if len(names) > 1 else "it"
+            requires = "requires" if len(freed) == 1 else "require"
+            label += f". {', '.join(freed)} no longer {requires} {them}"
+        self.commit(label, edits)
+
+    def duplicate(self, names: list[str]) -> list[str]:
+        """Copy each step to just after itself; the copies' names, in running order."""
+        lists = self._lists()
+        taken = set(self.sequence.steps)
+        answers = as_map(self.own.get("auto_answers"))
+        copies, edits = [], []
+        for key, steps in lists.items():
+            made = []
+            for step in steps:
+                made.append(step)
+                name = str(step.get("name"))
+                if name not in names:
+                    continue
+                new = unique_name(name, taken)
+                taken.add(new)
+                copies.append(new)
+                made.append(copy.deepcopy(step) | {"name": new})
+                if "prompt" in step and name in answers:  # the copy runs unattended too
+                    edits.append(self._set(("auto_answers", new), answers[name]))
+            lists[key] = made
+        said = count_text(len(copies), "step")
+        self.commit(f"Duplicated {said}", self._written(lists) + edits)
+        return copies
+
+    def skip(self, names: list[str]) -> None:
+        edits: list[Edit] = [self._set((*self._at(n)[0], "skip"), SKIPPED) for n in names]
+        self.commit(f"Skipped {count_text(len(names), 'step')}", edits)
+
+    def retry_all(self, names: list[str], value: str) -> None:
+        """Set the retries of the tests and actions among the steps; ``"0"`` for none."""
+        code = [n for n in names if self.sequence.rows[n].kind in ("test", "action")]
+        if not code:
+            raise Refused("Only tests and actions can be retried.")
+        inherited = as_map(self.own.get("retry")).get("max_retries")
+        edits: list[Edit] = []
+        for name in code:
+            path, own = self._at(name)
+            written = own.get("retry")
+            if value == "0" and not inherited:
+                if "retry" in own:
+                    edits.append(self._remove((*path, "retry")))
+            elif isinstance(written, dict):
+                edits.append(self._set((*path, "retry", "max_retries"), int(value)))
+            else:
+                edits.append(self._set((*path, "retry"), {"max_retries": int(value)}))
+        said = f"Retry {'none' if value == '0' else value} on {count_text(len(code), 'step')}"
+        if others := len(names) - len(code):
+            said += f", {others} cannot be retried"
+        self.commit(said, edits)
+
+    def swap(self, name: str, offer: Offer) -> None:
+        """Make the step run what ``offer`` names: keep the settings that fit it, drop the
+        others and say which."""
+        step, path = self.sequence.steps[name], self._at(name)[0]
+        old = next(k for k in ("test", "action", "sequence") if k in step)
+        new = _KEY_OF_KIND[offer.kind]
+        if (old, str(step.get(old))) == (new, offer.ref):
+            return
+        fits = self.sequence.fits(offer)
+        dropped: list[str] = []
+        edits: list[Edit] = []
+        if old != new:
+            edits.append(RenameKey(kind="sequence", id=self.id, path=(*path, old), name=new))
+        edits.append(self._set((*path, new), offer.ref))
+        for key, value in keys_in_step(step, fits, dropped):
+            if value is None:
+                edits.append(self._remove((*path, key)))
+            else:
+                edits.append(self._set((*path, key), value))
+        edits += Profiles(self.ws, self.id).swapped(name, fits)
+        said = f"{name} runs {offer.name} now"
+        if dropped:
+            said += f". Dropped: {', '.join(dropped)}"
+        self.commit(said, edits)
+
+
+_KEY_OF_KIND = {"test": "test", "action": "action", "call": "sequence"}

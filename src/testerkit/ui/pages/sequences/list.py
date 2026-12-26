@@ -5,6 +5,7 @@ from urllib.parse import quote
 from nicegui import ui
 
 from testerkit.api.config_lists import list_sequences_response
+from testerkit.ui.pages.sequences.editor import open_new_sequence
 from testerkit.ui.shared.components import (
     HeaderProblems,
     data_table,
@@ -45,16 +46,16 @@ def sequences_page(status: str = ""):
                 ),
             ),
             testid="sequences-header",
+            actions=[("New", "add", open_new_sequence)],
         )
 
         if not response.sequences and not response.problems:
             with ui.card().classes("w-full p-6 text-center"):
                 ui.icon("account_tree").classes("text-4xl text-slate-300")
                 ui.label("No sequences configured.").classes("text-slate-500 mt-2")
-                ui.label(
-                    "Add a sequence file under sequences/<name>.yaml. "
-                    "See the sequences reference for the schema."
-                ).classes("text-sm text-slate-400")
+                ui.label("Press New, or add sequences/<name>.yaml.").classes(
+                    "text-sm text-slate-400"
+                )
             return
 
         columns = [

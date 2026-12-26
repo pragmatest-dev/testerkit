@@ -6,8 +6,8 @@ A [sequence](../../concepts/execution/sequences.md) is a standalone YAML file un
 `sequences/`: the ordered steps of a test, the parameters they share and the limits they
 use. The Sequences page lists the sequence files of the project, and a click on a row opens
 it in the [editor](#editor--sequencesidedit). The editor changes the same files, so you can
-use it or a text editor. A run reads the file when it starts, and the list rescans the
-files on every load.
+use it or a text editor. **New**, on the list and in the editor, makes a sequence with no
+steps. A run reads the file when it starts, and the list rescans the files on every load.
 
 Reach it from the sidebar's **Sequences** entry (CONFIGURATION, between
 [Tests](tests.md) and [Profiles](profiles.md)).
@@ -54,18 +54,58 @@ When the project has no sequence files, the page shows a card instead of the tab
 
 > No sequences configured.
 >
-> Add a sequence file under sequences/&lt;name&gt;.yaml. See the sequences reference for the schema.
+> Press New, or add sequences/&lt;name&gt;.yaml.
 
 The schema is in [Configuration reference → Sequence](../configuration.md#sequence--sequencesidyaml).
 
 ## Editor — `/sequences/{id}/edit`
 
 The list shows the steps under **Setup**, **Steps** (**Main** when there is a setup or a
-cleanup) and **Cleanup**; a heading folds its steps away. Each step has a line for each
+cleanup step) and **Cleanup**; a heading folds its steps away. Each step has a line for each
 name it measures, with low, high and unit, and shows beside them what else it is set to,
 with its number of vectors. On a phone a step with several measurements says how many
 there are and how many have no limit. The first line is the whole sequence. Picking a
-step opens it in the panel, which has **Properties** and **YAML**.
+step opens it in the panel, which has **Properties** and **YAML**. A sequence with no step
+shows **Add the first step** in place of the three headings.
+
+### Adding steps
+
+**+ Add** on a heading, or the **Add to the sequence** column on a wide window, lists what
+this project can run:
+
+| Group | What is listed |
+|---|---|
+| Tests | `test_*` functions, and `test_*` methods of `Test*` classes, in `tests/**/test_*.py` |
+| Actions | Other functions of those files that take a fixture or a station role, and those a sequence already runs as an `action:`. The search also finds the rest, except those whose name starts with `_` |
+| Sequences | The sequence files of the same folder that load and do not call this one |
+| Operator | A question |
+
+The grey text is the first line of the docstring (of the `description:` for a sequence),
+and **used** marks what the sequence already runs. The new step is named after what it
+runs, with `_2`, `_3` and so on when the name is taken. It goes after the picked step of
+that section, else at the section's end. A question starts as a confirm with an empty
+message: write the message in the file before you run it.
+
+### Ordering, renaming and removing
+
+- **Move** a step by the dots at the start of its row, or with the arrows at the top of the
+  panel, inside its section or into another. A move is refused, with the reason, when it
+  puts a step before one it needs or takes an answer from, or puts into cleanup a step that
+  needs another or can stop the run.
+- **Rename** a step by typing over its name at the top of the panel.
+- **Another test** is picked in the list at the top of Properties. Settings that the new
+  test or sequence cannot take are dropped, and the note names them.
+- **Delete** a step with the button at the top of the panel. It is refused while another
+  step takes its answer with `{output:}`.
+- **Tick** several steps to **Duplicate**, **Skip**, **Delete** or set **Retry** on all of
+  them at once.
+
+A rename, a delete and another test follow through to every place that names the step, as
+one change that **Undo** takes back: `requires:`, `{output:}`, the sequence's
+`auto_answers:`, and the `steps:` of each profile that runs the sequence, itself or through
+a call.
+
+### Properties
 
 | Picked | What you set in Properties |
 |---|---|
@@ -76,8 +116,8 @@ Choosing **default** takes the setting out of the file and names the value then 
 Connections are offered from the project's fixtures, and roles from its stations. What the
 file states and the panel has no field for is listed under **Also in the file**.
 
-The editor shows measurements, limits, parameters, sweeps and questions without changing
-them, and it does not add, move or delete steps: edit the file for those.
+The editor shows measurements, limits, parameters, sweeps and the text of questions without
+changing them: edit the file for those.
 
 **Limits.** Blue numbers come from the part. A sequence names no part, so numbers are shown
 only when every part with that spec gives the same; otherwise the line says **from the

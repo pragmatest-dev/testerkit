@@ -268,6 +268,7 @@ class EditorFrame:
         tab: str = "",
         on_tab: Callable[[str], Any] | None = None,
         tabs_note: str = "",
+        column: bool = False,
     ) -> None:
         version = int(_STYLESHEET.stat().st_mtime)
         ui.add_head_html(f'<link rel="stylesheet" href="/static/editor/editor.css?v={version}">')
@@ -318,6 +319,11 @@ class EditorFrame:
                 self._save = button("Save", on_save, primary=True)
             self._tab_bar = ui.element("div").classes("tk-tabs")
             self._tab_bar.props["role"] = "tablist"
+            self.column: ui.element | None = None
+            """The column left of the list, for what can be added; wide pages only."""
+            if column:
+                self.element.classes("tk-has-column")
+                self.column = ui.element("div").classes("tk-column")
             self.list = ui.element("div").classes("tk-list")
             backdrop = ui.element("button").classes("tk-backdrop")
             backdrop.props["type"] = "button"

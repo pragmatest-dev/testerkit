@@ -536,6 +536,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "utils/pending.py": "YAML configuration folders, with unsaved changes over them",
     "init.py": "project scaffolding",
     "execution/profile_steps.py": "test source files, read to match profile keys",
+    "ui/pages/sequences/library.py": "test source files, listed for what a sequence can add",
     "cli/validate.py": "YAML sequences",
     "cli/docs_cmd.py": "shipped docs",
     "cli/setup_cmd.py": "shipped skills",

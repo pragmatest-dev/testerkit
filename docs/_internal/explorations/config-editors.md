@@ -173,6 +173,11 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   button for a kind that cannot fill a new file.
 - 2026-12-26: package 3 reviewed: a line per measurement, `null` limits and the test's characteristic
   marker read as a run reads them, and step warnings passed to the editors as data.
+- 2026-12-26: package 4 built: steps are added from a column (a sheet from **+ Add** where there is no room
+  for it), moved by dragging or with arrows, renamed, given another test, ticked and changed together, and
+  deleted, with every reference following in one undo step. New makes a sequence with no steps. The kit
+  gained an add list, drag and drop between rows, a column left of the list, and an Add button on a folding
+  heading. The column shows from 1360 px of window width, not the mockup's 1180: the app's sidebar takes 240.
 
 ## Log
 

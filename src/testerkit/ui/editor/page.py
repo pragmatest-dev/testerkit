@@ -80,6 +80,8 @@ class EditorPage:
     kind is a row of the list, its key is the file's name, and the page has no picker."""
     can_new: bool = True
     """Whether the page offers New. Not for a kind whose new, empty file it cannot fill."""
+    has_column: bool = False
+    """Whether the page has a column left of the list; :meth:`draw_column` fills it."""
     checks_on_open: bool = False
     """Whether the files are checked when the page opens, also without a change: for a page
     that shows what only the check knows."""
@@ -141,6 +143,12 @@ class EditorPage:
         """Draw the rows, with :meth:`row`; keep them current with :meth:`on_list`."""
         raise NotImplementedError
 
+    def draw_column(self) -> None:
+        """Fill the column left of the list. Called once, with the page read."""
+
+    def sync_column(self) -> None:
+        """Bring the column up to date after a change."""
+
     def selection(self) -> str:
         """``selected``, or what takes its place when that is gone."""
         return self.selected
@@ -197,6 +205,7 @@ class EditorPage:
             on_save=self.save,
             on_tab=self._tab,
             on_problems=self._list_problems,
+            column=self.has_column,
         )
 
     def cannot_open(self, broken: list[Any]) -> None:
@@ -221,6 +230,9 @@ class EditorPage:
             self.selected = self.first(self.tab)
         self.pending = self.checks_on_open or bool(self.ws.changed())
         self.render()
+        if self.frame.column is not None:
+            with self.frame.column:
+                self.draw_column()
         if created:
             self.frame.note.changed(self.new_note)
             self.frame.panel.open()
@@ -298,6 +310,7 @@ class EditorPage:
             self.frame.set_files(self.files(), self.id)
         self.pending = True
         self.render()
+        self.sync_column()
         session.mark_unsaved(bool(self.ws.changed()))
         self.checks.check()
 

@@ -24,12 +24,24 @@ def hit(classes: str, on_click: Callable[[], Any]) -> ui.element:
     return element
 
 
-def fold_line(title: str, note: str, folded: bool, on_click: Callable[[], Any]) -> None:
-    """The heading of a part of a list, which shows or hides it."""
-    with hit("tk-fold", on_click) as line:
-        ui.label("▸" if folded else "▾")
-        el("b", "", title)
-        el("span", "tk-mute tk-one", note)
+def fold_line(
+    title: str,
+    note: str,
+    folded: bool,
+    on_click: Callable[[], Any],
+    add: Callable[[], Any] | None = None,
+) -> None:
+    """The heading of a part of a list, which shows or hides it; with ``add``, an Add button
+    at its end."""
+    with el("div", "tk-sec"):
+        with hit("tk-fold", on_click) as line:
+            ui.label("▸" if folded else "▾")
+            el("b", "", title)
+            el("span", "tk-mute tk-one", note)
+        if add is not None:
+            with hit("tk-secadd", add) as more:
+                ui.label("+ Add")
+            more.props["aria-label"] = f"Add to {title}"
     line.props["aria-expanded"] = "false" if folded else "true"
 
 

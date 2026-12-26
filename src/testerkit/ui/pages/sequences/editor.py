@@ -14,12 +14,22 @@ from nicegui import ui
 from testerkit.editing import CheckResult, EditorProblem
 from testerkit.execution.sequence import StepVectors, StepWarning
 from testerkit.store import definition_path, scan_sequences
-from testerkit.ui.editor.controls import choice, number_field, picker, text_field
+from testerkit.ui.editor import session
+from testerkit.ui.editor.addlist import AddGroup, AddItem, AddList, add_sheet
+from testerkit.ui.editor.controls import button, choice, number_field, picker, text_field
+from testerkit.ui.editor.drag import Drop, draggable, on_drag, zone, zone_row
 from testerkit.ui.editor.elements import el, fold_line, hit, why
 from testerkit.ui.editor.icons import icon_svg
 from testerkit.ui.editor.page import EditorPage, open_page
 from testerkit.ui.editor.values import count_text
 from testerkit.ui.pages.sequences import editor_data as data
+from testerkit.ui.pages.sequences import library
+
+_GROUPS = {"test": "Tests", "action": "Actions", "call": "Sequences", "prompt": "Operator"}
+_RUNS = {"test": "Test", "action": "Action", "call": "Sequence"}
+_ADD_TITLE = {"setup": "Add a setup step", "main": "Add a step", "cleanup": "Add a cleanup step"}
+_NOTHING = "Nothing in this project matches. A step can only run something that exists."
+_SEARCH = "Search tests, actions and sequences"
 
 
 class SequenceEditorPage(EditorPage):
@@ -27,12 +37,12 @@ class SequenceEditorPage(EditorPage):
     folder = "sequences"
     route = "/sequences"
     title = "Sequences"
-    hint = "Pick a row to set it up."
+    hint = "Pick a row to set it up. Drag the dots to reorder."
     phone_hint = "Tap a row to set it up."
     new_stem = "new_sequence"
-    new_content: dict[str, Any] = {}
+    new_content: dict[str, Any] = {"steps": []}
     new_note = "New sequence. Name the file"
-    can_new = False  # steps cannot be added here yet, so a new file would stay empty
+    has_column = True
     checks_on_open = True  # the vector counts and the notes come from the check
 
     def __init__(self, sequence_id: str, root: Path, tab: str, select: str) -> None:
@@ -43,6 +53,14 @@ class SequenceEditorPage(EditorPage):
         self.broken_now = False
         self.warnings: dict[str, list[str]] = {}
         self.left: dict[str, list[str]] = {}
+        self.ticked: set[str] = set()
+        self.offers: dict[str, library.Offer] = {}
+        """What can be added, by ``kind|ref``."""
+        self.addlist: AddList | None = None
+
+    def build(self, files: list[str]) -> None:
+        super().build(files)
+        on_drag(self._refusals, self._dropped)
 
     # -- what every editor states ----------------------------------------------
 
@@ -55,6 +73,8 @@ class SequenceEditorPage(EditorPage):
 
     def read(self) -> None:
         self.sequence = data.Sequence(self.ws, self.id, data.Project(self.ws))
+        self.offers = {f"{o.kind}|{o.ref}": o for o in library.offers(self.sequence)}
+        self.ticked &= set(self.sequence.steps)
 
     def ask(self) -> CheckResult:
         return self.ws.check()
@@ -85,7 +105,8 @@ class SequenceEditorPage(EditorPage):
 
     def list_key(self) -> Any:
         rows = tuple(row.model_dump_json() for row in self.sequence.rows.values())
-        return rows, tuple(sorted(self.folded)), self._whole()
+        order = tuple((key, tuple(names)) for key, names in self.sequence.names.items())
+        return rows, order, tuple(sorted(self.folded)), tuple(sorted(self.ticked)), self._whole()
 
     def editor(self) -> data.Editor:
         return data.Editor(self.sequence)
@@ -100,14 +121,12 @@ class SequenceEditorPage(EditorPage):
     # -- the list --------------------------------------------------------------
 
     def draw_list(self) -> None:
-        if not self.sequence.rows:
-            with el("div", "tk-empty"):
-                with el("h3"):
-                    ui.label("This sequence has no steps.")
-                ui.label(f"Add them in sequences/{self.id}.yaml, then reload this page.")
+        if self.ticked:
+            self._bar()
         with el("div", "tk-kt tk-steps"):
             with el("div", "tk-kh"):
                 for text, classes in (
+                    ("", ""),
                     ("Step", ""),
                     ("Measures", ""),
                     ("Low", "tk-r"),
@@ -117,6 +136,9 @@ class SequenceEditorPage(EditorPage):
                 ):
                     el("span", classes, text)
             self._whole_row()
+            if not self.sequence.rows:  # no sections until there is a step
+                self._empty()
+                return
             for section in self.sequence.sections:
                 folded = section.key in self.folded
                 note = str(len(section.names))
@@ -124,10 +146,191 @@ class SequenceEditorPage(EditorPage):
                     note = ", ".join(section.names)
                 elif section.key == "cleanup":
                     note += ", always runs"
-                fold_line(section.title, note, folded, lambda k=section.key: self._fold(k))
+                fold_line(
+                    section.title,
+                    note,
+                    folded,
+                    lambda k=section.key: self._fold(k),
+                    add=lambda k=section.key: self._add_to(k),
+                )
                 if not folded:
-                    for name in section.names:
-                        self._step_row(self.sequence.rows[name])
+                    with zone(el("div", "tk-zone"), section.key):
+                        for name in section.names:
+                            self._step_row(self.sequence.rows[name])
+
+    def _empty(self) -> None:
+        with zone(el("div", "tk-first"), "main"):
+            with el("h3"):
+                ui.label("Start with what you want to check")
+            with el("p", "tk-mute"):
+                ui.label("Drag a test here from the list, or press the button.").classes(
+                    "tk-with-column"
+                )
+                ui.label(" TesterKit asks for whatever that test needs.").classes("inline")
+            button("+ Add the first step", lambda: self._add_to("main"), primary=True)
+
+    def _bar(self) -> None:
+        """What can be done to all the ticked steps at once."""
+        with el("div", "tk-selbar"):
+            el("b", "", f"{len(self.ticked)} selected")
+            button("Duplicate", self._duplicate, small=True)
+            button("Skip", self._skip, small=True)
+            button("Delete", lambda: self._delete(self._picked()), small=True)
+            el("span", "tk-mute", "Retry")
+            with el("div", "tk-seg"):
+                for value, text in (("0", "none"), ("1", "1"), ("2", "2"), ("3", "3")):
+                    with hit("", lambda v=value: self._retry(v)) as one:
+                        ui.label(text)
+                    one.props["aria-label"] = f"Retry {text}"
+            el("span", "tk-sp")
+            button("Clear", self._clear, ghost=True, small=True)
+
+    # -- adding, moving, copying, deleting and renaming -------------------------
+
+    def draw_column(self) -> None:
+        el("h2", "", "Add to the sequence")
+        self.addlist = AddList(self._find, self._add, nothing=_NOTHING, drag=True)
+
+    def sync_column(self) -> None:
+        if self.addlist is not None:
+            self.addlist.refresh()
+
+    def _find(self, query: str) -> list[AddGroup]:
+        found = library.matching(list(self.offers.values()), query)
+        return [
+            AddGroup(
+                title=title,
+                items=[
+                    AddItem(
+                        token=f"{o.kind}|{o.ref}",
+                        icon=o.kind,
+                        name=o.name,
+                        doc=o.doc,
+                        note="" if not o.used else "used" if o.used == 1 else f"used {o.used}×",
+                    )
+                    for o in found
+                    if o.kind == kind
+                ],
+            )
+            for kind, title in _GROUPS.items()
+        ]
+
+    def _add_to(self, section: str) -> None:
+        with self.frame.element:  # what was clicked may be rebuilt on the way
+            add_sheet(
+                _ADD_TITLE[section],
+                self._find,
+                lambda token: self._add(token, section),
+                nothing=_NOTHING,
+                placeholder=_SEARCH,
+            )
+
+    def _add(self, token: str, section: str | None = None, index: int | None = None) -> None:
+        offer = self.offers[token]
+        after = self.selection().partition("|")[2] or None
+
+        def change(editing: data.Editor) -> str:
+            name = editing.add(offer, section=section, after=after, index=index)
+            self.selected = f"s|{name}"
+            return name
+
+        with self.frame.element:  # what was clicked is rebuilt on the way
+            if name := self.apply(change):
+                row = self.sequence.rows[name]
+                if row.section in self.folded:
+                    self._fold(row.section)
+                self.frame.panel.open()
+
+    def _refusals(self, token: str) -> dict[str, str]:
+        kind, _, name = token.partition("|")
+        if kind != "step" or name not in self.sequence.steps:
+            return {}
+        editing = self.editor()
+        return {
+            f"{section}|{index}": reason
+            for section, names in self.sequence.names.items()
+            for index in range(len(names) + 1)
+            if (reason := editing.refusal(name, section, index))
+        }
+
+    def _dropped(self, drop: Drop) -> None:
+        kind, _, name = drop.token.partition("|")
+        if kind != "step":
+            self._add(drop.token, drop.zone, drop.index)
+        elif name in self.sequence.steps:
+            self._move(name, lambda editing: editing.move(name, drop.zone, drop.index))
+
+    def _move(self, name: str, how: Any) -> None:
+        def change(editing: data.Editor) -> None:
+            self.selected = f"s|{name}"
+            how(editing)
+
+        self.apply(change)
+        section = self.sequence.rows[name].section
+        if section in self.folded:
+            self._fold(section)
+
+    def _rename(self, name: str, text: str) -> None:
+        if name not in self.sequence.steps:
+            return
+
+        def change(editing: data.Editor) -> str:
+            new = editing.rename(name, text)
+            if name in self.ticked:
+                self.ticked = self.ticked - {name} | {new}
+            return new
+
+        if self.apply(change, follow=lambda new: f"s|{new}") in (None, name):
+            self.redraw_panel()  # put the old name back in the title
+
+    def _swap(self, name: str, token: str) -> None:
+        if offer := self.offers.get(token):
+            self.apply(lambda e: e.swap(name, offer))
+
+    def _picked(self) -> list[str]:
+        """The ticked steps, in running order."""
+        return [name for name in self.sequence.rows if name in self.ticked]
+
+    def _tick(self, name: str) -> None:
+        with self.frame.element:  # what was clicked may be rebuilt on the way
+            self.ticked ^= {name}
+            self.render_list()
+
+    def _clear(self) -> None:
+        with self.frame.element:
+            self.ticked = set()
+            self.render_list()
+
+    def _duplicate(self) -> None:
+        def change(editing: data.Editor) -> None:
+            copies = editing.duplicate(self._picked())
+            self.selected = f"s|{copies[-1]}"
+            self.ticked = set()
+
+        self.apply(change)
+
+    def _skip(self) -> None:
+        self.apply(lambda e: e.skip(self._picked()))
+
+    def _retry(self, value: str) -> None:
+        self.apply(lambda e: e.retry_all(self._picked(), value))
+
+    def _delete(self, names: list[str]) -> None:
+        names = [n for n in names if n in self.sequence.steps]
+        if not names:
+            return
+        order = list(self.sequence.rows)
+        left = [n for n in order if n not in names]
+        at = order.index(names[0])
+
+        def change(editing: data.Editor) -> bool:
+            editing.delete(names)
+            self.selected = f"s|{left[min(at, len(left) - 1)]}" if left else "settings"
+            self.ticked -= set(names)
+            return True
+
+        if self.apply(change):
+            self.frame.panel.close()
 
     def _fold(self, key: str) -> None:
         self.folded ^= {key}
@@ -151,6 +354,7 @@ class SequenceEditorPage(EditorPage):
 
     def _whole_row(self) -> None:
         with self.row("settings", "tk-whole"):
+            el("span", "tk-pickc")
             self._name("settings", "sequence", "Whole sequence")
             el("span", "tk-hp tk-col tk-span")
             self._marks("", self._whole(), ", ".join(self._whole()) or "settings")
@@ -159,6 +363,8 @@ class SequenceEditorPage(EditorPage):
         key = f"s|{row.name}"
         classes = ["tk-skipped" if row.skipped else "", "tk-many" if len(row.measures) > 1 else ""]
         with self.row(key, " ".join(classes)) as line:
+            zone_row(line)
+            self._pick_cell(row.name)
             self._name(key, row.kind, row.name)
             first, *others = row.measures or [None]
             if row.no_limits:
@@ -168,8 +374,24 @@ class SequenceEditorPage(EditorPage):
             self._marks(row.name, tuple(row.chips), data.summary(row), line)
             for measure in others:  # a line each, under the step's name and beside its chips
                 el("span", "tk-hp")
+                el("span", "tk-hp")
                 self._limit_cells(measure)
                 el("span", "tk-hp tk-col")
+
+    def _pick_cell(self, name: str) -> None:
+        """The handle to drag the step by, and its tick box."""
+        with el("span", "tk-pickc"):
+            grip = el("span", "tk-grip")
+            with grip:
+                ui.html(icon_svg("grip", 14), sanitize=False, tag="span")
+            grip.props["title"] = "Drag to move"
+            draggable(grip, f"step|{name}", name)
+            box = ui.element("input").classes("tk-tick")
+            box.props["type"] = "checkbox"
+            box.props["aria-label"] = f"Select {name}"
+            if name in self.ticked:
+                box.props["checked"] = True
+            box.on("change", lambda _: self._tick(name), args=[])
 
     def _limit_cells(self, m: data.Measure | None) -> None:
         """The cells of one measurement: its name, low, high and unit."""
@@ -261,6 +483,8 @@ class SequenceEditorPage(EditorPage):
         step = sequence.steps[name]
         return (
             sequence.rows[name].model_dump_json(),
+            str(sequence.names),
+            tuple((o.kind, o.ref, o.listed) for o in self.offers.values()),
             str(step.get("requires")),
             str(step.get("connections")),
             tuple(sequence.earlier(name)),
@@ -272,7 +496,10 @@ class SequenceEditorPage(EditorPage):
         name = key.partition("|")[2]
         if name:
             row = self.sequence.rows[name]
-            bodies = self.show(name, [("prop", "Properties")], row.kind, None)
+            bodies = self.show(
+                name, [("prop", "Properties")], row.kind, lambda text: self._rename(name, text)
+            )
+            self._panel_buttons(name)
             with bodies["prop"]:
                 self._step_panel(row)
         else:
@@ -283,6 +510,47 @@ class SequenceEditorPage(EditorPage):
             bodies["yaml"],
             lambda text: data.step_lines(text, name) if name else range(0),
         )
+
+    def _panel_buttons(self, name: str) -> None:
+        order = list(self.sequence.rows)
+        section = self.sequence.rows[name].section
+        first = order[0] == name and section == "setup"
+        last = order[-1] == name and section == "cleanup"
+        assert self.frame.panel.actions is not None
+        with self.frame.panel.actions:
+            for by, icon, label, off in (
+                (-1, "up", "Move up", first),
+                (1, "down", "Move down", last),
+            ):
+                arrow = button(
+                    icon=icon,
+                    label=label,
+                    on_click=lambda _, by=by: self._move(name, lambda e: e.step(name, by)),
+                    ghost=True,
+                    small=True,
+                )
+                arrow.set_enabled(not off)
+        self.delete_button("Delete", lambda: self._delete([name]))
+
+    def _runs(self, row: data.Row) -> None:
+        """What the step runs, to pick another."""
+        kind = row.kind
+        ref = f"sequences/{row.runs}.yaml" if kind == "call" else row.runs
+        token = f"{kind}|{row.runs}"
+        offered = [
+            o for key, o in self.offers.items() if o.kind != "prompt" and (o.listed or key == token)
+        ]
+        names = [o.name for o in offered]
+        options = {}
+        for o in offered:
+            name = o.name
+            if names.count(name) > 1:
+                name += f" in {o.ref.partition('::')[0]}"
+            suffix = {"test": "", "action": " (action)", "call": " (sequence)"}[o.kind]
+            options[f"{o.kind}|{o.ref}"] = name + suffix
+        options.setdefault(token, row.runs)
+        choice(_RUNS[kind], token, options, lambda value: self._swap(row.name, value))
+        why(ref).classes("tk-mono")
 
     def _notes(self, name: str) -> None:
         """What the check says of the item, above its fields."""
@@ -360,6 +628,8 @@ class SequenceEditorPage(EditorPage):
     def _step_panel(self, row: data.Row) -> None:
         name, step = row.name, self.sequence.steps[row.name]
         self._notes(name)
+        if row.kind != "prompt":
+            self._runs(row)
         cleanup = row.section == "cleanup"
         code = row.kind in ("test", "action")
         if not cleanup:
@@ -437,6 +707,14 @@ class SequenceEditorPage(EditorPage):
             ui.label("Also in the file").classes("tk-h3")
             for line in lines:
                 why(line).classes("tk-mono")
+
+
+def open_new_sequence() -> None:
+    """A new, unsaved sequence, opened in the editor."""
+    root = Path.cwd()
+    page = SequenceEditorPage("", root, "", "")
+    page.ws = session.workspace(root)
+    page.new_file()
 
 
 @ui.page("/sequences/{sequence_id}/edit")
