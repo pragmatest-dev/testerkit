@@ -30,8 +30,8 @@ The writer finishes a page completely before starting the next one.
 5. **Cut.** Read it once only to delete.
 6. **Reading review by a fresh agent** that knows test engineering and no TesterKit. It gets the page and the style guide. It marks each word used before it is explained, each name in an example that isn't identified, each question left open, each rejected form of writing, each section name that isn't clear alone, and what can be cut. This comes first because it changes the most text.
 7. **Fix.**
-8. **Accuracy review by a fresh agent.** It gets the page, not the sources file. It finds each statement's proof in the code by itself, runs every command, opens every external link, and returns each error with the file and line that contradicts it.
-9. **Fix, then review again** until a review finds no error. The second review covers the sentences that changed and what they touch; it is a full one when the page's structure changed. A sentence that is only removed needs no review.
+8. **Accuracy review by a fresh agent.** It gets the page, not the sources file. It finds each statement's proof in the code by itself, runs every command, opens every external link, and returns each error with the file and line that contradicts it. It checks what the page says and doesn't search for product faults; one it meets is noted in a line.
+9. **Fix, then the same reviewer checks the fixes,** until it finds no error. It reads the sentences that changed and what they touch; the whole page when its structure changed. A sentence that is only removed needs no review.
 10. **Commit** the page with its sources file. One page, one commit.
 
 **Links and front matter.** Link to a page by its address in the structure with `.md`, also when it isn't written yet: the docs test accepts the addresses in `tests/docs_planned_pages.txt` and no others. Leave out front matter until the viewer reads it (Mechanics); the kind and the question stand in the contract.
@@ -57,6 +57,13 @@ The writer fixes what it finds, one page at a time, and each page that changed a
 3. `tests/docs_planned_pages.txt` is deleted, so every link must lead to a page. The docs tests run, then the full suite, once.
 4. The owner says when it is merged. Merging to `main` publishes the pages.
 
+**The merge (agreed 2026-12-25).** The commits per page are for writing and review, and `main` gets two commits instead:
+
+1. the mechanics: sidebar, redirects, commit check, docs viewer
+2. the pages: every new page, its sources file, and the removal of the old pages
+
+Decision commits that this branch carries reach `main` first, each as its own commit. The squash happens when no lane is writing; a lane that continues afterwards starts from the new `main`. The branch `docs/topics` stays on GitHub with the history of each page. This is an exception for this work, and other branches still merge without a squash.
+
 ## Lanes
 
 A lane is one writer in its own worktree and branch, which starts its own reviewers. Lanes never edit each other's files. A link to a page of another lane uses the address in the contract.
@@ -75,7 +82,7 @@ A lane is one writer in its own worktree and branch, which starts its own review
 
 A lane works on one topic at a time. Each topic has one **lead** in the lane's worktree. The lead writes no pages. It keeps the order, starts the agents, and commits.
 
-1. For each page the lead starts a fresh **writer** (steps 1 to 5 of "One page"), then the **reading reviewer**, then the **accuracy reviewer**, one after another. Findings go back to the same writer. One page is finished and committed before the next one starts.
+1. For each concept the lead starts a **writer** (steps 1 to 5 of "One page"), which also writes the guides under it, one page after the other, until its context reaches about 200,000 tokens. Each page then gets a fresh **reading reviewer** and a fresh **accuracy reviewer**. Only one of these agents works at a time in a lane, and no writer reads ahead. Findings go back to the same writer. One page is finished and committed before the next one starts.
 2. Every agent gets the paths of this plan, the style guide and the structure, the address of its page, and the worktree. It reads its instructions there. The lead doesn't rewrite them.
 3. The lead reads each page itself before committing. A review that says "no findings" without saying what was checked is done again.
 4. Finished pages of the topic are the pattern for the next ones: a writer reads the two before its own.
@@ -89,6 +96,8 @@ A lane works on one topic at a time. Each topic has one **lead** in the lane's w
 **The order when time runs out.** The day must end with whole topics, never with half of every topic. Pages that repeat a published page in a new place come last: most of Reference, then the screens. A topic that isn't finished keeps its published pages until it is.
 
 **Load on the PC.** Lanes run single examples. Nobody runs the full suite except the coordinator, once per merge to the docs branch at most. No operation runs longer than five minutes.
+
+**Use of the plan's allowance.** At most six agents run at once, leads included, so three lanes at a time (owner, 2026-12-25). The order is: the topics already started, then Limits, Sequences, Stations and instruments, Fixtures, Parts, Analysis, and the rest.
 
 **Models.** Writers and reviewers: Opus. The mechanics in lane 5: Sonnet, reviewed by Opus.
 
