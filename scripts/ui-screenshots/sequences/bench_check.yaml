@@ -1,0 +1,19 @@
+description: Seat the board, then check the rail
+setup:
+  - name: seat_board
+    prompt: "Seat the board in the fixture and close the lid."
+steps:
+  - name: startup
+    test: tests/test_rail.py::test_rail_within_spec
+    characteristics: [rail_3v3]
+    limits:
+      v_rail: {characteristic: rail_3v3, tolerance_pct: 5}
+  - name: led
+    prompt:
+      message: "What colour is the status LED?"
+      prompt_type: choice
+      choices: ["green", "amber", "dark"]
+      limit: {nominal: "green"}
+  - name: no_load_voltage
+    test: tests/test_rail.py::TestIdle::test_no_load_voltage
+    characteristics: [rail_3v3]
