@@ -44,8 +44,9 @@ document.addEventListener("keydown", (event) => {
   if (event.key !== "Enter") return;
   const cell = event.target.closest?.(".tk-list .tk-kr [data-col]");
   if (!cell) return;
-  let row = cell.closest(".tk-kr").nextElementSibling;
-  row?.querySelector('[data-col="' + cell.dataset.col + '"] input')?.focus();
+  const column = '[data-col="' + cell.dataset.col + '"]';
+  const all = [...cell.closest(".tk-list").querySelectorAll(column)];
+  all[all.indexOf(cell) + 1]?.querySelector("input")?.focus();
 });
 </script>"""
 _NAME_IT = "requestAnimationFrame(() => document.querySelector('.tk-tn input')?.select())"

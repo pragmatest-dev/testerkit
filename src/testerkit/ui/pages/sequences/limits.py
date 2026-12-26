@@ -1,0 +1,824 @@
+"""The limits of the sequence editor: what each measurement of a step is judged by, and what
+typing in it writes. No UI code here.
+"""
+
+from __future__ import annotations
+
+import difflib
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from testerkit.analysis.measured_names import (
+    CodeName,
+    CodeNames,
+    measured_names,
+    names_in_code,
+)
+from testerkit.config_errors import ConfigError
+from testerkit.editing import Edit, RenameKey
+from testerkit.execution.sequence import CodeLayers
+from testerkit.execution.sidecar import resolve_limit_config
+from testerkit.models.enums import Comparator
+from testerkit.models.names_and_units import project_names_and_units, resolve_unit
+from testerkit.models.sequence import SequenceLimit
+from testerkit.models.test_config import Limit, MeasurementLimitConfig, ParamRef
+from testerkit.parts.context import PartContext
+from testerkit.ui.editor.changes import FileEditor, in_view
+from testerkit.ui.editor.values import (
+    Refused,
+    as_list,
+    as_map,
+    count_text,
+    number,
+    plain,
+    unit_text,
+)
+
+if TYPE_CHECKING:
+    from testerkit.ui.pages.sequences.editor_data import Sequence
+
+NO_LIMIT = "No limit. Recorded, not judged; a phase that requires limits stops here."
+UNJUDGED = "recorded, not judged"  # a name only ``measure`` records
+RECORD_ONLY = "only recorded"  # a limit written ``null``
+FORMS = {"part": "From the part", "range": "Low, high", "nom": "Nominal ±", "none": "Only record"}
+# who states a limit, weakest first
+_LAYERS = {"test": "test code", "sequence": "whole sequence", "": "this step"}
+_SOURCE_SAID = {"test": "in the test", "sequence": "whole sequence"}
+_DIRECT = {"low", "high", "unit", "spec_ref", "characteristic", "comparator"}
+# what a part spec's limit is tightened or widened by, shown beside it as text
+_OVERRIDES = ("tolerance_pct", "tolerance_abs", "guardband_pct")
+
+Source = Literal["", "part", "test", "sequence"]
+
+
+class Unwritten(BaseModel):
+    """What the Limits tab holds that the file cannot yet: a measurement added without a
+    limit, a form picked before its numbers, and half of a nominal with a tolerance."""
+
+    names: dict[str, list[str]] = {}
+    forms: dict[tuple[str, str], str] = {}
+    nominals: dict[tuple[str, str], dict[str, float]] = {}
+
+    def drop(self, step: str, name: str) -> None:
+        self.forms.pop((step, name), None)
+        self.nominals.pop((step, name), None)
+        if name in self.names.get(step, []):
+            self.names[step].remove(name)
+
+
+class Measure(BaseModel):
+    """One measurement of a step and the limit it is judged by."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    low: str = ""
+    high: str = ""
+    unit: str = ""
+    """The unit as it is read, such as ``°C``."""
+    raw_unit: str = ""
+    text: str = ""
+    """What is shown in place of the numbers, such as ``from the part``."""
+    source: Source = ""
+    line: str = ""
+    """The whole of it in words."""
+    by_part: list[str] = []
+    """One line per part, when the parts give different numbers."""
+    typed: bool = False
+    """Whether low, high and unit are typed into."""
+    form: str = ""
+    """How the limit is written: ``part``, ``range``, ``nom``, ``none`` (only record),
+    ``text`` (only the file can say it), ``call``, or nothing when no limit is set."""
+    shown_form: str = ""
+    """The form the panel shows: ``form``, or one picked that has no numbers yet."""
+    own: bool = False
+    """Whether the step itself states it."""
+    pending: bool = False
+    """Whether it was added on the page and is not yet in the file."""
+    judged: bool = True
+    bad: bool = False
+    """Whether low is above high."""
+    spec: str = ""
+    nominal: str = ""
+    tolerance: str = ""
+    tolerance_abs: str = ""
+    beside: str = ""
+    """What the file states beside a part spec, such as a guardband."""
+    written: list[str] = []
+    """The entry as the file could write it, for one only the file can change."""
+    below: list[str] = []
+    """The layers the step's own limit replaces, each as a line."""
+    notes: list[str] = []
+    unknown: str = ""
+    """The note that neither the test nor past results have this name."""
+
+    def side(self, value: str) -> str:
+        """What the cell of one side of the limit shows: ``none`` where only the other is
+        set."""
+        return value or ("none" if self.low or self.high else "")
+
+
+# -- reading
+
+
+def past_names(root: Path, test: str, step: str, sequence_id: str) -> set[str]:
+    """The names past results hold for a step; none when they cannot be read. It can take
+    long, so a page calls it in a worker thread."""
+    found = measured_names(root, test, step, sequence_id).names
+    return {n.name for n in found if n.found != "code"}
+
+
+def measures(
+    sequence: Sequence, step_name: str, step: dict[str, Any], runs: str, code: CodeLayers
+) -> tuple[list[Measure], dict[str, list[tuple[str, Any]]]]:
+    """A step's measurements, and for each the entries that state its limit, weakest first."""
+    layers: dict[str, list[tuple[str, Any]]] = {}
+    for source, entries in (
+        ("test", code.limits),
+        ("sequence", as_map(sequence.all.get("limits"))),
+        ("", as_map(step.get("limits"))),
+    ):
+        for name, entry in entries.items():
+            layers.setdefault(name, []).append((source, entry))
+    found = names_in_code(sequence.ws.root, runs)
+    in_code = {n.name: n for n in found.names}
+    names = list(in_code)
+    for name, stated in layers.items():
+        if name not in names and (stated[-1][0] != "sequence" or name in code.limits):
+            names.append(name)
+    pending = [n for n in sequence.unwritten.names.get(step_name, []) if n not in names]
+    names += pending
+    test_char = _test_char(sequence, step, code, layers)
+    rows = [
+        _measure(
+            sequence, step_name, name, layers.get(name, []), test_char, in_code.get(name), runs
+        )
+        for name in names
+    ]
+    rows = [
+        _noted(m, sequence, step_name, found, in_code, name in pending)
+        for name, m in zip(names, rows)
+    ]
+    return rows, layers
+
+
+def _noted(
+    m: Measure,
+    sequence: Sequence,
+    step_name: str,
+    found: CodeNames,
+    in_code: dict[str, CodeName],
+    pending: bool,
+) -> Measure:
+    """``m`` with the note of a name nothing records, when the step states it."""
+    recorded = sequence.recorded.get(step_name, set())
+    if not (m.own or pending) or m.name in in_code or m.name in recorded or found.problem:
+        return m.model_copy(update={"pending": pending})
+    near = difflib.get_close_matches(m.name, sorted({*in_code, *recorded}), n=1)
+    note = f"No `{m.name}` in the test or in past results."
+    if near:
+        note += f" Did you mean `{near[0]}`?"
+    if found.has_built_names:
+        note += " The test builds some names while it runs, so this cannot be sure."
+    return m.model_copy(update={"pending": pending, "unknown": note, "notes": [*m.notes, note]})
+
+
+def _test_char(
+    sequence: Sequence,
+    step: dict[str, Any],
+    code: CodeLayers,
+    layers: dict[str, list[tuple[str, Any]]],
+) -> str | None:
+    """The one characteristic of the step, which a limit that states no values takes: of
+    those the step, the sequence or the test names, else of those its limits name."""
+    stated = next((s for s in (step, sequence.all) if "characteristics" in s), None)
+    named = as_list(stated["characteristics"]) if stated else code.characteristics
+    if not named:
+        limits = (stated[-1][1] for stated in layers.values() if stated[-1][1] is not None)
+        found = (
+            c.characteristic
+            if isinstance(c, MeasurementLimitConfig)
+            else as_map(c).get("characteristic")
+            for c in limits
+        )
+        named = list(dict.fromkeys(c for c in found if isinstance(c, str)))
+    return str(named[0]) if len(named) == 1 else None
+
+
+def _measure(
+    sequence: Sequence,
+    step: str,
+    name: str,
+    layers: list[tuple[str, Any]],
+    test_char: str | None,
+    code: CodeName | None,
+    runs: str,
+) -> Measure:
+    """One measurement as the run judges it. A limit the test's own call gives wins over
+    every entry, and what only ``measure`` records is never judged."""
+    source, raw = layers[-1] if layers else ("", None)
+    judged = code is None or code.judged
+    in_part = any(name in p.characteristics for p in sequence.project.parts)
+    notes: list[str] = []
+    found: dict[str, Any]
+    if code is not None and code.own_limit:
+        found = _call_values(code)
+        notes.append(
+            f'The limit is set in the call, `verify("{name}", ..., limit=...)` at line '
+            f"{code.line} of `{runs.partition('::')[0]}`. It wins over every other; "
+            "change it there."
+        )
+    elif not layers and in_part:
+        found = _describe(sequence, MeasurementLimitConfig(characteristic=name), test_char, name)
+    elif not layers:
+        found = {"typed": True}
+        if judged:
+            notes.append(NO_LIMIT)
+    elif raw is None:
+        found = {"text": RECORD_ONLY, "form": "none"}
+    else:
+        found = _describe(sequence, raw, test_char, name)
+    found.setdefault("source", "" if not layers else source)
+    if not judged:
+        notes.append(
+            f"`{name}` is recorded with `measure()` and never judged, so a limit here has "
+            "no effect."
+        )
+    own = bool(layers) and source == ""
+    below = []
+    if own:
+        below = [
+            f"{_LAYERS[s]}: {_words(sequence, entry, test_char, name)}"
+            for s, entry in reversed(layers[:-1])
+        ]
+        if not below and in_part:
+            by_name = MeasurementLimitConfig(characteristic=name)
+            below = [f"part: {_words(sequence, by_name, test_char, name)}"]
+    line = _line(name, found, judged)
+    if not judged:  # the row says so in place of any numbers
+        found = {**found, "text": UNJUDGED, "typed": False}
+    pending = sequence.unwritten.forms.get((step, name), "")
+    held = sequence.unwritten.nominals.get((step, name), {})
+    if held:
+        found = {**found, "nominal": _num(held.get("nominal")) or found.get("nominal", "")}
+        found["tolerance"] = _num(held.get("tolerance_pct")) or found.get("tolerance", "")
+    return Measure(
+        name=name,
+        line=line,
+        judged=judged,
+        own=own,
+        notes=notes,
+        below=below,
+        shown_form=pending or found.get("form", ""),
+        **found,
+    )
+
+
+def _line(name: str, found: dict[str, Any], judged: bool) -> str:
+    said = _SOURCE_SAID.get(found["source"], "")
+    text = found.get("text", "")
+    if text == said:
+        said = ""
+    if found["source"] == "part" and text != "from the part":
+        said = "from the part"
+    numbers = text or _range(found.get("low", ""), found.get("high", ""))
+    numbers = " ".join(x for x in (numbers, "" if text else found.get("unit", "")) if x)
+    unjudged = "" if judged or text == UNJUDGED else UNJUDGED
+    if not numbers and not said:
+        numbers = NO_LIMIT if judged else ""
+    return f"{name}: " + ", ".join(x for x in (numbers, said, unjudged) if x)
+
+
+def _words(sequence: Sequence, raw: Any, test_char: str | None, name: str) -> str:
+    """One layer's limit in a few words."""
+    if raw is None:
+        return RECORD_ONLY
+    found = _describe(sequence, raw, test_char, name)
+    if found.get("text"):
+        return found["text"]
+    numbers = _range(found.get("low", ""), found.get("high", ""))
+    return f"{numbers} {found.get('unit', '')}".strip() or "no limit"
+
+
+def _call_values(code: CodeName) -> dict[str, Any]:
+    try:
+        limit = None if code.limit is None else Limit.model_validate(code.limit)
+    except ValidationError:
+        limit = None  # the run refuses it, and says why
+    values = _numbers(limit, "") if limit else {}
+    return {**(values or {"text": "in the test"}), "source": "test", "form": "call"}
+
+
+def _describe(sequence: Sequence, raw: Any, test_char: str | None, name: str) -> dict[str, Any]:
+    """The fields of a :class:`Measure` that one limit entry gives."""
+    try:
+        entry = (
+            raw if isinstance(raw, MeasurementLimitConfig) else SequenceLimit.model_validate(raw)
+        )
+    except (ConfigError, ValidationError, ValueError):
+        return _crossed(raw)
+    unit = entry.unit or ""
+    said = unit_text(unit)
+    stated = (entry.low, entry.high, entry.nominal)
+    written = _written(raw)
+    if entry.bands:
+        return {"text": count_text(len(entry.bands), "band"), "form": "text", "written": written}
+    if entry.callable:
+        return {"text": "calculated", "form": "text", "written": written}
+    for value in (*stated, entry.characteristic):
+        if isinstance(value, ParamRef):
+            text = "from the part" if value is entry.characteristic else f"from {value.param}"
+            source = {"source": "part"} if value is entry.characteristic else {}
+            return {"text": text, "form": "text", "written": written, **source}
+    from_part = all(v is None for v in stated)
+    compared = entry.comparator not in (None, Comparator.GELE)
+    tightened = entry.guardband_pct is not None
+    if from_part:
+        spec = str(entry.characteristic or test_char or name)
+        return _from_part(sequence, entry, spec) | {"written": written}
+    limit = _resolved(entry, None, None)
+    if limit is None:
+        return {"typed": True, "raw_unit": unit, "unit": said}
+    values = _numbers(limit, unit)
+    number_of = {
+        "nominal": _num(entry.nominal) if not isinstance(entry.nominal, str) else entry.nominal,
+        "tolerance": _num(entry.tolerance_pct),
+        "tolerance_abs": _num(entry.tolerance_abs),
+    }
+    nominal = entry.nominal is not None and (
+        entry.tolerance_pct is not None or entry.tolerance_abs is not None
+    )
+    if compared or tightened or values.get("text"):
+        text = values.get("text") or _entry_words(entry, said)
+        found = {**values, "text": text, "form": "text", "written": written}
+        return found | {"raw_unit": unit, "unit": said}
+    found = {**values, "written": written, "form": "nom" if nominal else "range", **number_of}
+    found |= {"typed": True, "raw_unit": unit, "spec": str(entry.characteristic or "")}
+    if entry.tolerance_abs is not None:  # only the file changes it
+        found |= {"text": _entry_words(entry, said), "typed": False}
+    return found
+
+
+def _entry_words(entry: MeasurementLimitConfig, unit: str) -> str:
+    if entry.nominal is not None and entry.tolerance_abs is not None:
+        said = f"{_num(entry.nominal)} ± {_num(entry.tolerance_abs)} {unit}".strip()
+    elif entry.nominal is not None and entry.tolerance_pct is not None:
+        said = f"{_num(entry.nominal)} {unit} ± {_num(entry.tolerance_pct)} %".replace("  ", " ")
+    else:
+        said = f"{_range(_num(entry.low), _num(entry.high))} {unit}".strip()
+    if entry.comparator not in (None, Comparator.GELE):
+        said += f", {entry.comparator.value}"
+    if entry.guardband_pct is not None:
+        said += f", guardband {_num(entry.guardband_pct)} %"
+    return said
+
+
+def _crossed(raw: Any) -> dict[str, Any]:
+    """An entry that does not load. Low above high is shown as typed, so it can be put
+    right; anything else is for the file."""
+    entry = as_map(raw)
+    low, high = entry.get("low"), entry.get("high")
+    crossed = isinstance(low, int | float) and isinstance(high, int | float) and low > high
+    if not (set(entry) <= _DIRECT and crossed):
+        return {"text": "to correct", "form": "text", "written": _written(raw)}
+    unit = str(entry.get("unit") or "")
+    return {
+        "low": _num(low),
+        "high": _num(high),
+        "raw_unit": unit,
+        "unit": unit_text(unit),
+        "typed": True,
+        "form": "range",
+        "bad": True,
+        "written": _written(raw),
+    }
+
+
+def _written(raw: Any) -> list[str]:
+    if isinstance(raw, MeasurementLimitConfig):
+        raw = raw.model_dump(mode="json", exclude_unset=True)
+    return [f"{key}: {flow(value)}" for key, value in as_map(raw).items()]
+
+
+def _from_part(sequence: Sequence, entry: MeasurementLimitConfig, char: str) -> dict[str, Any]:
+    """The numbers when every part with this spec gives the same; else each part's."""
+    found: dict[str, set[tuple[tuple[str, str], ...]]] = {}
+    for part in sequence.project.parts:
+        spec = part.characteristics.get(char)
+        if spec is None:
+            continue
+        answers = set()
+        for band in spec.bands:
+            one = spec.model_copy(update={"bands": [band.model_copy(update={"when": {}})]})
+            alone = part.model_copy(update={"characteristics": {char: one}})
+            asked = entry.model_copy(update={"characteristic": char})
+            limit = _resolved(asked, PartContext(alone), char)
+            answers.add(tuple(_numbers(limit, "").items()) if limit else ())
+        found[part.id or ""] = answers
+    beside = ", ".join(
+        f"{key}: {_num(value)}" for key in _OVERRIDES if (value := getattr(entry, key)) is not None
+    )
+    if entry.comparator not in (None, Comparator.GELE):
+        beside = ", ".join(x for x in (beside, f"comparator: {entry.comparator.value}") if x)
+    unit = entry.unit or _raw_unit(sequence, char)
+    base = {"form": "part", "source": "part", "spec": char, "beside": beside, "raw_unit": unit}
+    # a guardband or another comparator is changed in the file, not over its numbers
+    locked = entry.guardband_pct is not None or entry.comparator not in (None, Comparator.GELE)
+    different = {answer for answers in found.values() for answer in answers}
+    if len(different) == 1 and () not in different:
+        values = dict(different.pop())
+        unit = values.get("unit", "")
+        base |= {**values, "typed": not locked}
+        if "text" in values:
+            return base | {"typed": False}
+        if locked:
+            numbers = _range(values.get("low", ""), values.get("high", ""))
+            base["text"] = f"{numbers} {unit}, {beside}".strip()
+        return base
+    lines = []
+    for part_id, answers in found.items():
+        if len(answers) == 1 and () not in answers:
+            values = dict(next(iter(answers)))
+            numbers = values.get("text") or _range(values.get("low", ""), values.get("high", ""))
+            unit = "" if values.get("text") else values.get("unit", "")
+            lines.append(f"{part_id}: {numbers} {unit}".rstrip())
+        else:
+            lines.append(f"{part_id}: {count_text(len(answers), 'band')}")
+    return base | {"text": "from the part", "by_part": lines}
+
+
+def _raw_unit(sequence: Sequence, char: str) -> str:
+    parts = sequence.project.parts
+    units = {p.characteristics[char].unit for p in parts if char in p.characteristics}
+    return str(units.pop() or "") if len(units) == 1 else ""
+
+
+def _resolved(
+    entry: MeasurementLimitConfig, spec_ctx: PartContext | None, char: str | None
+) -> Limit | None:
+    try:
+        return resolve_limit_config(entry, spec_ctx=spec_ctx, params={}, test_char=char)
+    except (ConfigError, ValueError, TypeError):
+        return None
+
+
+def _num(value: Any) -> str:
+    if not isinstance(value, int | float):
+        return ""
+    return plain(float(f"{value:.10g}"))
+
+
+def _numbers(limit: Limit, unit: str) -> dict[str, str]:
+    """A resolved limit as the cells show it."""
+    unit = unit_text(unit) or unit_text(limit.unit)
+    if limit.low is None and limit.high is None:
+        if limit.nominal is None:
+            return {}
+        said = " ".join(x for x in (f"= {limit.nominal}", unit) if x)
+        return {"text": said, "unit": unit}
+    return {"low": _num(limit.low), "high": _num(limit.high), "unit": unit}
+
+
+def _range(low: str, high: str) -> str:
+    if low and high:
+        return f"{low} to {high}"
+    return f"at most {high}" if high else f"at least {low}" if low else ""
+
+
+def flow(value: Any) -> str:
+    """A value on one line, as a file could write it."""
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{k}: {flow(v)}" for k, v in value.items()) + "}"
+    if isinstance(value, list):
+        return "[" + ", ".join(flow(v) for v in value) + "]"
+    if value is None:
+        return "null"
+    return plain(value)
+
+
+# -- writing
+
+_SIDES = ("low", "high", "unit")
+_REMOVE = object()  # take the step's entry out
+_KEEP = object()  # nothing differs
+_FROM = {"test": "the one in the test", "sequence": "the whole sequence's"}
+
+
+class LimitEdits(FileEditor):
+    """The changes to the limits of a sequence's steps.
+
+    A step states a limit whole, so a change to an inherited one writes all of it into the
+    step.
+    """
+
+    sequence: Sequence
+
+    def _at(self, step: str | None) -> tuple[tuple[str | int, ...], dict[str, Any]]:
+        raise NotImplementedError
+
+    def _measure_of(self, step: str, name: str) -> Measure:
+        return next(m for m in self.sequence.rows[step].measures if m.name == name)
+
+    def _layers(self, step: str, name: str) -> list[tuple[str, Any]]:
+        return self.sequence.layers_of[step].get(name, [])
+
+    def _entry(self, step: str, name: str) -> dict[str, Any]:
+        """A copy of the entry in force, whichever layer states it."""
+        layers = self._layers(step, name)
+        raw = layers[-1][1] if layers else None
+        if isinstance(raw, MeasurementLimitConfig):
+            return raw.model_dump(mode="json", exclude_unset=True)
+        return dict(as_map(raw))
+
+    def _below(self, step: str, m: Measure) -> bool:
+        """Whether something else would judge it without the step's own entry."""
+        layers = self._layers(step, m.name)
+        in_part = any(m.name in p.characteristics for p in self.sequence.project.parts)
+        return bool(layers[:-1] if m.own else layers) or in_part
+
+    def _value(self, side: str, text: str) -> Any:
+        text = text.strip()
+        if not text:
+            return None
+        if side != "unit":
+            return number(text)
+        try:
+            with self.ws.reading():
+                return resolve_unit(text, project_names_and_units()).symbol
+        except ConfigError as exc:
+            raise Refused(in_view(exc)) from exc
+
+    def _changed_entry(
+        self, step: str, m: Measure, changes: dict[str, Any], *, pasted: bool = False
+    ) -> Any:
+        """The step's own entry after ``changes`` to low, high and unit."""
+        current: dict[str, Any] = {
+            "low": number(m.low),
+            "high": number(m.high),
+            "unit": m.raw_unit or None,
+        }
+        if all(current[side] == value for side, value in changes.items()):
+            return _KEEP
+        base = self._entry(step, m.name)
+        derived = m.form in ("part", "nom") and bool(m.low or m.high)
+        if m.form == "range" or (m.form == "nom" and set(changes) == {"unit"}):
+            new = {**base, **changes}
+        elif derived:
+            emptied = any(side in changes and changes[side] is None for side in ("low", "high"))
+            if emptied and not pasted:
+                comes = "the part" if m.form == "part" else "its nominal value"
+                raise Refused(
+                    f"This limit comes from {comes}. Change its form on the right to clear "
+                    "one side."
+                )
+            new = {"spec_ref": base.get("spec_ref"), **current, **changes}
+        else:
+            new = {"unit": current["unit"], **changes}
+        new = {key: value for key, value in new.items() if value is not None}
+        if m.form == "nom" and "nominal" in new:
+            return new
+        if "low" in new or "high" in new:
+            return new
+        if not self._layers(step, m.name) and not self._below(step, m):
+            if changes.get("unit"):
+                raise Refused(f"{m.name} has no limit. Type a low or high first, then the unit.")
+            return _KEEP
+        if self._below(step, m):
+            raise Refused(
+                f"{m.name} would get the other limit back. Choose Only record to judge "
+                "nothing, or ↺ to take it back."
+            )
+        return _REMOVE
+
+    def _note(self, step: str, m: Measure) -> str:
+        """What the note says of a change to ``m``'s limit."""
+        said = f"{step}: {m.name}"
+        if m.form == "part" and (m.low or m.high):
+            return f"{said} now has its own numbers and no longer follows the part"
+        if not m.own and m.source in _FROM:
+            return (
+                f"{said} has its own limit now, not {_FROM[m.source]}. The other side and "
+                "the unit came with it"
+            )
+        return f"{step}: limit of {m.name} changed"
+
+    def _write(self, updates: dict[str, dict[str, Any]], label: str) -> None:
+        edits: list[Edit] = []
+        for step, found in updates.items():
+            path, own = self._at(step)
+            held = own.get("limits")
+            if not isinstance(held, dict):
+                given = {name: e for name, e in found.items() if e is not _REMOVE}
+                if given:
+                    edits.append(self._set((*path, "limits"), given))
+                continue
+            gone = [name for name, e in found.items() if e is _REMOVE and name in held]
+            if gone and set(gone) == set(held) and len(gone) == len(found):
+                edits.append(self._remove((*path, "limits")))
+                continue
+            for name, entry in found.items():
+                at = (*path, "limits", name)
+                if entry is _REMOVE:
+                    edits += [self._remove(at)] if name in held else []
+                elif isinstance(entry, dict) and isinstance(held.get(name), dict):
+                    edits += self.merge(at, held[name], entry)
+                elif name not in held or held[name] != entry:
+                    edits.append(self._set(at, entry))
+        if edits:
+            self.commit(label, edits)
+        for step, found in updates.items():
+            for name in found:
+                self.sequence.unwritten.drop(step, name)
+
+    def limit_value(self, step: str, name: str, side: str, text: str) -> None:
+        """Set what was typed for the low, high or unit of a step's limit."""
+        m = self._measure_of(step, name)
+        entry = self._changed_entry(step, m, {side: self._value(side, text)})
+        if entry is not _KEEP:
+            self._write({step: {name: entry}}, self._note(step, m))
+
+    def limit_form(self, step: str, name: str, form: str) -> None:
+        """Write the limit another way. A form with no numbers to start from is only
+        remembered until they are typed."""
+        m = self._measure_of(step, name)
+        forms = self.sequence.unwritten.forms
+        if form == m.form:
+            forms.pop((step, name), None)
+            return
+        if not form:
+            self.limit_reset(step, name)
+            return
+        label = f"{step}: limit of {name} written another way"
+        entry: Any = None
+        if form == "none":
+            label = f"{step}: {name} is only recorded"
+        elif form == "part":
+            entry = {"characteristic": self._spec_for(m)}
+        elif form == "range" and (m.low or m.high):
+            entry = {
+                "spec_ref": self._entry(step, name).get("spec_ref"),
+                "low": number(m.low),
+                "high": number(m.high),
+                "unit": m.raw_unit or None,
+            }
+            entry = {key: value for key, value in entry.items() if value is not None}
+        elif form == "nom" and m.low and m.high and (middle := (float(m.low) + float(m.high)) / 2):
+            half = (float(m.high) - float(m.low)) / 2
+            entry = {
+                "nominal": number(_num(middle)),
+                "tolerance_pct": number(_num(half / abs(middle) * 100)),
+            }
+            entry |= {"unit": m.raw_unit} if m.raw_unit else {}
+        else:
+            forms[(step, name)] = form
+            return
+        self._write({step: {name: entry}}, label)
+
+    def _spec_for(self, m: Measure) -> str:
+        """The spec a limit from the part starts with: its own, the one of its name, one in
+        its unit, else the first."""
+        units = self.sequence.project.specs
+        if not units:
+            raise Refused("No part has a spec to take the limit from.")
+        named = next((s for s in (m.spec, m.name) if s in units), None)
+        same = (s for s, unit in units.items() if unit == m.raw_unit)
+        return named or next(same, next(iter(units)))
+
+    def limit_spec(self, step: str, name: str, spec: str) -> None:
+        """Take the limit from another spec; what the file states beside it stays."""
+        m = self._measure_of(step, name)
+        entry = self._entry(step, name) if m.form == "part" else {}
+        entry["characteristic"] = spec
+        self._write({step: {name: entry}}, f"{step}: {name} follows {spec}")
+
+    def limit_nominal(self, step: str, name: str, key: str, text: str) -> None:
+        """Set the ``nominal`` or the ``tolerance_pct``; both are written together."""
+        m = self._measure_of(step, name)
+        value = self._value(key, text)
+        unwritten = self.sequence.unwritten
+        if m.form == "nom" and m.shown_form == "nom":
+            if value is None:
+                raise Refused(
+                    "A nominal with a tolerance needs both. Choose another form, or ↺ to take "
+                    "the limit back."
+                )
+            entry = self._entry(step, name) | {key: value}
+            if key == "tolerance_pct":
+                entry.pop("tolerance_abs", None)
+            if entry != self._entry(step, name):
+                self._write({step: {name: entry}}, self._note(step, m))
+            return
+        held = unwritten.nominals.setdefault((step, name), {})
+        if value is None:
+            held.pop(key, None)
+        else:
+            held[key] = value
+        if len(held) < 2:
+            unwritten.forms[(step, name)] = "nom"
+            return
+        entry = dict(held) | ({"unit": m.raw_unit} if m.raw_unit else {})
+        self._write({step: {name: entry}}, self._note(step, m))
+
+    def limit_reset(self, step: str, name: str) -> None:
+        """Take the step's own limit out."""
+        m = self._measure_of(step, name)
+        if not m.own:
+            self.sequence.unwritten.drop(step, name)
+            return
+        layers = self._layers(step, name)[:-1]
+        label = f"{step}: limit of {name} removed"
+        if layers:
+            label = f"{step}: {name} follows {_FROM[layers[-1][0]]} again"
+        elif self._below(step, m):
+            label = f"{step}: {name} follows the part again"
+        self._write({step: {name: _REMOVE}}, label)
+
+    def add_measure(self, step: str, text: str) -> None:
+        """List a measurement to give a limit; the file gets it with its limit."""
+        name = self._new_name(step, text)
+        self.sequence.unwritten.names.setdefault(step, []).append(name)
+
+    def rename_measure(self, step: str, old: str, text: str) -> None:
+        """Give the step's limit the name of another measurement."""
+        if text.strip() == old:
+            return
+        new = self._new_name(step, text)
+        m = self._measure_of(step, old)
+        unwritten = self.sequence.unwritten
+        if m.own:
+            path = (*self._at(step)[0], "limits", old)
+            edit = RenameKey(kind=self.kind, id=self.id, path=path, name=new)
+            self.commit(f"{step}: limit of {old} is now of {new}", [edit])
+        elif m.pending:
+            unwritten.names[step][unwritten.names[step].index(old)] = new
+        unwritten.drop(step, old)
+
+    def _new_name(self, step: str, text: str) -> str:
+        name = text.strip()
+        if not name:
+            raise Refused("A measurement needs a name.")
+        if any(m.name == name for m in self.sequence.rows[step].measures):
+            raise Refused(f"{name} is already listed for {step}.")
+        return name
+
+    def limit_paste(
+        self, step: str, name: str, side: str, text: str, folded: tuple[str, ...] = ()
+    ) -> str:
+        """Rows of low, high and unit from a spreadsheet, from this cell down the list. A
+        value that cannot be one refuses the whole block; a row with no cells is left."""
+        rows = [
+            (row.name, m)
+            for row in self.sequence.rows.values()
+            if row.section not in folded
+            for m in row.measures
+        ]
+        start = next(i for i, (s, m) in enumerate(rows) if (s, m.name) == (step, name))
+        columns = _SIDES[_SIDES.index(side) :]
+        lines = text.replace("\r", "").rstrip("\n").split("\n")
+        updates: dict[str, dict[str, Any]] = {}
+        left = []
+        for at, line in enumerate(lines):
+            cells = line.split("\t")
+            found = rows[start + at] if start + at < len(rows) else None
+            where = f"{found[0]} {found[1].name}" if found else f"line {at + 1}"
+            if len(cells) > len(columns):
+                raise Refused(
+                    f"Nothing pasted. {where}: {len(cells)} columns, and from here there is "
+                    f"only {', '.join(columns)}."
+                )
+            values = {}
+            for column, cell in zip(columns, cells):
+                try:
+                    values[column] = self._value(column, cell)
+                except Refused as exc:
+                    raise Refused(f"Nothing pasted. {where} {column}: {exc}") from exc
+            if found is None:
+                left.append(f"{where}: no row is left for it")
+                continue
+            owner, m = found
+            if all(value is None for value in values.values()):
+                continue
+            if not m.typed:
+                left.append(f"{where}: {_why_not(m)}")
+                continue
+            try:
+                entry = self._changed_entry(owner, m, values, pasted=True)
+            except Refused as exc:
+                left.append(f"{where}: {exc}")
+                continue
+            if entry is not _KEEP:
+                updates.setdefault(owner, {})[m.name] = entry
+        skipped = f"Left out {'; '.join(left)}" if left else ""
+        if not updates:
+            raise Refused(f"Nothing pasted. {skipped or 'Nothing differs from what is there'}.")
+        said = f"Pasted {count_text(sum(len(u) for u in updates.values()), 'limit')}"
+        said += f". {skipped}" if skipped else ""
+        self._write(updates, said)
+        return said
+
+
+def _why_not(m: Measure) -> str:
+    """Why a row has no cells to type in."""
+    return "set in the call" if m.form == "call" else m.text

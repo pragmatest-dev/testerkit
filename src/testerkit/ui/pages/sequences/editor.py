@@ -6,6 +6,7 @@ until Save. What all editors share is :class:`~testerkit.ui.editor.page.EditorPa
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -29,10 +30,11 @@ from testerkit.ui.editor.drag import Drop, draggable, on_drag, zone, zone_row
 from testerkit.ui.editor.elements import el, fold_line, hit, unmarked, why
 from testerkit.ui.editor.fit import more_chip
 from testerkit.ui.editor.icons import icon_svg
-from testerkit.ui.editor.page import EditorPage, open_page
+from testerkit.ui.editor.page import open_page
 from testerkit.ui.editor.values import UNITS, as_map, count_text, unit_text
 from testerkit.ui.pages.sequences import editor_data as data
 from testerkit.ui.pages.sequences import library, params, question
+from testerkit.ui.pages.sequences.limits_ui import LimitsPage
 
 _GROUPS = {"test": "Tests", "action": "Actions", "call": "Sequences", "prompt": "Operator"}
 _RUNS = {"test": "Test", "action": "Action", "call": "Sequence"}
@@ -41,7 +43,7 @@ _NOTHING = "Nothing in this project matches. A step can only run something that 
 _SEARCH = "Search tests, actions and sequences"
 
 
-class SequenceEditorPage(EditorPage):
+class SequenceEditorPage(LimitsPage):
     kind = "sequence"
     folder = "sequences"
     route = "/sequences"
@@ -85,7 +87,13 @@ class SequenceEditorPage(EditorPage):
         return [p for p in scan_sequences(project_root=self.root).problems if p.id == self.id]
 
     def read(self) -> None:
-        self.sequence = data.Sequence(self.ws, self.id, data.Project(self.ws))
+        self.sequence = data.Sequence(
+            self.ws,
+            self.id,
+            data.Project(self.ws),
+            unwritten=self.unwritten,
+            recorded=self.recorded,
+        )
         self.offers = {f"{o.kind}|{o.ref}": o for o in library.offers(self.sequence)}
         self.ticked &= set(self.sequence.steps)
 
@@ -120,9 +128,17 @@ class SequenceEditorPage(EditorPage):
         return next((f"s|{name}" for name in self.sequence.rows), "settings")
 
     def list_key(self) -> Any:
-        rows = tuple(row.model_dump_json() for row in self.sequence.rows.values())
+        rows = tuple(_shape(row) for row in self.sequence.rows.values())
         order = tuple((key, tuple(names)) for key, names in self.sequence.names.items())
         return rows, order, tuple(sorted(self.folded)), tuple(sorted(self.ticked)), self._whole()
+
+    def render(self) -> None:
+        super().render()
+        self._want_recorded()
+
+    def render_panel(self) -> None:
+        super().render_panel()
+        self._want_recorded()
 
     def editor(self) -> data.Editor:
         return data.Editor(self.sequence)
@@ -375,8 +391,7 @@ class SequenceEditorPage(EditorPage):
             el("span", "tk-pickc")
             self._name("settings", "sequence", "Whole sequence")
             el("span", "tk-hp tk-col tk-span")
-            whole = self._whole()
-            self._marks("", whole, ", ".join(chip.text for chip in whole) or "settings")
+            self._marks("", lambda: None)
 
     def _step_row(self, row: data.Row) -> None:
         key = f"s|{row.name}"
@@ -385,16 +400,17 @@ class SequenceEditorPage(EditorPage):
             zone_row(line)
             self._pick_cell(row.name)
             self._name(key, row.kind, row.name)
-            first, *others = row.measures or [None]
             if row.no_limits:
                 el("span", "tk-hp tk-col tk-nothing", row.no_limits)
+            elif row.measures:
+                self._measure_cells(row.name, key, 0)
             else:
-                self._limit_cells(first)
-            self._marks(row.name, tuple(row.chips), data.summary(row), line)
-            for measure in others:  # a line each, under the step's name and beside its chips
+                self._no_measure_cells(row.name, key)
+            self._marks(row.name, lambda: self.sequence.rows[row.name], line)
+            for index in range(1, len(row.measures)):  # a line each, under the step's name
                 el("span", "tk-hp")
                 el("span", "tk-hp")
-                self._limit_cells(measure)
+                self._measure_cells(row.name, key, index)
                 el("span", "tk-hp tk-col")
 
     def _pick_cell(self, name: str) -> None:
@@ -412,31 +428,10 @@ class SequenceEditorPage(EditorPage):
                 box.props["checked"] = True
             box.on("change", lambda _: self._tick(name), args=[])
 
-    def _limit_cells(self, m: data.Measure | None) -> None:
-        """The cells of one measurement: its name, low, high and unit."""
-        if m is None:  # a test that records nothing the files show
-            el("span", "tk-hp tk-col")
-            el("span", "tk-hp tk-col tk-span")
-            return
-        el("span", "tk-hp tk-col tk-one tk-mute", m.name).props["title"] = m.name
-        style = f"tk-from-{m.source}" if m.source else ""
-        if m.text:
-            cell = el("span", f"tk-hp tk-col tk-span tk-one {style}", m.text)
-            cell.props["title"] = m.line
-            return
-        for text, classes in (
-            (m.side(m.low), f"tk-r {style if m.low else 'tk-mute'}"),
-            (m.side(m.high), f"tk-r {style if m.high else 'tk-mute'}"),
-            (m.unit, f"tk-un {style}"),
-        ):
-            cell = el("span", f"tk-hp tk-col tk-one {classes}", text)
-            cell.props["title"] = m.line
-
     def _marks(
         self,
         name: str,
-        chips: tuple[data.Chip, ...],
-        summary: str,
+        row: Callable[[], data.Row | None],
         line: ui.element | None = None,
     ) -> None:
         """The last column of a row, which also says what the check found; on a narrow screen
@@ -446,6 +441,9 @@ class SequenceEditorPage(EditorPage):
 
         def sync() -> None:
             found = self._found(name)
+            now = row()
+            chips = self._whole() if now is None else tuple(now.chips)
+            summary = data.summary(now) if now else ", ".join(c.text for c in chips) or "settings"
             if line is not None:
                 todo = bool(self.left.get(name))
                 line.classes(add="tk-todo") if todo else line.classes(remove="tk-todo")
@@ -475,9 +473,10 @@ class SequenceEditorPage(EditorPage):
         found = []
         if left := self.left.get(name):
             found.append((f"{count_text(len(left), 'thing')} left", "warn", " ".join(left)))
-        if warnings := self.warnings.get(name):
-            found.append((count_text(len(warnings), "note"), "warn", " ".join(warnings)))
         row = self.sequence.rows.get(name)
+        unknown = [m.unknown for m in row.measures if m.unknown] if row else []
+        if notes := [*self.warnings.get(name, []), *unknown]:
+            found.append((count_text(len(notes), "note"), "warn", " ".join(notes)))
         if row is not None:
             said = data.count_chip(
                 self.counts.get(name),
@@ -516,6 +515,8 @@ class SequenceEditorPage(EditorPage):
         asked = sequence.rows[name].kind == "prompt"
         return (
             sequence.rows[name].model_dump_json(),
+            tuple(sorted(self.recorded.get(name, set()))),
+            tuple(sequence.project.specs),
             question.question_of(sequence, name).model_dump_json() if asked else "",
             params.step_params(sequence, name).model_dump_json(),
             tuple(as_map(sequence.all.get("params"))),
@@ -533,6 +534,8 @@ class SequenceEditorPage(EditorPage):
         if name:
             row = self.sequence.rows[name]
             tabs = [("in", "Question" if row.kind == "prompt" else "Params")]
+            if row.kind == "test":
+                tabs.append(("lim", "Limits"))
             bodies = self.show(
                 name,
                 [*tabs, ("prop", "Properties")],
@@ -545,6 +548,9 @@ class SequenceEditorPage(EditorPage):
                     self._question_panel(row)
                 else:
                     self._params_panel(row)
+            if "lim" in bodies:
+                with bodies["lim"]:
+                    self._limits_panel(row)
             with bodies["prop"]:
                 self._step_panel(row)
         else:
@@ -712,12 +718,6 @@ class SequenceEditorPage(EditorPage):
         with el("div", "tk-row2"):
             self._text("Skip reason", name, "skip", "not skipped")
             self._text("Description", name, "description", "optional")
-        if row.measures:
-            ui.label("Limits").classes("tk-h3")
-            for measure in row.measures:
-                why(measure.line)
-                for line in measure.by_part:
-                    why(line).classes("tk-indent")
         self._also(name)
 
     # -- questions -------------------------------------------------------------
@@ -975,6 +975,12 @@ class SequenceEditorPage(EditorPage):
             ui.label("Also in the file").classes("tk-h3")
             for line in lines:
                 why(line).classes("tk-mono")
+
+
+def _shape(row: data.Row) -> tuple[Any, ...]:
+    """What of a row decides which elements it is drawn with; the rest is kept current."""
+    cells = tuple((m.name, m.typed, bool(m.text)) for m in row.measures)
+    return row.name, row.section, row.kind, row.skipped, row.no_limits, cells
 
 
 def open_new_sequence() -> None:

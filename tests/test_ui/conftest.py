@@ -15,6 +15,7 @@ from unittest.mock import create_autospec
 
 import pytest
 
+from testerkit.analysis import measured_names
 from testerkit.data.event_store import EventStore
 from testerkit.prompts.relay import OpenDialogs
 from testerkit.ui.shared import dialogs as dialogs_module
@@ -28,6 +29,13 @@ def pytest_configure(config: pytest.Config) -> None:
         "real_event_log: the test reads the project's real event log through the UI's "
         "open-questions subscription instead of an empty one",
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_past_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sequence editor asks past results for the names a step has recorded; a temporary
+    project has none, and asking would start a daemon."""
+    monkeypatch.setattr(measured_names, "recorded_names", lambda *_args, **_kwargs: [])
 
 
 @pytest.fixture(autouse=True)

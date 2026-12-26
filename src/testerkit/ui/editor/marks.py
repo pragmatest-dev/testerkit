@@ -106,6 +106,10 @@ def limit_strip_svg(
     )
     missed = sum(_outside(v, low, high) for v in readings)
     name = f"Limits and past readings: {len(readings)} readings, {missed} outside"
+    if not readings and not unjudged:
+        sides = (("low", low), ("high", high))
+        said = ", ".join(f"{side} {value:g}" for side, value in sides if value is not None)
+        name = f"Limits: {said}"
     if unjudged and middle is not None:
         name = f"Past readings: {len(readings)} readings, no limits"
     return (

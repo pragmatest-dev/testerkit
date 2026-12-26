@@ -227,7 +227,7 @@ def test_low_above_high_holds_save_at_the_limit(tmp_path: Path) -> None:
     _editor(ws).ask_bound("temp", "low", 50)
     [problem] = ws.problems()
     assert problem.field == "steps.temp.prompt.limit.low"
-    assert problem.problem == "`low` (50.0) is above `high` (30.0)"
+    assert problem.problem == "`low` (50) is above `high` (30)"
 
 
 def test_a_limit_the_tab_cannot_edit_is_shown_not_typed(tmp_path: Path) -> None:

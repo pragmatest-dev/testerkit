@@ -62,12 +62,12 @@ The schema is in [Configuration reference → Sequence](../configuration.md#sequ
 
 The list shows the steps under **Setup**, **Steps** (**Main** when there is a setup or a
 cleanup step) and **Cleanup**; a heading folds its steps away. Each step has a line for each
-name it measures, with low, high and unit, and shows beside them what else it is set to,
+name it measures, with low, high and unit ([typed in place](#limits)), and shows beside them what else it is set to,
 with its number of vectors. Two or more params show as one count, such as `4 params`, and the
 tags that do not fit in the column are counted as `+2`; hover over either for the text. On a phone a step with several measurements says how many
 there are and how many have no limit. The first line is the whole sequence. Picking a
 step opens it in the panel. A test, an action, a call step and the whole sequence have
-**Params**, **Properties** and **YAML**; a question has **Question** in the place of
+**Params**, **Properties** and **YAML**; a test has **Limits** too; a question has **Question** in the place of
 **Params**. A
 sequence with no step shows **Add the first step** in place of the three headings.
 
@@ -179,19 +179,58 @@ Choosing **default** takes the setting out of the file and names the value then 
 Connections are offered from the project's fixtures, and roles from its stations. What the
 file states and the panel has no field for is listed under **Also in the file**.
 
-The editor shows measurements, their limits and sweeps without changing them: edit the
-file for those.
+The editor shows sweeps without changing them: edit the file for those.
 
-**Limits.** Blue numbers come from the part. A sequence names no part, so numbers are shown
-only when every part with that spec gives the same; otherwise the line says **from the
-part** and the panel lists each part. Grey numbers are a limit of the whole sequence or of
-the test's own marker, and the panel says which. Where only one side of a limit is set,
-the other says **none**. A measurement without a limit has empty cells: it is recorded and
-not judged, unless the run's phase requires limits. A limit written `null` says
-**recorded, not judged**, and so does a name that the test only records with `measure()`,
-also where a limit is set for it. A limit the test hands to the call
-(`verify(name, value, limit=...)`) wins over every other, the step's own included: the line
-says **in the test**, with the numbers when the test writes them out.
+### Limits
+
+In the list, **Measures**, **Low**, **High** and **Unit** are typed in place: **Tab** goes
+right, **Enter** goes to the same cell of the next line, and an emptied cell is `none`. A
+name the test itself records is not typed over; a name you added is.
+
+A block of low, high and unit copied from a spreadsheet can be pasted on a cell. It fills
+that line and the lines below it, over several steps, and one **Undo** takes it back. A
+value that is not a number, an unknown unit or too many columns refuses the whole block and
+names the cell. A line that takes no typed limit (set in the call, only recorded, written
+in a form the cells cannot hold) is left as it is, and the note names it.
+
+The **Limits** tab of a test has a block for each measurement. Its dropdown says how the
+limit is written:
+
+| Form | What you set | What the file gets |
+|---|---|---|
+| **From the part** | A spec of the project's parts | `characteristic:`, no numbers |
+| **Low, high** | Low, high, unit | `low`, `high`, `unit` |
+| **Nominal ±** | Nominal, percent, unit | `nominal`, `tolerance_pct`, `unit` |
+| **Only record** | nothing | `name: null`: recorded, not judged |
+
+A nominal and its tolerance are written once both are filled in. A form or an added
+measurement that has no numbers yet is kept by the page only, and is gone when the page is
+loaded again. A written `tolerance_abs` is shown and kept. Bands, a comparator, a
+guardband and a `{param:}` value show as text, with the YAML in the panel, and are edited
+in the file.
+
+**+ Add a measurement** takes any name. It suggests the names that past results hold for
+the step and the test does not have; they are read in the background. A name found in
+neither gets a note, with a near name when there is one, and **Save** still works. Where
+the test builds names while it runs, the note says that it cannot be sure.
+
+A limit is stated whole. Typing over one that comes from the test's marker, the whole
+sequence or the part writes the step's own limit, with the other side and the unit, and
+the note says so. **↺** removes the step's own limit; the panel shows what then holds. An
+emptied cell is refused when it would bring another limit back.
+
+Blue numbers come from the part. A sequence names no part, so numbers are shown only when
+every part with that spec gives the same; otherwise the line says **from the part** and
+the panel lists each part. Grey italic numbers are a limit of the whole sequence or of the
+test's own marker. A measurement without a limit has empty cells: it is recorded and not
+judged, unless the run's phase requires limits, and **Save** works. A name that the test
+only records with `measure()` says **recorded, not judged**: it can carry a limit, but
+nothing judges by it. A limit the test hands to the call
+(`verify(name, value, limit=...)`) wins over every other, the step's own included: its
+cells are not typed in, and the panel says where to change it.
+
+A `low` above `high` is written, marks both fields and holds **Save**. On a narrow window
+the limits are edited in the panel, and the list shows a summary.
 
 **Skipping.** A text under **Skip reason** skips the step and records the text; `true`
 skips it with no reason. An empty field runs the step.

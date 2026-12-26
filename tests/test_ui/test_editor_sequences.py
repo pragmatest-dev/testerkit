@@ -300,7 +300,7 @@ def test_numbers_from_the_part_when_all_parts_agree(tmp_path: Path) -> None:
     assert limit.by_part == []
     assert limit.line == "v_rail: 3.234 to 3.366 V, from the part"
     none = row.measures[1]
-    assert (none.low, none.high, none.text) == ("", "", "")
+    assert (none.low, none.high, none.text) == ("", "", "recorded, not judged")
     assert none.line == "i_leak: recorded, not judged"
 
 
@@ -471,7 +471,11 @@ def test_a_limit_is_what_the_run_judges_by(
                 run = tuple("" if v is None else f"{v:.10g}" for v in (limit.low, limit.high))
             assert (measure.low, measure.high) == run, (step.name, measure.name)
             removed = measure.name in effective.removed_limits
-            assert (measure.text == "recorded, not judged") == removed, (step.name, measure.name)
+            said = ("only recorded", "recorded, not judged")
+            assert (measure.text in said and measure.form == "none") == removed, (
+                step.name,
+                measure.name,
+            )
 
 
 def _resolve(name: str) -> Limit | None:
@@ -484,7 +488,7 @@ def test_a_line_for_each_measurement(tmp_path: Path) -> None:
     assert [m.name for m in three.measures] == ["v_rail", "v_low", "i_leak"]
     assert data.summary(three) == "3 measurements, 2 without limit"
     assert data.summary(rows["by_name"]) == "3.234 to 3.366 V"
-    assert data.summary(rows["step_null"]) == "recorded, not judged"
+    assert data.summary(rows["step_null"]) == "only recorded"
     high = data.Measure(name="v", high="9", unit="V")
     assert (high.side(high.low), high.side(high.high)) == ("none", "9")
     bare = data.Measure(name="v")

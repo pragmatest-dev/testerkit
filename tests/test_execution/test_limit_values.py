@@ -17,7 +17,7 @@ from tests.test_execution.test_sequence_run import INI
 
 pytest_plugins = ["pytester"]
 
-_TOO_HIGH = "`low` (2.0) is above `high` (1.0)"
+_TOO_HIGH = "`low` (2) is above `high` (1)"
 
 
 @pytest.mark.parametrize(

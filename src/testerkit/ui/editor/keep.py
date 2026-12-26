@@ -65,7 +65,11 @@ KEEP_SCRIPT = """<script>
     const seen = JSON.parse(document.querySelector(".tk-frame")?.dataset.seen || "{}");
     const focused = focus && !focus.el.isConnected ? focus : null;
     for (const [el, entry] of typed) {
-      if (el.isConnected) continue;
+      if (el.isConnected) {
+        // the server has the text, or has written something else over it: nothing to keep
+        if (seen[el.id] === entry.text || el.value !== entry.text) typed.delete(el);
+        continue;
+      }
       typed.delete(el);
       if (seen[el.id] === entry.text) continue;
       const found = find(entry);

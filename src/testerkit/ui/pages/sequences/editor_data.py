@@ -13,10 +13,10 @@ from collections.abc import Callable, Collection
 from collections.abc import Sequence as Listed
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict
 
 from testerkit import store
-from testerkit.analysis.measured_names import CodeName, names_in_code
+from testerkit.analysis.measured_names import names_in_code
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Edit, RenameKey, Workspace
 from testerkit.execution.sequence import (
@@ -25,7 +25,6 @@ from testerkit.execution.sequence import (
     StepWarning,
     is_output_ref,
 )
-from testerkit.execution.sidecar import resolve_limit_config
 from testerkit.execution.test_source import (
     TestFunction,
     module_file,
@@ -33,23 +32,27 @@ from testerkit.execution.test_source import (
     source_loader,
 )
 from testerkit.models.part import PartDefinition
-from testerkit.models.sequence import SequenceLimit, SequenceStep
-from testerkit.models.test_config import Limit, MeasurementLimitConfig, ParamRef
-from testerkit.parts.context import PartContext
-from testerkit.ui.editor.changes import FileEditor
+from testerkit.models.sequence import SequenceStep
 from testerkit.ui.editor.project import folder_contents
 from testerkit.ui.editor.values import (
     Refused,
     as_list,
     as_map,
     count_text,
-    plain,
     typed,
     typed_words,
-    unit_text,
 )
 from testerkit.ui.pages.sequences import params, question
 from testerkit.ui.pages.sequences.library import Offer
+from testerkit.ui.pages.sequences.limits import (
+    RECORD_ONLY,
+    UNJUDGED,
+    LimitEdits,
+    Measure,
+    Unwritten,
+    flow,
+    measures,
+)
 from testerkit.ui.pages.sequences.references import (
     Fits,
     Profiles,
@@ -75,8 +78,6 @@ _SAID = {
 }
 SKIPPED = "Skipped for now"
 """The reason a skip of the bar of picked steps writes."""
-NO_LIMIT = "No limit. Recorded, not judged; a phase that requires limits stops here."
-_UNJUDGED = "recorded, not judged"  # a limit written ``null``
 # what a call step may hold, besides its name
 _CALL_KEYS = frozenset(
     {"sequence", "params", "sweeps", "requires", "roles", "description", "on_fail",
@@ -86,29 +87,6 @@ _CALL_KEYS = frozenset(
 _ALSO = ("mocks", "marks", "prompts", "characteristics", "auto_answers", "roles")
 _ALSO_LIMIT = ("bands", "callable", "guardband_pct", "comparator", "spec_ref", "tolerance_abs")
 _ALSO_SEQUENCE = ("limits", "mocks", "marks", "prompts", "auto_answers")
-
-
-class Measure(BaseModel):
-    """One measurement of a step and the limit it is judged by."""
-
-    model_config = ConfigDict(frozen=True)
-
-    name: str
-    low: str = ""
-    high: str = ""
-    unit: str = ""
-    text: str = ""
-    """What is shown in place of the numbers, such as ``from the part``."""
-    source: Literal["", "part", "test", "sequence"] = ""
-    line: str = ""
-    """The whole of it in words, for the panel."""
-    by_part: list[str] = []
-    """One line per part, when the parts give different numbers."""
-
-    def side(self, value: str) -> str:
-        """What the cell of one side of the limit shows: ``none`` where only the other is
-        set."""
-        return value or ("none" if self.low or self.high else "")
 
 
 class Chip(BaseModel):
@@ -161,6 +139,11 @@ class Project:
             )
             fixtures = store.scan_fixtures(project_root=self.root).items
             stations = store.scan_stations(project_root=self.root).items
+        self.specs: dict[str, str] = {}
+        """The specs of the project's parts, each with its unit."""
+        for part in self.parts:
+            for name, spec in part.characteristics.items():
+                self.specs.setdefault(name, str(spec.unit or ""))
         self.connections = sorted(
             {
                 name
@@ -209,8 +192,20 @@ def _called(content: dict[str, Any]) -> set[str]:
 class Sequence:
     """One sequence file as it stands, with its unsaved changes."""
 
-    def __init__(self, workspace: Workspace, id: str, project: Project) -> None:
+    def __init__(
+        self,
+        workspace: Workspace,
+        id: str,
+        project: Project,
+        *,
+        unwritten: Unwritten | None = None,
+        recorded: dict[str, set[str]] | None = None,
+    ) -> None:
         self.ws, self.id, self.project = workspace, id, project
+        self.unwritten = unwritten or Unwritten()
+        self.recorded = recorded or {}
+        """Past results' names, by step."""
+        self.layers_of: dict[str, dict[str, list[tuple[str, Any]]]] = {}
         self.all: dict[str, Any] = workspace.content("sequence", id)
         self.word = "main" if "main" in self.all else "steps"
         self._load = source_loader(workspace.root)
@@ -273,14 +268,14 @@ class Sequence:
         runs = "" if kind == "prompt" else str(step.get(kind) or "")
         code = self.layers(step) if kind in ("test", "action") else CodeLayers()
         prompt = as_map(step.get("prompt"))
-        measures: list[Measure] = []
+        found: list[Measure] = []
         nothing = {
             "action": "does something, judges nothing",
             "call": f"runs {runs}, which has its own limits",
             "prompt": "judged by its answer" if "limit" in prompt else "asks the operator",
         }.get(_SHOWN_KINDS[kind], "")
         if kind == "test":
-            measures = self._measures(step, runs, code)
+            found, self.layers_of[name] = measures(self, name, step, runs, code)
         loops = bool(
             step.get("sweeps") or self.all.get("sweeps") or code.sweeps or code.parametrize
         )
@@ -289,7 +284,7 @@ class Sequence:
             section=section,
             kind=_SHOWN_KINDS[kind],
             runs=runs,
-            measures=measures,
+            measures=found,
             no_limits=nothing,
             chips=self._chips(step),
             skipped=bool(step.get("skip")),
@@ -337,7 +332,7 @@ class Sequence:
             elif "output" in ref:
                 given.append(f"{name} from {ref['output']}")
             else:
-                given.append(f"{name} {_flow(value)}")
+                given.append(f"{name} {flow(value)}")
         later = []
         retries = as_map(step.get("retry")).get("max_retries")
         if retries:
@@ -352,142 +347,6 @@ class Sequence:
         else:
             found += [Chip(text=text) for text in given]
         return found + [Chip(text=text) for text in later]
-
-    # -- limits
-
-    def _measures(self, step: dict[str, Any], runs: str, code: CodeLayers) -> list[Measure]:
-        written: dict[str, tuple[Any, str]] = {n: (cfg, "test") for n, cfg in code.limits.items()}
-        written |= {n: (c, "sequence") for n, c in as_map(self.all.get("limits")).items()}
-        written |= {n: (c, "") for n, c in as_map(step.get("limits")).items()}
-        found = {n.name: n for n in names_in_code(self.ws.root, runs).names}
-        names = list(found)
-        for name, (_, source) in written.items():
-            if (source != "sequence" or name in code.limits) and name not in names:
-                names.append(name)
-        test_char = self._test_char(step, code, written)
-        return [
-            self._measure(name, written.get(name), test_char, found.get(name)) for name in names
-        ]
-
-    def _test_char(
-        self, step: dict[str, Any], code: CodeLayers, written: dict[str, tuple[Any, str]]
-    ) -> str | None:
-        """The one characteristic of the step, which a limit that states no values takes: of
-        those the step, the sequence or the test names, else of those its limits name."""
-        stated = next((s for s in (step, self.all) if "characteristics" in s), None)
-        named = as_list(stated["characteristics"]) if stated else code.characteristics
-        if not named:
-            limits = (cfg for cfg, _ in written.values() if cfg is not None)
-            found = (
-                c.characteristic
-                if isinstance(c, MeasurementLimitConfig)
-                else as_map(c).get("characteristic")
-                for c in limits
-            )
-            named = list(dict.fromkeys(c for c in found if isinstance(c, str)))
-        return str(named[0]) if len(named) == 1 else None
-
-    def _measure(
-        self,
-        name: str,
-        written: tuple[Any, str] | None,
-        test_char: str | None,
-        code: CodeName | None,
-    ) -> Measure:
-        """One measurement as the run judges it. ``written`` is its limit entry and the layer
-        that states it, ``None`` when no layer does; the entry itself is ``None`` for one
-        written ``null``. A limit the test's own call gives wins over all of them, and what
-        only ``measure`` records is never judged."""
-        raw, source = written or (None, "")
-        judged = code is None or code.judged
-
-        def made(text: str = "", **values: Any) -> Measure:
-            origin = values.setdefault("source", source)
-            said = {"test": "in the test", "sequence": "whole sequence"}.get(origin, "")
-            if text == said:
-                said = ""
-            if origin == "part" and text != "from the part":
-                said = "from the part"
-            numbers = text or _range(values.get("low", ""), values.get("high", ""))
-            numbers = " ".join(x for x in (numbers, "" if text else values.get("unit", "")) if x)
-            unjudged = "" if judged or text == _UNJUDGED else _UNJUDGED
-            if not numbers and not said:
-                numbers = NO_LIMIT if judged else ""
-            line = f"{name}: " + ", ".join(x for x in (numbers, said, unjudged) if x)
-            return Measure(name=name, text=text, line=line, **values)
-
-        if code is not None and code.own_limit:
-            limit = _call_limit(code.limit)
-            numbers = _numbers(limit, "") if limit else {}
-            if numbers:
-                return made(**numbers, source="test")
-            return made("in the test", source="test")
-        if written is None:
-            if not any(name in p.characteristics for p in self.project.parts):
-                return made()
-            entry = MeasurementLimitConfig(characteristic=name)
-        elif raw is None:
-            return made(_UNJUDGED)
-        else:
-            try:
-                entry = (
-                    raw
-                    if isinstance(raw, MeasurementLimitConfig)
-                    else SequenceLimit.model_validate(raw)
-                )
-            except (ConfigError, ValidationError, ValueError):
-                return made("to correct")
-        unit = unit_text(entry.unit)
-        if entry.bands:
-            return made(count_text(len(entry.bands), "band"))
-        if entry.callable:
-            return made("calculated")
-        for value in (entry.low, entry.high, entry.nominal):
-            if isinstance(value, ParamRef):
-                return made(f"from {value.param}")
-        if any(v is not None for v in (entry.low, entry.high, entry.nominal)):
-            limit = _resolved(entry, None, None)
-            if limit is None:
-                return made()
-            return made(**_numbers(limit, unit))
-        if isinstance(entry.characteristic, ParamRef):
-            return made("from the part", source="part")
-        char = str(entry.characteristic or test_char or name)
-        return self._from_part(entry, char, made)
-
-    def _from_part(
-        self, entry: MeasurementLimitConfig, char: str, made: Callable[..., Measure]
-    ) -> Measure:
-        """The numbers when every part with this spec gives the same; else each part's."""
-        found: dict[str, set[tuple[tuple[str, str], ...]]] = {}
-        for part in self.project.parts:
-            spec = part.characteristics.get(char)
-            if spec is None:
-                continue
-            answers = set()
-            for band in spec.bands:
-                one = spec.model_copy(update={"bands": [band.model_copy(update={"when": {}})]})
-                alone = part.model_copy(update={"characteristics": {char: one}})
-                asked = entry.model_copy(update={"characteristic": char})
-                limit = _resolved(asked, PartContext(alone), char)
-                answers.add(tuple(_numbers(limit, "").items()) if limit else ())
-            found[part.id or ""] = answers
-        different = {answer for answers in found.values() for answer in answers}
-        if len(different) == 1 and () not in different:
-            values = dict(different.pop())
-            return made(**values, source="part")
-        lines = []
-        for part_id, answers in found.items():
-            if len(answers) == 1 and () not in answers:
-                values = dict(next(iter(answers)))
-                numbers = values.get("text") or _range(
-                    values.get("low", ""), values.get("high", "")
-                )
-                unit = "" if values.get("text") else values.get("unit", "")
-                lines.append(f"{part_id}: {numbers} {unit}".rstrip())
-            else:
-                lines.append(f"{part_id}: {count_text(len(answers), 'band')}")
-        return made("from the part", source="part", by_part=lines)
 
     # -- another test
 
@@ -526,69 +385,32 @@ class Sequence:
     def also(self, name: str | None) -> list[str]:
         """What the file states that the panel has no control for."""
         if name is None:
-            return [f"{k}: {_flow(self.all[k])}" for k in _ALSO_SEQUENCE if k in self.all]
+            return [f"{k}: {flow(self.all[k])}" for k in _ALSO_SEQUENCE if k in self.all]
         step, row = self.steps[name], self.rows[name]
-        lines = [f"{k}: {_flow(step[k])}" for k in _ALSO if k in step]
+        lines = [f"{k}: {flow(step[k])}" for k in _ALSO if k in step]
         retry = as_map(step.get("retry"))
-        lines += [f"retry {k}: {_flow(retry[k])}" for k in ("delay", "when") if k in retry]
+        lines += [f"retry {k}: {flow(retry[k])}" for k in ("delay", "when") if k in retry]
         if row.kind == "prompt":
             prompt = as_map(step.get("prompt"))
             asked = question.question_of(self, name)
             shown = asked.editable or asked.judged_text.endswith("Set in the file.")
             keys = ("timeout_seconds",) if shown else ("timeout_seconds", "limit")
-            lines += [f"{k}: {_flow(prompt[k])}" for k in keys if k in prompt]
-            lines += [f"{k}: {_flow(step[k])}" for k in ("level", "auto_answer") if k in step]
+            lines += [f"{k}: {flow(prompt[k])}" for k in keys if k in prompt]
+            lines += [f"{k}: {flow(step[k])}" for k in ("level", "auto_answer") if k in step]
         if row.section == "cleanup":
             hidden = ("on_fail", "on_error", "requires")
-            lines += [f"{k}: {_flow(step[k])}" for k in hidden if k in step]
+            lines += [f"{k}: {flow(step[k])}" for k in hidden if k in step]
         if isinstance(step.get("connections"), dict):
-            lines.append(f"connections: {_flow(step['connections'])}")
+            lines.append(f"connections: {flow(step['connections'])}")
         for measure, limit in as_map(step.get("limits")).items():
             entry = as_map(limit)
-            lines += [f"limits {measure} {k}: {_flow(entry[k])}" for k in _ALSO_LIMIT if k in entry]
+            lines += [f"limits {measure} {k}: {flow(entry[k])}" for k in _ALSO_LIMIT if k in entry]
         return lines
-
-
-def _call_limit(written: dict[str, float | str] | None) -> Limit | None:
-    try:
-        return None if written is None else Limit.model_validate(written)
-    except ValidationError:
-        return None  # the run refuses it, and says why
 
 
 def _same(one: Any, other: Any) -> bool:
     """Equal and written alike: ``1``, ``1.0`` and ``true`` are three values."""
     return repr(one) == repr(other)
-
-
-def _resolved(
-    entry: MeasurementLimitConfig, spec_ctx: PartContext | None, char: str | None
-) -> Limit | None:
-    try:
-        return resolve_limit_config(entry, spec_ctx=spec_ctx, params={}, test_char=char)
-    except (ConfigError, ValueError, TypeError):
-        return None
-
-
-def _numbers(limit: Limit, unit: str) -> dict[str, str]:
-    """A resolved limit as the cells show it."""
-
-    def text(value: float | None) -> str:
-        return "" if value is None else plain(float(f"{value:.10g}"))
-
-    unit = unit or unit_text(limit.unit)
-    if limit.low is None and limit.high is None:
-        if limit.nominal is None:
-            return {}
-        said = " ".join(x for x in (f"= {limit.nominal}", unit) if x)
-        return {"text": said, "unit": unit}
-    return {"low": text(limit.low), "high": text(limit.high), "unit": unit}
-
-
-def _range(low: str, high: str) -> str:
-    if low and high:
-        return f"{low} to {high}"
-    return f"at most {high}" if high else f"at least {low}" if low else ""
 
 
 def fitted_name(text: str) -> str:
@@ -611,7 +433,10 @@ def summary(row: Row) -> str:
         return ""
     if len(row.measures) > 1:
         said = count_text(len(row.measures), "measurement")
-        bare = sum(m.text == _UNJUDGED or not (m.low or m.high or m.text) for m in row.measures)
+        bare = sum(
+            m.text in (RECORD_ONLY, UNJUDGED) or not (m.low or m.high or m.text)
+            for m in row.measures
+        )
         return f"{said}, {bare} without limit" if bare else said
     [m] = row.measures
     if m.text:
@@ -671,17 +496,6 @@ def count_chip(
     return count_text(count.total, "vector"), "stale" if pending else "act"
 
 
-def _flow(value: Any) -> str:
-    """A value on one line, as a file could write it."""
-    if isinstance(value, dict):
-        return "{" + ", ".join(f"{k}: {_flow(v)}" for k, v in value.items()) + "}"
-    if isinstance(value, list):
-        return "[" + ", ".join(_flow(v) for v in value) + "]"
-    if value is None:
-        return "null"
-    return plain(value)
-
-
 def step_lines(text: str, name: str) -> range:
     """The lines (from 0) a file's text spends on one step."""
     lines = text.splitlines()
@@ -724,7 +538,7 @@ def options(sequence: Sequence, name: str | None, key: str) -> tuple[str, dict[s
     return str(own[key]), offered
 
 
-class Editor(FileEditor):
+class Editor(LimitEdits):
     """The changes to one sequence, each as one undo step through the workspace."""
 
     def __init__(self, sequence: Sequence) -> None:

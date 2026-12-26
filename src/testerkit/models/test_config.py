@@ -370,6 +370,11 @@ def _reject_wrong_limit_keys(data: Any) -> Any:
     return data
 
 
+def _said(value: float) -> str:
+    """A number of a limit in a message, a whole one without ``.0``."""
+    return str(value).removesuffix(".0")
+
+
 def _check_text_nominal(nominal: float | str | None, comparator: Comparator | None) -> None:
     """A text ``nominal`` is compared by ``EQ`` / ``NE`` only (unset = ``EQ``, as for a number)."""
     if isinstance(nominal, str) and comparator not in (None, Comparator.EQ, Comparator.NE):
@@ -1281,7 +1286,7 @@ class MeasurementLimitConfig(BaseModel):
         if isinstance(low, float) and isinstance(high, float) and low > high:
             raise ConfigError(
                 field="low",
-                problem=f"`low` ({low}) is above `high` ({high})",
+                problem=f"`low` ({_said(low)}) is above `high` ({_said(high)})",
                 fix="swap them, or correct the one that is wrong",
             )
         for field in ("tolerance_pct", "tolerance_abs"):

@@ -113,6 +113,12 @@ class Field:
         self.element.value = text
         self._leave()
 
+    def set_placeholder(self, text: str) -> None:
+        """Change what the empty field says."""
+        if self.element.props.get("placeholder") != text:
+            self.element.props["placeholder"] = text
+            self.element.update()
+
     def set_needed(self, needed: bool) -> None:
         """Mark the field as missing something a save needs."""
         self.element.classes(add="tk-need") if needed else self.element.classes(remove="tk-need")
@@ -267,8 +273,10 @@ def choice(
     *,
     needed: bool = False,
     cell: bool = False,
+    bare: bool = False,
 ) -> ui.select:
-    """A dropdown. A value the list does not hold is kept and listed first."""
+    """A dropdown. A value the list does not hold is kept and listed first. A ``bare`` one
+    has no label above it."""
     listed = dict(options) if isinstance(options, Mapping) else {o: o for o in options}
     if value not in listed:
         listed = {value: value, **listed}
@@ -286,7 +294,7 @@ def choice(
             element.classes("tk-need")
         return element
 
-    if cell:
+    if cell or bare:
         return build()
     with ui.element("div").classes("tk-f"):
         ui.label(label).classes("tk-lb")

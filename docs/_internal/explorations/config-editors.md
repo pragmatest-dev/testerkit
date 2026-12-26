@@ -190,6 +190,11 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   empty limit are refused by the model. The list says "judged by its answer" and shows no numbers, as the
   mockup does. The kit gained a text field of several lines, a segmented choice without a label and reading
   a typed list of words.
+- 2026-12-26: package 6 built: limits are typed in the list and on a Limits tab, pasted as one undo step,
+  and names are suggested from past results. The kit gained changing a field's placeholder, a dropdown
+  without a label, Enter going to the next cell of a column also within a row, a strip with no readings
+  naming only its limits, and typed text no longer being put back over what the server has written.
+  Not met: 0.3 s for a cell with 50 steps of 2 measurements (median 0.57 s); a paste of 20 rows takes 6.7 s.
 
 ## Log
 
