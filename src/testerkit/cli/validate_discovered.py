@@ -4,10 +4,12 @@ project's tests, which are read and never run."""
 from __future__ import annotations
 
 import ast
-import re
+import configparser
+import fnmatch
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from testerkit.config_errors import ConfigError, with_file
 from testerkit.execution.profile_steps import (
@@ -41,8 +43,16 @@ _CONFIG_FILES = (
     "tox.ini",
     "setup.cfg",
 )
-# Also found inside ``addopts``, as ``-o python_files=...``.
-_SETTING = re.compile(r"\b(testpaths|python_files|python_classes|python_functions)\s*[=:]")
+# The pytest settings that decide what a project's tests are, with the values under which
+# reading the tests gives what pytest finds: pytest's own, and those of `testerkit init`.
+_SAME = {
+    "python_files": ({"test_*.py", "*_test.py"}, {"test_*.py"}),
+    "python_functions": ({"test"}, {"test_*"}),
+    "python_classes": ({"Test"},),
+}
+_SETTINGS = ("testpaths", *_SAME)
+# The folders that reading the tests leaves out (profile_steps.static_tests).
+_SKIPPED = (".*", "build", "dist", "node_modules", "venv", "*.egg")
 
 
 def check_discovered(
@@ -59,24 +69,26 @@ def check_discovered(
     except ConfigError as exc:
         found.errors.append(with_file(exc, path))
         return
+    files: list[Path] = []
     partial: list[Path] = []
 
     def read(file: Path, tree: ast.Module | None) -> None:
         on_file(file)
-        if not _nested(root, file.relative_to(root).as_posix()) and (
-            tree is None or _only_in_part(tree)
-        ):
+        if _nested(root, file.relative_to(root).as_posix()):
+            return
+        files.append(file.relative_to(root))
+        if tree is None or _only_in_part(tree):
             partial.append(file)
 
     tests = [t for t in static_tests(root, on_file=read) if not _nested(root, t[2])]
-    settings = _pytest_settings(root, on_file)
+    settings = _pytest_settings(root, on_file, files, [t[1] for t in tests])
     ambiguous = ambiguous_keys(profile, tests)
     for key, nodes in ambiguous.items():
         error = ambiguous_key_error(name, key, nodes)
         # pytest, so set up, can see fewer of them than reading does.
         if settings:
             found.previews.append(
-                f"note: {error.problem} that can be read, and pytest may see fewer "
+                f"note: {error.problem} that can be read, and pytest may see other ones "
                 f"({', '.join(settings)}); {error.fix}"
             )
         else:
@@ -176,25 +188,95 @@ def _of_the_key(
     )
 
 
-def _pytest_settings(root: Path, on_file: Callable[[Path | None], None]) -> list[str]:
-    """The settings that decide where pytest finds tests and what it calls them, as
-    ```name` in file``. Reading the tests honours none of them, and pytest's own reader of
-    them is private, so that one is written is all that is looked at."""
+def _pytest_settings(
+    root: Path,
+    on_file: Callable[[Path | None], None],
+    files: list[Path],
+    functions: list[str],
+) -> list[str]:
+    """The settings, as ```name` in file``, under which pytest may not find just what was
+    read: the test *files* and their test *functions*. pytest's own reader of them is private,
+    so their values are compared here."""
     found: list[str] = []
     for file_name in _CONFIG_FILES:
         on_file(root / file_name)
         try:
-            text = (root / file_name).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+            settings = _written(root / file_name)
+        except (OSError, ValueError, configparser.Error):
+            found.append(f"a file that cannot be read, {file_name}")
             continue
-        written = [
-            m
-            for line in text.splitlines()
-            if line.lstrip()[:1] not in ("#", ";")
-            for m in _SETTING.findall(line)
-        ]
-        found += [f"`{name}` in {file_name}" for name in dict.fromkeys(written)]
+        for name, value in settings.items():
+            if name not in (*_SETTINGS, "addopts"):
+                continue
+            words = value.split() if isinstance(value, str) else [str(v) for v in value]
+            if name == "testpaths":
+                same = _holds_all(root, words, files)
+            elif name == "addopts":
+                same = not any(_narrows(root, word) for word in words)
+            else:
+                same = set(words) in _SAME[name] and (
+                    name == "python_classes"
+                    or all(
+                        any(_selects(pattern, read) for pattern in words)
+                        for read in (
+                            functions if name == "python_functions" else [f.name for f in files]
+                        )
+                    )
+                )
+            if not same:
+                found.append(f"`{name}` in {file_name}")
     return found
+
+
+def _written(path: Path) -> dict[str, Any]:
+    """The pytest settings that the file at *path* writes, none for a missing file."""
+    if not path.is_file():
+        return {}
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".toml":
+        data = tomllib.loads(text)
+        if path.name != "pyproject.toml":
+            return data.get("pytest", {})
+        table = data.get("tool", {}).get("pytest", {})
+        return {**table, **table.get("ini_options", {})}
+    ini = configparser.ConfigParser(interpolation=None, strict=False)
+    ini.read_string(text)
+    section = "tool:pytest" if path.name == "setup.cfg" else "pytest"
+    return dict(ini[section]) if ini.has_section(section) else {}
+
+
+def _holds_all(root: Path, testpaths: list[str], files: list[Path]) -> bool:
+    """Whether ``testpaths`` names folders that are read, with every test file under them."""
+    folders = [Path(p) for p in testpaths]
+    read = all(
+        not folder.is_absolute()
+        and not any(c in str(folder) for c in "*?[")
+        and not any(part == ".." or _skipped(part) for part in folder.parts)
+        and not _nested(root, f"{folder.as_posix()}/x.py")
+        for folder in folders
+    )
+    return read and all(any(file.is_relative_to(f) for f in folders) for file in files)
+
+
+def _narrows(root: Path, word: str) -> bool:
+    """Whether a word of ``addopts`` can change which tests pytest finds."""
+    if any(name in word for name in _SETTINGS):
+        return True
+    if word.startswith("-"):
+        options = ("--config-file", "--rootdir", "--ignore", "--deselect", "--import-mode")
+        return word.startswith(("-c", "-p", *options))
+    return "/" in word or "::" in word or word.endswith(".py") or (root / word).exists()
+
+
+def _selects(pattern: str, name: str) -> bool:
+    """pytest's rule: a pattern with a glob character is a glob, any other is a prefix."""
+    if any(c in pattern for c in "*?["):
+        return fnmatch.fnmatch(name, pattern)
+    return name.startswith(pattern)
+
+
+def _skipped(folder: str) -> bool:
+    return any(fnmatch.fnmatch(folder, pattern) for pattern in _SKIPPED)
 
 
 def _nested(root: Path, test: str) -> bool:

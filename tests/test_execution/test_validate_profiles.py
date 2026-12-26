@@ -364,14 +364,31 @@ DISCOVERED = "steps:\n  check_vin: {skip: true}\n"
 NO_TEST = "matches no test"
 
 
+def _ini(lines: str) -> str:
+    return f"[pytest]\n{lines}\n"
+
+
 @pytest.mark.parametrize(
     ("config", "text"),
     [
         ("pyproject.toml", '[tool.pytest.ini_options]\npython_functions = ["check_*"]\n'),
-        ("pytest.ini", "[pytest]\npython_files = check_*.py\n"),
-        ("tox.ini", "[pytest]\npython_classes = Check*\n"),
-        ("setup.cfg", "[tool:pytest]\ntestpaths = tests\n"),
-        ("pytest.ini", "[pytest]\naddopts = -o python_files=check_*.py\n"),
+        ("pytest.ini", _ini("python_files = check_*.py")),
+        ("tox.ini", _ini("python_classes = Check*")),
+        ("setup.cfg", "[tool:pytest]\ntestpaths = ../shared\n"),
+        ("pytest.ini", _ini("testpaths = tests/unit")),
+        ("pytest.ini", _ini("testpaths = tests build")),
+        ("pytest.ini", _ini("testpaths = test*")),
+        ("pytest.ini", _ini("python_files =\n    test_*.py\n    check_*.py")),
+        ("pytest.ini", _ini("addopts = -o python_files=check_*.py")),
+        ("pytest.ini", _ini("addopts = other/test_x.py")),
+        ("pytest.ini", _ini("addopts = tests")),
+        ("pytest.ini", _ini("addopts = -c other.ini")),
+        ("pytest.ini", _ini("addopts = --rootdir=..")),
+        ("pytest.ini", _ini("addopts = --ignore=tests/slow")),
+        ("pytest.ini", _ini("addopts = --deselect tests/test_rail.py::test_vin")),
+        ("pytest.ini", _ini("addopts = -p myplugin")),
+        ("pytest.ini", _ini("addopts = --import-mode=importlib")),
+        ("pytest.ini", "[pytest\ntestpaths = tests\n"),
     ],
 )
 def test_a_key_is_only_a_note_where_pytest_is_set_to_find_other_tests(
@@ -384,11 +401,69 @@ def test_a_key_is_only_a_note_where_pytest_is_set_to_find_other_tests(
     assert note.startswith("note: ") and NO_TEST in note and config in note
 
 
-def test_other_pytest_settings_leave_a_missing_test_a_problem(tmp_path: Path) -> None:
-    text = "[pytest]\n# python_files = check_*.py\naddopts = -q\nmarkers = slow\n"
-    project = _project(tmp_path, {"profiles/p.yaml": DISCOVERED, "pytest.ini": text})
+@pytest.mark.parametrize(
+    ("config", "text"),
+    [
+        ("pytest.ini", _ini("testpaths = tests")),
+        ("pytest.ini", _ini("testpaths = ./tests")),
+        ("pytest.ini", _ini("testpaths =\n    tests/")),
+        ("setup.cfg", "[tool:pytest]\ntestpaths = tests\n"),
+        ("pytest.ini", _ini("python_files = *_test.py test_*.py\npython_functions = test")),
+        ("tox.ini", _ini("python_classes = Test")),
+        ("pytest.ini", _ini("# python_files = check_*.py\naddopts = -v -m slow\nmarkers = slow")),
+        ("pyproject.toml", '[tool.pytest.ini_options]\naddopts = ["-q", "--tb=short"]\n'),
+        ("pyproject.toml", '[project]\nname = "python_files: none"\n'),
+    ],
+)
+def test_settings_that_say_what_is_read_leave_a_missing_test_a_problem(
+    tmp_path: Path, config: str, text: str
+) -> None:
+    project = _project(tmp_path, {"profiles/p.yaml": DISCOVERED, config: text})
     (error,) = _results(project, "profiles/p.yaml")["profiles/p.yaml"].errors
     assert NO_TEST in error
+
+
+@pytest.mark.parametrize("starter", ["--no-starter", "--starter"])
+def test_a_missing_test_is_a_problem_in_a_new_project(tmp_path: Path, starter: str) -> None:
+    args = ["init", str(tmp_path / "demo"), starter, "--no-input", "--no-git", "--no-ai"]
+    made = CliRunner().invoke(main, args)
+    assert made.exit_code == 0, made.output
+    profile = tmp_path / "demo" / "profiles" / "p.yaml"
+    profile.parent.mkdir(exist_ok=True)
+    profile.write_text("steps:\n  test_nothing_of_the_kind: {skip: true}\n")
+    (error,) = _results(tmp_path / "demo", "profiles/p.yaml")["profiles/p.yaml"].errors
+    assert NO_TEST in error
+
+
+@pytest.mark.parametrize(
+    "other",
+    ["tests/rail_test.py", "other/test_rail.py", "tests/test_odd.py"],
+)
+def test_a_test_the_settings_leave_out_makes_the_answer_a_note(tmp_path: Path, other: str) -> None:
+    """Each is read, and is not one that the settings of a new project select."""
+    name = "testodd" if other.endswith("odd.py") else "test_odd"
+    files = {
+        "profiles/p.yaml": DISCOVERED,
+        other: f"def {name}():\n    pass\n",
+        "pytest.ini": _ini(
+            "testpaths = tests\npython_files = test_*.py\npython_functions = test_*"
+        ),
+    }
+    result = _results(_project(tmp_path, files), "profiles/p.yaml")["profiles/p.yaml"]
+    assert result.errors == []
+    assert [line for line in result.previews if NO_TEST in line]
+
+
+def test_two_tests_of_a_name_are_a_problem_where_the_settings_say_what_is_read(
+    tmp_path: Path,
+) -> None:
+    files = {
+        "profiles/p.yaml": "steps:\n  test_vin: {skip: true}\n",
+        "tests/test_other.py": TESTS,
+        "pytest.ini": _ini("testpaths = tests"),
+    }
+    (error,) = _results(_project(tmp_path, files), "profiles/p.yaml")["profiles/p.yaml"].errors
+    assert "matches 2 tests" in error
 
 
 def test_two_tests_of_a_name_are_only_a_note_where_pytest_is_set_up(tmp_path: Path) -> None:
