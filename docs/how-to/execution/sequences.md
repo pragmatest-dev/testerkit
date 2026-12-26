@@ -570,6 +570,15 @@ A step's preview has one line per loop level, outermost first (the sequence's ow
   rail: 62 vectors = vin(31) × load(2)
 ```
 
+The preview works out each pass with the values that pass has: a sweep can depend on a param that the sequence loops over or that a calling sequence passes. When the passes differ, the level that differs has a line for each, and the total is a sum, each term naming the values that make it differ. A sum of more than six terms shows the first six and the number of terms:
+
+```text
+  a: top(2) = [2, 4]
+  a: vin(3) = {linear: {start: 0, stop: {param: 'top'}, step: 1}} = [0, 1, 2] (top=2)
+  a: vin(5) = {linear: {start: 0, stop: {param: 'top'}, step: 1}} = [0, 1, 2, 3, 4] (top=4)
+  a: 8 vectors = 3 (top=2) + 5 (top=4)
+```
+
 `testerkit validate` checks prompt steps and call steps too: a prompt step's message placeholders and stand-in, and a call's `params:` and `sweeps:` against the called sequence. A swept prompt step or call step gets a preview line like any other. It also reports a `requires:` that names no step, and a `roles:` target that is not a role of the station a run would use. That station is the one `pytest` would choose ([how one station is chosen](../../concepts/configuration/stations.md#how-one-station-is-chosen)); when nothing chooses one, it checks every station a run could select. When the project has a `default_profile`, `validate` applies that [profile](profiles.md)'s `roles:` mapping first, as a run does. It does not check a `sweeps:` key or a fixture against the test's arguments, or whether the test uses a re-pointed role; `pytest` reports those as load errors before any step runs. `testerkit validate` with no path also reports a `default_sequence` in `testerkit.yaml` that names no sequence file.
 
 ## Errors you can expect

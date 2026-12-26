@@ -6081,7 +6081,7 @@ class SequenceFile(pytest.File):
                 fix=exc.fix,
             ) from exc
         replaced = self.replaced_by_profile.get(path or step.name, set())
-        effective, rows = plan_step(
+        effective, rows, _ = plan_step(
             sequence,
             step,
             code,

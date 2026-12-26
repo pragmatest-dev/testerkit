@@ -316,6 +316,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `testerkit show` on a run that does not exist prints the message to stderr and exits 1, as it already did with `-f`.
 - The instructions the MCP server gives an agent show their part and station examples again, also in an installed copy. They said "example file not found".
 - Recording a measurement name twice in one vector no longer advises `allow_repeat=True`, which `measure` and `verify` do not take. It names the `vectors` fixture, separate names and `stream`.
+- `testerkit validate` counts a step's vectors pass by pass, as the run does, when its sweep uses a param that the sequence loops over or that a calling sequence passes, and reports a value that is wrong only in a later pass ([#92](https://github.com/pragmatest-dev/testerkit/issues/92)).
 
 ## [0.7.2] - 2026-12-19
 
