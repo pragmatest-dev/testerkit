@@ -99,9 +99,10 @@ to `from testerkit import queries, EventStore, TesterKitClient`.
 
 ## See also
 
-- [Concepts → Three stores](../../docs/concepts/data/three-stores.md)
-  — what lives where (Parquet runs, ChannelStore, FileStore, EventStore)
-- [How-to — Querying channels](../../docs/how-to/data/querying-channels.md)
-- [How-to — Querying events](../../docs/how-to/data/querying-events.md)
-- [How-to — Compare two runs](../../docs/how-to/data/compare-runs.md)
-- [Reference — Query API](../../docs/reference/data/query-api.md)
+- [Data stores](../../docs/data/data-stores.md)
+  — what lives where: runs, events, channels and files
+- [Query from Python](../../docs/analysis/query-from-python.md)
+- [Read channel data](../../docs/data/read-channel-data.md)
+- [Read events](../../docs/data/read-events.md)
+- [Compare two runs](../../docs/analysis/compare-runs.md)
+- [Query API](../../docs/reference/python-queries.md)

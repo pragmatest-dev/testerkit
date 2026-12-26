@@ -1,0 +1,117 @@
+# Manage data
+
+This page shows how to back up, merge, move and delete saved data. You need to know which folder your project uses: see [Data directory](data-directory.md). In the output, paths are shortened and some lines left out.
+
+## Backup
+
+Copy the whole data directory while no test is running:
+
+```bash
+cp -r data ../backup-2026-12-25
+```
+
+To restore the copy, import it into the data directory of a project:
+
+```bash
+testerkit data import ../backup-2026-12-25
+testerkit runs
+```
+
+The restored runs are in the list.
+
+If [`files.backend`](storage-settings.md#file-settings) is set, the attached files are in that folder. Copy it too, and copy it back yourself: the import doesn't include it.
+
+## Merge
+
+`testerkit data import` adds the data of another folder, for example from a second bench, to the current one:
+
+```bash
+testerkit data import ../otherbench/data
+```
+
+```text
+Merged 56 file(s) from otherbench/data into my-project/data.
+18 file(s) already in my-project/data differ from the source's copy and were not overwritten:
+  my-project/data/runs/_epochs.json
+  ...
+Store daemons restarted; warm indexes rebuild on next access.
+```
+
+Nothing is overwritten, and the source stays as it is. The list can name files that begin with `_`. They are not test data, and you can ignore them. For any other file, the two folders have different content under one name, and yours was kept. To compare a run, open it from each folder with `testerkit show <run ID> --data-dir <folder>`. The list stops after ten files. You can repeat the command: data that is already there is skipped.
+
+## Promotion
+
+A project that keeps its data in its own folder can change to the shared folder of the computer:
+
+```bash
+testerkit data promote --dry-run
+testerkit data promote
+```
+
+```text
+Found 1 run parquets total.
+  1 to promote
+  2 event file(s), 0 channel segment(s), 2 stored file(s) to carry
+
+Copied 1 run parquet(s) + 2 event file(s) + 0 channel segment(s) + 2 stored file(s) to testerkit/data/
+Updated testerkit.yaml: removed `data_dir` override.
+```
+
+The next run is saved in the shared folder. Runs made with the example files of `testerkit init` are left out unless you add `--include-starter`. The old folder is not deleted. Check `testerkit runs` before you delete it yourself: runs that were left out exist only there.
+
+## Pruning
+
+`testerkit data prune` deletes data older than a number of days. **It can't be undone**, so start with `--dry-run`:
+
+```bash
+testerkit data prune --older-than 90d --store runs --dry-run
+```
+
+```text
+[dry-run] Removed runs/20261226T034010Z_ccd21fef_SN001.parquet
+[dry-run] Removed runs/20261226T034116Z_e8da229f_SN002.parquet
+
+2 items would be removed.
+```
+
+Without `--dry-run`, the data is deleted. `--store` is required:
+
+| `--store` | What is deleted |
+|---|---|
+| `runs` | old runs |
+| `files` | old files that no saved run links to, and the [configuration](run-configuration.md) of old runs, even of runs you keep |
+| `channels` | old signals that no saved run links to |
+| `events` | old events that were sent to a TesterKit server, which collects the data of several computers |
+| `all` | all of these |
+
+Files and signals go first and runs last. What only the deleted runs linked to is therefore deleted the next time you prune. If a run file can't be read, files and signals are kept.
+
+On a computer that sends its data to a server with `testerkit forward`, a run is deleted only when it is known to have arrived there. The command says what it kept and why. Events that were never sent are kept, also on a computer that uses no server:
+
+```text
+Kept 1 event folder(s) older than 90d: they hold events that `testerkit forward` has not sent.
+```
+
+Pruning works on a folder inside the project or named by its `data_dir`. For the shared folder it stops with `Refusing to prune`. To prune it, run the command in a project whose `data_dir` is the path of the shared folder. This deletes old runs of every project that uses it.
+
+There is no command to delete a single run.
+
+## Index rebuild
+
+An index is a file TesterKit builds from the data to search it fast. If a list looks wrong, for example after you copied files by hand, rebuild it. To add runs from another folder, use [`testerkit data import`](#merge) instead.
+
+```bash
+testerkit data reindex
+```
+
+```text
+Index daemons stopped. Index will rebuild on next query.
+```
+
+This doesn't change your data. The next command that reads it takes longer.
+
+## Related pages
+
+- [Background services](background-services.md): the programs that keep the indexes.
+- [Upgrades](../deployment/upgrades.md): what happens to old data in a new version.
+- [Refused runs](refused-runs.md): runs that this version can't read.

@@ -1,0 +1,17 @@
+# reference/run-file
+Checked: d3a8a21b
+Code:
+- src/testerkit/data/schemas.py
+- src/testerkit/data/backends/parquet.py
+- src/testerkit/execution/metadata.py
+- src/testerkit/data/_json_numbers.py
+- src/testerkit/data/data_dir.py
+Decisions: point 18 (format documented, no SQL)
+Claims:
+- columns and types: data/schemas.py, RUN_ROW_SCHEMA
+- value types: data/schemas.py and the writer of inputs and outputs
+- NaN and infinity: src/testerkit/data/_json_numbers.py, wrap_numbers; src/testerkit/data/backends/_row_helpers.py
+- machine_id: src/testerkit/data/data_dir.py, get_or_create_machine_id
+Runs (one project: the 07-profiles example with a sequence of a sweep, a retry and simulated instruments):
+- the script on the page; schema, metadata and row kinds read with pyarrow
+- a vector with NaN and infinity in a list and a dict: value_json as on the page; machine_id in the file is the one in the folder TESTERKIT_HOME

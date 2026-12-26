@@ -1,0 +1,62 @@
+# configuration/definitions-and-assets
+Checked: 7ae39de0
+Code:
+- examples/06-station-instruments (testerkit.yaml, stations, instruments, assets, fixtures, parts, drivers)
+- src/testerkit/models/asset.py
+- src/testerkit/models/station.py
+- src/testerkit/models/catalog.py
+- src/testerkit/models/part.py
+- src/testerkit/models/test_config.py
+- src/testerkit/models/instrument.py
+- src/testerkit/copies.py
+- src/testerkit/store.py
+- src/testerkit/instruments/loader.py
+- src/testerkit/instruments/lifecycle.py
+- src/testerkit/instruments/pool.py
+- src/testerkit/execution/identity.py
+- src/testerkit/execution/metadata.py
+- src/testerkit/pytest_plugin/helpers.py
+- src/testerkit/pytest_plugin/run_instruments.py
+Decisions: Y59, Y60, Y61, Y63, Y64, Y65, Y78, Y84, Y167
+Claims:
+- "The asset can't add or remove an instrument or change its driver": Y63; src/testerkit/models/asset.py, AssetRole, StationAsset; src/testerkit/store.py, _asset_definition_error, overlay_station_asset
+- the excerpt's settings (type, driver, resource_name, definition): src/testerkit/models/station.py, StationInstrumentConfig
+- "The asset also applies to the station's bench_psu": src/testerkit/store.py, find_instrument_asset, instrument_definition_chain; examples/06-station-instruments/instruments/bench_psu.yaml
+- "When a run connects a supply that reports this serial number ...", "If it reports none ... set it as the role's serial_number": src/testerkit/instruments/pool.py, InstrumentPool (connect); src/testerkit/instruments/loader.py, apply_asset_calibration
+- "A due date that the driver itself reports is saved", "except a due date that its driver reports": src/testerkit/models/instrument.py, InstrumentRecord.cal_due_iso; src/testerkit/instruments/lifecycle.py, read_reported_cal_due
+- "After the asset's due date, the run warns or stops": src/testerkit/instruments/lifecycle.py, calibration_problems, check_calibration; src/testerkit/execution/phase_policy.py, enforce_calibration
+- "A role without a definition gets no asset": src/testerkit/instruments/loader.py, apply_asset_calibration
+- "write exactly what it reports": src/testerkit/store.py, same_serial
+- "its runs save no calibration" (simulated): src/testerkit/instruments/pool.py, InstrumentPool (connect, use_mock)
+- "Every asset needs a serial number", "Put digits in quotes": src/testerkit/models/asset.py, _AssetBase, _check_serial
+- table, instrument, station and fixture assets: src/testerkit/models/asset.py, InstrumentAsset, StationAsset, FixtureAsset
+- table, part has no asset: src/testerkit/models/asset.py, ASSET_KINDS, asset_kind; Y64
+- "A station file can hold such facts", "but not the bench's serial number": src/testerkit/models/station.py, StationDefinition (no serial_number, extra forbid); src/testerkit/copies.py, choose_station
+- "On the computer named bench-pc-2, a run uses these addresses": src/testerkit/copies.py, _by_hostname; src/testerkit/pytest_plugin/helpers.py, load_chosen_station; src/testerkit/store.py, overlay_station_asset
+- "and saves BENCH-0002": src/testerkit/copies.py, StationCopy; src/testerkit/execution/metadata.py, station_serial_number
+- "A role you leave out keeps the address in the station file": src/testerkit/store.py, overlay_station_asset
+- "a computer that no file names": src/testerkit/copies.py, choose_station (default_station, the only station)
+- "clearly reports another model": src/testerkit/instruments/lifecycle.py, get_instrument_info, check_identity, verify_instrument_identity
+- "at the latest when a test first uses it": src/testerkit/pytest_plugin/run_instruments.py, run_roles, connect_before_step_one, connect_role
+- "Anything else stops the run before the first test": src/testerkit/models/asset.py, AssetRole; src/testerkit/copies.py, choose_station (list_assets); src/testerkit/store.py, _asset_cross_errors
+- "base: makes one design from another, never a second bench of the same design": Y63, Y167
+- "The new file also inherits ...", "Write a changed instrument's entry in full", "the first bench's computer can run the new design": Y78; src/testerkit/store.py, load_station, merge_definition; src/testerkit/copies.py, _hostname_files, _by_hostname
+Runs (copies of examples/06-station-instruments, instruments simulated; the computer name was set in the Python process):
+- pytest as bench-pc-2 with the page's station asset: 9 passed; the run has station_definition bench_01, station_serial_number BENCH-0002 and the asset's addresses
+- the station chosen as another computer: default_station, the station file's addresses, no serial number
+- the asset without dmm: the station file's dmm address
+- an asset with a role hv, with a driver, with type, with an unquoted 0002, without a serial number, with an unknown station: pytest stops before the first test
+- two assets with the same station and serial number: pytest stops
+- serial_number in the station file or in an instrument definition, and an asset with part: pytest stops
+- a fixture asset with serial number, calibration and uut_resource_name, run with its serial number: 9 passed
+- a station file with base: bench_01, when bench_01 has a hostname and addresses: it has the same hostname and addresses, and is chosen on that computer
+- a Python class without input or output in place of the supply's driver, reporting SIM-PSU-001: the asset's calibration is in the run, also after the asset file was renamed; with a cal_due of its own, that date is saved
+- the same class reporting nothing, with the asset's serial number in its role in the station's asset: the calibration is in the run; with a cal_due in the past, in development: 9 passed with a warning
+- the same class reporting another model, or another serial number than its role has: pytest stops
+- a station file with base: bench_01 and a hostname of its own: each computer gets its own station
+- another model, looked up by name in the second of three tests: the first passes, the second fails, the run stops; when no test uses the instrument: the run passes
+- a role without definition, with an asset for the reported serial number: no asset calibration in the run, the driver's cal_due is; the same without any asset
+- a file with base: that states only resource_name for psu: pytest stops; a file without entries of its own has the first file's location
+- a file with base: that inherits the hostname, and an asset of bench_01 that names that computer: pytest stops, one computer has two stations
+- a simulated supply with the asset's serial number in its role: no calibration in the run
+- testerkit validate with the page's asset: no errors

@@ -5,7 +5,7 @@ description: Use when a user wants different limits, sweeps, mocks, or fixture/s
 
 # Scenario-varying runs with profiles
 
-A **profile** (guide: `testerkit docs show how-to/execution/profiles`) is one file, `profiles/<name>.yaml`, that says how a run of a
+A **profile** (guide: `testerkit docs show profiles/write-a-profile`) is one file, `profiles/<name>.yaml`, that says how a run of a
 sequence differs for one scenario. You pick it by name with `--test-profile`.
 Reach for one only when the request is a **recurring scenario**
 ("production", "characterization") — not a one-off knob (use a CLI flag) and
@@ -79,7 +79,7 @@ is a yes/no setting (`phases.production.instruments_in_calibration: true`); one
 left out keeps its default. A run is saved in the phase it asked for, or it does
 not start. `--test-phase development` runs a profile's settings without the rules;
 `--rehearse` runs with the rules and saves the run as `development`. See
-`testerkit docs show reference/configuration` (Phase requirements).
+`testerkit docs show profiles/policies`.
 
 ## Inspect and validate
 
@@ -98,7 +98,7 @@ testerkit validate                  # profiles/*.yaml against ProfileConfig
 
 ## Deeper
 ```bash
-testerkit docs show how-to/execution/profiles
+testerkit docs show profiles/write-a-profile
 ```
 Sibling skills: `testerkit-tests` (inline limits, sequences, verb choice), `testerkit-mocks`
 (per-test mock cascade), `testerkit-stations` (station definitions), `testerkit-sites`

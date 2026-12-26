@@ -401,7 +401,7 @@ def create_mcp_server() -> FastMCP:
         - read: Read project file or template
           testerkit_project(action="read", path="parts/x.yaml", project="/path/to/project")
           testerkit_project(action="read", path="template:test", project="/path/to/project")
-          testerkit_project(action="read", path="docs:how-to/execution/sequences")
+          testerkit_project(action="read", path="docs:sequences/write-a-sequence")
           (a shipped docs page, as `testerkit docs show` prints it; needs no project)
 
         - new: Copy a shipped generic instrument definition into instruments/<id>.yaml

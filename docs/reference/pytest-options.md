@@ -1,0 +1,90 @@
+# pytest options
+
+Every option TesterKit adds to `pytest`, and the lines it adds to the session header.
+
+<!-- GENERATED:pytest-options:start -->
+## Unit
+
+See [Unit identity](../runs/unit-identity.md).
+
+| Option | Type | Default | Environment variable | Meaning |
+|---|---|---|---|---|
+| <a id="--site"></a>`--site` | text |  |  | Physical fixture site for this single-process run (e.g. `0`, `1`, or a named site like `left`). |
+| <a id="--uut-lot-number"></a>`--uut-lot-number` | text |  | `TESTERKIT_UUT_LOT_NUMBER` | UUT lot/batch number (mirrors TESTERKIT_UUT_LOT_NUMBER env var) |
+| <a id="--uut-part-number"></a>`--uut-part-number` | text |  | `TESTERKIT_UUT_PART_NUMBER` | UUT part number |
+| <a id="--uut-revision"></a>`--uut-revision` | text |  | `TESTERKIT_UUT_REVISION` | UUT revision |
+| <a id="--uut-serial"></a>`--uut-serial` | text |  | `TESTERKIT_UUT_SERIAL` | UUT serial number |
+| <a id="--uut-serials"></a>`--uut-serials` | text |  |  | Per-site UUT serials: 0=SN1,1=SN2 (by index) or left=SN1,right=SN2 (by name) |
+
+## Station and fixture
+
+See [Run selection](../runs/run-selection.md).
+
+| Option | Type | Default | Environment variable | Meaning |
+|---|---|---|---|---|
+| <a id="--fixture"></a>`--fixture` | text |  |  | Fixture ID or YAML path. |
+| <a id="--fixture-serial"></a>`--fixture-serial` | text |  | `TESTERKIT_FIXTURE_SERIAL` | Serial number of the fixture copy on the bench (env TESTERKIT_FIXTURE_SERIAL). |
+| <a id="--station"></a>`--station` | text |  |  | Station ID or YAML path. |
+| <a id="--station-serial"></a>`--station-serial` | text |  |  | Serial number of the station copy to run on. |
+
+## Sequence and profile
+
+See [Run selection](../runs/run-selection.md).
+
+| Option | Type | Default | Environment variable | Meaning |
+|---|---|---|---|---|
+| <a id="--no-sequence"></a>`--no-sequence` | switch |  |  | Run without a sequence even when `default_sequence` is set in testerkit.yaml. |
+| <a id="--no-test-profile"></a>`--no-test-profile` | switch |  |  | Skip profile resolution. |
+| <a id="--sequence"></a>`--sequence` | text |  |  | Sequence id: run the steps of `sequences/<id>.yaml`. |
+| <a id="--test-profile"></a>`--test-profile` | text |  | `TESTERKIT_TEST_PROFILE` | Named profile from `profiles/` (its phase, fixture, sequence and step overrides for the session). |
+
+## Phase
+
+See [Phases](../profiles/phases.md).
+
+| Option | Type | Default | Environment variable | Meaning |
+|---|---|---|---|---|
+| <a id="--rehearse"></a>`--rehearse` | switch |  |  | Run exactly as the phase asked for requires, but save the run as development, so it does not count. |
+| <a id="--test-phase"></a>`--test-phase` | text |  | `TESTERKIT_TEST_PHASE` | The phase the run is saved in and whose rules it must meet: development (default, no rules) or a name under `phases:` in testerkit.yaml. |
+
+## Mocks and prompts
+
+See [Mocks](../stations/mocks.md).
+
+| Option | Type | Default | Environment variable | Meaning |
+|---|---|---|---|---|
+| <a id="--auto-confirm"></a>`--auto-confirm` | switch |  | `TESTERKIT_AUTO_CONFIRM` | Do not ask the operator: press Continue on confirms and answer every other prompt with its stand-in (`auto_answer:` / `auto_answers:`). |
+| <a id="--mock-instruments"></a>`--mock-instruments` | switch |  | `TESTERKIT_MOCK_INSTRUMENTS` | Use mock instruments instead of real hardware. |
+| <a id="--no-mock-instruments"></a>`--no-mock-instruments` | switch |  | `TESTERKIT_MOCK_INSTRUMENTS` | Use real hardware (overrides TESTERKIT_MOCK_INSTRUMENTS env and a profile's or testerkit.yaml's `mock_instruments: true`). |
+
+## Data
+
+See [Data directory](../data/data-directory.md).
+
+| Option | Type | Default | Environment variable | Meaning |
+|---|---|---|---|---|
+| <a id="--data-dir"></a>`--data-dir` | text | `data_dir` of testerkit.yaml |  | Directory for Parquet results (default: platform data dir) |
+| <a id="--operator"></a>`--operator` | text |  |  | Operator id (badge or login). |
+
+Each key under `required_inputs:` in testerkit.yaml adds an option of its name, with dashes: `--<key>`.
+
+## Session header
+
+See [Run a test](../runs/run-a-test.md).
+
+| Line | Printed when |
+|---|---|
+| `testerkit: results → <folder>` | every run |
+| `testerkit: no profile (available: <names> — use --test-profile <name>)` | the project has profiles and none is picked |
+| `testerkit: closing this terminal stops the run; its cleanup still runs` | the output is a terminal |
+| `station:  <name>   (<why>)` | TesterKit picked the station |
+| `part:  <name>   (<why>)` | TesterKit picked the part |
+| `sequence:  <name>   (<why>)` | TesterKit picked the sequence |
+| `profile:  <name>   (<why>)` | TesterKit picked the profile |
+| `testerkit: WARNING: on this Python an interruption (Ctrl-C, a step timeout) can skip a `finally` / `with` …` | Python 3.13 |
+| `testerkit: phase '<phase>'` | every run that is not a rehearsal |
+| `testerkit: Rehearsal of <phase>, saved as development` | `--rehearse` |
+| `testerkit: requires <requirement> (<source>)` | once for each requirement in force |
+| `testerkit: <requirement> is off for '<phase>' (phases.<phase>.<requirement>)` | once for each default the project turns off |
+| `Running without a sequence. Available: <ids> — use pytest --sequence <name>` | the run has no sequence |
+<!-- GENERATED:pytest-options:end -->

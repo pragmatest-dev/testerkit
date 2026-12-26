@@ -1,0 +1,314 @@
+# The sidebar of the docs: headings, topics, and pages in order. The docs viewer,
+# `testerkit docs` and the tests read it.
+#
+#   [Heading]          a plain heading over the topics below it
+#   Topic              a topic (not indented)
+#     address: Title   a page (2 spaces); the address is its path under docs/, without .md
+#       address: Title a page that stands under the one above (4 spaces)
+#     + ...            the pages under this line stay hidden until you open it
+#     + Label          such a line with no page of its own
+#
+# A listed page that has no file yet is not shown.
+
+Get started
+  get-started/index: Overview
+  get-started/quickstart: Quickstart
+  + get-started/tutorial/index: Tutorial
+    get-started/tutorial/plain-test: 1. A plain pytest test
+    get-started/tutorial/saved-measurements: 2. Saved measurements
+    get-started/tutorial/limits-and-sweeps: 3. Limits and sweeps on the test
+    get-started/tutorial/sequence: 4. A sequence
+    get-started/tutorial/part: 5. The part
+    get-started/tutorial/station-and-fixture: 6. The station and the fixture
+    get-started/tutorial/profiles-and-phases: 7. Profiles and phases
+    get-started/tutorial/real-instruments: 8. Real instruments
+    get-started/tutorial/results: 9. Results
+  get-started/existing-pytest-project: Existing pytest project
+  + Comparisons
+    get-started/testerkit-vs-teststand: TesterKit vs TestStand
+    get-started/testerkit-vs-openhtf: TesterKit vs OpenHTF
+    get-started/testerkit-vs-opentap: TesterKit vs OpenTAP
+
+[Test design]
+Tests
+  tests/index: Overview
+  tests/tests: Tests
+    tests/write-a-test: Write a test
+  tests/measurements: Measurements
+    tests/record-a-value: Record a value
+  tests/inputs-and-outputs: Inputs and outputs
+  tests/context: Context
+  tests/sweeps: Sweeps
+    tests/sweep-a-condition: Sweep a condition
+  tests/retries: Retries
+    tests/retry-a-step: Retry a step
+  tests/prompts: Prompts
+    tests/ask-the-operator: Ask the operator
+    tests/automatic-answers: Automatic answers
+  tests/waveforms: Waveforms
+    tests/capture-a-waveform: Capture a waveform
+  tests/attach-a-file: Attach a file
+  tests/stream-a-signal: Stream a signal
+  tests/program-the-board: Program the board
+  tests/debug-a-test: Debug a test
+
+Limits
+  limits/index: Overview
+  limits/limits: Limits
+    limits/set-a-limit: Set a limit
+  limits/comparators: Comparators
+  limits/tolerances: Tolerances
+  limits/guardbands: Guardbands
+  limits/bands: Bands
+  limits/condition-names: Condition names
+    limits/vary-a-limit: Vary a limit
+  limits/spec-limits: Spec limits
+    limits/derive-limits: Derive limits from a part
+  limits/limit-functions: Limit functions
+  limits/units: Units
+  limits/trace-a-limit: Trace a limit
+  limits/change-a-limit: Change a limit
+  limits/measurement-confidence: Measurement confidence
+
+Sequences
+  sequences/sequences: Sequences
+    sequences/write-a-sequence: Write a sequence
+  sequences/steps: Steps
+  sequences/actions: Actions
+  sequences/called-sequences: Called sequences
+    sequences/reuse-a-sequence: Reuse a sequence
+  sequences/setup-and-cleanup: Setup and cleanup
+  sequences/parameters: Parameters
+  sequences/dependencies: Dependencies
+  sequences/skips: Skips
+  sequences/failures-and-errors: Failures and errors
+    sequences/control-the-flow: Control the flow
+  sequences/timeouts: Timeouts
+  sequences/step-selection: Step selection
+  sequences/marks: Marks
+
+[Hardware]
+Parts
+  parts/parts: Parts
+    parts/describe-a-part: Describe a part
+  parts/characteristics: Characteristics
+  parts/pins: Pins
+  parts/signal-groups: Signal groups
+  parts/uut-drivers: UUT drivers
+
+Stations and instruments
+  stations/index: Overview
+  stations/stations: Stations
+    stations/set-up-a-station: Set up a station
+  stations/instruments: Instruments
+  stations/roles: Roles
+  stations/drivers: Drivers
+    stations/bring-a-driver: Bring a driver
+    stations/recorded-calls: Recorded driver calls
+  stations/addresses: Addresses
+    stations/find-instruments: Find instruments
+  stations/identity-checks: Identity checks
+  stations/reservation: Reservation
+  stations/mocks: Mocks
+    stations/run-without-hardware: Run without hardware
+  stations/instrument-definitions: Instrument definitions
+    stations/write-a-definition: Write a definition
+  stations/capabilities: Capabilities
+  stations/matching: Matching
+    stations/check-a-match: Check a match
+  stations/assets: Assets
+  stations/calibration: Calibration
+    stations/track-calibration: Track calibration
+
+Fixtures
+  fixtures/fixtures: Fixtures
+  fixtures/connections: Connections
+    fixtures/wire-a-fixture: Wire a fixture
+    fixtures/use-connections: Use connections in a test
+  fixtures/sites: Sites
+    fixtures/test-several-units: Test several units at once
+  fixtures/shared-instruments: Shared instruments
+  fixtures/routes: Routes
+
+[Operation]
+Profiles and phases
+  profiles/index: Overview
+  profiles/profiles: Profiles
+    profiles/write-a-profile: Write a profile
+  profiles/phases: Phases
+    profiles/set-up-a-phase: Set up a phase
+  profiles/policies: Policies
+  profiles/rehearsals: Rehearsals
+  profiles/production-setup: Production setup
+
+Runs
+  runs/index: Overview
+  runs/runs: Runs
+  runs/run-lifecycle: Run lifecycle
+    runs/run-a-test: Run a test
+  runs/run-selection: Run selection
+    runs/several-products: Several products on one bench
+  runs/launch-requests: Launch requests
+  runs/unit-identity: Unit identity
+  runs/required-inputs: Required inputs
+  runs/outcomes: Outcomes
+  runs/stop-a-run: Stop a run
+  runs/answer-a-prompt: Answer a prompt
+  runs/bench-sessions: Bench sessions
+    runs/use-the-bench: Use the bench from Python
+
+Operator UI
+  operator-ui/tour: Overview
+  operator-ui/operator-guide: Operator guide
+  operator-ui/dashboard: Dashboard
+  operator-ui/launch: Launch
+  operator-ui/live: Live run
+  operator-ui/results: Results
+  operator-ui/run-page: Run page
+  operator-ui/metrics: Metrics
+  operator-ui/measurements: Measurements
+  operator-ui/events: Events
+  operator-ui/channels: Channels
+  operator-ui/files: Files
+  operator-ui/stations: Stations
+  operator-ui/parts: Parts
+  operator-ui/fixtures: Fixtures
+  operator-ui/instruments: Instruments
+  operator-ui/uuts: UUTs
+  operator-ui/tests: Tests
+  operator-ui/sequences: Sequences
+  operator-ui/profiles: Profiles
+  operator-ui/designer: System designer
+  operator-ui/custom-pages: Custom pages
+
+Deployment
+  deployment/index: Overview
+  deployment/go-live: Go live
+  deployment/station-pc: Station PC
+  deployment/ci: CI
+  deployment/upgrades: Upgrades
+  deployment/benchmark: Benchmark
+  deployment/troubleshooting: Troubleshooting
+
+[Results]
+Data
+  data/index: Overview
+  data/data-model: Data model
+  data/step-records: Step records
+  data/sessions: Sessions
+  data/data-stores: Data stores
+  data/events: Events
+    data/read-events: Read events
+  data/channels: Channels
+    data/read-channel-data: Read channel data
+  data/files: Files
+  data/run-configuration: Run configuration
+  data/traceability: Traceability
+    data/trace-a-unit: Trace a unit
+  data/data-directory: Data directory
+    data/manage-data: Manage data
+    data/storage-settings: Storage settings
+  data/time-zones: Time zones
+  data/refused-runs: Refused runs
+  data/background-services: Background services
+
+Analysis
+  analysis/index: Overview
+  analysis/find-a-run: Find a run
+  analysis/failed-units: Failed units
+  analysis/diagnosis: Diagnosis
+  analysis/comparable-results: Comparable results
+  analysis/explore-measurements: Explore measurements
+  analysis/metrics: Metrics
+  analysis/yield: Yield
+  analysis/defect-rates: Defect rates
+  analysis/pareto: Pareto
+  analysis/process-capability: Process capability
+  analysis/retest-rate: Retest rate
+  analysis/time-loss: Time loss
+  analysis/asset-utilization: Asset utilization
+  analysis/check-line-health: Check line health
+  analysis/compare-runs: Compare two runs
+  analysis/flaky-tests: Flaky tests
+  analysis/reports: Reports
+  analysis/exports: Exports
+  analysis/query-from-python: Query from Python
+
+[Connections]
+AI agents
+  ai-agents/index: AI agents
+    ai-agents/connect-an-agent: Connect an agent
+  ai-agents/mcp-server: MCP server
+  ai-agents/skills: Skills
+  ai-agents/agent-runs: Agent runs
+  ai-agents/ask-about-results: Ask an agent about results
+  ai-agents/datasheet-to-tests: Datasheet to tests
+  ai-agents/docs-for-agents: Docs for agents
+
+Integrations
+  integrations/index: Overview
+  integrations/results-client: Results client
+    integrations/record-external-runs: Record runs from another tool
+  integrations/test-harness: Test harness
+  integrations/vs-code: VS Code
+  integrations/grafana: Grafana
+  integrations/data-warehouse: Data warehouse
+  integrations/external-systems: External systems
+  integrations/extension-points: Extension points
+
+[Reference]
+Configuration
+  configuration/index: Overview
+  configuration/projects: Projects
+  configuration/definitions-and-assets: Definitions and assets
+  configuration/settings-on-a-test: Settings on a test
+  configuration/setting-precedence: Setting precedence
+  configuration/base-definitions: Base definitions
+  configuration/validation: Validation
+  configuration/editor-support: Editor support
+
+Reference
+  reference/index: Overview
+  + Commands and pytest
+    reference/cli: Command line
+    reference/pytest-options: pytest options
+    reference/pytest-fixtures: pytest fixtures
+    reference/pytest-markers: pytest markers
+    reference/environment-variables: Environment variables
+  + Files you write
+    reference/project-file: Project file
+    reference/sequence-file: Sequence file
+    reference/profile-file: Profile file
+    reference/part-file: Part file
+    reference/station-file: Station file
+    reference/fixture-file: Fixture file
+    reference/instrument-file: Instrument definition file
+    reference/capability-cookbook: Capability examples
+    reference/asset-file: Asset file
+    reference/limit-fields: Limit fields
+    reference/units: Units
+    reference/value-lists: Value lists
+  + Python
+    reference/python-verbs: Recording functions
+    reference/python-context: Context
+    reference/python-types: Types
+    reference/python-channels-files: Channels and files
+    reference/python-connect: connect
+    reference/python-client: Results client
+    reference/python-queries: Query API
+    reference/python-harness: Test harness
+    reference/driver-libraries: Driver libraries
+  + HTTP and MCP
+    reference/http-api: HTTP API
+    reference/mcp-tools: MCP tools
+    reference/data-models: Data models
+  + Saved data
+    reference/run-file: Run file
+    reference/event-types: Events
+    reference/channels-schema: Channel file
+    reference/files-schema: File records
+    reference/run-config-file: Run configuration file
+    reference/export-formats: Export formats
+    reference/metric-definitions: Metric definitions
+    reference/performance-limits: Performance limits
+  reference/glossary: Glossary

@@ -1,0 +1,130 @@
+# Characteristics
+
+A characteristic is one specified property of a [part](parts.md), such as "the output is 3.3 V ± 2 %, at the pin TP_VOUT".
+
+Limits, test steps and saved readings refer to it by name. Without it, each limit has its own copy of the numbers, and a reading doesn't say which specified value it checks.
+
+## Characteristic
+
+This is the 3.3 V rail from the [`05-part-spec` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/05-part-spec), with an accuracy and a source added:
+
+```yaml
+# parts/buck_3v3.yaml (under characteristics:)
+rail_3v3:
+  function: dc_voltage
+  direction: output
+  unit: V
+  pin: TP_VOUT
+  datasheet_ref: "Table 1, output voltage"
+  bands:
+    - value: 3.3
+      accuracy: {pct_reading: 2}
+```
+
+- `rail_3v3` is the name you choose.
+- `pin` is where the value applies. It is a name under `pins` in the same file. A characteristic needs a [pin, net or signal group](pins.md#characteristic-location).
+- `bands` holds the value, here for all conditions.
+- `datasheet_ref` is a text that says where the value comes from. A reading can [save it as `spec_ref`](../limits/spec-limits.md#saved-link).
+
+## Function and direction
+
+`function` is the kind of quantity, such as `dc_voltage`, `dc_current` or `frequency`. It comes from a [fixed list](../reference/value-lists.md).
+
+`direction` is seen from the part:
+
+| Direction | Meaning | Example |
+|---|---|---|
+| `output` | the part supplies it | a 3.3 V rail |
+| `input` | the part takes it | the 5 V supply, or the current it draws |
+| `bidir` | both | a battery terminal |
+| `transform` | the signal passes through the part | an amplifier |
+
+An instrument's [capability](../stations/capabilities.md) has the same two settings, seen from the instrument. When stations are compared with a part, an `output` of the part needs an instrument's `input`, and the reverse. `bidir` needs `bidir`, and `transform` needs `transform`. An instrument that is `bidir`, such as a source-measure unit, fits every direction.
+
+## Specified value
+
+The value stands in one of two places, depending on its use:
+
+| Place | Used for |
+|---|---|
+| `bands` of the characteristic | [limits](../limits/spec-limits.md) |
+| `signals`, with a `value` or a `range` | [matching](../stations/matching.md) stations to the part |
+
+Neither replaces the other. For both uses, write both:
+
+```yaml
+# parts/buck_3v3.yaml (under characteristics:)
+rail_3v3:
+  function: dc_voltage
+  direction: output
+  unit: V
+  pin: TP_VOUT
+  signals:
+    voltage: {value: 3.3, unit: V}
+  bands:
+    - value: 3.3
+      accuracy: {pct_reading: 2}
+```
+
+- **`accuracy` is the allowed deviation** around `value`, in percent (`pct_reading`) or as a fixed amount (`absolute`).
+- **`value` is in the `unit` of the characteristic.** A `unit` inside the band isn't used for the limit: `value: 3300` with `unit: mV` gives a limit around 3300 V.
+- **A band without a `value` gives a limit without ends,** which every reading passes. Don't write a specified minimum and maximum as `range`; [Describe a part](describe-a-part.md#characteristics) shows how to state them.
+
+## Conditions
+
+A specified value can depend on a condition, such as a temperature. For limits, state it in the `when` of a [band](#bands).
+
+For matching, state it under `conditions`, such as the frequency of a ripple voltage. [Matching reports](../stations/matching.md#unchecked-conditions) a condition that the instrument's data doesn't cover.
+
+A characteristic also accepts `controls` and `attributes`, as an instrument's capability does. In a part, matching doesn't compare them, and no limit is calculated from them.
+
+## Bands
+
+A band is one row of the datasheet table. Here the output may deviate more when the board is hot:
+
+```yaml
+# parts/buck_3v3.yaml (under characteristics:)
+rail_3v3:
+  function: dc_voltage
+  direction: output
+  unit: V
+  pin: TP_VOUT
+  bands:
+    - when: {temperature: {low: 0, high: 60, unit: degC}}
+      value: 3.3
+      accuracy: {pct_reading: 2}
+    - when: {temperature: {low: 60, high: 85, unit: degC, comparator: GTLE}}
+      value: 3.3
+      accuracy: {pct_reading: 3}
+```
+
+`temperature` is a [condition name](../limits/condition-names.md), which the test step has to supply, for example with a [sweep](../tests/sweeps.md). `GTLE` means above 60 and up to 85, so 60 belongs to the first band. [Describe a part](describe-a-part.md#check) shows the resulting limits.
+
+A temperature that no band covers, such as 105, makes the step errored. The rules for overlaps and for the narrowest band are those of [limit bands](../limits/bands.md).
+
+## Qualifiers
+
+A `qualifier` in a band says how firm the datasheet's value is: `guaranteed`, `typical`, `nominal` or `supplemental`. **It is only a note.** It doesn't change a limit.
+
+## Step characteristics
+
+With a [fixture](../fixtures/fixtures.md), the file that says how the unit is wired, a test can loop over the wires to a characteristic's pins:
+
+```yaml
+# sequences/rail.yaml (under steps:)
+- name: rail_within_spec
+  test: tests/test_rail.py::test_rail_within_spec
+  characteristics: [rail_3v3]
+  limits:
+    v_rail: {characteristic: rail_3v3}
+```
+
+In the test, `context`, the object TesterKit passes to it, then holds the connection to `TP_VOUT` in `context.connections`. See [Use connections in a test](../fixtures/use-connections.md).
+
+Without `characteristics`, the ones named in the step's limits are used. If you state it, it has to include them all. It gives the reading no limit and doesn't save the characteristic's name with it; the limit does that.
+
+## Related pages
+
+- [Spec limits](../limits/spec-limits.md): how a limit is calculated from the value.
+- [Pins](pins.md): where a characteristic applies.
+- [Part file](../reference/part-file.md): every setting.

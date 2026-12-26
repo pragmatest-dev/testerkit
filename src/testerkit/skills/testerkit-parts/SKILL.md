@@ -143,8 +143,8 @@ Saving over a file that exists needs its `version`: `get` it first and pass `ver
 ## Deeper
 Read the docs:
 ```bash
-testerkit docs show concepts/configuration/parts
-testerkit docs show concepts/configuration/capabilities
+testerkit docs show parts/describe-a-part
+testerkit docs show stations/capabilities
 ```
 Sibling skills: `testerkit-tests` (guardbanding a characteristic into a test
 limit — the other half of this skill's boundary), `testerkit-stations` (pin

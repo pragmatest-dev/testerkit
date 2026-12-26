@@ -1,0 +1,171 @@
+# Results client
+
+`TesterKitClient` saves results that another program measured, and reads them back. [Results client](../integrations/results-client.md) explains when to use it.
+
+```python
+# scripts/client_example.py
+from testerkit import TesterKitClient
+
+client = TesterKitClient()
+run = client.start_run(uut_serial="SN001", station_definition="bench_01")
+
+with run.step("rail") as step:
+    step.measure("v_rail", 3.31, unit="V", low=3.2, high=3.4)
+    step.measure("input_current", 0.042, unit="A")
+
+with run.step("line_regulation") as step:
+    for vin, reading in [(4.5, 3.29), (5.5, 3.45)]:
+        with step.vector(vin=vin) as vector:
+            vector.measure("v_rail", reading, unit="V", low=3.2, high=3.4)
+
+saved = run.finish()
+print(saved.outcome)
+for step_record in saved.steps:
+    print(step_record.name, step_record.outcome)
+```
+
+The readings are numbers in the program; it reaches no instrument. It prints:
+
+```text
+failed
+rail passed
+line_regulation failed
+```
+
+## Client
+
+### `TesterKitClient`
+
+`TesterKitClient(data_dir: str | Path | None = None)`
+
+`data_dir` is the folder to save in. Left out, it is the project's [data directory](../data/data-directory.md).
+
+### `client.start_run`
+
+`client.start_run(uut_serial: str, station_definition: str, *, uut_part_number: str | None = None, uut_revision: str | None = None, uut_lot_number: str | None = None, operator: str | None = None, test_phase: str | None = None) → RunBuilder`
+
+Starts a [run](../runs/runs.md) and returns a run builder. Nothing is saved until `finish` or `abort`.
+
+| Parameter | Meaning |
+|---|---|
+| `uut_serial` | the unit's serial number |
+| `station_definition` | the station's name; no station file is needed |
+| `uut_part_number`, `uut_revision`, `uut_lot_number` | more about the unit |
+| `operator` | who ran it |
+| `test_phase` | the [phase](../profiles/phases.md); `development` if left out |
+
+A phase the project doesn't declare is saved as given, with a warning:
+
+```text
+UserWarning: test_phase: unknown phase 'production'
+  Fix: declared: development. To add it, name it under `phases:` in testerkit.yaml
+```
+
+### `client.list_runs`
+
+`client.list_runs(limit: int = 50) → list[RunSummary]`
+
+The newest runs. Each has `test_run_id`, `uut_serial_number`, `station_definition`, `outcome`, `started_at` and `total_measurements`, among others. `total_steps` is always 0 today.
+
+### `client.get_run`
+
+`client.get_run(run_id: str) → RunSummary | None`
+
+One run, by its id or an unambiguous start of it. `None` if there is none.
+
+### `client.get_measurements`
+
+`client.get_measurements(run_id: str) → list[dict]`
+
+The measurements of a run, each a dictionary. The keys include `step_name`, `measurement_name`, `measurement_value`, `measurement_unit`, `measurement_outcome`, `limit_low`, `limit_high` and `inputs`, the conditions of its vector.
+
+A run can be read a moment after `finish`. Until then `get_run` returns `None` and `get_measurements` an empty list.
+
+For filters and more data, use the [Query API](python-queries.md).
+
+## Run builder
+
+### `run.id`
+
+`run.id → UUID`
+
+The run's id.
+
+### `run.step`
+
+`run.step(name: str, description: str | None = None) → ContextManager[StepBuilder]`
+
+For a `with` block that is one [step](../data/step-records.md). It gives a step builder.
+
+**An exception in the block is not saved as a result.** The step keeps the outcome of what it measured before, so it can be `passed`. If it measured nothing, the step has none, and a run without any outcome is shown as `RUNNING` by `testerkit runs`, even after `finish`. Call `step.fail()` or `run.abort()` when your program catches an error.
+
+### `run.finish`
+
+`run.finish() → TestRun`
+
+Saves the run and returns it. Its outcome is the most severe of its steps.
+
+### `run.abort`
+
+`run.abort(message: str | None = None) → TestRun`
+
+Saves what was recorded, with the outcome `aborted` and your message. Steps and vectors still open are `aborted` too.
+
+## Step builder
+
+### `step.measure`
+
+`step.measure(name: str, value: float | int | None, *, unit: str | None = None, low: float | int | None = None, high: float | int | None = None, nominal: float | int | None = None, comparator: str = 'GELE', spec_ref: str | None = None) → Measurement`
+
+Saves a [measurement](../tests/measurements.md) and returns it. With `low` or `high` the value is judged, and with `nominal` if `comparator` is `EQ` or `NE`. **`nominal` alone passes every value.** Without a limit the outcome is `done`, or none if the value is `None`. A value outside the limit is saved as `failed` and raises nothing. `None` with a limit is `errored`.
+
+| Parameter | Meaning |
+|---|---|
+| `low`, `high`, `nominal` | the limit |
+| `comparator` | the rule for comparing; by default both ends are included. See [Comparators](../limits/comparators.md) |
+| `spec_ref` | the place in the specification, as text |
+
+An unknown comparator raises `ValueError`: `'ZZ' is not a valid Comparator`.
+
+### `step.vector`
+
+`step.vector(**params: Any) → ContextManager[VectorBuilder]`
+
+For a `with` block that is one set of conditions, such as `step.vector(vin=4.5)`. It gives a vector builder.
+
+### `step.fail`
+
+`step.fail(message: str | None = None) → None`
+
+Makes the step `failed`, with a message.
+
+### `step.skip`
+
+`step.skip(message: str | None = None) → None`
+
+Makes the step `skipped`, with a message.
+
+## Vector builder
+
+### `vector.measure`
+
+`vector.measure(name: str, value: float | int | None, *, unit: str | None = None, low: float | int | None = None, high: float | int | None = None, nominal: float | int | None = None, comparator: str = 'GELE', spec_ref: str | None = None) → Measurement`
+
+As `step.measure`, for this set of conditions.
+
+### `vector.fail`
+
+`vector.fail(message: str | None = None) → None`
+
+Makes the vector `failed`, with a message.
+
+### `vector.skip`
+
+`vector.skip(message: str | None = None) → None`
+
+Makes the vector `skipped`, with a message.
+
+## Related pages
+
+- [Record runs from another tool](../integrations/record-external-runs.md): the whole task.
+- [Outcomes](../runs/outcomes.md): what each outcome means.

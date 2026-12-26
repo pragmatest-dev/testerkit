@@ -7,8 +7,11 @@
 # Run against all files (e.g. after editing config):
 #     uv run pre-commit run --all-files
 
-# The merge hook runs the full suite for a merge into main (see the pytest hook).
-default_install_hook_types: [pre-commit, pre-merge-commit]
+# The merge hook runs the full suite for a merge into main (see the pytest hook). The commit-msg
+# hook reads the message (see docs-sources); a clone set up before it needs `pre-commit install` again.
+default_install_hook_types: [pre-commit, pre-merge-commit, commit-msg]
+# A hook that names no stage does not run on the commit message.
+default_stages: [pre-commit, pre-merge-commit]
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -85,6 +88,17 @@ repos:
         require_serial: true
         stages: [pre-commit]
 
+      # A commit that changes code a docs page names changes the page too, or says why not in its
+      # message: `Docs: unchanged, <reason>` (scripts/check_docs_sources.py has the rules).
+      - id: docs-sources
+        name: docs-sources
+        entry: uv run python scripts/check_docs_sources.py --commit-msg
+        verbose: true  # the notes about code no page names are shown on a passing commit
+        language: system
+        always_run: true
+        require_serial: true
+        stages: [commit-msg]
+
       # Verify reference docs match what the generators would produce
       # from current source. Drift fails the commit; regenerate with
       # `uv run python scripts/generate_reference_docs.py --all`.
@@ -92,7 +106,7 @@ repos:
         name: reference-docs-drift
         entry: uv run python scripts/generate_reference_docs.py --all --check
         language: system
-        files: ^(scripts/generate_reference_docs\.py|src/testerkit/(data/(events|models)\.py|data/channels/models\.py|models/.*\.py|api/(app|models|responses)\.py|mcp/server\.py|cli/.*\.py|grafana/cli\.py|pytest_plugin/hooks\.py|analysis/(runs|steps|measurements)_query\.py|analysis/measurement_facets\.py)|docs/reference/(configuration|cli|data/(event-types|models|query-api)|runtime/api|overview/pytest-native)\.md)$
+        files: ^(scripts/generate_reference_docs\.py|src/testerkit/(data/(events|models|event_log|event_store|read_models|_store)\.py|data/channels/models\.py|models/(.*\.py|names_and_units\.yaml)|api/.*\.py|mcp/server\.py|cli/.*\.py|grafana/cli\.py|pytest_plugin/hooks\.py|execution/phase_policy\.py|utils/generators\.py|queries\.py|analysis/(runs_query|steps_query|measurements_query|measurement_facets)\.py)|examples/.*\.yaml|docs/sidebar\.txt|docs/reference/[^/]+\.md)$
         pass_filenames: false
         require_serial: true
 

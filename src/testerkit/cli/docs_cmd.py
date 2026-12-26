@@ -2,46 +2,37 @@
 
 Single-source replacement for the removed ``testerkit refs`` command: instead of
 a separate curated ref corpus, this streams straight from the same
-``docs/`` tree that ships in the wheel (see the
-``[tool.hatch.build.targets.wheel.force-include]`` rules in ``pyproject.toml``
-and ``testerkit.ui.pages.docs.page._resolve_docs_dir``, which this mirrors).
+``docs/`` tree that ships in the wheel (see ``hatch_build.py`` and
+``testerkit.docs_tree``).
 """
 
 from __future__ import annotations
 
-import importlib.resources
 from pathlib import Path
 
 import click
 
 from testerkit.cli.root import main
+from testerkit.docs_tree import doc_sections, moved_to
+from testerkit.docs_tree import docs_dir as _docs_dir
 
-# Sections that ship as user-facing docs (mirrors testerkit.ui.pages.docs.page).
-KNOWN_SECTIONS = ("concepts", "how-to", "reference", "tutorial", "integration")
-
-
-def _docs_dir() -> Path:
-    """Locate the docs directory across wheel and editable installs.
-
-    Wheel installs bundle the curated user-facing tiers at ``testerkit/_docs/``.
-    Editable / source installs (this dev repo) don't get the bundle, so fall
-    back to the repo's ``docs/`` directory above ``src/testerkit/``.
-    """
-    pkg_root = Path(str(importlib.resources.files("testerkit")))
-    bundled = pkg_root / "_docs"
-    if bundled.exists():
-        return bundled
-    return pkg_root.parent.parent / "docs"
+# Folders that ship as user-facing docs.
+KNOWN_SECTIONS = doc_sections()
 
 
 def docs_page_text(path: str) -> str | None:
-    """The text of the shipped docs page at *path* (with or without ``.md``), or ``None``."""
+    """The text of the shipped docs page at *path* (with or without ``.md``), or ``None``.
+
+    The old address of a page that is gone gives its new page.
+    """
     root = _docs_dir()
-    rel = path if path.endswith(".md") else f"{path}.md"
-    doc_path = (root / rel).resolve()
-    if rel.split("/", 1)[0] not in KNOWN_SECTIONS or not doc_path.is_relative_to(root.resolve()):
-        return None
-    return doc_path.read_text() if doc_path.is_file() else None
+    address = path.removesuffix(".md")
+    doc_path = (root / f"{address}.md").resolve()
+    shipped = address.split("/", 1)[0] in KNOWN_SECTIONS
+    if shipped and doc_path.is_relative_to(root.resolve()) and doc_path.is_file():
+        return doc_path.read_text()
+    new = moved_to(address)
+    return docs_page_text(new) if new else None
 
 
 @main.group()
@@ -63,7 +54,7 @@ def docs_list(section: str | None):
 
     Example:
         testerkit docs list
-        testerkit docs list concepts
+        testerkit docs list tests
     """
     root = _docs_dir()
     if section is not None:
@@ -92,14 +83,15 @@ def docs_list(section: str | None):
 def docs_show(path: str):
     """Print the named documentation page to stdout.
 
-    PATH is relative to the docs root, e.g. ``concepts/data/three-verbs`` or
-    ``how-to/execution/operator-prompts`` (with or without a trailing
-    ``.md``), or a starting file the MCP tools give: ``template:test``,
-    ``template:instrument``, ``template:instrument_yaml`` or ``template:capabilities``.
+    PATH is relative to the docs root, e.g. ``tests/measurements`` or
+    ``get-started/tutorial/part``, with or without a trailing ``.md``. The old
+    address of a page that has moved shows the new page. PATH can also be a
+    starting file the MCP tools give: ``template:test``, ``template:instrument``,
+    ``template:instrument_yaml`` or ``template:capabilities``.
 
     Example:
-        testerkit docs show concepts/data/three-verbs
-        testerkit docs show how-to/execution/operator-prompts
+        testerkit docs show tests/measurements
+        testerkit docs show get-started/tutorial/part
         testerkit docs show template:test
     """
     if path.startswith("template:"):

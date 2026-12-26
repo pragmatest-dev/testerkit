@@ -1,0 +1,86 @@
+# Bench sessions
+
+A bench session is a connection from your own Python code to the instruments of a [station](../stations/stations.md), without a test. For example, a script reads a multimeter ten times a second while you adjust a supply.
+
+`testerkit.connect()` takes the address from the station file, reserves the instrument and records its readings. To judge a unit, write a [test](../tests/tests.md) instead: a bench session has no pass or fail.
+
+## Bench session
+
+This works in the [`09-instrument-streaming` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/09-instrument-streaming), where a class stands in for the multimeter:
+
+```python
+from testerkit import connect
+
+with connect("bench_01") as station:
+    dmm = station.instrument("dmm")
+    print(dmm.measure_voltage())
+```
+
+- `bench_01` is the station, defined in `stations/bench_01.yaml`. Without a name, `connect()` takes the `default_station` in `testerkit.yaml`.
+- `dmm` is the [role](../stations/roles.md) of the multimeter, its name in the station file.
+
+[Use the bench from Python](use-the-bench.md) has a whole script.
+
+The `with` block is one [session](../data/sessions.md), the period in which a program uses TesterKit. It has a session ID but no [run](runs.md), so it isn't listed by `testerkit runs`.
+
+## Instruments
+
+`station.instrument("dmm")` connects the instrument and gives you your [driver](../stations/drivers.md). Asking for the same role again gives the same one. A role that isn't in the station file is an error:
+
+```text
+KeyError: "Instrument role 'psu' not found in station 'bench_01'. Available: ['dmm']"
+```
+
+At the end of the block, also after an error or Ctrl-C, TesterKit calls `disconnect()` on each connected driver, or `close()` if it has no `disconnect()`. **An output stays on unless your driver or your script switches it off.** A process ended with `kill -9` or in the Windows Task Manager disconnects nothing.
+
+`connect("bench_01", mock=True)` replaces every instrument with a [mock](../stations/mocks.md), an object that takes the place of a driver and returns the values you gave it. The setting `mock_instruments` in `testerkit.yaml` applies to test runs and not to `connect()`: without `mock=True`, a script uses the real instruments, except a role with `mock: true` in the station file.
+
+## Recorded data
+
+TesterKit records what you do through the driver, with the session ID. Each `measure_voltage()` above adds a sample to the [channel](../data/channels.md) `dmm.voltage`, a signal recorded over time. Which calls are recorded depends on the driver: see [Recorded driver calls](../stations/recorded-calls.md).
+
+To record a value that no instrument gave you, name the channel yourself:
+
+```python
+station.observe("ambient_temp", 23.5, unit="degC")
+```
+
+`channels.stream`, after `from testerkit import channels`, records a series of your own values: see [Stream a signal](../tests/stream-a-signal.md). Don't use it for readings that TesterKit already records, or each one is saved twice.
+
+A [file](../data/files.md) needs the session ID:
+
+```python
+from testerkit import files
+
+files.write("notes", b"Fan off", session_id=str(station.session_id))
+```
+
+## Test-only functions
+
+`verify`, `measure`, `observe` and `stream`, the functions that record values in a test, work only while a test runs. In a bench session they stop with an error that begins:
+
+```text
+RuntimeError: No active TesterKit context.
+```
+
+Use `station.observe` and `channels.stream` to record. To compare a value with a limit and save the result, write a test.
+
+## Reservation
+
+`station.instrument()` also [reserves](../stations/reservation.md) the instrument until the session ends. A test on the same computer that needs it waits until then. If another program has it, your script stops at once:
+
+```text
+testerkit.instruments.locks.ResourceInUse: Resource 'TCPIP::192.168.1.102::INSTR' in use by PID 1288471 (station_definition='bench_01', role='dmm', since 2026-12-26T03:29:05.076814+00:00)
+```
+
+- **To wait instead,** set a time in seconds: `station.instrument("dmm", timeout=30)`.
+- **To try again in the same session,** call `station.disconnect("dmm")` first. Without it, the next `station.instrument("dmm")` returns the driver without a reservation, and you can change an instrument that a test is using.
+- **To connect without reserving,** pass `reserve=False`. Nothing then stops you from changing a setting during a test. Once it is connected, `with station.reservation("dmm"):` reserves it for a few lines.
+
+Mocks are not reserved.
+
+## Related pages
+
+- [Use the bench from Python](use-the-bench.md): connect, read and watch, step by step.
+- [Sessions](../data/sessions.md): how sessions and runs relate.
+- [connect](../reference/python-connect.md): every argument and method.

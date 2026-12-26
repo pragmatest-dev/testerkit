@@ -1,0 +1,53 @@
+# Run page
+
+The run page shows everything one run recorded. Open it with a click on a run in [Results](results.md).
+
+![The page of a failed run on the Measurements tab, with each value, its limits and its outcome](../_assets/operator-ui/run-page.png)
+
+## Contents
+
+The top has the outcome, part number, serial number, computer, project and times. While the run goes on, it says **Live** and the page updates.
+
+| Tab | Content |
+|---|---|
+| **Overview** | Counts of steps and measurements. |
+| **Steps** | Every [step](../data/step-records.md), also those that never ran, with its message, inputs and outputs. |
+| **Measurements** | Each value with its limits. A step with a [sweep](../tests/sweeps.md) has one row for each vector; its inputs are on the **Steps** tab. **Saved** counts the files and captures of the same step. |
+| **Files** | Pictures, logs and data the steps saved. |
+| **Channels** | The signals of the run, and the captures of each step. A capture is one saved reading of a signal, such as a [waveform](../tests/waveforms.md). |
+| **Events** | What happened, in order. |
+| **Execution Timeline** | When each unit's steps ran. Only for several units. |
+| **UUT History** | Up to ten other runs of the unit, taken from the project's newest 100 runs. |
+
+## Actions
+
+- **Saved** opens the files or captures of that step.
+- A card in **Overview** opens its tab.
+- A run in **UUT History** opens its page.
+
+## Filters
+
+- **Sites**, for a launch that tested [several units](../fixtures/sites.md), shows one unit, some or all of them in every tab. The page opens on the run you clicked.
+- **Show**, on the Steps tab: **All**, **Ran** or **Didn't run**.
+- **Files from** and **Captures from** narrow to one step.
+
+The address keeps the tab and these choices.
+
+## Commands
+
+`testerkit steps` lists the steps of a run. For a failed one, `testerkit history` compares each failed reading with the other units (lines left out):
+
+```text
+$ testerkit history bfb5ca01-22d7
+no_load_voltage v_rail at no conditions: 3.47220779 V [failed]
+1 other unit measured at these conditions and read 3.29841132 to 3.29841132 V; 0 failed.
+```
+
+## Empty state
+
+An empty tab says why, such as "This run recorded no channels." A wrong address gives "Run not found."
+
+## Related pages
+
+- [Find a run](../analysis/find-a-run.md): get to the right run.
+- [Command line](../reference/cli.md): `testerkit show` prints a run or writes a report.
