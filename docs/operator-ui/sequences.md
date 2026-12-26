@@ -35,4 +35,4 @@ To run a sequence, choose it under **Sequence** on the [Launch](launch.md) scree
 
 - [Sequences](../sequences/sequences.md): what a sequence is.
 - [Setting precedence](../configuration/setting-precedence.md): which one wins when several set the same value.
-- `testerkit sequence list` prints the same list.
+- `testerkit sequence list` prints the interfaces.

@@ -15,7 +15,7 @@ The Dashboard is the first screen of the operator UI. It shows the stations you 
 - **Started** is in the time zone of your browser.
 - **Outcome** is how the run [ended](../runs/outcomes.md).
 
-A run that is still going on is under **ACTIVE TESTS** in the sidebar and on [Results](results.md). The table doesn't add new runs by itself: reload the page to see them.
+A run that is still going on is on [Results](results.md). **ACTIVE TESTS** in the sidebar has the runs started from the browser, and a run from a terminal while it waits for an answer. The table doesn't add new runs by itself: reload the page to see them.
 
 ## Actions
 

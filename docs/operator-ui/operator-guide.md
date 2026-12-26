@@ -31,7 +31,7 @@ If you closed the question by accident, press **Answer** in the row of your unit
 
 **If something is at risk, use the emergency stop or switch the outputs off at the instruments first.** TesterKit is not a safety device.
 
-- **When a question is open,** press **Cancel**. It stops the whole test.
+- **When a question is open,** press **Cancel**. It stops the whole test. If several units are tested at once, it stops only the unit that asked.
 - **When no question is open,** no button stops the test, and closing the browser doesn't either. Press Ctrl+C once in the terminal where `testerkit serve` runs, and wait until it ends. This stops all tests started from the screens. Start `testerkit serve` again before the next test.
 
 Both ways run the cleanup that belongs to the test. **An output stays on if that cleanup doesn't switch it off,** so look at the instruments before you touch the unit. [Stop a run](../runs/stop-a-run.md) has the details.

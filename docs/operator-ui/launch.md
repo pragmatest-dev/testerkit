@@ -9,11 +9,11 @@ The Launch Test screen starts a run from the browser. Open it at `/launch`. The 
 | Field | What it sets |
 |---|---|
 | **Part** | The product. Required if the project has part files. |
-| **UUT Serial Number** | The [unit's](../runs/unit-identity.md) serial number. Without one, the run isn't listed under [UUTs](uuts.md). |
+| **UUT Serial Number** | The [unit's](../runs/unit-identity.md) serial number. Without one, the run isn't listed under [UUTs](uuts.md). Leave it empty for a fixture with [several sites](../fixtures/sites.md): one serial number ends the launch. |
 | **Run as** | The profile's phase, a [rehearsal](../profiles/rehearsals.md#launch-form) (a trial under that phase's policies, saved as `development`) or development. |
 | **Sequence** | The [sequence](../sequences/sequences.md). Locked when the profile decides it. |
 | **Test Path** | Only the tests in this folder. You can't pick a single file. |
-| **Station** | The bench. Lists the stations that fit the part. |
+| **Station** | The bench. Lists the stations that fit the part, and the one the run would choose. If none fits, it lists all of them and says so. |
 | **Profile** | The [profile](../profiles/profiles.md). With **(none)**, the project's default profile applies. |
 | **Mock Hardware** | Simulated instruments. |
 | **Operator** | Your name. |

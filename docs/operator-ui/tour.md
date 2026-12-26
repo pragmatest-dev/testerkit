@@ -21,7 +21,7 @@ Ctrl+C in that terminal stops the server and the runs started from it.
 
 ![The operator UI: the sidebar with ACTIVE TESTS and the groups of screens, the bell at the top right, and the Dashboard](../_assets/operator-ui/tour.png)
 
-**ACTIVE TESTS** appears at the top while a test runs or asks a question. The bell at the top right lists the open questions. Below, the sidebar has these groups:
+**ACTIVE TESTS** appears at the top while a test started from the browser runs, or any test asks a question. The bell at the top right lists the open questions. Below, the sidebar has these groups:
 
 **NAVIGATION**: start tests and read results.
 

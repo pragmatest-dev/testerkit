@@ -17,7 +17,7 @@ The top has the outcome, part number, serial number, computer, project and times
 | **Channels** | The signals of the run, and the captures of each step. A capture is one saved reading of a signal, such as a [waveform](../tests/waveforms.md). |
 | **Events** | What happened, in order. |
 | **Execution Timeline** | When each unit's steps ran. Only for several units. |
-| **UUT History** | The unit's ten latest other runs. |
+| **UUT History** | Up to ten other runs of the unit, taken from the project's newest 100 runs. |
 
 ## Actions
 

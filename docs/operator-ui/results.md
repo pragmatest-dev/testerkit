@@ -14,7 +14,7 @@ The list updates when a run starts or ends.
 
 ### Simulated runs
 
-**No screen marks a run with simulated instruments.** A pass made with **Mock Hardware** checked looks like a real one here. Simulated runs are always in the `development` phase, but `development` can also have runs with real instruments. To find out, open the run's **Files** tab: `run_config.json` lists `--mock-instruments` for a run launched with the box checked.
+**No screen marks a run with simulated instruments.** A pass made with **Mock Hardware** checked looks like a real one here. Simulated runs are always in the `development` phase, but `development` can also have runs with real instruments. To find out, open the run's `run_config.json` on the [Files](files.md) screen: it lists `--mock-instruments` for a run launched with the box checked.
 
 ## Actions
 

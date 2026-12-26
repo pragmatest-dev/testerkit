@@ -20,11 +20,11 @@ The screen reads the newest 1000 files and lists up to 200 of those that match t
 
 ## Filters
 
-**Type**, **Filename contains**, **Since (ISO)** and **Until (ISO)** narrow the list. Write a time as `2026-12-25T22:57:30`, in the time zone of the computer that runs `testerkit serve`. **Created** is in the time zone of your browser. The filters are kept in the address, for example `/files?name=burn`.
+**Type**, **Filename contains**, **Since (ISO)** and **Until (ISO)** narrow the list. Files that are still being written stay in it. Write a time as `2026-12-25T22:57:30`, in the time zone of the computer that runs `testerkit serve`. **Created** is in the time zone of your browser. The filters are kept in the address, for example `/files?name=burn`.
 
 ## Empty state
 
-"No artifact files yet." means that no test has saved a file. "No files match the current filters." means that there are files, and the filters leave all of them out.
+"No artifact files yet." or "FileStore directory not found." means that nothing is saved, not even the `run_config.json` of a run. "No files match the current filters." means that there are files, and the filters leave all of them out.
 
 ## Related pages
 
