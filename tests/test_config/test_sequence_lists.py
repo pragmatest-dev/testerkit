@@ -147,6 +147,67 @@ class TestAction:
         assert "`action:`" in (error.fix or "")
 
 
+class TestUnknownKeys:
+    @pytest.mark.parametrize(
+        ("step", "field", "takes", "nearest"),
+        [
+            (
+                {"test": T, "retry": {"max_attempts": 3}},
+                "retry.max_attempts",
+                "`retry:` takes: `max_retries`, `delay`, `when`",
+                "max_retries",
+            ),
+            (
+                {"action": T, "retry": {"bogus": 3}},
+                "retry.bogus",
+                "`retry:` takes: `max_retries`, `delay`, `when`",
+                None,
+            ),
+            (
+                {"test": T, "limits": {"vout": {"hihg": 5}}},
+                "limits.vout.hihg",
+                "`limits.vout:` takes: `when`, `bands`, `low`, `high`,",
+                "high",
+            ),
+            (
+                {"test": T, "limits": {"vout": {"bands": [{"hihg": 5}]}}},
+                "limits.vout.bands.0.hihg",
+                "`limits.vout.bands.0:` takes: `when`, `bands`, `low`, `high`,",
+                "high",
+            ),
+            (
+                {"test": T, "prompts": {"ask": {"message": "Ok?", "choises": ["a"]}}},
+                "prompts.ask.choises",
+                "`prompts.ask:` takes: `message`, `prompt_type`, `choices`,",
+                "choices",
+            ),
+            (
+                {"prompt": {"message": "Ok?", "choises": ["a"]}},
+                "prompt.choises",
+                "`prompt:` takes: `message`, `prompt_type`, `choices`,",
+                "choices",
+            ),
+        ],
+    )
+    def test_an_unknown_key_in_a_nested_entry_lists_what_that_entry_takes(
+        self, step: dict[str, Any], field: str, takes: str, nearest: str | None
+    ) -> None:
+        error = _refused(steps=[{"name": "go"} | step])
+        assert error.field == f"steps.0.{field}"
+        fix = error.fix or ""
+        assert takes in fix
+        assert "step takes" not in fix
+        if nearest is None:
+            assert "did you mean" not in fix
+        else:
+            assert f"did you mean {nearest!r}?" in fix
+
+    def test_an_unknown_step_key_suggests_the_nearest_step_key(self) -> None:
+        error = _refused(steps=[{"name": "go", "test": T, "limit": {}}])
+        assert "did you mean 'limits'?" in (error.fix or "")
+        assert "a test step takes:" in (error.fix or "")
+
+
 def test_a_step_named_like_a_yaml_boolean_says_to_quote_it(tmp_path: Path) -> None:
     path = tmp_path / "buck.yaml"
     path.write_text(f"cleanup:\n  - {{name: off, test: {T}}}\n")
