@@ -1,0 +1,62 @@
+# runs/run-lifecycle
+Checked: 434a1310
+Code:
+- src/testerkit/pytest_plugin/__init__.py
+- src/testerkit/pytest_plugin/hooks.py
+- src/testerkit/pytest_plugin/helpers.py
+- src/testerkit/pytest_plugin/phase_check.py
+- src/testerkit/pytest_plugin/run_instruments.py
+- src/testerkit/execution/profiles.py
+- src/testerkit/execution/phase_policy.py
+- src/testerkit/execution/run_scope.py
+- src/testerkit/execution/_state.py
+- src/testerkit/pytest_plugin/sequence_cleanup.py
+- src/testerkit/cli/runs.py
+- src/testerkit/instruments/lifecycle.py
+- src/testerkit/prompts/core.py
+- src/testerkit/models/project.py
+- src/testerkit/models/sequence.py
+- src/testerkit/data/models.py
+- src/testerkit/data/schemas.py
+- examples/07-profiles/testerkit.yaml
+- examples/07-profiles/sequences/rail.yaml
+- examples/07-profiles/profiles/development.yaml
+- examples/07-profiles/stations/bench_01.yaml
+Decisions: Y198, Y218 (4), Y218 (42), Y218 (120), Y159, Y32, Y61, Y96, Y139, Y229, Y193, Y218 (190)
+Claims:
+- "not hours into the run": Y198 (its recorded reason)
+- "A misspelled default_station key": src/testerkit/models/project.py, ProjectConfig (extra keys forbidden)
+- the lines of the terminal with their reason: src/testerkit/pytest_plugin/hooks.py, pytest_report_header, pytest_report_collectionfinish; src/testerkit/execution/_state.py, add_selection_line
+- "it can depend on what the selected tests need": src/testerkit/pytest_plugin/helpers.py, decide_implicit_fixture
+- the order policies, required inputs, unit, serial number, instruments: src/testerkit/pytest_plugin/hooks.py, _start_after_collection, _ask_run_inputs, _resolve_serials
+- "can be judged from your files": src/testerkit/pytest_plugin/phase_check.py, check_launch
+- "development requires none" by default: src/testerkit/execution/phase_policy.py, requirements_for; src/testerkit/models/project.py, PhasePolicy
+- "A question about the part or fixture comes first", refused in development: src/testerkit/pytest_plugin/hooks.py, _resolve_identity, _start_after_collection; src/testerkit/pytest_plugin/helpers.py, part_question_pending, _choose_part, _pick_among
+- "last the serial numbers of the fixture and the unit", "For one unit": src/testerkit/pytest_plugin/hooks.py, _resolve_serials, _resolve_fixture_serial
+- "that the selected tests use": src/testerkit/pytest_plugin/run_instruments.py, run_roles, connect_before_step_one
+- "clearly identifies itself as a different one": src/testerkit/instruments/lifecycle.py, verify_instrument_identity, check_identity
+- "require valid calibration": src/testerkit/pytest_plugin/run_instruments.py, _judge_calibration
+- "connecting raises an error", "Instruments already connected are disconnected": src/testerkit/pytest_plugin/run_instruments.py, connect_before_step_one
+- "looks up with instrument('dmm') connects at that moment", the step errored, the run terminated: src/testerkit/pytest_plugin/run_instruments.py, connect_role; src/testerkit/pytest_plugin/sequence_cleanup.py, request_stop
+- "An unanswered question waits", normally refused when CI is set: src/testerkit/prompts/core.py, _ask_interactively (a question with timeout_seconds is the exception)
+- "The default_ names": src/testerkit/models/project.py, ProjectConfig
+- "even without readings": src/testerkit/pytest_plugin/__init__.py, _run_scope
+- after a failed step the next one starts, after an error in a sequence the rest don't: src/testerkit/models/sequence.py, on_fail, on_error; Y193, Y218 (190)
+- "A failed setup step": src/testerkit/pytest_plugin/sequence_cleanup.py, SequenceCleanup.setup_reason
+- "The instruments are disconnected after all cleanup": src/testerkit/pytest_plugin/hooks.py, _end_session
+- "decided by its steps or by what ended it early": src/testerkit/execution/run_scope.py, RunScope.finalize; src/testerkit/data/models.py, retry_aware_rollup, escalate_outcome
+- "also names the profile, part, sequence and fixture": src/testerkit/data/schemas.py, run row columns
+Runs (copies of examples/07-profiles, each with its own data folder):
+- pytest --uut-serial=SN001, testerkit runs: the output on the page, lines left out
+- a second copy without mocks, with drivers that write down each call, phases: {production: {}} and two required inputs, files committed, in a terminal:
+  - --test-profile production: asked for the inputs, then the serial number; then connected the instruments, ran the fixtures and steps, cleaned up, disconnected
+  - files not committed: refused, nothing asked or connected
+  - driver: added to the part: inputs asked, unit connected, its serial number used without a question
+  - a second part file: operator, part, work order and serial number asked in this order
+  - one instrument raises when it connects, or reports another model: refused, the other one disconnected
+  - multimeter reads 3.12 V: all steps ran, run failed
+  - multimeter raises in the first step: the remaining steps never ran, the cleanup step ran, run errored
+  - slow multimeter, testerkit runs and testerkit show during the run: RUNNING, with the first step and its reading
+- two plain tests, --no-sequence, the first raises: the second still ran, run errored
+- instrument("dmm") in the second test, its driver raises, plain and in a sequence: step errored, later step never ran, cleanup step ran, run terminated
+- serial number required, no terminal: waited until interrupted; with CI=true: refused, no run
