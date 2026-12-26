@@ -13,8 +13,6 @@ from __future__ import annotations
 import argparse
 import ast
 import functools
-import importlib
-import importlib.util
 import inspect
 import os
 import shlex
@@ -328,7 +326,12 @@ from testerkit.pytest_plugin.sequence_levels import (
     levels_of,
     with_support,
 )
-from testerkit.pytest_plugin.step_code import code_layers, entries_from_marks, marks_of
+from testerkit.pytest_plugin.step_code import (
+    code_layers,
+    entries_from_marks,
+    marks_of,
+    step_file,
+)
 from testerkit.pytest_plugin.stop_signals import (
     STOP_SIGNALS_KEY,
     STOP_SIGNALS_PLUGIN,
@@ -5002,19 +5005,6 @@ _STEP_HOME_ERRORS: pytest.StashKey[set[str]] = pytest.StashKey()
 _REAL_NAME: pytest.StashKey[str] = pytest.StashKey()
 
 
-def _step_file(target: str, config: pytest.Config) -> Path:
-    """The file of a ``path/to/file.py`` or ``package.module`` reference."""
-    if "/" in target or target.endswith(".py"):
-        file = (config.rootpath / target).resolve()
-        if not file.is_file():
-            raise LookupError(f"no file {target}")
-        return file
-    spec = importlib.util.find_spec(target)
-    if spec is None or spec.origin is None or not spec.origin.endswith(".py"):
-        raise LookupError(f"no module {target}")
-    return Path(spec.origin).resolve()
-
-
 def _sequence_test_refs(sequence_path: Path) -> list[str]:
     """Every ``test:`` reference of the sequence and of the sequences it calls, in step order.
 
@@ -5048,7 +5038,7 @@ def _sequence_step_files(config: pytest.Config, sequence_path: Path) -> dict[Pat
     for ref in _sequence_test_refs(sequence_path):
         target, _, rest = ref.partition("::")
         try:
-            file = _step_file(target, config)
+            file = step_file(target, config.rootpath)
         except (LookupError, ImportError, ValueError):
             continue  # the step's own resolution reports it
         classes = files.setdefault(file, set())
@@ -5093,7 +5083,7 @@ def _resolve_step_test(
     """
     target, _, rest = ref.partition("::")
     names = rest.split("::") if rest else []
-    file = _step_file(target, config)
+    file = step_file(target, config.rootpath)
     home = _step_home(config, file)
     owner: Any = home.obj  # type: ignore[attr-defined]
     if len(names) == 2:

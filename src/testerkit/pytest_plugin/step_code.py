@@ -34,6 +34,7 @@ __all__ = [
     "import_step_test",
     "marks_of",
     "parametrize_sweep",
+    "step_file",
 ]
 
 
@@ -148,6 +149,20 @@ def marks_of(obj: Any) -> list[pytest.Mark]:
         return []
     items = value if isinstance(value, (list, tuple)) else [value]
     return [getattr(m, "mark", m) for m in items if hasattr(m, "name")]
+
+
+def step_file(target: str, root: Path) -> Path:
+    """The file of a ``path/to/file.py`` or ``package.module`` reference, without importing it
+    (a dotted name does import its parent packages)."""
+    if "/" in target or target.endswith(".py"):
+        file = (root / target).resolve()
+        if not file.is_file():
+            raise LookupError(f"no file {target}")
+        return file
+    spec = importlib.util.find_spec(target)
+    if spec is None or spec.origin is None or not spec.origin.endswith(".py"):
+        raise LookupError(f"no module {target}")
+    return Path(spec.origin).resolve()
 
 
 def import_step_test(ref: str, root: Path) -> tuple[Callable[..., Any], list[pytest.Mark]]:
