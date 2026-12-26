@@ -89,7 +89,7 @@ def test_an_edit_changes_only_its_own_lines(tmp_path: Path) -> None:
     path = tmp_path / "sequences" / "rail.yaml"
     path.write_text(_SEQUENCE)
     sequence = load_sequence(path)
-    power, sweep, idle = sequence.steps
+    power, sweep, idle = sequence.main
 
     swept = sweep.model_dump(exclude_defaults=True)
     swept["sweeps"][0]["vin"] = [3.3, 5.5]
@@ -117,7 +117,7 @@ def test_an_edit_changes_only_its_own_lines(tmp_path: Path) -> None:
     assert "    # first: power\n    - name: power\n" in text
     assert text.index("# third") < text.index("# first") < text.index('name: "off"')
     assert "# second" not in text
-    assert [s.name for s in load_sequence(path).steps] == ["idle", "power", "off"]
+    assert [s.name for s in load_sequence(path).main] == ["idle", "power", "off"]
     print(text)
 
 

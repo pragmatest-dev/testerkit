@@ -2207,7 +2207,7 @@ def _build_collected_items(
 
 
 def _item_section(item: pytest.Item) -> str | None:
-    """The list of its sequence a step item sits in (``setup``, ``steps`` or ``cleanup``); None
+    """The list of its sequence a step item sits in (``setup``, ``main`` or ``cleanup``); None
     for a plain pytest test."""
     levels = levels_of(item)
     return levels[-1].section if levels else None
@@ -3226,7 +3226,7 @@ def warn_unreserved_support_roles(session: pytest.Session, shared: Iterable[str]
     unnamed: dict[str, set[str]] = {}
     for item in session.items:
         levels = levels_of(item)
-        if not levels or levels[-1].section == "steps":
+        if not levels or levels[-1].section == "main":
             continue
         groups = [c["group"] for c in _containers_for(item) if c["group"] is not None]
         named = set(groups[-1].reserve) if groups else launched
@@ -5331,7 +5331,7 @@ def _repointed_roles(
     """
     repointed: list[tuple[str, str]] = []
     for test_role, target in planned.roles.items():
-        field = f"steps.{planned.step.name}.roles.{test_role}"
+        field = f"{planned.step.where}.roles.{test_role}"
         wanted = test_role in item.fixturenames
         if not wanted and not _test_uses_role(planned.func, planned.arguments, test_role):
             if test_role not in planned.step.roles:
@@ -5803,7 +5803,7 @@ class SequenceFile(pytest.File):
         except (LookupError, ImportError) as exc:
             raise ConfigError(
                 file=self.path,
-                field=f"steps.{where}{step.name}.test",
+                field=f"{step.list_word}.{where}{step.name}.test",
                 problem=f"step {step.name!r} runs {step.test!r}, which does not resolve ({exc})",
                 fix="use `path/to/file.py::function` or `package.module::function`",
             ) from exc
@@ -5992,7 +5992,7 @@ class SequenceFile(pytest.File):
         ):
             raise ConfigError(
                 file=self.path,
-                field=f"steps.{step.name}",
+                field=f"{step.where}",
                 problem=(
                     f"step {step.name!r}: prompt {step.prompt.message!r} has no stand-in answer, "
                     "and the auto-confirm switch is on"
@@ -6034,7 +6034,7 @@ class SequenceFile(pytest.File):
             step = planned.step
             raise ConfigError(
                 file=self.path,
-                field=f"steps.{step.name}.params.{name}",
+                field=f"{step.where}.params.{name}",
                 problem=(
                     f"step {step.name!r}: argument `{name}` of `{step.test}` is not a "
                     "fixture and gets no value"
@@ -6066,12 +6066,12 @@ class SequenceFile(pytest.File):
         except ConfigError as exc:
             raise ConfigError(
                 file=self.path,
-                field=f"steps.{step.name}.test",
+                field=f"{step.where}.test",
                 problem=exc.problem,
                 fix=exc.fix,
             ) from exc
         replaced = self.replaced_by_profile.get(path or step.name, set())
-        effective, rows = plan_step(
+        effective, rows, _ = plan_step(
             sequence,
             step,
             code,
@@ -6094,7 +6094,7 @@ class SequenceFile(pytest.File):
                     if name not in arguments:
                         raise ConfigError(
                             file=self.path,
-                            field=f"steps.{step.name}.sweeps.{name}",
+                            field=f"{step.where}.sweeps.{name}",
                             problem=f"`{step.test}` has no argument `{name}`",
                             fix=(
                                 f"use one of its arguments: {', '.join(arguments) or 'none'}, "
@@ -6720,7 +6720,7 @@ class _SequenceStepGate:
         if _CONFIG_SKIP in item.stash or _XFAIL_NOT_RUN in item.stash:
             self._config_skipped.add((_step_key(item), item.stash[_STEP_INSTANCE]))
         # A setup step that errored skips what follows it (the setup rule), whatever its
-        # ``on_error``. Only the innermost level decides: a step in a called sequence's ``steps:``
+        # ``on_error``. Only the innermost level decides: a step in a called sequence's main list
         # is not a setup step because the call sits in ``setup:``.
         levels = levels_of(item)
         in_setup = bool(levels) and levels[-1].section == "setup"

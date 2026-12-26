@@ -93,9 +93,10 @@ pytest functions. Depth: `testerkit docs show how-to/execution/sequences`.
 **Flow in a sequence** (all YAML, no test code): a step is `test:`, `action:` (code that
 does something and is not meant to judge; same keys as `test:` except `limits:`),
 `prompt:` (asks the operator) or `sequence: <id>` (runs another sequence file as a group).
-`setup:` runs before `steps:` and `cleanup:` after it, and a step name is unique across the
+`setup:` runs before `main:` and `cleanup:` after it (`steps:` means the same as `main:`; write
+`steps:` when it is the only list), and a step name is unique across the
 three. Every cleanup step is attempted, after a failure, `on_fail: stop`, `on_error: stop`, `-x` or an operator
-stop too; a failed or errored setup step skips the rest of setup and `steps:`; `on_fail: stop`, `on_error: stop` and
+stop too; a failed or errored setup step skips the rest of setup and `main:`; `on_fail: stop`, `on_error: stop` and
 `requires:` on a cleanup step are load errors; Ctrl-C and SIGTERM never skip
 cleanup, however often they come. For one test or class, a `yield` fixture is the tool, not these lists.
 `requires: [step, ...]` skips a step whose prerequisite did not pass (only PASSED or

@@ -13,7 +13,7 @@ let details;
 let runs;
 
 const step = (step_path, outcome, more) => ({
-  step_path, step_name: step_path, step_section: 'steps', outcome, measurements: [], instruments: [], started_at: 't', ended_at: 't', ...more,
+  step_path, step_name: step_path, step_section: 'main', outcome, measurements: [], instruments: [], started_at: 't', ended_at: 't', ...more,
 });
 const left = (name) => step(name, 'skipped', { message: 'not selected (narrowed by sequences/rail.yaml::a)' });
 /** The next run, newest first as TesterKit lists them. */
@@ -146,6 +146,16 @@ test('another sequence runs without the default profile', async () => {
   assert.equal(args[args.indexOf('--sequence') + 1], 'burn_in');
 });
 
+test('a sequence in the tree lists its steps, whichever word its file uses', async () => {
+  const file = path.join(root, 'rail.yaml');
+  for (const word of ['main', 'steps']) {
+    fs.writeFileSync(file, `setup:\n- {name: on, test: t.py::a}\n${word}:\n- {name: rail, test: t.py::b}\n`);
+    project.call = async () => ({ setup: [{ name: 'on' }], [word]: [{ name: 'rail' }] });
+    const items = await project.parts('sequence', 'rail', file)();
+    assert.deepEqual(items.map((i) => [i.label, i.description]), [['on', 'setup'], ['rail', '']]);
+  }
+});
+
 test('each step is found on the line it starts, wherever its name is', () => {
   const lines = [
     'description: a', 'setup:', '- name: on', 'steps:', '  - name: "first"  # why', '    mocks:', '      - name: no', '  - test: t.py::b',
@@ -153,6 +163,7 @@ test('each step is found on the line it starts, wherever its name is', () => {
   ];
   const found = stepLines(lines).flatMap((name, line) => (name ? [[line, name]] : []));
   assert.deepEqual(found, [[2, 'on'], [4, 'first'], [7, 'second'], [11, 'third'], [12, 'fourth']]);
+  assert.deepEqual(stepLines(lines.map((line) => (line === 'steps:' ? 'main:' : line))), stepLines(lines));
 });
 
 test('every command in the manifest exists, and every command the code runs is in it', () => {

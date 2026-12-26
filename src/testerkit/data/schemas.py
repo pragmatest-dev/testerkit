@@ -159,7 +159,7 @@ RUN_ROW_SCHEMA = pa.schema(
         ("step_ended_at", pa.timestamp("us", tz="UTC")),
         ("step_target", pa.string()),
         ("step_type", pa.string()),
-        # Which list of its sequence the step sat in: ``setup``, ``steps`` or ``cleanup``;
+        # Which list of its sequence the step sat in: ``setup``, ``main`` or ``cleanup``;
         # NULL for a plain pytest run. Additive, nullable.
         ("step_section", pa.string()),
         ("step_markers", pa.string()),

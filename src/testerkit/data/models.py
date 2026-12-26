@@ -362,7 +362,7 @@ class TestStep(BaseModel):
     # What the step runs: ``step_type`` is "test", "action", "prompt" or "sequence";
     # ``step_target`` is the pytest node id (populated from pytest.Item when available).
     step_type: str | None = None
-    # Which list of its sequence the step sat in: "setup", "steps" or "cleanup"; None for a
+    # Which list of its sequence the step sat in: "setup", "main" or "cleanup"; None for a
     # plain pytest run.
     step_section: str | None = None
     step_target: str | None = None

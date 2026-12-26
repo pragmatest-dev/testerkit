@@ -155,7 +155,7 @@ limits:
 setup:
   - {name: power_on, action: tests/test_bench.py::power_on}
 
-steps:
+main:
   - {name: output_voltage, test: tests/test_rail.py::test_output_voltage}
 
 cleanup:

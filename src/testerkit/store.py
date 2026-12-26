@@ -79,7 +79,7 @@ from testerkit.models.names_and_units import (
 )
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProjectConfig
-from testerkit.models.sequence import CLEARABLE_KEYS, SequenceConfig
+from testerkit.models.sequence import CLEARABLE_KEYS, SECTIONS, SequenceConfig
 from testerkit.models.station import StationDefinition, StationInstrumentConfig
 from testerkit.models.test_config import FixtureDefinition, is_param_ref
 from testerkit.utils import pending
@@ -538,8 +538,9 @@ def _keep_all_clears(model: SequenceConfig | ProfileConfig, data: dict[str, Any]
         for key, entry in model.steps.items():
             _keep_clears(entry, data["steps"][key])
     else:
-        for section in ("setup", "steps", "cleanup"):
-            for step, written in zip(getattr(model, section), data.get(section, []), strict=True):
+        for section in SECTIONS:
+            written_list = data.get(model.keyed_word(section), [])
+            for step, written in zip(getattr(model, section), written_list, strict=True):
                 _keep_clears(step, written)
 
 
@@ -1291,20 +1292,23 @@ def _save_definition(
         with pending_texts({path: before}):
             current = load_strict(loader, path)
         doc: dict[str, Any] = _load_yaml_text(before, path) or {}
-        if keyed_maps and getattr(model, "base", None) != doc.get("base"):
+        new = model
+        if isinstance(new, SequenceConfig):
+            new = new.with_main_word_of(current)  # a save keeps the file's word
+        if keyed_maps and getattr(new, "base", None) != doc.get("base"):
             doc = _rebased_data(
-                path, doc, current, model, load_base, keyed_maps=keyed_maps, exclude=exclude
+                path, doc, current, new, load_base, keyed_maps=keyed_maps, exclude=exclude
             )
         else:
             write_differences(
                 doc,
                 _facts(current, exclude),
-                _facts(model, exclude),
+                _facts(new, exclude),
                 keyed_maps=keyed_maps,
                 base=_base_facts(doc.get("base"), load_base, path) if load_base else None,
-                full=dump_facts(model, exclude_unset=True, exclude=exclude),
+                full=dump_facts(new, exclude_unset=True, exclude=exclude),
             )
-        if isinstance(model, (StationDefinition, PartDefinition)) and not doc.get("base"):
+        if isinstance(new, (StationDefinition, PartDefinition)) and not doc.get("base"):
             # Only a label that just went back to its default: a stated one stays.
             stated = [x for x in _DEFAULT_LABELS if getattr(current, x, path.stem) == path.stem]
             _drop_default_labels(doc, path.stem, keep=stated)
@@ -3342,6 +3346,7 @@ _FMT_BLOCK_KEYS = {
     "vectors",
     "limits",
     # Steps (execution grain)
+    "main",
     "steps",
     # Station / fixture
     "instruments",

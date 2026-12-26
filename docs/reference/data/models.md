@@ -1374,7 +1374,7 @@ A sequence given in the launch: the ``sequences/<id>.yaml`` schema, with no id (
 | `on_error` | `Literal['continue', 'stop'] \| None` | `None` |
 | `timeout_seconds` | `float \| None` | `None` |
 | `setup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
-| `steps` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
+| `main` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 | `cleanup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 
 #### `LaunchRequest`
@@ -1703,7 +1703,7 @@ One node of the step tree: the step, its vector rows and its child steps.
 | `on_error` | `Literal['continue', 'stop'] \| None` | `None` |
 | `timeout_seconds` | `float \| None` | `None` |
 | `setup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
-| `steps` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
+| `main` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 | `cleanup` | `list[SequenceStep \| ActionStep \| CallStep \| PromptStep]` | `[]` |
 | `version` | `str \| None` | `None` |
 

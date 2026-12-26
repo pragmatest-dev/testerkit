@@ -583,3 +583,151 @@ steps:
     result, run, _ = run_sequence(pytester, "--sequence", "buck", want=1)
     result.assert_outcomes(passed=1)
     assert run.outcome == "passed"
+
+
+SWEPT = "{vin: {linear: {start: 0, stop: {param: top}, step: 1}}}"
+CALLEE = (
+    "params: {top: 1}\nsteps:\n  - name: a\n    test: tests/test_rail.py::test_rail\n"
+    f"    sweeps:\n      - {SWEPT}\n"
+)
+EVEN = "      - vin: {linear: {start: 0, stop: {param: top}, step: 2}}\n"
+CALLER = "steps:\n  - name: c\n    sequence: callee\n"
+PASSES = {
+    "looped param": (
+        {"buck": CALLEE.replace("steps:", "sweeps:\n  - {top: [2, 4]}\nsteps:")},
+        "a",
+        "a: 8 vectors = 3 (top=2) + 5 (top=4)",
+    ),
+    "call param": (
+        {"buck": CALLER + "    params: {top: 3}\n", "callee": CALLEE},
+        "c/a",
+        "c/a: 4 vectors = vin(4)",
+    ),
+    "nested call": (
+        {
+            "buck": "params: {n: 1}\nsweeps:\n  - n: [2, 4]\n"
+            + CALLER.replace("callee", "middle")
+            + "    params: {m: {param: n}}\n",
+            "middle": "params: {m: 1}\n"
+            + CALLER.replace("name: c", "name: d")
+            + "    params: {top: {param: m}}\n",
+            "callee": CALLEE,
+        },
+        "c/d/a",
+        "c/d/a: 8 vectors = 3 (n=2) + 5 (n=4)",
+    ),
+    "swept call step": (
+        {"buck": CALLER + "    sweeps:\n      - {top: [2, 4]}\n", "callee": CALLEE},
+        "c/a",
+        "c/a: 8 vectors = 3 (top=2) + 5 (top=4)",
+    ),
+    "paired sweep": (
+        {
+            "buck": "params: {top: 1, load: 0}\nsweeps:\n  - {top: [1, 2], load: [5, 6]}\n"
+            f"steps:\n  - name: a\n    test: tests/test_rail.py::test_rail\n"
+            f"    sweeps:\n      - {SWEPT}\n"
+        },
+        "a",
+        "a: 5 vectors = 2 (top=1, load=5) + 3 (top=2, load=6)",
+    ),
+    "same count, other values": (
+        {
+            "buck": "params: {top: 1}\nsweeps:\n  - {top: [2, 4]}\nsteps:\n"
+            "  - name: a\n    test: tests/test_rail.py::test_rail\n"
+            "    sweeps:\n      - vin: [{param: top}]\n"
+        },
+        "a",
+        "a: 2 vectors = 1 (top=2) + 1 (top=4)",
+    ),
+    "unrelated loop, more than six passes": (
+        {
+            "buck": "params: {top: 1, temp: 0}\nsweeps:\n  - temp: [1, 2]\n"
+            "  - top: [1, 2, 3, 4, 5, 6, 7]\n"
+            f"steps:\n  - name: a\n    test: tests/test_rail.py::test_rail\n"
+            f"    sweeps:\n      - {SWEPT}\n"
+        },
+        "a",
+        "a: 70 vectors = 4 (top=1) + 6 (top=2) + 8 (top=3) + 10 (top=4) + 12 (top=5)"
+        " + 14 (top=6) + … (7 passes)",
+    ),
+}
+
+
+def _write_sequences(pytester: pytest.Pytester, sequences: dict[str, str]) -> None:
+    write_project(pytester, sequences["buck"], test_src=RAIL_TEST)
+    for name, text in sequences.items():
+        (pytester.path / "sequences" / f"{name}.yaml").write_text(text)
+
+
+@pytest.mark.parametrize("case", PASSES)
+def test_the_preview_counts_each_pass_as_the_run_does(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    sequences, step, total = PASSES[case]
+    _write_sequences(pytester, sequences)
+    monkeypatch.chdir(pytester.path)
+    out = CliRunner().invoke(main, ["validate", "sequences/buck.yaml"]).output
+    assert total in out, out
+    counted = re.search(rf"  {step}: (\d+) vectors", out)
+    assert counted is not None, out
+    collected = run_pytest(pytester, "--collect-only", "-q", "--sequence", "buck")
+    items = [
+        line for line in collected.outlines if line.startswith(f"sequences/buck.yaml::{step}[")
+    ]
+    assert int(counted[1]) == len(items), collected.stdout.str()
+
+
+def test_the_preview_shows_the_differing_level_for_each_pass(tmp_path: Path) -> None:
+    result = _validate(
+        tmp_path,
+        "params: {top: 1}\nsweeps:\n  - {top: [2, 4]}\nsteps:\n  - name: rail\n"
+        f"    test: tests/test_rail.py::test_rail\n    sweeps:\n      - {SWEPT}\n",
+    )
+    lines = [line.strip() for line in result.output.splitlines() if "rail:" in line]
+    written = "{linear: {start: 0, stop: {param: 'top'}, step: 1}}"
+    assert lines == [
+        "rail: top(2) = [2, 4]",
+        f"rail: vin(3) = {written} = [0, 1, 2] (top=2)",
+        f"rail: vin(5) = {written} = [0, 1, 2, 3, 4] (top=4)",
+        "rail: 8 vectors = 3 (top=2) + 5 (top=4)",
+    ]
+
+
+@pytest.mark.parametrize(
+    "sequences",
+    [
+        {
+            "buck": "params: {top: 4}\nsweeps:\n  - {top: [4, 3]}\nsteps:\n"
+            f"  - name: a\n    test: tests/test_rail.py::test_rail\n    sweeps:\n{EVEN}"
+        },
+        {
+            "buck": CALLER + "    sweeps:\n      - {top: [4, 3]}\n",
+            "callee": CALLEE.replace("top: 1", "top: 4").replace("step: 1", "step: 2"),
+        },
+        {
+            "buck": "params: {top: 4}\nsweeps:\n  - {top: [4, 3]}\nsteps:\n"
+            f"  - name: a\n    prompt: {{message: Ready}}\n    sweeps:\n{EVEN}"
+        },
+    ],
+    ids=["looped", "called", "prompt"],
+)
+def test_a_value_wrong_only_in_a_later_pass_fails_validate(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, sequences: dict[str, str]
+) -> None:
+    _write_sequences(pytester, sequences)
+    monkeypatch.chdir(pytester.path)
+    result = CliRunner().invoke(main, ["validate", "sequences/buck.yaml"])
+    assert result.exit_code == 1, result.output
+    assert "does not land on stop 3" in result.output
+    collected = run_pytest(pytester, "--collect-only", "-q", "--sequence", "buck")
+    assert collected.ret != 0
+
+
+def test_a_param_with_no_default_that_a_loop_fills_is_valid(tmp_path: Path) -> None:
+    result = _validate(
+        tmp_path,
+        "params: {top: null}\nsweeps:\n  - {top: [2, 4]}\nsteps:\n  - name: rail\n"
+        f"    test: tests/test_rail.py::test_rail\n    sweeps:\n      - {SWEPT}\n",
+    )
+    assert result.exit_code == 0, result.output
+    assert "rail: 8 vectors = 3 (top=2) + 5 (top=4)" in result.output

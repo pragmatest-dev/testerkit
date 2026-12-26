@@ -172,7 +172,7 @@ def test_mcp_save_writes_a_sequence_that_loads_back(project: Path) -> None:
     assert result["success"] is True
     saved = get_sequence("new_seq", project_root=project)
     assert saved is not None
-    assert saved.steps[0].description == "Rail"
+    assert saved.main[0].description == "Rail"
     assert saved.model_dump(exclude_defaults=True) == {
         "params": {"vin": 5.0},
         "steps": [

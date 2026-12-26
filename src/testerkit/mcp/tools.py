@@ -935,6 +935,8 @@ def _save_definition(
 
     expected = NEW_FILE if path is None else version
     current = _current_content(kind, path, content, root)
+    if entity_type == "sequence":
+        content = SequenceConfig.in_word_of(content, current)
     merged = _merge_patch(current, content, kind.model)
     impossible = _impossible_value(kind, entity_type, path or root / kind.folder, id, merged)
     if impossible is not None:

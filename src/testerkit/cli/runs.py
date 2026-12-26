@@ -406,7 +406,7 @@ def show(
             click.echo("\nStep Results:")
             if verbose and steps[0].file_path:
                 click.echo(f"  file: {steps[0].file_path}")
-            # The section (setup, steps, cleanup) is shown only when the run has setup or
+            # The section (setup, main, cleanup) is shown only when the run has setup or
             # cleanup steps, as the run page does.
             with_sections = any(s.step_section in ("setup", "cleanup") for s in steps)
             for s in steps:
