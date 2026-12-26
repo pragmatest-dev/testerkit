@@ -367,6 +367,7 @@ class SequenceEditorPage(HistoryPage):
             self.ticked = set()
 
         self.apply(change)
+        self.focus_row()
 
     def _skip(self) -> None:
         self.apply(lambda e: e.skip(self._picked()))
@@ -390,6 +391,7 @@ class SequenceEditorPage(HistoryPage):
 
         if self.apply(change):
             self.frame.panel.close()
+            self.focus_row()
 
     def _fold(self, key: str) -> None:
         self.folded ^= {key}
