@@ -47,14 +47,19 @@ uv run testerkit runs        # list recent runs
 uv run testerkit show <id>   # show the measurement rows for one run
 ```
 
-You can query the stored results with DuckDB (measurements are nested in each step / vector row):
+You can read the stored results from Python too. This prints how many
+readings of `v_rail` there are at each value:
 
-```sql
-SELECT m.name, m.value, m.limit_low, m.limit_high, m.outcome
-FROM read_parquet('data/runs/**/*.parquet', union_by_name=true),
-     UNNEST(measurements) AS t(m)
-WHERE record_type IN ('step', 'vector') AND run_id LIKE '...%'
+```python
+from testerkit.queries import MeasurementsQuery
+
+for row in MeasurementsQuery().histogram(field="v_rail", bins=10):
+    print(row.x, row.y)
 ```
+
+[`query_results.py`](../scripts/query_results.py) has more reports, and
+[Query from Python](../../docs/analysis/query-from-python.md) explains the
+classes.
 
 ## `testerkit_retry` — transient failures
 

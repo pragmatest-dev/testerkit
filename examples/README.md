@@ -80,10 +80,10 @@ don't re-document pytest itself.
 ## Utility scripts
 
 These live at the `examples/` root (not inside a numbered stage) and
-are stage-agnostic — run them from the `examples/` directory:
+are stage-agnostic:
 
-- **`scripts/`** — DuckDB query examples for Parquet results
-  (`demo_duckdb.py`, `query_results.py`, `demo_queries.sql`), plus
+- **`scripts/`** — `query_results.py`, reports on saved results through
+  `testerkit.queries` (run it in the folder of an example), plus
   `seed_artifact_demo.py`, which seeds one run carrying every
   viewable artifact type (waveform, image, JSON report, ...) so you
   can click through the operator UI's artifact viewers without
