@@ -910,12 +910,18 @@ def unfilled_arguments(
     supplied: Collection[str],
     is_fixture: Callable[[str], bool],
     name: str = "",
+    all_fixtures_known: bool = True,
 ) -> list[ConfigError]:
     """An error for each argument of a step's test that gets no value (Y21).
 
     *supplied* are the names the step's params, roles and sweeps give. *name* is how to name
-    the step, its own name by default.
+    the step, its own name by default. Only a run knows every fixture.
     """
+    said = (
+        "is not a fixture and gets no value"
+        if all_fixtures_known
+        else "gets no value, and no fixture with that name was found"
+    )
     errors = []
     for argument, parameter in parameters.items():
         if (
@@ -930,8 +936,7 @@ def unfilled_arguments(
             ConfigError(
                 field=f"{step.where}.params.{argument}",
                 problem=(
-                    f"step {name or step.name!r}: argument `{argument}` of `{step.test}` is not "
-                    "a fixture and gets no value"
+                    f"step {name or step.name!r}: argument `{argument}` of `{step.test}` {said}"
                 ),
                 fix=(
                     f"give it one under the step's `params:` (arguments: {', '.join(parameters)}), "
@@ -971,10 +976,11 @@ def _check_test_arguments(
     roles: Collection[str],
     file: Path,
     name: str,
+    given: Collection[str],
 ) -> list[str]:
     """The sweep names and arguments of one step's test in one pass: a name the test does not
     take raises, an argument with no value is a warning line. Which fixtures there are is not
-    all known without a run."""
+    all known without a run. *given* are the names the run's profile gives the step."""
     parameters = inspect.signature(func).parameters
     swept = dict.fromkeys(key for row in rows for key in row)
     if code.partial:  # what was not read may replace the sweeps the code states
@@ -985,11 +991,13 @@ def _check_test_arguments(
         raise _with_file(error, file)
     if code.partial:  # what was not read may give an argument its value
         return []
-    supplied = {*effective.params, *effective.roles, *(key for row in rows for key in row)}
+    supplied = {*effective.params, *effective.roles, *given, *(key for row in rows for key in row)}
     known = {*code.fixtures, *roles}
     return [
         f"warning: {e.problem}; {e.fix}"
-        for e in unfilled_arguments(step, parameters, supplied, known.__contains__, name)
+        for e in unfilled_arguments(
+            step, parameters, supplied, known.__contains__, name, all_fixtures_known=False
+        )
     ]
 
 
@@ -1020,6 +1028,7 @@ def check_sequence(
     profile: str = "",
     parts: Sequence[PartDefinition] = (),
     counted: list[StepVectors] | None = None,
+    given: Mapping[str, Collection[str]] | None = None,
 ) -> list[str]:
     """Resolve and check a sequence; the preview lines of each swept step.
 
@@ -1036,6 +1045,7 @@ def check_sequence(
     *profile_roles* is the profile's ``roles:`` adapter (named *profile*), applied as the run
     applies it. *parts* are the project's parts, for the condition names of their bands.
     *counted* takes the :class:`StepVectors` of every step, the called ones included.
+    *given* are the names the run's profile gives each step, by step path.
 
     A sweep name a step's test has no argument for is an error. An argument that gets no value
     is a ``warning:`` line, since which fixtures there are is only certain in a run.
@@ -1048,6 +1058,7 @@ def check_sequence(
     loop_written = sweep_definitions(sequence.sweeps, None)
     previews: list[str] = []
     counted = [] if counted is None else counted
+    given = given or {}
     roles = {*(station_roles or ()), *sequence.roles}
     prompt_names: set[str] = set()
     all_read = True
@@ -1074,6 +1085,7 @@ def check_sequence(
                     parts,
                     roles,
                     counted,
+                    given,
                 )
             )
             continue
@@ -1117,7 +1129,17 @@ def check_sequence(
                     effective.params if code.partial else effective.replaced,
                 )
                 notes.extend(
-                    _check_test_arguments(step, func, code, effective, rows, roles, file, step.name)
+                    _check_test_arguments(
+                        step,
+                        func,
+                        code,
+                        effective,
+                        rows,
+                        roles,
+                        file,
+                        step.name,
+                        given.get(step.name, ()),
+                    )
                 )
             check_roles(sequence, step, effective.roles, station_roles, file)
             notes.extend(pass_notes)
@@ -1182,6 +1204,7 @@ def _call_previews(
     parts: Sequence[PartDefinition],
     roles: Collection[str],
     counted: list[StepVectors],
+    given: Mapping[str, Collection[str]],
 ) -> list[str]:
     """The preview lines of a call step and of the called sequence's steps.
 
@@ -1221,6 +1244,7 @@ def _call_previews(
                     parts,
                     roles,
                     counted,
+                    given,
                 )
             )
             continue
@@ -1266,7 +1290,15 @@ def _call_previews(
                         effective_child.params if code.partial else effective_child.replaced,
                     )
                     warned += _check_test_arguments(
-                        step, func, code, effective_child, rows, roles, run_file, name
+                        step,
+                        func,
+                        code,
+                        effective_child,
+                        rows,
+                        roles,
+                        run_file,
+                        name,
+                        given.get(name, ()),
                     )
                 own_written = effective_child.written_sweep_layers
                 vectors.append(_Vectors(p.above, effective_child.entry.sweeps))

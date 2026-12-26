@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError, with_file
 from testerkit.execution.profile_steps import skip_effects
-from testerkit.execution.sequence import StepVectors, load_called
+from testerkit.execution.sequence import StepVectors, load_called, swept_names
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.models.names_and_units import reset_project_root, set_project_root
 from testerkit.schema_export import FileType
@@ -263,7 +263,9 @@ def _validate_project(
         vectors: list[StepVectors] = []
         if not errors and kind == "sequence":
             try:
-                profile_name, profile_roles = _run_profile_roles(root)
+                profile_name, profile = _run_profile(root)
+                profile_roles = dict(profile.roles) if profile is not None else {}
+                given = _given_by_profile(profile, f.stem)
                 sequence = load_sequence(f)
                 for station in _stations_for_run(root, stations) or [None]:
                     roles = set(station.instruments) if station is not None else None
@@ -278,6 +280,7 @@ def _validate_project(
                         profile_name,
                         scan_parts(project_root=root).items,
                         counted,
+                        given,
                     )
                     # One station's preview stands for all; a warning of any of them counts.
                     added = [n for n in lines if n.startswith("warning:") and n not in previews]
@@ -471,8 +474,18 @@ def _selectable_stations(root: Path) -> list[tuple[Path, StationDefinition, list
         return []  # a station file that does not load is reported on that file
 
 
-def _run_profile_roles(root: Path) -> tuple[str, dict[str, str]]:
-    """The name and ``roles:`` adapter of the profile a plain ``pytest`` run would use (Y156)."""
+def _given_by_profile(profile: ProfileConfig | None, sequence_id: str) -> dict[str, set[str]]:
+    """By step path, the test arguments *profile* gives the steps of the sequence it runs."""
+    if profile is None or profile.sequence != sequence_id:
+        return {}
+    return {
+        path: {*entry.params, *entry.roles, *swept_names(entry.sweeps)}
+        for path, entry in profile.steps.items()
+    }
+
+
+def _run_profile(root: Path) -> tuple[str, ProfileConfig | None]:
+    """The name and profile a plain ``pytest`` run would use (Y156)."""
     from testerkit.execution.profiles import (
         ProfileError,
         resolve_active_profile,
@@ -486,8 +499,8 @@ def _run_profile_roles(root: Path) -> tuple[str, dict[str, str]]:
             resolve_default_profile(None, False, project), project
         )
     except ProfileError:
-        return "", {}  # a `default_profile` naming no profile is the project file's to report
-    return (name or ""), (dict(profile.roles) if profile is not None else {})
+        return "", None  # a `default_profile` naming no profile is the project file's to report
+    return (name or ""), profile
 
 
 def _stations_for_run(root: Path, selectable) -> list[StationDefinition]:

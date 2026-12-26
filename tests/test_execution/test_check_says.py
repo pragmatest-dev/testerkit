@@ -59,9 +59,9 @@ def test_an_argument_with_no_value_is_a_warning(tmp_path: Path, read: bool) -> N
     found = _results(root, read=read)
     assert found["s"].status == found["ok"].status == "OK"
     assert found["s"].previews == [
-        "warning: step 'b': argument `load` of `tests/test_a.py::test_need` is not a fixture "
-        "and gets no value; give it one under the step's `params:` (arguments: measure, load, "
-        "vin), or give it a default in the test"
+        "warning: step 'b': argument `load` of `tests/test_a.py::test_need` gets no value, and "
+        "no fixture with that name was found; give it one under the step's `params:` (arguments: "
+        "measure, load, vin), or give it a default in the test"
     ]
     assert found["ok"].previews == []
 
@@ -70,6 +70,20 @@ def test_a_fixture_of_a_conftest_is_not_warned_about(tmp_path: Path) -> None:
     conftest = "import pytest\n\n@pytest.fixture\ndef load():\n    return 1\n"
     root = _project(tmp_path, {"s": _step()}, {"tests/conftest.py": conftest})
     assert _results(root, read=False)["s"].previews == []
+
+
+@pytest.mark.parametrize("given", ["params: {load: 1}", "sweeps: [{load: [1, 2]}]"])
+def test_a_value_the_default_profile_gives_is_not_warned_about(tmp_path: Path, given: str) -> None:
+    call = "steps:\n  - {name: c, sequence: s}\n"
+    profile = f"sequence: caller\nsteps:\n  c/b: {{{given}}}\n"
+    root = _project(
+        tmp_path,
+        {"s": _step(), "caller": call},
+        {"testerkit.yaml": "name: x\ndefault_profile: dev\n", "profiles/dev.yaml": profile},
+    )
+    found = _results(root, read=False)
+    assert found["caller"].previews == []
+    assert found["s"].previews  # run by itself it still has no value
 
 
 @pytest.mark.parametrize("word", ["main", "steps"])
