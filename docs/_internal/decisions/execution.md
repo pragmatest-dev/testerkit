@@ -7,6 +7,13 @@ reason. *Why:* the worst fault is to capture no data.
 **Y204, Y216 – One launch request for HTTP, the screens and MCP,** with the same field names and every
 choice the command line has. A field is named after the column it fills.
 
+**Y283 – An execution has one `mock_instruments` value,** set when its session opens and saved with it.
+Everything in the execution reads that value, including the processes it starts; a missing value is an
+error, never a new read of the settings. A `connect()` that asks for something different is refused
+before anything connects. Outside an execution, `connect()` uses `mock=` if given, otherwise it reads the
+settings once, and that becomes the value of the session it opens. *Why (owner):* "One source of truth
+for the execution". *Not built yet: #258.*
+
 **Y238 – A run ends when whatever started it is gone,** and its cleanup runs. It never goes on in the
 background. Closing a browser tab changes nothing, because `testerkit serve` started the run.
 *Why:* nobody would be there to see an output left on.
