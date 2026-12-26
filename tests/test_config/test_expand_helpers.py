@@ -188,7 +188,7 @@ def test_testerkit_sweeps_zip_dim_mismatch_raises(pytester: pytest.Pytester) -> 
     result = pytester.runpytest("-v")
     assert result.ret != 0
     combined = "\n".join(result.outlines + result.errlines)
-    assert "equal lengths" in combined
+    assert "same number of values" in combined
 
 
 def test_testerkit_sweeps_stacked_top_is_outer(pytester: pytest.Pytester) -> None:

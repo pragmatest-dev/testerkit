@@ -100,6 +100,7 @@ class Chip(BaseModel):
     text: str
     title: str = ""
     """The whole of it, where the text is not."""
+    tone: str = ""
 
 
 class Row(BaseModel):

@@ -142,16 +142,20 @@ def _check_sweep_values(data: Any) -> Any:
 def _check_zipped_lengths(groups: dict[str, Any]) -> None:
     """Keys of one layer step together: the lists among them must have equal lengths."""
     if not groups:
-        raise ValueError("sweep entry must declare at least one argname")
+        raise ValueError("an item under `sweeps:` needs at least one name")
     lists = [(name, values) for name, values in groups.items() if isinstance(values, list)]
     if len(lists) > 1:
         (first, first_values), *rest = lists
         for name, values in rest:
             if len(values) != len(first_values):
-                raise ValueError(
-                    "keys in one sweep layer step together and must have equal lengths: "
-                    f"{first} has {len(first_values)}, {name} has {len(values)}. "
-                    "Put them in separate layers to multiply them."
+                (short, few), (long, many) = sorted(
+                    ((first, len(first_values)), (name, len(values))), key=lambda pair: pair[1]
+                )
+                raise ConfigError(
+                    field=short,
+                    problem=f"{short} and {long} change together, so they need the same "
+                    f"number of values: {short} has {few}, {long} has {many}",
+                    fix="give them as many values, or write them as separate items under `sweeps:`",
                 )
 
 

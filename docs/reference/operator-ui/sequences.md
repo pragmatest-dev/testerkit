@@ -64,8 +64,10 @@ The list shows the steps under **Setup**, **Steps** (**Main** when there is a se
 cleanup step) and **Cleanup**; a heading folds its steps away. Each step has a line for each
 name it measures, with low, high and unit ([typed in place](#limits)), and shows beside them what else it is set to,
 with its number of vectors. Two or more params show as one count, such as `4 params`, and the
-tags that do not fit in the column are counted as `+2`; hover over either for the text. On a phone a step with several measurements says how many
-there are and how many have no limit. The first line is the whole sequence. Picking a
+tags that do not fit in the column are counted as `+2`; hover over either for the text. A step
+with an argument that nothing gives a value says **needs a value**, and **Save** works. On a phone a step with several measurements says how many
+there are and how many have no limit. The first line is the whole sequence; when it loops, it
+says how often every step runs, such as **repeats × 3**. Picking a
 step opens it in the panel. A test, an action, a call step and the whole sequence have
 **Params**, **Sweep**, **Properties** and **YAML** (a test or action with no argument to sweep has no
 **Sweep**); a test has **Limits** too; a question has **Question** in the place of
@@ -158,7 +160,7 @@ when the whole sequence repeats.
 | To | Do |
 |---|---|
 | Sweep a parameter | Press its name under **Sweep** or **Add a loop**. It gets a loop inside the others, holding the value it had. A fixed value of the step is removed from the file, and the note says which |
-| Change two together | Pick one and, at **changes**, press **with** and the other. Their lists need the same length |
+| Change two together | Pick one and, at **changes**, press **with** and the other. Their lists need the same number of values |
 | Give one its own loop again | Press **separately** |
 | Change the order of the loops | **Move this loop out** and **Move this loop in** |
 | Stop sweeping | The button with the bin beside the name. A parameter left with no value says **needed** on **Params** |

@@ -178,7 +178,7 @@ class TestEntryTree:
     def test_sweep_zip_dim_mismatch_caught_at_load(self) -> None:
         # Pydantic catches dim-mismatch at YAML load — no separate
         # plugin-side validation needed.
-        with pytest.raises(ValueError, match="equal lengths"):
+        with pytest.raises(ValueError, match="same number of values"):
             TestEntry.model_validate({"sweeps": [{"vin": [3.3, 5.0], "vout": [1.0]}]})
 
     def test_mock_target_shape_caught_at_load(self) -> None:

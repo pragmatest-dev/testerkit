@@ -111,7 +111,8 @@ def test_unequal(load_a, load_b, ...): ...
 ```
 
 ```text
-keys in one sweep layer step together and must have equal lengths: load_a has 3, load_b has 2. Put them in separate layers to multiply them.
+load_b: load_b and load_a change together, so they need the same number of values: load_b has 2, load_a has 3
+  Fix: give them as many values, or write them as separate items under `sweeps:`
 ```
 
 To multiply the two lists instead, put each key in its own entry (`[{"load_a": [...]}, {"load_b": [...]}]`).

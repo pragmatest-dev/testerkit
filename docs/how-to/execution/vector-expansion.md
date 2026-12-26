@@ -75,7 +75,8 @@ If the two lists differ in length (two vs three), collection stops with
 an error that names both lengths:
 
 ```text
-keys in one sweep layer step together and must have equal lengths: vin has 2, expected has 3. Put them in separate layers to multiply them.
+vin: vin and expected change together, so they need the same number of values: vin has 2, expected has 3
+  Fix: give them as many values, or write them as separate items under `sweeps:`
 ```
 
 ### Nested loops (every combination)

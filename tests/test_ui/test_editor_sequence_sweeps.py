@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,9 @@ import pytest
 import yaml
 from nicegui import ui
 from nicegui.testing import User, user_simulation
+from pydantic import ValidationError
 
+from testerkit.config_errors import ConfigError
 from testerkit.editing import Workspace
 from testerkit.execution.sequence import StepVectors
 from testerkit.models.test_config import SweepEntry, sweep_layer_rows
@@ -195,11 +198,19 @@ def test_pairs_of_different_length_are_held_with_the_model_s_message(tmp_path: P
     _editor(ws).sweep_list("rail", "load", "1, 2")
     _editor(ws).sweep_join("rail", "vin", 0)
     [problem] = ws.check().problems
-    assert "vin has 1" in problem.problem and "load has 2" in problem.problem
-    with pytest.raises(ValueError) as refused:
+    said = (
+        "vin and load change together, so they need the same number of values: "
+        "vin has 1, load has 2"
+    )
+    assert problem.problem == said
+    assert (
+        problem.fix == "give them as many values, or write them as separate items under `sweeps:`"
+    )
+    assert problem.field == "steps.rail.sweeps.0.vin"
+    with pytest.raises(ValidationError) as refused:
         SweepEntry.model_validate({"load": [1, 2], "vin": [5]})
-    said = str(refused.value.errors()[0]["ctx"]["error"])  # type: ignore[attr-defined]
-    assert said.split(":")[0] in problem.problem
+    error = refused.value.errors()[0].get("ctx", {})["error"]
+    assert isinstance(error, ConfigError) and error.problem == said
 
 
 def test_the_order_of_the_loops_is_the_order_in_the_file(tmp_path: Path) -> None:
@@ -407,7 +418,16 @@ async def test_the_sweep_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         _click(user, "Sweep vin")
         await user.should_see("vin is swept. Its value 5 is removed", retries=50)
         await user.should_see("run order →", retries=100)
+        check, answered = ws.check, threading.Event()
+
+        def held() -> Any:
+            answered.wait(5)
+            return check()
+
+        monkeypatch.setattr(ws, "check", held)
         _type(user, "vin: values", "9, 12, 24")
+        await user.should_see("counting vectors", retries=20)  # no count as current
+        answered.set()
         await user.should_see("3 vectors", retries=100)
         await user.should_see("swept ›")
 
@@ -416,7 +436,9 @@ async def test_the_sweep_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         _type(user, "load: values", "1, 2")
         await user.should_see("= 3 × 2", retries=100)
         _press(user, "with vin")
-        await user.should_see("must have equal lengths: vin has 3, load has 2", retries=100)
+        await user.should_see("load has 2, vin has 3", retries=100)
+        await user.should_see("change together, so they need the same number of values")
+        await user.should_not_see("Correct the value")
         _type(user, "load: values", "1, 2, 3")
         await user.should_see("Together: 1 with 9 · 2 with 12 · 3 with 24", retries=100)
         _press(user, "separately")
@@ -437,6 +459,8 @@ async def test_the_sweep_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
             await user.should_not_see(never)
         _click(user, "Stop sweeping load")
         await user.should_see("load is not swept any more", retries=50)
+        await user.should_see("needs a value", retries=100)
+        await user.should_not_see("1 note")
 
         await user.open("/sequences/seq/edit?select=settings")
         await user.should_see("Every step runs once for each of its values.", retries=100)
@@ -445,6 +469,8 @@ async def test_the_sweep_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         await user.should_see("No step uses temp yet, so looping over it changes nothing.")
         _type(user, "temp: values", "25, 85")
         await user.should_see("2 times in all", retries=100)
+        await user.should_see("repeats × 2", retries=100)
+        await user.should_not_see("repeats over")
 
 
 async def test_the_tab_shows_loops_that_are_not_typed_values(

@@ -880,7 +880,7 @@ def test_what_a_run_prints_and_the_order_of_class_sweep_passes(pytester: pytest.
     # A failed limit is the test's result: none of TesterKit's source is printed for it.
     assert "v_rail" in out and "def _perform_verify" not in out
     # Uneven sweep lists stop with the reason alone.
-    assert "testerkit_sweeps: keys in one sweep layer step together" in out
+    assert "vin and expected change together, so they need the same number of values" in out
     assert "pydantic" not in out
     # The first layer changes slowest, and lists keep their order, on a class too.
     ran = [

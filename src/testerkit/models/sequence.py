@@ -232,8 +232,8 @@ def _check_fields(data: Any, *, old_keys: dict[str, str], step_level: bool) -> N
             where = f"step {data.get('name')!r}" if step_level else "the sequence"
             raise ConfigError(
                 field="sweeps",
-                problem=f"{where}: {names} is in more than one sweep layer",
-                fix="name each key in one layer only; keys that step together share a layer",
+                problem=f"{where}: {names} is in more than one item under `sweeps:`",
+                fix="name it in one item only; names that change together share an item",
             )
 
 

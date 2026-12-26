@@ -93,7 +93,8 @@ class TestSweepValues:
         assert "single-key" in _fail(SequenceSweepEntry, {"vin": {"linear": {}, "count": {}}})
 
     def test_equal_length_check_still_applies_to_lists(self):
-        assert "equal lengths" in _fail(SequenceSweepEntry, {"vin": [1, 2], "vout": [1]})
+        said = _fail(SequenceSweepEntry, {"vin": [1, 2], "vout": [1]})
+        assert "vout has 1, vin has 2" in said
 
     def test_unresolved_values_skip_the_length_check(self):
         SequenceSweepEntry.model_validate({"vin": [1, 2], "vout": {"param": "p"}})
@@ -239,7 +240,7 @@ class TestParamsAndSweeps:
         msg = _fail(SequenceStep, STEP | {"sweeps": [{"vin": [1, 2]}, {"vin": [3, 4]}]})
         assert "step 'rail'" in msg
         assert "vin" in msg
-        assert "more than one sweep layer" in msg
+        assert "more than one item under `sweeps:`" in msg
 
     def test_same_key_in_two_sequence_sweep_layers_fails(self):
         msg = _fail(
@@ -248,7 +249,7 @@ class TestParamsAndSweeps:
         )
         assert "the sequence" in msg
         assert "vin" in msg
-        assert "more than one sweep layer" in msg
+        assert "more than one item under `sweeps:`" in msg
 
     def test_distinct_keys_across_sweep_layers_pass(self):
         _step(sweeps=[{"vin": [1, 2]}, {"load": [3, 4]}])

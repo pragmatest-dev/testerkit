@@ -64,6 +64,8 @@ class SequenceEditorPage(SweepPage):
         self.counts: dict[str, StepVectors] = {}
         self.broken_now = False
         self.warnings: dict[str, list[str]] = {}
+        self.unfilled: dict[str, list[str]] = {}
+        """Of the warnings of a step, those that say an argument gets no value."""
         self.left: dict[str, list[str]] = {}
         self.faults: dict[str, dict[str, str]] = {}
         """What the check says of one field of a question, by step and field."""
@@ -121,6 +123,10 @@ class SequenceEditorPage(SweepPage):
         for warning in answer.warnings.get(file, []):
             found.setdefault(warning.step.partition("/")[0], []).append(warning)
         self.warnings = {step: data.short_warnings(step, w) for step, w in found.items()}
+        self.unfilled = {
+            step: data.short_warnings(step, [x for x in w if x.argument])
+            for step, w in found.items()
+        }
         return answer.problems
 
     def description(self) -> str:
@@ -132,7 +138,7 @@ class SequenceEditorPage(SweepPage):
     def list_key(self) -> Any:
         rows = tuple(_shape(row) for row in self.sequence.rows.values())
         order = tuple((key, tuple(names)) for key, names in self.sequence.names.items())
-        return rows, order, tuple(sorted(self.folded)), tuple(sorted(self.ticked)), self._whole()
+        return rows, order, tuple(sorted(self.folded)), tuple(sorted(self.ticked))
 
     def render(self) -> None:
         super().render()
@@ -378,10 +384,14 @@ class SequenceEditorPage(SweepPage):
         chips = []
         if found.get("params"):
             chips.append(count_text(len(found["params"]), "param"))
-        swept = [n for layer in found.get("sweeps") or [] for n in layer]
-        if swept:
-            chips.append(f"repeats over {', '.join(swept)}")
-        return tuple(data.Chip(text=text) for text in chips)
+        said = [data.Chip(text=text) for text in chips]
+        loops = found.get("sweeps") or []
+        if loops:  # how often is known only after a check
+            times = self._passes(len(loops))
+            names = ", ".join(name for loop in loops for name in loop)
+            title = f"Every step runs again for each value of {names}"
+            said.insert(0, data.Chip(text=f"repeats × {times or '?'}", title=title, tone="act"))
+        return tuple(said)
 
     def _name(self, key: str, icon: str, text: str) -> None:
         with hit("tk-nm", lambda: self.pick(key)):
@@ -451,7 +461,7 @@ class SequenceEditorPage(SweepPage):
                 line.classes(add="tk-todo") if todo else line.classes(remove="tk-todo")
             wide.clear()
             with wide:
-                own = ((c.text, "", c.title or c.text) for c in chips)
+                own = ((c.text, c.tone, c.title or c.text) for c in chips)
                 for text, tone, title in [*found, *own]:
                     chip = el("span", f"tk-chip tk-{tone}", text)
                     chip.props["title"] = unmarked(title)
@@ -479,7 +489,10 @@ class SequenceEditorPage(SweepPage):
             found.append((f"{count_text(len(left), 'thing')} left", "warn", " ".join(left)))
         row = self.sequence.rows.get(name)
         unknown = [m.unknown for m in row.measures if m.unknown] if row else []
-        if notes := [*self.warnings.get(name, []), *unknown]:
+        if unfilled := self.unfilled.get(name):
+            found.append(("needs a value", "warn", " ".join(unfilled)))
+        warned = [w for w in self.warnings.get(name, []) if w not in (unfilled or [])]
+        if notes := [*warned, *unknown]:
             found.append((count_text(len(notes), "note"), "warn", " ".join(notes)))
         if row is not None:
             said = data.count_chip(
