@@ -7,6 +7,7 @@ at: the ids the browser holds before a redraw, and what an event sent with them 
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 from pathlib import Path
 
@@ -144,9 +145,43 @@ def _suggested(user: User, label: str) -> list[str]:
     return list(field.props.get("_autocomplete") or [])
 
 
-def test_the_page_holds_events_until_the_server_knows_it_again() -> None:
-    """NiceGUI leaves ``did_handshake`` true over a disconnect and drops what is sent then."""
+def _save_click(user: User, shown: dict[str, str]) -> None:
+    """A click on the top bar's Save, with what the browser says its fields show."""
+    assert user.client is not None
+    buttons = [e for e in user.client.elements.values() if e.props.get("title") is not None]
+    [save] = [e for e in buttons if isinstance(e, ui.button) and e.text == "Save"]
+    for listener_id, listener in save._event_listeners.items():
+        if listener.type == "click":
+            event = {"id": save.id, "listener_id": listener_id, "args": [json.dumps(shown)]}
+            user.client.handle_event(event)
+
+
+async def test_save_waits_for_a_text_the_server_never_got(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _open(tmp_path, monkeypatch)
+    async with user_simulation(root=_root) as user:
+        ui.page("/sequences/{sequence_id}/edit")(editor.sequence_editor_page)
+        await user.open("/sequences/seq/edit?select=s|rail")
+        await user.should_see("Limits", retries=50)
+        _type(user, "v_rail: Low", "3.1")
+        await user.should_see("limit of v_rail changed", retries=50)
+        [low] = [
+            e for e in user.find(kind=ui.input).elements if e.props["aria-label"] == "v_rail: Low"
+        ]
+        _save_click(user, {low.html_id: "3.15"})
+        await user.should_see(
+            "the server does not have “3.15”, which v_rail: Low shows", retries=50
+        )
+        _save_click(user, {low.html_id: "3.1"})
+        await user.should_see("1 file changed", retries=100)
+    assert "low: 3.1" in ws.text("sequence", "seq")
+
+
+def test_what_socket_io_holds_at_a_disconnect_is_sent_after_an_accepted_handshake() -> None:
     from testerkit.ui.shared import layout
 
-    assert 'on("disconnect"' in layout._HOLD_UNTIL_HANDSHAKE
-    assert "did_handshake = false" in layout._HOLD_UNTIL_HANDSHAKE
+    script = layout._HOLD_UNTIL_HANDSHAKE
+    assert "sendBuffer.splice" in script
+    assert '!["handshake", "ack"]' in script
+    assert "else window.did_handshake = false" in script

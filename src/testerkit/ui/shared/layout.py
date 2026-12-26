@@ -76,6 +76,17 @@ def _get_active_runs() -> list[dict]:
     return active
 
 
+class _Timer(ui.timer):
+    """A page timer that stays quiet when its page was dropped before it connected.
+
+    NiceGUI releases the wait for the connection then, and looks for the parent
+    of the deleted timer.
+    """
+
+    async def _can_start(self) -> bool:
+        return await super()._can_start() and not self.is_deleted
+
+
 def create_sidebar(*, fold_below: int | None = None) -> ui.left_drawer:
     """Create the left-hand navigation sidebar.
 
@@ -137,7 +148,7 @@ def create_sidebar(*, fold_below: int | None = None) -> ui.left_drawer:
             else:
                 active_tests_container.classes(add="hidden")
 
-        ui.timer(1.0, update_active_tests)
+        _Timer(1.0, update_active_tests)
 
         # Navigation
         with ui.column().classes("p-2 gap-1"):
@@ -201,12 +212,33 @@ def _nav_item(target: str, icon: str, label: str, *, experimental: bool = False)
 
 # The browser warns before a tab with unsaved editor changes is closed. Moving between the
 # app's own pages keeps them, so a link or a navigation of the app does not warn.
-# NiceGUI leaves did_handshake true after a disconnect and throws away what is sent before the
-# new handshake. False makes the page hold it until the server knows the page again.
+# The server throws away what a page sends before the new handshake after a disconnect, and
+# NiceGUI leaves did_handshake true. False makes the page hold what follows. What socket.io
+# holds already (the message that found the connection dead) is taken from it and sent once
+# the server has accepted the handshake: not for a page the server no longer knows, which
+# NiceGUI reloads.
 _HOLD_UNTIL_HANDSHAKE = """<script>
 (function hold() {
-  if (!window.socket) return void setTimeout(hold, 50);
-  window.socket.on("disconnect", () => { window.did_handshake = false; });
+  const socket = window.socket;
+  if (!socket) return void setTimeout(hold, 50);
+  const held = [];
+  const emit = socket.emit.bind(socket);
+  socket.on("disconnect", () => {
+    window.did_handshake = false;
+    const waiting = socket.sendBuffer.splice(0);
+    held.push(...waiting.filter((packet) => !["handshake", "ack"].includes(packet.data[0])));
+  });
+  socket.emit = (name, ...args) => {
+    if (name === "handshake") {
+      const accept = args.pop();
+      args.push((ok) => {
+        accept(ok);
+        if (ok) held.splice(0).forEach((packet) => emit(...packet.data));
+        else window.did_handshake = false;  // NiceGUI reloads the page: send nothing more
+      });
+    }
+    return emit(name, ...args);
+  };
 })();
 </script>"""
 
@@ -355,7 +387,7 @@ def _create_dialogs_bell() -> None:
             for d in dialogs:
                 _render_bell_row(d, lookup_run_label)
 
-    ui.timer(1.0, update_bell)
+    _Timer(1.0, update_bell)
     update_bell()
 
 

@@ -94,7 +94,7 @@ async def test_a_kind_lists_its_files_as_rows(tmp_path: Path, monkeypatch: Any) 
         await user.should_not_see("row new_thing")
         with user:
             shown.apply(lambda editor: editor.commit("Took it", []))
-            shown.save()
+            shown.save({})
         await user.should_see("1 file changed", retries=100)
         buttons = [b for b in user.find(kind=ui.button).elements if b.text == "Save"]
         newest = max(buttons, key=lambda b: b.id)

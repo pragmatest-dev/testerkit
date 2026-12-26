@@ -13,7 +13,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 ### Fixed
 
 - The message for a limit with `low` above `high` writes whole numbers without `.0`.
-- The operator UI no longer throws away what is clicked or typed while its connection to `testerkit serve` is down: the page holds it until the server knows the page again.
+- `testerkit serve` no longer logs "The parent slot of the element has been deleted" for a page that was closed before it connected.
+- The operator UI no longer throws away what is clicked or typed while its connection to `testerkit serve` is down: the page holds it, also what it was sending when the connection was found dead, and sends it once the server knows the page again. **Save** is refused, naming the field, when a field shows typed text that the server never got.
 - `MeasurementsQuery.parametric` no longer fails when `group_by` names a column that is empty for a row, such as `sequence_id` for a run without a sequence: such rows are grouped under `""`.
 - The message for sweep lists of different length that change together names the two, gives their numbers of values and says how to fix it. The message for a name swept in two items of `sweeps:` uses the same words.
 - **Breaking:** a limit with a value that can never be right is refused when it is loaded: `low` above `high`, a negative `tolerance_pct` or `tolerance_abs`, both tolerances together (the second was ignored), `guardband_pct` below 0 (it widened the limit), and `guardband_pct` above 100 on a two-sided window. This covers markers, sequences, profiles, bands and `{param:}` values ([#86](https://github.com/pragmatest-dev/testerkit/issues/86)).
@@ -29,8 +30,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   measurement's limit may be **in the test**, not that it has none.
 - The sequence editor shows past readings under each limit and on a **History** tab: how many of the last units would fail the limit being typed, and which, each linking to its run.
 - The editor pages read a file again that changed outside them and has no unsaved changes, and
-  say so. A file with unsaved changes keeps them, and **Read it again** drops those of that file
-  only.
+  say so. A file with unsaved changes keeps them: **Save** is refused, and **Read it again** drops
+  them. A change that went into several files is dropped from all of them, and the question names
+  them.
 - The sequence editor lists a name from a module-wide `testerkit_limits` marker only under the
   tests that measure it. On a phone the small links have a larger area to touch, a **Save** that
   cannot be used is no longer reached with the keyboard, and the serial links in History have more

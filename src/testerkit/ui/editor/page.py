@@ -28,7 +28,7 @@ from testerkit.editing import (
 from testerkit.schema_export import FileType
 from testerkit.ui.editor import session
 from testerkit.ui.editor.changes import FileEditor, impossible, in_view, repairable
-from testerkit.ui.editor.controls import Field, button
+from testerkit.ui.editor.controls import Field, button, not_received
 from testerkit.ui.editor.dialogs import FileDiff, Problem, problem_list, save_dialog, yaml_html
 from testerkit.ui.editor.elements import el, hit
 from testerkit.ui.editor.frame import EditorFrame, PanelTab, Tab
@@ -52,10 +52,13 @@ document.addEventListener("keydown", (event) => {
 </script>"""
 _FOCUS = "<script>window.addEventListener('focus', () => emitEvent('tk_focus'));</script>"
 _NAME_IT = "requestAnimationFrame(() => document.querySelector('.tk-tn input')?.select())"
-_FOCUS_ROW = (
-    "requestAnimationFrame(() => requestAnimationFrame(() =>"
-    " document.querySelector('.tk-list .tk-kr.tk-on button')?.focus()));"
-)
+# The picked row, else what adds one; a list drawn twice, wide and narrow, has one of each.
+_FOCUS_ROW = """requestAnimationFrame(() => requestAnimationFrame(() => {
+  const seen = (what) => [...document.querySelectorAll(".tk-list " + what)]
+    .find((el) => el.getClientRects().length);
+  (seen(":is(.tk-kr.tk-on button, .tk-pinr.tk-on)")
+    || seen(":is(.tk-addrow, .tk-secadd, .tk-add)"))?.focus();
+}));"""
 _ROW_CLICK = "(e) => { if (!e.target.closest('button, input, .q-field')) emit(); }"
 # Columns or lines go to the page; one value stays the field's to take.
 _PASTE = (
@@ -99,6 +102,8 @@ class EditorPage:
         self.selected = select
         self.ws: Workspace
         self.opened = False
+        self._renamed: dict[str, str] = {}
+        """By key, the key the same item had before a rename, and after it: for undo."""
         self.problems: list[EditorProblem] = []
         self.rows: dict[str, ui.element] = {}
         self._list_key: Any = None
@@ -321,9 +326,13 @@ class EditorPage:
                     self.frame.note.changed(read, undo=False)
                 key = follow(result) if follow else ""
                 if key:
+                    self._followed(self.selected, key)
                     self.selected = self._shown = key  # the same item under another name
             self._changed()
             return result
+
+    def _followed(self, old: str, new: str) -> None:
+        self._renamed[old], self._renamed[new] = new, old
 
     def _changed(self) -> None:
         self.read()
@@ -382,14 +391,23 @@ class EditorPage:
     def _name_of(self, path: Path) -> str:
         return self.short(str(path.resolve()))
 
+    def _dropped_too(self, paths: list[Path]) -> str:
+        """The files that lose their unsaved changes along with those of ``paths``, named."""
+        more = [p for path in paths for p in self.ws.dropped_with(path) if p not in paths]
+        return " and ".join(dict.fromkeys(self._name_of(p) for p in more))
+
     def _ask_drop(self, path: Path) -> None:
         with self.frame.element, ui.dialog().classes("tk-dialog") as dialog:
             with ui.card().classes("tk-card"):
                 with el("h2"):
                     ui.label(f"Read {self._name_of(path)} again?")
+                also = self._dropped_too([path])
+                said = (
+                    f" So are those to {also}: one change went into them together." if also else ""
+                )
                 ui.label(
-                    "Your unsaved changes to this file are dropped. Changes to other files "
-                    "are kept."
+                    f"Your unsaved changes to this file are dropped.{said} Changes to other "
+                    "files are kept."
                 ).classes("tk-path")
                 with el("div", "tk-actions"):
                     button("Keep my changes", dialog.close)
@@ -427,7 +445,13 @@ class EditorPage:
                     self.frame.note.changed(f"{said} {names}", undo=False)
                 else:
                     self.frame.note.clear()
+                picked = self.selected
                 self._changed()
+                other = self._renamed.get(picked)
+                if other and (self.selected != picked or (self.rows and picked not in self.rows)):
+                    self.selected = other  # the rename was taken back, or made again
+                    self.render_list()
+                    self.render_panel()
                 return
             session.mark_unsaved(bool(self.ws.changed()))
             found = self.ws.current_id(self.kind, self.id)  # the step renamed this very file
@@ -504,7 +528,8 @@ class EditorPage:
         self._shown = None
 
     def focus_row(self) -> None:
-        """Put the focus on the name of the picked row, once it is drawn."""
+        """Put the focus on the name of the picked row, once it is drawn; with no row left, on
+        the line that adds one."""
         # not ``ui.run_javascript``: the button that was pressed may be gone with the redraw
         self.frame.element.client.run_javascript(_FOCUS_ROW)
 
@@ -615,6 +640,7 @@ class EditorPage:
                     self.id, self.selected = new, "settings"
                     push_url_state(self.url(new), {"select": "settings"})
                 else:
+                    self._followed(editing.id, new)
                     self.selected = self._shown = new
                 self.frame.note.changed(editing.said)
                 self._panel_key = None  # the title is the new name
@@ -666,19 +692,41 @@ class EditorPage:
             others = [name for name in self.files() if name != self.id]
             self.ws.delete(self.kind, self.id)
             session.mark_unsaved(bool(self.ws.changed()))
-            session.say_next(f"Dropped {self.id}")
+            session.say_next(f"Dropped {self.id}", undo=True)
             ui.navigate.to(f"{self.url(others[0])}?select=settings" if others else self.route)
 
     def delete_button(self, label: str, on_click: Callable[[], Any]) -> None:
         assert self.frame.panel.actions is not None
         with self.frame.panel.actions:
-            button(icon="del", label=label, on_click=on_click, ghost=True, small=True)
+            button(
+                icon="del",
+                label=label,
+                on_click=lambda: self._deleted(on_click),
+                ghost=True,
+                small=True,
+            )
+
+    def _deleted(self, delete: Callable[[], Any]) -> None:
+        """Run ``delete``; the keyboard then goes on at the row beside what went."""
+        with self.frame.element:  # the button that was pressed goes with the redraw
+            before, key, panel = list(self.rows), self.selected, self._panel_key
+            delete()
+            left = list(self.rows)
+            if left == before and self._panel_key == panel:
+                return  # nothing went
+            if key in before and left:
+                self.selected = key if key in left else left[min(before.index(key), len(left) - 1)]
+                self.render_list()  # the editor may have picked another on the way
+                self.render_panel()
+            self.frame.panel.close()
+            self.focus_row()
 
     def drop_button(self, on_click: Callable[[], Any]) -> None:
         """The button, in words, that takes away a file never saved."""
         assert self.frame.panel.actions is not None
         with self.frame.panel.actions:
-            button("Drop this new file", on_click, ghost=True, small=True)
+            then = on_click if self.one_file else lambda: self._deleted(on_click)
+            button("Drop this new file", then, ghost=True, small=True)
 
     def yaml_view(
         self, body: ui.element, lines: Callable[[str], range] = lambda _: range(0)
@@ -767,12 +815,14 @@ class EditorPage:
         moved = self._moved()
         names = ", ".join(self._name_of(p) for p in moved)
         said = self.short(reason or f"{names} changed on disk after you started editing.")
+        also = self._dropped_too(moved)
+        went = f" Those to {also} go too: one change went into them together." if also else ""
         with ui.dialog().classes("tk-dialog") as dialog, ui.card().classes("tk-card"):
             with el("h2"):
                 ui.label("Saving is refused")
             ui.label(
                 f"{said} To go on, drop your unsaved changes to {names or 'it'} and read it "
-                "again, then make them once more. Changes to other files are kept."
+                f"again, then make them once more.{went} Changes to other files are kept."
             ).classes("tk-path")
             with el("div", "tk-actions"):
                 button("Keep editing", dialog.close)
@@ -784,8 +834,9 @@ class EditorPage:
         for path in paths:
             self.ws.drop(path)
         session.mark_unsaved(bool(self.ws.changed()))
+        # a list page has no file of its own: its address is all there is of it
         found = self.ws.current_id(self.kind, self.id) if self.one_file else self.id
-        ui.navigate.to(self.url(found) if found else self.route)
+        ui.navigate.to(self.url(found or "") if found or not self.one_file else self.route)
 
     def _diffs(self) -> list[FileDiff]:
         """What a save would write, as the dialog shows it."""
@@ -797,13 +848,23 @@ class EditorPage:
             files.append(FileDiff(path=name, diff=change.diff))
         return files
 
-    def save(self) -> None:
+    def save(self, typed: dict[str, str]) -> None:
+        """``typed`` is the text of each field that shows what was typed into it."""
         if not self.opened or self._saving:
             return
         with self.frame.element:
             files = self._diffs()
-            if not files:
+            if unread := not_received(self.frame.element, typed):
+                (name, text), *more = unread
+                others = f" (and {len(more)} more)" if more else ""
+                self.frame.note.refused(
+                    f"Not saved: the server does not have “{text}”, which {name} shows{others}. "
+                    "Type it again."
+                )
+            elif not files:
                 self.frame.note.refused("Nothing changed, so there is nothing to save.")
+            elif self._moved():
+                self._conflict()
             elif any(not p.existed_before for p in self.problems):
                 self._list_problems()
             else:
@@ -891,11 +952,12 @@ async def open_page(page: EditorPage, *, created: bool = False) -> None:
         except ConfigError as exc:
             said = f"{exc.problem}. Correct the file, then reload this page."
             page.frame.note.refused(page.short(said))
-    said = session.said_before()
+    said, undo = session.said_before()
     if read:
         names = ", ".join(page.short(path) for path in read)
         said = f"{names} changed outside and {'was' if len(read) == 1 else 'were'} read again"
+        undo = False
     if said:
-        page.frame.note.changed(said)
+        page.frame.note.changed(said, undo=undo)
     if fresh and await session.lost_changes():
         page.frame.note.refused(session.LOST)

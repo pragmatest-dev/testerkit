@@ -20,6 +20,7 @@ from testerkit.editing import Workspace
 from testerkit.ui.editor import session
 from testerkit.ui.editor.dialogs import yaml_html
 from testerkit.ui.editor.marks import Window, condition_chart_svg, limit_strip_svg
+from testerkit.ui.editor.page import open_page
 from testerkit.ui.editor.readings import converted
 from testerkit.ui.pages.parts import editor, readings
 from testerkit.ui.pages.parts import editor_data as data
@@ -537,3 +538,32 @@ async def test_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
         await user.should_not_see("first_one", retries=100)
         _top(user, "Redo")
         await user.should_see("first_one", retries=100)
+
+
+async def test_undo_of_a_renamed_spec_keeps_it_picked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project(tmp_path, {"parts/board.yaml": _BOARD})
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(readings, "past_readings", lambda _part_number, _names: {})
+    pages: list[editor.PartEditorPage] = []
+
+    async def page() -> None:
+        pages.append(editor.PartEditorPage("board", Path.cwd(), "", "c|leak|0"))
+        await open_page(pages[-1])
+
+    async with user_simulation(root=lambda: None) as user:
+        ui.page("/parts/board/edit")(page)
+        await user.open("/parts/board/edit")
+        await user.should_see("+ Add a spec", retries=50)
+        shown = pages[-1]
+        with user:
+            shown._rename("characteristics", "c", "leak", "spare", "|0")
+        assert shown.selected == "c|spare|0"
+        with user:
+            shown.undo()
+        assert shown.selected == "c|leak|0"
+        assert "tk-on" in shown.rows["c|leak|0"].classes
+        with user:
+            shown.redo()
+        assert shown.selected == "c|spare|0"
