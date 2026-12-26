@@ -95,53 +95,135 @@ class RunRow(BaseModel):
     directly off ``_query_dicts`` output.
     """
 
-    file_path: str | None = None
-    run_id: str | None = None
-    session_id: str | None = None
-    site_index: int | None = None
-    site_name: str | None = None
-    uut_serial_number: str | None = None
-    uut_part_number: str | None = None
-    uut_revision: str | None = None
-    uut_lot_number: str | None = None
-    uut_identity_source: str | None = None
-    station_definition: str | None = None
-    station_name: str | None = None
-    station_hostname: str | None = None
-    station_serial_number: str | None = None
-    station_manufacturer: str | None = None
-    station_model: str | None = None
-    station_utc_offset_minutes: int | None = None
-    station_timezone: str | None = None
-    machine_id: str | None = None
-    config_hash: str | None = None
-    fixture_definition: str | None = None
-    fixture_serial_number: str | None = None
-    fixture_manufacturer: str | None = None
-    fixture_model: str | None = None
-    outcome: str | None = None
-    # Why the run ended abnormally (operator Stop, Ctrl-C, a crash outside any step).
-    message: str | None = None
-    started_at: datetime | None = None
-    ended_at: datetime | None = None
-    num_measurements: int | None = None
-    num_steps: int | None = None
-    test_phase: str | None = None
-    sequence_id: str | None = None
-    profile_id: str | None = None
-    part_definition: str | None = None
-    part_name: str | None = None
-    part_revision: str | None = None
-    operator_id: str | None = None
-    operator_name: str | None = None
-    project_name: str | None = None
-    station_location: str | None = None
-    git_commit: str | None = None
-    git_branch: str | None = None
-    git_remote: str | None = None
-    python_version: str | None = None
-    testerkit_version: str | None = None
-    env_fingerprint: str | None = None
+    file_path: str | None = Field(default=None, description="Path of the run's file.")
+    run_id: str | None = Field(default=None, description="Id of the run.")
+    session_id: str | None = Field(
+        default=None, description="Id of the session that the run belongs to."
+    )
+    site_index: int | None = Field(default=None, description="Number of the site, counted from 0.")
+    site_name: str | None = Field(
+        default=None, description="Name of the site, if the fixture gives one."
+    )
+    uut_serial_number: str | None = Field(default=None, description="Serial number of the unit.")
+    uut_part_number: str | None = Field(default=None, description="Part number of the unit.")
+    uut_revision: str | None = Field(default=None, description="Revision of the unit.")
+    uut_lot_number: str | None = Field(default=None, description="Lot number of the unit.")
+    uut_identity_source: str | None = Field(
+        default=None,
+        description=(
+            "Where the serial number and part number came from: `reported` by the unit, "
+            "`entered` by a person or `config`."
+        ),
+    )
+    station_definition: str | None = Field(
+        default=None,
+        description=(
+            "Station definition that the run used: its file name in `stations/` without `.yaml`."
+        ),
+    )
+    station_name: str | None = Field(default=None, description="Name of the station.")
+    station_hostname: str | None = Field(
+        default=None, description="Network name of the station's computer."
+    )
+    station_serial_number: str | None = Field(
+        default=None, description="Serial number of the station."
+    )
+    station_manufacturer: str | None = Field(
+        default=None, description="Manufacturer of the station."
+    )
+    station_model: str | None = Field(default=None, description="Model of the station.")
+    station_utc_offset_minutes: int | None = Field(
+        default=None,
+        description=(
+            "Local time of the station at the start of the run, in minutes ahead of UTC; "
+            "negative west of it."
+        ),
+    )
+    station_timezone: str | None = Field(
+        default=None, description="Name of the station's time zone, such as `America/Los_Angeles`."
+    )
+    machine_id: str | None = Field(
+        default=None, description="Random id of the computer, the same for all its projects."
+    )
+    config_hash: str | None = Field(
+        default=None,
+        description=(
+            "Checksum of the configuration that the run used; two runs with the same one "
+            "had the same configuration."
+        ),
+    )
+    fixture_definition: str | None = Field(
+        default=None,
+        description=(
+            "Fixture definition that the run used: its file name in `fixtures/` without `.yaml`."
+        ),
+    )
+    fixture_serial_number: str | None = Field(
+        default=None, description="Serial number of the fixture."
+    )
+    fixture_manufacturer: str | None = Field(
+        default=None, description="Manufacturer of the fixture."
+    )
+    fixture_model: str | None = Field(default=None, description="Model of the fixture.")
+    outcome: str | None = Field(
+        default=None,
+        description=(
+            "Result of the run: `passed`, `failed`, `errored`, `skipped`, `done`, "
+            "`terminated` or `aborted`; empty while it is running."
+        ),
+    )
+    message: str | None = Field(
+        default=None, description="Why the run ended early; empty for a normal end."
+    )
+    started_at: datetime | None = Field(default=None, description="When the run started, in UTC.")
+    ended_at: datetime | None = Field(
+        default=None, description="When the run ended, in UTC; empty until then."
+    )
+    num_measurements: int | None = Field(
+        default=None, description="Number of measurements in the run."
+    )
+    num_steps: int | None = Field(
+        default=None, description="Number of recorded steps in the run; each retry counts."
+    )
+    test_phase: str | None = Field(
+        default=None, description="Phase of the run, such as `development` or `production`."
+    )
+    sequence_id: str | None = Field(
+        default=None, description="Sequence that the run used; empty without one."
+    )
+    profile_id: str | None = Field(
+        default=None, description="Profile that the run used; empty without one."
+    )
+    part_definition: str | None = Field(
+        default=None,
+        description=(
+            "Part definition that the run used: its file name in `parts/` without `.yaml`."
+        ),
+    )
+    part_name: str | None = Field(default=None, description="Name of the part.")
+    part_revision: str | None = Field(default=None, description="Revision in the part's file.")
+    operator_id: str | None = Field(
+        default=None, description="Who ran the test, such as a login name or badge number."
+    )
+    operator_name: str | None = Field(default=None, description="Name of the operator.")
+    project_name: str | None = Field(default=None, description="Name of the project.")
+    station_location: str | None = Field(default=None, description="Where the station is.")
+    git_commit: str | None = Field(
+        default=None,
+        description=(
+            "Git commit of the project; `-dirty` at the end means that files had changes "
+            "that were not committed."
+        ),
+    )
+    git_branch: str | None = Field(default=None, description="Git branch of the project.")
+    git_remote: str | None = Field(
+        default=None, description="Address of the project's git repository."
+    )
+    python_version: str | None = Field(default=None, description="Version of Python.")
+    testerkit_version: str | None = Field(default=None, description="Version of TesterKit.")
+    env_fingerprint: str | None = Field(
+        default=None, description="Checksum of the installed packages' lock file."
+    )
 
 
 class RefusedRunFiles(BaseModel):

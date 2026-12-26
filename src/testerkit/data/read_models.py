@@ -63,7 +63,7 @@ from typing import Annotated, Any, Literal, TypeVar
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from testerkit.analysis.measurement_facets import FieldRef, FieldRole
 from testerkit.data import measurement_projection as mp
@@ -1173,18 +1173,41 @@ class InputSetCellsRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    step_path: str
-    measurement_name: str
-    characteristic: str | None = None
-    uut_pin: str | None = None
-    since: date
-    until: date | None = None
-    uut_part_number: str | None = None
-    station_hostname: str | None = None
-    test_phase: list[str] | None = None
-    sequence_id: str | None = None
-    input_set_codes: list[str] | None = None
-    include_retried: bool = False
+    step_path: str = Field(
+        description="Path of the step that has the measurement, such as `rail/check`."
+    )
+    measurement_name: str = Field(description="Name of the measurement.")
+    characteristic: str | None = Field(
+        default=None,
+        description=("Characteristic of the measurement; left out, only measurements without one."),
+    )
+    uut_pin: str | None = Field(
+        default=None, description="Pin of the measurement; left out, only measurements without one."
+    )
+    since: date = Field(
+        description="First day of the period, `YYYY-MM-DD`, in the local time of each station."
+    )
+    until: date | None = Field(
+        default=None,
+        description=(
+            "Last day of the period, `YYYY-MM-DD`, in the local time of each station; "
+            "left out, up to now."
+        ),
+    )
+    uut_part_number: str | None = Field(default=None, description="Only this part number.")
+    station_hostname: str | None = Field(
+        default=None, description="Only the station with this computer name."
+    )
+    test_phase: list[str] | None = Field(
+        default=None, description="Only these phases; left out, all phases."
+    )
+    sequence_id: str | None = Field(default=None, description="Only this sequence.")
+    input_set_codes: list[str] | None = Field(
+        default=None, description="Only these input sets, by their `input_set_code`."
+    )
+    include_retried: bool = Field(
+        default=False, description="Also gives the attempts that a retry replaced."
+    )
 
 
 class InputSetCellsBatchRequest(BaseModel):
@@ -1193,7 +1216,9 @@ class InputSetCellsBatchRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    requests: list[InputSetCellsRequest]
+    requests: list[InputSetCellsRequest] = Field(
+        description="Requests that are answered together, in this order."
+    )
 
 
 # The chart limits (docs/48 D26, D28 P3a). One home for both the local and the cloud route; the
@@ -1313,10 +1338,17 @@ class MeasurementIdentity(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    step_path: str
-    measurement_name: str
-    characteristic: str | None = None
-    uut_pin: str | None = None
+    step_path: str = Field(
+        description="Path of the step that has the measurement, such as `rail/check`."
+    )
+    measurement_name: str = Field(description="Name of the measurement.")
+    characteristic: str | None = Field(
+        default=None,
+        description=("Characteristic of the measurement; left out, only measurements without one."),
+    )
+    uut_pin: str | None = Field(
+        default=None, description="Pin of the measurement; left out, only measurements without one."
+    )
 
 
 def input_sets_for_identity_select(identity: MeasurementIdentity, source_table: str) -> str:
@@ -1438,14 +1470,35 @@ class InputSetValuesRequest(InputSetCellsRequest):
     (`step_path`, `measurement_name`, `characteristic`, `uut_pin`, `input_set_code`) must
     equal the request's."""
 
-    input_set_code: str
-    day: date | None = None
-    include: list[FieldRef] | None = None
-    outcome: str | None = None
-    limit_low: float | None = None
-    limit_high: float | None = None
-    limit_comparator: str | None = None
-    cell: InputSetCell | None = None
+    input_set_code: str = Field(
+        description="Input set whose readings are wanted, by its `input_set_code`."
+    )
+    day: date | None = Field(default=None, description="Only this day of the period, `YYYY-MM-DD`.")
+    include: list[FieldRef] | None = Field(
+        default=None, description="Inputs and outputs that are added to each reading."
+    )
+    outcome: str | None = Field(
+        default=None, description="Only readings with this result, such as `failed`."
+    )
+    limit_low: float | None = Field(
+        default=None,
+        description=(
+            "Only readings that were judged with this lower limit; when any of the three "
+            "limit fields is given, one that is left out must be empty in the reading."
+        ),
+    )
+    limit_high: float | None = Field(
+        default=None, description="Only readings that were judged with this upper limit."
+    )
+    limit_comparator: str | None = Field(
+        default=None, description="Only readings that were judged with this comparator."
+    )
+    cell: InputSetCell | None = Field(
+        default=None,
+        description=(
+            "One entry of the answer of `input-set-cells`, in place of the separate filters."
+        ),
+    )
 
     @property
     def filters_limit_set(self) -> bool:
@@ -1951,76 +2004,195 @@ class MeasurementRow(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    run_id: str
-    file_path: str | None = None
-    session_id: str | None = None
-    site_index: int | None = None
-    site_name: str | None = None
-    uut_serial_number: str | None = None
-    uut_part_number: str | None = None
-    uut_revision: str | None = None
-    uut_lot_number: str | None = None
-    uut_identity_source: str | None = None
-    station_definition: str | None = None
-    station_name: str | None = None
-    station_hostname: str | None = None
-    station_serial_number: str | None = None
-    station_manufacturer: str | None = None
-    station_model: str | None = None
-    station_utc_offset_minutes: int | None = None
-    station_timezone: str | None = None
-    fixture_definition: str | None = None
-    fixture_serial_number: str | None = None
-    fixture_manufacturer: str | None = None
-    fixture_model: str | None = None
-    test_phase: str | None = None
-    sequence_id: str | None = None
-    profile_id: str | None = None
-    part_definition: str | None = None
-    part_name: str | None = None
-    part_revision: str | None = None
-    station_location: str | None = None
-    operator_id: str | None = None
-    operator_name: str | None = None
-    project_name: str | None = None
-    run_started_at: datetime | None = None
-    run_ended_at: datetime | None = None
-    run_outcome: str | None = None
-    step_index: int | None = None
-    step_path: str | None = None
-    step_retry: int | None = None
-    step_name: str | None = None
-    step_section: str | None = None
-    step_outcome: str | None = None
-    step_started_at: datetime | None = None
-    step_ended_at: datetime | None = None
-    vector_index: int | None = None
-    vector_outer_index: int | None = None
-    vector_retry: int | None = None
-    vector_outcome: str | None = None
-    ordinal: int | None = None
-    index: int | None = None
-    measurement_name: str | None = None
-    measurement_value: Number | None = None
-    measurement_outcome: str | None = None
-    measurement_unit: str | None = None
-    measurement_timestamp: datetime | None = None
-    limit_low: Number | None = None
-    limit_high: Number | None = None
-    limit_nominal: Number | None = None
-    limit_comparator: str | None = None
-    characteristic: str | None = None
-    spec_ref: str | None = None
-    uut_pin: str | None = None
-    fixture_connection: str | None = None
-    instrument_role: str | None = None
-    instrument_channel: str | None = None
-    git_commit: str | None = None
-    git_branch: str | None = None
-    git_remote: str | None = None
-    python_version: str | None = None
-    testerkit_version: str | None = None
-    env_fingerprint: str | None = None
+    run_id: str = Field(description="Id of the run.")
+    file_path: str | None = Field(default=None, description="Path of the run's file.")
+    session_id: str | None = Field(
+        default=None, description="Id of the session that the run belongs to."
+    )
+    site_index: int | None = Field(default=None, description="Number of the site, counted from 0.")
+    site_name: str | None = Field(
+        default=None, description="Name of the site, if the fixture gives one."
+    )
+    uut_serial_number: str | None = Field(default=None, description="Serial number of the unit.")
+    uut_part_number: str | None = Field(default=None, description="Part number of the unit.")
+    uut_revision: str | None = Field(default=None, description="Revision of the unit.")
+    uut_lot_number: str | None = Field(default=None, description="Lot number of the unit.")
+    uut_identity_source: str | None = Field(
+        default=None,
+        description=(
+            "Where the serial number and part number came from: `reported` by the unit, "
+            "`entered` by a person or `config`."
+        ),
+    )
+    station_definition: str | None = Field(
+        default=None,
+        description=(
+            "Station definition that the run used: its file name in `stations/` without `.yaml`."
+        ),
+    )
+    station_name: str | None = Field(default=None, description="Name of the station.")
+    station_hostname: str | None = Field(
+        default=None, description="Network name of the station's computer."
+    )
+    station_serial_number: str | None = Field(
+        default=None, description="Serial number of the station."
+    )
+    station_manufacturer: str | None = Field(
+        default=None, description="Manufacturer of the station."
+    )
+    station_model: str | None = Field(default=None, description="Model of the station.")
+    station_utc_offset_minutes: int | None = Field(
+        default=None,
+        description=(
+            "Local time of the station at the start of the run, in minutes ahead of UTC; "
+            "negative west of it."
+        ),
+    )
+    station_timezone: str | None = Field(
+        default=None, description="Name of the station's time zone, such as `America/Los_Angeles`."
+    )
+    fixture_definition: str | None = Field(
+        default=None,
+        description=(
+            "Fixture definition that the run used: its file name in `fixtures/` without `.yaml`."
+        ),
+    )
+    fixture_serial_number: str | None = Field(
+        default=None, description="Serial number of the fixture."
+    )
+    fixture_manufacturer: str | None = Field(
+        default=None, description="Manufacturer of the fixture."
+    )
+    fixture_model: str | None = Field(default=None, description="Model of the fixture.")
+    test_phase: str | None = Field(
+        default=None, description="Phase of the run, such as `development` or `production`."
+    )
+    sequence_id: str | None = Field(
+        default=None, description="Sequence that the run used; empty without one."
+    )
+    profile_id: str | None = Field(
+        default=None, description="Profile that the run used; empty without one."
+    )
+    part_definition: str | None = Field(
+        default=None,
+        description=(
+            "Part definition that the run used: its file name in `parts/` without `.yaml`."
+        ),
+    )
+    part_name: str | None = Field(default=None, description="Name of the part.")
+    part_revision: str | None = Field(default=None, description="Revision in the part's file.")
+    station_location: str | None = Field(default=None, description="Where the station is.")
+    operator_id: str | None = Field(
+        default=None, description="Who ran the test, such as a login name or badge number."
+    )
+    operator_name: str | None = Field(default=None, description="Name of the operator.")
+    project_name: str | None = Field(default=None, description="Name of the project.")
+    run_started_at: datetime | None = Field(
+        default=None, description="When the run started, in UTC."
+    )
+    run_ended_at: datetime | None = Field(default=None, description="When the run ended, in UTC.")
+    run_outcome: str | None = Field(default=None, description="Result of the run.")
+    step_index: int | None = Field(
+        default=None, description="Position of the step in the run, counted from 0."
+    )
+    step_path: str | None = Field(
+        default=None,
+        description=(
+            "Path of the step: the names of the steps around it and its own, joined with `/`."
+        ),
+    )
+    step_retry: int | None = Field(
+        default=None, description="Attempt of the step: 0 for the first one, 1 for the first retry."
+    )
+    step_name: str | None = Field(default=None, description="Name of the step.")
+    step_section: str | None = Field(
+        default=None,
+        description=(
+            "Part of the sequence that the step belongs to: `setup`, `steps` or "
+            "`cleanup`; empty without a sequence."
+        ),
+    )
+    step_outcome: str | None = Field(default=None, description="Result of the step.")
+    step_started_at: datetime | None = Field(
+        default=None, description="When the step started, in UTC."
+    )
+    step_ended_at: datetime | None = Field(default=None, description="When the step ended, in UTC.")
+    vector_index: int | None = Field(
+        default=None,
+        description=(
+            "Number of the vector within the step, counted from 0; empty for the step itself."
+        ),
+    )
+    vector_outer_index: int | None = Field(
+        default=None,
+        description=(
+            "Number of the enclosing step's vector, when that step is repeated with several values."
+        ),
+    )
+    vector_retry: int | None = Field(
+        default=None,
+        description="Attempt of the vector: 0 for the first one, 1 for the first retry.",
+    )
+    vector_outcome: str | None = Field(default=None, description="Result of the vector.")
+    ordinal: int | None = Field(
+        default=None,
+        description="Position among the measurements of the same record, counted from 0.",
+    )
+    index: int | None = Field(
+        default=None,
+        description=(
+            "Which reading of this measurement name in the run it is, counted from 0; a "
+            "retry keeps the number."
+        ),
+    )
+    measurement_name: str | None = Field(default=None, description="Name of the measurement.")
+    measurement_value: Number | None = Field(default=None, description="Value that was read.")
+    measurement_outcome: str | None = Field(
+        default=None,
+        description="Result of the measurement; `done` means that no limit was checked.",
+    )
+    measurement_unit: str | None = Field(default=None, description="Unit of the value.")
+    measurement_timestamp: datetime | None = Field(
+        default=None, description="When the value was read, in UTC."
+    )
+    limit_low: Number | None = Field(default=None, description="Lowest value that passes.")
+    limit_high: Number | None = Field(default=None, description="Highest value that passes.")
+    limit_nominal: Number | None = Field(default=None, description="Expected value.")
+    limit_comparator: str | None = Field(
+        default=None, description="How the value is compared with the limit, such as `GELE`."
+    )
+    characteristic: str | None = Field(
+        default=None, description="Characteristic of the part that was measured."
+    )
+    spec_ref: str | None = Field(
+        default=None, description="Where the limit stands in the specification."
+    )
+    uut_pin: str | None = Field(
+        default=None, description="Pin of the unit where the value was read."
+    )
+    fixture_connection: str | None = Field(
+        default=None, description="Connection of the fixture that was used."
+    )
+    instrument_role: str | None = Field(
+        default=None, description="Role of the instrument on the station, such as `dmm`."
+    )
+    instrument_channel: str | None = Field(default=None, description="Channel of the instrument.")
+    git_commit: str | None = Field(
+        default=None,
+        description=(
+            "Git commit of the project; `-dirty` at the end means that files had changes "
+            "that were not committed."
+        ),
+    )
+    git_branch: str | None = Field(default=None, description="Git branch of the project.")
+    git_remote: str | None = Field(
+        default=None, description="Address of the project's git repository."
+    )
+    python_version: str | None = Field(default=None, description="Version of Python.")
+    testerkit_version: str | None = Field(default=None, description="Version of TesterKit.")
+    env_fingerprint: str | None = Field(
+        default=None, description="Checksum of the installed packages' lock file."
+    )
 
 
 class InputSetValueRow(MeasurementRow):
@@ -2028,9 +2200,15 @@ class InputSetValueRow(MeasurementRow):
     `outputs` values of its vector that the request's `include` named (only those; empty
     otherwise), keyed by field name like `MeasurementView` and `StepRow`."""
 
-    attempt: Literal["final", "retried"]
-    inputs: Annotated[dict[str, Any], SPELLED] = {}
-    outputs: Annotated[dict[str, Any], SPELLED] = {}
+    attempt: Literal["final", "retried"] = Field(
+        description="`final` for the last attempt, `retried` for one that a retry replaced."
+    )
+    inputs: Annotated[dict[str, Any], SPELLED] = Field(
+        default={}, description="Conditions and other inputs, by name."
+    )
+    outputs: Annotated[dict[str, Any], SPELLED] = Field(
+        default={}, description="Values that the test recorded without judging them, by name."
+    )
 
 
 class InputRow(BaseModel):

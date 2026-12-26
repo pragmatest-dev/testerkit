@@ -719,9 +719,9 @@ See [Launch requests](../runs/launch-requests.md).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="fieldref-name"></a>`name` | str | required |  |
-| <a id="fieldref-role"></a>`role` | `input` or `output` or `measurement` | required |  |
-| <a id="value_type"></a>`value_type` | str or None |  |  |
+| <a id="fieldref-name"></a>`name` | str | required | Name of the value. |
+| <a id="fieldref-role"></a>`role` | `input` or `output` or `measurement` | required | What the value is: an `input`, an `output` or a `measurement`. |
+| <a id="value_type"></a>`value_type` | str or None |  | Type of the value, needed only when one name has values of several types. |
 
 ### `InputSetCellsBatchRequest`
 
@@ -729,7 +729,7 @@ See [Launch requests](../runs/launch-requests.md).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="requests"></a>`requests` | list[[InputSetCellsRequest](#inputsetcellsrequest)] | required |  |
+| <a id="requests"></a>`requests` | list[[InputSetCellsRequest](#inputsetcellsrequest)] | required | Requests that are answered together, in this order. |
 
 ### `InputSetCellsRequest`
 
@@ -737,18 +737,18 @@ See [Launch requests](../runs/launch-requests.md).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="characteristic"></a>`characteristic` | str or None |  |  |
-| <a id="include_retried"></a>`include_retried` | bool | `false` |  |
-| <a id="input_set_codes"></a>`input_set_codes` | list[str] or None |  |  |
-| <a id="inputsetcellsrequest-measurement_name"></a>`measurement_name` | str | required |  |
-| <a id="sequence_id"></a>`sequence_id` | str or None |  |  |
-| <a id="inputsetcellsrequest-since"></a>`since` | date | required |  |
-| <a id="inputsetcellsrequest-station_hostname"></a>`station_hostname` | str or None |  |  |
-| <a id="step_path"></a>`step_path` | str | required |  |
-| <a id="inputsetcellsrequest-test_phase"></a>`test_phase` | list[str] or None |  |  |
-| <a id="inputsetcellsrequest-until"></a>`until` | date or None |  |  |
-| <a id="inputsetcellsrequest-uut_part_number"></a>`uut_part_number` | str or None |  |  |
-| <a id="inputsetcellsrequest-uut_pin"></a>`uut_pin` | str or None |  |  |
+| <a id="characteristic"></a>`characteristic` | str or None |  | Characteristic of the measurement; left out, only measurements without one. |
+| <a id="include_retried"></a>`include_retried` | bool | `false` | Also gives the attempts that a retry replaced. |
+| <a id="input_set_codes"></a>`input_set_codes` | list[str] or None |  | Only these input sets, by their `input_set_code`. |
+| <a id="inputsetcellsrequest-measurement_name"></a>`measurement_name` | str | required | Name of the measurement. |
+| <a id="sequence_id"></a>`sequence_id` | str or None |  | Only this sequence. |
+| <a id="inputsetcellsrequest-since"></a>`since` | date | required | First day of the period, `YYYY-MM-DD`, in the local time of each station. |
+| <a id="inputsetcellsrequest-station_hostname"></a>`station_hostname` | str or None |  | Only the station with this computer name. |
+| <a id="step_path"></a>`step_path` | str | required | Path of the step that has the measurement, such as `rail/check`. |
+| <a id="inputsetcellsrequest-test_phase"></a>`test_phase` | list[str] or None |  | Only these phases; left out, all phases. |
+| <a id="inputsetcellsrequest-until"></a>`until` | date or None |  | Last day of the period, `YYYY-MM-DD`, in the local time of each station; left out, up to now. |
+| <a id="inputsetcellsrequest-uut_part_number"></a>`uut_part_number` | str or None |  | Only this part number. |
+| <a id="inputsetcellsrequest-uut_pin"></a>`uut_pin` | str or None |  | Pin of the measurement; left out, only measurements without one. |
 
 ### `InputSetValuesRequest`
 
@@ -756,26 +756,26 @@ See [Launch requests](../runs/launch-requests.md).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="cell"></a>`cell` | object |  |  |
-| <a id="inputsetvaluesrequest-characteristic"></a>`characteristic` | str or None |  |  |
-| <a id="day"></a>`day` | date or None |  |  |
-| <a id="include"></a>`include` | list[[FieldRef](#fieldref)] or None |  |  |
-| <a id="inputsetvaluesrequest-include_retried"></a>`include_retried` | bool | `false` |  |
-| <a id="input_set_code"></a>`input_set_code` | str | required |  |
-| <a id="inputsetvaluesrequest-input_set_codes"></a>`input_set_codes` | list[str] or None |  |  |
-| <a id="limit_comparator"></a>`limit_comparator` | str or None |  |  |
-| <a id="limit_high"></a>`limit_high` | float or None |  |  |
-| <a id="limit_low"></a>`limit_low` | float or None |  |  |
-| <a id="inputsetvaluesrequest-measurement_name"></a>`measurement_name` | str | required |  |
-| <a id="inputsetvaluesrequest-outcome"></a>`outcome` | str or None |  |  |
-| <a id="inputsetvaluesrequest-sequence_id"></a>`sequence_id` | str or None |  |  |
-| <a id="inputsetvaluesrequest-since"></a>`since` | date | required |  |
-| <a id="inputsetvaluesrequest-station_hostname"></a>`station_hostname` | str or None |  |  |
-| <a id="inputsetvaluesrequest-step_path"></a>`step_path` | str | required |  |
-| <a id="inputsetvaluesrequest-test_phase"></a>`test_phase` | list[str] or None |  |  |
-| <a id="inputsetvaluesrequest-until"></a>`until` | date or None |  |  |
-| <a id="inputsetvaluesrequest-uut_part_number"></a>`uut_part_number` | str or None |  |  |
-| <a id="inputsetvaluesrequest-uut_pin"></a>`uut_pin` | str or None |  |  |
+| <a id="cell"></a>`cell` | object |  | One entry of the answer of `input-set-cells`, in place of the separate filters. |
+| <a id="inputsetvaluesrequest-characteristic"></a>`characteristic` | str or None |  | Characteristic of the measurement; left out, only measurements without one. |
+| <a id="day"></a>`day` | date or None |  | Only this day of the period, `YYYY-MM-DD`. |
+| <a id="include"></a>`include` | list[[FieldRef](#fieldref)] or None |  | Inputs and outputs that are added to each reading. |
+| <a id="inputsetvaluesrequest-include_retried"></a>`include_retried` | bool | `false` | Also gives the attempts that a retry replaced. |
+| <a id="input_set_code"></a>`input_set_code` | str | required | Input set whose readings are wanted, by its `input_set_code`. |
+| <a id="inputsetvaluesrequest-input_set_codes"></a>`input_set_codes` | list[str] or None |  | Only these input sets, by their `input_set_code`. |
+| <a id="limit_comparator"></a>`limit_comparator` | str or None |  | Only readings that were judged with this comparator. |
+| <a id="limit_high"></a>`limit_high` | float or None |  | Only readings that were judged with this upper limit. |
+| <a id="limit_low"></a>`limit_low` | float or None |  | Only readings that were judged with this lower limit; when any of the three limit fields is given, one that is left out must be empty in the reading. |
+| <a id="inputsetvaluesrequest-measurement_name"></a>`measurement_name` | str | required | Name of the measurement. |
+| <a id="inputsetvaluesrequest-outcome"></a>`outcome` | str or None |  | Only readings with this result, such as `failed`. |
+| <a id="inputsetvaluesrequest-sequence_id"></a>`sequence_id` | str or None |  | Only this sequence. |
+| <a id="inputsetvaluesrequest-since"></a>`since` | date | required | First day of the period, `YYYY-MM-DD`, in the local time of each station. |
+| <a id="inputsetvaluesrequest-station_hostname"></a>`station_hostname` | str or None |  | Only the station with this computer name. |
+| <a id="inputsetvaluesrequest-step_path"></a>`step_path` | str | required | Path of the step that has the measurement, such as `rail/check`. |
+| <a id="inputsetvaluesrequest-test_phase"></a>`test_phase` | list[str] or None |  | Only these phases; left out, all phases. |
+| <a id="inputsetvaluesrequest-until"></a>`until` | date or None |  | Last day of the period, `YYYY-MM-DD`, in the local time of each station; left out, up to now. |
+| <a id="inputsetvaluesrequest-uut_part_number"></a>`uut_part_number` | str or None |  | Only this part number. |
+| <a id="inputsetvaluesrequest-uut_pin"></a>`uut_pin` | str or None |  | Pin of the measurement; left out, only measurements without one. |
 
 ### `LaunchRequest`
 
@@ -815,10 +815,10 @@ See [Launch requests](../runs/launch-requests.md).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="measurementidentity-characteristic"></a>`characteristic` | str or None |  |  |
-| <a id="measurementidentity-measurement_name"></a>`measurement_name` | str | required |  |
-| <a id="measurementidentity-step_path"></a>`step_path` | str | required |  |
-| <a id="measurementidentity-uut_pin"></a>`uut_pin` | str or None |  |  |
+| <a id="measurementidentity-characteristic"></a>`characteristic` | str or None |  | Characteristic of the measurement; left out, only measurements without one. |
+| <a id="measurementidentity-measurement_name"></a>`measurement_name` | str | required | Name of the measurement. |
+| <a id="measurementidentity-step_path"></a>`step_path` | str | required | Path of the step that has the measurement, such as `rail/check`. |
+| <a id="measurementidentity-uut_pin"></a>`uut_pin` | str or None |  | Pin of the measurement; left out, only measurements without one. |
 
 ### `NewRequest`
 
