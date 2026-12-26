@@ -1,0 +1,107 @@
+# Prompts
+
+A prompt is a question or an instruction that a test run shows to the operator, the person at the bench. The run waits for the answer and saves it. This one asks for the colour of an LED:
+
+```yaml
+# sequences/led.yaml
+steps:
+  - name: rail_within_spec
+    test: tests/test_rail.py::test_rail_within_spec
+    limits:
+      v_rail: {low: 3.2, high: 3.4, unit: V}
+
+  - name: led
+    prompt:
+      message: "What colour is the status LED?"
+      prompt_type: choice
+      choices: ["green", "amber", "dark"]
+      limit: {nominal: "green"}
+```
+
+The file is a [sequence](../sequences/sequences.md), a list of [steps](../sequences/steps.md) to run in order. It is an addition to the [`04-sequence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/04-sequence). The first step runs a test from the example, which switches on a simulated supply, leaves it on, and checks the 3.3 V supply rail. In the terminal, the prompt looks like this, with option 2 typed:
+
+```text
+[Prompt] What colour is the status LED?
+  1. green
+  2. amber
+  3. dark
+Select option: 2
+```
+
+Python's own `input()` works only at the keyboard and leaves no record. A prompt can be answered in the terminal, in the browser or by command, and its answer is saved with the results. A reading that an instrument can take needs no prompt.
+
+## Prompt types
+
+`prompt_type` sets what the operator can answer:
+
+- **`confirm`** shows an instruction, such as "Seat the board". The operator presses Enter in the terminal or Confirm in the browser. There is no "no": [cancelling](#waiting) stops the run. This type is the default, so `prompt: "Seat the board."` is enough.
+- **`choice`** offers the options in `choices`.
+- **`text`** takes typed or scanned text, such as a label.
+- **`number`** takes a number, such as a thermometer reading. `unit` sets its unit.
+
+## Prompts in tests
+
+A test can ask in the middle of its work, for example while a button is held:
+
+```python
+# tests/test_button.py
+import pytest
+
+
+@pytest.mark.testerkit_prompts(hold_reset="Hold the reset button down.")
+def test_reset_line(prompt, measure, dmm) -> None:
+    """Record the reset line while the operator holds the button."""
+    prompt("hold_reset")
+    measure("reset_line", dmm.measure_dc_voltage(), unit="V")
+```
+
+`testerkit_prompts` is a [marker](https://docs.pytest.org/en/stable/how-to/mark.html), a label above a test, and gives the prompt its name, `hold_reset`. `prompt` is a [fixture](tests.md#arguments) from TesterKit: it asks, waits and returns the answer. `measure`, also from TesterKit, saves a reading without judging it. `dmm` is a fixture from the example's `conftest.py`, pytest's file for shared definitions, and gives the simulated multimeter. Start this test with `--no-sequence`: the example otherwise runs only the tests of its default sequence.
+
+The marker takes the same settings as the `prompt` of a step, `limit` included.
+
+## Judged answers
+
+With a `limit`, the answer is judged. A number is compared with a [limit](../limits/limits.md) like any reading, and is saved as a [measurement](measurements.md). A choice or a text is compared with the text in `nominal`. A `confirm` takes no limit.
+
+An answer that misses the limit is saved, and the step fails. By default, later steps still run. In a test, `prompt` fails the test at that line. For the amber LED, TesterKit's `show` command prints, among other lines:
+
+```text
+Step Results:
+   0. rail_within_spec: passed (1 measurements)
+   1. led: failed
+      led: answer 'amber' is not as required (EQ 'green')
+      observed led=amber
+```
+
+`EQ` means "equal to". `observed` marks an [output](inputs-and-outputs.md), a value saved with the step.
+
+Without a limit, the answer is saved and a prompt step ends as [done](tests.md#test-outcome), because nothing was judged. A confirmed "Seat the board" doesn't prove that the board is seated.
+
+## Waiting
+
+A prompt waits without a time limit unless you set one. The time limit of a test step that asks, [`timeout_seconds`](../sequences/timeouts.md), pauses meanwhile.
+
+To limit the wait, write `timeout_seconds` beside the prompt's `message`. When that time is over, the [run](../runs/runs.md), the results of testing one unit once, stops and ends as terminated. Steps that haven't started are left out, but the sequence's [cleanup steps](../sequences/setup-and-cleanup.md) still run. The same happens when the operator cancels the prompt.
+
+## Answer sources
+
+A prompt can be answered from any of these places, however the run was started:
+
+- the terminal, if the run was started in one
+- the [operator screens](../operator-ui/live.md) in the browser, where a choice opens with nothing selected
+- TesterKit's command line, from another terminal
+- an [AI agent](../ai-agents/agent-runs.md) that passes on a person's answer. An answer the agent chose itself is accepted only when the run uses [simulated instruments](../stations/mocks.md), and is saved as the agent's.
+
+The first valid answer counts. One that doesn't fit, such as text for a number, is refused, and the prompt stays open.
+
+## Prompts in CI
+
+A CI server runs tests automatically, with nobody at the bench. When the environment variable `CI` is set, a prompt without its own `timeout_seconds` stops the run at once, as terminated. Set that time, and the prompt waits as long, or turn on [automatic answers](automatic-answers.md), which let the run continue in the `development` [phase](../profiles/phases.md).
+
+## Related pages
+
+- [Ask the operator](ask-the-operator.md): write a prompt as a step and in a test.
+- [Automatic answers](automatic-answers.md): run without an operator.
+- [Answer a prompt](../runs/answer-a-prompt.md): answer from each place.
+- [Required inputs](../runs/required-inputs.md): questions asked before the first step.
+- [Sequence file](../reference/sequence-file.md): every setting of a prompt.
