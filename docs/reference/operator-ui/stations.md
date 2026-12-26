@@ -100,7 +100,7 @@ Pick a card to set it up:
 | Tab | What you do there |
 |---|---|
 | Settings | Choose the instrument definition, or a type when it is not in the list; the address, serial number (type it, or pick the serial number of an asset from the field's list) and driver; whether to use it for real or always simulate it. Turning simulation off removes what turning it on copied from the base station. |
-| Simulated readings | What each method answers when a run is simulated, with an optional spread around a number. An answer that is text stays text. In a new reading, `true` and `false` are read as such, digits with a leading zero stay text, and a number is a number. |
+| Simulated readings | What each method answers when a run is simulated, with an optional spread around a number. An answer that is text stays text. In a new reading, `true` and `false` are read as such, digits with a leading zero stay text, and a number is a number. A [spread below zero](../configuration.md#values-that-are-refused) is not taken. |
 | Used by | The fixture connections that go through this role. |
 | YAML | The file as it will be saved. |
 

@@ -71,7 +71,7 @@ the project's only part when the list is empty. The instruments are those of one
 the fixture's own. The station is the first in `stations:` that loads. When the list is
 empty it is the project's default station, or else the first station that is not a template
 of another. A line above the drawing says which station is drawn when the fixture lists
-several, and names a station or part file that does not load.
+several, and warns of a station or part file that does not load.
 
 ### Wiring
 
@@ -105,9 +105,9 @@ wire cannot be renamed or deleted while a sequence, profile or sidecar names it,
 a fixture that builds on this one would stop loading. The message names the files that use
 the wire. Names inside test code are not searched.
 
-A switch channel that the switch does not have and a negative wait are refused. A wire with
-a switch and no channel holds **Save** until it has one. `testerkit validate` checks
-neither.
+[Values that can never be right](../configuration.md#values-that-are-refused), such as a
+switch channel that the switch does not have or a negative wait, are not taken. A wire with
+a switch and no channel holds **Save** until it has one.
 
 ### Sites
 

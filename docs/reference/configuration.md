@@ -632,6 +632,24 @@ dimensions:
 | `V/s` | slew_rate | no |
 <!-- GENERATED:units-table:end -->
 
+## Values that are refused
+
+A value that can never be right is refused with one message, which names the file, the field, what is wrong and what to write. `testerkit validate` reports it, a run that loads the file stops before its first step, a save over HTTP or MCP writes nothing, and the editors do not take it when it is typed.
+
+| Refused | Where |
+|---|---|
+| A range whose `low:` is above its `high:` (equal ends are allowed) | `range:` of a signal, condition, control, attribute or band, and a band's `when:`, in instrument and part definitions |
+| A negative accuracy (`pct_reading`, `pct_range`, `absolute`) or resolution (`bits`, `digits`, `value`) | instrument and part definitions |
+| A negative `sigma:` of a simulated reading | `mock_config:` of a station or fixture role |
+| `cal_due:` before `cal_last:` | instrument and fixture assets |
+| A switch route with no channel, one channel twice, or a negative `settling_ms:` | fixture connections |
+| A route channel the switch does not have, or an instrument channel or terminal the instrument does not have | fixture connections, when the role's instrument definition lists its `channels:` (or the channel its `terminals:`) |
+| A unit of another quantity, such as `ac_voltage` in `A` | instrument definitions: the `voltage` of `dc_voltage` and `ac_voltage`, the `current` of `dc_current` and `ac_current`, the `resistance` of `resistance`, and the capability's `unit:`. A prefix such as `mV` is fine |
+
+An editor opens a file that already holds such a value, shows the field and the message, and lets you change it. It can be saved once every file you changed loads.
+
+Limits in tests, sequences and profiles are not checked by these rules.
+
 ## Loading a YAML file
 
 Most loaders live in `testerkit.store`:

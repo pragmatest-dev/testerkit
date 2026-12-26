@@ -156,6 +156,10 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   switch channel and a negative wait are refused, an empty channel list holds Save. `validate` and the editor
   refuse an asset's site that its fixture does not have. A new entry is written like its neighbours, and a
   file that is not YAML is a `ConfigError`. Direct wires pass the switch boxes above, between or below.
+- 2026-12-25: Y262 built. The rules are in the models and in the fixture fit check, so `validate`, the run,
+  HTTP and MCP saves and the editors give one message; the editors' own copies of the three checks and the
+  part editor's range check are gone. The unit rule covers instrument definitions only: a part spec may be
+  in `%` of a quantity (efficiency under `dc_power`).
 
 ## Log
 

@@ -90,6 +90,8 @@ A part stores a middle value and one tolerance. A tolerance is a number
 the tolerance, so both ends move. Write decimals with a point: a number with a
 comma is refused.
 
+[Values that can never be right](../configuration.md#values-that-are-refused) are not taken.
+
 **Pasting.** Each line fills one row, from the row you paste into downwards.
 Columns are low, middle and high. Low and high must be even around the middle, and
 a middle on its own removes the row's tolerance. Blank lines take no row. The note

@@ -52,6 +52,9 @@ repeat one change at a time. Save is off while a change adds a problem that
 same serial number; the **left** button lists them. Saving, undo and unsaved changes
 work as in the [part editor](parts.md#editor--partsidedit).
 
+[Values that can never be right](../configuration.md#values-that-are-refused), such as a
+calibration due before it was last done, are not taken.
+
 ## A file that does not load
 
 A file in `assets/` that is not readable YAML is named above the list. Correct it in

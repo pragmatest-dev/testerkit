@@ -127,6 +127,8 @@ renamed or deleted. An inherited channel is renamed where it is declared. Renami
 or deleting a channel also changes the `channels:` lists of the capabilities.
 Deleting the only channel of a capability is refused; delete that range first.
 
+[Values that can never be right](../configuration.md#values-that-are-refused) are not taken.
+
 **Renaming the file.** A file that a station role, an asset, a fixture or another
 definition names is not renamed; the note names them.
 
