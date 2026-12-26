@@ -13,6 +13,9 @@ are, search the old log for those.
 **Read them on `main`.** Every worktree on this PC sees it at once:
 `git show main:docs/_internal/decisions/limits.md`
 
+**Names have a page of their own,** [naming.md](../naming.md): the rule for each kind of name and the words
+to use. A decision that settles a name or a word changes that page too.
+
 **Add one** only after the owner said yes:
 
 - On `main`, in a commit of its own, never on a feature branch.
