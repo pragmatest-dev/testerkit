@@ -256,11 +256,11 @@ Returns: an object with `station_id`, `capabilities`.
 
 ### `GET /api/validate`
 
-Validate a project file or folder, as `testerkit validate --json` does.
+Validate a project file or folder, or the whole project when `path` is left out, as `testerkit validate --json` does.
 
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
-| <a id="get-apivalidate-path"></a>`path` | query | string | required |  |  |
+| <a id="get-apivalidate-path"></a>`path` | query | string |  |  |  |
 | <a id="get-apivalidate-project"></a>`project` | query | string |  |  |  |
 
 Returns: an object with `files`, `passed`, `failed`, `not_checked`.

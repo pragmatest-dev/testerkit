@@ -315,8 +315,6 @@ def testerkit_tool(
             return problem(400, "action='new' requires 'template' parameter (e.g. generic_dmm)")
         return _new_instrument(template, id, project)
     elif action == "validate":
-        if not path:
-            return problem(400, "action='validate' requires 'path' parameter")
         return _validate_path(path, project)
 
     return problem(501, "Not implemented")
@@ -348,12 +346,19 @@ def _new_instrument(template: str, name: str | None, project: str) -> dict[str, 
     }
 
 
-def _validate_path(path: str, project: str) -> dict[str, Any]:
+def _validate_path(path: str | None, project: str) -> dict[str, Any]:
     """What ``testerkit validate --json`` returns for *path*, checked against the project root.
 
+    Leaving *path* out checks the whole project, the same files as ``testerkit validate --json``
+    with no paths: the definition folders and ``testerkit.yaml``.
     ``{"files": [{"file", "status", "errors"}], "passed": n, "failed": n}``.
     """
     root = get_project_root(project)
+    if path is None or not path.strip():
+        report = validate_project(root)
+        return report.model_dump(
+            mode="json", exclude_none=True, exclude={"files": {"__all__": {"previews"}}}
+        )
     target = (root / path).resolve()
     if not target.is_relative_to(root.resolve()):
         return problem(422, "Path must be within project directory")
