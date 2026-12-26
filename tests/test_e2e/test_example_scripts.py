@@ -10,6 +10,7 @@ refactor that breaks an example's imports or runtime fails the suite.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -33,11 +34,36 @@ SCRIPT_CHAPTERS: dict[str, tuple[tuple[str, dict[str, str]], ...]] = {
 }
 
 
-def _run_script(cwd: Path, rel: str, env_overrides: dict[str, str]) -> subprocess.CompletedProcess:
-    """Run one example script in its chapter dir and capture the result."""
+# Chapters whose README shows Python to run on the data their scripts made.
+README_CHAPTERS = {"11-querying-data"}
+
+_PYTHON_FENCE = re.compile(r"^```python\n(.*?)^```", re.MULTILINE | re.DOTALL)
+
+# Starts and stops the station of ``interactive_station.py``, without its web page.
+_START_STATION = """
+import importlib.util
+import sys
+
+from nicegui import ui
+
+ui.run = lambda *args, **kwargs: None
+spec = importlib.util.spec_from_file_location("interactive_station", "../interactive_station.py")
+page = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = page
+spec.loader.exec_module(page)
+page._init_station()
+print(sorted(page._get_station().config.instruments))
+page._shutdown_station()
+"""
+
+
+def _run_python(
+    cwd: Path, args: list[str], env_overrides: dict[str, str]
+) -> subprocess.CompletedProcess:
+    """Run Python in an example folder and capture the result."""
     env = {**os.environ, **env_overrides}
     return subprocess.run(
-        [sys.executable, rel],
+        [sys.executable, *args],
         cwd=cwd,
         capture_output=True,
         text=True,
@@ -59,10 +85,27 @@ class TestExampleScripts:
         chapter_dir = EXAMPLES_DIR / chapter
         assert chapter_dir.exists(), f"chapter not found: {chapter_dir}"
         for rel, env_overrides in SCRIPT_CHAPTERS[chapter]:
-            result = _run_script(chapter_dir, rel, env_overrides)
+            result = _run_python(chapter_dir, [rel], env_overrides)
             if result.returncode != 0:
                 print("STDOUT:", result.stdout)
                 print("STDERR:", result.stderr)
             assert result.returncode == 0, (
                 f"{chapter}/{rel} failed:\n{result.stdout}\n{result.stderr}"
             )
+        if chapter in README_CHAPTERS:
+            snippets = _PYTHON_FENCE.findall((chapter_dir / "README.md").read_text())
+            assert snippets, f"{chapter}/README.md shows no Python"
+            for snippet in snippets:
+                result = _run_python(chapter_dir, ["-c", snippet], {})
+                assert result.returncode == 0, f"{snippet}\n{result.stdout}\n{result.stderr}"
+
+    def test_interactive_station_starts_in_its_documented_folder(self) -> None:
+        """The folder named in the script's own instructions has a station it can start."""
+        text = (EXAMPLES_DIR / "interactive_station.py").read_text()
+        command = re.search(
+            r"cd examples/(\S+) && uv run python \.\./interactive_station\.py", text
+        )
+        assert command, "interactive_station.py does not say where to run it"
+        result = _run_python(EXAMPLES_DIR / command[1], ["-c", _START_STATION], {})
+        assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+        assert result.stdout.splitlines()[-1] == "['dmm', 'psu']"

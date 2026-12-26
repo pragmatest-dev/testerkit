@@ -8,13 +8,13 @@ Canonical example of a TesterKit station UI. Demonstrates:
   session table stream cross-process events from the shared EventStore.
 - **Instrument control** — connect/disconnect, apply settings, take readings.
 
-Run from the examples/ directory::
+Run it in the folder of an example that names a ``default_station``::
 
-    cd examples && uv run python interactive_station.py
+    cd examples/06-station-instruments && uv run python ../interactive_station.py
 
 Then in another terminal, run pytest to see events + channel data appear live::
 
-    cd examples && uv run pytest -q
+    cd examples/06-station-instruments && uv run pytest --auto-confirm
 """
 
 from __future__ import annotations
@@ -121,7 +121,7 @@ def _get_station() -> StationConnection:
 
 def _init_station() -> None:
     global _station
-    _station = testerkit.connect("demo_station_001", mock=True)
+    _station = testerkit.connect(mock=True)  # the project's default_station
     _station.start()
     if _station.channel_store:
         bind_channel_store(_station.channel_store)

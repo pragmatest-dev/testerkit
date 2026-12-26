@@ -175,6 +175,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- The `testerkit-parts` and `testerkit-datasheets` skills say that limits come from a characteristic's `bands:` and that stations are compared by its `signals:`. The datasheets skill named `specs`, a key that no longer exists, in some places. The skills say "UUT" throughout ([#167](https://github.com/pragmatest-dev/testerkit/issues/167)).
 - `testerkit validate .` checks the project, the same as `testerkit validate` without a path. It checked every YAML file below the project folder, such as those in `.venv`. MCP `testerkit_project(action="validate")` and `GET /api/validate` no longer require `path`, and check the project without one ([#174](https://github.com/pragmatest-dev/testerkit/issues/174)).
 - A test whose `prompt` fixture has no auto answer under auto-confirm fails with the prompt and how to fix it, without a traceback through TesterKit's own files. The step is recorded as errored ([#187](https://github.com/pragmatest-dev/testerkit/issues/187)).
 - An unknown key inside `retry:`, a limit, a band or a prompt of a sequence step lists the keys of that entry and suggests the nearest one. Before, the message listed the keys of the step (#206).

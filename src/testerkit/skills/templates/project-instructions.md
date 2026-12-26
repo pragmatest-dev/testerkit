@@ -91,7 +91,7 @@ you're asking for. Reach for:
 
 - `testerkit-tests` — test / measure / log a value (the front door; simple → advanced)
 - `testerkit-stations` — set up a bench / wire an instrument
-- `testerkit-parts` — spec a DUT's characteristics and limits
+- `testerkit-parts` — spec a part's characteristics and limits
 - `testerkit-mocks` — run without hardware
 - `testerkit-profiles` — different limits/behavior per phase (dev vs production)
 - `testerkit-sites` — test multiple units in parallel

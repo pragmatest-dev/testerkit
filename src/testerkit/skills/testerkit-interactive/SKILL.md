@@ -209,8 +209,8 @@ notebook) that's fine as-is; inside a page, marshal first exactly as in §2.
 
 Worked example, runnable end to end: `examples/interactive_station.py`
 (station monitor + control: instrument cards, a scope waveform card, an
-instrument-activity log, a session table). Run it, then run `pytest` in the
-same directory in another terminal to watch its events and channel data
+instrument-activity log, a session table). Run it in the folder of an example
+with a station file, then run `pytest` in the same folder in another terminal to watch its events and channel data
 appear live.
 
 ## Best-practice defaults

@@ -15,7 +15,7 @@ skills/
 ├── testerkit-tests/        front door — test / measure / log a value, simple → advanced
 ├── testerkit-mocks/        run without hardware
 ├── testerkit-stations/     set up a bench / wire an instrument
-├── testerkit-parts/        spec a DUT's characteristics and limits
+├── testerkit-parts/        spec a part's characteristics and limits
 ├── testerkit-profiles/     different limits/behavior per test phase
 ├── testerkit-sites/        test multiple units in parallel
 ├── testerkit-capture/      capture a waveform or file during a test
