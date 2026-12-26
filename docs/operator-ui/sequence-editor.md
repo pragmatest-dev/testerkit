@@ -54,7 +54,7 @@ The first field is the text the operator is asked. A `{name}` in it is filled fr
 
 Changing the kind drops what the new kind can't have; the note names it. A choice such as `off`, `yes` or `007` stays text. A limit that these fields can't hold, such as a nominal with a tolerance, a `characteristic:` or `NE`, shows **Judged by the limit in the file.** and is edited in the file, as are `auto_answer:` and the timeout.
 
-A prompt with no text, a choice prompt with no choices, and a judged prompt with no right answer or no limit hold **Save**. So does a `low` above `high`, and an `auto_answer:` that no longer fits the question.
+A prompt with no text, a choice prompt with no choices, and a judged prompt with no right answer or no limit hold **Save**. So does a `low` above `high`, and an `auto_answer:` that no longer fits the prompt.
 
 ## Properties
 
@@ -67,7 +67,7 @@ Choosing **default** takes the setting out of the file and names the value then 
 
 ## Vectors and notes
 
-The counts and notes are those of [`testerkit validate`](../configuration/validation.md) over your unsaved changes. A count is greyed while it is worked out. A swept step is counted once a problem in the file is corrected, and a step whose code can't be read in full says that its count is not known. A warning is a note on its step and doesn't stop **Save**; a problem does.
+The counts and notes are those of [`testerkit validate`](../configuration/validation.md) over your unsaved changes. A count is greyed while it is worked out. A swept step is counted once a problem in the file is corrected, and a step whose code can't be read in full says **not counted**. A warning is a note on its step and doesn't stop **Save**; a problem does.
 
 ## Related pages
 
