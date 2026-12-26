@@ -31,6 +31,11 @@ phase fits none of them.
 refusal. *Why:* a mistyped name gives a limit that checks nothing, and a list the test author must keep
 goes out of date. *Not built yet: #190.*
 
+**Y268 – An editor shows numbers for a limit from the part only when all parts with that spec agree.**
+Otherwise it says "from the part" and lists each part's numbers in the panel. The file holds the link to
+the spec, never copied numbers. *Why:* a sequence names no part, so one part's numbers could be read as
+true for all. *Not built yet: #190.*
+
 ## Bands
 
 **Y34 – The narrowest band that fits wins; the order never matters.** Two bands that overlap
