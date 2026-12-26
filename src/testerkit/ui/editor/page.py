@@ -49,6 +49,10 @@ document.addEventListener("keydown", (event) => {
 });
 </script>"""
 _NAME_IT = "requestAnimationFrame(() => document.querySelector('.tk-tn input')?.select())"
+_FOCUS_ROW = (
+    "requestAnimationFrame(() => requestAnimationFrame(() =>"
+    " document.querySelector('.tk-list .tk-kr.tk-on button')?.focus()));"
+)
 _ROW_CLICK = "(e) => { if (!e.target.closest('button, input, .q-field')) emit(); }"
 # Columns or lines go to the page; one value stays the field's to take.
 _PASTE = (
@@ -405,6 +409,10 @@ class EditorPage:
     def new_item(self) -> None:
         """The next panel is of another item, also when its key stays the same."""
         self._shown = None
+
+    def focus_row(self) -> None:
+        """Put the focus on the name of the picked row, once it is drawn."""
+        ui.run_javascript(_FOCUS_ROW)
 
     def on_list(self, sync: Callable[[], None]) -> None:
         self._list_sync.append(sync)

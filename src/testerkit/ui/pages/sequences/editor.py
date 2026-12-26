@@ -240,6 +240,8 @@ class SequenceEditorPage(EditorPage):
                 if row.section in self.folded:
                     self._fold(row.section)
                 self.frame.panel.open()
+                if index is None:  # added by a click or a key, not dropped
+                    self.focus_row()
 
     def _refusals(self, token: str) -> dict[str, str]:
         kind, _, name = token.partition("|")

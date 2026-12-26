@@ -28,6 +28,12 @@ class CodeName(BaseModel):
 
     name: str
     line: int
+    judged: bool = True
+    """Whether some call judges it: ``measure`` alone only records."""
+    own_limit: bool = False
+    """A call hands its limit in, which then wins over every configured one."""
+    limit: dict[str, float | str] | None = None
+    """That limit, when every such call writes the same one in literals."""
 
 
 class CodeNames(BaseModel):
@@ -76,6 +82,7 @@ def names_in_code(project_root: Path, test: str) -> CodeNames:
 
     functions = {node.name: node for node in tree.body if isinstance(node, FunctionNode)}
     found: list[tuple[int, int, str]] = []
+    calls: dict[str, list[ast.Call]] = {}
     built = False
     queue = [start]
     seen = {start}
@@ -93,14 +100,71 @@ def names_in_code(project_root: Path, test: str) -> CodeNames:
                     built = True
                 else:
                     found.append((call.lineno, call.col_offset, name))
+                    calls.setdefault(name, []).append(call)
 
     first: dict[str, int] = {}
     for line, _, name in sorted(found):
         first.setdefault(name, line)
     return CodeNames(
-        names=[CodeName(name=name, line=line) for name, line in first.items()],
+        names=[_code_name(name, line, calls[name]) for name, line in first.items()],
         has_built_names=built,
     )
+
+
+def _code_name(name: str, line: int, calls: list[ast.Call]) -> CodeName:
+    judging = [c for c in calls if _verb(c.func) == "verify"]
+    calls = judging or calls
+    given = [_given_limit(c) for c in calls]
+    written = [_literal_limit(c, g) if g is not None else None for c, g in zip(calls, given)]
+    return CodeName(
+        name=name,
+        line=line,
+        judged=bool(judging),
+        own_limit=any(g is not None for g in given),
+        limit=written[0] if all(w == written[0] for w in written) else None,
+    )
+
+
+def _given_limit(call: ast.Call) -> ast.expr | None:
+    """The ``limit`` a call hands in, as written; ``None`` without one."""
+    found = next((k.value for k in call.keywords if k.arg == "limit"), None)
+    if found is None and len(call.args) > 2:
+        found = call.args[2]
+    return None if isinstance(found, ast.Constant) and found.value is None else found
+
+
+def _literal_limit(call: ast.Call, written: ast.expr) -> dict[str, float | str] | None:
+    """A ``Limit(...)`` or dict of literals; ``None`` where its numbers are worked out, or
+    where it compares some other way than the usual one."""
+    if isinstance(written, ast.Dict):
+        pairs = [(getattr(k, "value", None), v) for k, v in zip(written.keys, written.values)]
+    elif isinstance(written, ast.Call) and not written.args and _verb(written.func) == "Limit":
+        pairs = [(k.arg, k.value) for k in written.keywords]
+    else:
+        return None
+    unit = next((k.value for k in call.keywords if k.arg == "unit"), None)
+    if unit is not None:
+        pairs = [("unit", unit), *pairs]
+    found: dict[str, float | str] = {}
+    for key, node in pairs:
+        if key == "spec_ref":
+            continue
+        try:
+            value = ast.literal_eval(node)
+        except (ValueError, TypeError, SyntaxError):
+            return None
+        if key == "unit" and isinstance(value, str):
+            found[key] = value
+        elif key in ("low", "high", "nominal") and type(value) in (int, float, type(None)):
+            if value is not None:
+                found[key] = value
+        else:
+            return None
+    return found
+
+
+def _verb(func: ast.expr) -> str:
+    return func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
 
 
 def _is_verb(func: ast.expr) -> bool:

@@ -301,9 +301,7 @@ def test_numbers_from_the_part_when_all_parts_agree(tmp_path: Path) -> None:
     assert limit.line == "v_rail: 3.234 to 3.366 V, from the part"
     none = row.measures[1]
     assert (none.low, none.high, none.text) == ("", "", "")
-    assert none.line == (
-        "i_leak: No limit. Recorded, not judged; a phase that requires limits stops here."
-    )
+    assert none.line == "i_leak: recorded, not judged"
 
 
 def test_from_the_part_when_parts_differ(tmp_path: Path) -> None:
@@ -598,3 +596,46 @@ async def test_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
         _save(user)
         await user.should_see("Saved 1 file", retries=100)
         assert "description: judges" in _file(one)
+
+
+_CALL_LIMIT = """\
+from testerkit.models.test_config import Limit
+
+SPAN = 0.1
+
+
+def test_given(verify, measure, context):
+    verify("v_rail", 3.3, limit=Limit(low=3.0, high=3.6, unit="V"))
+    context.verify("v_dict", 3.3, {"low": -1, "high": 1.5}, unit="V")
+    verify("v_worked", 3.3, limit=Limit(low=3.3 - SPAN, high=3.4))
+    measure("i_leak", 1.0, unit="uA")
+    measure("i_kept", 1.0, limit=Limit(high=2.0, unit="uA"))
+"""
+
+
+def test_a_limit_given_in_the_call_wins_over_every_other(tmp_path: Path) -> None:
+    ws = _project(
+        tmp_path,
+        {
+            "tests/test_call.py": _CALL_LIMIT,
+            "sequences/seq.yaml": "steps:\n  - name: a\n    test: tests/test_call.py::test_given\n"
+            "    limits: {v_rail: {low: 1, high: 2}, v_dict: null, i_leak: {high: 5}}\n",
+        },
+    )
+    measures = {m.name: m for m in _rows(ws)["a"].measures}
+    rail = measures["v_rail"]
+    assert (rail.low, rail.high, rail.unit, rail.source) == ("3", "3.6", "V", "test")
+    assert rail.line == "v_rail: 3 to 3.6 V, in the test"
+    assert measures["v_dict"].line == "v_dict: -1 to 1.5 V, in the test"
+    assert (measures["v_worked"].text, measures["v_worked"].line) == (
+        "in the test",
+        "v_worked: in the test",
+    )
+    assert measures["i_leak"].line == "i_leak: at most 5, recorded, not judged"
+    assert measures["i_kept"].line == "i_kept: at most 2 µA, in the test, recorded, not judged"
+
+
+def test_a_name_only_measure_records_is_not_judged(tmp_path: Path) -> None:
+    ws = _project(tmp_path, {"sequences/seq.yaml": _PLAIN})
+    leak = _rows(ws)["second"].measures[1]
+    assert leak.line == "i_leak: recorded, not judged"

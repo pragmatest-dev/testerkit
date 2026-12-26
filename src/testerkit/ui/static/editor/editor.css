@@ -278,7 +278,7 @@ body.tk-editor .tk-cellpick b{display:block;font-weight:500}
 body.tk-editor .tk-mock{display:grid;grid-template-columns:minmax(0,1.6fr) 74px 74px 32px;gap:6px;align-items:center;width:100%}
 body.tk-editor .tk-mock .tk-ro{grid-column:2/4;font-size:12px}
 /* sequences: one line per step, in the parts of the sequence */
-body.tk-editor .tk-steps :is(.tk-kh,.tk-kr){grid-template-columns:36px minmax(130px,1fr) minmax(70px,.7fr) 66px 66px 40px minmax(110px,1.4fr)}
+body.tk-editor .tk-steps :is(.tk-kh,.tk-kr){grid-template-columns:36px minmax(130px,1fr) minmax(124px,1fr) 56px 56px 44px minmax(80px,1.2fr)}
 body.tk-editor .tk-steps :is(.tk-kh,.tk-kr){column-gap:0}
 body.tk-editor .tk-steps .tk-kh>span{padding:0 8px}
 body.tk-editor .tk-steps .tk-kh>span:nth-child(-n+2){padding-left:0}

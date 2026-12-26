@@ -108,6 +108,7 @@ def add_sheet(
             button(icon="x", label="Close", on_click=dialog.close, ghost=True)
 
         def pick(token: str) -> None:
+            dialog.props("no-refocus")  # the page says where the focus goes now
             dialog.close()
             on_pick(token)
 

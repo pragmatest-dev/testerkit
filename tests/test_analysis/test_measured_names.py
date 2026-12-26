@@ -213,3 +213,25 @@ def test_code_names_come_back_when_the_store_cannot_be_read(
     _write(tmp_path, "def test_a():\n    verify('v', 1)\n")
     result = measured_names(tmp_path, "test_a.py::test_a", "test_a")
     assert result.names == [MeasuredName(name="v", found="code", line=2)]
+
+
+def test_the_limit_a_call_hands_in(tmp_path: Path) -> None:
+    source = """\
+        def test_a(verify, measure):
+            verify("a", 1, limit=Limit(low=1, high=2), unit="V")
+            verify("b", 1, {"low": -1})
+            verify("c", 1, limit=spec_limit)
+            verify("d", 1, limit=Limit(low=1, comparator="GT"))
+            measure("e", 1)
+            measure("f", 1); verify("f", 1)
+    """
+    _write(tmp_path, source)
+    found = {n.name: n for n in names_in_code(tmp_path, "test_a.py::test_a").names}
+    assert {n: (c.judged, c.own_limit, c.limit) for n, c in found.items()} == {
+        "a": (True, True, {"unit": "V", "low": 1, "high": 2}),
+        "b": (True, True, {"low": -1}),
+        "c": (True, True, None),
+        "d": (True, True, None),
+        "e": (False, False, None),
+        "f": (True, False, None),
+    }

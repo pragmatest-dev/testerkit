@@ -125,11 +125,11 @@ def _order(ws, id: str = "seq") -> list[str]:
 @pytest.mark.parametrize(
     ("name", "section", "index", "reason"),
     [
-        ("rail", "main", 0, "rail requires power, so it must come after it."),
+        ("rail", "main", 0, "rail needs power, so it must come after it."),
         ("rail", "main", 1, "rail takes the answer of ask, so it must come after it."),
-        ("power", "main", 3, "rail requires power, so it must stay before it."),
+        ("power", "main", 3, "rail needs power, so it must stay before it."),
         ("ask", "main", 3, "rail takes the answer of ask, so it must stay before it."),
-        ("rail", "cleanup", 0, "A cleanup step always runs, so it cannot require power."),
+        ("rail", "cleanup", 0, "A cleanup step always runs, so it cannot need power."),
         ("stopper", "cleanup", 0, "A cleanup step cannot stop the run."),
     ],
 )
@@ -217,7 +217,7 @@ def test_a_delete_drops_the_references(tmp_path: Path) -> None:
     editing.delete(["power"])
     assert (
         editing.said
-        == "Deleted power. rail no longer requires it. The comment “# power first” is lost with it"
+        == "Deleted power. rail no longer needs it. The comment “# power first” is lost with it"
     )
     assert "requires" not in _content(ws)["steps"][1]
     assert list(_content(ws, "bench", "profile")["steps"]) == ["rail", "inner/deep"]
@@ -286,8 +286,8 @@ def test_skip_and_retry_of_several_steps(tmp_path: Path) -> None:
     assert not ws.changed()
 
 
-def _offered(ws) -> dict[str, library.Offer]:
-    return {o.name: o for o in library.offers(_sequence(ws))}
+def _offered(ws, id: str = "seq") -> dict[str, library.Offer]:
+    return {o.name: o for o in library.offers(_sequence(ws, id))}
 
 
 def test_what_can_be_added(tmp_path: Path) -> None:
@@ -433,3 +433,25 @@ async def test_the_page_adds_ticks_and_deletes(
         _tap(user, "Delete", "label")
         await user.should_see("Deleted rail", retries=50)
         assert _order(ws) == ["power_on"]
+
+
+def test_a_new_file_is_written_in_the_order_it_runs(tmp_path: Path) -> None:
+    ws = _project(tmp_path, {"tests/test_board.py": _TESTS})
+    ws.new("sequence", "fresh", {"steps": []})
+    found = _offered(ws, "fresh")
+    _editor(ws, "fresh").add(found["rail"])
+    _editor(ws, "fresh").add(found["wait_for"], section="cleanup")
+    _editor(ws, "fresh").add(found["power_on"], section="setup")
+    assert list(ws.content("sequence", "fresh")) == ["setup", "steps", "cleanup"]
+    assert not [p for p in ws.check().problems if p.id == "fresh"]
+
+
+def test_a_test_that_starts_with_a_digit_keeps_its_whole_name(tmp_path: Path) -> None:
+    ws = _project(
+        tmp_path,
+        {
+            "tests/test_board.py": "def test_3v3_rail(load=1.0):\n    pass\n",
+            "sequences/seq.yaml": "steps: []\n",
+        },
+    )
+    assert _editor(ws).add(_offered(ws)["3v3_rail"]) == "test_3v3_rail"

@@ -19,6 +19,8 @@ from testerkit.ui.editor.project import folder_contents
 from testerkit.ui.editor.values import as_list, as_map
 
 _LISTS = ("setup", "steps", "main", "cleanup")
+# what a dropped key is called on the page, where it is not the key itself
+_DROPPED = {"timeout_seconds": "timeout", "auto_answers": "stand-in answers"}
 
 
 def answers_of(step: dict[str, Any]) -> list[str]:
@@ -30,7 +32,7 @@ def answers_of(step: dict[str, Any]) -> list[str]:
 def needs_of(step: dict[str, Any]) -> Iterator[tuple[str, str]]:
     """The steps one must come after, each with why."""
     for name in as_list(step.get("requires")):
-        yield str(name), "requires"
+        yield str(name), "needs"
     for name in answers_of(step):
         yield name, "takes the answer of"
 
@@ -58,7 +60,7 @@ def keys_in_step(step: dict[str, Any], fits: Fits, dropped: list[str]) -> Iterat
         if key in ("name", "test", "action", "sequence"):
             continue
         if fits.fields is not None and key not in fits.fields:
-            dropped.append(key.replace("_seconds", "").replace("_", " "))
+            dropped.append(_DROPPED.get(key, key))
             yield key, None
             continue
         allowed, said = {

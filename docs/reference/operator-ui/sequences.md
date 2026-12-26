@@ -82,8 +82,10 @@ this project can run:
 
 The grey text is the first line of the docstring (of the `description:` for a sequence),
 and **used** marks what the sequence already runs. The new step is named after what it
-runs, with `_2`, `_3` and so on when the name is taken. It goes after the picked step of
-that section, else at the section's end. A question starts as a confirm with an empty
+runs, with `_2`, `_3` and so on when the name is taken; a test such as `test_3v3_rail`
+keeps the whole function name, because a step name starts with no digit. It goes after the
+picked step of that section, else at the section's end. In a new file, `setup:` is written
+before `steps:` and `cleanup:` after it. A question starts as a confirm with an empty
 message: write the message in the file before you run it.
 
 ### Ordering, renaming and removing
@@ -125,7 +127,10 @@ part** and the panel lists each part. Grey numbers are a limit of the whole sequ
 the test's own marker, and the panel says which. Where only one side of a limit is set,
 the other says **none**. A measurement without a limit has empty cells: it is recorded and
 not judged, unless the run's phase requires limits. A limit written `null` says
-**recorded, not judged**.
+**recorded, not judged**, and so does a name that the test only records with `measure()`,
+also where a limit is set for it. A limit the test hands to the call
+(`verify(name, value, limit=...)`) wins over every other, the step's own included: the line
+says **in the test**, with the numbers when the test writes them out.
 
 **Skipping.** A text under **Skip reason** skips the step and records the text; `true`
 skips it with no reason. An empty field runs the step.

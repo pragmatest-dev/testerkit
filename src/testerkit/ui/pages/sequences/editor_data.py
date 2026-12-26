@@ -16,7 +16,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from testerkit import store
-from testerkit.analysis.measured_names import names_in_code
+from testerkit.analysis.measured_names import CodeName, names_in_code
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Edit, RenameKey, Workspace
 from testerkit.execution.sequence import (
@@ -313,12 +313,15 @@ class Sequence:
         written: dict[str, tuple[Any, str]] = {n: (cfg, "test") for n, cfg in code.limits.items()}
         written |= {n: (c, "sequence") for n, c in as_map(self.all.get("limits")).items()}
         written |= {n: (c, "") for n, c in as_map(step.get("limits")).items()}
-        names = [n.name for n in names_in_code(self.ws.root, runs).names]
+        found = {n.name: n for n in names_in_code(self.ws.root, runs).names}
+        names = list(found)
         for name, (_, source) in written.items():
             if (source != "sequence" or name in code.limits) and name not in names:
                 names.append(name)
         test_char = self._test_char(step, code, written)
-        return [self._measure(name, written.get(name), test_char) for name in names]
+        return [
+            self._measure(name, written.get(name), test_char, found.get(name)) for name in names
+        ]
 
     def _test_char(
         self, step: dict[str, Any], code: CodeLayers, written: dict[str, tuple[Any, str]]
@@ -339,23 +342,40 @@ class Sequence:
         return str(named[0]) if len(named) == 1 else None
 
     def _measure(
-        self, name: str, written: tuple[Any, str] | None, test_char: str | None
+        self,
+        name: str,
+        written: tuple[Any, str] | None,
+        test_char: str | None,
+        code: CodeName | None,
     ) -> Measure:
         """One measurement as the run judges it. ``written`` is its limit entry and the layer
         that states it, ``None`` when no layer does; the entry itself is ``None`` for one
-        written ``null``."""
+        written ``null``. A limit the test's own call gives wins over all of them, and what
+        only ``measure`` records is never judged."""
         raw, source = written or (None, "")
+        judged = code is None or code.judged
 
         def made(text: str = "", **values: Any) -> Measure:
             origin = values.setdefault("source", source)
             said = {"test": "in the test", "sequence": "whole sequence"}.get(origin, "")
+            if text == said:
+                said = ""
             if origin == "part" and text != "from the part":
                 said = "from the part"
             numbers = text or _range(values.get("low", ""), values.get("high", ""))
             numbers = " ".join(x for x in (numbers, "" if text else values.get("unit", "")) if x)
-            line = f"{name}: " + ", ".join(x for x in (numbers or NO_LIMIT, said) if x)
+            unjudged = "" if judged or text == _UNJUDGED else _UNJUDGED
+            if not numbers and not said:
+                numbers = NO_LIMIT if judged else ""
+            line = f"{name}: " + ", ".join(x for x in (numbers, said, unjudged) if x)
             return Measure(name=name, text=text, line=line, **values)
 
+        if code is not None and code.own_limit:
+            limit = _call_limit(code.limit)
+            numbers = _numbers(limit, "") if limit else {}
+            if numbers:
+                return made(**numbers, source="test")
+            return made("in the test", source="test")
         if written is None:
             if not any(name in p.characteristics for p in self.project.parts):
                 return made()
@@ -480,6 +500,13 @@ class Sequence:
             entry = as_map(limit)
             lines += [f"limits {measure} {k}: {_flow(entry[k])}" for k in _ALSO_LIMIT if k in entry]
         return lines
+
+
+def _call_limit(written: dict[str, float | str] | None) -> Limit | None:
+    try:
+        return None if written is None else Limit.model_validate(written)
+    except ValidationError:
+        return None  # the run refuses it, and says why
 
 
 def _resolved(
@@ -689,6 +716,20 @@ class Editor(FileEditor):
             key: copy.deepcopy(as_list(own.get(self.sequence.word_of(key)))) for key in _SECTIONS
         }
 
+    def _in_order(self, edits: list[Edit], lists: dict[str, list[dict[str, Any]]]) -> list[Edit]:
+        """For a new file that gets a list it did not have: the lists written again in the
+        order they run."""
+        words = [self.sequence.word_of(key) for key in _SECTIONS]
+        own = self.own
+        added = [k for k, v in lists.items() if v and self.sequence.word_of(k) not in own]
+        if not added or not self.ws.is_new("sequence", self.id):
+            return edits
+        again: list[Edit] = [self._remove((word,)) for word in words if word in own]
+        for key, word in zip(lists, words, strict=True):
+            if lists[key] or key == "main":
+                again.append(self._set((word,), lists[key]))
+        return again
+
     def _written(self, lists: dict[str, list[dict[str, Any]]]) -> list[Edit]:
         """The edits that give the file these lists. A list left empty is taken out, but
         not the main one, whose word the file chose."""
@@ -701,7 +742,7 @@ class Editor(FileEditor):
                 edits.append(self._set((word,), steps))
             elif word in own:
                 edits.append(self._remove((word,)))
-        return edits
+        return self._in_order(edits, lists)
 
     def _section(self, name: str) -> str:
         return self.sequence.rows[name].section
@@ -723,7 +764,10 @@ class Editor(FileEditor):
                 index = self.sequence.names[section].index(after) + 1
         section = section or "main"
         lists = self._lists()
-        name = unique_name(fitted_name(offer.name) or "step", self.sequence.steps)
+        wanted = offer.name
+        if offer.kind == "test" and wanted[:1].isdigit():
+            wanted = f"test_{wanted}"
+        name = unique_name(fitted_name(wanted) or "step", self.sequence.steps)
         step: dict[str, Any] = {"name": name}
         if offer.kind == "prompt":
             step["prompt"] = {"message": "", "prompt_type": "confirm"}
@@ -739,7 +783,7 @@ class Editor(FileEditor):
         step = self.sequence.steps[name]
         if section == "cleanup":
             if requires := [str(n) for n in as_list(step.get("requires"))]:
-                return f"A cleanup step always runs, so it cannot require {', '.join(requires)}."
+                return f"A cleanup step always runs, so it cannot need {', '.join(requires)}."
             if answers := answers_of(step):
                 return (
                     "A cleanup step always runs, so it cannot take the answer of "
@@ -880,8 +924,8 @@ class Editor(FileEditor):
         label = f"Deleted {said}"
         if freed:
             them = "them" if len(names) > 1 else "it"
-            requires = "requires" if len(freed) == 1 else "require"
-            label += f". {', '.join(freed)} no longer {requires} {them}"
+            needs = "needs" if len(freed) == 1 else "need"
+            label += f". {', '.join(freed)} no longer {needs} {them}"
         self.commit(label, edits)
 
     def duplicate(self, names: list[str]) -> list[str]:
