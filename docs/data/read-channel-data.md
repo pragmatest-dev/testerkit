@@ -58,7 +58,7 @@ for row in table.to_pylist():
 
 | Argument | What you get |
 |---|---|
-| `last_n` | the latest samples |
+| `last_n` | the latest samples. Today it can return too few, or the first samples of a group that was saved at once; check `received_at`, or read a time range |
 | `start`, `end` | the samples between two times, given as `datetime` values with a time zone; one without is read as UTC |
 | `session_id` | the samples of one [session](sessions.md); without it, those of all sessions |
 | `instrument_role`, `instrument_channel`, `uut_pin`, `site` | one stream of the name |

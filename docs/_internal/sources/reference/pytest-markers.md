@@ -1,0 +1,16 @@
+# reference/pytest-markers
+Checked: 644d438b
+Code:
+- src/testerkit/pytest_plugin/markers.py
+- src/testerkit/pytest_plugin/hooks.py
+- src/testerkit/pytest_plugin/autouse.py
+- src/testerkit/models/test_config.py
+- src/testerkit/execution/connections.py
+- src/testerkit/execution/mocks.py
+Claims:
+- "A test can have each marker once": src/testerkit/pytest_plugin/markers.py, enforce_no_inline_stacking
+- "Limits from the class and from the test are combined": src/testerkit/pytest_plugin/autouse.py, limits_of
+- "stops pytest with an INTERNALERROR": src/testerkit/pytest_plugin/autouse.py, limits_of (seen in a run)
+- retry arguments: src/testerkit/models/test_config.py, RetryConfig
+- "The attribute is put back after the test": src/testerkit/execution/mocks.py, install_mocks
+- prompt keys: src/testerkit/models/test_config.py, PromptConfig

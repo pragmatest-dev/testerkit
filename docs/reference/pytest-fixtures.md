@@ -1,0 +1,221 @@
+# pytest fixtures
+
+Every [pytest fixture](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are) TesterKit provides. A test gets one by naming it as an argument. [Tests](../tests/tests.md) explains how.
+
+**Scope** says how long pytest keeps the value: *test* is made again for each test, *session* is made once for the whole pytest run.
+
+The outputs on this page come from a project with the [station](../stations/stations.md), part and fixture files of the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), where `mock_instruments: true` in `testerkit.yaml` simulates the instruments.
+
+## Recording
+
+### `verify`
+
+Saves a number as a measurement and judges it against a limit. Scope: test. Signature, errors and example: [Recording functions](python-verbs.md#verify).
+
+### `measure`
+
+Saves a number as a measurement without judging it. Scope: test. See [Recording functions](python-verbs.md#measure).
+
+### `observe`
+
+Saves a value of any kind as an output. Scope: test. See [Recording functions](python-verbs.md#observe).
+
+### `stream`
+
+Adds one sample to a channel. Scope: test. See [Recording functions](python-verbs.md#stream).
+
+### `limits`
+
+A read-only mapping from measurement name to [`Limit`](python-types.md#limit), with the limits set for this test by a marker, a sequence or a profile. Scope: test.
+
+```python
+# tests/test_limits.py
+import pytest
+
+
+@pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "unit": "V"})
+def test_limits(limits) -> None:
+    """Compare with a limit without saving a measurement."""
+    assert 3.31 in limits["v_rail"]
+```
+
+A name without a limit raises `KeyError`. A limit that only the part gives is not in the mapping; [`context.get_limit`](python-context.md#contextget_limit) finds it. See [Limits](../limits/limits.md).
+
+### `vectors`
+
+The vectors of the test's sweeps, for a test that loops over them itself. Scope: test. Taking this fixture makes pytest run the test once, instead of once for each vector. Each item is a dictionary of the swept values and `_index`, its position; `vector.params()` leaves that out. `len(vectors)` is the number of vectors.
+
+```python
+# tests/test_vectors.py
+import pytest
+
+
+@pytest.mark.testerkit_sweeps([{"vin": [4.5, 5.5]}, {"reading": [1, 2]}])
+def test_vectors(vectors) -> None:
+    """Print the conditions of each vector."""
+    for vector in vectors:
+        print(vector["vin"], vector["reading"])
+```
+
+```text
+4.5 1
+4.5 2
+5.5 1
+5.5 2
+```
+
+A test that never starts the loop gets an error at its end:
+
+```text
+tests/test_vec.py::test_a: ``vectors`` fixture was not iterated (2 rows available, 0 consumed). Use ``for v in vectors: ...`` in the test body.
+```
+
+See [Sweeps](../tests/sweeps.md).
+
+## Instruments
+
+### Role fixtures
+
+For each [role](../stations/roles.md) in the station file, a fixture with the role's name, such as `dmm` or `psu`. Scope: session. It returns your driver, connected, or a simulated one. See [Instruments](../stations/instruments.md).
+
+### `instrument`
+
+Gives an instrument by a role name that is only known as text. Scope: test.
+
+| Call | Returns |
+|---|---|
+| `instrument("dmm")` | the instrument of that role |
+| `instrument.roles()` | the role names, sorted |
+| `instrument.by_type("drivers.DMM")` | a dictionary of role to instrument, for the roles whose `driver` is that import path |
+
+An unknown role raises `KeyError`:
+
+```text
+No instrument with role 'scope'. Available: dmm, psu
+```
+
+### `instruments`
+
+A dictionary of role to instrument. Scope: session. A test that takes it uses every role of the station.
+
+### `instrument_records`
+
+A dictionary of role to a record of the instrument: `role`, `driver`, `resource_name`, `mocked`, and its identity and calibration. Scope: session. See [Assets](../stations/assets.md).
+
+### `mock_instruments`
+
+`True` when the run simulates its instruments, otherwise `False`. Scope: session. See [Mocks](../stations/mocks.md).
+
+## Unit and part
+
+### `uut`
+
+The driver for talking to the unit under test, connected. `None` when the part names no driver. Scope: session. The unit's serial number is not here but in [`context.run.uut`](python-context.md#contextrun). See [UUT drivers](../parts/uut-drivers.md).
+
+### `part`
+
+The [part](../parts/parts.md) this run uses, with `part_number`, `pins` and `characteristics`. `None` without a part file. Scope: session.
+
+## Wiring
+
+### `pins`
+
+Instruments by the pin they are wired to in the [fixture file](../fixtures/fixtures.md). Scope: session.
+
+| Call | Returns |
+|---|---|
+| `pins["TP_VOUT"]` | the instrument on that pin |
+| `pins.get("TP_VOUT")` | the same, or `None` for a pin without a connection |
+| `pins.channel("TP_VOUT")` | the instrument channel, as text, here `1` |
+| `pins.keys()`, `pins.values()`, `pins.items()` | the pins, the instruments, or both |
+
+```python
+# tests/test_pins.py
+def test_pins(pins) -> None:
+    """Read the multimeter through the pin it is wired to."""
+    print(pins["TP_VOUT"].measure_dc_voltage())
+```
+
+```text
+3.31
+```
+
+An unknown pin raises `KeyError`:
+
+```text
+No fixture connection for UUT pin 'NOPE'
+```
+
+### `connections`
+
+The [connections](../fixtures/connections.md) chosen for this test by `testerkit_characteristics`, `testerkit_connections` or a limit with a `characteristic`, or `None` when nothing chooses any. Scope: test. A loop over it makes each connection the active one, and `verify` saves its pin, instrument and channel with the reading. [Use connections in a test](../fixtures/use-connections.md) shows the loop.
+
+| Call | Returns |
+|---|---|
+| `connections["vout_measure"]` | that connection, without making it active |
+| `connections.keys()`, `connections.values()` | the names, or the connections |
+| `connections.for_characteristic("rail_3v3")` | only those of one [characteristic](../parts/characteristics.md), for a loop |
+
+If connections are chosen and the test never loops over them, it gets an error at its end:
+
+```text
+AssertionError: Test tests/test_conn2.py::test_a declared connections but did not iterate ctx.connections. Declared connections must be consumed by the test body.
+```
+
+### `routes`
+
+Closes the switch channels of a [route](../fixtures/routes.md). `None` when the fixture file has no routes. Scope: test; routes still closed at the end of the test are opened.
+
+| Call | What it does |
+|---|---|
+| `with routes.for_pin("TP_VOUT"):` | closes the route of that pin, waits its settling time, and opens it at the end of the block |
+| `routes.activate(name)`, `routes.deactivate(name)` | close or open the route of one connection |
+| `routes.deactivate_all()` | opens every route this test closed |
+| `routes.active_routes` | the closed routes, by connection name |
+
+For a pin or connection without a route, `for_pin` and `activate` raise `KeyError`.
+
+### `fixture_manager`
+
+Finds connections and instruments by more than the pin. Scope: session.
+
+| Call | Returns |
+|---|---|
+| `get_connection(name)`, `get_connection_for_pin(pin)`, `get_connection_for_net(net)` | a connection |
+| `get_instrument_for_connection(name)`, `get_instrument_for_pin(pin)` | an instrument |
+| `get_channel_for_connection(name)`, `get_channel_for_pin(pin)` | the instrument channel, or `None` |
+| `has_pin(pin)`, `list_pins()`, `list_connections()` | whether a pin is wired, and the names |
+| `route(role)` | the active connection in a loop over `connections`, after closing its route, or `None` outside one. If the active connection belongs to another role, it raises `RuntimeError` |
+
+### `fixture_config`
+
+The contents of the fixture file, reduced to this [site](../fixtures/sites.md), or `None` without one. Scope: session.
+
+## Run information
+
+### `context`
+
+What is active now: the run, the station, the part, the conditions and the limits. Scope: session; it follows the test that is running. Every member: [Context](python-context.md).
+
+### `station_config`
+
+The contents of the station file, or `None` without a station. Scope: session. `context.station` is the same object.
+
+## Prompts
+
+### `prompt`
+
+Asks the operator a question set with `testerkit_prompts` or in a sequence, and returns the answer. Scope: test. `prompt("color")` asks the one named `color`; `prompt()` works when the test has exactly one.
+
+The answer is `True` for a `confirm` prompt, text for `choice` and `text`, and a number for `number`. It is saved as an output.
+
+```text
+prompt('nope'): no such key in testerkit_prompts markers for tests/test_markers.py::test_prompt; known keys: ['color', 'insert', 'lux']
+```
+
+See [Prompts](../tests/prompts.md).
+
+## Related pages
+
+- [pytest markers](pytest-markers.md): the settings these fixtures read.
+- [pytest options](pytest-options.md): the command line.
