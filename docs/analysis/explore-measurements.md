@@ -58,7 +58,7 @@ To see if stations or parts differ, set **Group by**, which splits each cell.
 
 ## Trend
 
-The **Trend** view draws one cell for each day. If the measurement has several sets of conditions, it first asks you to choose a value, such as 4.5 for `vin`. With more than ten sets left, it draws nothing and asks you to choose more values.
+The **Trend** view draws one cell for each day and outcome, unless you choose another **Group by**. If the measurement has several sets of conditions, it first asks you to choose a value, such as 4.5 for `vin`. With more than ten sets left, it draws nothing and asks you to choose more values.
 
 The days are those of the station, not of your browser.
 

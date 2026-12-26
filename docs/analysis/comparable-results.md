@@ -26,7 +26,7 @@ Everything but the reading matches, so this is one board that failed and then pa
 
 **A unit is its part number and serial number together.** SN008 of PB-100 and SN008 of PB-200 are two units in [metrics](metrics.md) and in a [diagnosis](diagnosis.md).
 
-The exceptions are searches by serial number alone: `testerkit runs --uut-serial-number SN008` and the **UUT History** tab of a run list both boards. For the command, add `--uut-part-number`.
+The exceptions are searches by serial number alone: `testerkit runs --uut-serial-number SN008` and the **UUT History** tab of a run list both boards. The tab looks only at the latest 100 runs. For the command, add `--uut-part-number`.
 
 **Each run without a serial number counts as a unit of its own,** so a retest looks like a new board. The run also records [where the serial number came from](../runs/unit-identity.md#identity-in-results), such as the unit itself or your input.
 

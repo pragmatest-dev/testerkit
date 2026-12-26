@@ -34,7 +34,7 @@ Patterns (chance near 0 is unlikely to be chance):
 
 `rail_across_input` is the [step](../sequences/steps.md) that took the reading. In this example, most boards of lot B read lower than those of lot A, also the ones that passed. SN008 itself read 3.31 V when it was tested again.
 
-Without a further option, every failed reading of the run gets such a block. `--measurement-name v_rail` shows that measurement at every condition, passed or failed. If nothing failed, the command says so:
+Without a further option, every failed reading of the run gets such a block, except an attempt of a sweep that a retry replaced. `--measurement-name v_rail` shows that measurement at every condition, passed or failed. If nothing failed, the command says so:
 
 ```text
 Run 7a8f9255-bd7e-4dcd-a260-9d4da8c0f83b has no failed reading. Name a measurement to look at one that passed.
@@ -44,7 +44,7 @@ Run 7a8f9255-bd7e-4dcd-a260-9d4da8c0f83b has no failed reading. Name a measureme
 
 The table has one line per reading, oldest first. It holds readings of the [same measurement under the same conditions](comparable-results.md), from finished runs with the same part number and the same [phase](../profiles/phases.md), or stage of testing.
 
-A column appears only for a fact that changed between the readings. All boards were tested on one station, so the table has no station column. Besides what the run says about the unit, bench and code, a column can be an instrument's serial number or a value that the test [observed](../tests/inputs-and-outputs.md#outputs).
+A column appears only for a fact that changed between the readings. Facts that always changed together share one column. All boards were tested on one station, so the table has no station column. Besides what the run says about the unit, bench and code, a column can be an instrument's serial number or a value that the test [observed](../tests/inputs-and-outputs.md#outputs).
 
 **Readings with another limit are in the table too.** The limit then becomes a column.
 
@@ -54,7 +54,7 @@ After the patterns, the command prints a second table, `Every check of every run
 
 A pattern compares the average reading for each value of one fact, such as lot A and lot B. The number of readings is in brackets. Numbers with more than three different values, such as the run order, are put into three groups: low, middle and high.
 
-`chance` says how easily such a difference comes up by accident. TesterKit shuffles the readings 200 times and counts how often any fact in the table fits the shuffled readings as well as this one fits the real ones. 0.075 means in 7.5% of the shuffles. Near 1, the pattern says nothing. Here 0.075 is a hint, so check it with a further test, such as measuring more boards of both lots.
+`chance` says how easily such a difference comes up by accident. TesterKit shuffles the readings 200 times and counts how often any fact in the table fits the shuffled readings as well as this one fits the real ones. 0.075 means in about 7% of the shuffles. Near 1, the pattern says nothing. Here 0.075 is a hint, so check it with a further test, such as measuring more boards of both lots.
 
 ## Restrictions
 
@@ -74,7 +74,7 @@ A pattern compares the average reading for each value of one fact, such as lot A
 
 The operator UI has no screen for it.
 
-The MCP tool, the HTTP API and the command with `--json` also give what the plain command leaves out: the facts that never changed, those that always changed together, so that the data can't tell them apart, and some that were never recorded, such as the fixture's serial number.
+The MCP tool, the HTTP API and the command with `--json` also give what the plain command leaves out: the facts that never changed, those that always changed together, so that the data can't tell them apart, and some that were never recorded, such as the fixture's serial number. The plain command also prints only the newest 40 lines of each table and the ten strongest patterns; `--json` has all of them.
 
 ## Related pages
 

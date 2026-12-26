@@ -72,8 +72,9 @@ e222bd09-eaa3 SN004 ripple
 Each entry starts with the run, the serial number of the unit and the step. The attempts follow, with their message.
 
 - **`errored` with a message:** the test broke before the unit was judged. Here the multimeter didn't reply.
+- **`errored` without a message:** one value of a sweep errored and a later one passed. `list_vectors_for_run` returns the message.
 - **`failed` without a message:** a reading was outside its limit. `testerkit show` with the run ID prints the reading. For SN004, it was 51.2 mV with a limit of 50 mV.
-- **`failed` with a message:** an `assert` in the test was false.
+- **`failed` with a message:** an `assert` in the test was false. The message can take several lines.
 
 **A unit that passed only on a retry may be marginal.** Measure it again before you ship it.
 

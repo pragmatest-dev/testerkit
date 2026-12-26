@@ -60,7 +60,7 @@ Start with `Outcome`. `failed` means that a reading was outside its limit or an 
 
 ## Steps
 
-Look for the first step whose last attempt didn't pass. An errored step has its reason on the next line, as in this run of another unit:
+Look for the first step whose last attempt didn't pass. An errored step has its reason on the next line, except when a later value of its sweep passed. This is a run of another unit:
 
 ```text
 Step Results:
