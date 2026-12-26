@@ -149,6 +149,9 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
 - 2026-12-25: asset, instrument and station review findings fixed. Typed text and the cursor are kept across
   a redraw (`ui/editor/keep.py`). A new file can be dropped. Still open for the owner: values that can never
   be right, deleting saved stations and definitions, and the roles of a new station.
+- 2026-12-25: phase 3 built (fixtures and wiring, `ui/pages/fixtures/editor*.py`). Fit is the matching
+  service's, the wire a spec uses is `connection_for_pin`, and a change is refused when the fixture or one built
+  on it would stop loading or fitting. Open: two pins on one terminal is only a warning (`validate` accepts it).
 
 ## Log
 
