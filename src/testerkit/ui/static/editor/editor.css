@@ -423,8 +423,9 @@ body.tk-editor .tk-empty h3{margin:0;font:700 16px var(--disp);letter-spacing:0}
 }
 
 /* fixtures: the part's pins, the instruments' terminals and the wires between them */
-body.tk-editor .tk-wd{--rh:30px;display:grid;grid-template-columns:minmax(150px,200px) minmax(110px,1fr) minmax(150px,200px);max-width:920px;margin:12px 14px 6px;position:relative}
+body.tk-editor .tk-wd{--rh:30px;display:grid;grid-template-columns:fit-content(36%) minmax(110px,1fr) minmax(150px,200px);max-width:920px;margin:12px 14px 6px;position:relative}
 body.tk-editor .tk-wd.tk-narrow{display:none}
+body.tk-editor .tk-wd .tk-pins{min-width:150px} /* a long pin name widens it */
 body.tk-editor .tk-wd :is(.tk-pins,.tk-terms){display:block;min-width:0}
 body.tk-editor :is(.tk-pinr,.tk-tr){height:var(--rh);display:flex;flex-wrap:nowrap;align-items:center;gap:8px;width:100%;min-width:0;border:0;background:none;color:inherit;font:inherit;padding:0;cursor:pointer;text-align:left}
 body.tk-editor .tk-pinr{justify-content:flex-end;border-radius:7px 0 0 7px;padding-left:8px}
@@ -468,16 +469,19 @@ body.tk-editor .tk-chain{font-weight:600;margin:0;overflow-wrap:anywhere}
 body.tk-editor .q-btn.tk-btn[aria-pressed=true]{background:var(--actbg);border-color:var(--act);color:var(--act)}
 body.tk-editor .tk-toggles .q-btn.tk-btn{text-transform:none}
 body.tk-editor .tk-row3{gap:6px;align-items:flex-start}
+body.tk-editor .tk-row2.tk-pinrow{grid-auto-flow:row;grid-template-columns:minmax(0,3fr) minmax(0,2fr)} /* a pin name is the longer */
 body.tk-editor .tk-site{display:flex;flex-wrap:nowrap;gap:6px;align-items:center}
 body.tk-editor .q-field.tk-inp.tk-add-to{width:120px;flex:none}
 body.tk-editor .q-btn.tk-btn.tk-allt{margin:8px 14px}
 @media (min-width:821px) and (max-width:1180px){
-  body.tk-editor .tk-wd{grid-template-columns:130px minmax(90px,1fr) 130px}
+  body.tk-editor .tk-wd{grid-template-columns:fit-content(36%) minmax(90px,1fr) 130px}
+  body.tk-editor .tk-wd .tk-pins{min-width:130px}
   body.tk-editor .tk-trh .tk-one{max-width:80px}
 }
 @media (max-width:820px){
   body.tk-editor .tk-wd{--rh:36px;grid-template-columns:fit-content(40%) minmax(64px,1fr) minmax(116px,34%);margin:10px 8px 4px}
   body.tk-editor .tk-wd.tk-narrow{display:grid}
+  body.tk-editor .tk-wd .tk-pins{min-width:0}
   body.tk-editor .tk-pinr{gap:6px;padding-left:2px}
   body.tk-editor .tk-pinr .tk-loc,body.tk-editor .tk-trh .tk-one{display:none}
   body.tk-editor .tk-tr{gap:6px;padding-right:2px}

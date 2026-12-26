@@ -125,6 +125,7 @@ def short_warnings(wires: dict[str, dict[str, Any]], pins: list[Pinned]) -> list
 HEAD = 0.7  # a switch box's name, in rows
 LINE = 0.75  # one of its wires, in rows
 ROOM = 0.5  # left free above, between and below switch boxes, for the wires that pass them
+_SPREAD = 3.0  # how many rows the wires that pass the outer boxes may spread over
 _CLEAR = 0.1
 
 
@@ -276,13 +277,13 @@ def _passing(
 
     place = min(range(len(free)), key=cost)
     low, high = free[place]
-    # from the wire's own ends alone, so that no other wire moves it, and in their order
-    share = middle / (middle + 5)
+    # from the wire's own ends alone, so that no other wire moves it, and in their order.
+    # Above the first box and below the last there is room to keep the wires apart.
+    share = middle / height
+    room = high - low - 2 * _CLEAR
     if not place:
-        return high - _CLEAR - (ROOM - 2 * _CLEAR) * (1 - share)
-    if place == len(free) - 1:
-        return low + _CLEAR + (ROOM - 2 * _CLEAR) * share
-    return low + _CLEAR + (high - low - 2 * _CLEAR) * share
+        return high - _CLEAR - min(room, _SPREAD) * (1 - share)
+    return low + _CLEAR + (min(room, _SPREAD) if place == len(free) - 1 else room) * share
 
 
 def drawing(

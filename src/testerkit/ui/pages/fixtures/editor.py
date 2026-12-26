@@ -178,7 +178,7 @@ class FixtureEditorPage(EditorPage):
         """What heads a role the wires name and the drawn station lacks."""
         station = self.project.station_of(self.fixture)
         if station and station not in self.project.stations:
-            return "its station does not load"
+            return "not loaded"  # the line above names the file; this column is narrow
         return "not an instrument of this station"
 
     def _drawings(self) -> list[tuple[str, wiring.Drawing]]:
@@ -592,7 +592,7 @@ class FixtureEditorPage(EditorPage):
                 self.apply(lambda ed: ed.pick_instrument(name, picked, site))
 
         pin = wiring.wire_pin(wire, self.pins)
-        with el("div", "tk-row2"):
+        with el("div", "tk-row2 tk-pinrow"):
             self._picker(
                 name,
                 "uut_pin",
