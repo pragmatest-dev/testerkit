@@ -6,21 +6,28 @@ when the page (``docs/<page>.md``) is staged too, or when its message has a line
 
     Docs: unchanged, <reason> (limits/tolerances)
 
+``--review`` lists the pages whose code changed after the commit under ``Checked:``, the most
+changed lines first. Comments, docstrings and blank lines don't count. In a file that isn't Python,
+a comment is a whole line that starts like one.
+
 A staged code file under ``src/testerkit/`` that no sources file names is printed as a note and
 fails nothing. A merge commit is not checked.
 
     check_docs_sources.py --commit-msg <message file>    the commit-msg hook
     check_docs_sources.py --commits <revisions>          each commit of a range, for CI
+    check_docs_sources.py --review                       the pages to check again
     check_docs_sources.py <file> ...                     the pages of these files, for an issue
 """
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import subprocess
 import sys
 from collections.abc import Iterator
+from difflib import SequenceMatcher
 from pathlib import Path
 
 SOURCES = "docs/_internal/sources"
@@ -28,6 +35,8 @@ SOURCES = "docs/_internal/sources"
 CHECKED_FROM = "scripts/check_change_parts.py"
 _UNCHANGED = re.compile(r"^Docs: unchanged, (.+)$", re.MULTILINE)
 _CODE = (".py", ".js", ".css")
+_CHECKED = re.compile(r"^Checked:[ \t]*(\S+)", re.MULTILINE)
+_COMMENT = {".ini": "#", ".js": "//", ".toml": "#", ".yaml": "#", ".yml": "#"}
 
 
 def _git(*args: str) -> str:
@@ -168,8 +177,97 @@ def _check_commits(root: Path, revisions: str) -> int:
     return failed
 
 
+def _code_lines(path: str, text: str) -> list[str]:
+    """*text* without comments, docstrings and blank lines."""
+    suffix = Path(path).suffix
+    if suffix == ".py":
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            pass  # compared line by line
+        else:
+            for node in ast.walk(tree):
+                body = getattr(node, "body", None)
+                if isinstance(body, list):
+                    node.body = [  # type: ignore[attr-defined]
+                        line
+                        for line in body
+                        if not (
+                            isinstance(line, ast.Expr)
+                            and isinstance(line.value, ast.Constant)
+                            and isinstance(line.value.value, str)
+                        )
+                    ]
+            return ast.unparse(tree).splitlines()
+    comment = _COMMENT.get(suffix)
+    return [
+        line.rstrip()
+        for line in text.splitlines()
+        if line.strip() and not (comment and line.lstrip().startswith(comment))
+    ]
+
+
+def _changed_lines(path: str, old: str, new: str) -> int:
+    """The lines of code taken out plus the lines put in."""
+    before, after = _code_lines(path, old), _code_lines(path, new)
+    matcher = SequenceMatcher(None, before, after, autojunk=False)
+    return sum(
+        (i2 - i1) + (j2 - j1) for tag, i1, i2, j1, j2 in matcher.get_opcodes() if tag != "equal"
+    )
+
+
+def _in_history(commit: str) -> bool:
+    try:
+        _git("merge-base", "--is-ancestor", commit, "HEAD")
+    except subprocess.CalledProcessError:
+        return False
+    return True
+
+
+def _print_review(root: Path) -> None:
+    """The pages whose code changed since they were checked, the most changed lines first."""
+    counts: dict[tuple[str, str], int] = {}
+    pages: list[tuple[int, str, str, list[tuple[int, str]]]] = []
+    unknown: list[str] = []
+    for page, text in _sources_files(root, None):
+        # A line may end with a note: ``examples/04-sequence (README.md)``.
+        paths = [entry.split(" (")[0].strip("`") for entry in _code_entries(text)]
+        if not paths:
+            continue
+        found = _CHECKED.search(text)
+        if not found:
+            unknown.append(f"{page}: no 'Checked:' line")
+            continue
+        checked = found[1]
+        if not _in_history(checked):
+            unknown.append(f"{page}: Checked: {checked} is not in this branch's history")
+            continue
+        files: list[tuple[int, str]] = []
+        changed = _git("diff", "--name-status", "--no-renames", checked, "HEAD", "--", *paths)
+        for line in changed.splitlines():
+            status, path = line.split("\t", 1)
+            if (checked, path) not in counts:
+                old = "" if status == "A" else _git("show", f"{checked}:{path}")
+                new = "" if status == "D" else _git("show", f"HEAD:{path}")
+                counts[checked, path] = _changed_lines(path, old, new)
+            if counts[checked, path]:
+                files.append((counts[checked, path], path))
+        if files:
+            files.sort(key=lambda f: (-f[0], f[1]))
+            pages.append((sum(n for n, _ in files), page, checked, files))
+    for total, page, checked, files in sorted(pages, key=lambda p: (-p[0], p[1])):
+        print(f"{page}: {total} changed lines since {checked}")
+        for count, path in files:
+            print(f"{count:6}  {path}")
+    for line in unknown:
+        print(line)
+
+
 def main(args: list[str]) -> int:
     root = repository_root()
+    if args[:1] == ["--review"]:
+        _print_review(root)
+        return 0
     if args[:1] == ["--commits"]:
         return _check_commits(root, args[1])
     if args[:1] != ["--commit-msg"]:

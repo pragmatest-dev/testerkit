@@ -531,6 +531,14 @@ Docs: unchanged, <reason> (<page>)
 
 The commit hooks check both and print the line to write. CI checks every commit of a pull request or of a push to `main`. Merge commits are not checked.
 
+A docs page is checked against the code at the commit its sources file names under `Checked:`. This lists the pages whose code changed since then, the most changed lines first:
+
+```bash
+python scripts/check_docs_sources.py --review
+```
+
+Changes of only comments, docstrings or blank lines don't count.
+
 ### Testing Your Changes
 
 **Unit tests**: Add to `tests/` directory
