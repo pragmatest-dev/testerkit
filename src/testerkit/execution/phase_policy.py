@@ -120,6 +120,11 @@ def requirements_for(
     return in_force
 
 
+def allows_stand_ins(phase: str) -> bool:
+    """Whether a run of *phase* may use mock instruments and automatic answers."""
+    return phase == DEVELOPMENT
+
+
 def check_phase_name(phase: str, project: ProjectConfig) -> None:
     """Refuse a phase that is neither ``development`` nor named under ``phases:``."""
     if phase == DEVELOPMENT or phase in project.phases:

@@ -267,6 +267,8 @@ class Layer:
     def _stated(self, error: ConfigError, within: str) -> str | None:
         """The profile's key for the step field *error* names, when its entry states it."""
         parts = (error.field or "").split(".")
+        if len(parts) == 2 and parts[0] == "roles" and parts[1] in self.profile.roles:
+            return error.field
         if len(parts) < 2 or parts[0] not in _LIST_WORDS:
             return None
         key, rest = f"{within}{parts[1]}", parts[2:]

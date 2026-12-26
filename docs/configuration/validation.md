@@ -73,7 +73,7 @@ A wrong setting in `testerkit.yaml` ends the check there, because the other file
 
 If a file fails, the command exits with code 1, so a script can stop on it. `--json` prints the result for a program to read, except after a mistake in an asset.
 
-**A run can still stop on a file that is OK.** The command doesn't find a `default_station` without a station file, for example, a limit that refers to a missing characteristic (a specified value of the part), or a profile that turns mocks on in a [phase](../profiles/phases.md) that refuses them.
+**A run can still stop on a file that is OK.** The command doesn't find a `default_station` without a station file, for example, a limit that refers to a missing characteristic (a specified value of the part), or a phase that refuses the run.
 
 ## Profile checks
 
@@ -91,6 +91,10 @@ A mistake that the sequence has without the profile is reported once, for the se
 The command also checks that the profile's `test_phase` is declared, and that its `fixture` and each of its `stations` has a file.
 
 For a profile without a `sequence:`, the command reads the project's test files and doesn't run them. A name under `steps:` that matches no test, or two tests, is a mistake, and so is a sweep of a name the test has no argument for. Reading doesn't show every test: a file that isn't valid Python, imports a test, or has a test class with a base class is read only in part. In a project with such a file, a name that matches no test is a `note:`, and the profile passes.
+
+The command reads the tests without pytest's settings. If a pytest configuration file sets `testpaths`, `python_files`, `python_classes` or `python_functions`, a name that matches no test, or two tests, is a `note:`, because pytest can find other tests than the command reads. A project that `testerkit init` made sets some of them. The command doesn't check a sweep of a test with `parametrize` `ids`.
+
+A profile with a `test_phase:` other than `development` gets a `note:` when it turns on mock instruments or `auto_confirm`, or gives a step `mocks:`. A run in that [phase](../profiles/phases.md) doesn't start with them. The command doesn't check the `mocks:` of a sequence or `mock: true` in a station.
 
 ## Refused values
 

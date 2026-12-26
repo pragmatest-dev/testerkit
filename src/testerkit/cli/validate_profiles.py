@@ -12,13 +12,14 @@ from typing import TYPE_CHECKING
 from testerkit.cli.validate_discovered import check_discovered
 from testerkit.config_errors import ConfigError, with_file
 from testerkit.copies import no_such_fixture, no_such_station
-from testerkit.execution.phase_policy import check_phase_name
+from testerkit.execution.phase_policy import allows_stand_ins, check_phase_name
 from testerkit.execution.profile_steps import (
     Layer,
     apply_profile_interface,
     check_profile,
     skip_effects,
 )
+from testerkit.execution.profiles import mock_instruments_default
 from testerkit.execution.sequence import (
     StepVectors,
     StepWarning,
@@ -106,7 +107,22 @@ def check_profile_file(
         found.warnings = of_sequence.warnings
     elif profile.steps:
         check_discovered(root, path, profile, found, on_file)
+    if project is not None:
+        found.previews += _stand_in_notes(profile, project)
     return found
+
+
+def _stand_in_notes(profile: ProfileConfig, project: ProjectConfig) -> list[str]:
+    """The mocks and automatic answers that the profile's phase does not run with."""
+    phase = profile.test_phase
+    if phase is None or allows_stand_ins(phase):
+        return []
+    on = ["mock instruments"] if mock_instruments_default(profile, project) else []
+    on += ["auto-confirm"] if profile.auto_confirm else []
+    on += [f"`steps.{key}.mocks`" for key, entry in profile.steps.items() if entry.mocks]
+    if not on:
+        return []
+    return [f"note: phase {phase!r} does not run with {', '.join(on)}"]
 
 
 def _against_sequence(

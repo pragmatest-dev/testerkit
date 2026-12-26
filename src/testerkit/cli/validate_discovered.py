@@ -4,6 +4,7 @@ project's tests, which are read and never run."""
 from __future__ import annotations
 
 import ast
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -31,6 +32,18 @@ if TYPE_CHECKING:
 # The one step each test is made into; its name is swapped for the test's in every answer.
 _STEP = "discovered_test"
 
+_CONFIG_FILES = (
+    "pytest.toml",
+    ".pytest.toml",
+    "pytest.ini",
+    ".pytest.ini",
+    "pyproject.toml",
+    "tox.ini",
+    "setup.cfg",
+)
+# Also found inside ``addopts``, as ``-o python_files=...``.
+_SETTING = re.compile(r"\b(testpaths|python_files|python_classes|python_functions)\s*[=:]")
+
 
 def check_discovered(
     root: Path,
@@ -56,17 +69,28 @@ def check_discovered(
             partial.append(file)
 
     tests = [t for t in static_tests(root, on_file=read) if not _nested(root, t[2])]
+    settings = _pytest_settings(root, on_file)
     ambiguous = ambiguous_keys(profile, tests)
-    found.errors += [
-        with_file(ambiguous_key_error(name, key, nodes), path) for key, nodes in ambiguous.items()
-    ]
+    for key, nodes in ambiguous.items():
+        error = ambiguous_key_error(name, key, nodes)
+        # pytest, so set up, can see fewer of them than reading does.
+        if settings:
+            found.previews.append(
+                f"note: {error.problem} that can be read, and pytest may see fewer "
+                f"({', '.join(settings)}); {error.fix}"
+            )
+        else:
+            found.errors.append(with_file(error, path))
     for key in unmatched_keys(profile, tests):
         error = no_test_error(name, key)
+        why = []
         if partial:
             unread = ", ".join(sorted(f.relative_to(root).as_posix() for f in partial))
-            found.previews.append(
-                f"note: {error.problem} that can be read; read only in part: {unread}"
-            )
+            why.append(f"read only in part: {unread}")
+        if settings:
+            why.append(f"pytest may find tests that are not read ({', '.join(settings)})")
+        if why:
+            found.previews.append(f"note: {error.problem} that can be read; {'; '.join(why)}")
         else:
             found.errors.append(with_file(error, path))
 
@@ -150,6 +174,27 @@ def _of_the_key(
         problem=f"profile {name!r}: {problem.removeprefix(f'profile {name!r}: ')}",
         fix=error.fix,
     )
+
+
+def _pytest_settings(root: Path, on_file: Callable[[Path | None], None]) -> list[str]:
+    """The settings that decide where pytest finds tests and what it calls them, as
+    ```name` in file``. Reading the tests honours none of them, and pytest's own reader of
+    them is private, so that one is written is all that is looked at."""
+    found: list[str] = []
+    for file_name in _CONFIG_FILES:
+        on_file(root / file_name)
+        try:
+            text = (root / file_name).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        written = [
+            m
+            for line in text.splitlines()
+            if line.lstrip()[:1] not in ("#", ";")
+            for m in _SETTING.findall(line)
+        ]
+        found += [f"`{name}` in {file_name}" for name in dict.fromkeys(written)]
+    return found
 
 
 def _nested(root: Path, test: str) -> bool:

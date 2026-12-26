@@ -428,7 +428,7 @@ def test_the_check_answers_as_collection_does(pytester: pytest.Pytester) -> None
             _check(pytester, counted)
         except ConfigError as exc:
             # Every fault of the table is the profile's: it names its file, or says its name.
-            whose = exc.file == path or "profile `p`" in exc.problem
+            whose = exc.file == path
             if result.ret == 0 or str(exc) not in out or not whose:
                 differ.append(f"{body}: check says {exc}; run: {out[-600:]}")
             continue

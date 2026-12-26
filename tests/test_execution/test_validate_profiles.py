@@ -358,3 +358,115 @@ def test_the_tests_of_a_project_inside_the_project_are_not_its_tests(tmp_path: P
     }
     result = _results(_project(tmp_path, files), "profiles/p.yaml")["profiles/p.yaml"]
     assert result.errors == []
+
+
+DISCOVERED = "steps:\n  check_vin: {skip: true}\n"
+NO_TEST = "matches no test"
+
+
+@pytest.mark.parametrize(
+    ("config", "text"),
+    [
+        ("pyproject.toml", '[tool.pytest.ini_options]\npython_functions = ["check_*"]\n'),
+        ("pytest.ini", "[pytest]\npython_files = check_*.py\n"),
+        ("tox.ini", "[pytest]\npython_classes = Check*\n"),
+        ("setup.cfg", "[tool:pytest]\ntestpaths = tests\n"),
+        ("pytest.ini", "[pytest]\naddopts = -o python_files=check_*.py\n"),
+    ],
+)
+def test_a_key_is_only_a_note_where_pytest_is_set_to_find_other_tests(
+    tmp_path: Path, config: str, text: str
+) -> None:
+    project = _project(tmp_path, {"profiles/p.yaml": DISCOVERED, config: text})
+    result = _results(project, "profiles/p.yaml")["profiles/p.yaml"]
+    assert result.errors == []
+    (note,) = result.previews
+    assert note.startswith("note: ") and NO_TEST in note and config in note
+
+
+def test_other_pytest_settings_leave_a_missing_test_a_problem(tmp_path: Path) -> None:
+    text = "[pytest]\n# python_files = check_*.py\naddopts = -q\nmarkers = slow\n"
+    project = _project(tmp_path, {"profiles/p.yaml": DISCOVERED, "pytest.ini": text})
+    (error,) = _results(project, "profiles/p.yaml")["profiles/p.yaml"].errors
+    assert NO_TEST in error
+
+
+def test_two_tests_of_a_name_are_only_a_note_where_pytest_is_set_up(tmp_path: Path) -> None:
+    files = {
+        "profiles/p.yaml": "steps:\n  test_vin: {skip: true}\n",
+        "other/test_other.py": TESTS,
+        "pyproject.toml": '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n',
+    }
+    result = _results(_project(tmp_path, files), "profiles/p.yaml")["profiles/p.yaml"]
+    assert result.errors == []
+    (note,) = result.previews
+    assert note.startswith("note: ") and "matches 2 tests" in note
+
+
+def test_a_kept_answer_is_given_up_when_the_pytest_settings_change(tmp_path: Path) -> None:
+    project = _project(tmp_path, {"profiles/p.yaml": DISCOVERED})
+    workspace = Workspace(project)
+    assert NO_TEST in str(workspace.check().problems)
+    (project / "pytest.ini").write_text("[pytest]\npython_functions = check_*\n")
+    assert workspace.check().problems == []
+
+
+PARAMETRIZED = textwrap.dedent(
+    """
+    import pytest
+
+    @pytest.mark.parametrize("load", [1, 2], ids=["light", "full"])
+    def test_load(load, temp=25, verify=None):
+        pass
+    """
+)
+
+
+@pytest.mark.parametrize("name", ["load", "temp", "zz"])
+def test_a_sweep_of_a_test_with_parametrize_ids_is_not_judged(tmp_path: Path, name: str) -> None:
+    files = {
+        "tests/test_load.py": PARAMETRIZED,
+        "profiles/p.yaml": f"steps:\n  test_load: {{sweeps: [{{{name}: [1, 2, 3]}}]}}\n",
+    }
+    result = _results(_project(tmp_path, files), "profiles/p.yaml")["profiles/p.yaml"]
+    assert (result.status, result.errors) == ("OK", [])
+    assert [v.total for v in result.vectors] == [None]
+
+
+def _notes(root: Path, profile: str, project: str = "name: demo\n") -> list[str]:
+    phases = "phases:\n  production: {}\n"
+    files = {"profiles/p.yaml": profile, "testerkit.yaml": project + phases}
+    result = _results(_project(root, files), "profiles/p.yaml")["profiles/p.yaml"]
+    assert result.errors == []
+    return [line for line in result.previews if "does not run with" in line]
+
+
+@pytest.mark.parametrize(
+    ("body", "named"),
+    [
+        ("mock_instruments: true\n", "mock instruments"),
+        ("auto_confirm: true\n", "auto-confirm"),
+        ("steps:\n  rail: {mocks: [{target: a.b, return_value: 1}]}\n", "steps.rail.mocks"),
+    ],
+)
+def test_a_stand_in_the_phase_refuses_is_a_note(tmp_path: Path, body: str, named: str) -> None:
+    (note,) = _notes(tmp_path, f"sequence: buck\ntest_phase: production\n{body}")
+    assert note.startswith("note: ") and "'production'" in note and named in note
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [
+        "sequence: buck\nmock_instruments: true\nauto_confirm: true\n",
+        "sequence: buck\ntest_phase: development\nmock_instruments: true\n",
+        "sequence: buck\ntest_phase: production\nmock_instruments: false\n",
+    ],
+)
+def test_no_note_where_the_run_accepts_the_stand_ins(tmp_path: Path, profile: str) -> None:
+    assert _notes(tmp_path, profile) == []
+
+
+def test_mocks_the_project_turns_on_are_noted_for_a_production_profile(tmp_path: Path) -> None:
+    project = "name: demo\nmock_instruments: true\n"
+    (note,) = _notes(tmp_path, "sequence: buck\ntest_phase: production\n", project)
+    assert "mock instruments" in note

@@ -25,6 +25,7 @@ from testerkit.execution._state import (
 )
 from testerkit.execution.connections import ConnectionResolutionError, marked_connections
 from testerkit.execution.phase_policy import (
+    allows_stand_ins,
     enforce_calibration,
 )
 from testerkit.execution.site_runner import is_orchestrator_mode
@@ -34,7 +35,6 @@ from testerkit.instruments.locks import ResourceMeta
 from testerkit.instruments.pool import InstrumentPool, served_roles
 from testerkit.instruments.route_manager import recover_switch_orphans
 from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
-from testerkit.models.project import DEVELOPMENT
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureConnection, FixtureDefinition, SwitchRoute
 from testerkit.pytest_plugin.helpers import (
@@ -286,7 +286,7 @@ def _refuse_mocked_role(config: pytest.Config, role: str, record: InstrumentReco
     if not record.mocked:
         return
     phase = phase_rules(config).rules_phase
-    if phase != DEVELOPMENT:
+    if not allows_stand_ins(phase):
         raise ConfigError(
             file=role_file(config, role),
             field=f"instruments.{role}",

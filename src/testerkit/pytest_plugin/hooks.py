@@ -5501,15 +5501,15 @@ class SequenceFile(pytest.File):
             profile_roles = [dict(profile.roles)] if profile is not None and profile.roles else []
             # What the sequence and the profile say about each step's skip (Y218 (60)).
             skip_by_path = skip_choices(profile_name, profile, sequence, self.path, load_called)
-            check_declared_roles(
-                sequence,
-                get_registered_instrument_roles(),
-                resolve_station_id(config) or "",
-                self.path,
-                profile_name,
-                profile.roles if profile is not None else None,
-            )
             with self._blaming():
+                check_declared_roles(
+                    sequence,
+                    get_registered_instrument_roles(),
+                    resolve_station_id(config) or "",
+                    self.path,
+                    profile_name,
+                    profile.roles if profile is not None else None,
+                )
                 check_declared_params(sequence, self.path)
                 check_requires(sequence, self.path)
             # A param the sequence itself loops never held for the whole run: each pass records it.

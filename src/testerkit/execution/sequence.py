@@ -1183,8 +1183,8 @@ def check_sequence(
         profile, profile_roles = layer.name, layer.profile.roles
         role_maps = [dict(profile_roles)] if profile_roles else []
         profiled_limits = {key: set(entry.limits) for key, entry in layer.profile.steps.items()}
-    check_declared_roles(sequence, station_roles, station, file, profile, profile_roles)
     with _blaming(layer):
+        check_declared_roles(sequence, station_roles, station, file, profile, profile_roles)
         check_declared_params(sequence, file)
         check_requires(sequence, file)
     check_calls(sequence, file)
@@ -1996,7 +1996,7 @@ def check_declared_roles(
         if role in mapping:
             raise ConfigError(
                 file=file,
-                field=key,
+                field=f"roles.{role}",
                 problem=(
                     f"`{role}` -> `{target}` (profile `{profile}` `roles:`) is not a role of "
                     f"station {station!r}"

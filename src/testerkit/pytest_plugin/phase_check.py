@@ -19,13 +19,13 @@ from testerkit.config_errors import ConfigError, ConfigWarning
 from testerkit.execution import _git
 from testerkit.execution._state import get_active_profile, get_active_profile_name
 from testerkit.execution.inline import inline_profile_path, load_inline_bodies
-from testerkit.execution.phase_policy import RequirementInForce
+from testerkit.execution.phase_policy import RequirementInForce, allows_stand_ins
 from testerkit.execution.sequence import load_called
 from testerkit.execution.site_runner import is_orchestrator_mode
 from testerkit.execution.sites import resolve_fixture_sites, site_label
 from testerkit.execution.uut_provider import CLIUUTProvider, UUTProviderError
 from testerkit.matching.service import band_findings
-from testerkit.models.project import DEVELOPMENT, Requirement
+from testerkit.models.project import Requirement
 from testerkit.models.sequence import CallStep
 from testerkit.prompts.core import auto_confirm_active
 from testerkit.pytest_plugin.helpers import (
@@ -70,7 +70,7 @@ def check_launch(
     rules.committed = not uncommitted
 
     problems = _serial_problems(config)
-    if rules.rules_phase != DEVELOPMENT:
+    if not allows_stand_ins(rules.rules_phase):
         problems += _mock_problems(session, running)
         if auto_confirm_active():
             problems.append(
