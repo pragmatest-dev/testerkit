@@ -299,7 +299,7 @@ def test_what_can_be_added(tmp_path: Path) -> None:
     assert actions == {"power_on": True, "wait_for": True, "volts_of": False, "helper_used": True}
     # itself, and one that leads back, are not offered
     assert [n for n, o in found.items() if o.kind == "call"] == ["other"]
-    assert found["question"].kind == "prompt"
+    assert found["prompt"].kind == "prompt"
     shown = [o.name for o in library.matching(library.offers(_sequence(ws)), "")]
     assert "volts_of" not in shown
     assert [o.name for o in library.matching(library.offers(_sequence(ws)), "volts")] == [
@@ -317,16 +317,16 @@ def test_an_empty_sequence_becomes_one_that_validates(tmp_path: Path) -> None:
     found = _offered(ws)
     assert _editor(ws).add(found["rail"]) == "rail"
     assert _editor(ws).add(found["rail"], after="rail") == "rail_2"
-    assert _editor(ws).add(found["question"], after="rail") == "question"
+    assert _editor(ws).add(found["prompt"], after="rail") == "prompt"
     assert _editor(ws).add(found["other"]) == "other"
-    assert _order(ws) == ["rail", "question", "rail_2", "other"]
+    assert _order(ws) == ["rail", "prompt", "rail_2", "other"]
     assert _editor(ws).add(found["power_on"], section="setup", after="rail") == "power_on"
     assert _editor(ws).add(found["wait_for"], section="cleanup", index=0) == "wait_for"
     content = _content(ws)
     assert list(content) == ["steps", "setup", "cleanup"]
     assert content["steps"][1]["prompt"] == {"message": "", "prompt_type": "confirm"}
-    assert [p.problem for p in ws.check().problems] == ["the question has no text"]
-    _editor(ws).ask_text("question", "Ready?")
+    assert [p.problem for p in ws.check().problems] == ["the prompt has no text"]
+    _editor(ws).ask_text("prompt", "Ready?")
     assert not ws.check().problems
     ws.save()
     assert load_sequence(tmp_path / "sequences/seq.yaml").main_word == "steps"

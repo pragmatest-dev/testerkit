@@ -583,7 +583,7 @@ class TestPromptShape:
                 "limit": {"nominal": "blue", "comparator": "EQ"},
             },
         )
-        assert "`blue` is not one of the question's choices" in msg
+        assert "`blue` is not one of the prompt's choices" in msg
 
     def test_text_nominal_on_a_number_prompt_errors(self):
         msg = _fail(
@@ -594,7 +594,7 @@ class TestPromptShape:
                 "limit": {"nominal": "x", "comparator": "EQ"},
             },
         )
-        assert "only judges a choice or text question" in msg
+        assert "only judges a choice or text prompt" in msg
 
 
 class TestPromptLoadErrors:
@@ -636,7 +636,7 @@ class TestPromptLoadErrors:
             "prompt": {"message": "m", "prompt_type": "choice", "choices": ["a", "b"]},
         }
         msg = _fail(SequenceConfig, {"id": "s", "steps": [step | {"auto_answer": "c"}]})
-        assert "stand-in answer 'c' is not one of the question's choices" in msg
+        assert "auto answer 'c' is not one of the prompt's choices" in msg
         _seq(step | {"auto_answer": "b"})
         _seq(step | {"auto_answer": {"param": "pick"}})
 
@@ -663,7 +663,7 @@ class TestAutoAnswerLoadErrors:
         prompt = {"message": "m", "prompt_type": "choice", "choices": ["a", "b"]}
         with pytest.raises(ValueError) as exc:
             self._effective({"prompts": {"p": prompt}, "auto_answers": {"p": "z"}})
-        assert "'z' is not one of the question's choices" in str(exc.value)
+        assert "'z' is not one of the prompt's choices" in str(exc.value)
         self._effective({"prompts": {"p": prompt}, "auto_answers": {"p": "a"}})
 
 

@@ -17,9 +17,9 @@ A grey `default …` is what holds without a value, **needed** marks an argument
 | `ttyUSB0` | the text |
 | `"12"`, `"vin"` | the text between the quotes |
 | `vin`, when the sequence has a param `vin` | the value of that param (the file gets `{param: vin}`) |
-| `answer of ask_threshold`, when an earlier step is that question | what it was answered (the file gets `{output: ask_threshold}`) |
+| `answer of ask_threshold`, when an earlier step is that prompt | what it was answered (the file gets `{output: ask_threshold}`) |
 
-`1, 2` is refused: write `[1, 2]`. So is `{…}`: put quotes around it to send it as text. A value of another type than the default holds **Save**. While a field has the focus, it lists the sequence's params and the answers of earlier questions.
+`1, 2` is refused: write `[1, 2]`. So is `{…}`: put quotes around it to send it as text. A value of another type than the default holds **Save**. While a field has the focus, it lists the sequence's params and the answers of earlier prompts.
 
 On the **Whole sequence** line, **Params** lists the sequence's own params, each with the steps that use it. **+ Add a param** takes a name and offers the arguments of the steps. **Remove** is refused while anything uses the param.
 

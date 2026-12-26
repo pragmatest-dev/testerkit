@@ -70,7 +70,7 @@ class SequenceEditorPage(HistoryPage):
         """Of the warnings of a step, those that say an argument gets no value."""
         self.left: dict[str, list[str]] = {}
         self.faults: dict[str, dict[str, str]] = {}
-        """What the check says of one field of a question, by step and field."""
+        """What the check says of one field of a prompt, by step and field."""
         self.ticked: set[str] = set()
         self.offers: dict[str, library.Offer] = {}
         """What can be added, by ``kind|ref``."""
@@ -580,7 +580,7 @@ class SequenceEditorPage(HistoryPage):
         name = key.partition("|")[2]
         if name:
             row = self.sequence.rows[name]
-            tabs = [("in", "Question" if row.kind == "prompt" else "Params")]
+            tabs = [("in", "Prompt" if row.kind == "prompt" else "Params")]
             if self._sweeps_of(row):
                 tabs.append(("swp", "Sweep"))
             if row.kind == "test":
@@ -798,7 +798,7 @@ class SequenceEditorPage(HistoryPage):
             self.on_panel(sync)
 
         text = text_field(
-            "Question",
+            "Prompt",
             asked.message,
             lambda v: self.apply(lambda e: e.ask_text(name, v)),
             placeholder="What should the operator do?",

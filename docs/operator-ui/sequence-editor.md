@@ -14,7 +14,7 @@ Picking a step opens it in the panel:
 |---|---|
 | Test | **Params**, **Sweep**, **Limits**, [**History**](sequence-editor-limits.md#past-readings), **Properties**, **YAML** |
 | Action, call step, whole sequence | **Params**, **Sweep**, **Properties**, **YAML** |
-| Question | **Question**, **Sweep**, **Properties**, **YAML** |
+| Prompt | **Prompt**, **Sweep**, **Properties**, **YAML** |
 
 A test or action with no argument to sweep has no **Sweep**. [Params and sweeps](sequence-editor-values.md) has the tabs that give values.
 
@@ -27,9 +27,9 @@ A sequence with no step shows **Add the first step**. **+ Add** on a heading, or
 | Tests | `test_*` functions, and `test_*` methods of `Test*` classes, in `tests/**/test_*.py` |
 | Actions | Other functions of those files that take a fixture or a station role, and those a sequence already runs as an `action:`. The search also finds the rest, except names that start with `_` |
 | Sequences | The sequence files of the same folder that load and don't call this one |
-| Operator | A question |
+| Operator | A prompt |
 
-The grey text is the first line of the docstring (of `description:` for a sequence), and **used** marks what the sequence already runs. The new step is named after what it runs, with `_2`, `_3` when the name is taken. It goes after the picked step of that list, else at the list's end. A question starts as a confirm with no text, which holds **Save** until you write it.
+The grey text is the first line of the docstring (of `description:` for a sequence), and **used** marks what the sequence already runs. The new step is named after what it runs, with `_2`, `_3` when the name is taken. It goes after the picked step of that list, else at the list's end. A new step's name starts with `prompt`. A prompt starts as a confirm with no text, which holds **Save** until you write it.
 
 ## Ordering, renaming and removing
 
@@ -41,7 +41,7 @@ The grey text is the first line of the docstring (of `description:` for a sequen
 
 A rename, a delete and another test follow through to every place that names the step, as one change that **Undo** takes back: `requires:`, `{output:}`, the sequence's `auto_answers:`, and the `steps:` of each profile that runs the sequence, itself or through a call. The line under the list names each profile that changed, and every comment it lost.
 
-## Question
+## Prompt
 
 The first field is the text the operator is asked. A `{name}` in it is filled from the step's params and sweeps. Then you pick the kind of answer:
 
@@ -54,7 +54,7 @@ The first field is the text the operator is asked. A `{name}` in it is filled fr
 
 Changing the kind drops what the new kind can't have; the note names it. A choice such as `off`, `yes` or `007` stays text. A limit that these fields can't hold, such as a nominal with a tolerance, a `characteristic:` or `NE`, shows **Judged by the limit in the file.** and is edited in the file, as are `auto_answer:` and the timeout.
 
-A question with no text, a choice question with no choices, and a judged question with no right answer or no limit hold **Save**. So does a `low` above `high`, and an `auto_answer:` that no longer fits the question.
+A prompt with no text, a choice prompt with no choices, and a judged prompt with no right answer or no limit hold **Save**. So does a `low` above `high`, and an `auto_answer:` that no longer fits the question.
 
 ## Properties
 

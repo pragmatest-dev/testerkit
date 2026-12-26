@@ -20,7 +20,7 @@ from testerkit.ui.editor.values import as_list, as_map
 
 _LISTS = ("setup", "steps", "main", "cleanup")
 # what a dropped key is called on the page, where it is not the key itself
-_DROPPED = {"timeout_seconds": "timeout", "auto_answers": "stand-in answers"}
+_DROPPED = {"timeout_seconds": "timeout", "auto_answers": "auto answers"}
 
 
 def answers_of(step: dict[str, Any]) -> list[str]:
@@ -67,7 +67,7 @@ def keys_in_step(step: dict[str, Any], fits: Fits, dropped: list[str]) -> Iterat
             "params": (fits.arguments, "params"),
             "limits": (fits.limits, "limits"),
             "roles": (fits.roles, "roles"),
-            "auto_answers": (fits.prompts, "stand-in answers"),
+            "auto_answers": (fits.prompts, "auto answers"),
         }.get(key, (None, ""))
         if key == "sweeps" and fits.sweeps is not None:
             layers = [

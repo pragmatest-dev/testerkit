@@ -36,7 +36,7 @@ Comments in the file are kept. When a change has to remove one, the note says wh
 
 A file that you edit elsewhere and that has no unsaved changes is read again when the page is opened, when it gets the focus and before a change. A line says so, and the undo steps of that file go with it.
 
-A file with unsaved changes keeps them. A line says that it changed on disk, and **Save** is refused until you press **Read it again**. That drops your changes to that file alone, after a question.
+A file with unsaved changes keeps them. A line says that it changed on disk, and **Save** is refused until you press **Read it again**. That drops your changes to that file alone, after you confirm.
 
 ## Refused values
 

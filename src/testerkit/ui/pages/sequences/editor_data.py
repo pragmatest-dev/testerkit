@@ -681,7 +681,7 @@ class Editor(SequenceSweepEdits, LimitEdits):
     # -- questions
 
     def _ask(self, step: str, label: str, change: Callable[[dict[str, Any]], None]) -> None:
-        """Change a step's question. The one-line form stays while only the text changes."""
+        """Change a step's prompt. The one-line form stays while only the text changes."""
         path, own = self._at(step)
         held = own.get("prompt")
         was = question.written(own)
@@ -698,10 +698,10 @@ class Editor(SequenceSweepEdits, LimitEdits):
         self.commit(label, edits)
 
     def ask_text(self, step: str, text: str) -> None:
-        self._ask(step, f"{step}: question changed", lambda q: q.update(message=text))
+        self._ask(step, f"{step}: prompt changed", lambda q: q.update(message=text))
 
     def ask_kind(self, step: str, kind: str) -> None:
-        """Make the question one of another kind, and say what that kind cannot keep."""
+        """Make the prompt one of another kind, and say what that kind cannot keep."""
         found = question.written(self._at(step)[1])
         if kind == str(found.get("prompt_type") or "confirm"):
             return
@@ -743,7 +743,7 @@ class Editor(SequenceSweepEdits, LimitEdits):
             limit = as_map(asked.get("limit"))
             if unit == str(asked.get("unit") or limit.get("unit") or ""):
                 return
-            limit.pop("unit", None)  # the question's unit is the limit's
+            limit.pop("unit", None)  # the prompt's unit is the limit's
             if unit:
                 asked["unit"] = unit
             else:
@@ -976,7 +976,7 @@ class Editor(SequenceSweepEdits, LimitEdits):
         return too
 
     def _answers(self, name: str) -> bool:
-        """Whether the sequence's ``auto_answers:`` holds a stand-in for the question
+        """Whether the sequence's ``auto_answers:`` holds an auto answer for the prompt
         ``name``."""
         return "prompt" in self.sequence.steps[name] and name in as_map(
             self.own.get("auto_answers")

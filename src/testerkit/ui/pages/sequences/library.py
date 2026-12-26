@@ -43,12 +43,12 @@ class Offer(BaseModel):
     """Whether the list shows it unsearched."""
 
 
-QUESTION = Offer(kind="prompt", name="question", doc="confirm, choose, type")
+QUESTION = Offer(kind="prompt", name="prompt", doc="confirm, choose, type")
 
 
 def offers(sequence: Sequence) -> list[Offer]:
     """Everything that can be added to the sequence, tests first, then actions, sequences
-    and the question."""
+    and the prompt."""
     used: dict[str, int] = {}
     for step in sequence.steps.values():
         for key in ("test", "action", "sequence"):

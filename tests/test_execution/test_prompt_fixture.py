@@ -80,7 +80,7 @@ def test_ask_auto_confirm_without_a_stand_in_is_a_config_error(
         ask(PromptConfig(message="m", prompt_type="choice", choices=["a", "b"]))
     with pytest.raises(ConfigError, match="no stand-in answer"):
         ask(PromptConfig(message="m", prompt_type="text"))
-    with pytest.raises(ConfigError, match="not one of the question's choices"):
+    with pytest.raises(ConfigError, match="not one of the prompt's choices"):
         ask(PromptConfig(message="m", prompt_type="choice", choices=["a"]), stand_in="z")
 
 

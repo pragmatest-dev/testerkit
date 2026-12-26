@@ -1,4 +1,4 @@
-"""The sequence editor's Question tab: what a question shows, and what setting it writes.
+"""The sequence editor's Prompt tab: what a prompt shows, and what setting it writes.
 
 The projects here are temporary and hold no run history, so no daemon starts.
 """
@@ -69,7 +69,7 @@ def test_a_question_without_text_is_refused_with_one_message(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, prompt: str
 ) -> None:
     write_project(pytester, f"steps:\n  - name: q\n    prompt: {prompt}\n")
-    said = "the question has no text"
+    said = "the prompt has no text"
     with pytest.raises(ConfigError) as loaded:
         load_sequence(pytester.path / "sequences/buck.yaml")
     assert loaded.value.problem == said
@@ -84,15 +84,15 @@ def test_a_question_without_text_is_refused_with_one_message(
 @pytest.mark.parametrize(
     ("prompt", "said"),
     [
-        ("prompt_type: choice", "a choice question has nothing to choose from"),
+        ("prompt_type: choice", "a choice prompt has nothing to choose from"),
         (
             "prompt_type: choice, choices: [a], limit: {}",
-            "the question is judged but has no right answer",
+            "the prompt is judged but has no right answer",
         ),
-        ("prompt_type: number, limit: {}", "the question is judged but its limit is empty"),
+        ("prompt_type: number, limit: {}", "the prompt is judged but its limit is empty"),
         (
             "prompt_type: number, unit: V, limit: {}",
-            "the question is judged but its limit is empty",
+            "the prompt is judged but its limit is empty",
         ),
     ],
 )
@@ -130,7 +130,7 @@ def test_each_kind_survives_a_save_and_a_second_open(tmp_path: Path) -> None:
 def test_text_is_written_and_a_blank_one_holds_save(tmp_path: Path) -> None:
     ws = _ws(tmp_path)
     _editor(ws).ask_text("lid", "")
-    assert _problems(ws) == ["the question has no text"]
+    assert _problems(ws) == ["the prompt has no text"]
     _editor(ws).ask_text("lid", "Close it.")
     assert _prompt(ws, "lid") == "Close it."
 
@@ -191,20 +191,20 @@ def test_a_right_answer_goes_with_its_choice(tmp_path: Path) -> None:
     editing.ask_choices("lamp", "amber, red")
     assert editing.said == "Choices changed. Dropped: right answer"
     assert _prompt(ws, "lamp")["limit"] == {}  # still judged: it asks for the answer
-    assert _problems(ws) == ["the question is judged but has no right answer"]
+    assert _problems(ws) == ["the prompt is judged but has no right answer"]
     editing.ask_right("lamp", "red")
     assert _prompt(ws, "lamp")["limit"] == {"nominal": "red"}
 
 
-_STAND_IN = "'lamp': the stand-in answer 'green' is not one of the question's choices"
+_AUTO_ANSWER = "'lamp': the auto answer 'green' is not one of the prompt's choices"
 
 
-def test_a_stand_in_that_no_longer_fits_is_reported(tmp_path: Path) -> None:
+def test_an_auto_answer_that_no_longer_fits_is_reported(tmp_path: Path) -> None:
     ws = _ws(tmp_path)
     editing = _editor(ws)
     editing.ask_judged("lamp", False)
     editing.ask_choices("lamp", "amber, red")
-    assert _problems(ws) == [_STAND_IN]
+    assert _problems(ws) == [_AUTO_ANSWER]
 
 
 def test_judge_it_and_the_bounds(tmp_path: Path) -> None:
@@ -254,7 +254,7 @@ def _root() -> None:
     ui.label("root")
 
 
-async def test_the_question_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_prompt_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_ui.test_editor_part_page import _press, _spec_row, _type
 
     ws = _ws(tmp_path)
@@ -264,10 +264,10 @@ async def test_the_question_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         ui.page("/sequences/{sequence_id}/edit")(editor.sequence_editor_page)
         await user.open("/sequences/seq/edit?select=s|lid")
         await user.should_see("Recorded, not judged.", retries=100)
-        _type(user, "Question", "")
-        await user.should_see("the question has no text", retries=100)
-        assert "tk-need" in _spec_row(user, "Question").classes
-        _type(user, "Question", "Lamp?")
+        _type(user, "Prompt", "")
+        await user.should_see("the prompt has no text", retries=100)
+        assert "tk-need" in _spec_row(user, "Prompt").classes
+        _type(user, "Prompt", "Lamp?")
         _press(user, "Choose")
         await user.should_see("Judge it?", retries=50)
         _type(user, "Choices", "on, off")

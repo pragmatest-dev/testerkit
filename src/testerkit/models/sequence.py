@@ -547,8 +547,8 @@ def check_stand_in(owner: str, prompt: PromptConfig, answer: Any) -> None:
         except ValueError:
             raise ConfigError(
                 field=f"{_LIST_WORD.get()}.{owner}",
-                problem=f"{owner!r}: the stand-in answer {answer!r} is not a number",
-                fix="give the number question a number, or a `{param: name}`",
+                problem=f"{owner!r}: the auto answer {answer!r} is not a number",
+                fix="give the number prompt a number, or a `{param: name}`",
             ) from None
         return
     if prompt.prompt_type != "choice" or not prompt.choices:
@@ -556,9 +556,7 @@ def check_stand_in(owner: str, prompt: PromptConfig, answer: Any) -> None:
     if answer not in prompt.choices:
         raise ConfigError(
             field=f"{_LIST_WORD.get()}.{owner}",
-            problem=(
-                f"{owner!r}: the stand-in answer {answer!r} is not one of the question's choices"
-            ),
+            problem=(f"{owner!r}: the auto answer {answer!r} is not one of the prompt's choices"),
             fix=f"use one of: {', '.join(prompt.choices)}",
         )
 

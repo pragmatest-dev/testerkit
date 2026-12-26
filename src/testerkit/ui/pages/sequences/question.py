@@ -1,7 +1,4 @@
-"""A question of a step, as the Question tab shows it. No UI code here.
-
-The file says ``prompt:``; the page says question.
-"""
+"""A prompt of a step, as the Prompt tab shows it. No UI code here."""
 
 from __future__ import annotations
 
