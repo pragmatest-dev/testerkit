@@ -74,13 +74,12 @@ def limit_strip_svg(
     def x(value: float) -> float:
         return min(max((value - left) / ((right - left) or 1.0) * _WIDTH, 0), _WIDTH)
 
-    inside, outside = "", ""
+    ticks: dict[str, bool] = {}  # one for each place, however many readings stand there
     for value in readings:
         at = f"{x(value):.2f}"
-        if _outside(value, low, high):
-            outside += f"M{at} 1V{height - 1}"
-        else:
-            inside += f"M{at} 4V{height - 4}"
+        ticks[at] = ticks.get(at, False) or _outside(value, low, high)
+    inside = "".join(f"M{at} 4V{height - 4}" for at, out in ticks.items() if not out)
+    outside = "".join(f"M{at} 1V{height - 1}" for at, out in ticks.items() if out)
     start = x(low) if low is not None else 0.0
     end = x(high) if high is not None else float(_WIDTH)
     fixed = 'vector-effect="non-scaling-stroke"'
@@ -110,7 +109,7 @@ def limit_strip_svg(
         sides = (("low", low), ("high", high))
         said = ", ".join(f"{side} {value:g}" for side, value in sides if value is not None)
         name = f"Limits: {said}"
-    if unjudged and middle is not None:
+    if unjudged and (readings or middle is not None):
         name = f"Past readings: {len(readings)} readings, no limits"
     return (
         f'<svg width="100%" height="{height}" viewBox="0 0 {_WIDTH} {height}" '

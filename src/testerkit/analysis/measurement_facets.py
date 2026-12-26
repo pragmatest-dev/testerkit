@@ -182,9 +182,10 @@ class ParametricRow(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _coerce_group(cls, data: object) -> object:
-        if isinstance(data, dict) and "group" in data and data["group"] is not None:
+        if isinstance(data, dict) and "group" in data:
             data = dict(data)
-            data["group"] = str(data["group"])
+            # a column that holds nothing for a row groups it under ""
+            data["group"] = "" if data["group"] is None else str(data["group"])
         return data
 
 

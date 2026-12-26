@@ -70,7 +70,7 @@ there are and how many have no limit. The first line is the whole sequence; when
 says how often every step runs, such as **repeats × 3**. Picking a
 step opens it in the panel. A test, an action, a call step and the whole sequence have
 **Params**, **Sweep**, **Properties** and **YAML** (a test or action with no argument to sweep has no
-**Sweep**); a test has **Limits** too; a question has **Question** in the place of
+**Sweep**); a test has **Limits** and [**History**](#past-readings) too; a question has **Question** in the place of
 **Params**. A
 sequence with no step shows **Add the first step** in place of the three headings.
 
@@ -279,6 +279,34 @@ cells are not typed in, and the panel says where to change it.
 
 A `low` above `high` is written, marks both fields and holds **Save**. On a narrow window
 the limits are edited in the panel, and the list shows a summary.
+
+### Past readings
+
+Under each limit on the **Limits** tab, and on the **History** tab, the panel shows what earlier
+runs of this sequence recorded in the step: one mark for each run on a strip, a mark outside
+the limit drawn taller and in the fail colour. A step or measurement with no past reading shows
+no number. The History tab then says **No readings yet. They appear after the first run.**
+
+**Would fail 3 of the last 240 units** is what the limit in the field would do to the newest run
+of each serial number; a run that names no serial number counts as a unit of its own. It
+follows the limit when you leave the field or press **Enter**. A swept step counts each run by
+its vector with the least room to the limit. The line on the Limits tab opens History.
+
+The History tab lists up to five units: those that would fail, newest first, else those closest
+to the limit. Each serial number opens its run in [Results](results/detail.md). After a change,
+**saved limit:** gives the number that the limit in the files fails, and a unit that only the
+new limit fails says **passed before**.
+
+Some readings are shown and not judged: where the limit has bands, is calculated, is set in the
+call or differs between parts, and where the value is only recorded. The History tab gives their
+range.
+
+Readings in another unit are converted to the limit's unit, and left out when the two do not
+compare. Runs on simulated instruments count like any other. The readings are read in the
+background when you open a step, and again when a run ends. When there are too many to read,
+the panel says **too many readings to show here**, and when they cannot be read,
+**Past results cannot be read.** Readings of a renamed step or sequence, and of a measurement
+whose name has `*` or `?`, are not found.
 
 **Skipping.** A text under **Skip reason** skips the step and records the text; `true`
 skips it with no reason. An empty field runs the step.

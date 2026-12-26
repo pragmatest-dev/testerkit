@@ -12,13 +12,11 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from testerkit.analysis.measurement_facets import FieldRef, FieldRole, FilterSet
 from testerkit.analysis.measurements_query import MeasurementsQuery
-from testerkit.config_errors import ConfigError
-from testerkit.models.names_and_units import project_names_and_units, resolve_unit
+from testerkit.ui.editor.readings import ALL
 
 logger = logging.getLogger(__name__)
 
 SHOWN = 140  # the newest readings a strip draws
-_ALL = 100_000  # an answer this long may have left newer readings out
 _SCALARS = ("scalar:int", "scalar:float", "scalar:str", "scalar:bool")
 
 
@@ -66,18 +64,18 @@ def past_readings(
                     x="measurement_timestamp",
                     group_by="step_path",
                     filters=filters,
-                    limit=_ALL,
+                    limit=ALL,
                 )
                 united = query.parametric(
                     y=value,
                     x="step_path",
                     group_by="measurement_unit",
                     filters=filters,
-                    limit=_ALL,
+                    limit=ALL,
                 )
             except ValidationError:  # a reading without a unit: which unit is unknown
                 continue
-            if len(timed) >= _ALL or len(united) >= _ALL:
+            if len(timed) >= ALL or len(united) >= ALL:
                 continue
             recorded = _recorded(query, value, types, filters)
             alone = Counter((str(row.x), row.y) for row in timed)
@@ -124,9 +122,9 @@ def _recorded(
                 x=FieldRef.input(name, value_type),
                 group_by="measurement_timestamp",
                 filters=filters,
-                limit=_ALL,
+                limit=ALL,
             )
-            if len(rows) >= _ALL:
+            if len(rows) >= ALL:
                 continue
             for row in rows:
                 if not isinstance(row.x, (int, float, str)):
@@ -138,18 +136,3 @@ def _recorded(
     for key, name in torn:
         found[key].pop(name, None)
     return found
-
-
-def converted(values: list[float], unit: str, shown: str) -> list[float]:
-    """``values`` in ``unit`` as numbers of ``shown``; none when the two do not compare."""
-    if unit == shown or not unit:
-        return values
-    names = project_names_and_units()
-    try:
-        recorded, wanted = resolve_unit(unit, names), resolve_unit(shown, names)
-    except ConfigError:
-        return []
-    if recorded.base != wanted.base:
-        return []
-    factor = 10.0 ** (recorded.exponent - wanted.exponent)
-    return [float(f"{value * factor:.12g}") for value in values]

@@ -20,6 +20,7 @@ from testerkit.editing import Workspace
 from testerkit.ui.editor import session
 from testerkit.ui.editor.dialogs import yaml_html
 from testerkit.ui.editor.marks import Window, condition_chart_svg, limit_strip_svg
+from testerkit.ui.editor.readings import converted
 from testerkit.ui.pages.parts import editor, readings
 from testerkit.ui.pages.parts import editor_data as data
 
@@ -420,9 +421,9 @@ def test_past_readings_are_used_only_when_their_spec_is_certain(
     assert {k: (u, [r.value for r in v]) for k, (u, v) in found.items()} == {
         "rail": ("V", [3.29, 3.31])
     }
-    assert readings.converted([2000.0], "mV", "V") == [2.0]
-    assert readings.converted([1.0], "A", "V") == []
-    assert readings.converted([1.0], "widgets", "V") == []
+    assert converted([2000.0], "mV", "V") == [2.0]
+    assert converted([1.0], "A", "V") == []
+    assert converted([1.0], "widgets", "V") == []
 
 
 # -- the page ------------------------------------------------------------------

@@ -34,8 +34,8 @@ from testerkit.ui.editor.page import open_page
 from testerkit.ui.editor.values import UNITS, as_map, count_text, unit_text
 from testerkit.ui.pages.sequences import editor_data as data
 from testerkit.ui.pages.sequences import library, params, question, sweeps
+from testerkit.ui.pages.sequences.history_ui import HistoryPage
 from testerkit.ui.pages.sequences.kept import Kept
-from testerkit.ui.pages.sequences.sweeps_ui import SweepPage
 
 _GROUPS = {"test": "Tests", "action": "Actions", "call": "Sequences", "prompt": "Operator"}
 _RUNS = {"test": "Test", "action": "Action", "call": "Sequence"}
@@ -44,7 +44,7 @@ _NOTHING = "Nothing in this project matches. A step can only run something that 
 _SEARCH = "Search tests, actions and sequences"
 
 
-class SequenceEditorPage(SweepPage):
+class SequenceEditorPage(HistoryPage):
     kind = "sequence"
     folder = "sequences"
     route = "/sequences"
@@ -100,6 +100,7 @@ class SequenceEditorPage(SweepPage):
         )
         self.offers = {f"{o.kind}|{o.ref}": o for o in library.offers(self.sequence)}
         self.ticked &= set(self.sequence.steps)
+        self._keep_saved()
 
     def ask(self) -> CheckResult:
         return self.ws.check()
@@ -563,7 +564,7 @@ class SequenceEditorPage(SweepPage):
             if self._sweeps_of(row):
                 tabs.append(("swp", "Sweep"))
             if row.kind == "test":
-                tabs.append(("lim", "Limits"))
+                tabs += [("lim", "Limits"), ("hist", "History")]
             bodies = self.show(
                 name,
                 [*tabs, ("prop", "Properties")],
@@ -582,6 +583,9 @@ class SequenceEditorPage(SweepPage):
             if "lim" in bodies:
                 with bodies["lim"]:
                     self._limits_panel(row)
+            if "hist" in bodies:
+                with bodies["hist"]:
+                    self._history_panel(row)
             with bodies["prop"]:
                 self._step_panel(row)
         else:

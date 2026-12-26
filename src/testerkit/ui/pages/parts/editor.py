@@ -22,6 +22,7 @@ from testerkit.ui.editor.controls import Field
 from testerkit.ui.editor.elements import el, hit, set_choice, set_content, used_by
 from testerkit.ui.editor.marks import Window, condition_chart_svg, limit_strip_svg
 from testerkit.ui.editor.page import EditorPage, open_page
+from testerkit.ui.editor.readings import converted
 from testerkit.ui.editor.values import UNITS
 from testerkit.ui.pages.parts import editor_data as data
 from testerkit.ui.pages.parts import readings
@@ -171,7 +172,7 @@ class PartEditorPage(EditorPage):
             spec = self.part.entries("characteristics")[row.name]
             self._placed[row.name] = data.readings_by_row(spec, found)
         values = self._placed[row.name].get(row.index, [])[-readings.SHOWN :]
-        return readings.converted(values, recorded, row.unit)
+        return converted(values, recorded, row.unit)
 
     # -- the lists -------------------------------------------------------------
 

@@ -101,6 +101,9 @@ class Measure(BaseModel):
     judged: bool = True
     bad: bool = False
     """Whether low is above high."""
+    bound: Limit | None = None
+    """What judges a reading, where one limit does it: not with bands, a calculated limit, one
+    set in the call, different numbers per part, or a value only recorded."""
     spec: str = ""
     nominal: str = ""
     tolerance: str = ""
@@ -279,7 +282,7 @@ def _measure(
     below = [f"{layer}: {_words(said)}" for (layer, _), said in zip(lower, shown)]
     line = _line(name, found, judged)
     if not judged:  # the row says so in place of any numbers
-        found = {**found, "text": UNJUDGED, "typed": False}
+        found = {**found, "text": UNJUDGED, "typed": False, "bound": None}
     pending = sequence.unwritten.forms.get((step, name), "")
     held = sequence.unwritten.nominals.get((step, name), {})
     if held:
@@ -385,9 +388,10 @@ def _describe(sequence: Sequence, raw: Any, test_char: str | None, name: str) ->
     if compared or tightened or values.get("text"):
         text = values.get("text") or _entry_words(entry, said)
         found = {**values, "text": text, "form": "text", "written": written}
-        return found | {"raw_unit": unit, "unit": said}
+        return found | {"raw_unit": unit, "unit": said, "bound": _judging(limit)}
     found = {**values, "written": written, "form": "nom" if nominal else "range", **number_of}
     found |= {"typed": True, "raw_unit": unit, "spec": str(entry.characteristic or "")}
+    found["bound"] = _judging(limit)
     if entry.tolerance_abs is not None:  # only the file changes it
         found |= {"text": _entry_words(entry, said), "typed": False}
     return found
@@ -437,6 +441,7 @@ def _written(raw: Any) -> list[str]:
 def _from_part(sequence: Sequence, entry: MeasurementLimitConfig, char: str) -> dict[str, Any]:
     """The numbers when every part with this spec gives the same; else each part's."""
     found: dict[str, set[tuple[tuple[str, str], ...]]] = {}
+    bounds: dict[tuple[tuple[str, str], ...], Limit] = {}
     for part in sequence.project.parts:
         spec = part.characteristics.get(char)
         if spec is None:
@@ -447,7 +452,10 @@ def _from_part(sequence: Sequence, entry: MeasurementLimitConfig, char: str) -> 
             alone = part.model_copy(update={"characteristics": {char: one}})
             asked = entry.model_copy(update={"characteristic": char})
             limit = _resolved(asked, PartContext(alone), char)
-            answers.add(tuple(_numbers(limit, "").items()) if limit else ())
+            answer = tuple(_numbers(limit, "").items()) if limit else ()
+            answers.add(answer)
+            if limit:
+                bounds[answer] = limit
         found[part.id or ""] = answers
     beside = ", ".join(
         f"{key}: {_num(value)}" for key in _OVERRIDES if (value := getattr(entry, key)) is not None
@@ -455,12 +463,16 @@ def _from_part(sequence: Sequence, entry: MeasurementLimitConfig, char: str) -> 
     if entry.comparator not in (None, Comparator.GELE):
         beside = ", ".join(x for x in (beside, f"comparator: {entry.comparator.value}") if x)
     unit = entry.unit or _raw_unit(sequence, char)
-    base = {"form": "part", "source": "part", "spec": char, "beside": beside, "raw_unit": unit}
+    base: dict[str, Any] = {
+        "form": "part", "source": "part", "spec": char, "beside": beside, "raw_unit": unit
+    }  # fmt: skip
     # a guardband or another comparator is changed in the file, not over its numbers
     locked = entry.guardband_pct is not None or entry.comparator not in (None, Comparator.GELE)
     different = {answer for answers in found.values() for answer in answers}
     if len(different) == 1 and () not in different:
-        values = dict(different.pop())
+        answer = different.pop()
+        base["bound"] = _judging(bounds[answer])
+        values = dict(answer)
         unit = values.get("unit", "")
         base |= {**values, "typed": not locked}
         if "text" in values:
@@ -494,6 +506,22 @@ def _resolved(
         return resolve_limit_config(entry, spec_ctx=spec_ctx, params={}, test_char=char)
     except (ConfigError, ValueError, TypeError):
         return None
+
+
+def _judging(limit: Limit) -> Limit | None:
+    """``limit`` where it can judge a reading: a text answer judges no number."""
+    return None if isinstance(limit.nominal, str) else limit
+
+
+def said(m: Measure) -> str:
+    """The limit of a measurement in a few words."""
+    if m.text:
+        return m.text
+    if m.low and m.high:
+        return f"{m.low} to {m.high} {m.unit}".strip()
+    if m.low or m.high:
+        return f"{'≤' if m.high else '≥'} {m.high or m.low} {m.unit}".strip()
+    return "no limit"
 
 
 def _num(value: Any) -> str:

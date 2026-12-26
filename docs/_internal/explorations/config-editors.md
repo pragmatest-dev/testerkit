@@ -205,6 +205,13 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   line. With 50 steps, one with 3 loops, a typed list is drawn in 0.29 s median, 0.33 s worst (write
   54 ms, refusal check 15 ms, read 31 ms, draw 72 ms, rest about 100 ms); its new count follows at
   0.46 s. The counts of all 37 sweeps in the docs and examples match `pytest --collect-only`.
+- 2026-12-26: package 9 built: past readings under a limit and on the History tab. The kit gained
+  `ui/editor/readings.py` (converting units, the longest answer read, listening for ended runs), shared
+  with the part editor. A strip now draws one tick for each place, however many readings stand there.
+  `ParametricRow` groups an empty column under "", which the sequence filter of the readings needs.
+  With 240 runs of 5 steps the queries of a step take 0.04 s (0.13 s for a step of 3 vectors); with 50
+  steps a typed limit shows its new count in 0.16 to 0.27 s. Also corrected from package 7: the words
+  for uneven lists, **repeats × 3** and **needs a value**.
 
 ## Log
 

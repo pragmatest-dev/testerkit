@@ -18,6 +18,8 @@ import pytest
 from testerkit.analysis import measured_names
 from testerkit.data.event_store import EventStore
 from testerkit.prompts.relay import OpenDialogs
+from testerkit.ui.editor import readings as editor_readings
+from testerkit.ui.pages.sequences import readings
 from testerkit.ui.shared import dialogs as dialogs_module
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -36,6 +38,27 @@ def _no_past_names(monkeypatch: pytest.MonkeyPatch) -> None:
     """The sequence editor asks past results for the names a step has recorded; a temporary
     project has none, and asking would start a daemon."""
     monkeypatch.setattr(measured_names, "recorded_names", lambda *_args, **_kwargs: [])
+
+
+class _NoPast:
+    """A store that holds no past readings."""
+
+    def __enter__(self) -> _NoPast:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
+    def measurement_identities(self) -> list[object]:
+        return []
+
+
+@pytest.fixture(autouse=True)
+def _no_past_readings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sequence editor reads past readings and listens for ended runs; a temporary
+    project has none, and either would start a daemon."""
+    monkeypatch.setattr(readings, "MeasurementsQuery", _NoPast)
+    monkeypatch.setattr(editor_readings, "watch_runs", lambda _refresh: None)
 
 
 @pytest.fixture(autouse=True)

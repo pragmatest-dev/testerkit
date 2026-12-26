@@ -55,6 +55,9 @@ from testerkit.ui.pages.sequences.limits import (
     flow,
     measures,
 )
+from testerkit.ui.pages.sequences.limits import (
+    said as limit_words,
+)
 from testerkit.ui.pages.sequences.references import (
     Fits,
     Profiles,
@@ -455,14 +458,7 @@ def summary(row: Row) -> str:
         said = count_text(len(row.measures), "measurement")
         bare = sum(m.text == UNJUDGED or not (m.low or m.high or m.text) for m in row.measures)
         return f"{said}, {bare} without limit" if bare else said
-    [m] = row.measures
-    if m.text:
-        return m.text
-    if m.low and m.high:
-        return f"{m.low} to {m.high} {m.unit}".strip()
-    if m.low or m.high:
-        return f"{'≤' if m.high else '≥'} {m.high or m.low} {m.unit}".strip()
-    return "no limit"
+    return limit_words(row.measures[0])
 
 
 def short_warnings(step: str, found: Listed[StepWarning]) -> list[str]:

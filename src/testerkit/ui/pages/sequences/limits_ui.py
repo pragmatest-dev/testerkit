@@ -216,8 +216,7 @@ class LimitsPage(EditorPage):
             elif m.shown_form == "text":
                 for line in m.written:
                     why(line).classes("tk-mono")
-            if m.low or m.high:
-                limit_strip(_number(m.low), _number(m.high))
+            self._past_block(step, m)
             for note in m.notes:
                 line = why(note)
                 if note == m.unknown:
@@ -225,6 +224,11 @@ class LimitsPage(EditorPage):
             if m.source in ("test", "sequence") and not (m.own or m.pending):
                 _shade(why(m.line), m)
             self._layers(step, m)
+
+    def _past_block(self, step: str, m: data.Measure) -> None:
+        """The strip under a limit."""
+        if m.low or m.high:
+            limit_strip(number_of(m.low), number_of(m.high))
 
     def _form_choice(self, step: str, m: data.Measure) -> None:
         offered = {"": "No limit"} if not m.shown_form else {}
@@ -337,7 +341,7 @@ def _shade(element: ui.element, m: data.Measure) -> None:
         element.classes("tk-from-part", remove="tk-mute")
 
 
-def _number(text: str) -> float | None:
+def number_of(text: str) -> float | None:
     return float(text) if text else None
 
 
