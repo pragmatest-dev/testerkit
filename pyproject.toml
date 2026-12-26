@@ -147,19 +147,13 @@ replacement = '](https://github.com/pragmatest-dev/testerkit/blob/main/'
 [tool.hatch.build.targets.wheel]
 packages = ["src/testerkit"]
 
-# Bundle the curated user-facing documentation tiers into the wheel as
-# package data at ``testerkit/_docs/...``. This is what powers the in-app
-# ``/docs/...`` operator UI for ``pip install``ed copies — without these
-# rules, the docs path resolution ends up outside the package and
-# returns 404. ``_internal/`` (audits, explorations) is intentionally
-# omitted: contributor material, not user-facing.
+# The user-facing documentation ships in the wheel as package data at
+# ``testerkit/_docs/...``: the in-app ``/docs`` pages and ``testerkit docs`` read it
+# in ``pip install``ed copies. The folders are added by hatch_build.py.
+[tool.hatch.build.targets.wheel.hooks.custom]
+
 [tool.hatch.build.targets.wheel.force-include]
-"docs/tutorial" = "testerkit/_docs/tutorial"
-"docs/integration" = "testerkit/_docs/integration"
-"docs/concepts" = "testerkit/_docs/concepts"
-"docs/how-to" = "testerkit/_docs/how-to"
-"docs/reference" = "testerkit/_docs/reference"
-"docs/_assets" = "testerkit/_docs/_assets"
+"docs/sidebar.txt" = "testerkit/_docs/sidebar.txt"
 # The two examples the MCP server shows an agent.
 "examples/06-station-instruments/parts" = "testerkit/_examples/06-station-instruments/parts"
 "examples/06-station-instruments/stations" = "testerkit/_examples/06-station-instruments/stations"
@@ -178,6 +172,7 @@ include = [
     "CONTRIBUTING.md",
     "SECURITY.md",
     "pyproject.toml",
+    "hatch_build.py",
 ]
 exclude = [
     ".tmp",
