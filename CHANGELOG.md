@@ -10,6 +10,20 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-25
+
+### Security
+
+- A file address with `..` in it (`GET /api/files`, `GET /api/runs/{run_id}/ref`), or a path in an
+  older `_ref/` reference, could read a file outside TesterKit's data folder, and `GET /api/read`
+  could read from a folder beside the project whose name starts with the project's. Such an address
+  now reads as not found (`/api/read`: refused).
+- `GET /api/read`, `GET /api/validate`, `POST /api/save` and `POST /api/new` work only on the project
+  the server was started in. `project` can be left out, and naming another folder is refused (422);
+  before, any folder on the machine could be named. MCP still takes `project`. A definition saved
+  with a path in its id (`../x`) is refused too. `testerkit serve` listens only on this machine
+  unless you give `--host`, whose help now says what that opens up.
+
 ## [0.7.2] - 2026-12-19
 
 ### Fixed
@@ -1679,7 +1693,8 @@ Initial public release on PyPI as `testerkit`.
   transports (`s3`, `gcs`, `azure`, `sftp`), and integrations (`pymeasure`,
   `ni`, `lxi`, `grafana`, `pdf`, `sbom`)
 
-[Unreleased]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/pragmatest-dev/testerkit/compare/v0.6.0...v0.7.0
