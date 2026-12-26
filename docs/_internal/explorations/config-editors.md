@@ -163,6 +163,8 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
 - 2026-12-25: Y262 checked. The unit rule refused an AC level in Vpp, dBm or dB, as datasheets state it; it
   compares quantities now. While typing, an editor shows the message without the file and field. `main`
   f1fa48c8 merged in. Phase 4 waits on #92 (branch `fix/validate-vector-count`) and #220.
+- 2026-12-26: #92, #220 and the list of names a test measures (Y266) merged in. Phase 4 is planned in
+  `config-editors-sequences.md`, ten packages.
 
 ## Log
 
