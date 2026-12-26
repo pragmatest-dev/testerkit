@@ -24,6 +24,11 @@ stopped on a guess about a driver; the stricter rule blocked four of six ordinar
 that. An instrument looked up by name inside a test is checked at first use. *Why (owner):* "I don't
 like the surprise of a step ending a run perhaps hours into it". The rest of the bench may be off.
 
+**Y262 – A value that can never be right is refused everywhere:** by the editors, by `testerkit validate`
+and by a run before it starts, with the same message. For example a range that starts above its end, a
+negative accuracy, a switch channel the switch does not have, a negative wait. *Why:* a mistake typed
+into a file must not pass unseen. Limits: #86. *Not built yet: #190.*
+
 **Y84 – A calibration date the driver reports is used** (`cal_due`); nothing is asked of a driver that
 has none.
 
