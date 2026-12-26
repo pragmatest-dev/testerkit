@@ -66,7 +66,7 @@ from testerkit.data._accumulator_pool import (
     OpenRun,
     typed_from_dict,
 )
-from testerkit.data._daemon_lifecycle import _installed_version, _pid_alive
+from testerkit.data._daemon_lifecycle import _installed_version
 from testerkit.data._duckdb_flight_server import (
     shutdown_flight_server_in_daemon,
     start_flight_server_in_daemon,
@@ -94,6 +94,7 @@ from testerkit.data._schema_keys import (
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.backends.parquet import materialize_run_to_parquet
+from testerkit.data.duckdb_manager import DuckDBDaemonManager
 from testerkit.data.events import RunMaterialized
 from testerkit.data.measurement_projection import (
     IO_TABLE_COLUMNS as _IO_PERSISTED_COLUMNS,
@@ -3678,8 +3679,8 @@ def daemon_run(runs_dir: Path) -> None:
 def _events_daemon_alive(events_dir: Path) -> bool:
     """Return ``True`` iff a live events daemon is running for ``events_dir``.
 
-    Reads the events daemon's state file (``_duckdb.json``) and
-    checks the recorded pid. **Inspection only, no spawn.** The runs
+    Reads the events daemon's state file and checks the process it
+    names. **Inspection only, no spawn.** The runs
     daemon attaches to an existing events daemon; it never spawns one.
 
     Why no spawn: the events daemon should be spawned by the actual
@@ -3688,15 +3689,7 @@ def _events_daemon_alive(events_dir: Path) -> bool:
     anyway. The runs daemon emits ``RunMaterialized`` after attach
     (post-spawn), so it has no need to bring the events daemon up itself.
     """
-    state = events_dir / "_duckdb.json"
-    if not state.exists():
-        return False
-    try:
-        data = json.loads(state.read_text())
-        pid = data.get("pid")
-    except (json.JSONDecodeError, OSError):
-        return False
-    return isinstance(pid, int) and _pid_alive(pid)
+    return DuckDBDaemonManager(events_dir).running() is not None
 
 
 def _check_pid_liveness(pid: int) -> bool | None:

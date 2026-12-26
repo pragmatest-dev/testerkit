@@ -10,6 +10,15 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Fixed
+
+- TesterKit no longer stops a program that is not its own. A background service that died left its
+  process number behind; once the system gave that number to another program, opening the project or
+  `testerkit daemon stop` stopped that program. TesterKit now checks that the process is its own
+  service for that folder. A service also stops counting a finished client whose number was reused,
+  which kept it running. `psutil` is now a dependency, so `testerkit benchmark` always reports CPU
+  and memory ([#276](https://github.com/pragmatest-dev/testerkit/issues/276)).
+
 ## [0.7.3] - 2026-12-25
 
 ### Security

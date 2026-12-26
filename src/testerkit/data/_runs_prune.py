@@ -21,7 +21,7 @@ import pyarrow as pa
 from pyarrow import flight
 
 from testerkit.data import _index_epoch
-from testerkit.data._daemon_lifecycle import _pid_alive, daemon_duckdb_config
+from testerkit.data._daemon_lifecycle import daemon_duckdb_config
 from testerkit.data._flight_query import _get_pooled_client, call_options
 from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
 
@@ -46,9 +46,8 @@ def _ask_daemon_to_delete(mgr: RunsDuckDBManager, paths: list[str], runs_dir: Pa
     """Have a running daemon delete the rows now (those named, and those of files gone from
     *runs_dir*); ``False`` when there is none or it did not apply them (the offline pass then
     deletes them, idempotently)."""
-    state = mgr.read_state()
-    pid, location = state.get("pid"), state.get("location")
-    if not pid or not location or not _pid_alive(pid):
+    location = mgr.read_state().get("location")
+    if not location or mgr.running() is None:
         return False
     body = json.dumps({"paths": paths, "runs_dir": str(runs_dir)}).encode()
     try:

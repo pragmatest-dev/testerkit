@@ -32,7 +32,7 @@ import pyarrow as pa
 from pyarrow import flight
 
 from testerkit.data import _index_epoch
-from testerkit.data._daemon_lifecycle import _pid_alive, daemon_duckdb_config, maintenance_marker
+from testerkit.data._daemon_lifecycle import daemon_duckdb_config, maintenance_marker
 from testerkit.data._flight_query import _get_pooled_client, call_options
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
@@ -178,9 +178,8 @@ def _ask_daemon_to_delete(
     whose files are gone). Returns how many sessions it dropped, or ``None`` when there is no
     daemon or it did not apply them; that is not an error here (the offline pass under the
     lock deletes them again, idempotently)."""
-    state = mgr.read_state()
-    pid, location = state.get("pid"), state.get("location")
-    if not pid or not location or not _pid_alive(pid):
+    location = mgr.read_state().get("location")
+    if not location or mgr.running() is None:
         return None
     request: dict[str, object] = {"session_ids": sorted(ids), "paths": paths}
     if events_dir is not None:

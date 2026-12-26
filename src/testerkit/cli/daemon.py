@@ -76,8 +76,6 @@ def daemon_status() -> None:
     file is still on disk (in which case the listed PID may be
     dead; check with ``ps`` if in doubt).
     """
-    from testerkit.data._daemon_lifecycle import _pid_alive
-
     rows = _resolve_daemon_dirs((), all_flag=True)
     click.echo(f"{'daemon':<10} {'pid':<8} {'alive':<6} {'refs':<5} location")
     click.echo("-" * 80)
@@ -88,7 +86,7 @@ def daemon_status() -> None:
         mgr = _manager_for(label, daemon_dir)
         state = mgr.read_state()
         pid = state.get("pid")
-        alive = _pid_alive(pid) if isinstance(pid, int) else False
+        alive = mgr.running() is not None
         refs = len(state.get("refs", []) or [])
         loc = state.get("location", "")
         pid_str = str(pid) if pid is not None else "-"
@@ -135,23 +133,20 @@ def daemon_stop(targets: tuple[str, ...], all_flag: bool) -> None:
     actual ``acquire()`` from a UI / CLI / test will lazily spawn
     a fresh daemon when needed.
     """
-    from testerkit.data._daemon_lifecycle import _pid_alive
-
     rows = _resolve_daemon_dirs(targets, all_flag=all_flag)
     for label, daemon_dir in rows:
         if not daemon_dir.exists():
             click.echo(f"[{label}] no directory at {daemon_dir} — skipped")
             continue
         mgr = _manager_for(label, daemon_dir)
-        state = mgr.read_state()
-        pid = state.get("pid")
-        if not isinstance(pid, int) or not _pid_alive(pid):
+        service = mgr.running()
+        if service is None:
             click.echo(f"[{label}] not running")
             continue
         try:
-            mgr._kill_daemon(pid)  # noqa: SLF001 — operator-side use of internal helper
+            mgr._kill_daemon(service)  # noqa: SLF001 — operator-side use of internal helper
             mgr.cleanup_state_files()
         except Exception as exc:  # noqa: BLE001
             click.echo(f"[{label}] stop failed: {exc}")
             continue
-        click.echo(f"[{label}] stopped (pid {pid})")
+        click.echo(f"[{label}] stopped (pid {service.pid})")

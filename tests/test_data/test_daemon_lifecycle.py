@@ -9,12 +9,14 @@ no daemon is spawned. Constructing a ``DaemonManager`` subclass against a
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
+import psutil
 import pytest
 from filelock import FileLock, Timeout
 
@@ -23,6 +25,7 @@ from testerkit.data._daemon_lifecycle import (
     DaemonManager,
     MaintenanceTimeout,
     _installed_version,
+    _still_running,
     maintenance_marker,
     write_state_atomic,
 )
@@ -35,6 +38,21 @@ class _ToyManager(DaemonManager):
     _lock_name = "_toy.lock"
     _ready_name = "_toy_ready"
     _pid_name = "_toy_pid"
+
+
+def _every_command_is(monkeypatch: pytest.MonkeyPatch, *command: object) -> None:
+    """Make every process look as if *command* had started it."""
+    monkeypatch.setattr(psutil.Process, "cmdline", lambda self: [str(arg) for arg in command])
+
+
+@pytest.fixture
+def killed(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The pids of the daemons a manager would have killed; none is."""
+    pids: list[int] = []
+    monkeypatch.setattr(
+        DaemonManager, "_kill_daemon", staticmethod(lambda service: pids.append(service.pid))
+    )
+    return pids
 
 
 class _FingerprintManager(DaemonManager):
@@ -318,3 +336,60 @@ def test_with_no_marker_the_lock_timeout_is_unchanged(
         mgr.acquire()
     assert time.monotonic() - began < 0.9
     thread.join()
+
+
+def _running(mgr: DaemonManager, pid: int) -> Path:
+    """The state file a live daemon leaves in its folder."""
+    state = mgr._dir / mgr._state_name
+    served = {"daemon_dir": str(mgr._dir)}
+    write_state_atomic(state, {"pid": pid, "refs": [], **served, **mgr._daemon_identity()})
+    return state
+
+
+@pytest.mark.parametrize("version", [_installed_version(), "0.0.1"])
+@pytest.mark.parametrize("command", [None, ("testerkit.data.toy", "/another/folder")])
+@pytest.mark.parametrize("call", ["acquire", "force_restart"])
+def test_another_program_with_the_daemons_old_number_is_not_stopped(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    killed: list[int],
+    call: str,
+    command: tuple[str, ...] | None,
+    version: str,
+) -> None:
+    """A crash leaves the state file, and the system gives its process number to a new process:
+    another program (here pytest), or the daemon of another folder."""
+    if command:
+        _every_command_is(monkeypatch, *command)
+    mgr = _AcquirableManager(tmp_path)
+    state = _running(mgr, os.getpid())
+    write_state_atomic(state, {**json.loads(state.read_text()), "testerkit_version": version})
+
+    assert mgr.running() is None
+    getattr(mgr, call)()
+
+    assert killed == []
+    assert mgr.read_state().get("pid") != os.getpid()
+
+
+def test_the_folders_own_daemon_is_stopped_also_after_a_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, killed: list[int]
+) -> None:
+    folder = tmp_path / "project"
+    folder.mkdir()
+    _every_command_is(monkeypatch, "python", "-m", "testerkit.data.toy", folder)
+    _running(_ToyManager(folder), os.getpid())
+    moved = _ToyManager(folder.rename(tmp_path / "renamed"))
+
+    moved.force_restart()
+
+    assert killed == [os.getpid()] and moved.read_state() == {}
+
+
+def test_a_client_whose_number_was_reused_is_not_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = psutil.Process()
+    seen = {client.pid: client}
+    assert _still_running(client.pid, seen)
+    # What psutil saw: a process that began at another time.
+    monkeypatch.setattr(client, "_ident", (client.pid, 0.0))
+    assert not _still_running(client.pid, seen)

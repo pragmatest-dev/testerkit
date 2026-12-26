@@ -10,7 +10,6 @@ catalog is rebuilt from them on every daemon start.
 
 from __future__ import annotations
 
-import json
 import warnings
 from collections.abc import Callable
 from pathlib import Path
@@ -22,7 +21,6 @@ import pyarrow.flight as flight
 from testerkit.data._daemon_lifecycle import (
     DaemonManager,
     _installed_version,
-    _pid_alive,
     wait_for_location,
 )
 from testerkit.data._flight_query import (
@@ -103,15 +101,7 @@ def is_running(files_dir: Path) -> bool:
     otherwise (so unit tests with throwaway data dirs don't spawn a
     per-test daemon). Phase E removes the walk fallback entirely.
     """
-    state = files_dir / FilesCatalogManager._state_name
-    if not state.exists():
-        return False
-    try:
-        data = json.loads(state.read_text())
-        pid = data.get("pid")
-    except (json.JSONDecodeError, OSError):
-        return False
-    return isinstance(pid, int) and _pid_alive(pid)
+    return FilesCatalogManager(files_dir).running() is not None
 
 
 def _sql_str(value: str) -> str:
