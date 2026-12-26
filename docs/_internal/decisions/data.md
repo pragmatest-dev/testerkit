@@ -6,8 +6,9 @@ Not carried over from the old log yet: search it for older `data` decisions.
 name or folder may carry only what fails loudly when wrong. *Why (owner):* "I don't love encoding
 important information into file names."
 
-**Y265 – `testerkit.yaml` is the project file only at the project root;** below it, the name is a load
-error that says to rename the file. *Why:* one file must not have two kinds. Not built yet: #260.
+**Y265 – A `testerkit.yaml` inside a kind folder is a load error** that says to rename the file.
+Elsewhere below the root it may be a separate project. *Why:* one file must not have two kinds.
+Not built yet: #260.
 
 **Y263 – Each run saves the configuration it used as one `run_config.yaml` in the files store:**
 a flat map of project path to that file's text, exactly as written, holding only the files the run
