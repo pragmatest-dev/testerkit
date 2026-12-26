@@ -51,7 +51,7 @@ Messages on this page show the path shortened.
 
 **For a loop over [connections](../fixtures/connections.md), the wires of the fixture, use `pin` or `pins`.** A characteristic with only `net` or `signal_group` gives the loop no connection, and the step is errored.
 
-**A misspelled pin in a characteristic isn't reported** by `testerkit validate`. A test that loops over connections is errored; one without a loop runs as if nothing were wrong. In a fixture, a wrong pin is found:
+**A misspelled pin in a characteristic isn't reported** by `testerkit validate`. A test that loops over connections is errored; one without a loop runs as if nothing were wrong. In a fixture, a wrong pin is found when a run starts, and by `testerkit validate` if the fixture names the part under `parts:`:
 
 ```text
 fixtures/buck_3v3_bench.yaml: fixture 'buck_3v3_bench' connection 'vout_measure': `uut_pin: VOUT` is not a pin of part 'buck_3v3' (its pins: TP_GND, TP_VIN, TP_VOUT)
@@ -61,7 +61,7 @@ fixtures/buck_3v3_bench.yaml: fixture 'buck_3v3_bench' connection 'vout_measure'
 
 Pins with the same `net` are one electrical point. If the output goes to `TP_VOUT` and `J_VOUT`, and the fixture is wired to one of them, the connection serves both. For this, the connection has to state the same `net`.
 
-**TesterKit doesn't check for two sources on one net.** A fixture that connects two power supply outputs to pins of the same net is accepted. Check this in the schematic of your fixture.
+**TesterKit doesn't check for two sources on one net.** `testerkit validate` accepts a fixture that connects two power supply outputs to pins of the same net. Check this in the schematic of your fixture.
 
 ## Pin types
 

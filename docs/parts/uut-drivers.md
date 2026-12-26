@@ -15,7 +15,7 @@ revision: A
 driver: drivers.board.PowerBoard
 ```
 
-`drivers.board.PowerBoard` is the class `PowerBoard` in `drivers/board.py`. This one uses [pySerial](https://pyserial.readthedocs.io/en/latest/), a library for serial ports, and a board that answers `SN?`, `PN?` and `VER?` with its serial number, part number and firmware version. Replace the commands with your board's own:
+`drivers.board.PowerBoard` is the class `PowerBoard` in `drivers/board.py`. pytest has to find the `drivers` folder: set [`pythonpath`](../stations/drivers.md#driver-path). This driver uses [pySerial](https://pyserial.readthedocs.io/en/latest/), a library for serial ports, and a board that answers `SN?`, `PN?` and `VER?` with its serial number, part number and firmware version. Replace the commands with your board's own:
 
 ```python
 # drivers/board.py
@@ -47,7 +47,7 @@ TesterKit creates one object before the first test and calls `connect()` if the 
 
 **The board must answer before the bench powers it,** because it is connected before the station's instruments. This suits a board with its own supply, or one powered over USB. If yours can't, leave out `driver` and talk to the board from a [pytest fixture in `conftest.py`](https://docs.pytest.org/en/stable/explanation/fixtures.html).
 
-**A misspelled driver doesn't stop the run.** `testerkit validate` doesn't report it, and the run prints only a warning. The unit is then not checked, and `uut` is `None`:
+**A driver that can't be imported doesn't stop the run,** for example because its name is misspelled, its folder isn't in `pythonpath` or pySerial isn't installed. `testerkit validate` doesn't report it, and the run prints only a warning. The unit is then not checked, and `uut` is `None`:
 
 ```text
 UserWarning: UUT driver 'drivers.board.PowerBord' could not be imported

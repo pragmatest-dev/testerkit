@@ -112,7 +112,7 @@ characteristics:
 
 The entry `rail_3v3` replaces the one in `buck_3v3` as a whole, so state all of its settings. The other characteristics and the pins remain.
 
-A part number alone is then not enough:
+A part number alone is then not enough. In `development` the run is refused; in any other phase you are asked for the revision:
 
 ```text
 ERROR: parts/buck_3v3.yaml: --uut-revision: part number 'DEMO-BUCK-3V3' has several revisions: buck_3v3.yaml (revision A), buck_3v3_b.yaml (revision B)
