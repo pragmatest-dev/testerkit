@@ -19,7 +19,7 @@ This page is the operational how-to: registering TesterKit with each supported A
 | OpenAI Codex | `testerkit setup codex` | Projects the 12 Agent Skills into `.agents/skills/`, creates / updates `./AGENTS.md`, and prints the MCP server entry for `~/.codex/config.toml` (Codex's home config — TesterKit doesn't write another tool's home config) |
 | GitHub Copilot Chat | `testerkit setup copilot` | Project-local `.vscode/mcp.json`, projects the 12 Agent Skills into `.github/skills/`, and creates / updates `.github/copilot-instructions.md` plus `./AGENTS.md` |
 | Cursor | `testerkit setup cursor` | Project-local `.cursor/mcp.json`, projects the 12 Agent Skills into `.cursor/skills/`, and creates / updates `./AGENTS.md` |
-| Cline (VS Code) | `testerkit setup cline` | `cline_mcp_settings.json` in VS Code User settings (`~/.config/Code/User/` on Linux, `~/Library/Application Support/Code/User/` on macOS, `~/AppData/Roaming/Code/User/` on Windows) — MCP-only, no skills directory |
+| Cline (VS Code) | `testerkit setup cline` | `~/.cline/data/settings/cline_mcp_settings.json`, which Cline reads for every project — MCP-only, no skills directory |
 | Anything else | `testerkit mcp serve` directly | You configure your AI client manually |
 
 All four native-skills clients (Claude Code, Codex, Cursor, Copilot) read `SKILL.md` directly from their skills path — no per-tool adapter or reformatting. See [reference/skills](../../reference/overview/skills.md) for the full skill inventory and why every client reads the same `SKILL.md`.

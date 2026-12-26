@@ -174,6 +174,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `testerkit setup cline` writes `~/.cline/data/settings/cline_mcp_settings.json`, the file Cline reads. Before, it wrote to VS Code's own settings folder, so Cline never got the tools.
 - **Breaking:** `on_fail: null`, `on_error: null` and `timeout_seconds: null` cancel an inherited setting, at a profile's top, in its `steps:` entry and on a sequence step. They were read as left out, so the sequence's time limit still stopped a step whose profile cancelled it. The calculated profile views show such a setting as removed, and a saved or inline sequence or profile keeps the `null`. A key with nothing after it (`timeout_seconds:`) is a `null` too: in an existing file it now cancels the inherited setting.
 - A sequence or profile read as JSON (HTTP, MCP) leaves out an `on_fail`, `on_error` or `timeout_seconds` that the file does not write, instead of giving it as `null`, so what is read can be saved back without cancelling anything.
 - A save of a sequence or profile over HTTP or MCP keeps the `null`s that cancel an inherited `on_fail`, `on_error` or `timeout_seconds`. Any save removed the ones it did not mention. A `null` sent for one of these keys is now written; it no longer removes the key, and a save cannot take such a key out of the file.
