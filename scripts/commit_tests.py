@@ -10,6 +10,7 @@ commit, a merge on another branch included, runs:
 * the test files it changes;
 * every test file that names a changed ``src/testerkit`` module (``testerkit.data.run_store``);
 * every test file that names another changed Python file, such as a script, by its file name;
+* ``tests/test_docs_accuracy.py``, when it changes a docs page, a skill or an agent brief;
 * everything, when it changes what all tests share: ``tests/conftest.py``, a test helper that
   is not itself a test file, ``pyproject.toml`` or ``uv.lock``.
 
@@ -27,6 +28,9 @@ from pathlib import Path
 
 PYTEST = ["uv", "run", "pytest", "-q", "--benchmark-disable", "-n", "4", "--dist", "loadgroup"]
 SHARED = {"pyproject.toml", "uv.lock"}
+DOCS_TEST = "tests/test_docs_accuracy.py"
+# What DOCS_TEST reads besides Python files.
+DOCS_READ = ("docs/", "src/testerkit/skills/", ".claude/agents/")
 
 
 def _git(*args: str) -> str:
@@ -85,6 +89,8 @@ def chosen_tests(changed: list[str], test_files: dict[str, str]) -> list[str] | 
             return None
         if _is_test_file(path):
             chosen.add(path)
+        if path.endswith(".md") and path.startswith(DOCS_READ):
+            chosen.add(DOCS_TEST)
         module = _module_of(path)
         if module is not None:
             modules.add(module)
