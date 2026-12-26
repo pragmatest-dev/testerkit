@@ -165,6 +165,9 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   f1fa48c8 merged in. Phase 4 waits on #92 (branch `fix/validate-vector-count`) and #220.
 - 2026-12-26: #92, #220 and the list of names a test measures (Y266) merged in. Phase 4 is planned in
   `config-editors-sequences.md`, ten packages.
+- 2026-12-26: packages 1 and 2 built. The editors read test and driver files and never run them; `validate`
+  and pytest share the argument and sweep-name rules; vector counts are a model. An argument that nothing
+  explains is a warning, worded as what was looked for, and a value from the default profile counts.
 
 ## Log
 

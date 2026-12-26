@@ -1,9 +1,9 @@
 # Phase 4: the sequence and sweep editor
 
 **Rulings.** Decision 1 (section 6) follows Y262: only what can never be right is refused, so an argument that
-nothing explains is a note and Save works. Decision 2 is A (Y267). Decisions 3 and 4 wait for the owner, before
-P10 and P6. P1 is built: a step whose code can only be read in part gets no count and no fault. The driver check
-of stations still imports project code; P2 ends that too. The
+nothing explains is a note and Save works. Decision 2 is A (Y267), decision 4 is A (Y268). Decision 3 waits
+for the owner, before P10. P1 and P2 are built: a step whose code can only be read in part gets no count and no
+fault, and no check in an editor runs project code. Errors of a step name the step (`steps.<name>`). The
 prototype and the scratch project the text mentions are gone; build from the text.
 
 Read at commit 9f64b580 of feat/config-editors-kit with the main:/steps: merge (Y259) staged.
