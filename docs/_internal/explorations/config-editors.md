@@ -160,6 +160,9 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   HTTP and MCP saves and the editors give one message; the editors' own copies of the three checks and the
   part editor's range check are gone. The unit rule covers instrument definitions only: a part spec may be
   in `%` of a quantity (efficiency under `dc_power`).
+- 2026-12-25: Y262 checked. The unit rule refused an AC level in Vpp, dBm or dB, as datasheets state it; it
+  compares quantities now. While typing, an editor shows the message without the file and field. `main`
+  f1fa48c8 merged in. Phase 4 waits on #92 (branch `fix/validate-vector-count`) and #220.
 
 ## Log
 
