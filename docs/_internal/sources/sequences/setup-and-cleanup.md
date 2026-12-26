@@ -17,6 +17,7 @@ Claims:
 - requires and stop refused in cleanup: src/testerkit/models/sequence.py, _check_cleanup_steps
 - Ctrl-\ ends the run: src/testerkit/pytest_plugin/stop_signals.py, skip_cleanup
 Runs (the project of sequences/called-sequences):
+- testerkit show of a sequence with setup: and steps: prints [setup] and [main]
 - the page's sequence, with a multimeter that raises OSError, and with power_off in steps: the outputs on the page
 - the lists in another order in the file: they run in the same order
 - setup steps that errored, also with on_error continue: the rest skipped, cleanup ran

@@ -37,6 +37,7 @@ See [Sequences](../sequences/sequences.md).
 | <a id="cleanup"></a>`cleanup` | list of [step](#step-keys) | `[]` |  | Steps that run last, whatever happened before, such as switching off the supply. |
 | <a id="description"></a>`description` | text |  |  | What the sequence tests, as free text; not saved with results. |
 | <a id="limits"></a>`limits` | map of name to [limit](limit-fields.md) | `{}` |  | Limits for all steps, by the name of the measurement. |
+| <a id="main"></a>`main` | list of [step](#step-keys) | `[]` |  | Steps that test the unit, in order; `main` and `steps` are the same list, and a file uses one of them. |
 | <a id="marks"></a>`marks` | list of map of name to any value | `[]` |  | `pytest` marks of plugins for all steps, such as `flaky`, each with its value. |
 | <a id="mocks"></a>`mocks` | list of [mock keys](#mock-keys) | `[]` |  | What is mocked in all steps, and what the mock returns. |
 | <a id="on_error"></a>`on_error` | text |  | `continue`, `stop` | What happens after an error in a step: `continue` or `stop`; left out, `stop`. |
@@ -47,7 +48,6 @@ See [Sequences](../sequences/sequences.md).
 | <a id="retry"></a>`retry` | [retry keys](#retry-keys) |  |  | How often and when each step is tried again, where a step doesn't say otherwise. |
 | <a id="roles"></a>`roles` | list of text | `[]` |  | Instrument roles that a call of this sequence can assign. |
 | <a id="setup"></a>`setup` | list of [step](#step-keys) | `[]` |  | Steps that run first, such as switching on the supply. |
-| <a id="steps"></a>`steps` | list of [step](#step-keys) | `[]` |  | Steps that test the unit, in order. |
 | <a id="sweeps"></a>`sweeps` | list of [sweep entry](#sweep-entries) | `[]` |  | Values that the whole sequence is repeated with; every combination is one vector. |
 | <a id="timeout_seconds"></a>`timeout_seconds` | number |  |  | Seconds that each step may take before it is stopped, where a step doesn't say otherwise. |
 
@@ -74,7 +74,7 @@ See [Steps](../sequences/steps.md).
 | <a id="connections"></a>`connections` | list of text or map of name to any value |  |  | `test`, `action` | Connections that the step uses: a list of names from the fixture, or the channels of each instrument role. |
 | <a id="step-keys-description"></a>`description` | text |  |  | all | What the step does, as free text. |
 | <a id="level"></a>`level` | text |  | `run` | `prompt` | `run` saves the answer with the run, not only with the step. |
-| <a id="step-keys-limits"></a>`limits` | map of name to [limit](limit-fields.md) | `{}` |  | `test` | Limits of the step's measurements, by the name of the measurement; `null` removes an inherited one. |
+| <a id="step-keys-limits"></a>`limits` | map of name to [limit](limit-fields.md) | `{}` |  | `test` | Limits of the step's measurements, by the name of the measurement; `null` records the value without judging it. |
 | <a id="step-keys-marks"></a>`marks` | list of map of name to any value | `[]` |  | `test`, `action` | `pytest` marks of plugins, such as `flaky`, each with its value. |
 | <a id="step-keys-mocks"></a>`mocks` | list of [mock keys](#mock-keys) | `[]` |  | `test`, `action` | What is mocked in this step, and what the mock returns. |
 | <a id="name"></a>`name` | text | required |  | all | Name of the step in results and in `requires`. |

@@ -20,13 +20,13 @@ Without a setting, a sequence goes on after a failure and stops after an error. 
 ```text
 Step Results:
    0. power_on [setup]: done
-   1. rail [steps]: errored
+   1. rail [main]: errored
       OSError: no reply from the meter
-   2. input_current [steps]: never_ran
+   2. input_current [main]: never_ran
       not started: run stopped after `rail` errored (on_error: stop)
-   3. burn_in [steps]: never_ran
+   3. burn_in [main]: never_ran
       not started: run stopped after `rail` errored (on_error: stop)
-   4. rail_warm [steps]: never_ran
+   4. rail_warm [main]: never_ran
       not started: run stopped after `rail` errored (on_error: stop)
    5. power_off [cleanup]: done
 ```

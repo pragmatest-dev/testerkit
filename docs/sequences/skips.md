@@ -41,7 +41,7 @@ On a step that calls [another sequence](called-sequences.md), `skip` leaves out 
 
 ```text
 Step Results:
-   3. burn_in [steps]: skipped
+   3. burn_in [main]: skipped
       skipped by profile no_oven: no oven on this bench
 ```
 

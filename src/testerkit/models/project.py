@@ -83,7 +83,7 @@ class ProfileStep(Clearable):
         default_factory=dict,
         description=(
             "Limits of the step's measurements, by name, in place of those of the "
-            "sequence; `null` removes one."
+            "sequence; `null` records the value without judging it."
         ),
     )
     params: dict[str, Any] = Field(

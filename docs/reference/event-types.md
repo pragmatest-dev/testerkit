@@ -255,7 +255,7 @@ Emitted by `Context.observe(key, value)`.
 | <a id="teststep_ended-step_index"></a>`step_index` | int | required | Position of the step in the run, counted from 0. |
 | <a id="teststep_ended-step_name"></a>`step_name` | str | required | Name of the step. |
 | <a id="teststep_ended-step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
-| <a id="step_section"></a>`step_section` | str or None |  | Part of the sequence that the step belongs to: `setup`, `steps` or `cleanup`; empty without a sequence. |
+| <a id="step_section"></a>`step_section` | str or None |  | Part of the sequence that the step belongs to: `setup`, `main` (the `steps` list) or `cleanup`; empty without a sequence. |
 | <a id="step_target"></a>`step_target` | str or None |  | What the step runs: a test function, a sequence or the text of a prompt. |
 | <a id="step_type"></a>`step_type` | str or None |  | Kind of step: `test`, `action`, `prompt` or `sequence`. |
 | <a id="teststep_ended-vector_index"></a>`vector_index` | int or None |  | Always empty: a step has no number of its own. |
@@ -272,7 +272,7 @@ Emitted by `Context.observe(key, value)`.
 | <a id="teststep_started-step_index"></a>`step_index` | int | required | Position of the step in the run, counted from 0. |
 | <a id="teststep_started-step_name"></a>`step_name` | str | required | Name of the step. |
 | <a id="teststep_started-step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
-| <a id="teststep_started-step_section"></a>`step_section` | str or None |  | Part of the sequence that the step belongs to: `setup`, `steps` or `cleanup`; empty without a sequence. |
+| <a id="teststep_started-step_section"></a>`step_section` | str or None |  | Part of the sequence that the step belongs to: `setup`, `main` (the `steps` list) or `cleanup`; empty without a sequence. |
 | <a id="teststep_started-step_target"></a>`step_target` | str or None |  | What the step runs: a test function, a sequence or the text of a prompt. |
 | <a id="teststep_started-step_type"></a>`step_type` | str or None |  | Kind of step: `test`, `action`, `prompt` or `sequence`. |
 | <a id="teststep_started-vector_index"></a>`vector_index` | int or None |  | Always empty: a step has no number of its own. |

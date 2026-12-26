@@ -20,7 +20,9 @@ A station's own page has these tabs:
 - Click a recent run to open its [run page](run-page.md).
 - Click **Start Test** to open the [Launch](launch.md) screen with this station chosen. Nothing runs until you start it there.
 
-You can't change a station here. **File to edit** names its file.
+- Click **New** on the list, or **Edit** on a station's page, to open the [station editor](station-editor.md).
+
+**File to edit** names its file.
 
 ## Filters
 

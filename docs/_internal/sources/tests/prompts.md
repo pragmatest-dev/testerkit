@@ -33,6 +33,7 @@ Claims:
 - "accepted only when the run uses simulated instruments", "saved as the agent's": src/testerkit/pytest_plugin/hooks.py, _agent_answers_allowed; src/testerkit/prompts/core.py, _take_offer, record_answer
 - "When the environment variable CI is set": src/testerkit/prompts/core.py, _in_ci, _ask_interactively; Y218 (120, 121)
 Runs (copy of examples/04-sequence):
+- an empty message and limit: {} on a prompt step: testerkit validate refuses them
 - pytest --sequence led in a terminal, option 2: the terminal output on the page; testerkit show <run id>: the step results on the page
 - the same without a terminal: waits; an option outside the list is refused and the prompt stays open; green from testerkit dialogs answer: passed
 - the same answered on the live page in a browser: OK without a selection is refused; green: passed

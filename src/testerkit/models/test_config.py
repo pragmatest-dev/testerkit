@@ -24,7 +24,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, EmptyRoute, ImpossibleValue
 from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides
 from testerkit.models.capability import check_band_list, parse_when_value
 from testerkit.models.enums import Comparator, MeasurementFunction
@@ -142,16 +142,21 @@ def _check_sweep_values(data: Any) -> Any:
 def _check_zipped_lengths(groups: dict[str, Any]) -> None:
     """Keys of one layer step together: the lists among them must have equal lengths."""
     if not groups:
-        raise ValueError("sweep entry must declare at least one argname")
+        raise ValueError("an item under `sweeps:` needs at least one name")
     lists = [(name, values) for name, values in groups.items() if isinstance(values, list)]
     if len(lists) > 1:
         (first, first_values), *rest = lists
         for name, values in rest:
             if len(values) != len(first_values):
-                raise ValueError(
-                    "keys in one sweep layer step together and must have equal lengths: "
-                    f"{first} has {len(first_values)}, {name} has {len(values)}. "
-                    "Put them in separate layers to multiply them."
+                (short, few), (long, many) = sorted(
+                    ((first, len(first_values)), (name, len(values))), key=lambda pair: pair[1]
+                )
+                raise ConfigError(
+                    field=short,
+                    problem=f"`{short}` and `{long}` change together, so they need the same "
+                    f"number of values: `{short}` has {few}, `{long}` has {many}",
+                    fix="give both the same number of values, or write them as separate items "
+                    "under `sweeps:`",
                 )
 
 
@@ -373,6 +378,11 @@ def _reject_wrong_limit_keys(data: Any) -> Any:
             if key in data:
                 raise ConfigError(problem=message)
     return data
+
+
+def _said(value: float) -> str:
+    """A number of a limit in a message, a whole one without ``.0``."""
+    return str(value).removesuffix(".0")
 
 
 def _check_text_nominal(nominal: float | str | None, comparator: Comparator | None) -> None:
@@ -604,6 +614,33 @@ class SwitchRoute(BaseModel):
     def _reject_old_keys(cls, data: Any) -> Any:
         _reject_old_fixture_keys(data, {"switch": "`switch_role:`"})
         return data
+
+    @field_validator("channels")
+    @classmethod
+    def _closes_something_once(cls, channels: list[str]) -> list[str]:
+        if not channels:
+            raise EmptyRoute(
+                problem="the switch route closes no channel",
+                fix='list the channels to close, such as `channels: ["1"]`, or remove `route:` '
+                "for a direct wire",
+            )
+        twice = next((c for i, c in enumerate(channels) if c in channels[:i]), None)
+        if twice is not None:
+            raise ImpossibleValue(
+                problem=f"the switch route names channel {twice!r} twice",
+                fix="list each channel once",
+            )
+        return channels
+
+    @field_validator("settling_ms")
+    @classmethod
+    def _wait_is_not_negative(cls, settling_ms: float) -> float:
+        if settling_ms < 0:
+            raise ImpossibleValue(
+                problem=f"`settling_ms: {settling_ms:g}` is a wait below zero",
+                fix="write 0 or more milliseconds",
+            )
+        return settling_ms
 
 
 class FixtureConnection(BaseModel):
@@ -1095,6 +1132,34 @@ class FixtureDefinition(BaseModel):
         return len(self.sites) > 1
 
 
+def _check_text(message: Any) -> None:
+    """A prompt without text can never be answered rightly (Y262)."""
+    if message is None or (isinstance(message, str) and not message.strip()):
+        raise ConfigError(
+            field="message",
+            problem="the prompt has no text",
+            fix="write what the operator is asked under `message:`",
+        )
+
+
+def _check_judged(prompt_type: Any, limit: dict[str, Any]) -> None:
+    """A prompt that is judged says what it is judged by."""
+    if set(limit) - {"unit", "comparator"}:
+        return
+    if prompt_type in ("choice", "text"):
+        raise ConfigError(
+            field="limit",
+            problem="the prompt is judged but has no right answer",
+            fix="give `limit: {nominal: <answer>}`, or drop `limit:`",
+        )
+    if prompt_type == "number":
+        raise ConfigError(
+            field="limit",
+            problem="the prompt is judged but its limit is empty",
+            fix="give `low:` or `high:`, or drop `limit:`",
+        )
+
+
 class PromptConfig(BaseModel):
     """Configuration for operator prompts.
 
@@ -1152,8 +1217,9 @@ class PromptConfig(BaseModel):
     @classmethod
     def _shape(cls, data: Any) -> Any:
         if isinstance(data, str):
-            return {"message": data}
+            data = {"message": data}
         if isinstance(data, dict):
+            _check_text(data.get("message"))
             if data.get("prompt_type") == "input":
                 raise ConfigError(
                     field="prompt_type",
@@ -1161,6 +1227,8 @@ class PromptConfig(BaseModel):
                     fix="use `text`",
                 )
             limit = data.get("limit")
+            if isinstance(limit, dict):
+                _check_judged(data.get("prompt_type"), limit)
             if isinstance(limit, dict) and "unit" not in limit and data.get("unit"):
                 return {**data, "limit": {**limit, "unit": data["unit"]}}
         return data
@@ -1373,6 +1441,64 @@ class MeasurementLimitConfig(BaseModel):
                 "or use comparator EQ or NE",
             )
         return self
+
+    @model_validator(mode="after")
+    def _check_values(self) -> Self:
+        """Refuse a value that can never be right (Y262). A ``{param:}`` bound is checked
+        here again once it is read."""
+        low, high = self.low, self.high
+        if isinstance(low, float) and isinstance(high, float) and low > high:
+            raise ConfigError(
+                field="low",
+                problem=f"`low` ({_said(low)}) is above `high` ({_said(high)})",
+                fix="swap them, or correct the one that is wrong",
+            )
+        for field in ("tolerance_pct", "tolerance_abs"):
+            tolerance = getattr(self, field)
+            if tolerance is not None and tolerance < 0:
+                raise ConfigError(
+                    field=field,
+                    problem=f"`{field}` is {tolerance}; a tolerance cannot be negative",
+                    fix="write the size of the tolerance, 0 or more",
+                )
+        if self.tolerance_pct is not None and self.tolerance_abs is not None:
+            raise ConfigError(
+                field="tolerance_abs",
+                problem="`tolerance_pct` and `tolerance_abs` are both set; only one can apply",
+                fix="keep one of them",
+            )
+        if self.guardband_pct is not None:
+            self._check_guardband(self.guardband_pct)
+        return self
+
+    def _check_guardband(self, guardband_pct: float) -> None:
+        if guardband_pct < 0:
+            raise ConfigError(
+                field="guardband_pct",
+                problem=f"`guardband_pct` is {guardband_pct}; a margin below 0 widens the limit",
+                fix="use 0 or more",
+            )
+        # Above 100, the two sides of a window cross. A limit with one side, or no width, has
+        # nothing to cross.
+        tolerance = self.tolerance_pct if self.tolerance_abs is None else self.tolerance_abs
+        written = isinstance(self.low, float) and isinstance(self.high, float)
+        derived = (
+            self.low is None
+            and self.high is None
+            and (tolerance is not None or self.nominal is None)
+        )
+        if (
+            guardband_pct > 100
+            and self.comparator
+            in (None, Comparator.GELE, Comparator.GELT, Comparator.GTLE, Comparator.GTLT)
+            and ((written and self.low != self.high) or (derived and tolerance != 0))
+        ):
+            raise ConfigError(
+                field="guardband_pct",
+                problem=f"`guardband_pct` is {guardband_pct}; above 100 the low limit passes "
+                "the high limit",
+                fix="use 100 or less",
+            )
 
     def to_limit(self) -> Limit | None:
         """Convert direct limit values to a :class:`Limit`, or ``None`` if no direct values.

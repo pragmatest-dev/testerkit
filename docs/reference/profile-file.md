@@ -53,7 +53,7 @@ Which keys a step takes depends on its kind.
 | <a id="characteristics"></a>`characteristics` | list of text | `[]` |  | Characteristics of the part that the step tests, by name; the step uses the connections at their pins. |
 | <a id="connections"></a>`connections` | list of text or map of name to any value |  |  | Connections that the step uses: a list of names from the fixture, or the channels of each instrument role. |
 | <a id="step-overrides-description"></a>`description` | text |  |  | What the step does, as free text. |
-| <a id="limits"></a>`limits` | map of name to [limit](limit-fields.md) | `{}` |  | Limits of the step's measurements, by name, in place of those of the sequence; `null` removes one. |
+| <a id="limits"></a>`limits` | map of name to [limit](limit-fields.md) | `{}` |  | Limits of the step's measurements, by name, in place of those of the sequence; `null` records the value without judging it. |
 | <a id="marks"></a>`marks` | list of map of name to any value | `[]` |  | `pytest` marks of plugins, such as `flaky`, each with its value. |
 | <a id="mocks"></a>`mocks` | list of [mock keys](sequence-file.md#mock-keys) | `[]` |  | What is mocked in this step, and what the mock returns. |
 | <a id="step-overrides-on_error"></a>`on_error` | text |  | `continue`, `stop` | What happens after an error in the step: `continue` or `stop`. |

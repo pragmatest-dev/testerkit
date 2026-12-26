@@ -42,11 +42,11 @@ pytest --sequence warm_board -m "not slow"
 ```text
 Step Results:
    0. power_on [setup]: done
-   1. rail [steps]: passed (1 measurements)
-   2. input_current [steps]: passed (1 measurements)
-   3. burn_in [steps]: skipped
+   1. rail [main]: passed (1 measurements)
+   2. input_current [main]: passed (1 measurements)
+   3. burn_in [main]: skipped
       not selected (narrowed by -m not slow)
-   4. rail_warm [steps]: skipped
+   4. rail_warm [main]: skipped
       not selected (narrowed by -m not slow)
    5. power_off [cleanup]: done
 ```
@@ -82,11 +82,11 @@ A step with `test` or `action` can have marks. A `prompt` or `sequence` step can
 `testerkit validate` finds these errors without a run (the path is shortened):
 
 ```text
-sequences/warm_board.yaml: steps.0.marks: `timeout` cannot go in `marks:`
+sequences/warm_board.yaml: steps.burn_in.marks: `timeout` cannot go in `marks:`
   Fix: use `timeout_seconds:` (TesterKit stops the step itself)
 ```
 
-`steps.0` is the first step in the list.
+`steps.burn_in` names the step.
 
 ## Sequence marks
 

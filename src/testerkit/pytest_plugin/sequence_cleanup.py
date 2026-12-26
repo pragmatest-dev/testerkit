@@ -133,7 +133,7 @@ class SequenceCleanup:
             failed = self._setup_failed.get(level.scope)
             if failed is None or level.section == "cleanup":
                 continue
-            if level.section == "steps" or level.name != failed[0]:
+            if level.section == "main" or level.name != failed[0]:
                 return f"setup step {failed[0]!r} {failed[1]}"
         return None
 

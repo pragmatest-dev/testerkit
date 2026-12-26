@@ -76,10 +76,29 @@ def _get_active_runs() -> list[dict]:
     return active
 
 
-def create_sidebar():
-    """Create the left-hand navigation sidebar."""
-    with ui.left_drawer(value=True).classes("bg-slate-900 text-white") as drawer:
-        drawer.props("width=240 behavior=desktop overlay=false bordered")
+class _Timer(ui.timer):
+    """A page timer that stays quiet when its page was dropped before it connected.
+
+    NiceGUI releases the wait for the connection then, and looks for the parent
+    of the deleted timer.
+    """
+
+    async def _can_start(self) -> bool:
+        return await super()._can_start() and not self.is_deleted
+
+
+def create_sidebar(*, fold_below: int | None = None) -> ui.left_drawer:
+    """Create the left-hand navigation sidebar.
+
+    It always shows, unless ``fold_below`` is given: on a page that wide or narrower it
+    folds away, and ``toggle()`` on the returned drawer opens it.
+    """
+    value = True if fold_below is None else None
+    with ui.left_drawer(value=value).classes("bg-slate-900 text-white") as drawer:
+        if fold_below is None:
+            drawer.props("width=240 behavior=desktop overlay=false bordered")
+        else:
+            drawer.props(f"width=240 breakpoint={fold_below} bordered")
 
         # Logo — the primary wordmark (cream text + green accent, transparent)
         # is the variant meant for a dark ground, which the drawer already is.
@@ -129,7 +148,7 @@ def create_sidebar():
             else:
                 active_tests_container.classes(add="hidden")
 
-        ui.timer(1.0, update_active_tests)
+        _Timer(1.0, update_active_tests)
 
         # Navigation
         with ui.column().classes("p-2 gap-1"):
@@ -170,23 +189,86 @@ def create_sidebar():
 
 
 def _nav_item(target: str, icon: str, label: str, *, experimental: bool = False):
-    """Create a navigation item.
+    """Create a navigation item, marked when the page shown is it or below it.
 
     ``experimental=True`` appends a small beaker marker so operators know the
     area is less mature than the rest of the platform.
     """
-    with ui.link(target=target).classes("no-underline"):
+    path = ui.context.client.page.path
+    current = path == target or (target != "/" and path.startswith(f"{target}/"))
+    with ui.link(target=target).classes("no-underline") as link:
+        if current:
+            link.props["aria-current"] = "page"
         with ui.row().classes(
             "w-full px-3 py-2 rounded hover:bg-slate-800 items-center gap-3 cursor-pointer"
-        ):
-            ui.icon(icon).classes("text-slate-400")
-            ui.label(label).classes("text-slate-200")
+        ) as row:
+            if current:
+                row.classes("bg-slate-800").style("box-shadow: inset 3px 0 0 #22a34a")
+            ui.icon(icon).classes("text-white" if current else "text-slate-400")
+            ui.label(label).classes("text-white" if current else "text-slate-200")
             if experimental:
                 ui.icon("science").classes("text-amber-400 text-sm").tooltip("Experimental")
 
 
-def create_layout(title: str = "TesterKit"):
-    """Create the standard page layout with sidebar."""
+# The browser warns before a tab with unsaved editor changes is closed. Moving between the
+# app's own pages keeps them, so a link or a navigation of the app does not warn.
+# The server throws away what a page sends before the new handshake after a disconnect, and
+# NiceGUI leaves did_handshake true. False makes the page hold what follows. What socket.io
+# holds already (the message that found the connection dead) is taken from it and sent once
+# the server has accepted the handshake: not for a page the server no longer knows, which
+# NiceGUI reloads.
+_HOLD_UNTIL_HANDSHAKE = """<script>
+(function hold() {
+  const socket = window.socket;
+  if (!socket) return void setTimeout(hold, 50);
+  const held = [];
+  const emit = socket.emit.bind(socket);
+  socket.on("disconnect", () => {
+    window.did_handshake = false;
+    const waiting = socket.sendBuffer.splice(0);
+    held.push(...waiting.filter((packet) => !["handshake", "ack"].includes(packet.data[0])));
+  });
+  socket.emit = (name, ...args) => {
+    if (name === "handshake") {
+      const accept = args.pop();
+      args.push((ok) => {
+        accept(ok);
+        if (ok) held.splice(0).forEach((packet) => emit(...packet.data));
+        else window.did_handshake = false;  // NiceGUI reloads the page: send nothing more
+      });
+    }
+    return emit(name, ...args);
+  };
+})();
+</script>"""
+
+_UNSAVED_WARNING = """<script>
+(() => {
+  let leaving = false;
+  const open = window.open;
+  window.open = function (url, target, ...rest) {
+    if (target === "_self") leaving = true;
+    return open.call(this, url, target, ...rest);
+  };
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest?.("a[href]");
+    if (!link || link.origin !== location.origin || link.target === "_blank") return;
+    leaving = true;
+    setTimeout(() => (leaving = false), 2000);
+  }, true);
+  window.addEventListener("beforeunload", (event) => {
+    if (leaving || !sessionStorage.getItem("tkUnsaved")) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+})();
+</script>"""
+
+
+def create_layout(
+    title: str = "TesterKit", *, fold_sidebar_below: int | None = None
+) -> ui.left_drawer:
+    """Create the standard page layout with sidebar, and return the sidebar's drawer."""
     # Cache-bust the design-system stylesheet against the file's
     # mtime so edits land in the browser without a hard reload.
     # Cheap (one stat per page render) and only relevant in
@@ -218,9 +300,11 @@ def create_layout(title: str = "TesterKit"):
     # Also installs the MutationObserver that localizes the initial
     # displayed value of .testerkit-date-utc inputs on page load.
     ui.add_head_html(f"<script>{local_date_input_init_script()}</script>")
+    ui.add_body_html(_UNSAVED_WARNING)
+    ui.add_body_html(_HOLD_UNTIL_HANDSHAKE)
     ui.query("body").classes("bg-slate-50")
 
-    create_sidebar()
+    drawer = create_sidebar(fold_below=fold_sidebar_below)
 
     # Top header — stable branding on the left, dialogs bell on the
     # right. Each page renders its own ``page_header(title, icon=...,
@@ -236,6 +320,7 @@ def create_layout(title: str = "TesterKit"):
             ui.label("TesterKit").classes("text-lg font-semibold text-slate-800")
             ui.element("div").classes("flex-1")  # spacer pushes the bell right
             _create_dialogs_bell()
+    return drawer
 
 
 def _create_dialogs_bell() -> None:
@@ -302,7 +387,7 @@ def _create_dialogs_bell() -> None:
             for d in dialogs:
                 _render_bell_row(d, lookup_run_label)
 
-    ui.timer(1.0, update_bell)
+    _Timer(1.0, update_bell)
     update_bell()
 
 

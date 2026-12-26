@@ -1,5 +1,7 @@
 """Part detail page."""
 
+from urllib.parse import quote
+
 from nicegui import ui
 
 from testerkit.store import scan_parts, scan_stations
@@ -54,11 +56,17 @@ def _render_part_detail(part_id: str, part: dict):
                     ui.label("Part Information").classes("text-lg font-semibold")
                     if part.get("revision"):
                         ui.badge(f"Rev {part['revision']}").props("outline")
-                ui.button(
-                    "Back",
-                    icon="arrow_back",
-                    on_click=lambda: ui.navigate.to("/parts"),
-                ).props("flat")
+                with ui.row().classes("items-center gap-2"):
+                    ui.button(
+                        "Edit",
+                        icon="edit",
+                        on_click=lambda: ui.navigate.to(f"/parts/{quote(part_id)}/edit"),
+                    ).props("color=primary dense")
+                    ui.button(
+                        "Back",
+                        icon="arrow_back",
+                        on_click=lambda: ui.navigate.to("/parts"),
+                    ).props("flat")
 
         with ui.card_section():
             with ui.grid(columns=2).classes("gap-6"):

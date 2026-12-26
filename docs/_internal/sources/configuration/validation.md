@@ -26,6 +26,8 @@ Claims:
 - hardware checks: Y126; src/testerkit/cli/station.py, station_check; src/testerkit/cli/fixture.py, fixture_check
 - the fix for an unknown setting: src/testerkit/models/sequence.py, _unknown_key_fix
 Runs (copies of examples/07-profiles, without its profiles for the output of the command):
+- a sweep name the test lacks, [] as a sweep, an argument with no value: src/testerkit/validation.py; the empty sweep and the warning run through testerkit validate
+- refused values: src/testerkit/models/capability.py and the tests of each model (tests/test_models)
 - min: in a sequence: the output on the page; pytest prints a traceback, then the message; with the profiles, they fail too, with the sequence's message
 - a broken unused station, part, asset, profile: pytest stops; a broken unused sequence, instrument definition, fixture: 6 passed
 - a repeated setting, three unknown settings, wrong YAML, a retired fixture key: the messages described

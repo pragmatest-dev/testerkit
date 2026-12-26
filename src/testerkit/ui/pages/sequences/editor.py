@@ -1,0 +1,1068 @@
+"""The sequence editor: a sequence's steps on one line each, and what one of them is set to.
+
+Every change goes to the tab's :class:`~testerkit.editing.Workspace`; nothing is written
+until Save. What all editors share is :class:`~testerkit.ui.editor.page.EditorPage`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from nicegui import ui
+
+from testerkit.editing import CheckResult, EditorProblem
+from testerkit.execution.sequence import StepVectors, StepWarning
+from testerkit.schema_export import FileType
+from testerkit.store import definition_path, scan_sequences
+from testerkit.ui.editor import session
+from testerkit.ui.editor.addlist import AddGroup, AddItem, AddList, add_sheet
+from testerkit.ui.editor.controls import (
+    Field,
+    button,
+    choice,
+    number_field,
+    picker,
+    segmented,
+    text_field,
+)
+from testerkit.ui.editor.drag import Drop, draggable, on_drag, zone, zone_row
+from testerkit.ui.editor.elements import el, fold_line, hit, unmarked, why
+from testerkit.ui.editor.fit import more_chip
+from testerkit.ui.editor.icons import icon_svg
+from testerkit.ui.editor.keeping import redrawn
+from testerkit.ui.editor.page import open_page
+from testerkit.ui.editor.values import UNITS, as_map, count_text, fitted_name, unit_text
+from testerkit.ui.pages.sequences import editor_data as data
+from testerkit.ui.pages.sequences import library, params, question, sweeps
+from testerkit.ui.pages.sequences.history_ui import HistoryPage
+from testerkit.ui.pages.sequences.kept import Kept
+
+_GROUPS = {"test": "Tests", "action": "Actions", "call": "Sequences", "prompt": "Operator"}
+_RUNS = {"test": "Test", "action": "Action", "call": "Sequence"}
+_ADD_TITLE = {"setup": "Add a setup step", "main": "Add a step", "cleanup": "Add a cleanup step"}
+_NOTHING = "Nothing in this project matches. A step can only run something that exists."
+_SEARCH = "Search tests, actions and sequences"
+
+
+class SequenceEditorPage(HistoryPage):
+    kind = "sequence"
+    folder = "sequences"
+    route = "/sequences"
+    title = "Sequences"
+    hint = "Type in any cell. Paste limits from a spreadsheet. Drag the dots to reorder."
+    phone_hint = "Tap a row to set it up."
+    new_stem = "new_sequence"
+    new_content: dict[str, Any] = {"steps": []}
+    new_note = "New sequence. Name the file"
+    has_column = True
+    checks_on_open = True  # the vector counts and the notes come from the check
+
+    def __init__(self, sequence_id: str, root: Path, tab: str, select: str) -> None:
+        super().__init__(sequence_id, root, "steps", select)
+        self.sequence: data.Sequence
+        self.folded: set[str] = set()
+        self.counts: dict[str, StepVectors] = {}
+        self.broken_now = False
+        self.warnings: dict[str, list[str]] = {}
+        self.unfilled: dict[str, list[str]] = {}
+        """Of the warnings of a step, those that say an argument gets no value."""
+        self.left: dict[str, list[str]] = {}
+        self.faults: dict[str, dict[str, str]] = {}
+        """What the check says of one field of a prompt, by step and field."""
+        self.ticked: set[str] = set()
+        self.offers: dict[str, library.Offer] = {}
+        """What can be added, by ``kind|ref``."""
+        self.kept = Kept()
+        self.addlist: AddList | None = None
+        self.new_param = ""
+        """A param typed into "Add a param" that waits for its value."""
+
+    def build(self, files: list[str]) -> None:
+        super().build(files)
+        on_drag(self._refusals, self._dropped)
+
+    # -- what every editor states ----------------------------------------------
+
+    def disk_ids(self) -> set[str]:
+        scan = scan_sequences(project_root=self.root)
+        return {s.id for s in scan.items if s.id} | {p.id for p in scan.problems if p.id}
+
+    def broken(self) -> list[Any]:
+        return [p for p in scan_sequences(project_root=self.root).problems if p.id == self.id]
+
+    def read(self) -> None:
+        self.sequence = data.Sequence(
+            self.ws,
+            self.id,
+            self.kept.project(self.ws, self.id),
+            unwritten=self.unwritten,
+            recorded=self.recorded,
+        )
+        self.offers = {f"{o.kind}|{o.ref}": o for o in library.offers(self.sequence)}
+        self.ticked &= set(self.sequence.steps)
+        self._keep_saved()
+
+    def ask(self) -> CheckResult:
+        return self.ws.check()
+
+    def _step(self, label: str | None, files: list[tuple[FileType, str]], said: str) -> None:
+        """Undo and redo; a step that an Undo brings back is named."""
+        before = set(self.sequence.rows)
+        super()._step(label, files, said)
+        rows = self.sequence.rows
+        back = [name for name in rows if name not in before]
+        if label and said.startswith("Took back") and back and len(rows) > len(before):
+            text = f"{', '.join(back)} came back"
+            for kind, id in files:
+                if kind == "profile":
+                    text += f". Profile {id} is as before too"
+            with self.frame.element:
+                self.frame.note.changed(text, undo=False)
+
+    def take(self, answer: CheckResult) -> list[EditorProblem]:
+        path, _ = definition_path("sequence", self.id, self.root)
+        file = str(path.resolve().relative_to(self.root.resolve()))
+        self.counts = {count.step: count for count in answer.vectors.get(file, [])}
+        here = [p for p in answer.problems if p.file == file]
+        self.broken_now = bool(here)
+        self.left, self.warnings, self.faults = {}, {}, {}
+        for problem in here:
+            step = self.sequence.at(problem.field or "")
+            fix = problem.fix or ""
+            said = f"{problem.problem.rstrip('.')}. {fix[:1].upper()}{fix[1:]}".strip()
+            self.left.setdefault(step, []).append(said)
+            field = (problem.field or "").partition(".prompt.")[2].partition(".")[0]
+            if field:
+                self.faults.setdefault(step, {})[field] = said
+        found: dict[str, list[StepWarning]] = {}
+        for warning in answer.warnings.get(file, []):
+            found.setdefault(warning.step.partition("/")[0], []).append(warning)
+        self.warnings = {step: data.short_warnings(step, w) for step, w in found.items()}
+        self.unfilled = {
+            step: data.short_warnings(step, [x for x in w if x.argument])
+            for step, w in found.items()
+        }
+        return answer.problems
+
+    def description(self) -> str:
+        return str(self.sequence.all.get("description") or "")
+
+    def first(self, tab: str) -> str:
+        return next((f"s|{name}" for name in self.sequence.rows), "settings")
+
+    def list_key(self) -> Any:
+        rows = tuple(_shape(row) for row in self.sequence.rows.values())
+        order = tuple((key, tuple(names)) for key, names in self.sequence.names.items())
+        return rows, order, tuple(sorted(self.folded)), tuple(sorted(self.ticked))
+
+    def render(self) -> None:
+        super().render()
+        self._want_recorded()
+
+    def render_panel(self) -> None:
+        super().render_panel()
+        self._want_recorded()
+
+    def editor(self) -> data.Editor:
+        return data.Editor(self.sequence)
+
+    def named_by(self, id: str) -> list[str]:
+        return self.sequence.project.named_by(id)
+
+    def place(self, problem: EditorProblem) -> tuple[str, str, str]:
+        name = self.sequence.at(problem.field or "")
+        return self.tab, f"s|{name}" if name else "settings", name
+
+    # -- the list --------------------------------------------------------------
+
+    def draw_list(self) -> None:
+        if self.ticked:
+            self._bar()
+        with el("div", "tk-kt tk-steps"):
+            with el("div", "tk-kh"):
+                for text, classes in (
+                    ("", ""),
+                    ("Step", ""),
+                    ("Measures", ""),
+                    ("Low", "tk-r"),
+                    ("High", "tk-r"),
+                    ("Unit", ""),
+                    ("With", ""),
+                ):
+                    el("span", classes, text)
+            self._whole_row()
+            if not self.sequence.rows:  # no sections until there is a step
+                self._empty()
+                return
+            for section in self.sequence.sections:
+                folded = section.key in self.folded
+                note = str(len(section.names))
+                if folded:
+                    note = ", ".join(section.names)
+                elif section.key == "cleanup":
+                    note += ", always runs"
+                fold_line(
+                    section.title,
+                    note,
+                    folded,
+                    lambda k=section.key: self._fold(k),
+                    add=lambda k=section.key: self._add_to(k),
+                )
+                if not folded:
+                    with zone(el("div", "tk-zone"), section.key):
+                        for name in section.names:
+                            self._step_row(self.sequence.rows[name])
+
+    def _empty(self) -> None:
+        with zone(el("div", "tk-first"), "main"):
+            with el("h3"):
+                ui.label("Start with what you want to check")
+            with el("p", "tk-mute"):
+                ui.label("Drag a test here from the list, or press the button.").classes(
+                    "tk-with-column"
+                )
+                ui.label(" TesterKit asks for whatever that test needs.").classes("inline")
+            button("+ Add the first step", lambda: self._add_to("main"), primary=True)
+
+    def _bar(self) -> None:
+        """What can be done to all the ticked steps at once."""
+        with el("div", "tk-selbar"):
+            el("b", "", f"{len(self.ticked)} selected")
+            button("Duplicate", self._duplicate, small=True)
+            button("Skip", self._skip, small=True)
+            button("Delete", lambda: self._delete(self._picked()), small=True)
+            el("span", "tk-mute", "Retry")
+            with el("div", "tk-seg"):
+                for value, text in (("0", "none"), ("1", "1"), ("2", "2"), ("3", "3")):
+                    with hit("", lambda v=value: self._retry(v)) as one:
+                        ui.label(text)
+                    one.props["aria-label"] = f"Retry {text}"
+            el("span", "tk-sp")
+            button("Clear", self._clear, ghost=True, small=True)
+
+    # -- adding, moving, copying, deleting and renaming -------------------------
+
+    def draw_column(self) -> None:
+        el("h2", "", "Add to the sequence")
+        self.addlist = AddList(self._find, self._add, nothing=_NOTHING, drag=True)
+
+    def sync_column(self) -> None:
+        if self.addlist is not None:
+            self.addlist.refresh()
+
+    def _find(self, query: str) -> list[AddGroup]:
+        found = library.matching(list(self.offers.values()), query)
+        return [
+            AddGroup(
+                title=title,
+                items=[
+                    AddItem(
+                        token=f"{o.kind}|{o.ref}",
+                        icon=o.kind,
+                        name=o.name,
+                        doc=o.doc,
+                        note="" if not o.used else "used" if o.used == 1 else f"used {o.used}×",
+                    )
+                    for o in found
+                    if o.kind == kind
+                ],
+            )
+            for kind, title in _GROUPS.items()
+        ]
+
+    def _add_to(self, section: str) -> None:
+        with self.frame.element:  # what was clicked may be rebuilt on the way
+            add_sheet(
+                _ADD_TITLE[section],
+                self._find,
+                lambda token: self._add(token, section),
+                nothing=_NOTHING,
+                placeholder=_SEARCH,
+            )
+
+    def _add(self, token: str, section: str | None = None, index: int | None = None) -> None:
+        offer = self.offers[token]
+        after = self.selection().partition("|")[2] or None
+
+        def change(editing: data.Editor) -> str:
+            name = editing.add(offer, section=section, after=after, index=index)
+            self.selected = f"s|{name}"
+            return name
+
+        with self.frame.element:  # what was clicked is rebuilt on the way
+            if name := self.apply(change):
+                row = self.sequence.rows[name]
+                if row.section in self.folded:
+                    self._fold(row.section)
+                self.frame.panel.open()
+                if index is None:  # added by a click or a key, not dropped
+                    self.focus_row()
+
+    def _refusals(self, token: str) -> dict[str, str]:
+        kind, _, name = token.partition("|")
+        if kind != "step" or name not in self.sequence.steps:
+            return {}
+        editing = self.editor()
+        return {
+            f"{section}|{index}": reason
+            for section, names in self.sequence.names.items()
+            for index in range(len(names) + 1)
+            if (reason := editing.refusal(name, section, index))
+        }
+
+    def _dropped(self, drop: Drop) -> None:
+        kind, _, name = drop.token.partition("|")
+        if kind != "step":
+            self._add(drop.token, drop.zone, drop.index)
+        elif name in self.sequence.steps:
+            self._move(name, lambda editing: editing.move(name, drop.zone, drop.index))
+
+    def _move(self, name: str, how: Any) -> None:
+        def change(editing: data.Editor) -> None:
+            self.selected = f"s|{name}"
+            how(editing)
+
+        self.apply(change)
+        section = self.sequence.rows[name].section
+        if section in self.folded:
+            self._fold(section)
+
+    def _rename(self, name: str, text: str) -> None:
+        if name not in self.sequence.steps:
+            return
+
+        def change(editing: data.Editor) -> str:
+            new = editing.rename(name, text)
+            if name in self.ticked:
+                self.ticked = self.ticked - {name} | {new}
+            return new
+
+        if self.apply(change, follow=lambda new: f"s|{new}") in (None, name):
+            self.redraw_panel()  # put the old name back in the title
+
+    def _swap(self, name: str, token: str) -> None:
+        if offer := self.offers.get(token):
+            self.apply(lambda e: e.swap(name, offer))
+
+    def _picked(self) -> list[str]:
+        """The ticked steps, in running order."""
+        return [name for name in self.sequence.rows if name in self.ticked]
+
+    def _tick(self, name: str) -> None:
+        with self.frame.element:  # what was clicked may be rebuilt on the way
+            self.ticked ^= {name}
+            self.render_list()
+
+    def _clear(self) -> None:
+        with self.frame.element:
+            self.ticked = set()
+            self.render_list()
+
+    def _duplicate(self) -> None:
+        def change(editing: data.Editor) -> None:
+            copies = editing.duplicate(self._picked())
+            self.selected = f"s|{copies[-1]}"
+            self.ticked = set()
+
+        self.apply(change)
+        self.focus_row()
+
+    def _skip(self) -> None:
+        self.apply(lambda e: e.skip(self._picked()))
+
+    def _retry(self, value: str) -> None:
+        self.apply(lambda e: e.retry_all(self._picked(), value))
+
+    def _delete(self, names: list[str]) -> None:
+        names = [n for n in names if n in self.sequence.steps]
+        if not names:
+            return
+        order = list(self.sequence.rows)
+        left = [n for n in order if n not in names]
+        at = order.index(names[0])
+
+        def change(editing: data.Editor) -> bool:
+            editing.delete(names)
+            self.selected = f"s|{left[min(at, len(left) - 1)]}" if left else "settings"
+            self.ticked -= set(names)
+            return True
+
+        if self.apply(change):
+            self.frame.panel.close()
+            self.focus_row()
+
+    def _fold(self, key: str) -> None:
+        self.folded ^= {key}
+        self.render_list()
+
+    def _whole(self) -> tuple[data.Chip, ...]:
+        """The chips of the row of the whole sequence."""
+        found = self.sequence.all
+        chips = []
+        if found.get("params"):
+            chips.append(count_text(len(found["params"]), "param"))
+        said = [data.Chip(text=text) for text in chips]
+        loops = found.get("sweeps") or []
+        if loops:  # how often is known only after a check
+            times = self._passes(len(loops))
+            names = ", ".join(name for loop in loops for name in loop)
+            title = f"Every step runs again for each value of {names}"
+            said.insert(0, data.Chip(text=f"repeats × {times or '?'}", title=title, tone="act"))
+        return tuple(said)
+
+    def _name(self, key: str, icon: str, text: str) -> None:
+        with hit("tk-nm", lambda: self.pick(key)):
+            ui.html(icon_svg(icon, 15), sanitize=False, tag="span")
+            el("b", "tk-one", text)
+
+    def _whole_row(self) -> None:
+        with self.row("settings", "tk-whole"):
+            el("span", "tk-pickc")
+            self._name("settings", "sequence", "Whole sequence")
+            el("span", "tk-hp tk-col tk-span")
+            self._marks("", lambda: None)
+
+    def _step_row(self, row: data.Row) -> None:
+        key = f"s|{row.name}"
+        classes = ["tk-skipped" if row.skipped else "", "tk-many" if len(row.measures) > 1 else ""]
+        with self.row(key, " ".join(classes)) as line:
+            zone_row(line)
+            self._pick_cell(row.name)
+            self._name(key, row.kind, row.name)
+            if row.no_limits:
+                el("span", "tk-hp tk-col tk-nothing", row.no_limits)
+            elif row.measures:
+                self._measure_cells(row.name, key, 0)
+            else:
+                self._no_measure_cells(row.name, key)
+            self._marks(row.name, lambda: self.sequence.rows[row.name], line)
+            for index in range(1, len(row.measures)):  # a line each, under the step's name
+                el("span", "tk-hp")
+                el("span", "tk-hp")
+                self._measure_cells(row.name, key, index)
+                el("span", "tk-hp tk-col")
+
+    def _pick_cell(self, name: str) -> None:
+        """The handle to drag the step by, and its tick box."""
+        with el("span", "tk-pickc"):
+            grip = el("span", "tk-grip")
+            with grip:
+                ui.html(icon_svg("grip", 14), sanitize=False, tag="span")
+            grip.props["title"] = "Drag to move"
+            draggable(grip, f"step|{name}", name)
+            box = ui.element("input").classes("tk-tick")
+            box.props["type"] = "checkbox"
+            box.props["aria-label"] = f"Select {name}"
+            if name in self.ticked:
+                box.props["checked"] = True
+            box.on("change", lambda _: self._tick(name), args=[])
+
+    def _marks(
+        self,
+        name: str,
+        row: Callable[[], data.Row | None],
+        line: ui.element | None = None,
+    ) -> None:
+        """The last column of a row, which also says what the check found; on a narrow screen
+        a few words in its place."""
+        wide = el("span", "tk-hp tk-col tk-with tk-fit")
+        narrow = el("span", "tk-ph")
+
+        def sync() -> None:
+            found = self._found(name)
+            now = row()
+            chips = self._whole() if now is None else tuple(now.chips)
+            summary = data.summary(now) if now else ", ".join(c.text for c in chips) or "settings"
+            if line is not None:
+                todo = bool(self.left.get(name))
+                line.classes(add="tk-todo") if todo else line.classes(remove="tk-todo")
+            with redrawn(wide):
+                own = ((c.text, c.tone, c.title or c.text) for c in chips)
+                for text, tone, title in [*found, *own]:
+                    chip = el("span", f"tk-chip tk-{tone}", text)
+                    chip.props["title"] = unmarked(title)
+                    if short := data.short_chip(text):
+                        chip.props["data-short"] = short
+                more_chip()
+            with redrawn(narrow):
+                if found:
+                    text, tone, _ = found[0]
+                    el("span", f"tk-chip tk-{tone}", text)
+                if summary:
+                    measures = now.measures if now else []
+                    blue = len(measures) == 1 and measures[0].in_force.shade == "part"
+                    el("span", "tk-from-part" if blue else "tk-mute", summary)
+                el("span", "tk-chev tk-mute", "▾")
+
+        self.on_list(sync)
+
+    def _found(self, name: str) -> list[tuple[str, str, str]]:
+        """What the check says of a row, as chips: text, tone and the whole of it. The most
+        important come first: a row drops chips from its end."""
+        found = []
+        if left := self.left.get(name):
+            found.append((f"{count_text(len(left), 'thing')} left", "warn", " ".join(left)))
+        row = self.sequence.rows.get(name)
+        unknown = [m.unknown for m in row.measures if m.unknown] if row else []
+        if unfilled := self.unfilled.get(name):
+            found.append(("needs a value", "warn", " ".join(unfilled)))
+        warned = [w for w in self.warnings.get(name, []) if w not in (unfilled or [])]
+        if notes := [*warned, *unknown]:
+            found.append((count_text(len(notes), "note"), "warn", " ".join(notes)))
+        if row is not None:
+            said = data.count_chip(
+                self.counts.get(name),
+                loops=row.loops,
+                pending=self.pending,
+                broken=self.broken_now,
+            )
+            if row.profile_sweep:
+                changed = f"profile {row.profile_sweep} changes this"
+                text, tone = said or ("", "")
+                said = (f"{text}, {changed}" if text else changed), tone
+            if said:
+                found.append((said[0], said[1], said[0]))
+        return found
+
+    # -- picking ---------------------------------------------------------------
+
+    def selection(self) -> str:
+        kind, _, name = self.selected.partition("|")
+        if kind == "s" and name in self.sequence.rows:
+            return self.selected
+        return "settings"
+
+    def panel_key(self, key: str) -> Any:
+        name = key.partition("|")[2] or None
+        sequence = self.sequence
+        if name is None:
+            found = sequence.all
+            return (
+                self.id,
+                tuple(found.get("roles") or []),
+                str(found.get("reserve")),
+                tuple(sequence.also(None)),
+                tuple(sequence.project.roles),
+                tuple(line.model_dump_json() for line in params.sequence_params(sequence)),
+                tuple(params.suggested(sequence)),
+                self.new_param,
+                self._sweep_key(None),
+            )
+        step = sequence.steps[name]
+        asked = sequence.rows[name].kind == "prompt"
+        return (
+            sequence.rows[name].model_dump_json(),
+            tuple(sorted(self.recorded.get(name, set()))),
+            tuple(sequence.project.specs),
+            question.question_of(sequence, name).model_dump_json() if asked else "",
+            params.step_params(sequence, name).model_dump_json(),
+            self._sweep_key(name) if self._sweeps_of(sequence.rows[name]) else "",
+            tuple(as_map(sequence.all.get("params"))),
+            str(sequence.names),
+            tuple((o.kind, o.ref, o.listed) for o in self.offers.values()),
+            str(step.get("requires")),
+            str(step.get("connections")),
+            tuple(sequence.earlier(name)),
+            tuple(sequence.also(name)),
+            tuple(sequence.project.connections),
+        )
+
+    def _sweeps_of(self, row: data.Row) -> bool:
+        """Whether a step has a Sweep tab: it has a param to sweep, or sweeps one."""
+        if row.kind == "prompt":
+            return False
+        lines = params.step_params(self.sequence, row.name).lines
+        return any(not line.said for line in lines) or bool(sweeps.loops(self.sequence, row.name))
+
+    def draw_panel(self, key: str) -> None:
+        name = key.partition("|")[2]
+        if name:
+            row = self.sequence.rows[name]
+            tabs = [("in", "Prompt" if row.kind == "prompt" else "Params")]
+            if self._sweeps_of(row):
+                tabs.append(("swp", "Sweep"))
+            if row.kind == "test":
+                tabs += [("lim", "Limits"), ("hist", "History")]
+            bodies = self.show(
+                name,
+                [*tabs, ("prop", "Properties")],
+                row.kind,
+                lambda text: self._rename(name, text),
+            )
+            self._panel_buttons(name)
+            with bodies["in"]:
+                if row.kind == "prompt":
+                    self._question_panel(row)
+                else:
+                    self._params_panel(row)
+            if "swp" in bodies:
+                with bodies["swp"]:
+                    self._sweep_panel(name)
+            if "lim" in bodies:
+                with bodies["lim"]:
+                    self._limits_panel(row)
+            if "hist" in bodies:
+                with bodies["hist"]:
+                    self._history_panel(row)
+            with bodies["prop"]:
+                self._step_panel(row)
+        else:
+            tabs = [("in", "Params"), ("swp", "Sweep"), ("prop", "Properties")]
+            bodies = self.show("Whole sequence", tabs, "sequence", None)
+            with bodies["in"]:
+                self._shared_panel()
+            with bodies["swp"]:
+                self._sweep_panel(None)
+            with bodies["prop"]:
+                self._sequence_panel()
+        self.yaml_view(
+            bodies["yaml"],
+            lambda text: sweeps.step_lines(text, name) if name else range(0),
+        )
+
+    def _panel_buttons(self, name: str) -> None:
+        order = list(self.sequence.rows)
+        section = self.sequence.rows[name].section
+        first = order[0] == name and section == "setup"
+        last = order[-1] == name and section == "cleanup"
+        assert self.frame.panel.actions is not None
+        with self.frame.panel.actions:
+            for by, icon, label, off in (
+                (-1, "up", "Move up", first),
+                (1, "down", "Move down", last),
+            ):
+                arrow = button(
+                    icon=icon,
+                    label=label,
+                    on_click=lambda _, by=by: self._move(name, lambda e: e.step(name, by)),
+                    ghost=True,
+                    small=True,
+                )
+                arrow.set_enabled(not off)
+        self.delete_button("Delete", lambda: self._delete([name]))
+
+    def _runs(self, row: data.Row) -> None:
+        """What the step runs, to pick another."""
+        kind = row.kind
+        ref = f"sequences/{row.runs}.yaml" if kind == "call" else row.runs
+        token = f"{kind}|{row.runs}"
+        offered = [
+            o for key, o in self.offers.items() if o.kind != "prompt" and (o.listed or key == token)
+        ]
+        names = [o.name for o in offered]
+        options = {}
+        for o in offered:
+            name = o.name
+            if names.count(name) > 1:
+                name += f" in {o.ref.partition('::')[0]}"
+            suffix = {"test": "", "action": " (action)", "call": " (sequence)"}[o.kind]
+            options[f"{o.kind}|{o.ref}"] = name + suffix
+        options.setdefault(token, row.runs)
+        choice(_RUNS[kind], token, options, lambda value: self._swap(row.name, value))
+        why(ref).classes("tk-mono")
+
+    def _notes(self, name: str, *, at_fields: bool = True) -> None:
+        """What the check says of the item, above its fields. Without ``at_fields``, not what
+        is said at one of them."""
+        box = el("div", "tk-notes")
+
+        def sync() -> None:
+            below = [] if at_fields else list(self.faults.get(name, {}).values())
+            with redrawn(box):
+                for text in [*self.left.get(name, []), *self.warnings.get(name, [])]:
+                    if text not in below:
+                        why(text).classes("tk-warn")
+
+        self.on_panel(sync)
+
+    def _choice(self, label: str, name: str | None, key: str) -> None:
+        def changed(value: str) -> None:
+            if key == "retry":
+                self.apply(lambda e: e.retry(name, value))
+            else:
+                self.apply(lambda e: e.set(name, key, value))
+
+        value, offered = data.options(self.sequence, name, key)
+        select = choice(label, value, offered, changed)
+
+        def sync() -> None:
+            now, options = data.options(self.sequence, name, key)
+            if select.options != options or select.value != now:
+                select.options = options
+                select.value = now
+                select.update()
+
+        self.on_panel(sync)
+
+    def _held(self, name: str | None) -> dict[str, Any]:
+        return self.sequence.all if name is None else self.sequence.steps[name]
+
+    def _text(self, label: str, name: str | None, key: str, placeholder: str) -> None:
+        def text() -> str:
+            value = self._held(name).get(key)
+            if key == "skip" and value is True:
+                return "true"
+            return value if isinstance(value, str) else ""
+
+        field = text_field(
+            label,
+            text(),
+            lambda v: self.apply(lambda e: e.set(name, key, v)),
+            placeholder=placeholder,
+        )
+        self.on_panel(lambda: field.set_value(text()))
+
+    def _timeout(self, name: str | None) -> None:
+        def value() -> float | None:
+            found = self._held(name).get("timeout_seconds")
+            return found if isinstance(found, int | float) else None
+
+        def typed(number: float | None) -> None:
+            whole = int(number) if number is not None and number.is_integer() else number
+            self.apply(lambda e: e.set(name, "timeout_seconds", whole))
+
+        inherited = None if name is None else self.sequence.all.get("timeout_seconds")
+        field = number_field(
+            "Timeout, s per vector",
+            value(),
+            typed,
+            self.frame.note.refused,
+            placeholder=f"{inherited} (default)" if inherited else "none",
+        )
+        self.on_panel(lambda: field.set_value(value()))
+
+    def _settings_of(self, name: str | None) -> None:
+        with el("div", "tk-row2"):
+            self._choice("On fail", name, "on_fail")
+            self._choice("On error", name, "on_error")
+
+    def _step_panel(self, row: data.Row) -> None:
+        name, step = row.name, self.sequence.steps[row.name]
+        self._notes(name)
+        cleanup = row.section == "cleanup"
+        code = row.kind in ("test", "action")
+        if not cleanup:
+            needs = [str(n) for n in step.get("requires") or []]
+            earlier = self.sequence.earlier(name)
+            if needs or earlier:
+                picker(
+                    "Needs",
+                    needs,
+                    earlier,
+                    lambda names: self.apply(lambda e: e.listed(name, "requires", names)),
+                    none="nothing",
+                )
+            self._settings_of(name)
+        if code:
+            with el("div", "tk-row2"):
+                self._choice("Retry", name, "retry")
+                self._timeout(name)
+            connections = step.get("connections")
+            if not isinstance(connections, dict):
+                chosen = [str(c) for c in connections or []]
+                known = self.sequence.project.connections
+                picker(
+                    "Connections",
+                    chosen,
+                    known,
+                    lambda names: self.apply(lambda e: e.listed(name, "connections", names)),
+                    none="chosen by the test",
+                    unknown=[c for c in chosen if c not in known],
+                )
+        with el("div", "tk-row2"):
+            self._text("Skip reason", name, "skip", "not skipped")
+            self._text("Description", name, "description", "optional")
+        self._also(name)
+
+    # -- questions -------------------------------------------------------------
+
+    def _question_panel(self, row: data.Row) -> None:
+        name = row.name
+        asked = question.question_of(self.sequence, name)
+        self._notes(name, at_fields=False)
+
+        def field_of(key: str, field: Field | None, needed: bool) -> None:
+            """Mark the field when something is missing, and say what the check says of it."""
+            line = el("div", "tk-notes")
+
+            def sync() -> None:
+                found = self.faults.get(name, {}).get(key)
+                if field is not None:
+                    field.set_needed(needed or found is not None)
+                with redrawn(line):
+                    if found:
+                        why(found).classes("tk-warn")
+
+            self.on_panel(sync)
+
+        text = text_field(
+            "Prompt",
+            asked.message,
+            lambda v: self.apply(lambda e: e.ask_text(name, v)),
+            placeholder="What should the operator do?",
+            bare=True,
+            lines="\n" in asked.message,
+        )
+        field_of("message", text, not asked.message.strip())
+        segmented(
+            "Answer",
+            asked.kind,
+            question.KINDS,
+            lambda kind: self.apply(lambda e: e.ask_kind(name, kind)),
+            bare=True,
+        )
+        if asked.kind == "choice":
+            choices = text_field(
+                "Choices",
+                asked.choices_text,
+                lambda v: self.apply(lambda e: e.ask_choices(name, v)),
+                placeholder="green, amber, off",
+            )
+            field_of("choices", choices, not asked.choices)
+        if asked.kind in ("confirm", "text"):
+            why(asked.judged_text or "Recorded, not judged.")
+            field_of("limit", None, False)
+            return
+        with el("div", "tk-row2"):
+            if asked.kind == "number":
+                units = {"": "none", **{u: unit_text(u) for u in UNITS}}
+                choice(
+                    "Unit",
+                    asked.unit,
+                    units,
+                    lambda u: self.apply(lambda e: e.ask_unit(name, u)),
+                )
+            if asked.editable:
+                segmented(
+                    "Judge it?",
+                    "yes" if asked.judged else "no",
+                    {"no": "No", "yes": "Yes"},
+                    lambda v: self.apply(lambda e: e.ask_judged(name, v == "yes")),
+                )
+            if asked.editable and asked.judged and asked.kind == "choice":
+                choice(
+                    "Right answer",
+                    asked.right,
+                    {"": "Pick one", **{c: c for c in asked.choices}},
+                    lambda c: self.apply(lambda e: e.ask_right(name, c)),
+                    needed=not asked.right,
+                )
+        if not asked.editable:
+            why(asked.judged_text)
+        bounds: list[Field] = []
+        if asked.editable and asked.judged and asked.kind == "number":
+            with el("div", "tk-row2"):
+                for side, label, value in (("low", "Low", asked.low), ("high", "High", asked.high)):
+                    bounds.append(
+                        number_field(
+                            label,
+                            value,
+                            lambda v, side=side: self.apply(lambda e: e.ask_bound(name, side, v)),
+                            self.frame.note.refused,
+                        )
+                    )
+        empty = asked.low is None and asked.high is None
+        field_of("limit", None, False)
+
+        def mark() -> None:
+            for field in bounds:
+                field.set_needed(empty or "limit" in self.faults.get(name, {}))
+
+        self.on_panel(mark)
+
+    # -- params ----------------------------------------------------------------
+
+    def _params_panel(self, row: data.Row) -> None:
+        name = row.name
+        self._notes(name)
+        with el("div", "tk-runs"):
+            self._runs(row)
+        found = params.step_params(self.sequence, name)
+        if found.note:
+            why(found.note)
+        for line in found.lines:
+            self._param_line(name, line)
+        if not found.lines and not found.note:
+            what = {"call": "called sequence", "action": "action"}.get(row.kind, "test")
+            why(f"This {what} takes no params.")
+        elif offered := params.offering(found.lines):
+            why(offered)
+
+    def _sweep_link(self, step: str | None, name: str, swept: bool) -> None:
+        """The way from a param to its sweep."""
+        said = "swept ›" if swept else "sweep ›"
+        with hit(
+            "tk-lk tk-swl",
+            lambda: (self._sweep_open if swept else self._sweep_add)(step, name),
+        ) as link:
+            ui.label(said)
+        link.props["aria-label"] = f"{name} is swept. Open the sweep" if swept else f"Sweep {name}"
+
+    def _param_line(self, step: str, line: params.ParamLine) -> None:
+        sweepable = not line.said
+        with el("div", "tk-arg tk-swable" if sweepable else "tk-arg"):
+            with el("span", "tk-argname"):
+                el("b", "", line.name)
+                if line.reset:
+                    remove = bool(line.note)
+                    said = "remove" if remove else "set back"
+                    with hit("tk-lk", lambda: self._param(step, line.name, "")) as back:
+                        ui.label("× remove" if remove else "↺ default")
+                    back.props["aria-label"] = f"{line.name}: {said}"
+            if line.swept:
+                el("span")
+            elif line.said:
+                el("span", "tk-mute", line.said)
+            else:
+                field = text_field(
+                    line.name,
+                    line.text,
+                    lambda text: self._param(step, line.name, text),
+                    placeholder=f"default {line.default}" if line.default else "",
+                    needed=line.needs,
+                    bare=True,
+                    offers=line.offers,
+                )
+                if line.linked:
+                    field.element.classes("tk-ref")
+            if sweepable:
+                self._sweep_link(step, line.name, line.swept)
+        if line.note:
+            why(line.note).classes("tk-warn")
+
+    def _param(self, step: str | None, name: str, text: str) -> bool:
+        """Set a param; ``False`` when what was typed is refused."""
+
+        def change(editing: data.Editor) -> bool:
+            editing.param(step, name, text)
+            return True
+
+        return bool(self.apply(change))
+
+    def _shared_panel(self) -> None:
+        """The params of the whole sequence."""
+        self._notes("")
+        lines = params.sequence_params(self.sequence)
+        if self.new_param in [line.name for line in lines]:
+            self.new_param = ""
+        if self.new_param:
+            swept = any(
+                s.name == self.new_param for loop in sweeps.loops(self.sequence, None) for s in loop
+            )
+            lines.append(params.ParamLine(name=self.new_param, needs=True, swept=swept))
+        if not lines:
+            why("Values that several steps share. Add one, then a step can use it.")
+        for line in lines:
+            with el("div", "tk-arg tk-swable"):
+                with el("span", "tk-argname"):
+                    el("b", "", line.name)
+                text_field(
+                    line.name,
+                    line.text,
+                    lambda text, n=line.name: self._param(None, n, text),
+                    needed=line.needs and not line.swept,
+                    bare=True,
+                )
+                self._sweep_link(None, line.name, line.swept)
+            with el("div", "tk-ub"):
+                used = ", ".join(line.used_by)
+                said = f"is used by {used}" if used else "is not used by any step yet"
+                el("span", "tk-mute", f"{line.name} {said}")
+                remove = button(
+                    "Remove",
+                    lambda _, n=line.name: self._remove_param(n),
+                    ghost=True,
+                    small=True,
+                )
+                remove.props["aria-label"] = f"Remove {line.name}"
+        with el("div", "tk-arg-add"):
+            text_field(
+                "Add a param",
+                "",
+                self._add_param,
+                placeholder="+ Add a param",
+                bare=True,
+                suggest=params.suggested(self.sequence),
+            )
+
+    def _add_param(self, text: str) -> bool:
+        """Add the param typed. The field is emptied either way."""
+        if not text.strip():
+            return False
+
+        def change(editing: data.Editor) -> str:
+            if not editing.add_param(text):
+                self.new_param = fitted_name(text)
+            return "added"
+
+        with self.frame.element:  # what was typed in is rebuilt on the way
+            if self.apply(change):
+                self.redraw_panel()
+        return False
+
+    def _remove_param(self, name: str) -> None:
+        with self.frame.element:
+            if name == self.new_param:
+                self.new_param = ""
+                self.redraw_panel()
+            else:
+                self.apply(lambda e: e.remove_param(name))
+
+    def _sequence_panel(self) -> None:
+        self._notes("")
+        found = self.sequence.all
+        with el("div", "tk-row2"):
+            text_field("Name", self.id, self.rename_file)
+            self._text("Description", None, "description", "optional")
+        why("For every step, unless the step sets its own:")
+        self._settings_of(None)
+        with el("div", "tk-row2"):
+            self._choice("Retry", None, "retry")
+            self._timeout(None)
+        roles = [str(r) for r in found.get("roles") or []]
+        picker(
+            "Instrument roles",
+            roles,
+            self.sequence.project.roles,
+            lambda names: self.apply(lambda e: e.listed(None, "roles", names)),
+            none="none",
+        )
+        reserved = [str(r) for r in found.get("reserve") or []]
+        if roles or reserved:
+            picker(
+                "Reserved for the whole sequence",
+                reserved,
+                roles,
+                lambda names: self.apply(lambda e: e.listed(None, "reserve", names)),
+                none="none",
+            )
+        self._also(None)
+
+    def _also(self, name: str | None) -> None:
+        lines = self.sequence.also(name)
+        if lines:
+            ui.label("Also in the file").classes("tk-h3")
+            for line in lines:
+                why(line).classes("tk-mono")
+
+
+def _shape(row: data.Row) -> tuple[Any, ...]:
+    """What of a row decides which elements it is drawn with; the rest is kept current."""
+    cells = tuple((m.name, m.in_force.typed, m.in_force.worded) for m in row.measures)
+    return row.name, row.section, row.kind, row.skipped, row.no_limits, cells
+
+
+def open_new_sequence() -> None:
+    """A new, unsaved sequence, opened in the editor."""
+    root = Path.cwd()
+    page = SequenceEditorPage("", root, "", "")
+    page.ws = session.workspace(root)
+    page.new_file()
+
+
+@ui.page("/sequences/{sequence_id}/edit")
+async def sequence_editor_page(sequence_id: str, tab: str = "", select: str = "", new: str = ""):
+    page = SequenceEditorPage(sequence_id, Path.cwd(), tab, select)
+    await open_page(page, created=bool(new))

@@ -191,8 +191,8 @@ class StepRow(BaseModel):
     step_section: str | None = Field(
         default=None,
         description=(
-            "Part of the sequence that the step belongs to: `setup`, `steps` or "
-            "`cleanup`; empty without a sequence."
+            "Part of the sequence that the step belongs to: `setup`, `main` (the `steps` "
+            "list) or `cleanup`; empty without a sequence."
         ),
     )
     step_target: str | None = Field(
@@ -320,7 +320,7 @@ class StepsQuery:
             include_incomplete: Default ``False`` — only finalized
                 steps: ended, or skipped from the plan, or running when the run was
                 aborted. UI live views pass ``True`` to surface in-flight steps.
-            step_section: Only steps of this section (``setup``, ``steps`` or
+            step_section: Only steps of this section (``setup``, ``main`` or
                 ``cleanup``), or of any of a list of them.
         """
         this_run = in_run(run_id, self._query_dicts)

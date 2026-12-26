@@ -56,11 +56,11 @@ If a required step ended in any other way, the step is skipped, and the reason i
 ```text
 Step Results:
    0. power_on [setup]: done
-   1. rail [steps]: failed (1 measurements)
-   2. input_current [steps]: passed (1 measurements)
-   3. burn_in [steps]: skipped
+   1. rail [main]: failed (1 measurements)
+   2. input_current [main]: passed (1 measurements)
+   3. burn_in [main]: skipped
       step 'burn_in' requires 'rail', which failed
-   4. rail_warm [steps]: skipped
+   4. rail_warm [main]: skipped
       step 'rail_warm' requires 'burn_in', which was skipped
    5. power_off [cleanup]: done
 ```

@@ -1,6 +1,6 @@
 # Step selection
 
-Step selection is running only some [steps](steps.md) of a [sequence](sequences.md), chosen on the command line. For example, `pytest sequences/warm_board.yaml::input_current` runs the step `input_current` of `warm_board`.
+Step selection is running only some [main](steps.md) of a [sequence](sequences.md), chosen on the command line. For example, `pytest sequences/warm_board.yaml::input_current` runs the step `input_current` of `warm_board`.
 
 The selected steps keep the limits and other settings that the sequence gives them. Without the sequence, a test whose limit is only in that file would save its reading without judging it. That includes a test started from an editor, which passes the test's path to pytest.
 
@@ -81,12 +81,12 @@ The saved run lists every step of the sequence. A step that was left out is `ski
 ```text
 Step Results:
    0. power_on [setup]: done
-   1. rail [steps]: skipped
+   1. rail [main]: skipped
       not selected (narrowed by sequences/warm_board.yaml::input_current)
-   2. input_current [steps]: passed (1 measurements)
-   3. burn_in [steps]: skipped
+   2. input_current [main]: passed (1 measurements)
+   3. burn_in [main]: skipped
       not selected (narrowed by sequences/warm_board.yaml::input_current)
-   4. rail_warm [steps]: skipped
+   4. rail_warm [main]: skipped
       not selected (narrowed by sequences/warm_board.yaml::input_current)
    5. power_off [cleanup]: done
 ```

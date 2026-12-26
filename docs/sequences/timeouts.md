@@ -44,13 +44,13 @@ Here a stand-in for the multimeter never replied to `rail`:
 ```text
 Step Results:
    0. power_on [setup]: done
-   1. rail [steps]: errored
+   1. rail [main]: errored
       step 'rail' ran past its limit of 10 s (`timeout_seconds`)
-   2. input_current [steps]: never_ran
+   2. input_current [main]: never_ran
       not started: run stopped after `rail` errored (on_error: stop)
-   3. burn_in [steps]: never_ran
+   3. burn_in [main]: never_ran
       not started: run stopped after `rail` errored (on_error: stop)
-   4. rail_warm [steps]: never_ran
+   4. rail_warm [main]: never_ran
       not started: run stopped after `rail` errored (on_error: stop)
    5. power_off [cleanup]: done
 ```

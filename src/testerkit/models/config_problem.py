@@ -11,18 +11,39 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel, Field, ValidationError
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, ImpossibleValue
 
 _T = TypeVar("_T")
 
+_UNION_BRANCHES = frozenset({"FixtureConnection", "FixtureConnectionOverride"})
 
-def config_error_from_validation(exc: ValidationError, path: Path) -> ConfigError:
-    """The ``ConfigError`` for a schema error in *path*: file, field and message.
+
+def config_error_from_validation(exc: ValidationError, path: Path | None) -> ConfigError:
+    """The ``ConfigError`` for a schema error in *path* (``None``: not from a file): file,
+    field and message.
 
     A ``ConfigError`` raised inside a model validator reaches here wrapped in
     the ``ValidationError``; it is unwrapped and given the file and field.
     """
     errors = exc.errors()
+    impossible: dict[tuple[str | None, str], ImpossibleValue] = {}
+    for error in errors:
+        inner = error.get("ctx", {}).get("error")
+        if isinstance(inner, ImpossibleValue):
+            # a site's connection is tried as each of two models, and the loc says which
+            loc = ".".join(str(p) for p in error["loc"] if p not in _UNION_BRANCHES) or None
+            field = f"{loc}.{inner.field}" if loc and inner.field else inner.field or loc
+            found = type(inner)(
+                file=path, field=field, problem=inner.problem, fix=inner.fix, line=inner.line
+            )
+            impossible.setdefault((field, inner.problem), found)
+    if impossible:
+        first, *rest = impossible.values()
+        first.every = [first, *rest]
+        first.alone = all(
+            isinstance(e.get("ctx", {}).get("error"), ImpossibleValue) for e in errors
+        )
+        return first
     for error in errors:
         inner = error.get("ctx", {}).get("error")
         if isinstance(inner, ConfigError):
@@ -38,7 +59,9 @@ def config_error_from_validation(exc: ValidationError, path: Path) -> ConfigErro
             )
     first = errors[0]
     more = len(errors) - 1
-    problem = first["msg"] + (f" (and {more} more)" if more else "")
+    # Pydantic opens a validator's own message with "Value error, ", which says nothing.
+    said = first["msg"].removeprefix("Value error, ")
+    problem = said + (f" (and {more} more)" if more else "")
     field = ".".join(str(part) for part in first["loc"]) or None
     return ConfigError(problem=problem, file=path, field=field)
 

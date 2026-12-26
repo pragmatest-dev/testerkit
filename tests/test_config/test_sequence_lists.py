@@ -50,11 +50,11 @@ class TestTheThreeLists:
         assert [s.name for s in seq.all_steps] == ["power_on", "rail", "power_off"]
         assert [(sec, i) for sec, i, _ in seq.listed_steps()] == [
             ("setup", 0),
-            ("steps", 0),
+            ("main", 0),
             ("cleanup", 0),
         ]
         assert seq.section_of("power_on") == "setup"
-        assert seq.section_of("rail") == "steps"
+        assert seq.section_of("rail") == "main"
         assert seq.section_of("power_off") == "cleanup"
 
     def test_a_step_name_is_unique_across_the_three_lists(self) -> None:
@@ -64,7 +64,7 @@ class TestTheThreeLists:
 
     def test_the_json_schema_has_the_lists_and_the_action_key(self) -> None:
         schema = SCHEMA_MAP["sequence"].model_json_schema()
-        assert {"setup", "steps", "cleanup"} <= set(schema["properties"])
+        assert {"setup", "main", "steps", "cleanup"} <= set(schema["properties"])
         action = schema["$defs"]["ActionStep"]
         assert "action" in action["properties"]
         assert "limits" not in action["properties"]
@@ -132,7 +132,7 @@ class TestAction:
 
     def test_limits_on_an_action_are_refused_as_an_unsupported_key(self) -> None:
         error = _refused(steps=[{"name": "go", "action": T, "limits": {"v": {"low": 1}}}])
-        assert error.field == "steps.0.limits"
+        assert error.field == "steps.go.limits"
         assert "takes no `limits:`" in error.problem
         assert "use `test:`" in (error.fix or "")
 
@@ -193,7 +193,7 @@ class TestUnknownKeys:
         self, step: dict[str, Any], field: str, takes: str, nearest: str | None
     ) -> None:
         error = _refused(steps=[{"name": "go"} | step])
-        assert error.field == f"steps.0.{field}"
+        assert error.field == f"steps.go.{field}"
         fix = error.fix or ""
         assert takes in fix
         assert "step takes" not in fix

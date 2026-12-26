@@ -49,7 +49,7 @@ With one end, the percentage is of the end itself. **With one end and no `compar
 
 The same 10 % can therefore move an end much further than in a limit with two ends. For `{nominal: 3.3, tolerance_pct: 2, guardband_pct: 10, comparator: LE}` the upper end is 3.0294 V, below the nominal value. Check the limit that `testerkit show` prints after the first run.
 
-TesterKit doesn't check the percentage. Above 100, a limit with two ends accepts nothing, and a negative one makes the limit wider.
+A negative percentage is [refused](limits.md#refused-limits), and so is one above 100 on a limit with two ends.
 
 The saved measurement has the tightened limit, without the guardband or the ends before it.
 

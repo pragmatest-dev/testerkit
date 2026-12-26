@@ -2,7 +2,7 @@
 
 Automatic answers let a run with [prompts](prompts.md), questions to the operator at the bench, go on when nobody is there. You write an answer beside the prompt, and a switch makes the run use it. This tests a sequence and its code without an operator, for example on a CI server, which runs tests automatically. There, a prompt without its own time limit otherwise [stops the run](prompts.md#prompts-in-ci).
 
-A [sequence](../sequences/sequences.md) is a YAML file that lists [steps](../sequences/steps.md) to run in order. Here, `auto_answer` is the written answer:
+A [sequence](../sequences/sequences.md) is a YAML file that lists [main](../sequences/steps.md) to run in order. Here, `auto_answer` is the written answer:
 
 ```yaml
 # sequences/led.yaml

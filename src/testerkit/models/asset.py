@@ -9,12 +9,12 @@ free; the identity of an asset is its definition and serial number.
 from __future__ import annotations
 
 from datetime import date
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, Discriminator, Field, RootModel, Tag, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, ImpossibleValue
 
 AssetKind = Literal["instrument", "fixture", "station"]
 ASSET_KINDS: tuple[AssetKind, ...] = ("instrument", "fixture", "station")
@@ -106,6 +106,15 @@ def _check_serial(data: Any, where: str = "") -> None:
             )
 
 
+def _check_calibration_dates(cal_last: date | None, cal_due: date | None) -> None:
+    if cal_last is not None and cal_due is not None and cal_due < cal_last:
+        raise ImpossibleValue(
+            field="cal_due",
+            problem=f"calibration is due on {cal_due}, before it was last done on {cal_last}",
+            fix="write a `cal_due:` on or after `cal_last:`, or correct `cal_last:`",
+        )
+
+
 class AssetRole(BaseModel):
     """One role's per-copy facts in a station or fixture asset."""
 
@@ -180,6 +189,11 @@ class InstrumentAsset(_AssetBase):
         default=None, description="Number or name of the calibration certificate."
     )
     cal_lab: str | None = Field(default=None, description="Laboratory that did the calibration.")
+
+    @model_validator(mode="after")
+    def _due_after_last(self) -> Self:
+        _check_calibration_dates(self.cal_last, self.cal_due)
+        return self
 
     @model_validator(mode="before")
     @classmethod
@@ -280,6 +294,11 @@ class FixtureAsset(_AssetBase):
         default=None, description="Number or name of the calibration certificate."
     )
     cal_lab: str | None = Field(default=None, description="Laboratory that did the calibration.")
+
+    @model_validator(mode="after")
+    def _due_after_last(self) -> Self:
+        _check_calibration_dates(self.cal_last, self.cal_due)
+        return self
 
     @model_validator(mode="before")
     @classmethod

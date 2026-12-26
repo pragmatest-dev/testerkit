@@ -46,7 +46,7 @@ The setting's name in a step is the marker's name without `testerkit_`: `testerk
 
 - **Python objects.** A marker can hold, for example, a function that replaces an instrument's method. A file holds only YAML values, such as numbers, text and lists.
 - **Generated values.** For `testerkit_sweeps`, the values a test repeats at, TesterKit's function `linear(start=3.3, stop=5.5, count=5)` gives five evenly spaced values. In a file, write `{linear: {start: 3.3, stop: 5.5, count: 5}}`.
-- **Only in files.** Settings such as `requires`, the steps that must succeed first, and `on_fail`, whether the sequence continues after a failure, have no marker. Under `limits`, `v_rail: null` removes a limit stated elsewhere, so the reading is saved without being judged. In a sequence, a limit's `low` or `high` can be a [parameter](../sequences/parameters.md), `{param: name}`.
+- **Only in files.** Settings such as `requires`, the steps that must succeed first, and `on_fail`, whether the sequence continues after a failure, have no marker. Under `limits`, `v_rail: null` (or `testerkit_limits(v_rail=None)` on the test) records the reading without judging it, also when nothing else states a limit. In a sequence, a limit's `low` or `high` can be a [parameter](../sequences/parameters.md), `{param: name}`.
 - **Tests without a sequence.** In a file, their settings go in a profile. `params` (fixed values for the test's arguments) and `auto_answers` (prepared answers to operator prompts) need a step or a marker.
 
 ## Marker to file

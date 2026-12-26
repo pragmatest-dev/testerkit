@@ -10,6 +10,7 @@ Claims:
 - Observed: services.py, instrument_assets_with_provenance
 - Linked Stations by definition: instruments/detail.py, stations_using_definition
 - the first by file name: src/testerkit/store.py reads the files sorted
+- New and Edit open the editors: instruments/list.py, instruments/detail.py
 Runs (copies of examples/07-profiles and examples/10-artifacts-and-byte-streams with their own data, simulated instruments, screens opened in a browser):
 - four definitions of two types: two rows; testerkit instrument list prints four
 - filter Observed on Inventory, reload: Catalog opens, the filter applies on Inventory

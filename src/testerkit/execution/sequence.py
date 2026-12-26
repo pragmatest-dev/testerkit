@@ -20,22 +20,25 @@ result as markers.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+import itertools
+import math
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, TypeVar
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import Outcome
-from testerkit.execution.sidecar import limit_characteristics
+from testerkit.execution.sidecar import bare_tolerance_error, limit_characteristics
 from testerkit.models.capability import (
     describe_values,
     describe_when,
     select_band,
     unsupplied_when_name,
 )
+from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.part import PartDefinition
 from testerkit.models.sequence import (
     CLEANUP_REQUIRES_FIX,
@@ -46,6 +49,7 @@ from testerkit.models.sequence import (
     PromptStep,
     SequenceConfig,
     SequenceLimit,
+    SequenceStep,
     Step,
     check_stand_in,
 )
@@ -62,10 +66,17 @@ from testerkit.models.test_config import (
     sweep_rows,
 )
 from testerkit.store import load_sequence, load_strict, merge_definition
+from testerkit.utils import pending
 from testerkit.utils.generators import generate
 
 __all__ = [
     "CodeLayers",
+    "LevelValues",
+    "StepVectors",
+    "SweepLevel",
+    "VectorTerm",
+    "unfilled_arguments",
+    "unknown_sweep",
     "SkipChoice",
     "SkipLayer",
     "called_sequence",
@@ -100,7 +111,8 @@ __all__ = [
     "sequence_loop",
     "sequence_passes",
     "stated_fields",
-    "type_word",
+    "step_test_error",
+    "kind_phrase",
     "sweep_definitions",
     "sweep_rows",
     "translate_roles",
@@ -145,11 +157,104 @@ class CodeLayers:
     the step states the same names under its ``params:`` or ``sweeps:``.
     """
 
-    limits: dict[str, MeasurementLimitConfig] = field(default_factory=dict)
+    limits: dict[str, MeasurementLimitConfig | None] = field(default_factory=dict)
     prompts: dict[str, PromptConfig] = field(default_factory=dict)
     sweeps: list[SweepEntry] = field(default_factory=list)
     params: dict[str, Any] = field(default_factory=dict)
     parametrize: list[SweepEntry] = field(default_factory=list)
+    characteristics: list[str] = field(default_factory=list)
+    # The code could only be read in part: what depends on the rest is not checked.
+    partial: bool = False
+    # The fixtures the test can ask for, as far as the files show; a run asks pytest.
+    fixtures: frozenset[str] = frozenset()
+
+
+class StepWarning(BaseModel):
+    """A warning about one step. ``step`` is named as in :class:`StepVectors`; ``argument`` is
+    the argument of its test that gets no value, empty for a warning about something else."""
+
+    model_config = ConfigDict(frozen=True)
+
+    step: str
+    problem: str
+    fix: str
+    argument: str = ""
+
+    def line(self) -> str:
+        """The line ``validate`` prints."""
+        joint = ". " if self.fix[:1].isupper() else "; "
+        return f"warning: {self.problem}{joint}{self.fix}"
+
+
+class LevelValues(BaseModel):
+    """One level as one set of outer values gives it: ``text`` is the values as the preview
+    writes them, ``outer`` the outer values that give these (none where no pass differs)."""
+
+    count: int
+    text: str
+    outer: dict[str, Any] = Field(default_factory=dict)
+
+
+class SweepLevel(BaseModel):
+    """One loop level of a step; paired names share it. ``count`` is ``None`` when the passes
+    differ, and ``shown`` then has one entry for each set of values."""
+
+    names: list[str]
+    count: int | None
+    shown: list[LevelValues]
+
+
+class VectorTerm(BaseModel):
+    """The vectors the passes with these outer values make together."""
+
+    count: int
+    outer: dict[str, Any]
+
+
+class StepVectors(BaseModel):
+    """How many vectors a step has, and from which levels, outermost first.
+
+    ``step`` is the step's name, after its callers' names inside a call. ``total`` is ``None``
+    when the count is not known because the step's code could only be read in part. ``terms``
+    has the parts of the total where the passes differ.
+    """
+
+    step: str
+    total: int | None
+    levels: list[SweepLevel] = Field(default_factory=list)
+    terms: list[VectorTerm] = Field(default_factory=list)
+
+    def lines(self) -> list[str]:
+        """The preview ``validate`` prints; none for a step that loops nowhere."""
+        if not self.levels:
+            return []
+        lines: list[str] = []
+        labels: list[str] = []
+        for level in self.levels:
+            if level.count is not None:
+                (values,) = level.shown
+                labels.append(_label(level.names, level.count))
+                lines.append(f"{self.step}: {labels[-1]} = {values.text}")
+                continue
+            shown = list(
+                dict.fromkeys(
+                    f"{_label(level.names, v.count)} = {v.text} ({_tag(v.outer)})"
+                    for v in level.shown
+                )
+            )
+            lines.extend(f"{self.step}: {line}" for line in shown[:_SHOWN_PASSES])
+            if len(shown) > _SHOWN_PASSES:
+                lines.append(f"{self.step}: … ({len(shown)} passes)")
+        if any(level.count is None for level in self.levels):
+            terms = [f"{term.count} ({_tag(term.outer)})" for term in self.terms]
+            if len(terms) > _SHOWN_PASSES:
+                terms = [*terms[:_SHOWN_PASSES], f"… ({len(terms)} passes)"]
+            how = " + ".join(terms)
+        else:
+            how = " × ".join(labels)
+        noun = "vector" if self.total == 1 else "vectors"
+        lines.append(f"{self.step}: {self.total} {noun} = {how}")
+        return lines
 
 
 class EffectiveStep(BaseModel):
@@ -187,6 +292,16 @@ def _layer(model: BaseModel) -> dict[str, Any]:
         for name in names
         if not (name in ("params", "sweeps", "roles") and isinstance(model, SequenceConfig))
     }
+
+
+def step_test_error(step: CodeStep, exc: ConfigError, file: Path) -> ConfigError:
+    """*exc*, raised by the markers of the step's test, as an error of the sequence file."""
+    return ConfigError(
+        file=file,
+        field=f"{step.where}.{_code_key(step)}",
+        problem=f"{exc.field}: {exc.problem}" if exc.field else exc.problem,
+        fix=exc.fix,
+    )
 
 
 def stated_fields(sequence: SequenceConfig, step: CodeStep) -> set[str]:
@@ -335,7 +450,8 @@ def effective_step(
     code_sweeps = without_names(code.sweeps, names.replaced)
     code_layer: dict[str, Any] = {}
     if code.limits:
-        code_layer["limits"] = dict(code.limits)
+        # A code ``null`` is no entry here; ``removed_limits`` below carries it.
+        code_layer["limits"] = {n: v for n, v in code.limits.items() if v is not None}
     if code.prompts:
         code_layer["prompts"] = dict(code.prompts)
     if code_sweeps:
@@ -349,22 +465,22 @@ def effective_step(
         raise ConfigError(
             file=exc.file,
             line=exc.line,
-            field=f"steps.{step.name}.{exc.field}" if exc.field else f"steps.{step.name}",
+            field=f"{step.where}.{exc.field}" if exc.field else f"{step.where}",
             problem=exc.problem,
             fix=exc.fix,
         ) from exc
     defaults = {**sequence.params, **(values or {})}
-    merged["limits"] = _resolve_limits(step.name, merged.get("limits", {}), defaults)
-    _check_auto_answers(step, merged.get("prompts", {}))
+    merged["limits"] = _resolve_limits(step, merged.get("limits", {}), defaults)
+    _check_auto_answers(step, merged.get("prompts", {}), code.partial)
     try:
         check_prompt_limits(merged.get("prompts", {}), merged.get("limits", {}))
     except ConfigError as exc:
         raise ConfigError(
-            field=f"steps.{step.name}.{exc.field}" if exc.field else f"steps.{step.name}",
+            field=f"{step.where}.{exc.field}" if exc.field else f"{step.where}",
             problem=exc.problem,
             fix=exc.fix,
         ) from exc
-    sweeps = _resolve_sweeps(merged.get("sweeps", []), defaults)
+    sweeps = _step_sweeps(step, merged.get("sweeps", []), defaults)
     stated_sweeps = sweep_definitions(merged.get("sweeps", []), defaults)
     # ``@pytest.mark.parametrize`` layers stand beside the step's sweeps.
     kept = names.parametrize
@@ -406,7 +522,7 @@ def effective_step(
 
 
 def _resolve_limits(
-    step: str, limits: Mapping[str, Any], defaults: Mapping[str, Any]
+    step: CodeStep, limits: Mapping[str, Any], defaults: Mapping[str, Any]
 ) -> dict[str, MeasurementLimitConfig]:
     """Each limit with its ``{param: name}`` bounds and characteristic read from *defaults*.
 
@@ -422,9 +538,16 @@ def _resolve_limits(
             data = _substitute(limit.model_dump(exclude_unset=True), defaults)
             resolved[name] = MeasurementLimitConfig.model_validate(data)
         except ValidationError as exc:
+            error = config_error_from_validation(exc, None)
+            if error.field:  # the same message as for a value written as is
+                raise ConfigError(
+                    field=f"{step.where}.limits.{name}.{error.field}",
+                    problem=error.problem,
+                    fix=error.fix,
+                ) from exc
             raise ConfigError(
-                field=f"steps.{step}.limits.{name}",
-                problem=f"limit {name!r} of step {step!r} is not valid once its params are "
+                field=f"{step.where}.limits.{name}",
+                problem=f"limit {name!r} of step {step.name!r} is not valid once its params are "
                 f"read: {exc.errors()[0]['msg']}",
                 fix="give the param a value the limit can use (a number for a bound)",
             ) from exc
@@ -442,13 +565,15 @@ def _substitute(value: Any, defaults: Mapping[str, Any]) -> Any:
     return value
 
 
-def _check_auto_answers(step: CodeStep, prompts: Mapping[str, PromptConfig]) -> None:
+def _check_auto_answers(step: CodeStep, prompts: Mapping[str, PromptConfig], partial: bool) -> None:
     """Each stand-in the step states names a prompt the step has, and a choice among its choices."""
     for key, answer in step.auto_answers.items():
         prompt = prompts.get(key)
+        if prompt is None and partial:
+            continue
         if prompt is None:
             raise ConfigError(
-                field=f"steps.{step.name}.auto_answers.{key}",
+                field=f"{step.where}.auto_answers.{key}",
                 problem=(
                     f"step {step.name!r}: `auto_answers` names `{key}`, which is no prompt of it"
                 ),
@@ -515,10 +640,10 @@ def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
         (field, refs, set()) for field, refs in _sequence_refs(sequence).items()
     ]
     for step in sequence.all_steps:
-        layers.append((f"steps.{step.name}", _step_refs(step), set()))
+        layers.append((f"{step.where}", _step_refs(step), set()))
         own = {*step.params, *(key for layer in step.sweeps for key in layer.root)}
         if isinstance(step, PromptStep):
-            layers.append((f"steps.{step.name}.auto_answer", _stand_in_refs(step), own))
+            layers.append((f"{step.where}.auto_answer", _stand_in_refs(step), own))
             continue
         # A test step's stand-in reads only the step's own params and sweep keys.
         for name in _stand_in_refs(step):
@@ -526,7 +651,7 @@ def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
                 listed = ", ".join(sorted(own)) if own else "none"
                 raise ConfigError(
                     file=file,
-                    field=f"steps.{step.name}.auto_answers",
+                    field=f"{step.where}.auto_answers",
                     problem=f"`{{param: {name}}}` is not a param of step {step.name!r}",
                     fix=(
                         f"a test step's stand-in reads the step's own `params:` and sweeps "
@@ -588,6 +713,13 @@ def sequence_loop(sequence: SequenceConfig, file: Path) -> list[SweepEntry]:
         entries = _resolve_sweeps(sequence.sweeps, sequence.params)
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
+    for name, problem in _mistyped(entries, sequence.params):
+        raise ConfigError(
+            file=file,
+            field=f"sweeps.{name}",
+            problem=problem,
+            fix=f"give `{name}` {kind_phrase(sequence.params[name])}",
+        )
     for entry in entries:
         for name in entry.root:
             if name not in sequence.params:
@@ -613,6 +745,7 @@ def check_when_names(
     file: Path,
     params: Mapping[str, Any] | None = None,
     *,
+    where: str,
     parts: Sequence[PartDefinition] = (),
     own: Collection[str] = (),
     maybe: Collection[str] = (),
@@ -664,13 +797,13 @@ def check_when_names(
                 continue
             raise ConfigError(
                 file=file,
-                field=f"steps.{step}.limits.{limit_name}",
+                field=f"{where}.limits.{limit_name}",
                 problem=f"{problem} {no_source}",
                 fix=f"give `{key}` as a param or sweep of the step, or fix the part's name",
             )
         if not cfg.bands:
             continue
-        field = f"steps.{step}.limits.{limit_name}.bands"
+        field = f"{where}.limits.{limit_name}.bands"
         key = unsupplied_when_name(cfg.bands, supplied)
         if key is not None:
             raise ConfigError(
@@ -709,8 +842,9 @@ def plan_step(
     replaced_by_profile: Collection[str] = (),
     parts: Sequence[PartDefinition] = (),
     maybe: Collection[str] = (),
-) -> tuple[EffectiveStep, list[dict[str, Any]]]:
-    """One step in one pass: its effective configuration and the rows of its own sweeps.
+) -> tuple[EffectiveStep, list[dict[str, Any]], list[str]]:
+    """One step in one pass: its effective configuration, the rows of its own sweeps, and
+    the notes of the limit check.
 
     *values* is the pass's row of the sequence's loop. The planned vectors (that row plus
     each sweep row) are checked against the step's limit bands. *role_maps* are the
@@ -720,19 +854,24 @@ def plan_step(
         effective = effective_step(sequence, step, code, values, role_maps, replaced_by_profile)
         rows = sweep_rows(effective.entry.sweeps)
         params = _resolved_params(effective.params, sequence, values)
-        check_when_names(
-            step.name,
-            effective.entry.limits,
-            [{**values, **row} for row in rows],
-            file,
-            params,
-            parts=parts,
-            own=_own_limits(sequence, step, code),
-            maybe=maybe,
+        notes = (
+            []  # a name may come from code that was not read
+            if code.partial
+            else check_when_names(
+                step.name,
+                effective.entry.limits,
+                [{**values, **row} for row in rows],
+                file,
+                params,
+                parts=parts,
+                own=_own_limits(sequence, step, code),
+                maybe=maybe,
+                where=step.where,
+            )
         )
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
-    return effective, rows
+    return effective, rows, notes
 
 
 def _own_limits(sequence: SequenceConfig, step: CodeStep, code: CodeLayers) -> set[str]:
@@ -755,7 +894,7 @@ def plan_prompt_step(
     layers) like a ``limits:`` entry.
     """
     try:
-        layers = _resolve_sweeps(step.sweeps, {**sequence.params, **values})
+        layers = _step_sweeps(step, step.sweeps, {**sequence.params, **values})
         rows = sweep_rows(layers)
         params = _resolved_params(step.params, sequence, values)
         if step.prompt.limit is not None:
@@ -768,6 +907,7 @@ def plan_prompt_step(
                 parts=parts,
                 own={step.name},
                 maybe=maybe,
+                where=step.where,
             )
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
@@ -806,6 +946,112 @@ def fixture_arguments(func: Callable[..., Any]) -> set[str]:
     return {name for name, p in parameters.items() if p.default is inspect.Parameter.empty}
 
 
+# Arguments pytest supplies that no fixture definition names.
+_BUILTIN_ARGUMENTS = frozenset({"request"})
+
+
+def unfilled_arguments(
+    step: CodeStep,
+    parameters: Mapping[str, inspect.Parameter],
+    supplied: Collection[str],
+    is_fixture: Callable[[str], bool],
+    name: str = "",
+    all_fixtures_known: bool = True,
+) -> list[ConfigError]:
+    """An error for each argument of a step's test that gets no value (Y21).
+
+    *supplied* are the names the step's params, roles and sweeps give. *name* is how to name
+    the step, its own name by default. Only a run knows every fixture.
+    """
+    said = (
+        "is not a fixture and gets no value"
+        if all_fixtures_known
+        else "gets no value, and no fixture with that name was found"
+    )
+    errors = []
+    for argument, parameter in parameters.items():
+        if (
+            argument in supplied
+            or argument in _BUILTIN_ARGUMENTS
+            or parameter.default is not inspect.Parameter.empty
+            or parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
+            or is_fixture(argument)
+        ):
+            continue
+        errors.append(
+            ConfigError(
+                field=f"{step.where}.params.{argument}",
+                problem=(
+                    f"step {name or step.name!r}: argument `{argument}` of `{step.test}` {said}"
+                ),
+                fix=(
+                    f"give it one under the step's `params:` (arguments: {', '.join(parameters)}), "
+                    "or give it a default in the test"
+                ),
+            )
+        )
+    return errors
+
+
+def unknown_sweep(
+    step: CodeStep, parameters: Mapping[str, inspect.Parameter], swept: Iterable[str]
+) -> ConfigError | None:
+    """The error for the first name in *swept* that the step's test has no argument for. A
+    test that takes ``vectors`` walks its sweeps itself, so any name is fine there."""
+    if "vectors" in parameters:
+        return None
+    for name in swept:
+        if name not in parameters:
+            return ConfigError(
+                field=f"{step.where}.sweeps.{name}",
+                problem=f"step {step.name!r}: `{step.test}` has no argument `{name}`",
+                fix=(
+                    f"use one of its arguments: {', '.join(parameters) or 'none'}, "
+                    "or take the `vectors` fixture to walk the sweeps yourself"
+                ),
+            )
+    return None
+
+
+def _check_test_arguments(
+    step: CodeStep,
+    func: Callable[..., Any],
+    code: CodeLayers,
+    effective: EffectiveStep,
+    rows: Sequence[Mapping[str, Any]],
+    roles: Collection[str],
+    file: Path,
+    name: str,
+    given: Collection[str],
+) -> list[StepWarning]:
+    """The sweep names and arguments of one step's test in one pass: a name the test does not
+    take raises, an argument with no value is a warning. Which fixtures there are is not
+    all known without a run. *given* are the names the run's profile gives the step."""
+    parameters = inspect.signature(func).parameters
+    swept = dict.fromkeys(key for row in rows for key in row)
+    if code.partial:  # what was not read may replace the sweeps the code states
+        own = swept_names(step.sweeps)
+        swept = {key: None for key in swept if key in own}
+    error = unknown_sweep(step, parameters, swept)
+    if error is not None:
+        raise _with_file(error, file)
+    if code.partial:  # what was not read may give an argument its value
+        return []
+    supplied = {*effective.params, *effective.roles, *given, *(key for row in rows for key in row)}
+    known = {*code.fixtures, *roles}
+    return [
+        StepWarning(
+            step=name,
+            problem=e.problem,
+            fix=e.fix or "",
+            argument=(e.field or "").rpartition(".")[2],
+        )
+        for e in unfilled_arguments(
+            step, parameters, supplied, known.__contains__, name, all_fixtures_known=False
+        )
+    ]
+
+
 def takes_verify(func: Callable[..., Any]) -> bool:
     """Whether a step's function asks for the ``verify`` fixture."""
     try:
@@ -814,30 +1060,86 @@ def takes_verify(func: Callable[..., Any]) -> bool:
         return False
 
 
+_JUDGES_FIX = "Use `test:` for a step that judges, or remove the judging from the code"
+
+
 def action_judges_text(name: str, *, takes_verify: bool) -> str:
     """The warning for an ``action:`` step whose code judges: its verdict counts."""
     what = "takes `verify`, so it judges" if takes_verify else "judged (an `assert` or a `verify`)"
-    return (
-        f"action {name!r} {what}; the verdict counts. "
-        "Use `test:` for a step that judges, or remove the judging from the code"
-    )
+    return f"action {name!r} {what}; the verdict counts. {_JUDGES_FIX}"
+
+
+def _check_bare_tolerance(
+    sequence: SequenceConfig,
+    step: CodeStep,
+    func: Callable[..., Any],
+    effective: EffectiveStep,
+    code: CodeLayers,
+    set_by_profile: Collection[str],
+) -> Iterator[StepWarning]:
+    """Warn about a limit of the file that states only a tolerance, where a run with a part
+    loaded would refuse it: the test names it, and nothing names or can bind a characteristic.
+    Not certain (the name may be in a branch that does not run, or another profile may give the
+    whole limit), so the file is not refused."""
+    limits = effective.entry.limits
+    if not isinstance(step, SequenceStep) or step.skip:
+        return
+    if effective.entry.characteristics or code.characteristics:
+        return
+    if any(limit is not None and limit.characteristic for limit in limits.values()):
+        return
+    try:
+        read = getattr(func, "tk_source", None)  # a test that was read, not imported
+        source = read() if read else inspect.getsource(inspect.unwrap(func))
+        arguments = inspect.signature(func).parameters
+    except (OSError, TypeError, ValueError):
+        return
+    if "characteristic" in source or "limit=" in source or "connections" in arguments:
+        return
+    for name in sorted({*step.limits, *sequence.limits} - set(set_by_profile)):
+        limit = limits.get(name)
+        if limit is None or (limit.tolerance_pct is None and limit.tolerance_abs is None):
+            continue
+        stated = (limit.low, limit.high, limit.nominal, limit.callable)
+        if limit.bands or any(value is not None for value in stated):
+            continue
+        if f'"{name}"' not in source and f"'{name}'" not in source:
+            continue
+        error = bare_tolerance_error()
+        yield StepWarning(
+            step=step.name,
+            problem=f"the limit of `{name}` states a tolerance but no `nominal` and no "
+            "`characteristic:`; the run errors where the step judges it",
+            fix=error.fix or "",
+        )
+
+
+def _takes_verify_warning(name: str) -> StepWarning:
+    problem = f"action {name!r} takes `verify`, so it judges; the verdict counts"
+    return StepWarning(step=name, problem=problem, fix=_JUDGES_FIX)
 
 
 def check_sequence(
     sequence: SequenceConfig,
     file: Path,
-    load_test: Callable[[CodeStep], tuple[Callable[..., Any], CodeLayers]] | None = None,
+    load_test: Callable[[CodeStep], tuple[Callable[..., Any] | None, CodeLayers]] | None = None,
     station_roles: Collection[str] | None = None,
     station: str = "",
     profile_roles: Mapping[str, str] | None = None,
     profile: str = "",
     parts: Sequence[PartDefinition] = (),
+    counted: list[StepVectors] | None = None,
+    given: Mapping[str, Collection[str]] | None = None,
+    warned: list[StepWarning] | None = None,
+    profiled_limits: Mapping[str, Collection[str]] | None = None,
 ) -> list[str]:
-    """Resolve and check a sequence; one preview line per swept step.
+    """Resolve and check a sequence; the preview lines of each swept step.
 
     A step's lines are one per loop level (``vin(3) = [3, 4, 5]``; paired names in
     parentheses), outermost first (the sequence's own loop, then the step's sweeps, code layer
-    included), then the total (``6 vectors = vin(3) × load(2)``).
+    included), then the total (``6 vectors = vin(3) × load(2)``). Where the passes differ, the
+    level has a line per value and the total is a sum (``8 vectors = 3 (top=2) + 5 (top=4)``).
+    Every pass is planned as the run plans it.
 
     *load_test* finds a step's test and the configuration its markers carry (a
     ``LookupError`` means it does not resolve); without it only the file itself is checked.
@@ -845,37 +1147,53 @@ def check_sequence(
     sequence's own ``roles:`` are checked against them, and without them those are not checked.
     *profile_roles* is the profile's ``roles:`` adapter (named *profile*), applied as the run
     applies it. *parts* are the project's parts, for the condition names of their bands.
+    *counted* takes the :class:`StepVectors` of every step, the called ones included.
+    *given* are the names the run's profile gives each step, by step path, and
+    *profiled_limits* the limits it sets, which are not judged by the file's.
+    *warned* takes the :class:`StepWarning` behind every ``warning:`` line.
+
+    A sweep name a step's test has no argument for is an error. An argument that gets no value
+    is a ``warning:`` line, since which fixtures there are is only certain in a run.
     """
     check_declared_roles(sequence, station_roles, station, file, profile, profile_roles)
     check_declared_params(sequence, file)
     check_requires(sequence, file)
     check_calls(sequence, file)
-    loop = sequence_loop(sequence, file)
+    passes = _passes(sequence, file)
     loop_written = sweep_definitions(sequence.sweeps, None)
     previews: list[str] = []
+    counted = [] if counted is None else counted
+    warned = [] if warned is None else warned
+    given = given or {}
+    roles = {*(station_roles or ()), *sequence.roles}
     prompt_names: set[str] = set()
+    all_read = True
     for step in sequence.all_steps:
         if isinstance(step, PromptStep):
-            looped = {name for row in sweep_rows(loop) for name in row}
-            plan_prompt_step(sequence, step, {}, file, parts, looped)
-            previews.extend(
-                _preview(
-                    step.name,
-                    [*loop, *_resolve_sweeps(step.sweeps, sequence.params)],
-                    [*loop_written, *sweep_definitions(step.sweeps, None)],
-                )
-            )
+            vectors: list[_Vectors] = []
+            for p in passes:
+                _, layers = plan_prompt_step(p.sequence, step, p.row, file, parts)
+                vectors.append(_Vectors(p.above, layers))
+            written = [*loop_written, *sweep_definitions(step.sweeps, None)]
+            counted.append(_preview(step.name, vectors, written))
+            previews.extend(counted[-1].lines())
             continue
         if isinstance(step, CallStep):
-            callee, callee_file = load_called(step, file)
-            called_sequence(sequence, step, callee, {}, file)
-            check_declared_params(callee, callee_file)
-            check_requires(callee, callee_file)
-            above = [*loop, *_resolve_sweeps(step.sweeps, sequence.params)]
-            above_written = [*loop_written, *sweep_definitions(step.sweeps, None)]
-            previews.extend(_preview(step.name, above, above_written))
             previews.extend(
-                _callee_previews(callee, callee_file, load_test, above, above_written, step.name)
+                _call_previews(
+                    step,
+                    passes,
+                    file,
+                    file,
+                    load_test,
+                    loop_written,
+                    step.name,
+                    parts,
+                    roles,
+                    counted,
+                    given,
+                    warned,
+                )
             )
             continue
         func: Callable[..., Any] | None = None
@@ -883,90 +1201,238 @@ def check_sequence(
         if load_test is not None:
             try:
                 func, code = load_test(step)
+            except ConfigError as exc:
+                raise step_test_error(step, exc, file) from exc
             except LookupError as exc:
                 raise ConfigError(
                     file=file,
-                    field=f"steps.{step.name}.{_code_key(step)}",
+                    field=f"{step.where}.{_code_key(step)}",
                     problem=(
                         f"step {step.name!r} runs {step.test!r}, which does not resolve ({exc})"
                     ),
                     fix="use `path/to/file.py::function` or `package.module::function`",
                 ) from exc
-        try:
-            effective = effective_step(sequence, step, code)
-            if func is not None:
-                resolve_step_params(
-                    step, sequence, func, effective.params, file, replaced=effective.replaced
-                )
-        except ConfigError as exc:
-            raise _with_file(exc, file) from exc
-        check_roles(sequence, step, effective.roles, station_roles, file)
-        if isinstance(step, ActionStep) and func is not None and takes_verify(func):
-            previews.append(f"warning: {action_judges_text(step.name, takes_verify=True)}")
-        prompt_names.update(effective.entry.prompts)
-        layers = [*loop, *effective.entry.sweeps]
-        params = _resolved_params(effective.params, sequence, {})
-        previews.extend(
-            check_when_names(
-                step.name,
-                effective.entry.limits,
-                sweep_rows(layers),
+        all_read = all_read and not code.partial
+        vectors = []
+        notes: list[str] = []
+        unfilled: list[StepWarning] = []
+        written: list[dict[str, Any]] = []
+        for p in passes:
+            effective, rows, pass_notes = plan_step(
+                p.sequence,
+                step,
+                code,
+                p.row,
                 file,
-                params,
                 parts=parts,
-                own=_own_limits(sequence, step, code),
                 maybe=fixture_arguments(func) if func is not None else (),
             )
-        )
-        previews.extend(
-            _preview(step.name, layers, [*loop_written, *effective.written_sweep_layers])
-        )
-    check_auto_answer_names(sequence, file, prompt_names)
+            if func is not None:
+                resolve_step_params(
+                    step,
+                    p.sequence,
+                    func,
+                    effective.params,
+                    file,
+                    p.row,
+                    # A param may replace a sweep that was not read.
+                    effective.params if code.partial else effective.replaced,
+                    rows,
+                )
+                found = _check_test_arguments(
+                    step,
+                    func,
+                    code,
+                    effective,
+                    rows,
+                    roles,
+                    file,
+                    step.name,
+                    given.get(step.name, ()),
+                )
+                unfilled.extend(found)
+                notes.extend(w.line() for w in found)
+            check_roles(sequence, step, effective.roles, station_roles, file)
+            if parts and func is not None and not code.partial:
+                set_by_profile = (profiled_limits or {}).get(step.name, ())
+                found = list(
+                    _check_bare_tolerance(sequence, step, func, effective, code, set_by_profile)
+                )
+                unfilled.extend(found)
+                notes.extend(w.line() for w in found)
+            notes.extend(pass_notes)
+            prompt_names.update(effective.entry.prompts)
+            written = effective.written_sweep_layers
+            vectors.append(_Vectors(p.above, effective.entry.sweeps))
+        if isinstance(step, ActionStep) and func is not None and takes_verify(func):
+            warned.append(_takes_verify_warning(step.name))
+            previews.append(warned[-1].line())
+        previews.extend(dict.fromkeys(notes))
+        warned.extend(dict.fromkeys(unfilled))
+        if code.partial:
+            counted.append(StepVectors(step=step.name, total=None))
+        else:
+            counted.append(_preview(step.name, vectors, [*loop_written, *written]))
+        previews.extend(counted[-1].lines())
+    if all_read:
+        check_auto_answer_names(sequence, file, prompt_names)
     return previews
 
 
-def _callee_previews(
+class _Pass(NamedTuple):
+    """One pass of a sequence: the sequence as this pass runs it, the pass's row of its own
+    loop, and each loop level above its steps with the row it is at."""
+
+    sequence: SequenceConfig
+    row: dict[str, Any]
+    above: tuple[tuple[SweepEntry, dict[str, Any]], ...]
+
+
+class _Vectors(NamedTuple):
+    """A step's vectors in one pass: the loop levels above it and its own sweep layers."""
+
+    above: tuple[tuple[SweepEntry, dict[str, Any]], ...]
+    own: Sequence[SweepEntry]
+
+
+def _level_rows(
+    layers: Sequence[SweepEntry],
+) -> Iterator[tuple[tuple[SweepEntry, dict[str, Any]], ...]]:
+    """Every row of *layers*, each level kept apart."""
+    return itertools.product(*([(layer, row) for row in sweep_rows([layer])] for layer in layers))
+
+
+def _passes(
     sequence: SequenceConfig,
     file: Path,
-    load_test: Callable[[CodeStep], tuple[Callable[..., Any], CodeLayers]] | None,
-    above: Sequence[SweepEntry],
+    above: tuple[tuple[SweepEntry, dict[str, Any]], ...] = (),
+) -> list[_Pass]:
+    return [
+        _Pass(sequence, {k: v for _, row in levels for k, v in row.items()}, (*above, *levels))
+        for levels in _level_rows(sequence_loop(sequence, file))
+    ]
+
+
+def _call_previews(
+    call: CallStep,
+    passes: Sequence[_Pass],
+    caller_file: Path,
+    run_file: Path,
+    load_test: Callable[[CodeStep], tuple[Callable[..., Any] | None, CodeLayers]] | None,
     above_written: Sequence[Mapping[str, Any]],
     path: str,
+    parts: Sequence[PartDefinition],
+    roles: Collection[str],
+    counted: list[StepVectors],
+    given: Mapping[str, Collection[str]],
+    warned: list[StepWarning],
 ) -> list[str]:
-    """The preview lines of a called sequence's steps: every loop level on the way down.
+    """The preview lines of a call step and of the called sequence's steps.
 
     A step's chain is the enclosing sequence's levels, each calling level's, the callee's own
-    loop, then the step's own, outermost first. Only steps that loop somewhere get lines. The
-    callee's own file is checked on its own, so an error here only drops the step's lines.
+    loop, then the step's own, outermost first. Only steps that loop somewhere get lines.
+    *run_file* is the sequence the run is of, which a value error names.
     """
-    loop = [*above, *sequence_loop(sequence, file)]
-    loop_written = [*above_written, *sweep_definitions(sequence.sweeps, None)]
-    previews: list[str] = []
-    for step in sequence.all_steps:
+    callee, callee_file = load_called(call, caller_file)
+    check_declared_params(callee, callee_file)
+    check_requires(callee, callee_file)
+    vectors: list[_Vectors] = []
+    inner: list[_Pass] = []
+    for p in passes:
+        effective, _, layers = called_sequence(p.sequence, call, callee, p.row, run_file)
+        vectors.append(_Vectors(p.above, layers))
+        for levels in _level_rows(layers):
+            row = {k: v for _, level in levels for k, v in level.items()}
+            row_sequence = effective.model_copy(update={"params": {**effective.params, **row}})
+            inner.extend(_passes(row_sequence, callee_file, (*p.above, *levels)))
+    written = [*above_written, *sweep_definitions(call.sweeps, None)]
+    counted.append(_preview(path, vectors, written))
+    previews = counted[-1].lines()
+    roles = {*roles, *call.roles, *callee.roles}
+    written = [*written, *sweep_definitions(callee.sweeps, None)]
+    for step in callee.all_steps:
         name = f"{path}/{step.name}"
-        if isinstance(step, PromptStep):
-            layers = [*loop, *_resolve_sweeps(step.sweeps, sequence.params)]
-            written = [*loop_written, *sweep_definitions(step.sweeps, None)]
-        elif isinstance(step, CallStep):
-            layers = [*loop, *_resolve_sweeps(step.sweeps, sequence.params)]
-            written = [*loop_written, *sweep_definitions(step.sweeps, None)]
-            previews.extend(_preview(name, layers, written))
-            callee, callee_file = load_called(step, file)
-            previews.extend(_callee_previews(callee, callee_file, load_test, layers, written, name))
+        if isinstance(step, CallStep):
+            previews.extend(
+                _call_previews(
+                    step,
+                    inner,
+                    callee_file,
+                    run_file,
+                    load_test,
+                    written,
+                    name,
+                    parts,
+                    roles,
+                    counted,
+                    given,
+                    warned,
+                )
+            )
             continue
+        vectors = []
+        read = True
+        if isinstance(step, PromptStep):
+            own_written = sweep_definitions(step.sweeps, None)
+            for p in inner:
+                _, layers = plan_prompt_step(p.sequence, step, p.row, run_file, parts)
+                vectors.append(_Vectors(p.above, layers))
         else:
-            try:
-                code = CodeLayers()
-                if load_test is not None:
+            func: Callable[..., Any] | None = None
+            code = CodeLayers()
+            if load_test is not None:
+                try:
                     func, code = load_test(step)
-                    if isinstance(step, ActionStep) and takes_verify(func):
-                        previews.append(f"warning: {action_judges_text(name, takes_verify=True)}")
-                effective = effective_step(sequence, step, code)
-            except (ConfigError, LookupError):
-                continue
-            layers = [*loop, *effective.entry.sweeps]
-            written = [*loop_written, *effective.written_sweep_layers]
-        previews.extend(_preview(name, layers, written))
+                except LookupError:
+                    counted.append(StepVectors(step=name, total=None))
+                    continue  # the callee's own check reports it
+            read = not code.partial
+            if isinstance(step, ActionStep) and func is not None and takes_verify(func):
+                warned.append(_takes_verify_warning(name))
+                previews.append(warned[-1].line())
+            own_written = []
+            unfilled: list[StepWarning] = []
+            for p in inner:
+                effective_child, rows, _ = plan_step(
+                    p.sequence,
+                    step,
+                    code,
+                    p.row,
+                    run_file,
+                    parts=parts,
+                    maybe=fixture_arguments(func) if func is not None else (),
+                )
+                if func is not None:
+                    resolve_step_params(
+                        step,
+                        p.sequence,
+                        func,
+                        effective_child.params,
+                        run_file,
+                        p.row,
+                        effective_child.params if code.partial else effective_child.replaced,
+                        rows,
+                    )
+                    unfilled += _check_test_arguments(
+                        step,
+                        func,
+                        code,
+                        effective_child,
+                        rows,
+                        roles,
+                        run_file,
+                        name,
+                        given.get(name, ()),
+                    )
+                own_written = effective_child.written_sweep_layers
+                vectors.append(_Vectors(p.above, effective_child.entry.sweeps))
+            previews.extend(dict.fromkeys(w.line() for w in unfilled))
+            warned.extend(dict.fromkeys(unfilled))
+        if read:
+            counted.append(_preview(name, vectors, [*written, *own_written]))
+        else:
+            counted.append(StepVectors(step=name, total=None))
+        previews.extend(counted[-1].lines())
     return previews
 
 
@@ -988,39 +1454,85 @@ def _paired(shown: Sequence[str]) -> str:
     return shown[0] if len(shown) == 1 else f"({', '.join(shown)})"
 
 
+_SHOWN_PASSES = 6
+
+
+def _label(names: Sequence[str], size: int) -> str:
+    """One level's label: ``vin(3)``, paired names in parentheses."""
+    return f"{names[0]}({size})" if len(names) == 1 else f"({', '.join(names)})({size})"
+
+
+def _tag(outer: Mapping[str, Any]) -> str:
+    """The outer values that a term or a level's line belongs to."""
+    return ", ".join(f"{k}={_show(v)}" for k, v in outer.items())
+
+
+def _level_values(
+    layer: SweepEntry, written: Mapping[str, Any], outer: dict[str, Any]
+) -> LevelValues:
+    """One level's values: the definition as written, then the resolved values when they
+    differ from it."""
+    names = list(layer.root)
+    as_written = _paired([_show(written[n]) for n in names])
+    resolved = _paired([_show(layer.root[n]) for n in names])
+    text = as_written if as_written == resolved else f"{as_written} = {resolved}"
+    return LevelValues(count=len(sweep_rows([layer])), text=text, outer=outer)
+
+
 def _preview(
-    name: str, layers: Sequence[SweepEntry], definitions: Sequence[Mapping[str, Any]]
-) -> list[str]:
-    """The preview of a step whose vectors come from *layers* (none: no lines).
+    name: str, passes: Sequence[_Vectors], definitions: Sequence[Mapping[str, Any]]
+) -> StepVectors:
+    """A step's vectors from those of each pass.
 
-    One line per loop level (keys of one layer are paired, shown in parentheses with the
-    count): the definition as written, then the resolved values when they differ from it
-    (Y196: a ``{param:}`` reference or a generator); and a last line with the total and the
-    levels joined by ``×``. *definitions* are the levels exactly as written (``{param:}``
-    kept, generators not expanded), one per layer.
+    One level per loop (keys of one layer are paired), then the total. A level whose values
+    differ between passes has an entry for each, and the total is then a sum, each term naming
+    the values of the outer levels that make it differ. *definitions* are the levels exactly
+    as written (``{param:}`` kept, generators not expanded), one per level.
     """
-    if not layers:
-        return []
-    lines: list[str] = []
-    levels: list[str] = []
-    total = 1
-    for layer, written in zip(layers, definitions, strict=True):
-        size = len(sweep_rows([layer]))
-        total *= size
-        names = list(layer.root)
-        label = f"{names[0]}({size})" if len(names) == 1 else f"({', '.join(names)})({size})"
-        levels.append(label)
+    chains = [[*(layer for layer, _ in p.above), *p.own] for p in passes]
+    if not chains or not chains[0]:
+        return StepVectors(step=name, total=1)
+    values = [[layer.root for layer in chain] for chain in chains]
+    differs = [j for j in range(len(chains[0])) if any(v[j] != values[0][j] for v in values)]
 
-        as_written = _paired([_show(written[n]) for n in names])
-        resolved = _paired([_show(layer.root[n]) for n in names])
-        lines.append(
-            f"{name}: {label} = {as_written}"
-            if as_written == resolved
-            else f"{name}: {label} = {as_written} = {resolved}"
-        )
-    noun = "vector" if total == 1 else "vectors"
-    lines.append(f"{name}: {total} {noun} = {' × '.join(levels)}")
-    return lines
+    def outer(at: int, kept: Sequence[int]) -> dict[str, Any]:
+        above = passes[at].above
+        return {k: v for i in kept for k, v in above[i][1].items()}
+
+    def determines(kept: Sequence[int]) -> bool:
+        seen: dict[str, list[Any]] = {}
+        return all(seen.setdefault(_tag(outer(at, kept)), v) == v for at, v in enumerate(values))
+
+    # The outer levels whose values decide what differs, inner ones dropped first.
+    kept = list(range(min(differs[-1], len(passes[0].above)))) if differs else []
+    for level in reversed(kept.copy()):
+        rest = [i for i in kept if i != level]
+        if determines(rest):
+            kept = rest
+
+    levels: list[SweepLevel] = []
+    for j, written in enumerate(definitions):
+        names = list(chains[0][j].root)
+        if j not in differs:
+            shown = [_level_values(chains[0][j], written, {})]
+            levels.append(SweepLevel(names=names, count=shown[0].count, shown=shown))
+            continue
+        found: dict[str, LevelValues] = {}
+        for at, chain in enumerate(chains):
+            entry = _level_values(chain[j], written, outer(at, kept))
+            found.setdefault(f"{entry.count} {entry.text} {_tag(entry.outer)}", entry)
+        levels.append(SweepLevel(names=names, count=None, shown=list(found.values())))
+
+    terms: dict[str, VectorTerm] = {}
+    for at, p in enumerate(passes):
+        given = outer(at, kept)
+        term = terms.setdefault(_tag(given), VectorTerm(count=0, outer=given))
+        term.count += len(sweep_rows(p.own))
+    if not differs:
+        total = math.prod(len(sweep_rows([layer])) for layer in chains[0])
+        return StepVectors(step=name, total=total, levels=levels)
+    total = sum(term.count for term in terms.values())
+    return StepVectors(step=name, total=total, levels=levels, terms=list(terms.values()))
 
 
 def is_output_ref(value: Any) -> bool:
@@ -1065,7 +1577,7 @@ def _check_output_places(step: Step, file: Path) -> None:
     if misplaced:
         raise ConfigError(
             file=file,
-            field=f"steps.{step.name}",
+            field=f"{step.where}",
             problem=(
                 f"step {step.name!r}: `{{output: {misplaced[0]}}}` is a whole value of a test "
                 "step's `params:`, not part of a sweep, a nested value, or a prompt or call step"
@@ -1083,7 +1595,7 @@ def _check_outputs(sequence: SequenceConfig, file: Path) -> None:
     for step in sequence.all_steps:
         for name in output_refs(step):
             source = by_name.get(name)
-            field = f"steps.{step.name}.params"
+            field = f"{step.where}.params"
             if source is None:
                 raise ConfigError(
                     file=file,
@@ -1168,7 +1680,7 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
             if required not in position:
                 raise ConfigError(
                     file=file,
-                    field=f"steps.{step.name}.requires",
+                    field=f"{step.where}.requires",
                     problem=f"step {step.name!r} requires {required!r}, which is not a step",
                     fix=f"name one of the sequence's steps: {', '.join(names)}",
                 )
@@ -1178,7 +1690,7 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
         if cycle:
             raise ConfigError(
                 file=file,
-                field=f"steps.{name}.requires",
+                field=f"{next(s for s in sequence.all_steps if s.name == name).where}.requires",
                 problem=f"`requires:` forms a cycle: {' -> '.join(cycle)}",
                 fix="remove one of the requirements so the steps can run in order",
             )
@@ -1187,7 +1699,7 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
             if position[required] > position[step.name]:
                 raise ConfigError(
                     file=file,
-                    field=f"steps.{step.name}.requires",
+                    field=f"{step.where}.requires",
                     problem=(
                         f"step {step.name!r} requires {required!r}, which comes later in the "
                         "sequence"
@@ -1202,11 +1714,11 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
 def load_called(call: CallStep, file: Path) -> tuple[SequenceConfig, Path]:
     """The sequence a call step runs: ``<id>.yaml`` in the calling sequence's folder."""
     path = file.parent / f"{call.sequence}.yaml"
-    if not path.is_file():
-        ids = sorted(p.stem for p in file.parent.glob("*.yaml"))
+    if not pending.is_file(path):
+        ids = sorted(p.stem for p in pending.glob(file.parent, "*.yaml"))
         raise ConfigError(
             file=file,
-            field=f"steps.{call.name}.sequence",
+            field=f"{call.where}.sequence",
             problem=(
                 f"step {call.name!r} calls sequence {call.sequence!r}, which is not a file here"
             ),
@@ -1231,7 +1743,7 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
             cycle = " -> ".join([*chain[chain.index(step.sequence) :], step.sequence])
             raise ConfigError(
                 file=file,
-                field=f"steps.{step.name}.sequence",
+                field=f"{step.where}.sequence",
                 problem=f"sequences call each other in a cycle: {cycle}",
                 fix="remove one of the calls",
             )
@@ -1242,29 +1754,37 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
                 if name not in callee.params:
                     raise ConfigError(
                         file=file,
-                        field=f"steps.{step.name}.{where}.{name}",
+                        field=f"{step.where}.{where}.{name}",
                         problem=(
                             f"step {step.name!r} passes `{name}`, which `{step.sequence}` "
                             "does not declare"
                         ),
                         fix=f"use one of its params: {declared}",
                     )
-        for name, value in step.params.items():
-            problem = check_interface_value(name, value, callee.params.get(name))
-            if problem is not None:
-                raise ConfigError(
-                    file=file,
-                    field=f"steps.{step.name}.params.{name}",
-                    problem=f"step {step.name!r}: {problem}",
-                    fix=f"pass `{name}` a {type_word(callee.params[name])}, "
-                    f"or change `{name}`'s default in `{step.sequence}`",
-                )
+        try:
+            swept = _resolve_sweeps(step.sweeps, sequence.params)
+        except ConfigError:
+            swept = []  # the planning of the step says what is wrong
+        found = [
+            ("params", name, problem)
+            for name, value in step.params.items()
+            if (problem := check_interface_value(name, value, callee.params.get(name)))
+        ]
+        found += [("sweeps", *one) for one in _mistyped(swept, callee.params)]
+        for where, name, problem in found:
+            raise ConfigError(
+                file=file,
+                field=f"{step.where}.{where}.{name}",
+                problem=f"step {step.name!r}: {problem}",
+                fix=f"pass `{name}` {kind_phrase(callee.params[name])}, "
+                f"or change `{name}`'s default in `{step.sequence}`",
+            )
         if sequence.roles:
             for name, target in step.roles.items():
                 if target not in sequence.roles:
                     raise ConfigError(
                         file=file,
-                        field=f"steps.{step.name}.roles.{name}",
+                        field=f"{step.where}.roles.{name}",
                         problem=f"`{target}` is not a role of the sequence",
                         fix=f"use one of the sequence's roles: {', '.join(sorted(sequence.roles))}",
                     )
@@ -1273,7 +1793,7 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
                 if name not in callee.roles:
                     raise ConfigError(
                         file=file,
-                        field=f"steps.{step.name}.roles.{name}",
+                        field=f"{step.where}.roles.{name}",
                         problem=(
                             f"step {step.name!r} maps `{name}`, which `{step.sequence}` "
                             "does not declare as a role"
@@ -1299,7 +1819,7 @@ def called_sequence(
     try:
         defaults = {**caller.params, **values}
         passed = {name: _resolve(raw, defaults) for name, raw in call.params.items()}
-        layers = _resolve_sweeps(call.sweeps, defaults)
+        layers = _step_sweeps(call, call.sweeps, defaults)
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
     effective = callee.model_copy(update={"params": {**callee.params, **passed}})
@@ -1377,7 +1897,7 @@ def check_roles(
         if declared and target not in declared:
             raise ConfigError(
                 file=file,
-                field=f"steps.{step.name}.roles.{test_role}",
+                field=f"{step.where}.roles.{test_role}",
                 problem=f"`{target}` is not a role of the sequence",
                 fix=f"use one of the sequence's roles: {', '.join(sorted(declared))}",
             )
@@ -1387,7 +1907,7 @@ def check_roles(
         if target not in station_roles:
             raise ConfigError(
                 file=file,
-                field=f"steps.{step.name}.roles.{test_role}",
+                field=f"{step.where}.roles.{test_role}",
                 problem=f"`{target}` is not a role of the station",
                 fix=f"use one of the station's roles: {', '.join(sorted(station_roles)) or 'none'}",
             )
@@ -1466,6 +1986,12 @@ def _resolve_sweeps(
                 value = _resolve(values, defaults)
             except ConfigError as exc:
                 raise ConfigError(field=f"sweeps.{arg}", problem=exc.problem, fix=exc.fix) from exc
+            if value == []:
+                raise ConfigError(
+                    field=f"sweeps.{arg}",
+                    problem=f"the sweep of `{arg}` has no values",
+                    fix=f"give `{arg}` a value, or remove the sweep",
+                )
             if not isinstance(value, list):
                 raise ConfigError(
                     field=f"sweeps.{arg}",
@@ -1480,6 +2006,24 @@ def _resolve_sweeps(
             problem, _, fix = message.rpartition(". ")
             raise ConfigError(field="sweeps", problem=problem, fix=fix) from exc
     return resolved
+
+
+def _step_sweeps(
+    step: Step,
+    sweeps: Sequence[SweepEntry | SequenceSweepEntry],
+    defaults: Mapping[str, Any],
+) -> list[SweepEntry]:
+    """:func:`_resolve_sweeps` for one step's sweeps: a fault names the step."""
+    try:
+        return _resolve_sweeps(sweeps, defaults)
+    except ConfigError as exc:
+        raise ConfigError(
+            file=exc.file,
+            line=exc.line,
+            field=f"{step.where}.{exc.field}",
+            problem=f"step {step.name!r}: {exc.problem}",
+            fix=exc.fix,
+        ) from exc
 
 
 def sweep_definitions(
@@ -1519,11 +2063,23 @@ def _as_written(value: Any) -> Any:
     return value
 
 
+def kind_phrase(value: Any) -> str:
+    """ "a number", "text" and so on: the values a default of this kind takes. A whole number
+    takes any number."""
+    if isinstance(value, bool):
+        return "true or false"
+    if isinstance(value, str):
+        return "text"
+    return f"a {'number' if isinstance(value, (int, float)) else type_word(value)}"
+
+
 def type_word(value: Any) -> str:
     """The kind of a value, in the words a config author uses."""
     if isinstance(value, bool):
-        return "true/false"
-    if isinstance(value, (int, float)):
+        return "true or false"
+    if isinstance(value, int):
+        return "whole number"
+    if isinstance(value, float):
         return "number"
     if isinstance(value, str):
         return "text"
@@ -1547,8 +2103,21 @@ def check_interface_value(name: str, value: Any, default: Any) -> str | None:
         return None
     return (
         f"`{name}` is {value!r} ({type_word(value)}), but the interface default "
-        f"{default!r} makes it a {type_word(default)}"
+        f"{default!r} makes it {kind_phrase(default)}"
     )
+
+
+def _mistyped(
+    entries: Sequence[SweepEntry], params: Mapping[str, Any]
+) -> Iterator[tuple[str, str]]:
+    """Each swept name whose value is of another type than the param's default, and what
+    `check_interface_value` says of it."""
+    for entry in entries:
+        for name, values in entry.root.items():
+            for value in values:
+                problem = check_interface_value(name, value, params.get(name))
+                if problem is not None:
+                    yield name, problem
 
 
 def _type_ok(value: Any, default: Any) -> bool:
@@ -1567,19 +2136,21 @@ def resolve_step_params(
     file: Path,
     values: Mapping[str, Any] | None = None,
     replaced: Collection[str] = (),
+    rows: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """The values a step hands to its test: constants or resolved ``{param: name}``.
 
     *params* are the step's effective params (:attr:`EffectiveStep.params`: the test's own
     ``testerkit_params`` marker under the step's). *values* are this pass's sequence-loop
     values, which win over the declared defaults. A name the test has no argument for, or a
-    value whose type differs from the argument's code default, is a :class:`ConfigError`.
+    value whose type differs from the argument's code default, is a :class:`ConfigError`; so
+    is such a value in ``rows``, the step's vectors, for a name the step sweeps.
     """
     arguments = inspect.signature(func).parameters
     accepted = ", ".join(arguments) or "none"
     resolved: dict[str, Any] = {}
     for name, raw in params.items():
-        field = f"steps.{step.name}.params.{name}"
+        field = f"{step.where}.params.{name}"
         if name not in arguments:
             # A value that replaced a sweep reaches a test walking `vectors` in its vectors.
             if name in replaced and "vectors" in arguments:
@@ -1591,22 +2162,32 @@ def resolve_step_params(
                 fix=f"use one of its arguments: {accepted}",
             )
         value = _resolve(raw, {**sequence.params, **(values or {})})
-        default = arguments[name].default
-        # An ``{output:}`` is an earlier prompt's answer, known only when the run gets there.
-        if (
-            default is not inspect.Parameter.empty
-            and default is not None
-            and not is_output_ref(value)
-        ):
-            if not _type_ok(value, default):
-                raise ConfigError(
-                    file=file,
-                    field=field,
-                    problem=(
-                        f"{value!r} is a {type(value).__name__}, but the test's default for "
-                        f"`{name}` ({default!r}) is a {type(default).__name__}"
-                    ),
-                    fix=f"give `{name}` a {type(default).__name__}",
-                )
+        _check_argument(name, value, arguments[name], field, file)
         resolved[name] = value
+    own = swept_names(step.sweeps)
+    for row in rows:
+        for name, value in row.items():
+            # ``null`` and lists go to the test as they are.
+            if name in own and name in arguments and not isinstance(value, list | None):
+                _check_argument(name, value, arguments[name], f"{step.where}.sweeps.{name}", file)
     return resolved
+
+
+def _check_argument(
+    name: str, value: Any, argument: inspect.Parameter, field: str, file: Path
+) -> None:
+    """Refuse a value of another type than the default of the test's argument."""
+    default = argument.default
+    # An ``{output:}`` is an earlier prompt's answer, known only when the run gets there.
+    if default is inspect.Parameter.empty or default is None or is_output_ref(value):
+        return
+    if not _type_ok(value, default):
+        raise ConfigError(
+            file=file,
+            field=field,
+            problem=(
+                f"{value!r} is {kind_phrase(value)}, but the test's default for "
+                f"`{name}` ({default!r}) is {kind_phrase(default)}"
+            ),
+            fix=f"give `{name}` {kind_phrase(default)}",
+        )

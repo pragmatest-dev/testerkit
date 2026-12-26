@@ -2108,8 +2108,8 @@ class MeasurementRow(BaseModel):
     step_section: str | None = Field(
         default=None,
         description=(
-            "Part of the sequence that the step belongs to: `setup`, `steps` or "
-            "`cleanup`; empty without a sequence."
+            "Part of the sequence that the step belongs to: `setup`, `main` (the `steps` "
+            "list) or `cleanup`; empty without a sequence."
         ),
     )
     step_outcome: str | None = Field(default=None, description="Result of the step.")

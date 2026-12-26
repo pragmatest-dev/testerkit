@@ -15,7 +15,10 @@ The Instruments screen shows the instrument models the project knows and the phy
 - Click a type in the catalog to see its **Capabilities**. The tabs **SCPI Commands** and **Simulation** are always empty.
 - Click a configured asset to see its calibration. **Linked Stations** are the stations with a role that uses the asset's definition, so another instrument of the same model may be the one connected there.
 
-You can't change either here. **File to edit** names the file.
+- Click **New**, or **Edit** on a definition's page, to open the [instrument definition editor](instrument-editor.md).
+- Click **Edit** on **Inventory** or on an asset's page to open the [asset editor](asset-editor.md).
+
+**File to edit** names the file.
 
 ## Filters
 

@@ -82,7 +82,15 @@ sequences/rail.yaml OK
 
 For a step that repeats, it lists the values and the number of vectors. It also finds a misspelled key or a test that doesn't exist. [Validation](../configuration/validation.md) explains the messages.
 
-**A file that is OK can still stop the run.** The command doesn't report a test argument that has no value and isn't a [pytest fixture](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are). The run does, before the first step:
+When a sweep depends on a parameter that changes, the command works out each pass with the values that pass has. The total is then a sum, such as `8 vectors = 3 (top=2) + 5 (top=4)`.
+
+A test argument that gets no value, and has no [pytest fixture](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are) with its name, is a `warning:` line, and the file still passes:
+
+```text
+  warning: step 'load': argument `amps` of `tests/test_power.py::test_load` gets no value, and no fixture with that name was found; give it one under the step's `params:` (arguments: verify, amps), or give it a default in the test
+```
+
+The command looks for fixtures in TesterKit, pytest, the test's file and each `conftest.py` above it, so a fixture from another plugin also gets the warning. **The run stops before the first step** when an argument gets no value:
 
 ```text
 sequences/rail.yaml: steps.rail_holds_across_input.params.vin: step 'rail_holds_across_input': argument `vin` of `tests/test_rail.py::test_rail_holds_across_input` is not a fixture and gets no value
