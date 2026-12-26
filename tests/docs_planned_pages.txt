@@ -31,6 +31,7 @@ analysis/retest-rate
 analysis/time-loss
 analysis/yield
 configuration/base-definitions
+configuration/definitions-and-assets
 configuration/editor-support
 configuration/index
 configuration/projects
