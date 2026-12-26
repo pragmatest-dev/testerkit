@@ -1,0 +1,85 @@
+# Check line health
+
+At the end you know if today's yield is normal, what fails most and which readings are close to a limit. You need saved runs of a line. [Metrics](metrics.md) explains what is counted.
+
+The example is a line that tested ten boards, two of them twice, with simulated instruments. The commands only read saved results and don't touch the bench.
+
+## Phase and dates
+
+Start `testerkit serve` and open [**Metrics**](../operator-ui/metrics.md). Choose the [phase](../profiles/phases.md) your line saves its runs in, here `production`, and set **Since** to today.
+
+In the terminal, give the same phase and day:
+
+```bash
+testerkit metrics summary --test-phase production --since 2026-12-25 --utc
+```
+
+`--utc` makes the command use [the date as you typed it](metrics.md#filters). Use the same options with the commands below, where they are left out.
+
+## Yield
+
+```text
+Period       Part     Station       Runs  Pass  Fail    FPY  Final    RTY     DPMO     DPPM  Avg(s)
+2026-12-25   PB-100   BENCH-PC-001    12     9     2  80.0%  90.0%  76.4%    58824   250000     1.6
+```
+
+Start with first-pass yield, `FPY`: 8 of 10 boards passed their first run. Compare it with earlier days. `Final` is higher, because one board passed when it was tested again.
+
+For the days before, leave out `--since`, or look at **Yield Trend Over Time** on the **Yield** tab. The trend counts runs instead of units, so today it shows 75%, not 80%.
+
+**With few units, one board changes the yield a lot.** Here each board is 10%.
+
+## Top failures
+
+```text
+$ testerkit metrics pareto --group-by step --test-phase production
+#    Step (step_path)                          Failed   Total    Rate
+----------------------------------------------------------------------
+1    ripple                                         2      12   16.7%
+2    output_voltage                                 1      12    8.3%
+```
+
+This is the **Pareto** tab, grouped by **Step**. Look at `ripple` first. Errors count here too, so list the runs of each kind:
+
+```bash
+testerkit runs --test-phase production --outcome failed --since 1d
+testerkit runs --test-phase production --outcome errored --since 1d
+```
+
+A failed run is about the board, or how it was measured: go on with [Failed units](failed-units.md). An errored run is about the bench or the test. `testerkit show` with its ID prints the error.
+
+## Capability
+
+```text
+$ testerkit metrics ppk --test-phase production
+Measurement              Characteristic   Pin            N       Mean      Sigma     Ppk      Pp
+-----------------------------------------------------------------------------------------------
+ripple                   -                -             11    36.4273     7.3870   0.612     N/A
+v_rail                   -                -             12     3.2949     0.0400   0.790   0.833
+i_idle                   -                -             11    12.1727     0.2533   3.720     N/A
+```
+
+This is the **Ppk** tab, lowest first. A measurement that has no failures but a low [Ppk](process-capability.md) is the next one likely to fail. Here the two lowest are the two that failed.
+
+A measurement with fewer than 10 readings isn't listed. Early in the day, choose more days.
+
+## Excluded runs
+
+**Runs without a reading aren't in the yield.** If the multimeter stops answering before the first reading, all runs error and the yield table stays as it was.
+
+Compare `Runs` in the yield table with the total of the Pareto by part, which counts all runs that have ended:
+
+```text
+$ testerkit metrics pareto --test-phase production
+#    Part (uut_part_number)                    Failed   Total    Rate
+----------------------------------------------------------------------
+1    PB-100                                         3      12   25.0%
+```
+
+Both say 12, so nothing is missing. If the Pareto has more, look through the errored runs from the list above.
+
+## Related pages
+
+- [Yield](yield.md): what first-pass and final yield count.
+- [Pareto](pareto.md): group failures by part, step or measurement.
+- [Time loss](time-loss.md): how much time the failures took.
