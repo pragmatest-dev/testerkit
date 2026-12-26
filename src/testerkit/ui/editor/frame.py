@@ -43,6 +43,10 @@ requestAnimationFrame(() => {{
   if (window.innerWidth > {_PHONE}) return;
   const list = document.querySelector(".tk-list");
   const row = list?.querySelector(".tk-on");
+  // a wiring keeps its place while the picked line shows above the sheet
+  const sheet = document.querySelector(".tk-wiring .tk-panel");
+  const box = row?.getBoundingClientRect();
+  if (sheet && box && box.bottom <= sheet.getBoundingClientRect().top) return;
   if (row) list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top;
 }});
 """
