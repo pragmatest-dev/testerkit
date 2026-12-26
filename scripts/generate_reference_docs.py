@@ -239,9 +239,8 @@ def _render_click_param(param: Any) -> tuple[str, str, str]:
     else:
         type_str = getattr(pt, "name", "")
 
-    help_text = ""
+    help_text = _sentence((getattr(param, "help", None) or "").replace("\b", ""))
     if isinstance(param, click.Option):
-        help_text = _sentence((param.help or "").replace("\b", ""))
         if (
             param.default is not None
             and not param.is_flag
@@ -1865,6 +1864,7 @@ def _body_models(model: type[BaseModel]) -> list[type[BaseModel]]:
     """A request body and the models it holds that no file page lists."""
     found = [model]
     for current in found:
+        current.model_rebuild()  # a field may name a model that is defined after this one
         for field in current.model_fields.values():
             for nested in _nested_models(field.annotation):
                 if nested.__name__ not in _MODEL_HOMES and nested not in found:
@@ -1930,7 +1930,7 @@ def _http_body(router: Any) -> str:
                         kind,
                         _schema_default(param["schema"], param.get("required", False)),
                         allowed,
-                        _sentence(param.get("description")),
+                        _sentence(param.get("description") or param["schema"].get("description")),
                     ]
                 )
             if rows:

@@ -2691,27 +2691,61 @@ class InputSetCell(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    step_path: str | None = None
-    measurement_name: str | None = None
-    characteristic: str | None = None
-    uut_pin: str | None = None
-    input_set_code: str
-    uut_part_number: str | None = None
-    station_hostname: str | None = None
-    test_phase: str | None = None
-    sequence_id: str | None = None
-    measurement_outcome: str | None = None
-    attempt: Literal["final", "retried"]
-    limit_low: Number | None = None
-    limit_high: Number | None = None
-    limit_comparator: str | None = None
-    measurement_unit: str | None = None
-    row_count: int
-    n: int
-    mean: Number | None = None
-    m2: Number | None = None
-    vmin: Number | None = None
-    vmax: Number | None = None
+    step_path: str | None = Field(
+        default=None, description="Path of the step that has the measurement, such as `rail/check`."
+    )
+    measurement_name: str | None = Field(default=None, description="Name of the measurement.")
+    characteristic: str | None = Field(
+        default=None, description="Characteristic of the measurement; empty when it has none."
+    )
+    uut_pin: str | None = Field(
+        default=None, description="Pin of the measurement; empty when it has none."
+    )
+    input_set_code: str = Field(
+        description=(
+            "Code of the input set: readings with the same code were taken with the same inputs."
+        )
+    )
+    uut_part_number: str | None = Field(default=None, description="Part number of the units.")
+    station_hostname: str | None = Field(
+        default=None, description="Name of the station's computer."
+    )
+    test_phase: str | None = Field(
+        default=None, description="Phase of the runs, such as `production`."
+    )
+    sequence_id: str | None = Field(
+        default=None, description="Sequence of the runs; empty for runs without one."
+    )
+    measurement_outcome: str | None = Field(
+        default=None, description="Result of the readings, such as `passed`."
+    )
+    attempt: Literal["final", "retried"] = Field(
+        description="`final` for the last attempts, `retried` for those that a retry replaced."
+    )
+    limit_low: Number | None = Field(
+        default=None, description="Lower limit that the readings were judged with."
+    )
+    limit_high: Number | None = Field(
+        default=None, description="Upper limit that the readings were judged with."
+    )
+    limit_comparator: str | None = Field(
+        default=None, description="How the readings were compared with the limits, such as `GELE`."
+    )
+    measurement_unit: str | None = Field(default=None, description="Unit of the readings.")
+    row_count: int = Field(description="Number of readings, also those without a usable number.")
+    n: int = Field(
+        description="Number of readings that have a number; the statistics cover only these."
+    )
+    mean: Number | None = Field(default=None, description="Average of the readings.")
+    m2: Number | None = Field(
+        default=None,
+        description=(
+            "Sum of the squared distances from the average; divided by `n - 1` it gives "
+            "the variance."
+        ),
+    )
+    vmin: Number | None = Field(default=None, description="Lowest reading.")
+    vmax: Number | None = Field(default=None, description="Highest reading.")
 
 
 class StationTimeRow(BaseModel):

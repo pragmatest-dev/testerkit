@@ -50,7 +50,7 @@ def grafana():
 @grafana.command()
 @click.option("--host", default="0.0.0.0", help="Bind address")
 @click.option("--port", default=5433, type=int, help="PostgreSQL wire protocol port")
-@click.option("--data-dir", type=click.Path(path_type=Path), default=None)
+@click.option("--data-dir", type=click.Path(path_type=Path), default=None, help="Results directory")
 def serve(host: str, port: int, data_dir: Path | None) -> None:
     """Start the pgwire server for Grafana.
 

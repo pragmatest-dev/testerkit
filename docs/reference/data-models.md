@@ -66,21 +66,21 @@ A complete test run with nested steps, instruments, and measurements.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="runview-ended_at"></a>`ended_at` | datetime or None |  |  |
-| <a id="runview-fixture_definition"></a>`fixture_definition` | str or None |  |  |
-| <a id="runview-message"></a>`message` | str or None |  |  |
-| <a id="runview-outcome"></a>`outcome` | str or None |  |  |
-| <a id="runview-part_definition"></a>`part_definition` | str or None |  |  |
-| <a id="runview-profile_id"></a>`profile_id` | str or None |  |  |
-| <a id="runview-run_id"></a>`run_id` | str | required |  |
-| <a id="runview-sequence_id"></a>`sequence_id` | str or None |  |  |
-| <a id="runview-session_id"></a>`session_id` | str or None |  |  |
-| <a id="runview-started_at"></a>`started_at` | datetime or None |  |  |
-| <a id="runview-station_definition"></a>`station_definition` | str or None |  |  |
-| <a id="steps"></a>`steps` | list[[StepView](#stepview)] | `[]` |  |
-| <a id="runview-test_phase"></a>`test_phase` | str or None |  |  |
-| <a id="runview-uut_part_number"></a>`uut_part_number` | str or None |  |  |
-| <a id="runview-uut_serial_number"></a>`uut_serial_number` | str or None |  |  |
+| <a id="runview-ended_at"></a>`ended_at` | datetime or None |  | When the run ended, in UTC; empty until then. |
+| <a id="runview-fixture_definition"></a>`fixture_definition` | str or None |  | Fixture definition that the run used: its file name in `fixtures/` without `.yaml`. |
+| <a id="runview-message"></a>`message` | str or None |  | Why the run ended early; empty for a normal end. |
+| <a id="runview-outcome"></a>`outcome` | str or None |  | Result of the run: `passed`, `failed`, `errored`, `skipped`, `done`, `terminated` or `aborted`; empty while it is running. |
+| <a id="runview-part_definition"></a>`part_definition` | str or None |  | Part definition that the run used: its file name in `parts/` without `.yaml`. |
+| <a id="runview-profile_id"></a>`profile_id` | str or None |  | Profile that the run used; empty without one. |
+| <a id="runview-run_id"></a>`run_id` | str | required | Id of the run. |
+| <a id="runview-sequence_id"></a>`sequence_id` | str or None |  | Sequence that the run used; empty without one. |
+| <a id="runview-session_id"></a>`session_id` | str or None |  | Id of the session that the run belongs to. |
+| <a id="runview-started_at"></a>`started_at` | datetime or None |  | When the run started, in UTC. |
+| <a id="runview-station_definition"></a>`station_definition` | str or None |  | Station definition that the run used: its file name in `stations/` without `.yaml`. |
+| <a id="steps"></a>`steps` | list[[StepView](#stepview)] | `[]` | Steps of the run, in order. |
+| <a id="runview-test_phase"></a>`test_phase` | str or None |  | Phase of the run, such as `development` or `production`. |
+| <a id="runview-uut_part_number"></a>`uut_part_number` | str or None |  | Part number of the unit. |
+| <a id="runview-uut_serial_number"></a>`uut_serial_number` | str or None |  | Serial number of the unit. |
 
 ### `StepView`
 
@@ -88,19 +88,19 @@ A test step with its instruments and measurements.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="duration_s"></a>`duration_s` | float or None |  |  |
-| <a id="stepview-ended_at"></a>`ended_at` | datetime or None |  |  |
-| <a id="instruments"></a>`instruments` | list[[InstrumentView](#instrumentview)] | `[]` |  |
-| <a id="measurements"></a>`measurements` | list[[MeasurementView](#measurementview)] | `[]` |  |
-| <a id="stepview-message"></a>`message` | str or None |  |  |
-| <a id="stepview-outcome"></a>`outcome` | str or None |  |  |
-| <a id="stepview-started_at"></a>`started_at` | datetime or None |  |  |
-| <a id="step_index"></a>`step_index` | int | required |  |
-| <a id="step_name"></a>`step_name` | str | required |  |
-| <a id="step_path"></a>`step_path` | str |  |  |
-| <a id="step_retry"></a>`step_retry` | int | `0` |  |
-| <a id="step_section"></a>`step_section` | str or None |  |  |
-| <a id="vector_outer_index"></a>`vector_outer_index` | int or None |  |  |
+| <a id="duration_s"></a>`duration_s` | float or None |  | Duration in seconds. |
+| <a id="stepview-ended_at"></a>`ended_at` | datetime or None |  | When the step ended, in UTC. |
+| <a id="instruments"></a>`instruments` | list[[InstrumentView](#instrumentview)] | `[]` | Instruments that the step used. |
+| <a id="measurements"></a>`measurements` | list[[MeasurementView](#measurementview)] | `[]` | Measurements of the step. |
+| <a id="stepview-message"></a>`message` | str or None |  | Reason for the result, such as the text of an error or why the step was skipped; empty when there is none. |
+| <a id="stepview-outcome"></a>`outcome` | str or None |  | Result of the step. |
+| <a id="stepview-started_at"></a>`started_at` | datetime or None |  | When the step started, in UTC. |
+| <a id="step_index"></a>`step_index` | int | required | Position of the step in the run, counted from 0. |
+| <a id="step_name"></a>`step_name` | str | required | Name of the step. |
+| <a id="step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
+| <a id="step_retry"></a>`step_retry` | int | `0` | Attempt of the step: 0 for the first one, 1 for the first retry. |
+| <a id="step_section"></a>`step_section` | str or None |  | Part of the sequence that the step belongs to: `setup`, `steps` or `cleanup`; empty without a sequence. |
+| <a id="vector_outer_index"></a>`vector_outer_index` | int or None |  | Number of the enclosing step's vector, when that step is repeated with several values. |
 
 ### `InstrumentView`
 
@@ -108,23 +108,23 @@ An instrument as connected during a test step.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="cal_certificate"></a>`cal_certificate` | str or None |  |  |
-| <a id="cal_due"></a>`cal_due` | str or None |  |  |
-| <a id="cal_lab"></a>`cal_lab` | str or None |  |  |
-| <a id="cal_last"></a>`cal_last` | str or None |  |  |
-| <a id="cal_source"></a>`cal_source` | str or None |  |  |
-| <a id="connected"></a>`connected` | bool | `false` |  |
-| <a id="definition"></a>`definition` | str or None |  |  |
-| <a id="driver"></a>`driver` | str or None |  |  |
-| <a id="firmware"></a>`firmware` | str or None |  |  |
-| <a id="identity_source"></a>`identity_source` | str or None |  |  |
-| <a id="manufacturer"></a>`manufacturer` | str or None |  |  |
-| <a id="mocked"></a>`mocked` | bool | `false` |  |
-| <a id="model"></a>`model` | str or None |  |  |
-| <a id="protocol"></a>`protocol` | str or None |  |  |
-| <a id="resource_name"></a>`resource_name` | str or None |  |  |
-| <a id="role"></a>`role` | str | required |  |
-| <a id="serial_number"></a>`serial_number` | str or None |  |  |
+| <a id="cal_certificate"></a>`cal_certificate` | str or None |  | Number or name of the calibration certificate. |
+| <a id="cal_due"></a>`cal_due` | str or None |  | Date on which the calibration expires. |
+| <a id="cal_lab"></a>`cal_lab` | str or None |  | Laboratory that did the calibration. |
+| <a id="cal_last"></a>`cal_last` | str or None |  | Date of the last calibration. |
+| <a id="cal_source"></a>`cal_source` | str or None |  | Where the calibration date came from: `reported` by the instrument, `config` or `none`. |
+| <a id="connected"></a>`connected` | bool | `false` | True after the instrument was connected; false for the entry at the start of the run. |
+| <a id="definition"></a>`definition` | str or None |  | Instrument definition of the role. |
+| <a id="driver"></a>`driver` | str or None |  | Import path of the driver. |
+| <a id="firmware"></a>`firmware` | str or None |  | Firmware version of the instrument. |
+| <a id="identity_source"></a>`identity_source` | str or None |  | Where the serial number came from: `reported` by the instrument, `config` or `none`. |
+| <a id="manufacturer"></a>`manufacturer` | str or None |  | Manufacturer of the instrument. |
+| <a id="mocked"></a>`mocked` | bool | `false` | True when a mock was used in place of the instrument. |
+| <a id="model"></a>`model` | str or None |  | Model of the instrument. |
+| <a id="protocol"></a>`protocol` | str or None |  | How the instrument is connected, such as `visa` or `serial`. |
+| <a id="resource_name"></a>`resource_name` | str or None |  | Address of the instrument. |
+| <a id="role"></a>`role` | str | required | Role of the instrument on the station, such as `dmm`. |
+| <a id="serial_number"></a>`serial_number` | str or None |  | Serial number of the instrument. |
 
 ### `MeasurementView`
 
@@ -132,25 +132,25 @@ A single measurement.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="characteristic"></a>`characteristic` | str or None |  |  |
-| <a id="fixture_connection"></a>`fixture_connection` | str or None |  |  |
-| <a id="inputs"></a>`inputs` | dict[str, Any] | `{}` |  |
-| <a id="instrument_channel"></a>`instrument_channel` | str or None |  |  |
-| <a id="instrument_role"></a>`instrument_role` | str or None |  |  |
-| <a id="limit_comparator"></a>`limit_comparator` | str or None |  |  |
-| <a id="limit_high"></a>`limit_high` | float or None |  |  |
-| <a id="limit_low"></a>`limit_low` | float or None |  |  |
-| <a id="limit_nominal"></a>`limit_nominal` | float or None |  |  |
-| <a id="measurement_name"></a>`measurement_name` | str | required |  |
-| <a id="measurement_outcome"></a>`measurement_outcome` | str or None |  |  |
-| <a id="measurement_timestamp"></a>`measurement_timestamp` | datetime or None |  |  |
-| <a id="measurement_unit"></a>`measurement_unit` | str or None |  |  |
-| <a id="measurement_value"></a>`measurement_value` | float or None |  |  |
-| <a id="outputs"></a>`outputs` | dict[str, Any] | `{}` |  |
-| <a id="spec_ref"></a>`spec_ref` | str or None |  |  |
-| <a id="uut_pin"></a>`uut_pin` | str or None |  |  |
-| <a id="vector_index"></a>`vector_index` | int or None |  |  |
-| <a id="vector_retry"></a>`vector_retry` | int or None |  |  |
+| <a id="characteristic"></a>`characteristic` | str or None |  | Characteristic of the part that was measured. |
+| <a id="fixture_connection"></a>`fixture_connection` | str or None |  | Connection of the fixture that was used. |
+| <a id="inputs"></a>`inputs` | dict[str, Any] | `{}` | Conditions and other inputs, by name. |
+| <a id="instrument_channel"></a>`instrument_channel` | str or None |  | Channel of the instrument. |
+| <a id="instrument_role"></a>`instrument_role` | str or None |  | Role of the instrument on the station, such as `dmm`. |
+| <a id="limit_comparator"></a>`limit_comparator` | str or None |  | How the value is compared with the limit, such as `GELE`. |
+| <a id="limit_high"></a>`limit_high` | float or None |  | Highest value that passes. |
+| <a id="limit_low"></a>`limit_low` | float or None |  | Lowest value that passes. |
+| <a id="limit_nominal"></a>`limit_nominal` | float or None |  | Expected value. |
+| <a id="measurement_name"></a>`measurement_name` | str | required | Name of the measurement. |
+| <a id="measurement_outcome"></a>`measurement_outcome` | str or None |  | Result of the measurement; `done` means that no limit was checked. |
+| <a id="measurement_timestamp"></a>`measurement_timestamp` | datetime or None |  | When the value was read, in UTC. |
+| <a id="measurement_unit"></a>`measurement_unit` | str or None |  | Unit of the value. |
+| <a id="measurement_value"></a>`measurement_value` | float or None |  | Value that was read. |
+| <a id="outputs"></a>`outputs` | dict[str, Any] | `{}` | Values that the test recorded without judging them, by name. |
+| <a id="spec_ref"></a>`spec_ref` | str or None |  | Where the limit stands in the specification. |
+| <a id="uut_pin"></a>`uut_pin` | str or None |  | Pin of the unit where the value was read. |
+| <a id="vector_index"></a>`vector_index` | int or None |  | Number of the vector within the step, counted from 0. |
+| <a id="vector_retry"></a>`vector_retry` | int or None |  | Attempt of the vector: 0 for the first one, 1 for the first retry. |
 
 ## Step
 

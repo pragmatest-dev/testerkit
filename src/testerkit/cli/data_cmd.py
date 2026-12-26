@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import click
 
-from testerkit.cli._common import _get_data_dir
+from testerkit.cli._common import _get_data_dir, argument
 from testerkit.cli.root import main
 from testerkit.data._index_epoch import runs_scan_roots
 from testerkit.data.data_dir import global_data_dir
@@ -1226,7 +1226,13 @@ def _build_runs_index(runs_dir: Path, fp12: str, discard_runs: bool, schema_vers
 
 
 @data_index.command("rm")
-@click.argument("fingerprint")
+@argument(
+    "fingerprint",
+    help=(
+        "Fingerprint of the index to delete, or its beginning, as `testerkit data "
+        "index list` shows it."
+    ),
+)
 @click.option("--data-dir", default=None, help="Results directory")
 @click.option(
     "--force",
@@ -1424,7 +1430,11 @@ def _merge_data_dir(src: Path, dst: Path, differing: list[Path] | None = None) -
 
 
 @data.command("import")
-@click.argument("source", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@argument(
+    "source",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help="Data folder whose runs, events, channels and files are copied.",
+)
 @click.option("--data-dir", default=None, help="Destination results dir (default: configured).")
 def data_import(source: Path, data_dir: str | None) -> None:
     """Merge another ``data_dir`` into this one; the store daemons rebuild from the files.

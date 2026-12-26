@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- Every key, option, parameter, field and value has a description. The reference pages, `--help` (also for arguments), the MCP tools, `/api/docs` and the schemas from `testerkit schema export` show it ([#298](https://github.com/pragmatest-dev/testerkit/issues/298)).
 - `testerkit docs show`, MCP `testerkit_project(action="read", path="docs:<page>")` and the `/docs` pages of the operator UI accept the old address of a page that has moved and show the new page.
 - Whatever an agent can read through an MCP tool can be read from the command line under the same name: `testerkit events`, `history`, `steps`, `channels`, `match`, `open` and the rest, `testerkit schema show` and `schema enums`, `docs show template:<name>`, `discover --protocol`, `dialogs --data-dir`, and the run filters on `testerkit runs` ([#186](https://github.com/pragmatest-dev/testerkit/issues/186)).
 - `GET /api/runs` and MCP `testerkit_runs` find runs by `uut_serial_number`, `uut_part_number`, `uut_lot_number`, `station_definition`, `station_hostname`, `test_phase` and `outcome`.

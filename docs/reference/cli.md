@@ -28,7 +28,7 @@ Initialize a new TesterKit project.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `NAME` | `text` |  |
+| `NAME` | `text` | Folder to create for the project; left out, the current folder is set up. |
 | `--no-git` | `flag` | Skip git initialization |
 | `--discover` | `flag` | Auto-discover instruments and create station file |
 | `--starter`/`--no-starter` | `flag` | Generate starter example files (prompts if not specified) |
@@ -46,7 +46,7 @@ Scaffold a new test file.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `NAME` | `text` |  |
+| `NAME` | `text` | Name of the test; the file is tests/test_<name>.py. |
 
 See [Write a test](../tests/write-a-test.md).
 
@@ -56,7 +56,7 @@ Export CycloneDX SBOM for a test run's software environment.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `RUN_ID` | `text` |  |
+| `RUN_ID` | `text` | The run's id, or a start of it that only one run has. |
 | `--data-dir` | `text` | Results directory |
 | `-o`/`--output` | `text` | Output file (default: stdout) |
 
@@ -74,7 +74,7 @@ Look up the enum value for a datasheet abbreviation; with no TERM, the whole tab
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `TERM` | `text` |  |
+| `TERM` | `text` | Abbreviation from a datasheet, such as FRES; left out, all of them are shown. |
 
 #### `testerkit schema export`
 
@@ -98,7 +98,7 @@ Print the JSON Schema of one YAML type; with none, list the types.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `YAML_TYPE` | `text` |  |
+| `YAML_TYPE` | `text` | Kind of file, such as part; left out, the kinds are listed. |
 
 ### `testerkit validate`
 
@@ -106,7 +106,7 @@ Validate YAML configuration files.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `PATHS`... | `path` |  |
+| `PATHS`... | `path` | Files or folders to check; left out, the usual folders of the project. |
 | `--type`/`-t` | `{instrument, part, station, fixture, asset, profile, project, sequence}` | Explicit file type (skips auto-detection). |
 | `--json` | `flag` | Output as JSON |
 
@@ -126,7 +126,7 @@ Update calibration information for an instrument or fixture asset.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `ASSET_REF` | `text` |  |
+| `ASSET_REF` | `text` | File name of the asset without .yaml, or its serial number. |
 | `--due` | `text` | Calibration due date (YYYY-MM-DD) |
 | `--last` | `text` | Last calibration date (YYYY-MM-DD) |
 | `--cert` | `text` | Certificate number |
@@ -146,7 +146,7 @@ Show an asset, by file name or by serial number.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `ASSET_REF` | `text` |  |
+| `ASSET_REF` | `text` | File name of the asset without .yaml, or its serial number. |
 | `--json` | `flag` | Output as JSON |
 
 ### `testerkit discover`
@@ -177,7 +177,7 @@ Check a fixture: its wiring fits the part and station, and its hardware is as fi
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `NAME` | `text` |  |
+| `NAME` | `text` | Name of the file in fixtures/ without .yaml. |
 | `--station` | `text` | Station whose roles to check against. |
 | `--part` | `text` | Part whose pins to check against. |
 | `--fixture-serial` | `text` | Check the fixture copy with this serial. |
@@ -196,7 +196,7 @@ Scan for a fixture's own controller and built-in instruments and write the fixtu
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `NAME` | `text` |  |
+| `NAME` | `text` | Name of the file in fixtures/ without .yaml. |
 | `--protocol` | `text` | Scan only this instrument discovery plugin (repeatable). |
 | `--yes` | `flag` | Write the changes without asking. |
 
@@ -206,7 +206,7 @@ Show a resolved fixture definition as YAML.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `NAME` | `text` |  |
+| `NAME` | `text` | Name of the file in fixtures/ without .yaml. |
 
 ### `testerkit instrument` (group)
 
@@ -220,7 +220,7 @@ Generate a formatted datasheet from an instrument definition YAML file.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `YAML_PATH` | `path` |  |
+| `YAML_PATH` | `path` | Instrument definition to print as a datasheet, as a path. |
 | `-f`/`--format` | `{html, pdf}` | Output format (default: html)  *(default: `html`)* |
 | `-o`/`--output` | `path` | Output file path |
 
@@ -238,7 +238,7 @@ Copy a shipped generic definition into instruments/ as a starting point.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `NAME` | `text` |  |
+| `NAME` | `text` | Name of the new definition; left out, the name of the template. |
 | `--from` | `text` | Shipped template to copy (e.g. generic_dmm) |
 
 #### `testerkit instrument show`
@@ -247,7 +247,7 @@ Show a resolved instrument definition as YAML.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `NAME` | `text` |  |
+| `NAME` | `text` | Name of the file in instruments/ without .yaml, or of a shipped definition. |
 
 ### `testerkit match`
 
@@ -255,11 +255,11 @@ Check compatibility between parts, stations, and fixtures.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `--part-definition` | `text` | part id to check compatibility for |
-| `--station-definition` | `text` | Station ID for detailed check (requires part_definition) |
-| `--fixture-definition` | `text` | Fixture ID to find compatible stations |
-| `--requirements` | `text` | Ad-hoc capability requirements for catalog instrument recommendations. |
-| `--project` | `text` | Project root path (required for fixture/requirements matching) |
+| `--part-definition` | `text` | Part to check: its file name in parts/ without .yaml. |
+| `--station-definition` | `text` | Check only this station, in detail: its file name in stations/ without .yaml. |
+| `--fixture-definition` | `text` | Fixture to find fitting stations for: its file name in fixtures/ without .yaml. |
+| `--requirements` | `text` | What instruments must be able to do, to get fitting ones from the catalog. |
+| `--project` | `text` | Folder of the project; required with fixture_definition or requirements. |
 | `--json` | `flag` | Output as JSON |
 
 See [Check a match](../stations/check-a-match.md).
@@ -284,7 +284,7 @@ Show a resolved part definition as YAML.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `NAME` | `text` |  |
+| `NAME` | `text` | Name of the file in parts/ without .yaml. |
 
 ### `testerkit profile` (group)
 
@@ -308,7 +308,7 @@ Show a profile as written (authoring syntax).
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `NAME` | `text` |  |
+| `NAME` | `text` | Name of the file in profiles/ without .yaml. |
 | `--json` | `flag` | Output as JSON |
 
 ### `testerkit sequence` (group)
@@ -331,7 +331,7 @@ Show a sequence as written (authoring syntax).
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `NAME` | `text` |  |
+| `NAME` | `text` | Name of the file in sequences/ without .yaml. |
 
 ### `testerkit station` (group)
 
@@ -345,7 +345,7 @@ Connect every role as a run does, without tests, and report each one.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `NAME` | `text` |  |
+| `NAME` | `text` | Name of the file in stations/ without .yaml; left out, the station that a run would use. |
 | `--station` | `text` | The station to check, as pytest's --station. |
 | `--station-serial` | `text` | Check the station copy with this serial. |
 
@@ -370,7 +370,7 @@ Show a resolved station definition as YAML.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `NAME` | `text` |  |
+| `NAME` | `text` | Name of the file in stations/ without .yaml. |
 
 ## Runs
 
@@ -386,7 +386,7 @@ Offer an answer to an open question (an id, or the start of one).
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `DIALOG_ID` | `text` |  |
+| `DIALOG_ID` | `text` | Id of the prompt, as `testerkit dialogs list` shows it. |
 | `--confirm` | `flag` | Answer a confirm question: continue |
 | `--choice` | `integer` | Answer a choice question: its index |
 | `--value` | `text` | Answer an input question: the text or number |
@@ -411,8 +411,8 @@ The evidence for why a reading failed.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `RUN_ID` | `text` |  |
-| `--measurement-name` | `text` | Look at this measurement at every condition, passed or failed. |
+| `RUN_ID` | `text` | The run's id, or a start of it that only one run has. |
+| `--measurement-name` | `text` | Look at this measurement at every condition, passed or failed; left out, at every failed reading of the run. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -424,7 +424,7 @@ Status of any run in the project, however it was started (this server, testerkit
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `RUN_ID` | `text` |  |
+| `RUN_ID` | `text` | The run's id, or a start of it that only one run has. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -467,7 +467,7 @@ Show details for a specific test run.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `RUN_ID` | `text` |  |
+| `RUN_ID` | `text` | The run's id, or a start of it that only one run has. |
 | `--data-dir` | `text` | Results directory |
 | `-f`/`--format` | `{html, pdf, json, csv}` | Generate report in format |
 | `-o`/`--output` | `text` | Output file or directory |
@@ -484,10 +484,10 @@ Query the steps table for one run.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `RUN_ID` | `text` |  |
-| `--action` | `text` | list for flat ordered rows; tree for the step_path-derived hierarchy.  *(default: `list`)* |
+| `RUN_ID` | `text` | The run's id, or a start of it that only one run has. |
+| `--action` | `text` | list for the steps in order, tree for the steps below the ones they belong to.  *(default: `list`)* |
 | `--data-dir` | `text` | Results directory |
-| `--include-incomplete` | `flag` | Also return the steps that are running, waiting or never ran. |
+| `--include-incomplete` | `flag` | Also gives the steps that are running, waiting or never ran. |
 | `--json` | `flag` | Output as JSON |
 
 See [Step records](../data/step-records.md).
@@ -500,16 +500,16 @@ Query channel data from the streaming channel store.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `CHANNEL_ID` | `text` |  |
-| `--session-id` | `text` | Filter to a specific session. |
-| `--last-n` | `integer` | Return only the last N rows. |
-| `--max-points` | `integer` | Downsample to at most this many rows (M4). |
+| `CHANNEL_ID` | `text` | Name of the channel, such as scope.ch1_waveform. |
+| `--session-id` | `text` | Only samples of this session. |
+| `--last-n` | `integer` | Only the newest samples, at most this many. |
+| `--max-points` | `integer` | Reduce the answer to at most this many samples that keep the shape of the curve. |
 | `--data-dir` | `text` | Results directory |
-| `--instrument-role` | `text` | Only the stream read by this instrument role. |
-| `--instrument-channel` | `text` | Only the stream read on this instrument channel. |
-| `--uut-pin` | `text` | Only the stream wired to this UUT pin; "" for streams with no pin. |
-| `--site` | `text` | Only the stream written by this site of a multi-site launch; "" for streams outside one. |
-| `--kind` | `text` | Only the samples of one kind: "number", "bool", "text", "array" or "record". |
+| `--instrument-role` | `text` | Only samples that the instrument with this role read. |
+| `--instrument-channel` | `text` | Only samples from this channel of the instrument. |
+| `--uut-pin` | `text` | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
+| `--site` | `text` | Only samples of this site in a run with several sites; an empty text selects samples from outside one. |
+| `--kind` | `text` | Only samples of one kind: number, bool, text, array or record. |
 | `--json` | `flag` | Output as JSON |
 
 See [Read channel data](../data/read-channel-data.md).
@@ -526,7 +526,7 @@ Merge another `data_dir` into this one; the store daemons rebuild from the files
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `SOURCE` | `directory` |  |
+| `SOURCE` | `directory` | Data folder whose runs, events, channels and files are copied. |
 | `--data-dir` | `text` | Destination results dir (default: configured). |
 
 #### `testerkit data index` (group)
@@ -571,7 +571,7 @@ Delete one index epoch file (any of the four stores) by fingerprint prefix.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `FINGERPRINT` | `text` |  |
+| `FINGERPRINT` | `text` | Fingerprint of the index to delete, or its beginning, as `testerkit data index list` shows it. |
 | `--data-dir` | `text` | Results directory |
 | `--force` | `flag` | Also remove the CURRENT epoch (restarts its daemon first to release the lock). |
 
@@ -611,11 +611,11 @@ Query events from the event store.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `--session-id` | `text` | Filter by session UUID. |
-| `--event-type` | `text` | Filter by event type (e.g. "channel.started", "session.started"). |
-| `--role` | `text` | Filter by instrument role. |
+| `--session-id` | `text` | Only events of this session, by its full id. |
+| `--event-type` | `text` | Only events of this type, such as session.started. |
+| `--role` | `text` | Only events of the instrument with this role. |
 | `--since` | `text` | Only events after this time. |
-| `--limit` | `integer` | Max events to return (default 100).  *(default: `100`)* |
+| `--limit` | `integer` | How many entries the answer has at most; the newest ones are given.  *(default: `100`)* |
 | `--data-dir` | `text` | Results directory |
 | `--utc` | `flag` | Display timestamps in UTC and read bare --since values as UTC. |
 | `--json` | `flag` | Output as JSON |
@@ -628,7 +628,7 @@ Export a test run or session to a different format via event replay.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `ID` | `text` |  |
+| `ID` | `text` | Id of a run or session, or the start of one. |
 | `-f`/`--format` | `text` | Target format (csv, json, stdf, hdf5, tdms, mdf4) |
 | `-o`/`--output-dir` | `text` | Output directory |
 | `--data-dir` | `text` | Data directory |
@@ -641,10 +641,10 @@ List FileStore artifacts (blobs, waveforms, streaming captures).
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `--uri` | `text` | Return the single artifact with this file:// URI. |
-| `--session-id` | `text` | Filter to artifacts written by this session. |
-| `--run-id` | `text` | Filter to artifacts produced by this run. |
-| `--limit` | `integer` | Maximum rows to return (newest first).  *(default: `50`)* |
+| `--uri` | `text` | Only the file with this file:// address. |
+| `--session-id` | `text` | Only files that this session saved. |
+| `--run-id` | `text` | Only files of this run. |
+| `--limit` | `integer` | How many entries the answer has at most; the newest ones are given.  *(default: `50`)* |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -669,18 +669,18 @@ Cells of one measurement over a window of station days (each station's local cal
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `--step-path` | `text` | Step path of the measurement. |
-| `--measurement-name` | `text` | Measurement name. |
-| `--since` | `text` | First station day of the window (YYYY-MM-DD). |
-| `--until` | `text` | Last station day of the window (default: no upper bound). |
-| `--characteristic` | `text` | Characteristic of the measurement. |
-| `--uut-pin` | `text` | UUT pin of the measurement. |
-| `--uut-part-number` | `text` | Narrow to one part number. |
-| `--station-hostname` | `text` | Narrow to one station hostname. |
-| `--test-phase` | `text` | Narrow to these test phases, a list (an empty list or none means every phase). |
-| `--sequence-id` | `text` | Narrow to one sequence. |
-| `--input-set-codes` | `text` | Keep only these input sets (their input_set_code, from testerkit_input_sets). |
-| `--include-retried` | `flag` | Also return retried (superseded) attempts. |
+| `--step-path` | `text` | Path of the step that has the measurement, such as rail/check. |
+| `--measurement-name` | `text` | Name of the measurement. |
+| `--since` | `text` | First station day, YYYY-MM-DD: the calendar date at the station. |
+| `--until` | `text` | Last station day, YYYY-MM-DD, itself included; left out, there is no end. |
+| `--characteristic` | `text` | Characteristic of the measurement; left out, only measurements without one. |
+| `--uut-pin` | `text` | Pin of the measurement; left out, only measurements without one. |
+| `--uut-part-number` | `text` | Only this part number. |
+| `--station-hostname` | `text` | Only the station with this computer name. |
+| `--test-phase` | `text` | Only these phases; left out or empty, every phase. |
+| `--sequence-id` | `text` | Only this sequence. |
+| `--input-set-codes` | `text` | Only these input sets, by their input_set_code from testerkit_input_sets. |
+| `--include-retried` | `flag` | Also gives the attempts that a retry replaced. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -692,18 +692,18 @@ The cells of testerkit_input_set_cells one station day at a time, oldest first.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `--step-path` | `text` | Step path of the measurement. |
-| `--measurement-name` | `text` | Measurement name. |
-| `--since` | `text` | First station day of the window (YYYY-MM-DD). |
-| `--until` | `text` | Last station day of the window (default: no upper bound). |
-| `--characteristic` | `text` | Characteristic of the measurement. |
-| `--uut-pin` | `text` | UUT pin of the measurement. |
-| `--uut-part-number` | `text` | Narrow to one part number. |
-| `--station-hostname` | `text` | Narrow to one station hostname. |
-| `--test-phase` | `text` | Narrow to these test phases, a list (an empty list or none means every phase). |
-| `--sequence-id` | `text` | Narrow to one sequence. |
-| `--input-set-codes` | `text` | Keep only these input sets (their input_set_code, from testerkit_input_sets). |
-| `--include-retried` | `flag` | Also return retried (superseded) attempts. |
+| `--step-path` | `text` | Path of the step that has the measurement, such as rail/check. |
+| `--measurement-name` | `text` | Name of the measurement. |
+| `--since` | `text` | First station day, YYYY-MM-DD: the calendar date at the station. |
+| `--until` | `text` | Last station day, YYYY-MM-DD, itself included; left out, there is no end. |
+| `--characteristic` | `text` | Characteristic of the measurement; left out, only measurements without one. |
+| `--uut-pin` | `text` | Pin of the measurement; left out, only measurements without one. |
+| `--uut-part-number` | `text` | Only this part number. |
+| `--station-hostname` | `text` | Only the station with this computer name. |
+| `--test-phase` | `text` | Only these phases; left out or empty, every phase. |
+| `--sequence-id` | `text` | Only this sequence. |
+| `--input-set-codes` | `text` | Input sets to follow over the days, one to ten, by their input_set_code from testerkit_input_sets. |
+| `--include-retried` | `flag` | Also gives the attempts that a retry replaced. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -715,25 +715,25 @@ Raw measurement rows of one cell, from a testerkit_input_set_cells row.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `--step-path` | `text` | Step path of the measurement. |
-| `--measurement-name` | `text` | Measurement name. |
-| `--since` | `text` | First station day of the window (YYYY-MM-DD). |
-| `--input-set-code` | `text` | The input set's code, from testerkit_input_set_cells. |
-| `--until` | `text` | Last station day of the window (default: no upper bound). |
-| `--day` | `text` | Narrow to one station day of the window (YYYY-MM-DD). |
-| `--characteristic` | `text` | Characteristic of the measurement. |
-| `--uut-pin` | `text` | UUT pin of the measurement. |
-| `--uut-part-number` | `text` | Narrow to one part number. |
-| `--station-hostname` | `text` | Narrow to one station hostname. |
-| `--test-phase` | `text` | Narrow to these test phases, a list (an empty list or none means every phase). |
-| `--sequence-id` | `text` | Narrow to one sequence. |
-| `--include-retried` | `flag` | Also return retried (superseded) attempts. |
-| `--include` | `text` | Input / output fields to read back per row, as {"role": "output" \| "input", "name": ...} objects; values land in each row's outputs / inputs. |
-| `--outcome` | `text` | Narrow to this measurement outcome (the cell's). |
-| `--limit-low` | `float` | The cell's lower limit. |
-| `--limit-high` | `float` | The cell's upper limit (see limit_low). |
-| `--limit-comparator` | `text` | The cell's limit comparator (see limit_low). |
-| `--cell` | `text` | One row of testerkit_input_set_cells exactly as returned. |
+| `--step-path` | `text` | Path of the step that has the measurement, such as rail/check. |
+| `--measurement-name` | `text` | Name of the measurement. |
+| `--since` | `text` | First station day, YYYY-MM-DD: the calendar date at the station. |
+| `--input-set-code` | `text` | Input set whose readings are wanted, by its input_set_code from testerkit_input_set_cells. |
+| `--until` | `text` | Last station day, YYYY-MM-DD, itself included; left out, there is no end. |
+| `--day` | `text` | Only this station day, YYYY-MM-DD. |
+| `--characteristic` | `text` | Characteristic of the measurement; left out, only measurements without one. |
+| `--uut-pin` | `text` | Pin of the measurement; left out, only measurements without one. |
+| `--uut-part-number` | `text` | Only this part number. |
+| `--station-hostname` | `text` | Only the station with this computer name. |
+| `--test-phase` | `text` | Only these phases; left out or empty, every phase. |
+| `--sequence-id` | `text` | Only this sequence. |
+| `--include-retried` | `flag` | Also gives the attempts that a retry replaced. |
+| `--include` | `text` | Inputs and outputs to add to each reading, as {"role": "input" \| "output", "name": ...} objects. |
+| `--outcome` | `text` | Only readings with this result, such as failed. |
+| `--limit-low` | `float` | Only readings that were judged with this lower limit. |
+| `--limit-high` | `float` | Only readings that were judged with this upper limit. |
+| `--limit-comparator` | `text` | Only readings that were judged with this comparator. |
+| `--cell` | `text` | One row of testerkit_input_set_cells exactly as returned, in place of the separate filters. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -745,10 +745,10 @@ The input sets seen on one measurement.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `--step-path` | `text` | Step path of the measurement. |
-| `--measurement-name` | `text` | Measurement name. |
-| `--characteristic` | `text` | Characteristic of the measurement. |
-| `--uut-pin` | `text` | UUT pin of the measurement. |
+| `--step-path` | `text` | Path of the step that has the measurement, such as rail/check. |
+| `--measurement-name` | `text` | Name of the measurement. |
+| `--characteristic` | `text` | Characteristic of the measurement; left out, only measurements without one. |
+| `--uut-pin` | `text` | Pin of the measurement; left out, only measurements without one. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -760,8 +760,8 @@ The measurement identities (step, name, characteristic ID, pin) seen on each par
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `--uut-part-number` | `text` | Narrow to one part number. |
-| `--station-hostname` | `text` | Narrow to one station hostname. |
+| `--uut-part-number` | `text` | Only measurements of this part number. |
+| `--station-hostname` | `text` | Only measurements from the station with this computer name. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -826,7 +826,7 @@ Retest rates: how often UUTs are retried.
 | `--since` | `text` | Include runs started at or after this time. |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
-| `--period` | `{day, week, month}` | *(default: `day`)* |
+| `--period` | `{day, week, month}` | Length of time that one row covers.  *(default: `day`)* |
 
 #### `testerkit metrics summary`
 
@@ -844,7 +844,7 @@ Yield summary: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats.
 | `--since` | `text` | Include runs started at or after this time. |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
-| `--period` | `{day, week, month}` | *(default: `day`)* |
+| `--period` | `{day, week, month}` | Length of time that one row covers.  *(default: `day`)* |
 
 #### `testerkit metrics time-loss`
 
@@ -862,7 +862,7 @@ Time lost to failures and errors.
 | `--since` | `text` | Include runs started at or after this time. |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
-| `--period` | `{day, week, month}` | *(default: `day`)* |
+| `--period` | `{day, week, month}` | Length of time that one row covers.  *(default: `day`)* |
 
 #### `testerkit metrics trend`
 
@@ -880,7 +880,7 @@ Yield trend over time.
 | `--since` | `text` | Include runs started at or after this time. |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
-| `--period` | `{day, week, month}` | *(default: `day`)* |
+| `--period` | `{day, week, month}` | Length of time that one row covers.  *(default: `day`)* |
 
 ### `testerkit station-day-label`
 
@@ -888,10 +888,10 @@ The label for the station days of the runs of uut_part_number and station_hostna
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `--uut-part-number` | `text` | Narrow to one part number or a list of them (an empty list or none means every part). |
-| `--station-hostname` | `text` | Narrow to one station hostname or a list of them (an empty list or none means every station). |
-| `--since` | `text` | First station day, YYYY-MM-DD (inclusive). |
-| `--until` | `text` | Last station day, YYYY-MM-DD (inclusive). |
+| `--uut-part-number` | `text` | Only runs of this part number, or of one in a list; left out, every part. |
+| `--station-hostname` | `text` | Only runs on the station with this computer name, or on one in a list; left out, every station. |
+| `--since` | `text` | First station day, YYYY-MM-DD: the calendar date at the station. |
+| `--until` | `text` | Last station day, YYYY-MM-DD, itself included. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -920,7 +920,7 @@ Restart selected daemons (SIGTERM the running process; respawn on next access).
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `TARGETS`... | `text` |  |
+| `TARGETS`... | `text` | Daemons to restart, such as runs, events or channels. |
 | `--all` | `flag` | Restart every daemon under the project |
 
 #### `testerkit daemon status`
@@ -935,7 +935,7 @@ Stop selected daemons without respawning.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `TARGETS`... | `text` |  |
+| `TARGETS`... | `text` | Daemons to stop, such as runs, events or channels. |
 | `--all` | `flag` | Stop every daemon under the project |
 
 ### `testerkit forward`
@@ -1009,7 +1009,7 @@ Start the pgwire server for Grafana.
 |---|---|---|
 | `--host` | `text` | Bind address  *(default: `0.0.0.0`)* |
 | `--port` | `integer` | PostgreSQL wire protocol port  *(default: `5433`)* |
-| `--data-dir` | `path` |  |
+| `--data-dir` | `path` | Results directory |
 
 #### `testerkit grafana setup`
 
@@ -1032,9 +1032,9 @@ Get URL to view an entity in the browser UI.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `TYPE` | `text` |  |
-| `ID` | `text` |  |
-| `--base-url` | `text` | UI server URL (default: http://localhost:8000)  *(default: `http://localhost:8000`)* |
+| `TYPE` | `text` | What to open: part, station, run or fixture. |
+| `ID` | `text` | Id of the run, or the name of the file without .yaml. |
+| `--base-url` | `text` | Address of the operator interface.  *(default: `http://localhost:8000`)* |
 | `--json` | `flag` | Output as JSON |
 
 See [Overview](../operator-ui/tour.md).
@@ -1065,7 +1065,7 @@ List available documentation pages, optionally filtered to SECTION.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `SECTION` | `text` |  |
+| `SECTION` | `text` | Only the pages of this section, such as tests; left out, all pages. |
 
 #### `testerkit docs show`
 
@@ -1073,7 +1073,7 @@ Print the named documentation page to stdout.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `PATH` | `text` |  |
+| `PATH` | `text` | Address of the page in the documentation, such as tests/measurements. |
 
 ### `testerkit mcp` (group)
 

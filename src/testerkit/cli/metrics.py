@@ -105,7 +105,12 @@ def metrics_group():
 
 @metrics_group.command("summary")
 @_base_filters
-@click.option("--period", type=click.Choice(["day", "week", "month"]), default="day")
+@click.option(
+    "--period",
+    type=click.Choice(["day", "week", "month"]),
+    default="day",
+    help="Length of time that one row covers.",
+)
 def metrics_summary(
     data_dir, phase, since, until_date, part, station, lot, profile, utc_mode, period, as_json
 ):
@@ -321,7 +326,12 @@ def metrics_ppk(
 
 @metrics_group.command("trend")
 @_base_filters
-@click.option("--period", type=click.Choice(["day", "week", "month"]), default="day")
+@click.option(
+    "--period",
+    type=click.Choice(["day", "week", "month"]),
+    default="day",
+    help="Length of time that one row covers.",
+)
 def metrics_trend(
     data_dir, phase, since, until_date, part, station, lot, profile, utc_mode, period, as_json
 ):
@@ -357,7 +367,12 @@ def metrics_trend(
 
 @metrics_group.command("retest")
 @_base_filters
-@click.option("--period", type=click.Choice(["day", "week", "month"]), default="day")
+@click.option(
+    "--period",
+    type=click.Choice(["day", "week", "month"]),
+    default="day",
+    help="Length of time that one row covers.",
+)
 def metrics_retest(
     data_dir, phase, since, until_date, part, station, lot, profile, utc_mode, period, as_json
 ):
@@ -397,7 +412,12 @@ def metrics_retest(
 
 @metrics_group.command("time-loss")
 @_base_filters
-@click.option("--period", type=click.Choice(["day", "week", "month"]), default="day")
+@click.option(
+    "--period",
+    type=click.Choice(["day", "week", "month"]),
+    default="day",
+    help="Length of time that one row covers.",
+)
 def metrics_time_loss(
     data_dir, phase, since, until_date, part, station, lot, profile, utc_mode, period, as_json
 ):

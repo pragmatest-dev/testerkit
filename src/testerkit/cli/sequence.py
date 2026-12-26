@@ -7,6 +7,7 @@ import json
 import click
 
 from testerkit.api.config_lists import list_sequences_response
+from testerkit.cli._common import argument
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
 from testerkit.store import authoring_dump, get_sequence
@@ -43,7 +44,7 @@ def sequence_list(as_json: bool):
 
 
 @sequence.command("show")
-@click.argument("name")
+@argument("name", help="Name of the file in sequences/ without .yaml.")
 def sequence_show(name: str):
     """Show a sequence as written (authoring syntax).
 

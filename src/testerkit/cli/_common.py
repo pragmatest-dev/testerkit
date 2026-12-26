@@ -5,7 +5,7 @@ from __future__ import annotations
 import configparser
 import sys
 import tomllib
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
@@ -15,6 +15,23 @@ from testerkit.config_errors import ConfigError
 from testerkit.store import definition_snapshot
 
 _T = TypeVar("_T")
+_Command = TypeVar("_Command", bound=Callable[..., Any] | click.Command)
+
+
+class Argument(click.Argument):
+    """A positional argument with a help text; click has this itself from 8.5 on."""
+
+    def __init__(self, param_decls: Sequence[str], help: str | None = None, **attrs: Any) -> None:
+        super().__init__(param_decls, **attrs)
+        self.help = help
+
+    def get_help_record(self, ctx: click.Context) -> tuple[str, str]:
+        return self.make_metavar(ctx), self.help or ""
+
+
+def argument(name: str, **attrs: Any) -> Callable[[_Command], _Command]:
+    """``click.argument`` that also takes ``help=``."""
+    return click.argument(name, cls=Argument, **attrs)
 
 
 class _Based(Protocol):

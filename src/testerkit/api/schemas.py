@@ -23,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
-from pydantic import BaseModel, PrivateAttr
+from pydantic import BaseModel, Field, PrivateAttr
 
 from testerkit.data._json_numbers import SPELLED, Number
 
@@ -41,23 +41,45 @@ class InstrumentView(BaseModel):
     Mirrors the run's ``instruments`` entry (``INSTRUMENT_STRUCT_FIELDS``).
     """
 
-    role: str
-    definition: str | None = None
-    driver: str | None = None
-    resource_name: str | None = None
-    protocol: str | None = None
-    manufacturer: str | None = None
-    model: str | None = None
-    serial_number: str | None = None
-    firmware: str | None = None
-    cal_due: str | None = None
-    cal_last: str | None = None
-    cal_certificate: str | None = None
-    cal_lab: str | None = None
-    mocked: bool = False
-    connected: bool = False
-    identity_source: str | None = None
-    cal_source: str | None = None
+    role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
+    definition: str | None = Field(default=None, description="Instrument definition of the role.")
+    driver: str | None = Field(default=None, description="Import path of the driver.")
+    resource_name: str | None = Field(default=None, description="Address of the instrument.")
+    protocol: str | None = Field(
+        default=None, description="How the instrument is connected, such as `visa` or `serial`."
+    )
+    manufacturer: str | None = Field(default=None, description="Manufacturer of the instrument.")
+    model: str | None = Field(default=None, description="Model of the instrument.")
+    serial_number: str | None = Field(default=None, description="Serial number of the instrument.")
+    firmware: str | None = Field(default=None, description="Firmware version of the instrument.")
+    cal_due: str | None = Field(default=None, description="Date on which the calibration expires.")
+    cal_last: str | None = Field(default=None, description="Date of the last calibration.")
+    cal_certificate: str | None = Field(
+        default=None, description="Number or name of the calibration certificate."
+    )
+    cal_lab: str | None = Field(default=None, description="Laboratory that did the calibration.")
+    mocked: bool = Field(
+        default=False, description="True when a mock was used in place of the instrument."
+    )
+    connected: bool = Field(
+        default=False,
+        description=(
+            "True after the instrument was connected; false for the entry at the start of the run."
+        ),
+    )
+    identity_source: str | None = Field(
+        default=None,
+        description=(
+            "Where the serial number came from: `reported` by the instrument, `config` or `none`."
+        ),
+    )
+    cal_source: str | None = Field(
+        default=None,
+        description=(
+            "Where the calibration date came from: `reported` by the instrument, `config` "
+            "or `none`."
+        ),
+    )
 
 
 class MeasurementView(BaseModel):
@@ -67,28 +89,53 @@ class MeasurementView(BaseModel):
     (lifted to StepView).
     """
 
-    measurement_name: str
-    measurement_timestamp: datetime | None = None
-    measurement_value: Number | None = None
-    measurement_unit: str | None = None
-    measurement_outcome: str | None = None
-    # Which sweep vector of the attempt, and which retry of that vector.
-    vector_index: int | None = None
-    vector_retry: int | None = None
-    limit_low: Number | None = None
-    limit_high: Number | None = None
-    limit_nominal: Number | None = None
-    limit_comparator: str | None = None
-    characteristic: str | None = None
-    spec_ref: str | None = None
+    measurement_name: str = Field(description="Name of the measurement.")
+    measurement_timestamp: datetime | None = Field(
+        default=None, description="When the value was read, in UTC."
+    )
+    measurement_value: Number | None = Field(default=None, description="Value that was read.")
+    measurement_unit: str | None = Field(default=None, description="Unit of the value.")
+    measurement_outcome: str | None = Field(
+        default=None,
+        description="Result of the measurement; `done` means that no limit was checked.",
+    )
+    vector_index: int | None = Field(
+        default=None, description="Number of the vector within the step, counted from 0."
+    )
+    vector_retry: int | None = Field(
+        default=None,
+        description="Attempt of the vector: 0 for the first one, 1 for the first retry.",
+    )
+    limit_low: Number | None = Field(default=None, description="Lowest value that passes.")
+    limit_high: Number | None = Field(default=None, description="Highest value that passes.")
+    limit_nominal: Number | None = Field(default=None, description="Expected value.")
+    limit_comparator: str | None = Field(
+        default=None, description="How the value is compared with the limit, such as `GELE`."
+    )
+    characteristic: str | None = Field(
+        default=None, description="Characteristic of the part that was measured."
+    )
+    spec_ref: str | None = Field(
+        default=None, description="Where the limit stands in the specification."
+    )
     # Per-measurement signal path (distinct from per-step instruments list)
-    uut_pin: str | None = None
-    fixture_connection: str | None = None
-    instrument_role: str | None = None
-    instrument_channel: str | None = None
+    uut_pin: str | None = Field(
+        default=None, description="Pin of the unit where the value was read."
+    )
+    fixture_connection: str | None = Field(
+        default=None, description="Connection of the fixture that was used."
+    )
+    instrument_role: str | None = Field(
+        default=None, description="Role of the instrument on the station, such as `dmm`."
+    )
+    instrument_channel: str | None = Field(default=None, description="Channel of the instrument.")
     # Typed dicts decoded from the query-time inputs_map/outputs_map (one per role)
-    inputs: Annotated[dict[str, Any], SPELLED] = {}
-    outputs: Annotated[dict[str, Any], SPELLED] = {}
+    inputs: Annotated[dict[str, Any], SPELLED] = Field(
+        default={}, description="Conditions and other inputs, by name."
+    )
+    outputs: Annotated[dict[str, Any], SPELLED] = Field(
+        default={}, description="Values that the test recorded without judging them, by name."
+    )
     # Which vector and attempt took the reading, for the CSV report; not part of the view.
     _vector_index: int = PrivateAttr(default=0)
     _retry: int = PrivateAttr(default=0)
@@ -100,22 +147,45 @@ class StepView(BaseModel):
     Mirrors StepStarted + StepEnded folded together (testerkit/data/events.py).
     """
 
-    step_name: str
-    step_index: int
-    step_path: str = ""
-    # "setup", "steps" or "cleanup" for a sequence run; None for plain pytest and older runs.
-    step_section: str | None = None
-    # 0 for the first attempt; each attempt is its own entry.
-    step_retry: int = 0
-    # The enclosing class sweep's vector, for a step inside a swept class.
-    vector_outer_index: int | None = None
-    started_at: datetime | None = None
-    ended_at: datetime | None = None
-    duration_s: float | None = None
-    outcome: str | None = None
-    message: str | None = None
-    instruments: list[InstrumentView] = []
-    measurements: list[MeasurementView] = []
+    step_name: str = Field(description="Name of the step.")
+    step_index: int = Field(description="Position of the step in the run, counted from 0.")
+    step_path: str = Field(
+        default="",
+        description=(
+            "Path of the step: the names of the steps around it and its own, joined with `/`."
+        ),
+    )
+    step_section: str | None = Field(
+        default=None,
+        description=(
+            "Part of the sequence that the step belongs to: `setup`, `steps` or "
+            "`cleanup`; empty without a sequence."
+        ),
+    )
+    step_retry: int = Field(
+        default=0, description="Attempt of the step: 0 for the first one, 1 for the first retry."
+    )
+    vector_outer_index: int | None = Field(
+        default=None,
+        description=(
+            "Number of the enclosing step's vector, when that step is repeated with several values."
+        ),
+    )
+    started_at: datetime | None = Field(default=None, description="When the step started, in UTC.")
+    ended_at: datetime | None = Field(default=None, description="When the step ended, in UTC.")
+    duration_s: float | None = Field(default=None, description="Duration in seconds.")
+    outcome: str | None = Field(default=None, description="Result of the step.")
+    message: str | None = Field(
+        default=None,
+        description=(
+            "Reason for the result, such as the text of an error or why the step was "
+            "skipped; empty when there is none."
+        ),
+    )
+    instruments: list[InstrumentView] = Field(
+        default=[], description="Instruments that the step used."
+    )
+    measurements: list[MeasurementView] = Field(default=[], description="Measurements of the step.")
 
 
 class RequirementSummary(BaseModel):
@@ -143,22 +213,54 @@ class RunView(BaseModel):
     Returned by GET /api/runs/{run_id} and MCP _get_run.
     """
 
-    run_id: str
-    session_id: str | None = None
-    station_definition: str | None = None
-    uut_serial_number: str | None = None
-    uut_part_number: str | None = None
-    part_definition: str | None = None
-    fixture_definition: str | None = None
-    sequence_id: str | None = None
-    profile_id: str | None = None
-    test_phase: str | None = None
-    started_at: datetime | None = None
-    ended_at: datetime | None = None
-    outcome: str | None = None
-    # Why the run ended early, when it did.
-    message: str | None = None
-    steps: list[StepView] = []
+    run_id: str = Field(description="Id of the run.")
+    session_id: str | None = Field(
+        default=None, description="Id of the session that the run belongs to."
+    )
+    station_definition: str | None = Field(
+        default=None,
+        description=(
+            "Station definition that the run used: its file name in `stations/` without `.yaml`."
+        ),
+    )
+    uut_serial_number: str | None = Field(default=None, description="Serial number of the unit.")
+    uut_part_number: str | None = Field(default=None, description="Part number of the unit.")
+    part_definition: str | None = Field(
+        default=None,
+        description=(
+            "Part definition that the run used: its file name in `parts/` without `.yaml`."
+        ),
+    )
+    fixture_definition: str | None = Field(
+        default=None,
+        description=(
+            "Fixture definition that the run used: its file name in `fixtures/` without `.yaml`."
+        ),
+    )
+    sequence_id: str | None = Field(
+        default=None, description="Sequence that the run used; empty without one."
+    )
+    profile_id: str | None = Field(
+        default=None, description="Profile that the run used; empty without one."
+    )
+    test_phase: str | None = Field(
+        default=None, description="Phase of the run, such as `development` or `production`."
+    )
+    started_at: datetime | None = Field(default=None, description="When the run started, in UTC.")
+    ended_at: datetime | None = Field(
+        default=None, description="When the run ended, in UTC; empty until then."
+    )
+    outcome: str | None = Field(
+        default=None,
+        description=(
+            "Result of the run: `passed`, `failed`, `errored`, `skipped`, `done`, "
+            "`terminated` or `aborted`; empty while it is running."
+        ),
+    )
+    message: str | None = Field(
+        default=None, description="Why the run ended early; empty for a normal end."
+    )
+    steps: list[StepView] = Field(default=[], description="Steps of the run, in order.")
 
 
 def instruments_from_records(records: list[dict[str, Any]]) -> list[InstrumentView]:

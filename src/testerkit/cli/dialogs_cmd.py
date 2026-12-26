@@ -12,6 +12,7 @@ import click
 
 from testerkit.api.dialogs.service import DialogError, list_dialogs, respond_to_dialog
 from testerkit.api.models import DialogRespondRequest
+from testerkit.cli._common import argument
 from testerkit.cli.root import main
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.prompts.relay import OpenDialog
@@ -64,7 +65,7 @@ def dialogs_list(run_id: str | None, session_id: str | None, data_dir: str | Non
 
 
 @dialogs.command("answer")
-@click.argument("dialog_id")
+@argument("dialog_id", help="Id of the prompt, as `testerkit dialogs list` shows it.")
 @click.option("--confirm", "confirmed", is_flag=True, help="Answer a confirm question: continue")
 @click.option("--choice", type=int, default=None, help="Answer a choice question: its index")
 @click.option("--value", default=None, help="Answer an input question: the text or number")

@@ -12,6 +12,7 @@ from pathlib import Path
 
 import click
 
+from testerkit.cli._common import argument
 from testerkit.cli.root import main
 from testerkit.docs_tree import doc_sections, moved_to
 from testerkit.docs_tree import docs_dir as _docs_dir
@@ -48,7 +49,11 @@ def docs():
 
 
 @docs.command("list")
-@click.argument("section", required=False)
+@argument(
+    "section",
+    required=False,
+    help="Only the pages of this section, such as tests; left out, all pages.",
+)
 def docs_list(section: str | None):
     """List available documentation pages, optionally filtered to SECTION.
 
@@ -79,7 +84,7 @@ def docs_list(section: str | None):
 
 
 @docs.command("show")
-@click.argument("path")
+@argument("path", help="Address of the page in the documentation, such as tests/measurements.")
 def docs_show(path: str):
     """Print the named documentation page to stdout.
 
