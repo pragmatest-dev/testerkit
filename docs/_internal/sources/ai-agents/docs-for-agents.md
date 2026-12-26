@@ -1,5 +1,5 @@
 # ai-agents/docs-for-agents
-Checked: f58d46fe
+Checked: d23454b9
 Code:
 - src/testerkit/cli/docs_cmd.py
 - src/testerkit/docs_tree.py

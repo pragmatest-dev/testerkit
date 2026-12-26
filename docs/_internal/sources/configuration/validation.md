@@ -24,6 +24,7 @@ Claims:
 - the parts of a message: src/testerkit/config_errors.py, ConfigError; "(and 2 more)": src/testerkit/models/config_problem.py, config_error_from_validation
 - retired keys: Y71; src/testerkit/models/test_config.py, _reject_old_fixture_keys; src/testerkit/models/project.py, ProfileConfig; src/testerkit/models/sequence.py
 - hardware checks: Y126; src/testerkit/cli/station.py, station_check; src/testerkit/cli/fixture.py, fixture_check
+- the fix for an unknown setting: src/testerkit/models/sequence.py, _unknown_key_fix
 Runs (copies of examples/07-profiles, without its profiles for the output of the command):
 - min: in a sequence: the output on the page; pytest prints a traceback, then the message; with the profiles, they fail too, with the sequence's message
 - a broken unused station, part, asset, profile: pytest stops; a broken unused sequence, instrument definition, fixture: 6 passed
@@ -34,5 +35,5 @@ Runs (copies of examples/07-profiles, without its profiles for the output of the
 - default_station: bench_99, and a limit with an unknown characteristic: validate OK; pytest stops, or the step errors
 - a print in the drivers module appears during validate
 - TCP/IP addresses with no instrument behind them: validate OK
-Open issues that change this page: #153, #156, #174
 - limit:, max_retrys: and lo: in a step: the nearest name and the settings of the step or entry; with a fix, the message covers the last two E lines
+Open issues that change this page: #153, #156, #174
