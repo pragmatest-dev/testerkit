@@ -53,7 +53,7 @@ class TestDesignExample:
             ],
         }
         seq = SequenceConfig.model_validate({"id": "buck"} | data)
-        sweep = seq.steps[0].sweeps[0].root["load"]
+        sweep = seq.main[0].sweeps[0].root["load"]
         assert isinstance(sweep, GeneratorCall)
         assert sweep.name == "linear"
         assert sweep.args == {"start": 0, "stop": 1, "count": 3}
@@ -370,7 +370,7 @@ class TestStepKinds:
                 "auto_answer": 100,
             },
         )
-        lid, lux = seq.steps
+        lid, lux = seq.main
         assert isinstance(lid, PromptStep)
         assert lid.prompt.prompt_type == "confirm"
         assert lid.prompt.message == "Close the lid"
@@ -385,7 +385,7 @@ class TestStepKinds:
             {"name": "sub", "sequence": "other", "params": {"vin": 5}},
             {"name": "ask", "prompt": "go"},
         )
-        assert [type(s) for s in seq.steps] == [SequenceStep, CallStep, PromptStep]
+        assert [type(s) for s in seq.main] == [SequenceStep, CallStep, PromptStep]
 
     def test_call_step_keeps_only_what_the_callee_declares(self):
         seq = _seq(
@@ -400,7 +400,7 @@ class TestStepKinds:
                 "on_fail": "stop",
             }
         )
-        assert isinstance(seq.steps[0], CallStep)
+        assert isinstance(seq.main[0], CallStep)
 
     @pytest.mark.parametrize(
         ("field", "value"),
@@ -452,8 +452,8 @@ class TestStepKinds:
     def test_a_dumped_sequence_loads_back(self):
         seq = _seq(STEP, {"name": "sub", "sequence": "o"}, {"name": "ask", "prompt": "go"})
         again = SequenceConfig.model_validate({"id": "s"} | seq.model_dump(exclude_defaults=True))
-        assert [type(s) for s in again.steps] == [SequenceStep, CallStep, PromptStep]
-        assert list(seq.steps[0].model_dump(exclude_defaults=True)) == ["name", "test"]
+        assert [type(s) for s in again.main] == [SequenceStep, CallStep, PromptStep]
+        assert list(seq.main[0].model_dump(exclude_defaults=True)) == ["name", "test"]
 
 
 class TestPromptShape:
@@ -645,7 +645,7 @@ class TestAutoAnswerLoadErrors:
         seq = SequenceConfig.model_validate(
             {"id": "s", **(sequence_extra or {}), "steps": [STEP | step_extra]}
         )
-        step = seq.steps[0]
+        step = seq.main[0]
         assert isinstance(step, SequenceStep)
         return effective_step(seq, step)
 

@@ -1,6 +1,6 @@
 """Where a step sits in the sequences around it: the lists it is in, and what runs with it.
 
-A sequence has three lists of steps: ``setup``, ``steps`` and ``cleanup``. A step of a called
+A sequence has three lists of steps: ``setup``, ``main`` and ``cleanup``. A step of a called
 sequence sits in the list of its own sequence and in the list of the call step that runs it,
 and so on up to the run's own sequence. These levels let a run narrowed to some steps still run
 the setup and cleanup steps of every sequence those steps are in.
@@ -52,7 +52,7 @@ def with_support(
             for i, around in enumerate(levels)
             if i not in out
             and i not in blocked
-            and any(level.section != "steps" and level.scope in scopes for level in around)
+            and any(level.section != "main" and level.scope in scopes for level in around)
         }
         if not more:
             return out

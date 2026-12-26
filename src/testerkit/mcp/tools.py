@@ -910,6 +910,8 @@ def _save_definition(
 
     expected = NEW_FILE if path is None else version
     current = _current_content(kind, path, content, root)
+    if entity_type == "sequence":
+        content = SequenceConfig.in_word_of(content, current)
     merged = _merge_patch(current, content, kind.model)
     schema_errors = _validate_against_schema(entity_type, id, merged)
     if schema_errors:

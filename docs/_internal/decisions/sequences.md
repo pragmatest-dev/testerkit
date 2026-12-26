@@ -55,7 +55,7 @@ or a stop, and every cleanup step runs. *Why:* the unit and the bench must be le
 
 **Y259 – The list between `setup:` and `cleanup:` is `main:`; `steps:` means the same.** Both work in any
 sequence, without a warning; both in one file is a validation error, in the schema too. Docs and screens use `steps` when it is the only list, and `main` beside the
-other two. *Why:* all three lists hold steps. *Not built yet: #220.*
+other two. *Why:* all three lists hold steps.
 
 **Y19, Y162 – `requires:` is met only by a step that passed or is done, in this run.** Otherwise the
 step is skipped, with the reason. Requiring a later step is an error.

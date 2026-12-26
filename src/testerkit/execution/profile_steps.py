@@ -41,6 +41,7 @@ from testerkit.execution.sequence import (
 from testerkit.models.project import ProfileConfig, ProfileStep
 from testerkit.models.sequence import (
     CLEANUP_REQUIRES_FIX,
+    SECTIONS,
     ActionStep,
     CallStep,
     PromptStep,
@@ -237,7 +238,7 @@ def check_profile_steps(
         if isinstance(step, CallStep):
             # The call step the entry makes is held to what the file's own call step is.
             made = override_step(step, entry, name, key)
-            check_calls(owner.model_copy(update={"steps": [made]}), owner_file)
+            check_calls(owner.model_copy(update={"main": [made]}), owner_file)
         if owner.section_of(step.name) == "cleanup":
             _check_cleanup_entry(name, key, entry)
 
@@ -403,7 +404,9 @@ def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = 
         if "sweeps" in entry.model_fields_set or names.replaced:
             update["sweeps"] = names.sweeps
     try:
-        return type(step).model_validate({**step.model_dump(exclude_unset=True), **update})
+        made = type(step).model_validate({**step.model_dump(exclude_unset=True), **update})
+        made._list_word = step.list_word
+        return made
     except ValidationError as exc:
         first = exc.errors()[0]
         where = ".".join(str(part) for part in first["loc"])
@@ -423,7 +426,7 @@ def apply_profile_steps(
     if not profile.steps:
         return sequence
     lists: dict[str, list[Step]] = {}
-    for phase in ("setup", "steps", "cleanup"):
+    for phase in SECTIONS:
         steps = lists[phase] = []
         for step in getattr(sequence, phase):
             key = f"{prefix}{step.name}"

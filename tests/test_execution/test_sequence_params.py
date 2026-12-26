@@ -217,7 +217,7 @@ def test_param_references_resolve_in_a_list_element_a_whole_list_and_a_generator
             ],
         }
     )
-    step = sequence.steps[0]
+    step = sequence.main[0]
     assert isinstance(step, SequenceStep)
     effective = effective_step(sequence, step)
     assert [s.root for s in effective.entry.sweeps] == [

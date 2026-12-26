@@ -4,14 +4,14 @@ A hardware test run is an ordered list of checks. TesterKit has one idea for tha
 
 For the recipe, see [How-to → Sequences](../../how-to/execution/sequences.md).
 
-A sequence's id is its file name under `sequences/` (`sequences/buck.yaml` is `buck`). `pytest --sequence buck` runs it, and `default_sequence` in `testerkit.yaml` picks the one that runs when you name none. See [How-to → Run it](../../how-to/execution/sequences.md#run-it). A step's `name:` must be unique within its sequence file, across `setup:`, `steps:` and `cleanup:`: `requires:`, `{output: <prompt step>}`, `-k` matching and the `<call>/<step>` record path all refer to a step by name.
+A sequence's id is its file name under `sequences/` (`sequences/buck.yaml` is `buck`). `pytest --sequence buck` runs it, and `default_sequence` in `testerkit.yaml` picks the one that runs when you name none. See [How-to → Run it](../../how-to/execution/sequences.md#run-it). A step's `name:` must be unique within its sequence file, across `setup:`, `main:` and `cleanup:`: `requires:`, `{output: <prompt step>}`, `-k` matching and the `<call>/<step>` record path all refer to a step by name.
 
 ## A step is one of four things
 
 | Step kind | What it does | Where it is written |
 |---|---|---|
 | **test** | Runs one pytest test function and records its measurements | A `steps:` entry with `test:` in a sequence file |
-| **action** | Runs one pytest function that does something and is not meant to judge; otherwise a test step | A step with `action:` in `setup:`, `steps:` or `cleanup:` |
+| **action** | Runs one pytest function that does something and is not meant to judge; otherwise a test step | A step with `action:` in `setup:`, `main:` or `cleanup:` |
 | **sequence** | Groups steps; a looped sequence records one vector per pass | A `steps:` entry with `sequence:` that calls another sequence file, the sequence file itself when it has `sweeps:`, or a test class |
 | **prompt** | Asks the operator something and records the answer | A `steps:` entry with `prompt:` in a sequence file |
 
@@ -90,11 +90,11 @@ A sequence runs its steps in file order, in one process (so a run with pytest-xd
 - `requires:` names the earlier steps that must have passed (or ran with no verdict: `PASSED` or `DONE`) in this run. TesterKit skips a step whose requirement failed, errored, was skipped or never ran, before the step's fixtures set up. Requiring a call step means every step of the call must pass. Selecting one step with `-k`, `-m` or a path also runs what it requires; a required call runs whole (see [A test path selects into calls](#a-test-path-selects-into-calls)).
 - `on_fail: stop`, on a step or at the top of the file, ends the run after that step fails, once its retries are used up. A swept step stops at its first failing vector, and the run records its remaining vectors with no outcome. It records the steps that had not started with no outcome too ("Never Ran"; see [Outcomes](outcomes.md#work-that-did-not-run)). The default is `continue`. An operator Stop at a prompt ends the run whatever `on_fail` says. A call step's `on_fail` is covered [below](#a-call-step-sets-only-what-the-callee-declares).
 
-## Setup, steps and cleanup
+## Setup, main and cleanup
 
-A sequence file has three lists of steps: `setup:`, `steps:` and `cleanup:`, run in that order. They hold the same kinds of step. What differs is what a failure does to the others:
+A sequence file has three lists of steps: `setup:`, `main:` and `cleanup:`, run in that order. `steps:` means the same as `main:`; a sequence with no setup or cleanup writes `steps:`. They hold the same kinds of step. What differs is what a failure does to the others:
 
-- A failed setup step means the sequence is not in the state its steps assume, so the rest of `setup:` and all of `steps:` are skipped.
+- A failed setup step means the sequence is not in the state its steps assume, so the rest of `setup:` and all of `main:` are skipped.
 - A cleanup step restores a state, so it never waits for anything. **Every cleanup step is attempted**, whatever the steps before it did, whether or not the setup step that matches it ran, and whenever the run ends through pytest's own handling: normally, after a failure, after `on_fail: stop` or `-x`, and after an operator stop or Ctrl-C. A run that pytest itself abandons (an exception raised by a plugin or `conftest.py` hook ends it with an internal error) or that the system kills runs no cleanup. Ctrl-C and SIGTERM never skip what is left, however often they come; a run whose cleanup was cut short is ABORTED because the rig may not be in a known state. `on_fail: stop` and `requires:` on a cleanup step are refused when the file loads, because each would make it conditional.
 - Nothing ties a cleanup step to a setup step. A step that must run only together with its undo belongs in a sequence of its own, called from the caller's `setup:`: the callee's cleanup runs whenever the callee started, and the caller's own `cleanup:` runs after it.
 

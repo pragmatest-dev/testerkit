@@ -950,8 +950,8 @@ _STEP_COLUMNS = [
     {"name": "outputs", "label": "Outputs", "field": "outputs", "align": "left"},
 ]
 
-# Section = which list of its sequence the step sat in (setup, steps or cleanup). Shown only when
-# the run has setup or cleanup steps; a run of `steps:` alone has nothing to tell apart.
+# Section = which list of its sequence the step sat in (setup, main or cleanup). Shown only when
+# the run has setup or cleanup steps; a run of the main list alone has nothing to tell apart.
 _SECTION_COLUMN = {
     "name": "step_section",
     "label": "Section",

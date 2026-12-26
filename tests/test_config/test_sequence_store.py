@@ -47,7 +47,7 @@ def project(tmp_path: Path) -> Path:
 def test_load_sequence_takes_id_from_file_name_and_keeps_generators(project: Path):
     seq = load_sequence(project / "sequences" / "buck.yaml")
     assert seq.id == "buck"
-    sweeps = seq.steps[0].sweeps
+    sweeps = seq.main[0].sweeps
     assert isinstance(sweeps[0].root["load"], GeneratorCall)
     assert sweeps[1].root["temp"] == ParamRef(param="temps")
 
@@ -59,7 +59,7 @@ def test_a_generator_in_sweeps_is_held_as_written_when_the_file_is_read(tmp_path
         "    sweeps:\n      - load: {linear: {start: 0, stop: 1, count: 3}}\n"
     )
     seq = load_sequence(tmp_path / "sequences" / "buck.yaml")
-    held = seq.steps[0].sweeps[0].root["load"]
+    held = seq.main[0].sweeps[0].root["load"]
     assert isinstance(held, GeneratorCall)
     assert (held.name, held.args) == ("linear", {"start": 0, "stop": 1, "count": 3})
 
@@ -230,7 +230,7 @@ def test_the_design_prompt_example_with_a_lux_unit_loads(tmp_path: Path):
         "    auto_answer: 100\n"
     )
     seq = load_sequence(tmp_path / "sequences" / "lit.yaml")
-    lux = seq.steps[1]
+    lux = seq.main[1]
     assert isinstance(lux, PromptStep)
     assert lux.prompt.unit == "lx"
     assert lux.prompt.limit is not None

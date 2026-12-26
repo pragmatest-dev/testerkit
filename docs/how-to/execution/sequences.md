@@ -480,14 +480,16 @@ A test step takes an earlier prompt step's answer as a param with `{output: step
 
 ## Set up and clean up
 
-A sequence has three lists of steps: `setup:` runs first, `steps:` next, `cleanup:` last. Each holds steps of any kind (`test:`, `action:`, `sequence:`, `prompt:`), and a step name is unique across the three.
+A sequence has three lists of steps: `setup:` runs first, `main:` next, `cleanup:` last. Each holds steps of any kind (`test:`, `action:`, `sequence:`, `prompt:`), and a step name is unique across the three.
+
+`steps:` means the same as `main:`. Write `steps:` when it is the only list, and `main:` beside `setup:` or `cleanup:`. A file with both is a load error. Run data calls the list `main` with either word.
 
 ```yaml
 # sequences/buck.yaml
 setup:
   - {name: power_on, action: tests/test_bench.py::power_on}
 
-steps:
+main:
   - {name: rail, test: tests/test_rail.py::test_rail}
 
 cleanup:
@@ -496,10 +498,10 @@ cleanup:
 
 Setup and cleanup steps are recorded like any step, with an outcome, and count in the run's outcome. One rule covers `cleanup:`: **every cleanup step is attempted, whatever the others did and whether or not its setup step ran.**
 
-- **A failed setup step** skips the setup steps after it and every step in `steps:`. They are recorded as SKIPPED with the reason, and `cleanup:` still runs.
+- **A failed setup step** skips the setup steps after it and every step in `main:`. They are recorded as SKIPPED with the reason, and `cleanup:` still runs.
 - **A failing cleanup step** does not stop the next one. Its outcome counts: a cleanup step that breaks makes the run ERRORED.
-- **Every way a run stops** runs `cleanup:` first: `on_fail: stop`, `pytest -x` and `--maxfail`, an operator Stop at a prompt, Ctrl-C and SIGTERM. The steps in `steps:` that had not started are recorded as not started. The run's outcome is TERMINATED after an operator stop or signal, and the steps' own outcomes otherwise.
-- **A run that pytest abandons or the system kills** runs no cleanup: `pytest.exit()` in a step or a hook, `--stepwise`, an exception raised by a plugin or `conftest.py` hook (an internal error), and a killed process, which cannot run anything. It is ABORTED when `cleanup:` steps did not run. A crash inside pytest in a sequence with no `cleanup:` steps is ERRORED. The steps in `steps:` that had not started are recorded as not started.
+- **Every way a run stops** runs `cleanup:` first: `on_fail: stop`, `pytest -x` and `--maxfail`, an operator Stop at a prompt, Ctrl-C and SIGTERM. The steps in `main:` that had not started are recorded as not started. The run's outcome is TERMINATED after an operator stop or signal, and the steps' own outcomes otherwise.
+- **A run that pytest abandons or the system kills** runs no cleanup: `pytest.exit()` in a step or a hook, `--stepwise`, an exception raised by a plugin or `conftest.py` hook (an internal error), and a killed process, which cannot run anything. It is ABORTED when `cleanup:` steps did not run. A crash inside pytest in a sequence with no `cleanup:` steps is ERRORED. The steps in `main:` that had not started are recorded as not started.
 - **Ctrl-C and SIGTERM never skip `cleanup:`**, however often they come. One that arrives while `cleanup:` runs does not interrupt the step that is running; it prints which step is running. A run whose cleanup was cut short is ABORTED. On Windows a multi-site run ends its sites without their cleanup on a stop, and there is no `Ctrl-\`. A closed terminal, or a starter that is gone, stops the run the same way ([When whatever started the run is gone](multi-uut-testing.md#when-whatever-started-the-run-is-gone)).
 - **A stop at a prompt in `cleanup:`** ends that prompt; the next cleanup step runs.
 - **A cleanup step that breaks** is named in the run's message (`stopped with Ctrl-C; cleanup step 'power_off' errored`) and printed at the end of the run, also for a run nobody stopped. A stopped run stays TERMINATED even then, so read whether cleanup worked from the cleanup steps' own outcomes.
@@ -516,7 +518,7 @@ Some things are refused when the file loads, before any step runs:
 - `requires:` on a cleanup step, and `{output: ...}` in its `params:` (it implies `requires:`).
 - Two steps with one name anywhere in the three lists.
 
-A step in `steps:` may `requires:` a setup step. It cannot require a cleanup step, which comes later.
+A step in `main:` may `requires:` a setup step. It cannot require a cleanup step, which comes later.
 
 ### Setup and cleanup in calls, sweeps and narrowed runs
 
@@ -536,7 +538,7 @@ setup:
   - {name: power_on, action: tests/test_bench.py::power_on, params: {volts: 5.0}}
 ```
 
-`action:` takes a function the way `test:` does. It is for code that does something (powers the UUT, closes a relay, waits for a temperature) and is not meant to judge. It is allowed in `setup:`, `steps:` and `cleanup:`.
+`action:` takes a function the way `test:` does. It is for code that does something (powers the UUT, closes a relay, waits for a temperature) and is not meant to judge. It is allowed in `setup:`, `main:` and `cleanup:`.
 
 An action runs exactly like a test step and takes the same keys, except `limits:`. Retries, sweeps, mocks, roles, `skip:` and a profile's `steps:` entries work the same. It inherits the sequence's `limits:`. Its row has `step_type` `action`. Its outcome is DONE when nothing was judged, as for any step.
 
@@ -592,7 +594,7 @@ A mistake in the sequence file, or in how it meets the tests, is a load error th
 | A step with none or more than one of `test:`, `action:`, `prompt:`, `sequence:` | the step's name |
 | `limits:` on an `action:` step | use `test:` for a step with limits |
 | `on_fail: stop`, `requires:` or `{output: ...}` on a cleanup step | every cleanup step runs: remove the key |
-| Two steps with one `name:`, also across `setup:`, `steps:` and `cleanup:` | give each a different `name:` |
+| Two steps with one `name:`, also across `setup:`, `main:` and `cleanup:` | give each a different `name:` |
 | A `test:` that does not resolve | the accepted `path.py::function` and `package.module::function` forms |
 | `marks: [{skip: ...}]` | the `skip:` key |
 | `{param: x}` with no declared `x` | the declared names |

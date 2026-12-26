@@ -218,6 +218,8 @@ def with_id(response_cls: type[_D], definition: BaseModel, **extra: Any) -> _D:
         for key, value in definition
         if key not in CLEARABLE_KEYS or key in definition.model_fields_set
     }
+    if isinstance(definition, SequenceConfig):
+        stated = definition.keyed_as_written(stated)
     return response_cls.model_validate({**stated, **extra})
 
 
@@ -260,7 +262,7 @@ class StationsListResponse(BaseModel):
 class SequenceSummary(BaseModel):
     """One sequence in ``GET /sequences``: its id and interface, e.g. ``buck(temp=25, vin=5.0)``.
 
-    ``step_count`` is the number of top-level steps in the file, in ``setup:``, ``steps:`` and
+    ``step_count`` is the number of top-level steps in the file, in ``setup:``, the main list and
     ``cleanup:``; a call step counts as one.
     """
 

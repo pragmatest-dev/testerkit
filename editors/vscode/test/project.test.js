@@ -13,7 +13,7 @@ let details;
 let runs;
 
 const step = (step_path, outcome, more) => ({
-  step_path, step_name: step_path, step_section: 'steps', outcome, measurements: [], instruments: [], started_at: 't', ended_at: 't', ...more,
+  step_path, step_name: step_path, step_section: 'main', outcome, measurements: [], instruments: [], started_at: 't', ended_at: 't', ...more,
 });
 const left = (name) => step(name, 'skipped', { message: 'not selected (narrowed by sequences/rail.yaml::a)' });
 /** The next run, newest first as TesterKit lists them. */
@@ -153,6 +153,7 @@ test('each step is found on the line it starts, wherever its name is', () => {
   ];
   const found = stepLines(lines).flatMap((name, line) => (name ? [[line, name]] : []));
   assert.deepEqual(found, [[2, 'on'], [4, 'first'], [7, 'second'], [11, 'third'], [12, 'fourth']]);
+  assert.deepEqual(stepLines(lines.map((line) => (line === 'steps:' ? 'main:' : line))), stepLines(lines));
 });
 
 test('every command in the manifest exists, and every command the code runs is in it', () => {

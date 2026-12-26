@@ -31,7 +31,7 @@ def test_a_saved_profile_and_sequence_keep_their_clears(tmp_path: Path) -> None:
     saved = load_profile(tmp_path / "profiles" / "p.yaml")
     assert "timeout_seconds" in saved.model_fields_set
     assert "on_fail" in saved.steps["rail"].model_fields_set
-    step = load_sequence(tmp_path / "sequences" / "buck.yaml").steps[0]
+    step = load_sequence(tmp_path / "sequences" / "buck.yaml").main[0]
     assert "on_error" in step.model_fields_set
 
 

@@ -351,18 +351,18 @@ def effective_step(
         raise ConfigError(
             file=exc.file,
             line=exc.line,
-            field=f"steps.{step.name}.{exc.field}" if exc.field else f"steps.{step.name}",
+            field=f"{step.where}.{exc.field}" if exc.field else f"{step.where}",
             problem=exc.problem,
             fix=exc.fix,
         ) from exc
     defaults = {**sequence.params, **(values or {})}
-    merged["limits"] = _resolve_limits(step.name, merged.get("limits", {}), defaults)
+    merged["limits"] = _resolve_limits(step, merged.get("limits", {}), defaults)
     _check_auto_answers(step, merged.get("prompts", {}))
     try:
         check_prompt_limits(merged.get("prompts", {}), merged.get("limits", {}))
     except ConfigError as exc:
         raise ConfigError(
-            field=f"steps.{step.name}.{exc.field}" if exc.field else f"steps.{step.name}",
+            field=f"{step.where}.{exc.field}" if exc.field else f"{step.where}",
             problem=exc.problem,
             fix=exc.fix,
         ) from exc
@@ -408,7 +408,7 @@ def effective_step(
 
 
 def _resolve_limits(
-    step: str, limits: Mapping[str, Any], defaults: Mapping[str, Any]
+    step: CodeStep, limits: Mapping[str, Any], defaults: Mapping[str, Any]
 ) -> dict[str, MeasurementLimitConfig]:
     """Each limit with its ``{param: name}`` bounds and characteristic read from *defaults*.
 
@@ -425,8 +425,8 @@ def _resolve_limits(
             resolved[name] = MeasurementLimitConfig.model_validate(data)
         except ValidationError as exc:
             raise ConfigError(
-                field=f"steps.{step}.limits.{name}",
-                problem=f"limit {name!r} of step {step!r} is not valid once its params are "
+                field=f"{step.where}.limits.{name}",
+                problem=f"limit {name!r} of step {step.name!r} is not valid once its params are "
                 f"read: {exc.errors()[0]['msg']}",
                 fix="give the param a value the limit can use (a number for a bound)",
             ) from exc
@@ -450,7 +450,7 @@ def _check_auto_answers(step: CodeStep, prompts: Mapping[str, PromptConfig]) -> 
         prompt = prompts.get(key)
         if prompt is None:
             raise ConfigError(
-                field=f"steps.{step.name}.auto_answers.{key}",
+                field=f"{step.where}.auto_answers.{key}",
                 problem=(
                     f"step {step.name!r}: `auto_answers` names `{key}`, which is no prompt of it"
                 ),
@@ -517,10 +517,10 @@ def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
         (field, refs, set()) for field, refs in _sequence_refs(sequence).items()
     ]
     for step in sequence.all_steps:
-        layers.append((f"steps.{step.name}", _step_refs(step), set()))
+        layers.append((f"{step.where}", _step_refs(step), set()))
         own = {*step.params, *(key for layer in step.sweeps for key in layer.root)}
         if isinstance(step, PromptStep):
-            layers.append((f"steps.{step.name}.auto_answer", _stand_in_refs(step), own))
+            layers.append((f"{step.where}.auto_answer", _stand_in_refs(step), own))
             continue
         # A test step's stand-in reads only the step's own params and sweep keys.
         for name in _stand_in_refs(step):
@@ -528,7 +528,7 @@ def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
                 listed = ", ".join(sorted(own)) if own else "none"
                 raise ConfigError(
                     file=file,
-                    field=f"steps.{step.name}.auto_answers",
+                    field=f"{step.where}.auto_answers",
                     problem=f"`{{param: {name}}}` is not a param of step {step.name!r}",
                     fix=(
                         f"a test step's stand-in reads the step's own `params:` and sweeps "
@@ -615,6 +615,7 @@ def check_when_names(
     file: Path,
     params: Mapping[str, Any] | None = None,
     *,
+    where: str,
     parts: Sequence[PartDefinition] = (),
     own: Collection[str] = (),
     maybe: Collection[str] = (),
@@ -666,13 +667,13 @@ def check_when_names(
                 continue
             raise ConfigError(
                 file=file,
-                field=f"steps.{step}.limits.{limit_name}",
+                field=f"{where}.limits.{limit_name}",
                 problem=f"{problem} {no_source}",
                 fix=f"give `{key}` as a param or sweep of the step, or fix the part's name",
             )
         if not cfg.bands:
             continue
-        field = f"steps.{step}.limits.{limit_name}.bands"
+        field = f"{where}.limits.{limit_name}.bands"
         key = unsupplied_when_name(cfg.bands, supplied)
         if key is not None:
             raise ConfigError(
@@ -732,6 +733,7 @@ def plan_step(
             parts=parts,
             own=_own_limits(sequence, step, code),
             maybe=maybe,
+            where=step.where,
         )
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
@@ -771,6 +773,7 @@ def plan_prompt_step(
                 parts=parts,
                 own={step.name},
                 maybe=maybe,
+                where=step.where,
             )
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
@@ -882,7 +885,7 @@ def check_sequence(
             except LookupError as exc:
                 raise ConfigError(
                     file=file,
-                    field=f"steps.{step.name}.{_code_key(step)}",
+                    field=f"{step.where}.{_code_key(step)}",
                     problem=(
                         f"step {step.name!r} runs {step.test!r}, which does not resolve ({exc})"
                     ),
@@ -1183,7 +1186,7 @@ def _check_output_places(step: Step, file: Path) -> None:
     if misplaced:
         raise ConfigError(
             file=file,
-            field=f"steps.{step.name}",
+            field=f"{step.where}",
             problem=(
                 f"step {step.name!r}: `{{output: {misplaced[0]}}}` is a whole value of a test "
                 "step's `params:`, not part of a sweep, a nested value, or a prompt or call step"
@@ -1201,7 +1204,7 @@ def _check_outputs(sequence: SequenceConfig, file: Path) -> None:
     for step in sequence.all_steps:
         for name in output_refs(step):
             source = by_name.get(name)
-            field = f"steps.{step.name}.params"
+            field = f"{step.where}.params"
             if source is None:
                 raise ConfigError(
                     file=file,
@@ -1286,7 +1289,7 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
             if required not in position:
                 raise ConfigError(
                     file=file,
-                    field=f"steps.{step.name}.requires",
+                    field=f"{step.where}.requires",
                     problem=f"step {step.name!r} requires {required!r}, which is not a step",
                     fix=f"name one of the sequence's steps: {', '.join(names)}",
                 )
@@ -1296,7 +1299,7 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
         if cycle:
             raise ConfigError(
                 file=file,
-                field=f"steps.{name}.requires",
+                field=f"{next(s for s in sequence.all_steps if s.name == name).where}.requires",
                 problem=f"`requires:` forms a cycle: {' -> '.join(cycle)}",
                 fix="remove one of the requirements so the steps can run in order",
             )
@@ -1305,7 +1308,7 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
             if position[required] > position[step.name]:
                 raise ConfigError(
                     file=file,
-                    field=f"steps.{step.name}.requires",
+                    field=f"{step.where}.requires",
                     problem=(
                         f"step {step.name!r} requires {required!r}, which comes later in the "
                         "sequence"
@@ -1324,7 +1327,7 @@ def load_called(call: CallStep, file: Path) -> tuple[SequenceConfig, Path]:
         ids = sorted(p.stem for p in file.parent.glob("*.yaml"))
         raise ConfigError(
             file=file,
-            field=f"steps.{call.name}.sequence",
+            field=f"{call.where}.sequence",
             problem=(
                 f"step {call.name!r} calls sequence {call.sequence!r}, which is not a file here"
             ),
@@ -1349,7 +1352,7 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
             cycle = " -> ".join([*chain[chain.index(step.sequence) :], step.sequence])
             raise ConfigError(
                 file=file,
-                field=f"steps.{step.name}.sequence",
+                field=f"{step.where}.sequence",
                 problem=f"sequences call each other in a cycle: {cycle}",
                 fix="remove one of the calls",
             )
@@ -1360,7 +1363,7 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
                 if name not in callee.params:
                     raise ConfigError(
                         file=file,
-                        field=f"steps.{step.name}.{where}.{name}",
+                        field=f"{step.where}.{where}.{name}",
                         problem=(
                             f"step {step.name!r} passes `{name}`, which `{step.sequence}` "
                             "does not declare"
@@ -1372,7 +1375,7 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
             if problem is not None:
                 raise ConfigError(
                     file=file,
-                    field=f"steps.{step.name}.params.{name}",
+                    field=f"{step.where}.params.{name}",
                     problem=f"step {step.name!r}: {problem}",
                     fix=f"pass `{name}` a {type_word(callee.params[name])}, "
                     f"or change `{name}`'s default in `{step.sequence}`",
@@ -1382,7 +1385,7 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
                 if target not in sequence.roles:
                     raise ConfigError(
                         file=file,
-                        field=f"steps.{step.name}.roles.{name}",
+                        field=f"{step.where}.roles.{name}",
                         problem=f"`{target}` is not a role of the sequence",
                         fix=f"use one of the sequence's roles: {', '.join(sorted(sequence.roles))}",
                     )
@@ -1391,7 +1394,7 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
                 if name not in callee.roles:
                     raise ConfigError(
                         file=file,
-                        field=f"steps.{step.name}.roles.{name}",
+                        field=f"{step.where}.roles.{name}",
                         problem=(
                             f"step {step.name!r} maps `{name}`, which `{step.sequence}` "
                             "does not declare as a role"
@@ -1495,7 +1498,7 @@ def check_roles(
         if declared and target not in declared:
             raise ConfigError(
                 file=file,
-                field=f"steps.{step.name}.roles.{test_role}",
+                field=f"{step.where}.roles.{test_role}",
                 problem=f"`{target}` is not a role of the sequence",
                 fix=f"use one of the sequence's roles: {', '.join(sorted(declared))}",
             )
@@ -1505,7 +1508,7 @@ def check_roles(
         if target not in station_roles:
             raise ConfigError(
                 file=file,
-                field=f"steps.{step.name}.roles.{test_role}",
+                field=f"{step.where}.roles.{test_role}",
                 problem=f"`{target}` is not a role of the station",
                 fix=f"use one of the station's roles: {', '.join(sorted(station_roles)) or 'none'}",
             )
@@ -1697,7 +1700,7 @@ def resolve_step_params(
     accepted = ", ".join(arguments) or "none"
     resolved: dict[str, Any] = {}
     for name, raw in params.items():
-        field = f"steps.{step.name}.params.{name}"
+        field = f"{step.where}.params.{name}"
         if name not in arguments:
             # A value that replaced a sweep reaches a test walking `vectors` in its vectors.
             if name in replaced and "vectors" in arguments:

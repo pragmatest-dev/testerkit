@@ -1,4 +1,4 @@
-"""``step_section``: which list of a sequence a step sat in (``setup``, ``steps`` or ``cleanup``).
+"""``step_section``: which list of a sequence a step sat in (``setup``, ``main`` or ``cleanup``).
 
 It travels beside ``step_type``: step events and plan entries -> the run Parquet's step, vector
 and measurement rows -> the daemon's ``steps``, ``vectors`` and ``measurements`` views -> the
@@ -62,7 +62,7 @@ _T0 = datetime(2026, 12, 19, 12, 0, 0, tzinfo=UTC)
 # (step name, section, swept?). A plain pytest step carries no section.
 _STEPS = [
     ("power_on", "setup", False),
-    ("rail", "steps", True),
+    ("rail", "main", True),
     ("power_off", "cleanup", False),
     ("plain", None, False),
 ]
@@ -180,13 +180,13 @@ def test_step_vector_and_measurement_rows_carry_the_section(
     steps = {r["step_path"]: r["step_section"] for r in rows if r["record_type"] == "step"}
     assert steps == {
         "power_on": "setup",
-        "rail": "steps",
+        "rail": "main",
         "power_off": "cleanup",
         "plain": None,
         "never": "cleanup",  # a step that never started: its plan entry's section
     }
     (vector,) = [r for r in rows if r["record_type"] == "vector"]
-    assert vector["step_section"] == "steps"
+    assert vector["step_section"] == "main"
 
 
 def test_not_started_step_takes_its_section_from_the_plan() -> None:
@@ -207,7 +207,7 @@ def test_steps_query_reads_the_section_back_and_filters_on_it(
         }
         assert listed == {
             "power_on": "setup",
-            "rail": "steps",
+            "rail": "main",
             "power_off": "cleanup",
             "plain": None,
             "never": "cleanup",
@@ -215,11 +215,11 @@ def test_steps_query_reads_the_section_back_and_filters_on_it(
         only_cleanup = q.list_for_run(run_id, step_section="cleanup", include_incomplete=True)
         assert {s.step_path for s in only_cleanup} == {"power_off", "never"}
         assert {s.step_section for s in only_cleanup} == {"cleanup"}
-        two = q.list_for_run(run_id, step_section=["setup", "steps"])
+        two = q.list_for_run(run_id, step_section=["setup", "main"])
         assert {s.step_path for s in two} == {"power_on", "rail"}
         # A vector row carries its step's section.
-        (vec,) = q.list_vectors_for_run(run_id, step_section="steps")
-        assert vec.step_path == "rail" and vec.step_section == "steps"
+        (vec,) = q.list_vectors_for_run(run_id, step_section="main")
+        assert vec.step_path == "rail" and vec.step_section == "main"
         assert q.list_vectors_for_run(run_id, step_section="setup") == []
 
 
@@ -228,7 +228,7 @@ def test_measurements_carry_and_filter_on_the_section(recorded: tuple[str, str, 
     assert any(f.column == "step_section" for f in MEASUREMENT_FACETS)
     names = {s: f"m_{n}_{tag}" for n, s, _ in _STEPS}
     with MeasurementsQuery() as q:
-        for section in ("setup", "steps", "cleanup"):
+        for section in ("setup", "main", "cleanup"):
             got = q.distinct_values(
                 "measurement_name",
                 filters=FilterSet(
@@ -243,7 +243,7 @@ def test_measurements_carry_and_filter_on_the_section(recorded: tuple[str, str, 
             "step_section",
             filters=FilterSet(string_filters={"uut_serial_number": [f"SN-SEC-{run_id}"]}),
         )
-        assert {o.value for o in sections} == {"setup", "steps", "cleanup"}
+        assert {o.value for o in sections} == {"setup", "main", "cleanup"}
         assert "step_section" in {c.name for c in q.describe_columns().fixed}
 
 
@@ -312,10 +312,10 @@ def test_a_new_file_reads_through_the_read_models(tmp_path: Path) -> None:
     detail = read_models.run_detail(path)
     by_path = {s.step_path: s.step_section for s in detail.steps}
     assert by_path["power_on"] == "setup" and by_path["plain"] is None
-    assert {m.step_path: m.step_section for m in detail.measurements}["rail"] == "steps"
+    assert {m.step_path: m.step_section for m in detail.measurements}["rail"] == "main"
     derived = read_models.derive_run(path)
     assert {s.step_path: s.step_section for s in derived.steps_at_rest}["power_off"] == "cleanup"
-    assert {m.step_path: m.step_section for m in derived.measurements_at_rest}["rail"] == "steps"
+    assert {m.step_path: m.step_section for m in derived.measurements_at_rest}["rail"] == "main"
 
 
 def test_an_index_made_before_the_column_is_not_reused(tmp_path: Path) -> None:
@@ -456,7 +456,7 @@ def test_a_live_run_reports_the_section_on_steps_and_measurements() -> None:
     assert sections["plain"] is None
     meas = {r["step_name"]: r["step_section"] for r in acc.snapshot_measurement_rows()}
     assert meas["power_on"] == "setup"
-    assert meas["rail"] == "steps"
+    assert meas["rail"] == "main"
     assert meas["plain"] is None
 
 

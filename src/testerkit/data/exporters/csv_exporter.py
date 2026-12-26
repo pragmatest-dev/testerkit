@@ -70,7 +70,7 @@ class CsvSubscriber(EventSubscriber):
         self._run_started: RunStarted | None = None
         self._run_ended: RunEnded | None = None
         self._measurements: list[MeasurementRecorded] = []
-        # The section (setup, steps or cleanup) each step path started in.
+        # The section (setup, main or cleanup) each step path started in.
         self._sections: dict[str, str] = {}
         self._written = False
 

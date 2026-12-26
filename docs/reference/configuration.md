@@ -319,7 +319,7 @@ See [tutorial/06-specifications.md](../tutorial/06-specifications.md) for the wo
 
 ## Sequence — `sequences/<id>.yaml`
 
-Three ordered lists of steps (`setup:`, `steps:` and `cleanup:`), plus defaults for every step. A step is a test with its own limits, params and sweeps, an action (code that does something and is not meant to judge), a prompt that asks the operator, or a call of another sequence. The file name is the id; an `id:` key is a load error. The top level and each kind of step (`test:`, `action:`, `prompt:`, `sequence:`) are validated separately; all reject unknown keys. For writing and running one, see [How-to → Sequences](../how-to/execution/sequences.md); for how the layers combine, see [Concepts → Sequences](../concepts/execution/sequences.md).
+Three ordered lists of steps (`setup:`, `main:` and `cleanup:`), plus defaults for every step. A step is a test with its own limits, params and sweeps, an action (code that does something and is not meant to judge), a prompt that asks the operator, or a call of another sequence. The file name is the id; an `id:` key is a load error. The top level and each kind of step (`test:`, `action:`, `prompt:`, `sequence:`) are validated separately; all reject unknown keys. For writing and running one, see [How-to → Sequences](../how-to/execution/sequences.md); for how the layers combine, see [Concepts → Sequences](../concepts/execution/sequences.md).
 
 ```yaml
 # sequences/buck.yaml
@@ -341,11 +341,11 @@ retry: {max_retries: 1, delay: 0.5}   # retry settings
 prompts: {}                           # dict[name, PromptConfig | null]
 mocks: []                             # list of mock entries
 
-setup:                                # optional; runs before steps:
+setup:                                # optional; runs before main:
   - name: power_on
     action: tests/test_bench.py::power_on   # an action: code that does something, no limits:
 
-steps:
+main:
   - name: connect_uut
     prompt: "Connect the UUT, then press Continue."
   - name: rail_high_line              # required; letters, digits, underscores; unique
@@ -414,13 +414,13 @@ Top-level keys of a sequence file:
 | `on_error` | `stop` (default) or `continue`: what follows a step that errors (any other exception, a fixture error, an empty reading). The default for every step inside it. A step's own value wins. |
 | `timeout_seconds` | The time limit for every test and action step inside it, in seconds. No limit when left out. A step's own value wins. |
 | `marks` | pytest marks for every step; see [Other pytest marks](#other-pytest-marks). |
-| `setup` | Steps that run before `steps:`. A failed setup step skips the setup steps after it and every step in `steps:`; `cleanup:` still runs. |
-| `steps` | The ordered list of steps. |
-| `cleanup` | Steps that run after `steps:`. Every cleanup step is attempted, whatever the others did and in every way a run ends (a first stop included). `on_fail: stop`, `on_error: stop`, `requires:` and `{output: ...}` on a cleanup step are load errors. |
+| `setup` | Steps that run before `main:`. A failed setup step skips the setup steps after it and every step in `main:`; `cleanup:` still runs. |
+| `main`, `steps` | The ordered list of steps. The two words mean the same: write `steps:` when it is the only list, and `main:` beside `setup:` or `cleanup:`. A file with both is a load error. Run data calls the list `main`. |
+| `cleanup` | Steps that run after `main:`. Every cleanup step is attempted, whatever the others did and in every way a run ends (a first stop included). `on_fail: stop`, `on_error: stop`, `requires:` and `{output: ...}` on a cleanup step are load errors. |
 
 `on_fail`, `on_error` and `timeout_seconds` written as `null` cancel what would be inherited, so the built-in behaviour applies: `continue`, `stop` and no limit. It works on a step, over the top of the sequence or profile; at the top of a profile, over the top of the sequence (a step's own value still wins); and in a profile's `steps:` entry, over the step's own value. A key left out inherits.
 
-A step name is unique across `setup`, `steps` and `cleanup`. A call, a sweep, `-k` and a profile's `steps:` treat the three lists as one ordered list; a step in `steps:` may `requires:` a setup step, and none may require a cleanup step. See [How-to → Set up and clean up](../how-to/execution/sequences.md#set-up-and-clean-up).
+A step name is unique across `setup`, `main` and `cleanup`. A call, a sweep, `-k` and a profile's `steps:` treat the three lists as one ordered list; a step in `main:` may `requires:` a setup step, and none may require a cleanup step. See [How-to → Set up and clean up](../how-to/execution/sequences.md#set-up-and-clean-up).
 
 Keys of a test step (a step with `test:`):
 

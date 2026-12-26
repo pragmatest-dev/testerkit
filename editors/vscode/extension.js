@@ -81,7 +81,7 @@ const sequenceId = (file) => path.basename(file).replace(/\.ya?ml$/, '');
 /** The steps whose last attempt failed. Setup and cleanup run with any step, so they are not picked. */
 function failedSteps(steps) {
   const last = new Map();
-  for (const step of steps) if (step.step_section === 'steps') last.set(step.step_path || step.step_name, step);
+  for (const step of steps) if (step.step_section === 'main') last.set(step.step_path || step.step_name, step);
   const failed = [...last].filter(([, s]) => BAD.has(s.outcome)).map(([name]) => name);
   return failed.filter((name) => !failed.some((other) => other.startsWith(name + '/')));  // A call step: its own failed steps.
 }
@@ -359,10 +359,12 @@ class Project {
   async stepItems(id, file) {
     const lines = fs.readFileSync(file, 'utf8').split('\n');
     const found = await this.call('testerkit_project', { action: 'get', type: 'sequence', id });
-    return ['setup', 'steps', 'cleanup'].flatMap((section) => (found[section] || []).map((step) => {
+    // The answer names the main list by the word the file uses.
+    const lists = { setup: found.setup, main: found.main || found.steps, cleanup: found.cleanup };
+    return Object.entries(lists).flatMap(([section, steps]) => (steps || []).map((step) => {
       const line = Math.max(0, stepLines(lines).findIndex((name) => name === step.name));
       return item(step.name, {
-        description: [section === 'steps' ? '' : section, step.description].filter(Boolean).join(' · '),
+        description: [section === 'main' ? '' : section, step.description].filter(Boolean).join(' · '),
         icon: step.prompt ? 'comment' : step.sequence ? 'list-ordered' : 'symbol-method',
         command: this.openFile(file, line),
       });
@@ -706,7 +708,7 @@ class Project {
       ...line('Station', 'server-environment', now.station && now.station + (now.simulated.length ? ` · simulated: ${now.simulated.join(', ')}` : '')),
       ...line('Part', 'circuit-board', now.part),
       ...line('Profile', 'settings', now.profile),
-      ...line('Section', 'list-ordered', now.section && now.section !== 'steps' ? now.section : ''),
+      ...line('Section', 'list-ordered', now.section && now.section !== 'main' ? now.section : ''),
     ];
   }
 
@@ -798,7 +800,7 @@ class Project {
   }
 }
 
-/** For each line, the name of the step that starts there, if any. Steps are the list items of setup, steps and cleanup. */
+/** For each line, the name of the step that starts there, if any. Steps are the list items of setup, main (or steps) and cleanup. */
 function stepLines(lines) {
   const found = lines.map(() => null);
   let inside = false;
@@ -806,7 +808,7 @@ function stepLines(lines) {
   let start = null;
   lines.forEach((line, at) => {
     const key = /^(\w+):/.exec(line);
-    if (key) { inside = ['setup', 'steps', 'cleanup'].includes(key[1]); indent = start = null; return; }
+    if (key) { inside = ['setup', 'main', 'steps', 'cleanup'].includes(key[1]); indent = start = null; return; }
     const dash = inside && /^( *)- +/.exec(line);
     if (dash && (indent ?? dash[1].length) === dash[1].length) {
       indent = dash[1].length;

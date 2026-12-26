@@ -50,11 +50,11 @@ class TestTheThreeLists:
         assert [s.name for s in seq.all_steps] == ["power_on", "rail", "power_off"]
         assert [(sec, i) for sec, i, _ in seq.listed_steps()] == [
             ("setup", 0),
-            ("steps", 0),
+            ("main", 0),
             ("cleanup", 0),
         ]
         assert seq.section_of("power_on") == "setup"
-        assert seq.section_of("rail") == "steps"
+        assert seq.section_of("rail") == "main"
         assert seq.section_of("power_off") == "cleanup"
 
     def test_a_step_name_is_unique_across_the_three_lists(self) -> None:
@@ -64,7 +64,7 @@ class TestTheThreeLists:
 
     def test_the_json_schema_has_the_lists_and_the_action_key(self) -> None:
         schema = SCHEMA_MAP["sequence"].model_json_schema()
-        assert {"setup", "steps", "cleanup"} <= set(schema["properties"])
+        assert {"setup", "main", "steps", "cleanup"} <= set(schema["properties"])
         action = schema["$defs"]["ActionStep"]
         assert "action" in action["properties"]
         assert "limits" not in action["properties"]

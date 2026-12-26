@@ -10,18 +10,24 @@ from __future__ import annotations
 import math
 import re
 import string
-from typing import Annotated, Any, Literal, Self
+from collections.abc import Mapping
+from contextvars import ContextVar
+from typing import Annotated, Any, Literal, Self, get_args
 
 from pydantic import (
+    AliasChoices,
     BaseModel,
     BeforeValidator,
     ConfigDict,
     Discriminator,
     Field,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
     SerializationInfo,
     SerializerFunctionWrapHandler,
     Tag,
     ValidationError,
+    ValidationInfo,
     ValidatorFunctionWrapHandler,
     field_validator,
     model_serializer,
@@ -235,6 +241,14 @@ def _check_fields(data: Any, *, old_keys: dict[str, str], step_level: bool) -> N
 CLEARABLE_KEYS = ("on_fail", "on_error", "timeout_seconds")
 
 
+def _without_unstated(model: BaseModel, data: Any, info: SerializationInfo) -> Any:
+    if info.mode_is_json() and isinstance(data, dict):
+        for key in CLEARABLE_KEYS:
+            if key not in model.model_fields_set and data.get(key, False) is None:
+                del data[key]
+    return data
+
+
 class Clearable(BaseModel):
     """A model with keys where a written ``null`` and a key left out differ."""
 
@@ -242,18 +256,25 @@ class Clearable(BaseModel):
     def _omit_unstated(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
         """In JSON a ``null`` of such a key is a clear, so a key nobody stated is left out: what
         is read can be sent back to save without clearing anything."""
-        data = handler(self)
-        if info.mode_is_json() and isinstance(data, dict):
-            for key in CLEARABLE_KEYS:
-                if key not in self.model_fields_set and data.get(key, False) is None:
-                    del data[key]
-        return data
+        return _without_unstated(self, handler(self), info)
 
 
 class _Name(BaseModel):
     """The ``name:`` every step has."""
 
     name: str
+    #: The word of the list the step is written in, set by its sequence.
+    _list_word: str = PrivateAttr(default="steps")
+
+    @property
+    def list_word(self) -> str:
+        """``setup``, ``cleanup``, or the word the file uses for the list between them."""
+        return self._list_word
+
+    @property
+    def where(self) -> str:
+        """How an error names the step: ``<list>.<name>``."""
+        return f"{self._list_word}.{self.name}"
 
     @field_validator("name", mode="before")
     @classmethod
@@ -490,7 +511,7 @@ class PromptStep(Clearable, _Name):
             if field_name not in known:
                 listed = ", ".join(sorted(known)) or "none"
                 raise ConfigError(
-                    field=f"steps.{self.name}.prompt.message",
+                    field=f"{_LIST_WORD.get()}.{self.name}.prompt.message",
                     problem=(
                         f"step {self.name!r}: `{{{field_name}}}` in the message is not a "
                         "param of this step"
@@ -525,7 +546,7 @@ def check_stand_in(owner: str, prompt: PromptConfig, answer: Any) -> None:
             float(str(answer))
         except ValueError:
             raise ConfigError(
-                field=f"steps.{owner}",
+                field=f"{_LIST_WORD.get()}.{owner}",
                 problem=f"{owner!r}: the stand-in answer {answer!r} is not a number",
                 fix="give the number prompt a number, or a `{param: name}`",
             ) from None
@@ -534,7 +555,7 @@ def check_stand_in(owner: str, prompt: PromptConfig, answer: Any) -> None:
         return
     if answer not in prompt.choices:
         raise ConfigError(
-            field=f"steps.{owner}",
+            field=f"{_LIST_WORD.get()}.{owner}",
             problem=f"{owner!r}: the stand-in answer {answer!r} is not one of the prompt's choices",
             fix=f"use one of: {', '.join(prompt.choices)}",
         )
@@ -558,7 +579,7 @@ def _step_kind(value: Any) -> str:
     if len(present) != 1:
         name = value.get("name", "<unnamed>") if isinstance(value, dict) else "<unnamed>"
         raise ConfigError(
-            field=f"steps.{name}",
+            field=f"{_LIST_WORD.get()}.{name}",
             problem=(
                 f"step {name!r} has "
                 + ("none of" if not present else f"more than one of ({', '.join(present)}) among")
@@ -623,14 +644,32 @@ CLEANUP_REQUIRES_FIX = (
     "together, put them in a sequence of their own and call it"
 )
 
-Section = Literal["setup", "steps", "cleanup"]
-SECTIONS: tuple[Section, ...] = ("setup", "steps", "cleanup")
+Section = Literal["setup", "main", "cleanup"]
+SECTIONS: tuple[Section, ...] = ("setup", "main", "cleanup")
+
+#: The two words a file may use for the list between ``setup:`` and ``cleanup:``.
+MainWord = Literal["main", "steps"]
+_BOTH_MAIN_WORDS = "`main:` and `steps:` are the same list; put all steps under one of them"
+
+#: The word of the list being validated, for a step's own error to name it.
+_LIST_WORD: ContextVar[str] = ContextVar("_LIST_WORD", default="steps")
+
+
+def _main_word_schema(schema: dict[str, Any]) -> None:
+    schema["properties"]["steps"] = schema["properties"]["main"] | {"title": "Steps"}
+    schema["not"] = {"required": ["main", "steps"]}
 
 
 class SequenceConfig(Clearable):
-    """Schema for ``sequences/<id>.yaml``: sequence-wide defaults and the ordered steps."""
+    """Schema for ``sequences/<id>.yaml``: sequence-wide defaults and the ordered steps.
 
-    model_config = ConfigDict(extra="forbid")
+    The list between ``setup:`` and ``cleanup:`` is ``main``; a file may call it ``steps:``.
+    """
+
+    model_config = ConfigDict(extra="forbid", json_schema_extra=_main_word_schema)
+
+    #: The word this sequence was given for ``main``, if it was given one.
+    _given_word: MainWord | None = PrivateAttr(default=None)
 
     id: SkipJsonSchema[str] = Field(exclude=True)
     # Optional text shown where config is viewed; never in run data (like a step's).
@@ -651,22 +690,53 @@ class SequenceConfig(Clearable):
     on_fail: Literal["continue", "stop"] | None = None
     on_error: Literal["continue", "stop"] | None = None
     timeout_seconds: TimeoutSeconds = None
-    # Steps before and after ``steps:``. Every cleanup step runs, whatever happened before.
+    # Steps before and after ``main:``. Every cleanup step runs, whatever happened before.
     setup: list[Step] = Field(default_factory=list)
-    steps: list[Step] = Field(default_factory=list)
+    main: list[Step] = Field(default_factory=list, validation_alias=AliasChoices("main", "steps"))
     cleanup: list[Step] = Field(default_factory=list)
 
     @property
+    def main_word(self) -> MainWord:
+        """The word for ``main`` in this sequence: the one it was written with."""
+        return self._given_word or "steps"
+
+    def with_main_word_of(self, other: SequenceConfig) -> SequenceConfig:
+        """This sequence, written with *other*'s word, if *other* was given one."""
+        if other._given_word is None:
+            return self
+        copy = self.model_copy()
+        copy._given_word = other._given_word
+        return copy
+
+    def keyed_word(self, key: str) -> str:
+        """Field name *key* as this sequence writes it: ``main`` is its word."""
+        return self.main_word if key == "main" else key
+
+    def keyed_as_written(self, data: dict[str, Any]) -> dict[str, Any]:
+        """*data*, keyed by field names, under the words this sequence writes."""
+        return {self.keyed_word(key): value for key, value in data.items()}
+
+    @staticmethod
+    def in_word_of(content: dict[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
+        """A change *content* that names the list by one word, renamed to the word *current*
+        uses, so that it changes that list. With both words it is left to be refused."""
+        sent = [word for word in get_args(MainWord) if word in content]
+        held = [word for word in get_args(MainWord) if word in current]
+        if len(sent) != 1 or len(held) != 1:
+            return content
+        return {held[0] if key == sent[0] else key: value for key, value in content.items()}
+
+    @property
     def all_steps(self) -> list[Step]:
-        """Every step in the order it runs: setup, steps, cleanup."""
-        return [*self.setup, *self.steps, *self.cleanup]
+        """Every step in the order it runs: setup, main, cleanup."""
+        return [*self.setup, *self.main, *self.cleanup]
 
     def section_of(self, name: str) -> Section:
-        """The list step *name* is in: ``setup``, ``steps`` or ``cleanup``."""
+        """The list step *name* is in: ``setup``, ``main`` or ``cleanup``."""
         for section in ("setup", "cleanup"):
             if any(step.name == name for step in getattr(self, section)):
                 return section  # type: ignore[return-value]
-        return "steps"
+        return "main"
 
     def listed_steps(self) -> list[tuple[Section, int, Step]]:
         """Every step with the list it is in and its position there, in running order."""
@@ -683,15 +753,47 @@ class SequenceConfig(Clearable):
         _check_fields(data, old_keys=_OLD_KEYS, step_level=False)
         return data
 
-    @field_validator("setup", "steps", "cleanup", mode="wrap")
+    @model_validator(mode="wrap")
     @classmethod
-    def _locate_step_errors(cls, value: Any, handler: ValidatorFunctionWrapHandler) -> Any:
+    def _read_main_word(cls, data: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        given: MainWord | None = None
+        if isinstance(data, dict):
+            written = [word for word in get_args(MainWord) if word in data]
+            if len(written) > 1:
+                raise ConfigError(problem=_BOTH_MAIN_WORDS)
+            given = written[0] if written else None
+        token = _LIST_WORD.set(given or "steps")
+        try:
+            sequence = handler(data)
+        finally:
+            _LIST_WORD.reset(token)
+        if given:
+            sequence._given_word = given
+        for section, _, step in sequence.listed_steps():
+            step._list_word = sequence.keyed_word(section)
+        return sequence
+
+    @model_serializer(mode="wrap")
+    def _omit_unstated(self, handler: SerializerFunctionWrapHandler, info: SerializationInfo):
+        data = _without_unstated(self, handler(self), info)
+        return self.keyed_as_written(data) if isinstance(data, dict) else data
+
+    @field_validator("setup", "main", "cleanup", mode="wrap")
+    @classmethod
+    def _locate_step_errors(
+        cls, value: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
+    ) -> Any:
         """A step's error names its field without the step kind (``steps.0.limits``) and
         carries a fix."""
+        assert info.field_name is not None
+        word = _LIST_WORD.get()
+        token = _LIST_WORD.set(word if info.field_name == "main" else info.field_name)
         try:
             return handler(value)
         except ValidationError as exc:
             raise _step_error(exc) from exc
+        finally:
+            _LIST_WORD.reset(token)
 
     @field_validator("marks", mode="before")
     @classmethod
@@ -728,11 +830,11 @@ class SequenceConfig(Clearable):
         for step in self.all_steps:
             if step.name in seen:
                 raise ConfigError(
-                    field="steps",
+                    field=_LIST_WORD.get(),
                     problem=f"step name {step.name!r} is used twice",
                     fix=(
-                        "give each step a different `name:` (the names of `setup:`, `steps:` "
-                        "and `cleanup:` share one set)"
+                        "give each step a different `name:` (the names of `setup:`, "
+                        f"`{_LIST_WORD.get()}:` and `cleanup:` share one set)"
                     ),
                 )
             seen.add(step.name)

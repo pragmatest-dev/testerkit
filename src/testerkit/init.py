@@ -714,13 +714,16 @@ def _create_starter_files(path: Path) -> list[str]:
     sequence_file = path / "sequences" / "example.yaml"
     if not sequence_file.exists():
         save_sequence(
-            SequenceConfig(
-                id="example",
-                steps=[
-                    SequenceStep(
-                        name="output_voltage", test="tests/test_example.py::test_output_voltage"
-                    )
-                ],
+            SequenceConfig.model_validate(
+                {
+                    "id": "example",
+                    "steps": [
+                        SequenceStep(
+                            name="output_voltage",
+                            test="tests/test_example.py::test_output_voltage",
+                        )
+                    ],
+                }
             ),
             project_root=path,
         )
