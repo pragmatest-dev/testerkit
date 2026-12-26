@@ -174,6 +174,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- An unknown key inside `retry:`, a limit, a band or a prompt of a sequence step lists the keys of that entry and suggests the nearest one. Before, the message listed the keys of the step (#206).
 - `testerkit setup cline` writes `~/.cline/data/settings/cline_mcp_settings.json`, the file Cline reads. Before, it wrote to VS Code's own settings folder, so Cline never got the tools.
 - TesterKit no longer stops a program that is not its own. A background service that died left its process number behind; once the system gave that number to another program, opening the project or `testerkit daemon stop` stopped that program. TesterKit now checks that the process is its own service for that folder. A service also stops counting a finished client whose number was reused, which kept it running. `psutil` is now a dependency, so `testerkit benchmark` always reports CPU and memory ([#276](https://github.com/pragmatest-dev/testerkit/issues/276)).
 - **Breaking:** `on_fail: null`, `on_error: null` and `timeout_seconds: null` cancel an inherited setting, at a profile's top, in its `steps:` entry and on a sequence step. They were read as left out, so the sequence's time limit still stopped a step whose profile cancelled it. The calculated profile views show such a setting as removed, and a saved or inline sequence or profile keeps the `null`. A key with nothing after it (`timeout_seconds:`) is a `null` too: in an existing file it now cancels the inherited setting.
