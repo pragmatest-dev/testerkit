@@ -38,6 +38,19 @@ The writer finishes a page completely before starting the next one.
 
 If the third accuracy review still finds errors, stop that page, report it and go on.
 
+## Bulk first, review after (owner, 2026-12-25)
+
+This replaces the order in "One page" and "How a lane runs" where they differ. It cuts the use of the plan's allowance.
+
+1. No lane leads. The coordinator starts each agent with one short brief that holds its contracts, the templates, the decisions and the known facts.
+2. A writer takes a group of related pages, reads the code for them once, writes a fact sheet with the function that proves each behavior, runs one example project, and fills in the template of each page's kind. It proves each statement before writing it.
+3. All pages of a topic are written before any review.
+4. Then one reading review and one accuracy review cover the topic. The accuracy reviewer proves statements from the code, without the fact sheet. The coordinator reads every page and corrects small things directly; the writer gets the rest in one message.
+5. The same accuracy reviewer checks the corrected sentences.
+6. A topic is merged into the docs branch only after that.
+
+Repeated pages (a file type, a screen, an integration) get their own template from one finished page. Reference content comes from the generator wherever the code holds it.
+
 ## One topic
 
 When every page of a topic is finished, one fresh agent reads the topic from its landing to its end:
@@ -62,7 +75,7 @@ The writer fixes what it finds, one page at a time, and each page that changed a
 1. the mechanics: sidebar, redirects, commit check, docs viewer
 2. the pages: every new page, its sources file, and the removal of the old pages
 
-Decision commits that this branch carries reach `main` first, each as its own commit. The squash happens when no lane is writing; a lane that continues afterwards starts from the new `main`. The branch `docs/topics` stays on GitHub with the history of each page. This is an exception for this work, and other branches still merge without a squash.
+Decision commits that this branch carries reach `main` first, each as its own commit, together with the branch `docs/changelog-0.7.3`. The squash happens when no lane is writing; a lane that continues afterwards starts from the new `main`. The branch `docs/topics` stays on GitHub with the history of each page. This is an exception for this work, and other branches still merge without a squash.
 
 ## Lanes
 
@@ -161,7 +174,7 @@ The coordinator updates this table when a topic is merged into the docs branch.
 | Parts | 6 | | | |
 | Stations and instruments | 22 | | | |
 | Fixtures | 8 | | | |
-| Profiles and phases | 8 | | | |
+| Profiles and phases | 8 | 8 | per page, then as a topic | 2026-12-25 |
 | Runs | 14 | | | |
 | Operator UI | 22 | | | |
 | Deployment | 8 | | | |
