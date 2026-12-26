@@ -55,7 +55,9 @@ testerkit.yaml OK
 8 passed, 1 failed
 ```
 
-It checks `testerkit.yaml` and the files in the [project's folders](projects.md) for each kind. It skips a file whose name starts with `_` or doesn't end in `.yaml`. To check less, name files or folders, as in `testerkit validate stations`.
+It checks `testerkit.yaml` and the files in the [project's folders](projects.md) for each kind. It skips a file whose name starts with `_` or doesn't end in `.yaml`. To check less, name files or folders, as in `testerkit validate stations`. `testerkit validate .` checks the whole project, the same as without a path. A YAML file elsewhere, such as one in `.venv` or `old/`, is checked only when you give its path.
+
+An assistant runs the same check through the [MCP server](../ai-agents/mcp-server.md#validation).
 
 Besides the settings, it checks what the files refer to. For example:
 

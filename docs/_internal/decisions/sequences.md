@@ -59,7 +59,7 @@ other two. *Why:* all three lists hold steps.
 
 **Y267 – The sequence editor lists the likely actions:** functions that use an instrument or a fixture, and
 those a sequence already runs as an action. A search finds the rest. *Why:* nothing in the code marks an
-action, and helper functions would fill the list. *Not built yet: #190.*
+action, and helper functions would fill the list.
 
 **Y19, Y162 – `requires:` is met only by a step that passed or is done, in this run.** Otherwise the
 step is skipped, with the reason. Requiring a later step is an error.

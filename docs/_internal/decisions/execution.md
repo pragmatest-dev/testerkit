@@ -7,6 +7,20 @@ reason. *Why:* the worst fault is to capture no data.
 **Y204, Y216 – One launch request for HTTP, the screens and MCP,** with the same field names and every
 choice the command line has. A field is named after the column it fills.
 
+**Y283 – An execution has one `mock_instruments` value,** set when its session opens and saved with it.
+Everything in the execution reads that value, including the processes it starts; a missing value is an
+error, never a new read of the settings. A `connect()` that asks for something different is refused
+before anything connects. Outside an execution, `connect()` uses `mock=` if given, otherwise it reads the
+settings once, and that becomes the value of the session it opens. *Why (owner):* "One source of truth
+for the execution". *Not built yet: #258.*
+
+**Y284 – An execution has one project folder,** found once at its start: the nearest `testerkit.yaml` at or
+above. Settings, definitions, names, the data folder, `connect()` and the processes the run starts all use
+it. When the folder it was started in and pytest's root folder belong to different projects, the run stops
+and names both. Commands find the project the same way. Without a `testerkit.yaml` nothing changes. *Why:*
+a run started in `tests/` ignored the project's limits and mocks and opened the real instruments. *Not
+built yet: #100.*
+
 **Y238 – A run ends when whatever started it is gone,** and its cleanup runs. It never goes on in the
 background. Closing a browser tab changes nothing, because `testerkit serve` started the run.
 *Why:* nobody would be there to see an output left on.
