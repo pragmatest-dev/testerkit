@@ -3,7 +3,10 @@
 **Rulings.** Decision 1 (section 6) follows Y262: only what can never be right is refused, so an argument that
 nothing explains is a note and Save works. Decision 2 is A (Y267), decision 4 is A (Y268). Decision 3 waits
 for the owner, before P10. P1 and P2 are built: a step whose code can only be read in part gets no count and no
-fault, and no check in an editor runs project code. Errors of a step name the step (`steps.<name>`). The
+fault, and no check in an editor runs project code. Errors of a step name the step (`steps.<name>`). P3 and P4
+are built; #255 and #86 are fixed and merged in. New order: P5, P8 (a new question has no text yet), P6, P7, P9, P10.
+For P6: a limit written in the call (`verify(name, x, limit=...)`) wins over every other and must be shown as such, and
+`measure()` keeps a limit beside the value but never judges by it. For P8: a question without text holds Save. The
 prototype and the scratch project the text mentions are gone; build from the text.
 
 Read at commit 9f64b580 of feat/config-editors-kit with the main:/steps: merge (Y259) staged.
