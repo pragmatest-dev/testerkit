@@ -1215,6 +1215,64 @@ class MeasurementLimitConfig(BaseModel):
             )
         return self
 
+    @model_validator(mode="after")
+    def _check_values(self) -> Self:
+        """Refuse a value that can never be right (Y262). A ``{param:}`` bound is checked
+        here again once it is read."""
+        low, high = self.low, self.high
+        if isinstance(low, float) and isinstance(high, float) and low > high:
+            raise ConfigError(
+                field="low",
+                problem=f"`low` ({low}) is above `high` ({high})",
+                fix="swap them, or correct the one that is wrong",
+            )
+        for field in ("tolerance_pct", "tolerance_abs"):
+            tolerance = getattr(self, field)
+            if tolerance is not None and tolerance < 0:
+                raise ConfigError(
+                    field=field,
+                    problem=f"`{field}` is {tolerance}; a tolerance cannot be negative",
+                    fix="write the size of the tolerance, 0 or more",
+                )
+        if self.tolerance_pct is not None and self.tolerance_abs is not None:
+            raise ConfigError(
+                field="tolerance_abs",
+                problem="`tolerance_pct` and `tolerance_abs` are both set; only one can apply",
+                fix="keep one of them",
+            )
+        if self.guardband_pct is not None:
+            self._check_guardband(self.guardband_pct)
+        return self
+
+    def _check_guardband(self, guardband_pct: float) -> None:
+        if guardband_pct < 0:
+            raise ConfigError(
+                field="guardband_pct",
+                problem=f"`guardband_pct` is {guardband_pct}; a margin below 0 widens the limit",
+                fix="use 0 or more",
+            )
+        # Above 100, the two sides of a window cross. A limit with one side, or no width, has
+        # nothing to cross.
+        tolerance = self.tolerance_pct if self.tolerance_abs is None else self.tolerance_abs
+        written = isinstance(self.low, float) and isinstance(self.high, float)
+        derived = (
+            self.low is None
+            and self.high is None
+            and (tolerance is not None or self.nominal is None)
+        )
+        if (
+            guardband_pct > 100
+            and self.comparator
+            in (None, Comparator.GELE, Comparator.GELT, Comparator.GTLE, Comparator.GTLT)
+            and ((written and self.low != self.high) or (derived and tolerance != 0))
+        ):
+            raise ConfigError(
+                field="guardband_pct",
+                problem=f"`guardband_pct` is {guardband_pct}; above 100 the low limit passes "
+                "the high limit",
+                fix="use 100 or less",
+            )
+
     def to_limit(self) -> Limit | None:
         """Convert direct limit values to a :class:`Limit`, or ``None`` if no direct values.
 

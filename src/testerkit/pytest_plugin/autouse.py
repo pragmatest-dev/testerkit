@@ -62,6 +62,7 @@ from testerkit.pytest_plugin.markers import (
     mock_entries,
 )
 from testerkit.pytest_plugin.reservation import RESERVATION_FAILURE, requests_unguarded
+from testerkit.pytest_plugin.step_code import marker_limit
 from testerkit.store import load_part
 
 # Stash key for chaining ``Context._prev`` across parametrize cases of
@@ -173,7 +174,7 @@ def limits_of(item: pytest.Item) -> tuple[dict[str, MeasurementLimitConfig], set
                     removed.discard(name)
                 else:
                     # Inline decorator passed a raw dict — Pydantic validates.
-                    merged[name] = MeasurementLimitConfig.model_validate(spec)
+                    merged[name] = marker_limit(spec, item.nodeid, name)
                     removed.discard(name)
     return merged, removed
 

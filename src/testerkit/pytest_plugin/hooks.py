@@ -165,6 +165,7 @@ from testerkit.execution.sequence import (
     stated_fields,
     step_level,
     step_requires,
+    step_test_error,
     sweep_definitions,
     swept_names,
     unmet_requirement,
@@ -1722,7 +1723,8 @@ def _check_limit_names(session: pytest.Session) -> None:
         names = {n for m in own if m.name == "testerkit_limits" for n in m.kwargs}
         if not names:
             continue
-        limits = limits_of(item)[0]
+        with _config_errors_as_usage():
+            limits = limits_of(item)[0]
         parent = item.parent
         matrix = parent.stash.get(VECTORS_MATRIX_KEY, {}) if parent is not None else {}
         supplied = dict(item_vector_params(item))
@@ -2348,7 +2350,8 @@ def _enforce_judged_once(item: pytest.Item) -> None:
     judging = [
         m for m in item.iter_markers() if m.name in ("testerkit_limits", "testerkit_prompts")
     ]
-    layers = code_layers(judging, item.name)
+    with _config_errors_as_usage():
+        layers = code_layers(judging, item.nodeid)
     try:
         check_prompt_limits(layers.prompts, layers.limits)
     except ConfigError as exc:
@@ -6074,12 +6077,7 @@ class SequenceFile(pytest.File):
         try:
             code = code_layers(_code_marks(func, home), step.test)
         except ConfigError as exc:
-            raise ConfigError(
-                file=self.path,
-                field=f"steps.{step.name}.test",
-                problem=exc.problem,
-                fix=exc.fix,
-            ) from exc
+            raise step_test_error(step.name, exc, self.path) from exc
         replaced = self.replaced_by_profile.get(path or step.name, set())
         effective, rows = plan_step(
             sequence,

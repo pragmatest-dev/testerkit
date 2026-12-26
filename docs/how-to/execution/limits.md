@@ -360,6 +360,20 @@ limits:
 
 There is no run-wide guardband option. A profile that wants a different margin names the limit again with the margin it wants; a profile's entry replaces the marker's or sequence's whole.
 
+## Values that are refused
+
+A value that can never be right stops the run before the test that carries it, and `testerkit validate` reports it for the files it reads. The message names the file or test, the measurement and the field.
+
+| Refused | Field named |
+|---------|-------------|
+| `low` above `high` (equal is allowed) | `low` |
+| A negative `tolerance_pct` or `tolerance_abs` | that field |
+| `tolerance_pct` and `tolerance_abs` together | `tolerance_abs` |
+| `guardband_pct` below 0 | `guardband_pct` |
+| `guardband_pct` above 100 on a two-sided window | `guardband_pct` |
+
+This holds in a marker, a sequence, a profile and a band. A value read with `{param: name}` is checked once it is read. `testerkit validate` reads a test's markers when a sequence uses the test. A `limit=` given to `verify` and the bands of a part file are not checked for these.
+
 ## Computed limits
 
 `callable:` computes the limit from the running test. Give a dotted path to a function that takes the context and returns a [`Limit`](../../reference/data/models.md#limit), or an inline expression:

@@ -17,9 +17,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution.sequence import CodeLayers
+from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.test_config import (
     MeasurementLimitConfig,
     PromptConfig,
@@ -32,6 +34,7 @@ __all__ = [
     "code_layers",
     "entries_from_marks",
     "import_step_test",
+    "marker_limit",
     "marks_of",
     "parametrize_sweep",
 ]
@@ -113,6 +116,16 @@ def parametrize_sweep(mark: pytest.Mark, test: str) -> SweepEntry:
     return SweepEntry.model_validate(columns)
 
 
+def marker_limit(spec: Any, test: str, name: str) -> MeasurementLimitConfig:
+    """One ``testerkit_limits`` entry; a bad one names the test, measurement and field."""
+    try:
+        return MeasurementLimitConfig.model_validate(spec)
+    except ValidationError as exc:
+        error = config_error_from_validation(exc, None)
+        field = ".".join(part for part in (f"limits.{name}", error.field) if part)
+        raise ConfigError(field=f"{test}: {field}", problem=error.problem, fix=error.fix) from exc
+
+
 def code_layers(marks: Iterable[pytest.Mark], test: str) -> CodeLayers:
     """Read *marks* (module, class, then function; later wins) into one :class:`CodeLayers`."""
     layers = CodeLayers()
@@ -123,7 +136,7 @@ def code_layers(marks: Iterable[pytest.Mark], test: str) -> CodeLayers:
                 layers.limits[name] = (
                     spec
                     if spec is None or isinstance(spec, MeasurementLimitConfig)
-                    else MeasurementLimitConfig.model_validate(spec)
+                    else marker_limit(spec, test, name)
                 )
         elif mark.name == "testerkit_prompts":
             for name, spec in mark.kwargs.items():
