@@ -21,7 +21,6 @@ import pyarrow.flight as flight
 from testerkit.data._daemon_lifecycle import (
     DaemonManager,
     _installed_version,
-    _pid_alive,
 )
 from testerkit.data._flight_query import (
     FlightQueryClient,
@@ -92,8 +91,7 @@ def is_running(files_dir: Path) -> bool:
     otherwise (so unit tests with throwaway data dirs don't spawn a
     per-test daemon). Phase E removes the walk fallback entirely.
     """
-    pid = FilesCatalogManager(files_dir).read_state().get("pid")
-    return isinstance(pid, int) and _pid_alive(pid)
+    return FilesCatalogManager(files_dir).running() is not None
 
 
 def _sql_str(value: str) -> str:

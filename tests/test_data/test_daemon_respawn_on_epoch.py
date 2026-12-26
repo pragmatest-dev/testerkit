@@ -13,6 +13,7 @@ import os
 import warnings
 from pathlib import Path
 
+import psutil
 import pytest
 
 from testerkit.data import _duckdb_daemon, _runs_duckdb_daemon, schema_versions
@@ -112,7 +113,9 @@ def test_replacing_an_incompatible_daemon_is_logged_not_warned(
     (tmp_path / manager._state_name).write_text(json.dumps({"pid": os.getpid(), "refs": []}))
     killed: list[int] = []
     monkeypatch.setattr(manager, "_can_reuse", lambda _state: False)
-    monkeypatch.setattr(manager, "_kill_daemon", killed.append)
+    monkeypatch.setattr(manager, "_kill_daemon", lambda service: killed.append(service.pid))
+    command = ["testerkit.data._runs_duckdb_daemon", str(tmp_path)]
+    monkeypatch.setattr(psutil.Process, "cmdline", lambda self: command)
     monkeypatch.setattr(manager, "_spawn", lambda: None)
     monkeypatch.setattr(manager, "_read_pid", lambda: 4242)
     monkeypatch.setattr(manager, "_post_spawn_state", lambda: {})
