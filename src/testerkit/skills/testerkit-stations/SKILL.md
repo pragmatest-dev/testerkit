@@ -1,6 +1,6 @@
 ---
 name: testerkit-stations
-description: Use when a user wants to set up the bench — declare a station's instruments and roles, wire in a bring-your-own driver, discover connected hardware, or route DUT pins to instrument channels with a fixture.
+description: Use when a user wants to set up the bench — work out which instruments a part needs, plan and check the connections, declare a station's instruments and roles, wire in a bring-your-own driver, discover connected hardware, or route DUT pins to instrument channels with a fixture.
 ---
 
 # Setting up a station
@@ -13,6 +13,40 @@ a vendor SDK, or a plain class with `connect()`/`disconnect()`.
 
 Don't scaffold a station for a request that doesn't need one — a bare
 `verify`/`observe` test needs no instrument at all (`testerkit-tests`).
+
+## 0. No bench yet: plan it with the user
+
+Skip this when the instruments and the wiring are already given. Otherwise do it before
+any YAML. Choosing instruments is your own engineering judgment; TesterKit needs nothing
+for it.
+
+1. **List what has to be sourced and measured,** from the limits: quantity, range, and the
+   accuracy the tightest limit needs. Give the few hardest ones first.
+2. **Ask what the user has for each,** by measurement: "I need to read ground current from
+   1 µA to 1 mA. What do you have for that?" Do not start from an equipment list of your own.
+   `testerkit instrument list` shows what earlier work in this project already described.
+3. **Answer with a choice per measurement:** the instrument, why it is good enough (its
+   accuracy against the limit), and what it cannot do. For a gap, say which limits stay
+   untested and what kind of instrument would close it. Check a model's accuracy in its
+   datasheet when a limit is close; do not quote it from memory.
+4. **Propose the connections** as a table (instrument terminal, pin, why) with a small
+   drawing. Include the return leads, remote sense, where a current meter breaks the
+   circuit, and the capacitors the part's datasheet asks for. Give each supply a voltage and
+   current limit that a wrong lead cannot turn into damage. Wait for the user's agreement.
+5. **Add each instrument to the project's library,** `instruments/<id>.yaml`, with what it
+   can do, not only its make and model: `testerkit-datasheets`, quick entry for a well-known
+   model. The next bench starts from it. Then write the station and the fixture (§2, §4)
+   from the agreed table.
+6. **Let the run guide the wiring.** Ask for each connection with a confirm prompt, outputs
+   off (`testerkit-interactive`), in a bring-up test of its own, not in every run.
+7. **Check the wiring before the first real test,** as an ordinary test: low voltage, low
+   current limit, one lead's effect at a time. A confirm only says that somebody clicked.
+   When a reading is wrong, name the leads whose exchange explains all the readings, then
+   have the user move them and run the check again. Never correct for it in code.
+
+`testerkit match` compares a part with written station and instrument definitions, the same
+way every time. Use it once those files exist; it is not needed to plan, and it finds nothing
+in a definition that lists no capabilities.
 
 ## 1. Pick the shape (the decision that matters)
 
