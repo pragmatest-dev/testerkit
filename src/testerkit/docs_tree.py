@@ -14,9 +14,6 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-#: The folders of the structure the sidebar replaces. They keep working until they are empty.
-OLD_SECTIONS = ("concepts", "how-to", "reference", "tutorial", "integration")
-
 _PAGE = re.compile(r"(?P<address>[a-z0-9-]+(?:/[a-z0-9-]+)+): (?P<title>.+)")
 _FOLD = "+ "
 
@@ -116,11 +113,6 @@ def moved_to(address: str) -> str | None:
     return redirects.get(address) or redirects.get(f"{address}/index")
 
 
-def topic_folders(sidebar: Sidebar) -> list[str]:
-    """The folders under ``docs/`` that the sidebar's pages live in, in sidebar order."""
-    return list(dict.fromkeys(address.split("/", 1)[0] for address in sidebar.addresses()))
-
-
 def doc_sections() -> tuple[str, ...]:
-    """Every folder of shipped pages: the old sections and the topic folders."""
-    return tuple(dict.fromkeys((*OLD_SECTIONS, *topic_folders(load_sidebar()))))
+    """The folders under ``docs/`` that the sidebar's pages live in, in sidebar order."""
+    return tuple(dict.fromkeys(a.split("/", 1)[0] for a in load_sidebar().addresses()))

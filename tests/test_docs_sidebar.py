@@ -42,4 +42,4 @@ def test_a_line_that_is_not_in_the_format_is_refused(line: str) -> None:
 def test_the_shipped_sidebar_lists_each_address_once() -> None:
     addresses = load_sidebar().addresses()
     assert len(addresses) == len(set(addresses)) > 200
-    assert {"get-started", "integrations", "integration", "how-to"} <= set(doc_sections())
+    assert doc_sections()[:2] == ("get-started", "tests") and "integrations" in doc_sections()

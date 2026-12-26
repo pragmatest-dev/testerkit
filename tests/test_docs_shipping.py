@@ -1,4 +1,4 @@
-"""The topic folders reach ``testerkit docs`` and the wheel, written or not."""
+"""The topic folders reach ``testerkit docs`` and the wheel; an old address shows its new page."""
 
 from __future__ import annotations
 
@@ -12,21 +12,21 @@ from click.testing import CliRunner
 
 from testerkit import docs_tree
 from testerkit.cli import main
-from testerkit.cli.docs_cmd import KNOWN_SECTIONS
-from testerkit.docs_tree import load_sidebar, topic_folders
 
 _REPO = Path(__file__).parent.parent
 
 
 def test_docs_list_and_show_know_a_topic_folder() -> None:
-    assert set(topic_folders(load_sidebar())) <= set(KNOWN_SECTIONS)
     runner = CliRunner()
     listed = runner.invoke(main, ["docs", "list", "get-started"])
     assert listed.exit_code == 0 and "get-started/index" in listed.output.splitlines()
     shown = runner.invoke(main, ["docs", "show", "get-started/index"])
     assert shown.exit_code == 0 and shown.output.startswith("# ")
-    # a topic with no page yet lists nothing
-    assert runner.invoke(main, ["docs", "list", "limits"]).exit_code == 0
+
+
+def test_docs_show_finds_a_page_that_has_moved() -> None:
+    shown = CliRunner().invoke(main, ["docs", "show", "concepts/data/three-verbs"])
+    assert shown.exit_code == 0 and shown.output.startswith("# Measurements")
 
 
 def test_docs_show_follows_the_redirects(monkeypatch: pytest.MonkeyPatch) -> None:

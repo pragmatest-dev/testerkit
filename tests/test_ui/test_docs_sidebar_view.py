@@ -38,6 +38,10 @@ async def _viewer() -> AsyncIterator[User]:
     route when it ends, and other tests hold the viewer's classes."""
     async with user_simulation() as user:
 
+        @ui.page("/docs")
+        def docs_index():
+            return page.docs_index()
+
         @ui.page("/docs/{section}")
         def section_index(section: str):
             return page.section_index(section)
@@ -79,8 +83,20 @@ async def test_an_old_address_opens_the_new_page(monkeypatch: pytest.MonkeyPatch
         await user.should_see("Get started")
 
 
-async def test_an_old_section_keeps_its_own_sidebar() -> None:
-    assert "concepts" in page.KNOWN_SECTIONS
+@pytest.mark.parametrize(
+    ("address", "first_page"),
+    [("", "get-started/index"), ("/limits", "limits/index"), ("/sequences", "sequences/sequences")],
+)
+async def test_the_docs_and_a_topic_folder_open_their_first_page(
+    address: str, first_page: str
+) -> None:
     async with _viewer() as user:
-        await user.open("/docs/concepts")
-        await user.should_see("CONCEPTS")
+        response = await user.http_client.get(f"/docs{address}")
+        assert response.headers["location"] == f"/docs/{first_page}"
+
+
+async def test_an_unknown_address_says_so_beside_the_sidebar() -> None:
+    async with _viewer() as user:
+        await user.open("/docs/nowhere/at-all")
+        await user.should_see("Page not found: nowhere/at-all")
+        await user.should_see("Get started")

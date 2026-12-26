@@ -1151,57 +1151,6 @@ Show current MCP server configuration.
 *(no options or arguments.)*
 <!-- GENERATED:cli-commands:end -->
 
-## Test phase
-
-`test_phase` tags every run with the phase it was produced in: `development`, or one declared under `phases:` in `testerkit.yaml`. It lands on every parquet row so dashboards and queries can filter by phase.
-
-### Setting the phase
-
-Resolution order (first match wins):
-
-1. **`pytest --test-phase=<phase>`** — explicit per-run.
-2. **`TESTERKIT_TEST_PHASE` env var.**
-3. **Default** — `development` when neither is set.
-
-### What a phase refuses
-
-A run is never recorded in a phase other than the one it asked for. Outside `development` a run with mocks or auto-confirm on does not start, and the run must meet the phase's [requirements](configuration.md#phase-requirements), by default including committed test files and every step selected. Every problem is listed at once, before anything connects.
-
-| Launch | What happens |
-|---|---|
-| No phase asked | `development`, which requires nothing |
-| `--test-phase=production`, every rule met | runs, recorded as `production` |
-| `--test-phase=production`, a rule not met | does not start |
-| `--test-phase=production --rehearse` | held to the rules of `production`, recorded as `development` |
-| A profile with `test_phase: production` and `--test-phase=development` | the profile's settings without the rules, recorded as `development` |
-| A phase that `phases:` does not name | does not start |
-
-`--rehearse` and `--test-phase=development` over a profile apply to one launch: the flag has to be typed (or sent in the launch request), not set in the environment or `addopts`. `--rehearse` is an error when the run would be `development` anyway, and together with `--test-phase=development`.
-
-A rehearsal says so where the run is shown: the end of the run, `testerkit show`, the run page and the run status the MCP server and HTTP API return read `Rehearsal of production, saved as development`.
-
-See [Profiles](../how-to/execution/profiles.md) for the profile YAML shape.
-
-## Environment variables
-
-| Variable | Description |
-|---|---|
-| `TESTERKIT_HOME` | Default data directory. Resolution: `--data-dir` arg → project `testerkit.yaml` `data_dir:` → `TESTERKIT_HOME` → `platformdirs.user_data_dir("testerkit")`. |
-| `TESTERKIT_FILES_BACKEND` | Selects the FileStore backend for captured artifacts; takes precedence over `testerkit.yaml` `files.backend` (default: local filesystem). |
-| `TESTERKIT_TEST_PHASE` | Default `test_phase` for runs (see *Test phase* above). |
-| `TESTERKIT_TEST_PROFILE` | Default profile name; equivalent to `--test-profile`. |
-| `TESTERKIT_MOCK_INSTRUMENTS` | Set to `1` to enable mock mode without passing `--mock-instruments`. |
-| `TESTERKIT_AUTO_CONFIRM` | Auto-resolve operator prompts and dialogs in non-tty contexts (CI, subprocess runs). `confirm` presses Continue on confirms and answers every other prompt with its stand-in; `cancel` cancels every prompt. Unset, empty, `0` and `false` (any case) are off; any other value means `confirm`. `--auto-confirm` sets `confirm`. |
-| `TESTERKIT_UUT_SERIAL` | UUT serial. In a multi-UUT run the orchestrator sets this per site-subprocess to that site's resolved serial (see [Multi-UUT testing](../how-to/execution/multi-uut-testing.md#debugging-failures)); assign per-site serials from the CLI with `--uut-serials`. |
-| `TESTERKIT_UUT_PART_NUMBER` | Default UUT part number (`uut_part_number` on every run). |
-| `TESTERKIT_UUT_REVISION` | Default UUT hardware revision. |
-| `TESTERKIT_UUT_LOT_NUMBER` | Default UUT lot / batch number. |
-| `TESTERKIT_DAEMON_IDLE_TIMEOUT` | Seconds a background daemon (events, runs, channels) waits idle before self-shutting-down (default: `300`). |
-| `TESTERKIT_DAEMON_SPAWN_TIMEOUT` | Seconds to wait for a daemon to report ready after spawning (default: `30`). |
-| `TESTERKIT_CHANNELS_SYNC_PUSH` | Set to `1` to force channel-sample writes to push synchronously instead of the default async push (determinism / debugging). |
-| `TESTERKIT_DAEMON_CPU_CAP` | How many CPU cores each background daemon may use (default: `4`; `0` turns the limit off). Applies on Linux where the `taskset` command is installed. |
-| `TESTERKIT_RUN_ORPHAN_TIMEOUT` | Seconds without an event after which an unfinished run is closed as `aborted` (default: `900`). It decides only when TesterKit cannot check the process that started the run, such as a run from another machine. On the same machine, a run whose process has died is closed without this wait, and one whose process is alive is left open. |
-
 ## Exit codes
 
 | Code | Meaning |
@@ -1210,9 +1159,9 @@ See [Profiles](../how-to/execution/profiles.md) for the profile YAML shape.
 | `1` | General error (invalid options, missing files, validation failures) |
 | `2` | Command not found / usage error (Click standard) |
 
-## See also
+## Related pages
 
-- [Platform architecture](../concepts/overview/platform-vs-framework.md) — what each entry point owns
-- [MCP tools](../how-to/overview/mcp-integration.md) — the agent-side parallel to most `testerkit` subcommands
-- [Configuration](configuration.md) — YAML files the CLI reads
-- [API reference](runtime/api.md) — HTTP routes the `testerkit serve` UI mounts
+- [Environment variables](environment-variables.md): the variables the commands and `pytest` read.
+- [pytest options](pytest-options.md): what TesterKit adds to `pytest`, such as `--test-phase`.
+- [HTTP API](http-api.md): the routes of `testerkit serve`.
+- [MCP tools](mcp-tools.md): the same for an AI assistant.

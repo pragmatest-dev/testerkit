@@ -1,16 +1,16 @@
-"""Regenerate the cropped screenshots used by ``docs/reference/operator-ui/``.
+"""Regenerate the cropped screenshots used by ``docs/operator-ui/``.
 
 Usage::
 
-    uv run python scripts/regenerate-ui-screenshots.py           # the older pages
-    uv run python scripts/regenerate-ui-screenshots.py --pages   # the pages in docs/operator-ui/
+    uv run python scripts/regenerate-ui-screenshots.py --pages   # every picture except files.png
+    uv run python scripts/regenerate-ui-screenshots.py           # files.png
 
 What it does:
 
 1. Starts a local ``testerkit serve`` instance on a non-default port (so the
    developer's own running server, if any, isn't disturbed).
 2. Waits for the server to respond at ``/``.
-3. Walks :data:`MANIFEST`. For each :class:`Shot`, navigates to the
+3. Walks :data:`PAGE_SHOTS` or :data:`MANIFEST`. For each :class:`Shot`, navigates to the
    page, waits for the target element, and writes a cropped PNG to
    ``docs/_assets/operator-ui/<output_path>``.
 4. Tears the server down.
@@ -51,9 +51,6 @@ ASSET_ROOT = REPO_ROOT / "docs" / "_assets" / "operator-ui"
 # real test history). Running against the repo root means CONFIGURATION
 # entity pages (/stations, /parts, /fixtures, /instruments, /tests)
 # all render empty because the testerkit repo doesn't ship those YAMLs.
-#
-# To re-seed history data: ``cd examples/07-profiles && pytest`` then
-# wait ~3 s for the runs daemon to materialise parquet.
 SCREENSHOT_PROJECT = REPO_ROOT / "examples" / "07-profiles"
 # Feature-specific examples: 07-profiles streams channels but writes no
 # FileStore artifacts; the artifacts example writes blobs but no channels.
@@ -98,183 +95,8 @@ class Shot:
     tab: str | None = None
 
 
-# Manifest grows as ``docs/reference/operator-ui/`` pages land. Group
-# by screen subdirectory so the file stays scannable.
-#
-# Example row (kept commented so the first run is a no-op):
-#
-#   Shot(
-#       url="/results",
-#       selector="[data-testid='results-table']",
-#       output_path="results/table.png",
-#   ),
+# The picture that ``--pages`` does not take: it needs the attached files of another example.
 MANIFEST: list[Shot] = [
-    # /results — run history
-    Shot(
-        url="/results",
-        selector="[data-testid='results-table']",
-        output_path="results/table.png",
-    ),
-    Shot(
-        url="/results",
-        selector="[data-testid='results-stats']",
-        output_path="results/stats.png",
-    ),
-    # /results/{run_id} — single-run detail. {LATEST_RUN} resolves at
-    # script-start from ``testerkit runs --json --limit 1`` so the shots
-    # always point at an existing run.
-    Shot(
-        url="/results/{LATEST_RUN}",
-        selector="[data-testid='result-header']",
-        output_path="results/detail-header.png",
-    ),
-    Shot(
-        url="/results/{LATEST_RUN}",
-        selector="[data-testid='result-overview']",
-        output_path="results/detail-overview.png",
-    ),
-    Shot(
-        url="/results/{LATEST_RUN}?tab=Steps",
-        selector="[data-testid='result-steps']",
-        output_path="results/detail-steps.png",
-    ),
-    Shot(
-        url="/results/{LATEST_RUN}?tab=Measurements",
-        selector="[data-testid='result-measurements']",
-        output_path="results/detail-measurements.png",
-    ),
-    # /metrics — yield / pareto / ppk / retest / time-loss / assets
-    Shot(
-        url="/metrics?phase=development",
-        selector="[data-testid='metrics-filters']",
-        output_path="metrics/filters.png",
-    ),
-    Shot(
-        url="/metrics?phase=development",
-        selector="[data-testid='metrics-yield']",
-        output_path="metrics/yield.png",
-    ),
-    Shot(
-        url="/metrics?tab=Pareto&phase=development&pareto_group=measurement",
-        selector="[data-testid='metrics-pareto']",
-        output_path="metrics/pareto.png",
-    ),
-    Shot(
-        url="/metrics?tab=Ppk&phase=development",
-        selector="[data-testid='metrics-ppk']",
-        output_path="metrics/ppk.png",
-    ),
-    # /explore — Measurements (parametric viewer)
-    Shot(
-        url="/explore",
-        selector="[data-testid='explore-filters']",
-        output_path="explore/filters.png",
-    ),
-    Shot(
-        url="/explore",
-        selector="[data-testid='explore-presets']",
-        output_path="explore/presets.png",
-    ),
-    Shot(
-        url="/explore",
-        selector="[data-testid='explore-chart']",
-        output_path="explore/chart.png",
-    ),
-    # /events — event log browser
-    Shot(
-        url="/events",
-        selector="[data-testid='events-filters']",
-        output_path="events/filters.png",
-    ),
-    Shot(
-        url="/events",
-        selector="[data-testid='events-table']",
-        output_path="events/table.png",
-    ),
-    # /channels — streaming-signal browser
-    Shot(
-        url="/channels",
-        selector="[data-testid='channels-table']",
-        output_path="channels/table.png",
-    ),
-    # /files — FileStore artifact browser. 07-profiles writes no
-    # artifacts, so this shot renders against the artifacts example.
-    Shot(
-        url="/files",
-        selector="[data-testid='files-table']",
-        output_path="files/table.png",
-        project=ARTIFACTS_PROJECT,
-    ),
-    # / — Dashboard landing
-    Shot(
-        url="/",
-        selector="[data-testid='dashboard-stations']",
-        output_path="dashboard/stations.png",
-    ),
-    Shot(
-        url="/",
-        selector="[data-testid='dashboard-runs']",
-        output_path="dashboard/runs.png",
-    ),
-    # /launch — start a test session
-    Shot(
-        url="/launch",
-        selector="[data-testid='launch-form']",
-        output_path="launch/form.png",
-    ),
-    # /docs — documentation landing (always present, no seed data needed)
-    Shot(
-        url="/docs",
-        selector="[data-testid='docs-cards']",
-        output_path="tour/docs.png",
-    ),
-    # Tour-bridge hero shots for the CONFIGURATION sidebar entries.
-    # The screenshot project (examples/07-profiles) ships YAMLs for all
-    # of these so the data-table containers actually render.
-    Shot(
-        url="/stations",
-        selector="[data-testid='stations-table']",
-        output_path="tour/stations.png",
-    ),
-    Shot(
-        url="/parts",
-        selector="[data-testid='parts-table']",
-        output_path="tour/parts.png",
-    ),
-    Shot(
-        url="/fixtures",
-        selector="[data-testid='fixtures-table']",
-        output_path="tour/fixtures.png",
-    ),
-    Shot(
-        url="/instruments",
-        selector="[data-testid='instruments-catalog-table']",
-        output_path="tour/instruments.png",
-    ),
-    # Note: the Inventory tab on /instruments gained the merged-with-
-    # badge Status column but isn't captured here because the script
-    # doesn't yet support a pre-shot tab-click. Tracked in
-    # project_followup_entity_observed_view.md.
-    Shot(
-        url="/uuts",
-        selector="[data-testid='uuts-table']",
-        output_path="tour/uuts.png",
-    ),
-    Shot(
-        url="/tests",
-        selector="[data-testid='tests-table']",
-        output_path="tour/tests.png",
-    ),
-    Shot(
-        url="/profiles",
-        selector="[data-testid='profiles-table']",
-        output_path="tour/profiles.png",
-    ),
-    Shot(
-        url="/designer",
-        selector="[data-testid='designer-surface']",
-        output_path="tour/designer.png",
-    ),
     Shot(
         url="/files",
         selector="[data-testid='files-table'] .q-table",
@@ -415,44 +237,6 @@ def _capture(shots: list[Shot]) -> int:
         finally:
             browser.close()
     return written
-
-
-def _resolve_placeholders(shots: list[Shot], project: Path) -> list[Shot]:
-    """Substitute dynamic placeholders in shot URLs.
-
-    Currently supports ``{LATEST_RUN}`` — resolved to the most recent
-    run id from ``testerkit runs --json --limit 1`` (run in ``project``) so
-    detail-page shots don't go stale every time the seed data churns.
-    """
-    needs_latest = any("{LATEST_RUN}" in s.url for s in shots)
-    if not needs_latest:
-        return shots
-    raw = subprocess.check_output(
-        ["uv", "run", "testerkit", "runs", "--json", "--limit", "1"],
-        cwd=project,
-        text=True,
-    )
-    rows = json.loads(raw)
-    if not rows:
-        raise RuntimeError(
-            "{LATEST_RUN} placeholder used but ``testerkit runs`` returned no rows; "
-            "run a test (e.g. ``cd examples/02-verify && uv run pytest``) and retry."
-        )
-    latest = rows[0].get("test_run_id") or rows[0].get("run_id")
-    if not latest:
-        raise RuntimeError(f"{{LATEST_RUN}} resolver: no run_id in row {rows[0]!r}")
-    resolved = [
-        Shot(
-            url=s.url.replace("{LATEST_RUN}", latest),
-            selector=s.selector,
-            output_path=s.output_path,
-            viewport_width=s.viewport_width,
-            project=s.project,
-        )
-        for s in shots
-    ]
-    print(f"regenerate-ui-screenshots: resolved {{LATEST_RUN}} -> {latest[:8]}")
-    return resolved
 
 
 def _group_by_project(shots: list[Shot]) -> dict[Path, list[Shot]]:
@@ -625,7 +409,7 @@ def main() -> int:
         print(f"regenerate-ui-screenshots: serving {project.name} ({len(shots)} shot(s))")
         proc = _serve(project)
         try:
-            total += _capture(_resolve_placeholders(shots, project))
+            total += _capture(shots)
         finally:
             _teardown(proc)
     print(f"regenerate-ui-screenshots: done, {total} shot(s) written.")
