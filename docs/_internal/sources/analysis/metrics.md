@@ -20,3 +20,6 @@ Runs (one project, a sequence of three steps, drivers that return made-up readin
 - summary, --test-phase all and development, a part with only development runs
 - --since 1h late in the evening in Denver: No data found; TZ=Europe/Berlin with and without --utc
 - a run without a reading: missing in summary, listed by pareto; a run still going: Runs 1, FPY 0.0%
+- an assert that failed and an error before the first reading: missing in summary, counted by pareto; a run without a limit (done): Runs 1, not passed
+- observe of a value and of a waveform: no reading, run missing in summary; measure of True: a reading
+- two runs without a serial number, failed then passed: FPY 50%, retest rate 0%

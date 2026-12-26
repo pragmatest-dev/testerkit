@@ -38,15 +38,15 @@ Period       Part     Runs  Pass  Fail     DPMO     DPPM
 
 Some columns are left out.
 
-## Reading the number
+## Interpretation
 
 **DPMO falls when you add readings.** If each run also saved ten temperatures without a limit, the same two failures would be divided by many more readings. Compare DPMO only between runs of the same test.
 
-**DPPM isn't the share of bad boards.** Here one board of ten ended without a pass, which is 100,000 per million. DPPM is 250,000, because it also counts the failed first runs of SN004 and SN007.
+**DPPM isn't the share of bad boards.** Here one board of ten ended without a pass, which is 100,000 per million. DPPM is 250,000, because it also counts the failed first runs of SN004 and SN007. It can be lower than the share of boards that failed at first, because passed retests add runs.
 
-**Small numbers of runs give large rates.** With 12 runs, one more failure adds 83,333 to DPPM.
+**Small numbers of runs give large rates.** If one more of the 12 runs had failed, DPPM would be 83,333 higher.
 
-## Surfaces
+## Screens and commands
 
 DPMO and DPPM are cards on the **Yield** tab of the [Metrics screen](../operator-ui/metrics.md) and columns of `testerkit metrics summary`. The card **Total Failures** beside them counts failed runs only, not errored ones.
 

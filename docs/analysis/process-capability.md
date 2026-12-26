@@ -17,7 +17,7 @@ Cpk is a different number: it uses the variation inside small groups of readings
 
 Ppk uses every reading that is a number, also from failed runs, [retries](../tests/retries.md), retests and runs that haven't ended.
 
-Readings go into one row if they have the same part, station, measurement name, [characteristic](../parts/characteristics.md), pin and limits. A characteristic is the property of the part that was measured. A row needs at least 10 readings, or as many as you set with `--min-samples`.
+Readings go into one row if they have the same part, station, measurement name, [characteristic](../parts/characteristics.md), pin and limits. A characteristic is the property of the part that was measured. A row needs at least 10 readings, or as many as you set with `--min-samples`. A measurement with fewer isn't in the table, even if it failed.
 
 ## Example
 
@@ -38,15 +38,15 @@ v_rail                   -                -             12     3.2949     0.0400
 i_idle                   -                -             11    12.1727     0.2533   3.720     N/A
 ```
 
-The lowest Ppk comes first. `ripple` and `i_idle` have only a high limit, so they have no Pp.
+The lowest Ppk comes first. `ripple` is in mV with a high limit of 50 mV, and `i_idle` is the idle current in mA with a high limit of 15 mA. Without a low limit they have no Pp.
 
-## Reading the number
+## Interpretation
 
-**The Metrics screen colors Ppk** green from 1.33, orange from 1.0 and red below.
+**The Metrics screen colors Ppk** green from 1.33, orange from 1.0 and red below. The color doesn't consider the number of readings, so check `N` first.
 
-**Ppk far below Pp means that the average is off center.** Here they are close, so the spread is the larger part.
+**Ppk far below Pp means that the average is off center.** Here they are close, so centering the average would change little.
 
-**One reading can decide the number.** SN004 read 3.17 V in its first run. Without that reading, Ppk of `v_rail` would be 4.01. Look at the readings in [Explore measurements](explore-measurements.md) before you act on a low number.
+**One reading can decide the number.** The failed 3.17 V reading of SN004 causes most of the spread of `v_rail`. Look at the readings in [Explore measurements](explore-measurements.md) and find out why it happened. It belongs in the Ppk unless you have shown that the measurement was wrong.
 
 **10 readings are few.** The [NIST handbook](https://www.itl.nist.gov/div898/handbook/pmc/section1/pmc16.htm) gives about 50 independent readings as large enough. Readings of the same board aren't independent.
 
@@ -54,7 +54,7 @@ The lowest Ppk comes first. `ripple` and `i_idle` have only a high limit, so the
 
 **`N/A` for Ppk** means that there is no limit or that all readings are equal.
 
-## Surfaces
+## Screens and commands
 
 - **Command line:** `testerkit metrics ppk`. `--json` adds the part, station and limits of each row.
 - **[Metrics screen](../operator-ui/metrics.md):** the **Ppk** tab lists the 15 lowest, always with at least 10 readings.

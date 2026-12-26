@@ -20,7 +20,7 @@ You choose what the failures are grouped by:
 
 By part and by step, all runs that have ended count, also those [without a reading](metrics.md#counted-runs). By measurement, all readings count, also those of a run that hasn't ended.
 
-A stopped run is in the total, but isn't a failure. Each attempt of a [retried](../tests/retries.md) step counts, so a step can be in the list although every run passed.
+A stopped run is in the total, but isn't a failure. So is a skipped step. By part, runs without a part number are left out. Each attempt of a [retried](../tests/retries.md) step counts, so a step can be in the list although every run passed.
 
 ## Example
 
@@ -46,17 +46,17 @@ $ testerkit metrics pareto --group-by measurement --test-phase production
 
 The error left no reading, so `ripple` has 1 failure in 11 readings here.
 
-## Reading the number
+## Interpretation
 
-**Start with `step`,** which has the errors too. Then group by `measurement`. If a step has more failures than its measurements, the rest are errors or failed `assert` lines.
+**Start with `step`,** which has the errors too. Then group by `measurement`. The difference between the tables isn't the number of errors: an attempt with two failed readings counts once by step and twice by measurement. `testerkit runs --outcome errored` lists the errored runs.
 
-**One fault can fill several rows.** If a low supply voltage makes three later steps fail, each has its own row. [Diagnosis](diagnosis.md) looks at what the failed readings have in common.
+**One fault can fill several rows.** If a low supply voltage makes three later steps fail, each has its own row. A step that calls a sequence fails with it and has its own row too. [Diagnosis](diagnosis.md) looks at what the failed readings have in common.
 
 **The same measurement can be listed more than once.** Each part and station has its own row, and the table doesn't print which. `--json` doesn't either, so select one part and station.
 
-**Steps with the same path are added together,** also from different parts.
+**Steps with the same path are added together,** also from different parts. The [path](../sequences/steps.md#step-path) is the step's name, after the names of the steps that called its sequence.
 
-## Surfaces
+## Screens and commands
 
 - **Command line:** `testerkit metrics pareto` lists the first 10 rows. `--top` changes that.
 - **[Metrics screen](../operator-ui/metrics.md):** the **Pareto** tab draws the first 15 as bars. The line is the running share of the failures in the bars shown, so it always ends at 100%.

@@ -10,3 +10,4 @@ Claims:
 Runs (one project, a sequence of three steps, drivers that return made-up readings):
 - the ten boards: the run times from testerkit runs --json, added by hand, and time-loss
 - a run still going: No data found; a stopped run: in the total only
+- a run with measure only: outcome done

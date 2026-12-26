@@ -13,3 +13,4 @@ Runs (one project, a sequence of three steps, drivers that return made-up readin
 - a killed session: the time grew between two reads; with Until in the past it didn't
 - Until before every connection: all rows still there
 - testerkit events: connected before run.started, disconnected after run.ended
+- testerkit events --event-type fixture.instrument_connected: two lines for a role in a session; the one with a run ID is left out of the sum (_compute_instrument_utilization, connected)

@@ -16,3 +16,6 @@ Runs (one project, a sequence of three steps, drivers that return made-up readin
 - one unit in two sequences, one failed: FPY and Final 100%
 - a retry inside a run: RTY 50%, FPY 100%
 - passed, then stopped with Ctrl-C: Final 0%
+- one unit failed in validation and passed in production: a row each in summary; MeasurementsQuery.yield_overall (the Yield tab) with both phases: FPY 100%
+- two parts with the same serial number: yield_overall counts one unit (COUNT DISTINCT unit, _YIELD_OVERALL_SQL)
+- failed on one station day, passed on the next: FPY and Final of the first day count it as not passed

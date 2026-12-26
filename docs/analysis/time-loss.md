@@ -23,7 +23,7 @@ The loss is `Fail(s)` plus `Error(s)`. TesterKit doesn't add them up for you.
 
 ## Counted runs
 
-Runs [with at least one reading](metrics.md#counted-runs) that have ended. Runs with [another outcome](../runs/outcomes.md), such as `terminated` or `done`, are in the total only.
+Runs [with at least one reading](metrics.md#counted-runs) that have ended. Runs with [another outcome](../runs/outcomes.md) are in the total only: `terminated`, for example, when you stopped the run, or `done` when nothing in it was checked.
 
 ## Example
 
@@ -42,17 +42,17 @@ Period           Total(s)    Pass(s)    Fail(s)   Error(s)
 2026-12-25           19.3       15.2        3.1        1.0
 ```
 
-The loss is 3.1 + 1.0 = 4.1 s, or 21% of the total. The average run took 19.3 / 12 = 1.6 s, as in the `Avg(s)` column of `summary`.
+The loss is 3.1 + 1.0 = 4.1 s, or 21% of the total. The average run took 19.3 / 12 = 1.6 s, as in the `Avg(s)` column of `summary`. The average hides that one passed run took 2.94 s; `summary --json` gives it as `max_duration_s`.
 
-## Reading the number
+## Interpretation
 
-**If the columns don't add up to the total,** the rest went to runs that were stopped or had no judged reading.
+**If the columns don't add up to the total,** the rest went to runs that were stopped or ended as `done`.
 
 **Passed retests aren't a loss here.** The second run of SN004 is in `Pass(s)`, although a good first test would have made it unnecessary. The [retest rate](retest-rate.md) shows such runs.
 
 **Time between runs is missing,** such as changing the board. So are runs without a reading, for example when an instrument failed at once.
 
-## Surfaces
+## Screens and commands
 
 - **Command line:** `testerkit metrics time-loss`, and `summary` for the times of a run.
 - **[Metrics screen](../operator-ui/metrics.md):** the **Time loss** tab, by day. The average, shortest, longest and 95th percentile (P95) are on the **Yield** tab.

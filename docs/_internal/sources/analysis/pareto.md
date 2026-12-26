@@ -18,3 +18,4 @@ Claims:
 Runs (one project, a sequence of three steps, drivers that return made-up readings):
 - the ten boards by part, step and measurement
 - a passed run with a retry is listed by step; a run without a reading is listed by part and step
+- two failed readings in one attempt and one errored attempt: 2 by step, 2 by measurement

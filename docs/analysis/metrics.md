@@ -2,9 +2,9 @@
 
 A metric is a number calculated from many saved [runs](../runs/runs.md), such as the share of units that passed on their first run. A run is the results of testing one unit once.
 
-One run tells you about one unit, a metric about a lot, a station or a week. TesterKit calculates it from the saved runs when you ask, so there is nothing to set up. For a single unit, start with [Failed units](failed-units.md).
+TesterKit calculates it from the saved runs when you ask. For a single unit, start with [Failed units](failed-units.md).
 
-## Metrics
+## Available metrics
 
 Ten boards of part PB-100 were tested in the [phase](../profiles/phases.md) `production`, the stage of testing they are in. Two were tested again. The readings come from simulated instruments:
 
@@ -18,11 +18,11 @@ Period       Part     Station       Runs  Pass  Fail    FPY  Final    RTY     DP
 2026-12-25   PB-100   BENCH-PC-001    12     9     2  80.0%  90.0%  76.4%    58824   250000     1.6
 ```
 
-The columns are narrowed. The twelfth run [errored](../runs/outcomes.md), which has no column. These pages explain the others:
+The columns are narrowed. `Station` is the name of the computer, not the one in the station file, which `testerkit runs` shows. The twelfth run [errored](../runs/outcomes.md), which has no column. These pages explain the others:
 
 | Metric | Question | Command |
 |---|---|---|
-| [Yield](yield.md): FPY, Final, RTY | How many units pass? | `summary`, `trend` |
+| [Yield](yield.md): FPY, Final, RTY | How many units, or runs, pass? | `summary`, `trend` |
 | [Defect rates](defect-rates.md): DPMO, DPPM | How many readings and runs fail? | `summary` |
 | [Pareto](pareto.md) | What fails most? | `pareto` |
 | [Process capability](process-capability.md): Ppk, Pp | How far are the readings from their limits? | `ppk` |
@@ -38,20 +38,22 @@ Every command takes these options. They compare with what the run saved, not wit
 |---|---|
 | `--test-phase` | one phase, or `all` |
 | `--uut-part-number` | the part number; `*` and `?` are wildcards |
-| `--station-hostname` | the name of the station's computer, not of its station file; `*` and `?` are wildcards |
+| `--station-hostname` | the name of the station's computer; `*` and `?` are wildcards |
 | `--uut-lot-number` | the lot, written exactly |
 | `--profile-id` | the [profile](../profiles/profiles.md) the run used |
 | `--since`, `--until` | the days on which runs started, both included |
 
 Wildcards don't work in `pareto` by part or by step.
 
-`--period day`, `week` or `month` sets the length of time in one row of `summary`, `trend`, `retest` and `time-loss`. A week starts on Monday.
+`--period` sets the length of time in one row of `summary`, `trend`, `retest` and `time-loss`: `day`, the default, `week` or `month`. A week starts on Monday. **With `week` or `month`, give the first day of one as `--since`.** A week that began before `--since` is left out completely, and one that began by `--until` is counted completely.
 
-**Only whole days are compared.** The day is the station's local date when the run started. `--since 4h` therefore doesn't mean the last four hours.
+**Only whole days are compared.** The day is the station's local date when the run started. `--since 4h` doesn't mean the last four hours.
 
 **Add `--utc` when you give a date.** The date is then used as you typed it. Without it, the date is first converted from your time zone to UTC, and in a zone east of UTC the range starts and ends a day early.
 
 ## Counted runs
+
+A reading is one saved [measurement](../tests/measurements.md), for example from `verify` or `measure`, with or without a limit. A value or waveform saved with `observe` isn't one.
 
 | Metric | Counts |
 |---|---|
@@ -60,9 +62,9 @@ Wildcards don't work in `pareto` by part or by step.
 | DPMO, Ppk, Pareto by measurement | readings, also from runs that haven't ended |
 | Pareto by part and by step | all runs that have ended, with or without readings |
 
-**A run without a reading is missing from yield.** If an instrument fails before the first reading, the run is errored, but yield doesn't show it. [Check line health](check-line-health.md#excluded-runs) shows how to find such runs.
+**A run without a reading is missing from yield.** A run that errors or is stopped before its first reading isn't counted, so yield can be higher than the line's. After a failed `assert`, the run normally goes on, so later steps can still save readings. [Check line health](check-line-health.md#excluded-runs) shows how to find such runs.
 
-**In yield, a running or stopped run counts as not passed.**
+**In yield, a running or stopped run counts as not passed.** So does a run in which nothing was checked, whose outcome is `done`.
 
 ## Phases
 
@@ -72,14 +74,14 @@ So if PB-100 has production runs and PB-200 only development runs, PB-200 is mis
 
 ## Unit of counting
 
-First-pass yield, final yield and the retest rate count units. DPPM and the yield trend count runs, DPMO and Ppk readings. Their numbers therefore differ for the same runs.
+First-pass yield, final yield and the retest rate count units. DPPM and the yield trend count runs, DPMO and Ppk readings.
 
-A unit is a part number and a serial number together. A run without a serial number is a unit of its own, so its retest looks like another unit.
+A unit is a part number and a serial number together. A run without a serial number is a unit of its own, so its retest looks like another unit. First-pass yield is then too high and the retest rate too low.
 
-## Surfaces
+## Screens and commands
 
-- **[Metrics screen](../operator-ui/metrics.md):** it opens with the last 30 days, while the commands use all days. Its Phase filter lists only `development`, `validation`, `characterization` and `production`. For another phase, use the command.
-- **Command line:** `summary`, `trend`, `retest` and `time-loss` print a row for each part, station, phase and period. The tables leave some of these out; `--json` has them.
+- **[Metrics screen](../operator-ui/metrics.md):** it opens with the last 30 days, while the commands use all days. Its Phase filter lists only `all`, `development`, `validation`, `characterization` and `production`. For another phase, use the command.
+- **Command line:** `summary`, `trend`, `retest` and `time-loss` print a row for each part, station, phase and period. `--json` has the columns that the tables leave out.
 - **[HTTP API](../reference/http-api.md):** `GET /api/metrics/summary` and the other command names.
 - **[MCP tools](../reference/mcp-tools.md), for AI agents:** `testerkit_metrics`.
 
@@ -87,4 +89,3 @@ A unit is a part number and a serial number together. A run without a serial num
 
 - [Metric definitions](../reference/metric-definitions.md): every formula in one place.
 - [Check line health](check-line-health.md): the order to look at them in.
-- [Comparable results](comparable-results.md): which readings belong together.

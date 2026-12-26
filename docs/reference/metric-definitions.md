@@ -17,8 +17,8 @@ Concept page: [Yield](../analysis/yield.md)
 
 - **Counts:** runs of any outcome, also those that haven't ended.
 - **First and last run:** by start time, among the selected runs with the same part number, serial number, phase and sequence.
-- **RTY:** a step without any `passed` attempt is left out of the product. If no step is left, RTY is empty.
-- **One row for:** each part, station, phase and period. The Yield tab puts everything selected in one group, except the trend.
+- **RTY:** a skipped step counts as an attempt that didn't pass. A step that calls a sequence counts in addition to the steps in it. A step without any `passed` attempt is left out of the product. If no step is left, RTY is empty.
+- **One row for:** each part, station, phase and period. The Yield tab puts everything selected in one group, except the trend, and counts each serial number once there, also if several parts or phases have it.
 
 ## Defect rates
 
@@ -43,7 +43,8 @@ Concept page: [Pareto](../analysis/pareto.md)
 | `step` | `failed` and `errored` attempts | attempts of the step, in runs that have ended | each step path |
 | `measurement` | `failed` readings | readings | each part, station, step and measurement name |
 
-- **Rate:** failed / total.
+- **Rate:** failed / total. By step, skipped attempts are in the total.
+- **Left out:** by part, runs without a part number.
 - **Order:** most failures first; rows without a failure are left out. Follows the [Pareto chart](https://en.wikipedia.org/wiki/Pareto_chart).
 - **Number of rows:** 10, or `--top`. The Metrics screen shows 15.
 
@@ -87,5 +88,5 @@ Concept pages: [Time loss](../analysis/time-loss.md), [Asset utilization](../ana
 | Connected time | sum of (disconnected − connected) over the connections of an instrument |
 | Share | connected time / connected time of all instruments in the table |
 
-- **Counts:** for run times, runs that have ended. For connected time, all connections since the chosen day, UTC; one without an end counts until now or until the **Until** day.
+- **Counts:** for run times, runs that have ended. For connected time, all connections since the chosen day, UTC, and an instrument connected when a run starts a second time from that start; one without an end counts until now or until the **Until** day.
 - **One row for:** each part, station, phase and period. For connected time, each role and address.

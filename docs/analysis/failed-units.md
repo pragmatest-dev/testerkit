@@ -60,7 +60,7 @@ b1c67c11-0074  2026-12-25T23:27:12-0700   SN004       power-board  bench_1  pass
 cdad5e3e-9d00  2026-12-25T23:26:44-0700   SN004       power-board  bench_1  failed   production
 ```
 
-The columns are narrowed. The run page has the other runs of the board under **UUT History**, and the [UUTs screen](../operator-ui/uuts.md) counts its passed and failed runs.
+The columns are narrowed. `power-board` is the name of the project; the retest below uses its sequence `power_board`. The run page has the other runs of the board under **UUT History**, and the [UUTs screen](../operator-ui/uuts.md) counts its passed and failed runs.
 
 ## Retest
 
@@ -84,7 +84,7 @@ In the retest, `v_rail` read 3.301 V, within the range of the other boards. A re
 - Final yield uses the last run, so SN004 counts as passed.
 - The [retest rate](retest-rate.md) counts it as retested.
 
-If the last run is errored or was stopped, final yield counts the unit as not passed, also if it passed before. Run the test to its end.
+Run the test to its end, because [the last run decides final yield](yield.md#interpretation).
 
 ## Related pages
 

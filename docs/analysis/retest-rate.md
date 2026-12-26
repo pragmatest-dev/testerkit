@@ -17,7 +17,7 @@ A retest is a new run of the same unit. A [retry](../tests/retries.md) repeats a
 
 The rate counts [runs with at least one reading](metrics.md#counted-runs), whatever their outcome. It doesn't look at why a unit was run again: a passed board that is run a second time counts as retested too.
 
-A run without a serial number is a unit of its own, so it never counts as a retest.
+Runs [without a serial number](metrics.md#unit-of-counting) never count as retests.
 
 ## Example
 
@@ -33,15 +33,15 @@ Period          Serials  Retested    Rate  Avg Ret
 2026-12-25           10         2   20.0%     0.2
 ```
 
-## Reading the number
+## Interpretation
 
-**A retest on another day isn't counted in a daily table.** The board then has one run on each day. Use `--period week` or `--period month` to include it. The same goes for a retest on another station, which has its own row.
+**A retest on another day isn't counted in a daily table.** The board then has one run on each day. [`--period week` or `month`](metrics.md#filters) includes more of them, but still misses a retest in the next week or month. The **Retest** tab is always by day, so its rate can be too low. A retest on another station is missed too, because each station has its own row.
 
 **Units that run several sequences count as retested.** A [sequence](../sequences/sequences.md) is the file that lists the steps of a test. If every board runs one sequence for the board and another for the finished product, both under the same part number and serial number, on the same day and station, the rate is 100%.
 
-**A high rate has different causes.** If retests mostly pass, compare the two readings of a board in [Failed units](failed-units.md#retest): the contact to the unit or the measurement may vary. If they fail again, the units are the more likely cause.
+**A high rate has different causes.** If retests mostly pass, compare the two readings of a board in [Failed units](failed-units.md#retest): the contact to the unit or the measurement may vary. If they fail again, test a board that is known to be good on the same station. If it fails too, the cause is the bench.
 
-## Surfaces
+## Screens and commands
 
 - **Command line:** `testerkit metrics retest`.
 - **[Metrics screen](../operator-ui/metrics.md):** the **Retest** tab, always by day.
