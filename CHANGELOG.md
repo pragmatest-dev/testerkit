@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- Whatever an agent can read through an MCP tool can be read from the command line under the same name: `testerkit events`, `history`, `steps`, `channels`, `match`, `open` and the rest, `testerkit schema show` and `schema enums`, `docs show template:<name>`, `discover --protocol`, `dialogs --data-dir`, and the run filters on `testerkit runs` ([#186](https://github.com/pragmatest-dev/testerkit/issues/186)).
 - `GET /api/runs` and MCP `testerkit_runs` find runs by `uut_serial_number`, `uut_part_number`, `uut_lot_number`, `station_definition`, `station_hostname`, `test_phase` and `outcome`.
 - `GET /api/runs/{run_id}` gives the run's `message`, `sequence_id`, `profile_id` and `fixture_definition`, each step attempt's `step_retry`, `vector_outer_index` and `duration_s`, and each reading's `vector_index` and `vector_retry`.
 - A run in a terminal says at its start that closing the terminal stops it and that its cleanup still runs. `testerkit serve` says that stopping it stops its runs and waits for their cleanup.

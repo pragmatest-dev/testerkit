@@ -87,6 +87,8 @@ Then hand the agent the datasheet. See [Datasheet → tests](../instruments/data
 
 For each tool's full parameter list and return shape, see [`api.md`](../../reference/runtime/api.md#tools).
 
+Whatever a tool reads, the command line reads too. `testerkit_events` is `testerkit events` (underscores become hyphens), with the tool's parameters as options and `--data-dir` in place of `project`; `testerkit match` takes `--project`. `--json` prints the object the tool returns. `runs`, `metrics`, `discover` and `dialogs` have their own options and output. `testerkit_schema` is `testerkit schema show`, `testerkit_project`'s reads are `part show`, `station list` and the like, `docs show` and `schema enums`, and a run is started with `pytest`. See the [CLI reference](../../reference/cli.md).
+
 ### `testerkit_project`
 
 The CRUD entry point. One tool with an `action:` argument; the rest of the workflow goes through it.
