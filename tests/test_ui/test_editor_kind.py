@@ -35,10 +35,14 @@ async def test_kind_and_menu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 
     async with user_simulation(root=lambda: None) as user:
         ui.page("/stations/{station_id}/edit")(station)
-        for path in ("/", "/results/{run_id}", "/assets/edit"):
+        for path in ("/", "/results/{run_id}", "/assets/edit", "/resultsx"):
             ui.page(path)(plain if "{" not in path else lambda run_id: create_layout())
         await user.open("/stations/bench/edit")
         await user.should_see("Station", retries=50)
+        labels = user.find(ui.label).elements
+        assert [
+            x.text for x in labels if x.parent_slot and "tk-kind" in x.parent_slot.parent.classes
+        ] == ["Station"]
         picker = next(iter(user.find(ui.select).elements))
         assert picker.props["aria-label"] == "Station file"
         assert _marked(user) == ["/stations"]
@@ -47,4 +51,6 @@ async def test_kind_and_menu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         await user.open("/results/1")
         assert _marked(user) == ["/results"]
         await user.open("/assets/edit")
+        assert _marked(user) == []
+        await user.open("/resultsx")  # the same first letters, another page
         assert _marked(user) == []

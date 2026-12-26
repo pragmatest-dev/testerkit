@@ -12,12 +12,16 @@ from typing import Any
 
 import pytest
 from click.testing import CliRunner
+from nicegui import ui
+from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.cli.validate import validate
 from testerkit.editing import Workspace
 from testerkit.models.enums import MeasurementFunction
+from testerkit.ui.editor.page import open_page
 from testerkit.ui.editor.references import unclosed_routes
 from testerkit.ui.editor.values import Refused
+from testerkit.ui.pages.fixtures import editor
 from testerkit.ui.pages.fixtures import editor_data as data
 from testerkit.ui.pages.fixtures import wiring_drawing as wiring
 
@@ -415,3 +419,136 @@ def test_wires_on_one_terminal_are_named_together() -> None:
     ]
     ground = {n.lower(): {**end, "uut_pin": n} for n in ("G1", "G2")}
     assert wiring.shorts(ground, pins) == []
+
+
+def test_what_an_edit_writes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    switched = ", net: V33, route: {switch_role: mux, channels: [ch1]}"
+    jig = (
+        "name: Jig\nparts: [board]\nstations: [bench, other]\nconnections:\n"
+        f"  v33: {_wire('V33', more=switched)}\n"
+        f"  v09: {_wire('V09', more=switched.replace('V33', 'V09').replace('ch1', 'ch2'))}\n"
+        "sites:\n  - {name: left, connections: {v33: {instrument_terminal: lo}}}\n"
+        "  - {name: right}\n"
+    )
+    ws, project, ed = _open(
+        tmp_path,
+        monkeypatch,
+        stations__other=_FILES["stations/bench.yaml"],
+        parts__board=_FILES["parts/board.yaml"]
+        + f"  probe: {_spec('dc_voltage', 'output', 'V', 'V33_TP')}\n",
+        fixtures__jig=jig,
+        fixtures__child="base: jig\nname: Child\n",
+    )
+    assert project.station_of(ed.fixture) == "bench"  # the first listed, not the last
+    # a wire that reaches a pin by its net leaves nothing missing there
+    assert "V33_TP" not in " ".join(project.served(ed.fixture, None).missing)
+    # the switch box lists its wires in the order of the pins
+    pins, wires = project.pins(ed.fixture), ed.fixture.wires()
+    listed = wiring.lines(project.roles(ed.fixture), wires)
+    shuffled = dict(reversed(wires.items()))
+    box = wiring.drawing(pins, listed, shuffled, (38, 62)).boxes[0]
+    assert [name for name, _ in box.wires] == ["v33", "v09"]
+
+    ed.route("v09", "settling_ms", "25", None)
+    assert data.Fixture(ws, "jig").wires()["v09"]["route"]["settling_ms"] == 25
+    project, ed = _again(ws)
+    ed.rename_wire("v33", "rail", [])
+    assert data.Fixture(ws, "jig").wires(0)["rail"]["instrument_terminal"] == "lo"
+    assert "v33" not in ws.text("fixture", "jig")
+    ws.open("fixture", "child")
+    _, ed = _again(ws, "child")
+    ed.delete_wire("v09", [])
+    assert ws.content("fixture", "child")["connections"] == {"v09": None}
+
+
+def _drawn(page: editor.FixtureEditorPage) -> dict[str, set[str]]:
+    """The classes of each pin, terminal and wire of the wide drawing."""
+    found = {}
+    for element in page.frame.list.descendants():
+        key = element.props.get("data-keep") or ""
+        if key.startswith("tk-desk "):
+            found[key.removeprefix("tk-desk ")] = set(element.classes)
+    wide = next(e for e in page.frame.list.descendants() if "tk-desk" in e.classes)
+    for element in wide.descendants():
+        if "data-wire" in element.props:
+            found[f"wire {element.props['data-wire']}"] = set(element.classes)
+    return found
+
+
+@pytest.mark.asyncio
+async def test_what_the_page_shows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    jig = (
+        "name: Jig\nparts: [board]\nstations: [bench]\n"
+        "instruments:\n  relay: {type: dmm, definition: meter, mock: true}\n"
+        "connections:\n"
+        f"  v33: {_wire('V33')}\n  v09: {_wire('V09')}\n  odd: {_wire('NOPE', 'b')}\n"
+    )
+    sites = (
+        "name: Sites\nparts: [board]\nstations: [bench]\nconnections:\n"
+        f"  v33: {_wire('V33')}\n  v09: {_wire('V09', 'b')}\n"
+        "sites:\n  - {name: left, connections: {v33: {instrument_terminal: lo}}}\n"
+        "  - {name: right}\n"
+    )
+    ws, _, _ = _open(
+        tmp_path,
+        monkeypatch,
+        fixtures__jig=jig.replace("odd: " + _wire("NOPE", "b"), "odd: " + _wire("V18", "b")),
+        fixtures__two=sites,
+        parts__board=_FILES["parts/board.yaml"].replace(
+            "  core: ", f"  far: {_spec('dc_voltage', 'output', 'V', 'V18')}\n  core: "
+        ),
+    )
+    pages: list[editor.FixtureEditorPage] = []
+
+    async def page(fixture_id: str) -> None:
+        pages.append(editor.FixtureEditorPage(fixture_id, tmp_path, "", ""))
+        await open_page(pages[-1])
+
+    async with user_simulation(root=lambda: None) as user:
+        ui.page("/fixtures/{fixture_id}/edit")(page)
+        await user.open("/fixtures/jig/edit")
+        await user.should_see("join two pins at one terminal", retries=50)
+        await user.should_see("VIN has a spec but no wire", retries=50)
+        shown = pages[-1]
+        drawn = _drawn(shown)
+        assert "tk-bad" in drawn["wire v33"] and "tk-bad" in drawn["wire v09"]
+        assert "relay a hi" in " ".join(drawn).replace("end ", "")  # the fixture's own
+        await user.should_see("rail")  # Used by, of the picked wire
+        with user:
+            shown.pick("n|VIN")
+        drawn = _drawn(shown)
+        # a meter cannot feed an input: dimmed, with no +
+        assert "tk-dimt" in drawn["end dmm b lo"] and "tk-can" not in drawn["end dmm b lo"]
+        assert "tk-can" in drawn["end psu o1 hi"]
+        plus = [e for e in shown.frame.list.descendants() if e.tag == "em"]
+        marked = {e.parent_slot.parent.props["data-keep"] for e in plus if e.parent_slot}
+        assert "tk-desk end psu o1 hi" in marked and "tk-desk end dmm b lo" not in marked
+        await user.open("/fixtures/two/edit")
+        await user.should_see("Sites", retries=50)
+        shown = pages[-1]
+        with user:
+            shown._tab("s0")
+        drawn = _drawn(shown)
+        assert "tk-mine" in drawn["wire v33"] and "tk-shared" in drawn["wire v09"]
+    ws.discard()
+
+
+@pytest.mark.asyncio
+async def test_a_pin_no_part_has_is_marked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _open(
+        tmp_path,
+        monkeypatch,
+        fixtures__jig=_FILES["fixtures/jig.yaml"] + f"  odd: {_wire('NOPE', 'b')}\n",
+    )
+    pages: list[editor.FixtureEditorPage] = []
+
+    async def page(fixture_id: str) -> None:
+        pages.append(editor.FixtureEditorPage(fixture_id, tmp_path, "", ""))
+        await open_page(pages[-1])
+
+    async with user_simulation(root=lambda: None) as user:
+        ui.page("/fixtures/{fixture_id}/edit")(page)
+        await user.open("/fixtures/jig/edit")
+        await user.should_see("NOPE", retries=50)
+        drawn = _drawn(pages[-1])
+        assert "tk-unknown" in drawn["pin NOPE"] and "tk-unknown" not in drawn["pin V33"]
