@@ -25,10 +25,10 @@ from the event log:
 
 | Store | Holds | Read via |
 |---|---|---|
-| runs / measurements | tabular run → step → measurement records | CLI (`testerkit runs`/`show`), Query API, `testerkit_runs`/`testerkit_steps` |
-| channels | streaming / waveform samples | `testerkit.channels` module, `testerkit_channels`, UI |
-| files | blobs & growing artifacts (photos, logs, vendor captures) | `testerkit.files` module, `testerkit_files`, UI |
-| events | the append-only log every store is derived from | `testerkit_events` / `testerkit_sessions`, UI |
+| runs / measurements | tabular run → step → measurement records | CLI (`testerkit runs`/`show`/`steps`/`history`), Query API, `testerkit_runs`/`testerkit_steps` |
+| channels | streaming / waveform samples | `testerkit.channels` module, `testerkit channels <id>`, `testerkit_channels`, UI |
+| files | blobs & growing artifacts (photos, logs, vendor captures) | `testerkit.files` module, `testerkit files`, `testerkit_files`, UI |
+| events | the append-only log every store is derived from | `testerkit events`/`sessions`, `testerkit_events`/`testerkit_sessions`, UI |
 
 Tabular runs data has a first-class **CLI**; channels, files, and events read
 through the UI, MCP, HTTP, or the Python modules — there is no `testerkit
@@ -111,17 +111,20 @@ The event log is the source every other store derives from — read it for the
 raw ordered stream, or when a projection looks wrong:
 
 ```
-MCP testerkit_events(session_id=, event_type=, role=, since=, limit=)
-MCP testerkit_sessions(project=)          # session index
+testerkit events --session-id <id> --event-type <type> --role <role> --since 1h --limit 50
+testerkit sessions                        # session index
 ```
 
 ## 7. MCP read tools
+
+Each is also a command of the same name with the same options: `testerkit_events` is
+`testerkit events`. `--json` on these prints the object the tool returns.
 
 | MCP tool | Mirrors |
 |---|---|
 | `testerkit_runs(action="list"\|"get", run_id=...)` | `testerkit runs` / `RunsQuery` |
 | `testerkit_steps(run_id=..., action="list"\|"tree")` | `StepsQuery.list_for_run` / `.tree_for_run` |
-| `testerkit_diagnose(run_id=..., measurement_name=...)` | why a reading failed (`GET /api/runs/{run_id}/diagnosis`); see `testerkit-debug` |
+| `testerkit_history(run_id=..., measurement_name=...)` | why a reading failed (`GET /api/runs/{run_id}/history`); see `testerkit-debug` |
 | `testerkit_channels` / `testerkit_files` / `testerkit_events` / `testerkit_sessions` | channel / file / event / session reads |
 
 ## Deeper

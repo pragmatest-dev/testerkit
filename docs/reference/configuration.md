@@ -644,7 +644,7 @@ A value that can never be right is refused with one message, which names the fil
 | `cal_due:` before `cal_last:` | instrument and fixture assets |
 | A switch route with no channel, one channel twice, or a negative `settling_ms:` | fixture connections |
 | A route channel the switch does not have, or an instrument channel or terminal the instrument does not have | fixture connections, when the role's instrument definition lists its `channels:` (or the channel its `terminals:`) |
-| A unit of another quantity, such as `ac_voltage` in `A` | instrument definitions: the `voltage` of `dc_voltage` and `ac_voltage`, the `current` of `dc_current` and `ac_current`, the `resistance` of `resistance`, and the capability's `unit:`. A prefix such as `mV` is fine |
+| A unit of another quantity, such as `ac_voltage` in `A` | instrument definitions: the `voltage` of `dc_voltage` and `ac_voltage`, the `current` of `dc_current` and `ac_current`, the `resistance` of `resistance`, and the capability's `unit:`. A prefix such as `mV` is fine, and `ac_voltage` may be in `Vpp`, `dBm` or `dB` |
 
 An editor opens a file that already holds such a value, shows the field and the message, and lets you change it. It can be saved once every file you changed loads.
 

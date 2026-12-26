@@ -392,6 +392,16 @@ def test_the_known_units_are_the_generic_definitions() -> None:
         assert written[function] == {known}
 
 
+def test_an_ac_level_may_be_written_as_datasheets_do(tmp_path: Path) -> None:
+    _project(tmp_path)
+    units = "name: example\nunits:\n  dBuV: {quantity: level}\n"
+    (tmp_path / "testerkit.yaml").write_text(units)
+    path = tmp_path / "instruments" / "meter.yaml"
+    for unit in ("mV", "Vpp", "mVpp", "dBm", "dB", "dBuV"):
+        path.write_text(_METER.replace("unit: V}", f"unit: {unit}}}"))
+        assert validate_project(tmp_path).failed == 0, unit
+
+
 def test_a_file_that_is_not_yaml_says_which_line(tmp_path: Path) -> None:
     _project(tmp_path)
     (tmp_path / "stations" / "x.yaml").write_text("instruments:\n\tdmm: 1\n")

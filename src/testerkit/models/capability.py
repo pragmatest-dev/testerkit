@@ -590,6 +590,9 @@ class Capability(BaseModel):
         return self
 
 
+# Quantities a datasheet also states an AC level in: 10 Vpp, 13 dBm, 0.5 dB.
+_AC_LEVELS = frozenset({"voltage_peak_to_peak", "power_level", "level"})
+
 # The signal that carries a function's quantity and its base unit, as the shipped generic
 # instrument definitions write them. A function not here is not checked.
 FUNCTION_UNITS: dict[MeasurementFunction, tuple[str, str]] = {
@@ -629,6 +632,10 @@ class InstrumentCapability(Capability):
         if known is None:
             return self
         name, base = known
+        names = project_names_and_units()
+        fitting = {resolve_unit(base, names).quantity}
+        if self.function is MeasurementFunction.AC_VOLTAGE:
+            fitting |= _AC_LEVELS
         written = [("unit", self.unit)]
         signal = self.signals.get(name)
         if signal is not None:
@@ -640,9 +647,8 @@ class InstrumentCapability(Capability):
                 written.append((f"{at}.bands.{index}.unit", band.unit))
                 if band.range is not None:
                     written.append((f"{at}.bands.{index}.range.unit", band.range.unit))
-        names = project_names_and_units()
         for field, unit in written:
-            if unit and resolve_unit(unit, names).base != base:
+            if unit and resolve_unit(unit, names).quantity not in fitting:
                 raise ImpossibleValue(
                     field=field,
                     problem=(

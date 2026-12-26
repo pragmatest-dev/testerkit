@@ -802,6 +802,7 @@ def _render_click_params(cmd: Any) -> list[str]:
     for p in visible_params:
         name_cell, type_cell, help_cell = _render_click_param(p)
         type_disp = f"`{type_cell}`" if type_cell else ""
+        help_cell = help_cell.replace("|", "\\|")  # a bare pipe ends the table cell
         out.append(f"| {name_cell} | {type_disp} | {help_cell} |")
     out.append("")
     return out
