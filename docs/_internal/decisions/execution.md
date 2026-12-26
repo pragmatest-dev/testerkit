@@ -14,6 +14,13 @@ before anything connects. Outside an execution, `connect()` uses `mock=` if give
 settings once, and that becomes the value of the session it opens. *Why (owner):* "One source of truth
 for the execution". *Not built yet: #258.*
 
+**Y284 – An execution has one project folder,** found once at its start: the nearest `testerkit.yaml` at or
+above. Settings, definitions, names, the data folder, `connect()` and the processes the run starts all use
+it. When the folder it was started in and pytest's root folder belong to different projects, the run stops
+and names both. Commands find the project the same way. Without a `testerkit.yaml` nothing changes. *Why:*
+a run started in `tests/` ignored the project's limits and mocks and opened the real instruments. *Not
+built yet: #100.*
+
 **Y238 – A run ends when whatever started it is gone,** and its cleanup runs. It never goes on in the
 background. Closing a browser tab changes nothing, because `testerkit serve` started the run.
 *Why:* nobody would be there to see an output left on.
