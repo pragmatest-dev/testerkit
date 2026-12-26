@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version, _pid_alive
+from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version
 from testerkit.data._flight_query import probe_sql
 from testerkit.data.schema_dispatch import cached_fingerprint
 from testerkit.data.schema_versions import SchemaStore
@@ -92,11 +92,9 @@ def running_location(runs_dir: Path) -> str | None:
 
     Only reads its state file: none is started, probed, replaced or registered with.
     """
-    state = RunsDuckDBManager(runs_dir).read_state()
-    pid, location = state.get("pid"), state.get("location")
-    if isinstance(pid, int) and _pid_alive(pid) and isinstance(location, str):
-        return location
-    return None
+    mgr = RunsDuckDBManager(runs_dir)
+    location = mgr.read_state().get("location")
+    return location if isinstance(location, str) and mgr.running() else None
 
 
 def release(runs_dir: Path) -> None:

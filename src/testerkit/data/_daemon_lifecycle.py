@@ -19,7 +19,6 @@ import json
 import logging
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import threading
@@ -30,6 +29,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import psutil
 from filelock import BaseFileLock, FileLock, Timeout
 
 logger = logging.getLogger(__name__)
@@ -282,6 +282,20 @@ def _pid_alive(pid: int) -> bool:
         return False
 
 
+def _still_running(pid: int, seen: dict[int, psutil.Process]) -> bool:
+    """Whether the process first *seen* under *pid* still runs. Another program that got the
+    number since is not it."""
+    try:
+        if pid not in seen:
+            seen[pid] = psutil.Process(pid)
+        if seen[pid].is_running():
+            return True
+    except (psutil.Error, ValueError):
+        pass
+    seen.pop(pid, None)
+    return False
+
+
 # The daemons this process started, which are meant to outlive it. A ``Popen`` collected while
 # its process runs warns "subprocess is still running", which fails a run under
 # ``filterwarnings = error``; holding the handle prevents that.
@@ -378,7 +392,7 @@ class DaemonManager:
             if state.exists():
                 try:
                     data = json.loads(state.read_text())
-                    if _pid_alive(data["pid"]):
+                    if service := self._service(data):
                         if self._can_reuse(data):
                             refs: list[int] = data.get("refs", [])
                             if os.getpid() not in refs:
@@ -395,7 +409,7 @@ class DaemonManager:
                                 "this client)",
                                 type(self).__name__,
                             )
-                            self._kill_daemon(data["pid"])
+                            self._kill_daemon(service)
                             state.unlink(missing_ok=True)
                             (self._dir / self._ready_name).unlink(missing_ok=True)
                             (self._dir / self._pid_name).unlink(missing_ok=True)
@@ -461,17 +475,35 @@ class DaemonManager:
             for name in (self._state_name, self._ready_name, self._pid_name):
                 (self._dir / name).unlink(missing_ok=True)
 
+    def _service(self, data: dict[str, Any]) -> psutil.Process | None:
+        """The running daemon that the state *data* describes, or ``None``.
+
+        A process number alone does not prove it: after a crash the state file stays, and the
+        system may give the number to another program, which must never be stopped. A daemon's
+        command names its module and its folder (the recorded one, if it was moved since)."""
+        try:
+            process = psutil.Process(data["pid"])
+            command = process.cmdline()
+        except (KeyError, TypeError, ValueError, psutil.Error):
+            return None
+        folder = data.get("daemon_dir", str(self._dir))
+        ours = folder in command and any(arg.startswith("testerkit.data.") for arg in command)
+        return process if ours else None
+
+    def running(self) -> psutil.Process | None:
+        """This folder's daemon, or ``None`` when none runs. Starts nothing."""
+        return self._service(self.read_state())
+
     @staticmethod
-    def _kill_daemon(pid: int) -> None:
+    def _kill_daemon(service: psutil.Process) -> None:
         """Kill a daemon process and wait for it to exit."""
         try:
-            os.kill(pid, signal.SIGTERM)
-            for _ in range(20):
-                time.sleep(0.1)
-                if not _pid_alive(pid):
-                    return
-            os.kill(pid, signal.SIGKILL)
-        except (OSError, PermissionError):
+            service.terminate()
+            service.wait(timeout=2)
+        except psutil.TimeoutExpired:
+            with contextlib.suppress(psutil.Error):
+                service.kill()
+        except psutil.Error:
             pass
 
     def acquire_answering(self, label: str, probe: Callable[[str], bool]) -> str:
@@ -510,9 +542,8 @@ class DaemonManager:
         if state.exists():
             try:
                 data = json.loads(state.read_text())
-                pid = data.get("pid")
-                if pid and _pid_alive(pid):
-                    self._kill_daemon(pid)
+                if service := self._service(data):
+                    self._kill_daemon(service)
             except (json.JSONDecodeError, OSError, KeyError, TypeError):
                 pass
             state.unlink(missing_ok=True)
@@ -628,6 +659,7 @@ class DaemonManager:
         state = self._dir / self._state_name
         lock = FileLock(self._dir / self._lock_name, timeout=10)
         idle_since: float | None = None
+        clients: dict[int, psutil.Process] = {}
 
         log_path = self._dir / "_daemon.log"
         while True:
@@ -645,7 +677,7 @@ class DaemonManager:
                     # The daemon is never its own client: work it does through its own
                     # client code (the events daemon sealing abandoned sessions) registers
                     # its pid, which would otherwise keep it running forever.
-                    live = [p for p in refs if p != os.getpid() and _pid_alive(p)]
+                    live = [p for p in refs if p != os.getpid() and _still_running(p, clients)]
                     if live != refs:
                         data["refs"] = live
                         write_state_atomic(state, data)
@@ -669,7 +701,9 @@ class DaemonManager:
             owner = int((self._dir / self._pid_name).read_text().strip())
         except (OSError, ValueError):
             return False
-        return owner != (pid or os.getpid()) and _pid_alive(owner)
+        if owner == (pid or os.getpid()):
+            return False
+        return self._service({**self.read_state(), "pid": owner}) is not None
 
     def cleanup_state_files(self, pid: int | None = None) -> None:
         """Remove the state, ready and PID files of daemon *pid*: by default this process, on

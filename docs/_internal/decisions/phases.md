@@ -22,8 +22,23 @@ default outside `development`: `verify_limit_configured`, `unit_serial_recorded`
 starts off. *Why:* the old `require:` list replaced the defaults, so a forgotten line weakened a
 phase silently.
 
-**Y223 – Outside `development`, a run with any mock or with auto-confirm on does not start.** No
-setting allows it.
+**Y270 – Mocks and automatic answers are policies like the others,** `require_real_hardware` and
+`require_operator_answers`. They are on by default in the phases a project adds, and a phase can turn
+either one off. *Why:* a rule that nothing could turn off was a hidden assumption about `development`.
+*Replaces "no setting allows it" in Y223. Not built yet: #285.*
+
+**Y270 – Every policy is named `require_` and the thing required.** On by default in an added phase:
+`require_unit_serial`, `require_inputs`, `require_limits`, `require_committed_files`,
+`require_all_steps`, `require_real_hardware`, `require_operator_answers`. Off:
+`require_fixture_serial`, `require_calibration`, `require_spec_links`, `require_band_coverage`.
+*Why:* the old names followed four different patterns. *Renames the settings of Y223 and Y202. Not
+built yet: #285.*
+
+**Y270 – `development` differs only by its defaults: every policy starts off.** What a run must meet
+never depends on the name `development` itself. The name stays the default phase, where rehearsals are
+saved, the one phase a profile can be switched to for a launch, and what metrics leave out.
+`testerkit init` writes nothing about it. *Why:* it is the place for a test solution that still misses
+pieces, where fast changes matter most. *Not built yet: #285.*
 
 **Y223 – Two ways to run a production profile without it counting.** `--test-phase development`
 runs its settings without its rules. `--rehearse` keeps its rules. Both save the run as
