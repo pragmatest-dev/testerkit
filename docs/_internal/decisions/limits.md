@@ -26,6 +26,11 @@ phase fits none of them.
 
 **Y72 – An unknown unit in a file is an error at load,** never during the run.
 
+**Y266 – An editor suggests the names a test measures,** read from its code (a name written directly in
+`verify` or `measure`) and from past results. Any name can be typed; an unknown one gets a note, not a
+refusal. *Why:* a mistyped name gives a limit that checks nothing, and a list the test author must keep
+goes out of date. *Not built yet: #190.*
+
 ## Bands
 
 **Y34 – The narrowest band that fits wins; the order never matters.** Two bands that overlap
