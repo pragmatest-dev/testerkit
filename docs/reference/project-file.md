@@ -163,8 +163,6 @@ See [Storage settings](../data/storage-settings.md).
 
 ### Server keys
 
-See [TesterKit server](../integrations/server.md).
-
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="url"></a>`url` | text |  |  |  |

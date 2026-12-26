@@ -908,8 +908,6 @@ Enroll this machine with a TesterKit cloud server.
 | `--url` | `text` | Server base URL (or $TESTERKIT_SERVER_URL, or testerkit.yaml `server.url`) |
 | `--timeout` | `float` | Per-request HTTP timeout (seconds)  *(default: `30.0`)* |
 
-See [TesterKit server](../integrations/server.md).
-
 ### `testerkit daemon` (group)
 
 Manage TesterKit background daemons (events / runs / channels).
@@ -988,8 +986,6 @@ Forward this bench's data artifacts to a central server (store-and-forward).
 | `--live-channels-chunk-max-bytes` | `integer` | Largest encoded size of one live channel chunk (default and ceiling 524288, the server's per-document limit; or $TESTERKIT_LIVE_CHANNELS_CHUNK_MAX_BYTES). |
 | `--live-channels-max-buffer-bytes` | `integer` | Most live channel sample data held while sends fail or lag; past it new samples become gaps and a count is logged (default 33554432, or $TESTERKIT_LIVE_CHANNELS_MAX_BUFFER_BYTES). |
 | `--live-channels-descriptor-refresh-ms` | `float` | Shortest wait between two reads of the channels daemon's registry while a channel has no descriptor yet; its samples are held until it does (default 1000, or $TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS). |
-
-See [TesterKit server](../integrations/server.md).
 
 ### `testerkit grafana` (group)
 

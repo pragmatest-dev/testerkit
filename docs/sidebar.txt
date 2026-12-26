@@ -188,7 +188,6 @@ Deployment
   deployment/ci: CI
   deployment/upgrades: Upgrades
   deployment/benchmark: Benchmark
-  deployment/network-access: Network access
   deployment/troubleshooting: Troubleshooting
 
 [Results]
@@ -234,7 +233,6 @@ Analysis
   analysis/reports: Reports
   analysis/exports: Exports
   analysis/query-from-python: Query from Python
-  analysis/reference-units: Reference units
 
 [Connections]
 AI agents
@@ -257,7 +255,6 @@ Integrations
   integrations/data-warehouse: Data warehouse
   integrations/external-systems: External systems
   integrations/extension-points: Extension points
-  integrations/server: TesterKit server
 
 [Reference]
 Configuration
@@ -314,5 +311,4 @@ Reference
     reference/export-formats: Export formats
     reference/metric-definitions: Metric definitions
     reference/performance-limits: Performance limits
-    reference/replication: Replication
   reference/glossary: Glossary

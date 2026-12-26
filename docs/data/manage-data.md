@@ -81,7 +81,7 @@ Without `--dry-run`, the data is deleted. `--store` is required:
 | `runs` | old runs |
 | `files` | old files that no saved run links to, and the [configuration](run-configuration.md) of old runs, even of runs you keep |
 | `channels` | old signals that no saved run links to |
-| `events` | old events that were sent to a [TesterKit server](../integrations/server.md), which collects the data of several computers |
+| `events` | old events that were sent to a TesterKit server, which collects the data of several computers |
 | `all` | all of these |
 
 Files and signals go first and runs last. What only the deleted runs linked to is therefore deleted the next time you prune. If a run file can't be read, files and signals are kept.

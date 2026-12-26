@@ -847,12 +847,13 @@ def _walk_commands(group: Any, prefix: str = "") -> list[tuple[str, Any]]:
     return out
 
 
-# One line per top-level command or group: (section, concept page).
+# One line per top-level command or group: (section, concept page). An empty concept page: none is
+# written yet, and the command gets no link.
 _CLI_HOMES: dict[str, tuple[str, str]] = {
     "asset": ("Definitions", "stations/assets"),
     "benchmark": ("Project", "deployment/benchmark"),
     "channels": ("Data", "data/read-channel-data"),
-    "connect": ("Servers", "integrations/server"),
+    "connect": ("Servers", ""),
     "daemon": ("Servers", "data/background-services"),
     "data": ("Data", "data/manage-data"),
     "dialogs": ("Runs", "runs/answer-a-prompt"),
@@ -862,7 +863,7 @@ _CLI_HOMES: dict[str, tuple[str, str]] = {
     "export": ("Data", "analysis/exports"),
     "files": ("Data", "data/files"),
     "fixture": ("Definitions", "fixtures/fixtures"),
-    "forward": ("Servers", "integrations/server"),
+    "forward": ("Servers", ""),
     "grafana": ("Servers", "integrations/grafana"),
     "history": ("Runs", "analysis/diagnosis"),
     "init": ("Project", "configuration/projects"),
@@ -915,13 +916,13 @@ def _cli_body(main: Any) -> str:
             if help_first:
                 parts += ["", help_first]
             parts.append("")
-            if not depth:
+            if not depth and _CLI_HOMES[top][1]:
                 parts += [_see(_CLI_HOMES[top][1]), ""]
             # A group can take options of its own (``testerkit runs --refused``).
             parts.extend(_render_click_params(cmd))
             continue
         parts.extend(_render_click_command(cmd, dotted, level=depth + 3))
-        if not depth:
+        if not depth and _CLI_HOMES[top][1]:
             parts += [_see(_CLI_HOMES[top][1]), ""]
 
     out: list[str] = []
@@ -1241,8 +1242,8 @@ def _write_page(page: str, sections: dict[str, str], *, check: bool) -> bool:
 _MODELS = "testerkit.models."
 
 # One line per model: where its keys are listed, as (page, section, group label, concept page).
-# The first entry is where other pages link to. A model that is reached from a file's keys and
-# has no line here stops the generator.
+# An empty concept page: none is written yet. The first entry is where other pages link to. A
+# model that is reached from a file's keys and has no line here stops the generator.
 _Home = tuple[str, str, str | None, str]
 _MODEL_HOMES: dict[str, list[_Home]] = {
     "ProjectConfig": [("project-file", "", None, "configuration/projects")],
@@ -1255,7 +1256,7 @@ _MODEL_HOMES: dict[str, list[_Home]] = {
     "FileOptions": [("project-file", "Storage", "File keys", "data/storage-settings")],
     "SessionOptions": [("project-file", "Storage", "Session keys", "data/sessions")],
     "StreamTuning": [("project-file", "Storage", "Stream keys", "data/storage-settings")],
-    "ServerConfig": [("project-file", "Storage", "Server keys", "integrations/server")],
+    "ServerConfig": [("project-file", "Storage", "Server keys", "")],
     "MultiSiteConfig": [("project-file", "Sites", "Multi-site keys", "fixtures/sites")],
     "SequenceConfig": [("sequence-file", "Sequence keys", None, "sequences/sequences")],
     "PromptConfig": [("sequence-file", "Prompt keys", None, "tests/prompts")],
@@ -1589,7 +1590,8 @@ def _file_page_body(page: str, roots: list[type[BaseModel]], order: list[str]) -
                 continue
             if label:
                 parts += [f"### {label}", ""]
-            parts += [_see(concept), ""]
+            if concept:
+                parts += [_see(concept), ""]
             if name in _GROUP_NOTES:
                 parts += [_GROUP_NOTES[name], ""]
             parts += [_table(_KEY_HEADER, keys.rows(model, label or section)), ""]
