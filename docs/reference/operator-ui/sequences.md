@@ -307,7 +307,8 @@ no number. The History tab then says **No readings yet. They appear after the fi
 **Would fail 3 of the last 240 units** is what the limit in the field would do to the newest run
 of each serial number; a run that names no serial number counts as a unit of its own. It
 follows the limit when you leave the field or press **Enter**. A swept step counts each run by
-its vector with the least room to the limit. The line on the Limits tab opens History.
+its vector with the least room to the limit. Where a step or vector was tried again, only its
+last attempt that recorded the measurement counts, on the strip too. The line on the Limits tab opens History.
 
 The History tab lists up to five units: those that would fail, newest first, else those closest
 to the limit. Each serial number opens its run in [Results](results/detail.md). After a change,

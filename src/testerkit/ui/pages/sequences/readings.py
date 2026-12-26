@@ -93,7 +93,8 @@ def _history(
 ) -> History:
     """The readings of one name. A query gives back one column beside the value, so the columns
     are put together by time and value, and a reading whose time and value are not its alone is
-    left out. A step path and a sequence cannot be filtered on, so they are compared here."""
+    left out. A step path and a sequence cannot be filtered on, so they are compared here.
+    Of each vector of a run, only the last attempt that recorded the name is kept."""
     value = FieldRef.measurement(name)
     answers = {}
     try:
@@ -103,6 +104,10 @@ def _history(
             "sequence_id",
             "uut_serial_number",
             "measurement_unit",
+            "vector_outer_index",
+            "vector_index",
+            "step_retry",
+            "vector_retry",
         ):
             rows = query.parametric(
                 y=value,
@@ -121,7 +126,8 @@ def _history(
         column: {(str(row.x), row.y): row.group for row in rows} for column, rows in answers.items()
     }
     alone = Counter((str(row.x), row.y) for row in timed)
-    readings = []
+    attempts: defaultdict[tuple[str, ...], list[tuple[tuple[int, int], Reading]]]
+    attempts = defaultdict(list)
     for row in timed:
         key = (str(row.x), row.y)
         if (
@@ -131,15 +137,20 @@ def _history(
             and held["step_path"].get(key) == step
             and held["sequence_id"].get(key) == sequence_id
         ):
-            readings.append(
-                Reading(
-                    time=row.x,
-                    value=row.y,
-                    unit=held["measurement_unit"].get(key, ""),
-                    run=row.group,
-                    serial=held["uut_serial_number"].get(key, ""),
-                )
+            vector = (row.group, held["vector_outer_index"][key], held["vector_index"][key])
+            attempt = (int(held["step_retry"][key] or 0), int(held["vector_retry"][key] or 0))
+            reading = Reading(
+                time=row.x,
+                value=row.y,
+                unit=held["measurement_unit"].get(key, ""),
+                run=row.group,
+                serial=held["uut_serial_number"].get(key, ""),
             )
+            attempts[vector].append((attempt, reading))
+    readings = []
+    for held_attempts in attempts.values():
+        last = max(attempt for attempt, _ in held_attempts)
+        readings += [reading for attempt, reading in held_attempts if attempt == last]
     return History(readings=sorted(readings, key=lambda r: r.time))
 
 

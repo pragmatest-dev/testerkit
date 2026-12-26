@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import textwrap
 import threading
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -45,6 +46,10 @@ def _row(step: str, value: float, **more: Any) -> dict[str, Any]:
         "measurement_name": "v_rail",
         "measurement_unit": "V",
         "measurement_value": value,
+        "vector_outer_index": "",
+        "vector_index": "",
+        "step_retry": "0",
+        "vector_retry": "",
         **more,
     }
 
@@ -150,6 +155,18 @@ def test_only_the_newest_run_of_a_serial_number_counts(monkeypatch: pytest.Monke
         ("", 8.0), ("", 8.5), ("A", 3.0), ("B", 7.0)
     ]  # fmt: skip
     assert sum(not u.passes for u in found.units) == 3
+
+
+def test_only_the_last_attempt_of_each_vector_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = [
+        _row("rail", 80.0, vector_index="0"),
+        _row("rail", 1.0, vector_index="0", step_retry="1"),
+        _row("rail", 2.0, vector_index="1"),
+        _row("rail", 90.0, vector_index="2"),
+        _row("rail", 3.0, vector_index="2", vector_retry="1"),
+        _row("rail", 70.0, run="other", vector_index="0"),
+    ]
+    assert _values(_read(monkeypatch, rows)) == [1.0, 2.0, 3.0, 70.0]
 
 
 def test_a_full_answer_gives_no_readings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -375,3 +392,50 @@ def test_the_readings_of_real_runs(
     assert all(uuid.UUID(u.run) and not u.passes for u in found.units)
     assert _values(readings.past_readings("test_rail", sequence, ["v_rail"])["v_rail"]) == [9.0] * 3
     assert readings.past_readings("swept", "another_sequence", ["v_rail"]) == {}
+
+
+def test_the_readings_of_a_real_retried_run(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sequence = f"retried_{uuid.uuid4().hex[:8]}"
+    pytester.makeini(
+        "[pytest]\naddopts = -p no:testerkit -p testerkit.pytest_plugin\n"
+        "asyncio_default_fixture_loop_scope = function\n"
+    )
+    (pytester.path / "tests").mkdir()
+    (pytester.path / "tests" / "test_again.py").write_text(
+        "TRIED = []\n\n\n"
+        "def test_again(verify, vin):\n"
+        "    TRIED.append(vin)\n"
+        '    verify("v_rail", vin if TRIED.count(vin) > 1 else 80.0, unit="V")\n'
+    )
+    (pytester.path / "sequences").mkdir()
+    (pytester.path / "sequences" / f"{sequence}.yaml").write_text(
+        textwrap.dedent(
+            """
+            steps:
+              - name: again
+                test: tests/test_again.py::test_again
+                sweeps: [{vin: [1.0, 2.0]}]
+                retry: {max_retries: 1}
+                limits:
+                  v_rail: {high: 5, unit: V}
+            """
+        )
+    )
+    run_pytest(
+        pytester,
+        "--sequence",
+        sequence,
+        f"--uut-serial={uuid.uuid4().hex}",
+        f"--data-dir={resolve_data_dir(_REPO / 'data')}",
+    )
+    monkeypatch.chdir(_REPO)
+    monkeypatch.setattr(readings, "MeasurementsQuery", _REAL_QUERY)
+    found: dict[str, readings.History] = {}
+    for _ in range(100):  # the store takes the run in after it ends
+        found = readings.past_readings("again", sequence, ["v_rail"])
+        if found:
+            break
+        time.sleep(0.05)
+    assert sorted(_values(found["v_rail"])) == [1.0, 2.0]
