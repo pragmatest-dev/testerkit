@@ -21,6 +21,13 @@ it. *Why:* nobody is there, and a hang explains nothing.
 **Y112 – Auto-confirm only presses Continue.** Every other question needs an answer written for it,
 which is judged like a real one. Never outside `development` ([phases](phases.md)).
 
+**Y275 – An answer that TesterKit gives by itself is an "auto answer" everywhere.** The keys
+`auto_answer:` and `auto_answers:` stay. The switch is `--use-auto-answers`, `use_auto_answers` in a
+profile and in a launch, and `TESTERKIT_USE_AUTO_ANSWERS`. The saved source of such a value is
+`auto_answer`; `stand_in` in runs saved by 0.7.0 or newer is read as that (Y272). What the switch does
+stays as in Y112. *Why:* one word to learn, and "confirm" says less than the switch does. *Renames the
+switch of Y112.* Not built yet: #227.
+
 **Y218 (83), Y218 (86) – An AI assistant's own answer is marked as the agent's** and accepted only in
 `development` or with mocks. An answer it passes on from a person is the operator's.
 
