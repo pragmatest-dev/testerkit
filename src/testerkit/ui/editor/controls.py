@@ -71,6 +71,8 @@ class Field:
         commit: Callable[[str], bool],
         needed: bool,
         label: ui.label | None = None,
+        *,
+        enter: bool = True,
     ) -> None:
         self.element = element
         self._label = label
@@ -79,7 +81,8 @@ class Field:
         self.set_needed(needed)
         # "focusout", not "blur": Quasar reports a blur late, after what follows it
         element.on("focusout", self._leave)
-        element.on("keydown.enter", self._leave)
+        if enter:  # in a field of several lines Enter starts a new one
+            element.on("keydown.enter", self._leave)
 
     def set_value(self, value: str | float | None) -> None:
         """Show ``value``, unless it is the one the field already holds."""
@@ -148,16 +151,22 @@ def _field(
     cell: bool,
     right: bool,
     bare: bool = False,
+    lines: bool = False,
 ) -> Field:
-    """An input, under its label unless it is a ``cell`` of a list or ``bare``."""
+    """An input, under its label unless it is a ``cell`` of a list or ``bare``; with ``lines``
+    it takes several lines."""
     shown = None
+    kind = ui.textarea if lines else ui.input
     if cell or bare:
-        element = ui.input(value=text)
+        element = kind(value=text)
     else:
         with ui.element("div").classes("tk-f"):
             shown = ui.label(label).classes("tk-lb")
-            element = ui.input(value=text)
+            element = kind(value=text)
     element.props("borderless dense hide-bottom-space").classes("tk-inp")
+    if lines:
+        element.props("autogrow")
+        element.classes("tk-lines")
     element.props["aria-label"] = label
     element.props["spellcheck"] = "false"
     element.props["autocomplete"] = "off"
@@ -166,7 +175,7 @@ def _field(
         element.classes("tk-cell")
     if right:
         element.classes("tk-right")
-    return Field(element, text, commit, needed, shown)
+    return Field(element, text, commit, needed, shown, enter=not lines)
 
 
 def text_field(
@@ -180,11 +189,13 @@ def text_field(
     bare: bool = False,
     suggest: Sequence[str] = (),
     offers: Sequence[tuple[str, str]] = (),
+    lines: bool = False,
 ) -> Field:
     """A field for text. ``on_change`` returns ``False`` to refuse what was typed, which puts
     the old text back. A ``bare`` field has no label above it; ``suggest`` are words the
     field completes while typing, ``offers`` a list it shows while it has the focus (see
-    :mod:`~testerkit.ui.editor.offers`)."""
+    :mod:`~testerkit.ui.editor.offers`). With ``lines`` the field takes several lines, for a text
+    that has them."""
 
     def commit(text: str) -> bool:
         return on_change(text) is not False
@@ -200,6 +211,7 @@ def text_field(
             cell=cell,
             right=False,
             bare=bare,
+            lines=lines,
         )
     if box is not None:
         offering(field, box, offers)
@@ -329,12 +341,15 @@ class Segmented:
         value: str,
         options: Mapping[str, str],
         on_change: Callable[[str], Any],
+        *,
+        bare: bool = False,
     ) -> None:
         self.value = value
         self._on_change = on_change
         self.buttons: dict[str, ui.element] = {}
         with ui.element("div").classes("tk-f"):
-            ui.label(label).classes("tk-lb")
+            if not bare:
+                ui.label(label).classes("tk-lb")
             group = ui.element("div").classes("tk-seg")
             group.props["role"] = "group"
             group.props["aria-label"] = label
@@ -369,6 +384,9 @@ def segmented(
     value: str,
     options: Mapping[str, str],
     on_change: Callable[[str], Any],
+    *,
+    bare: bool = False,
 ) -> Segmented:
-    """A segmented choice; ``options`` maps each value to its wording."""
-    return Segmented(label, value, options, on_change)
+    """A segmented choice; ``options`` maps each value to its wording. A ``bare`` one shows no
+    label above it."""
+    return Segmented(label, value, options, on_change, bare=bare)

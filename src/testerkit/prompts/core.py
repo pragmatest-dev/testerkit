@@ -1097,7 +1097,9 @@ def auto_answer(config: PromptConfig, stand_in: Any = NO_STAND_IN) -> Any:
     if config.prompt_type == "choice" and stand_in not in (config.choices or []):
         raise ConfigError(
             field=step.name if step is not None else None,
-            problem=f"{owner}: the stand-in answer {stand_in!r} is not one of the prompt's choices",
+            problem=(
+                f"{owner}: the stand-in answer {stand_in!r} is not one of the question's choices"
+            ),
             fix=f"use one of: {', '.join(config.choices or [])}",
         )
     if config.prompt_type == "number":

@@ -183,6 +183,13 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   deleted, with every reference following in one undo step. New makes a sequence with no steps. The kit
   gained an add list, drag and drop between rows, a column left of the list, and an Add button on a folding
   heading. The column shows from 1360 px of window width, not the mockup's 1180: the app's sidebar takes 240.
+- 2026-12-26: package 5 corrected: a field offers its params and earlier answers itself, the With column
+  shows whole tags and a count of the rest, a number with a leading zero is text, and messages show a word
+  in backticks in the mono style.
+- 2026-12-26: package 8 built: the Question tab. A question with no text and a judged question with an
+  empty limit are refused by the model. The list says "judged by its answer" and shows no numbers, as the
+  mockup does. The kit gained a text field of several lines, a segmented choice without a label and reading
+  a typed list of words.
 
 ## Log
 

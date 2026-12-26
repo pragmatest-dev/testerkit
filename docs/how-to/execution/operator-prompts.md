@@ -92,7 +92,7 @@ steps:
 
 A prompt step takes `name`, `prompt`, `params`, `sweeps`, `requires`, `on_fail`, `description`, `level`, `auto_answer` and `skip` (`true` or a reason). See [Sequences](sequences.md#flow-control) for `requires:` and `on_fail:`.
 
-The prompt takes `message`, `prompt_type`, `choices`, `timeout_seconds`, `unit` and `limit`. A `choice` prompt must list its `choices`, and `unit` must be a known unit symbol.
+The prompt takes `message`, `prompt_type`, `choices`, `timeout_seconds`, `unit` and `limit`. The `message` must have text, a `choice` prompt must list its `choices`, and `unit` must be a known unit symbol. The [sequence editor](../../reference/operator-ui/sequences.md#question) sets the text, the kind of answer, the choices and what is right.
 
 **Fill the message from params.** A `{name}` in the message fills from the step's own `params:` or sweep values. The filled text is what the operator sees; the run's step row keeps the message as written, and the values are the vector's inputs. A `{name}` that is not a param or sweep key of the step is a load error. Write `{{` and `}}` for literal braces.
 
@@ -136,6 +136,7 @@ A `limit:` on the prompt takes the same keys as a [`limits:` entry](limits.md): 
 - A **number** answer is also recorded as a measurement, named by the step's name (or the `prompts:` key when a test asks), and a miss raises a limit failure like `verify` does. A whole-number answer from a custom prompt handler is judged the same way.
 - A **choice** or **text** answer is compared with `comparator: EQ` (the default) or `NE` against a text `nominal`. When the prompt has `choices`, the `nominal` must be one of them. A text answer is not a measurement. A `low`, `high` or tolerance on a choice or text prompt is a load error, because it could not judge the answer.
 - A **confirm** prompt takes no `limit:`.
+- A `limit:` with nothing to judge by, such as `{}`, is a load error: give the right answer or a bound, or drop `limit:`.
 
 ```yaml
 # sequences/bringup.yaml (under steps:)

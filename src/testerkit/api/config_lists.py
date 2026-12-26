@@ -271,7 +271,7 @@ def _assume_code(
     for layer in (owner, step):
         for name, prompt in layer.prompts.items():
             if prompt is None:
-                code.prompts[name] = PromptConfig(message="")
+                code.prompts[name] = PromptConfig(message="-")  # only its name is used
     for name, value in step.params.items():
         if value is None:
             code.params[name] = None

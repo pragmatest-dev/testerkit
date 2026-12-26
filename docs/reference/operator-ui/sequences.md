@@ -67,7 +67,8 @@ with its number of vectors. Two or more params show as one count, such as `4 par
 tags that do not fit in the column are counted as `+2`; hover over either for the text. On a phone a step with several measurements says how many
 there are and how many have no limit. The first line is the whole sequence. Picking a
 step opens it in the panel. A test, an action, a call step and the whole sequence have
-**Params**, **Properties** and **YAML**; a question has **Properties** and **YAML**. A
+**Params**, **Properties** and **YAML**; a question has **Question** in the place of
+**Params**. A
 sequence with no step shows **Add the first step** in place of the three headings.
 
 ### Adding steps
@@ -87,8 +88,8 @@ and **used** marks what the sequence already runs. The new step is named after w
 runs, with `_2`, `_3` and so on when the name is taken; a test such as `test_3v3_rail`
 keeps the whole function name, because a step name starts with no digit. It goes after the
 picked step of that section, else at the section's end. In a new file, `setup:` is written
-before `steps:` and `cleanup:` after it. A question starts as a confirm with an empty
-message: write the message in the file before you run it.
+before `steps:` and `cleanup:` after it. A question starts as a confirm with no text,
+which holds **Save** until you write it.
 
 ### Ordering, renaming and removing
 
@@ -145,6 +146,28 @@ param named after an argument with a default starts with that value; any other i
 once you type its value. A step uses the param when you type its name in the step's field, or pick it there.
 **Remove** is refused while anything uses the param.
 
+### Question
+
+The first field is the text the operator is asked; a `{name}` in it is filled from the
+step's params and sweeps. Under it you pick the kind of answer:
+
+| Kind | What else you set |
+|---|---|
+| **Confirm** | nothing: there is no answer to judge |
+| **Choose** | **Choices**, typed with commas between them, in the order the operator sees them; a choice written twice is kept once. **Judge it?** and the **Right answer**, one of the choices |
+| **Number** | **Unit**. **Judge it?** and **Low**, **High** or both |
+| **Text** | nothing: the answer is recorded. A right answer written in the file is shown |
+
+Changing the kind drops what the new kind cannot have; the note names it, and **Undo**
+brings it back. A choice such as `off`, `yes` or `007` stays text. A limit that these
+fields cannot hold, such as a nominal with a tolerance, a `characteristic:` or `NE`, shows
+**Judged by the limit in the file.** or the answer itself, and is edited in the file, as
+are the stand-in answer (`auto_answer:`) and the timeout.
+
+A question with no text, a choice question with no choices, and a judged question with no
+right answer or no limit are problems and hold **Save**. So is a `low` above `high`, and
+a stand-in answer that no longer fits the question.
+
 ### Properties
 
 | Picked | What you set in Properties |
@@ -156,8 +179,8 @@ Choosing **default** takes the setting out of the file and names the value then 
 Connections are offered from the project's fixtures, and roles from its stations. What the
 file states and the panel has no field for is listed under **Also in the file**.
 
-The editor shows measurements, limits, sweeps and the text of questions without changing
-them: edit the file for those.
+The editor shows measurements, their limits and sweeps without changing them: edit the
+file for those.
 
 **Limits.** Blue numbers come from the part. A sequence names no part, so numbers are shown
 only when every part with that spec gives the same; otherwise the line says **from the

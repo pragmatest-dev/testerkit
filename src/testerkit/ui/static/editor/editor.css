@@ -347,6 +347,8 @@ body.tk-editor .tk-h3{font:700 13px var(--disp)}
 
 /* one param: its name, its value and, where there are questions, their answers */
 body.tk-editor .tk-arg{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;align-items:center;width:100%;min-height:32px}
+body.tk-editor .tk-inp.tk-lines .q-field__control{height:auto}
+body.tk-editor .tk-inp.tk-lines textarea{min-height:52px;line-height:1.45}
 body.tk-editor .tk-offering{position:relative;width:100%;min-width:0}
 body.tk-editor .tk-offers{display:none;position:absolute;left:0;right:0;top:100%;z-index:30;max-height:220px;overflow-y:auto;padding:3px;background:var(--raise);border:1px solid var(--line2);border-radius:8px;box-shadow:var(--shadow)}
 body.tk-editor .tk-open>.tk-offers{display:block}

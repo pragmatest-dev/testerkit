@@ -1014,6 +1014,34 @@ class FixtureDefinition(BaseModel):
         return len(self.sites) > 1
 
 
+def _check_text(message: Any) -> None:
+    """A question without text can never be answered rightly (Y262)."""
+    if message is None or (isinstance(message, str) and not message.strip()):
+        raise ConfigError(
+            field="message",
+            problem="the question has no text",
+            fix="write what the operator is asked under `message:`",
+        )
+
+
+def _check_judged(prompt_type: Any, limit: dict[str, Any]) -> None:
+    """A question that is judged says what it is judged by."""
+    if set(limit) - {"unit", "comparator"}:
+        return
+    if prompt_type in ("choice", "text"):
+        raise ConfigError(
+            field="limit",
+            problem="the question is judged but has no right answer",
+            fix="give `limit: {nominal: <answer>}`, or drop `limit:`",
+        )
+    if prompt_type == "number":
+        raise ConfigError(
+            field="limit",
+            problem="the question is judged but its limit is empty",
+            fix="give `low:` or `high:`, or drop `limit:`",
+        )
+
+
 class PromptConfig(BaseModel):
     """Configuration for operator prompts.
 
@@ -1050,8 +1078,9 @@ class PromptConfig(BaseModel):
     @classmethod
     def _shape(cls, data: Any) -> Any:
         if isinstance(data, str):
-            return {"message": data}
+            data = {"message": data}
         if isinstance(data, dict):
+            _check_text(data.get("message"))
             if data.get("prompt_type") == "input":
                 raise ConfigError(
                     field="prompt_type",
@@ -1059,6 +1088,8 @@ class PromptConfig(BaseModel):
                     fix="use `text`",
                 )
             limit = data.get("limit")
+            if isinstance(limit, dict):
+                _check_judged(data.get("prompt_type"), limit)
             if isinstance(limit, dict) and "unit" not in limit and data.get("unit"):
                 return {**data, "limit": {**limit, "unit": data["unit"]}}
         return data
@@ -1068,7 +1099,7 @@ class PromptConfig(BaseModel):
         if self.prompt_type == "choice" and not self.choices:
             raise ConfigError(
                 field="choices",
-                problem="a choice prompt has nothing to choose from",
+                problem="a choice question has nothing to choose from",
                 fix="list the options under `choices:`",
             )
         limit = self.limit
@@ -1077,28 +1108,28 @@ class PromptConfig(BaseModel):
         if self.prompt_type == "confirm":
             raise ConfigError(
                 field="limit",
-                problem="a confirm prompt has no answer to judge",
-                fix="drop `limit:`, or make the prompt a `number`, `choice` or `text` prompt",
+                problem="a confirm question has no answer to judge",
+                fix="drop `limit:`, or make the question a `number`, `choice` or `text` one",
             )
         if self.prompt_type in ("choice", "text") and not isinstance(limit.nominal, str):
             raise ConfigError(
                 field="limit",
-                problem=f"a {self.prompt_type} prompt is judged by a text `nominal` "
+                problem=f"a {self.prompt_type} question is judged by a text `nominal` "
                 "(with comparator EQ or NE), not by `low` / `high` / tolerance",
-                fix="give `limit: {nominal: <answer>}`, or make the prompt a `number` prompt",
+                fix="give `limit: {nominal: <answer>}`, or make the question a `number` one",
             )
         if not isinstance(limit.nominal, str):
             return self
         if self.prompt_type not in ("choice", "text"):
             raise ConfigError(
                 field="limit.nominal",
-                problem=f"a text nominal ({limit.nominal!r}) only judges a choice or text prompt",
-                fix="give a number prompt numeric `low` / `high`",
+                problem=f"a text nominal ({limit.nominal!r}) only judges a choice or text question",
+                fix="give a number question numeric `low` / `high`",
             )
         if self.choices and limit.nominal not in self.choices:
             raise ConfigError(
                 field="limit.nominal",
-                problem=f"`{limit.nominal}` is not one of the prompt's choices",
+                problem=f"`{limit.nominal}` is not one of the question's choices",
                 fix=f"use one of: {', '.join(self.choices)}",
             )
         return self

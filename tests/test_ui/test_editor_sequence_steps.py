@@ -327,6 +327,8 @@ def test_an_empty_sequence_becomes_one_that_validates(tmp_path: Path) -> None:
     content = _content(ws)
     assert list(content) == ["steps", "setup", "cleanup"]
     assert content["steps"][1]["prompt"] == {"message": "", "prompt_type": "confirm"}
+    assert [p.problem for p in ws.check().problems] == ["the question has no text"]
+    _editor(ws).ask_text("question", "Ready?")
     assert not ws.check().problems
     ws.save()
     assert load_sequence(tmp_path / "sequences/seq.yaml").main_word == "steps"

@@ -16,15 +16,23 @@ from testerkit.execution.sequence import StepVectors, StepWarning
 from testerkit.store import definition_path, scan_sequences
 from testerkit.ui.editor import session
 from testerkit.ui.editor.addlist import AddGroup, AddItem, AddList, add_sheet
-from testerkit.ui.editor.controls import button, choice, number_field, picker, text_field
+from testerkit.ui.editor.controls import (
+    Field,
+    button,
+    choice,
+    number_field,
+    picker,
+    segmented,
+    text_field,
+)
 from testerkit.ui.editor.drag import Drop, draggable, on_drag, zone, zone_row
 from testerkit.ui.editor.elements import el, fold_line, hit, unmarked, why
 from testerkit.ui.editor.fit import more_chip
 from testerkit.ui.editor.icons import icon_svg
 from testerkit.ui.editor.page import EditorPage, open_page
-from testerkit.ui.editor.values import as_map, count_text
+from testerkit.ui.editor.values import UNITS, as_map, count_text, unit_text
 from testerkit.ui.pages.sequences import editor_data as data
-from testerkit.ui.pages.sequences import library, params
+from testerkit.ui.pages.sequences import library, params, question
 
 _GROUPS = {"test": "Tests", "action": "Actions", "call": "Sequences", "prompt": "Operator"}
 _RUNS = {"test": "Test", "action": "Action", "call": "Sequence"}
@@ -54,6 +62,8 @@ class SequenceEditorPage(EditorPage):
         self.broken_now = False
         self.warnings: dict[str, list[str]] = {}
         self.left: dict[str, list[str]] = {}
+        self.faults: dict[str, dict[str, str]] = {}
+        """What the check says of one field of a question, by step and field."""
         self.ticked: set[str] = set()
         self.offers: dict[str, library.Offer] = {}
         """What can be added, by ``kind|ref``."""
@@ -88,12 +98,15 @@ class SequenceEditorPage(EditorPage):
         self.counts = {count.step: count for count in answer.vectors.get(file, [])}
         here = [p for p in answer.problems if p.file == file]
         self.broken_now = bool(here)
-        self.left, self.warnings = {}, {}
+        self.left, self.warnings, self.faults = {}, {}, {}
         for problem in here:
             step = self.sequence.at(problem.field or "")
             fix = problem.fix or ""
             said = f"{problem.problem}. {fix[:1].upper()}{fix[1:]}".strip()
             self.left.setdefault(step, []).append(said)
+            field = (problem.field or "").partition(".prompt.")[2].partition(".")[0]
+            if field:
+                self.faults.setdefault(step, {})[field] = said
         found: dict[str, list[StepWarning]] = {}
         for warning in answer.warnings.get(file, []):
             found.setdefault(warning.step.partition("/")[0], []).append(warning)
@@ -500,8 +513,10 @@ class SequenceEditorPage(EditorPage):
                 self.new_param,
             )
         step = sequence.steps[name]
+        asked = sequence.rows[name].kind == "prompt"
         return (
             sequence.rows[name].model_dump_json(),
+            question.question_of(sequence, name).model_dump_json() if asked else "",
             params.step_params(sequence, name).model_dump_json(),
             tuple(as_map(sequence.all.get("params"))),
             str(sequence.names),
@@ -517,7 +532,7 @@ class SequenceEditorPage(EditorPage):
         name = key.partition("|")[2]
         if name:
             row = self.sequence.rows[name]
-            tabs = [] if row.kind == "prompt" else [("in", "Params")]
+            tabs = [("in", "Question" if row.kind == "prompt" else "Params")]
             bodies = self.show(
                 name,
                 [*tabs, ("prop", "Properties")],
@@ -525,8 +540,10 @@ class SequenceEditorPage(EditorPage):
                 lambda text: self._rename(name, text),
             )
             self._panel_buttons(name)
-            if tabs:
-                with bodies["in"]:
+            with bodies["in"]:
+                if row.kind == "prompt":
+                    self._question_panel(row)
+                else:
                     self._params_panel(row)
             with bodies["prop"]:
                 self._step_panel(row)
@@ -583,15 +600,18 @@ class SequenceEditorPage(EditorPage):
         choice(_RUNS[kind], token, options, lambda value: self._swap(row.name, value))
         why(ref).classes("tk-mono")
 
-    def _notes(self, name: str) -> None:
-        """What the check says of the item, above its fields."""
+    def _notes(self, name: str, *, at_fields: bool = True) -> None:
+        """What the check says of the item, above its fields. Without ``at_fields``, not what
+        is said at one of them."""
         box = el("div", "tk-notes")
 
         def sync() -> None:
             box.clear()
+            below = [] if at_fields else list(self.faults.get(name, {}).values())
             with box:
                 for text in [*self.left.get(name, []), *self.warnings.get(name, [])]:
-                    why(text).classes("tk-warn")
+                    if text not in below:
+                        why(text).classes("tk-warn")
 
         self.on_panel(sync)
 
@@ -699,6 +719,103 @@ class SequenceEditorPage(EditorPage):
                 for line in measure.by_part:
                     why(line).classes("tk-indent")
         self._also(name)
+
+    # -- questions -------------------------------------------------------------
+
+    def _question_panel(self, row: data.Row) -> None:
+        name = row.name
+        asked = question.question_of(self.sequence, name)
+        self._notes(name, at_fields=False)
+
+        def field_of(key: str, field: Field | None, needed: bool) -> None:
+            """Mark the field when something is missing, and say what the check says of it."""
+            line = el("div", "tk-notes")
+
+            def sync() -> None:
+                found = self.faults.get(name, {}).get(key)
+                if field is not None:
+                    field.set_needed(needed or found is not None)
+                line.clear()
+                with line:
+                    if found:
+                        why(found).classes("tk-warn")
+
+            self.on_panel(sync)
+
+        text = text_field(
+            "Question",
+            asked.message,
+            lambda v: self.apply(lambda e: e.ask_text(name, v)),
+            placeholder="What should the operator do?",
+            bare=True,
+            lines="\n" in asked.message,
+        )
+        field_of("message", text, not asked.message.strip())
+        segmented(
+            "Answer",
+            asked.kind,
+            question.KINDS,
+            lambda kind: self.apply(lambda e: e.ask_kind(name, kind)),
+            bare=True,
+        )
+        if asked.kind == "choice":
+            choices = text_field(
+                "Choices",
+                asked.choices_text,
+                lambda v: self.apply(lambda e: e.ask_choices(name, v)),
+                placeholder="green, amber, off",
+            )
+            field_of("choices", choices, not asked.choices)
+        if asked.kind in ("confirm", "text"):
+            why(asked.judged_text or "Recorded, not judged.")
+            field_of("limit", None, False)
+            return
+        with el("div", "tk-row2"):
+            if asked.kind == "number":
+                units = {"": "none", **{u: unit_text(u) for u in UNITS}}
+                choice(
+                    "Unit",
+                    asked.unit,
+                    units,
+                    lambda u: self.apply(lambda e: e.ask_unit(name, u)),
+                )
+            if asked.editable:
+                segmented(
+                    "Judge it?",
+                    "yes" if asked.judged else "no",
+                    {"no": "No", "yes": "Yes"},
+                    lambda v: self.apply(lambda e: e.ask_judged(name, v == "yes")),
+                )
+            if asked.editable and asked.judged and asked.kind == "choice":
+                choice(
+                    "Right answer",
+                    asked.right,
+                    {"": "Pick one", **{c: c for c in asked.choices}},
+                    lambda c: self.apply(lambda e: e.ask_right(name, c)),
+                    needed=not asked.right,
+                )
+        if not asked.editable:
+            why(asked.judged_text)
+        bounds: list[Field] = []
+        if asked.editable and asked.judged and asked.kind == "number":
+            with el("div", "tk-row2"):
+                for side, label, value in (("low", "Low", asked.low), ("high", "High", asked.high)):
+                    bounds.append(
+                        number_field(
+                            label,
+                            value,
+                            lambda v, side=side: self.apply(lambda e: e.ask_bound(name, side, v)),
+                            self.frame.note.refused,
+                        )
+                    )
+        empty = asked.low is None and asked.high is None
+        field_of("limit", None, False)
+
+        def mark() -> None:
+            for field in bounds:
+                field.set_needed(empty or "limit" in self.faults.get(name, {}))
+
+        self.on_panel(mark)
 
     # -- params ----------------------------------------------------------------
 

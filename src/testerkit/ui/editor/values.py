@@ -131,6 +131,30 @@ def as_typed(value: Any, taken: Collection[str] = ()) -> str:
     return f"{quote}{value}{quote}"
 
 
+def typed_words(text: str) -> list[str]:
+    """The words of a comma separated text, quotes taken off; empty ones are left out."""
+    found = []
+    for item in _items(text):
+        word = item.strip()
+        if len(word) > 1 and word[0] == word[-1] and word[0] in "\"'":
+            word = word[1:-1]
+        if word:
+            found.append(word)
+    return found
+
+
+def words_text(words: list[str]) -> str:
+    """Words as they can be typed again, those that hold a comma or a quote in quotes."""
+    said = []
+    for word in words:
+        if word == word.strip() and not set(word) & set(",[]\"'"):
+            said.append(word)
+        else:
+            quote = "'" if '"' in word else '"'
+            said.append(f"{quote}{word}{quote}")
+    return ", ".join(said)
+
+
 def count_text(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
 

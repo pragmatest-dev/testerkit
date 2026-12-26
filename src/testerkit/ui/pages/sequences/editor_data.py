@@ -45,9 +45,10 @@ from testerkit.ui.editor.values import (
     count_text,
     plain,
     typed,
+    typed_words,
     unit_text,
 )
-from testerkit.ui.pages.sequences import params
+from testerkit.ui.pages.sequences import params, question
 from testerkit.ui.pages.sequences.library import Offer
 from testerkit.ui.pages.sequences.references import (
     Fits,
@@ -276,7 +277,7 @@ class Sequence:
         nothing = {
             "action": "does something, judges nothing",
             "call": f"runs {runs}, which has its own limits",
-            "prompt": "judged by its answer" if prompt.get("limit") else "asks the operator",
+            "prompt": "judged by its answer" if "limit" in prompt else "asks the operator",
         }.get(_SHOWN_KINDS[kind], "")
         if kind == "test":
             measures = self._measures(step, runs, code)
@@ -532,9 +533,10 @@ class Sequence:
         lines += [f"retry {k}: {_flow(retry[k])}" for k in ("delay", "when") if k in retry]
         if row.kind == "prompt":
             prompt = as_map(step.get("prompt"))
-            lines += [
-                f"{k}: {_flow(prompt[k])}" for k in ("timeout_seconds", "limit") if k in prompt
-            ]
+            asked = question.question_of(self, name)
+            shown = asked.editable or asked.judged_text.endswith("Set in the file.")
+            keys = ("timeout_seconds",) if shown else ("timeout_seconds", "limit")
+            lines += [f"{k}: {_flow(prompt[k])}" for k in keys if k in prompt]
             lines += [f"{k}: {_flow(step[k])}" for k in ("level", "auto_answer") if k in step]
         if row.section == "cleanup":
             hidden = ("on_fail", "on_error", "requires")
@@ -830,6 +832,114 @@ class Editor(FileEditor):
         held = as_map(self.own.get("params"))
         place = ("params",) if len(held) == 1 else ("params", name)
         self.commit(f"Removed {name}", [self._remove(place)])
+
+    # -- questions
+
+    def _ask(self, step: str, label: str, change: Callable[[dict[str, Any]], None]) -> None:
+        """Change a step's question. The one-line form stays while only the text changes."""
+        path, own = self._at(step)
+        held = own.get("prompt")
+        was = question.written(own)
+        now = copy.deepcopy(was)
+        change(now)
+        if now == was:
+            return
+        place = (*path, "prompt")
+        edits: list[Edit]
+        if not isinstance(held, str):
+            edits = self.merge(place, was, now)
+        else:
+            edits = [self._set(place, now["message"] if set(now) == {"message"} else now)]
+        self.commit(label, edits)
+
+    def ask_text(self, step: str, text: str) -> None:
+        self._ask(step, f"{step}: question changed", lambda q: q.update(message=text))
+
+    def ask_kind(self, step: str, kind: str) -> None:
+        """Make the question one of another kind, and say what that kind cannot keep."""
+        found = question.written(self._at(step)[1])
+        if kind == str(found.get("prompt_type") or "confirm"):
+            return
+        now, dropped = question.kind_change(found, kind)
+        label = f"Answer: {question.KINDS[kind].lower()}"
+        if dropped:
+            label += f". Dropped: {', '.join(dropped)}"
+
+        def change(asked: dict[str, Any]) -> None:
+            asked.clear()
+            asked.update(now)
+
+        self._ask(step, label, change)
+
+    def ask_choices(self, step: str, text: str) -> None:
+        """Set the choices, each once; a right answer that is none of them goes."""
+        typed_in = typed_words(text)
+        choices = list(dict.fromkeys(typed_in))
+        said = ["Choices changed"]
+        limit = as_map(question.written(self._at(step)[1]).get("limit"))
+        gone = "nominal" in limit and limit["nominal"] not in choices
+        if gone:
+            said.append("Dropped: right answer")
+        if len(choices) < len(typed_in):
+            said.append("The same choice is kept once")
+
+        def change(asked: dict[str, Any]) -> None:
+            if choices:
+                asked["choices"] = choices
+            else:
+                asked.pop("choices", None)
+            if gone:
+                del asked["limit"]["nominal"]
+
+        self._ask(step, ". ".join(said), change)
+
+    def ask_unit(self, step: str, unit: str) -> None:
+        def change(asked: dict[str, Any]) -> None:
+            limit = as_map(asked.get("limit"))
+            if unit == str(asked.get("unit") or limit.get("unit") or ""):
+                return
+            limit.pop("unit", None)  # the question's unit is the limit's
+            if unit:
+                asked["unit"] = unit
+            else:
+                asked.pop("unit", None)
+
+        self._ask(step, f"{step}: unit changed", change)
+
+    def ask_judged(self, step: str, judged: bool) -> None:
+        """A limit, empty until it is filled in, or none."""
+
+        def change(asked: dict[str, Any]) -> None:
+            if not judged:
+                asked.pop("limit", None)
+            elif "limit" not in asked:
+                asked["limit"] = {}
+
+        said = "judged" if judged else "only recorded"
+        self._ask(step, f"{step}: the answer is {said}", change)
+
+    def ask_bound(self, step: str, side: str, value: float | None) -> None:
+        def change(asked: dict[str, Any]) -> None:
+            limit = dict(as_map(asked.get("limit")))
+            if value is None:
+                limit.pop(side, None)
+            else:
+                limit[side] = int(value) if float(value).is_integer() else value
+            if "limit" in asked or limit:
+                asked["limit"] = limit
+
+        self._ask(step, f"{step}: limit changed", change)
+
+    def ask_right(self, step: str, answer: str) -> None:
+        def change(asked: dict[str, Any]) -> None:
+            limit = dict(as_map(asked.get("limit")))
+            if answer:
+                limit["nominal"] = answer
+            else:
+                limit.pop("nominal", None)
+            asked["limit"] = limit
+
+        self._ask(step, f"{step}: right answer changed", change)
 
     # -- the steps themselves
 
