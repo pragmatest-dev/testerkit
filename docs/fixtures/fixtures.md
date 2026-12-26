@@ -10,7 +10,7 @@ pytest uses the same word for something else. A [pytest fixture](https://docs.py
 
 ## Fixture file
 
-Fixture files are in the project's `fixtures/` folder. The file name without `.yaml` is the name of the fixture. This one is from the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), which simulates its instruments:
+Fixture files are in the project's `fixtures/` folder. The file name without `.yaml` is the name of the fixture. This one is from the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), whose instruments are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values:
 
 ```yaml
 # fixtures/buck_3v3_bench.yaml

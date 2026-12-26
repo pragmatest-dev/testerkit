@@ -35,7 +35,7 @@ steps:
 
 `bench` is the station in `stations/bench.yaml`. `board_fixture` is a file you write [below](#fixture-and-calibration). If you use no fixture, leave out `fixture`, `fixture_serial_recorded` and the fixture file.
 
-Remove simulated instruments from what this profile runs: `mock_instruments: true` in `testerkit.yaml` or the profile, `mock: true` in the station file, and `mocks:` on a step. Leave out `--auto-confirm` and `auto_confirm: true` too, which answer the operator's questions automatically. With [any of these](policies.md#mocks-and-auto-confirm), the run doesn't start, or it stops at the step that asks for the simulated instrument.
+Remove [mocks](../stations/mocks.md), which take the place of instruments and return preset values, from what this profile runs: `mock_instruments: true` in `testerkit.yaml` or the profile, `mock: true` in the station file, and `mocks:` on a step. Leave out `--auto-confirm` and `auto_confirm: true` too, which answer the operator's questions automatically. With [any of these](policies.md#mocks-and-auto-confirm), the run doesn't start, or it stops at the step that asks for the mock.
 
 ## Unit serial numbers
 
@@ -164,7 +164,7 @@ When the rehearsal passes, leave out `--rehearse` and give each unit's own seria
 |---|---|
 | The phase is declared, with the policies you want | [Set up a phase](set-up-a-phase.md) |
 | A profile names the phase, the station and the fixture | [Write a profile](write-a-profile.md) |
-| No simulated instruments or automatic answers | [Mocks and auto-confirm](policies.md#mocks-and-auto-confirm) |
+| No mocks or automatic answers | [Mocks and auto-confirm](policies.md#mocks-and-auto-confirm) |
 | You know where the unit's serial number comes from | [Unit identity](../runs/unit-identity.md) |
 | Required inputs are listed | [Required inputs](../runs/required-inputs.md) |
 | The fixture is marked `serialized: true` | [Wire a fixture](../fixtures/wire-a-fixture.md) |

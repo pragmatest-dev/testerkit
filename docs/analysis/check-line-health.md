@@ -2,7 +2,7 @@
 
 At the end you have today's yield beside that of earlier days, and know what fails most and which readings are close to a limit. You need saved runs of a line. [Metrics](metrics.md) explains what is counted.
 
-The example is a line that tested ten boards, two of them twice, with simulated instruments. The commands only read saved results and don't touch the bench.
+The example is a line that tested ten boards, two of them twice, without real instruments. The commands only read saved results and don't touch the bench.
 
 ## Phase and dates
 

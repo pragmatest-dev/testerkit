@@ -60,7 +60,7 @@ What each word means in TesterKit, and the page that explains it.
 | MCP server | the program that gives an AI assistant TesterKit's tools | [MCP server](../ai-agents/mcp-server.md) |
 | Measurement | a number saved under a name, with its outcome and, when given, its unit and limit | [Measurements](../tests/measurements.md) |
 | Metric | a number calculated from many saved runs | [Metrics](../analysis/metrics.md) |
-| Mock | a simulated instrument: an object that takes the place of a driver and returns the values you gave it | [Mocks](../stations/mocks.md) |
+| Mock | an object that takes the place of a driver and returns the values you gave it | [Mocks](../stations/mocks.md) |
 | Outcome | the word TesterKit saves for how a test ended, such as `failed` or `errored` | [Outcomes](../runs/outcomes.md) |
 | Output | another value the test records without a limit, such as a room temperature or a waveform | [Inputs and outputs](../tests/inputs-and-outputs.md) |
 | Parameter | a named value that a sequence gives to its steps | [Parameters](../sequences/parameters.md) |

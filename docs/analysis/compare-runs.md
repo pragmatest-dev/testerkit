@@ -2,7 +2,7 @@
 
 At the end you know what differs between two runs: a reading, a limit, a step or the configuration. You need the IDs of both; [Find a run](find-a-run.md) shows how to get them.
 
-The two examples are of a power board tested with simulated instruments. In the first, a board passed and later failed. In the second, a multimeter stopped replying.
+The two examples are of a power board tested without real instruments. In the first, a board passed and later failed. In the second, a multimeter stopped replying.
 
 ## Run pages
 

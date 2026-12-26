@@ -6,7 +6,7 @@ You don't need this for numbers, texts and waveforms: those are saved in the oth
 
 ## File
 
-The [`10-artifacts-and-byte-streams` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/10-artifacts-and-byte-streams) saves files in one test. Its power supply is simulated.
+The [`10-artifacts-and-byte-streams` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/10-artifacts-and-byte-streams) saves files in one test. A class in the example stands in for the power supply.
 
 ```python
 # tests/test_burn_in.py (excerpt)

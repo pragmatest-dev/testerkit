@@ -117,7 +117,7 @@ test.add_output_callbacks(save_to_testerkit)
 test.execute(test_start=lambda: "SN001")
 ```
 
-The plug is simulated, so the script reaches no instrument. Install OpenHTF and TesterKit in the same Python environment, [set up the phase `production`](../profiles/set-up-a-phase.md), and start the script in the folder of your TesterKit project. `testerkit runs` lists the run with its ID, and `testerkit show <run id>` prints, among other lines:
+The plug is a stand-in class, so the script reaches no instrument. Install OpenHTF and TesterKit in the same Python environment, [set up the phase `production`](../profiles/set-up-a-phase.md), and start the script in the folder of your TesterKit project. `testerkit runs` lists the run with its ID, and `testerkit show <run id>` prints, among other lines:
 
 ```text
   UUT Serial: SN001

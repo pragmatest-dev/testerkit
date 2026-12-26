@@ -2,7 +2,7 @@
 
 At the end of this page, a step of your [sequence](../sequences/sequences.md) loads firmware with your chip vendor's command line tool, saves the tool's log and checks the version the board reports.
 
-The files go into a copy of the [`04-sequence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/04-sequence), which simulates its instruments. If your boards arrive programmed, keep only the version check.
+The files go into a copy of the [`04-sequence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/04-sequence), whose instruments are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. If your boards arrive programmed, keep only the version check.
 
 ## Step
 
@@ -60,7 +60,7 @@ def test_program(observe, tmp_path, image, version) -> None:
 
 Because it judges the version, it is a test. An [action](../sequences/actions.md) is for steps without a verdict and warns if it judges.
 
-**`--mock-instruments` doesn't replace the tool.** It simulates instruments only, so a connected board is programmed also in a simulated run.
+**`--mock-instruments` doesn't replace the tool.** It replaces instruments only, so a connected board is programmed also in a run with mocks.
 
 ## Step position
 

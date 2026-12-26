@@ -52,7 +52,7 @@ With [`--pdb`](https://docs.pytest.org/en/stable/how-to/failures.html#using-pyth
 pytest --pdb sequences/board_check.yaml::rail
 ```
 
-With `measure_dc_voltage=3.05` for the simulated multimeter in `conftest.py`:
+With `measure_dc_voltage=3.05` for the example's [mock](../stations/mocks.md) multimeter in `conftest.py`:
 
 ```text
 E   testerkit.execution.verify.LimitFailure: v_rail = 3.05 V fails limit 3.2 ≤ v_rail ≤ 3.4 V

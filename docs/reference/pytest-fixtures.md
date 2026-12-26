@@ -4,7 +4,7 @@ Every [pytest fixture](https://docs.pytest.org/en/stable/explanation/fixtures.ht
 
 **Scope** says how long pytest keeps the value: *test* is made again for each test, *session* is made once for the whole pytest run.
 
-The outputs on this page come from a project with the [station](../stations/stations.md), part and fixture files of the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), where `mock_instruments: true` in `testerkit.yaml` simulates the instruments.
+The outputs on this page come from a project with the [station](../stations/stations.md), part and fixture files of the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), where `mock_instruments: true` in `testerkit.yaml` replaces the instruments with [mocks](../stations/mocks.md).
 
 ## Recording
 
@@ -76,7 +76,7 @@ See [Sweeps](../tests/sweeps.md).
 
 ### Role fixtures
 
-For each [role](../stations/roles.md) in the station file, a fixture with the role's name, such as `dmm` or `psu`. Scope: session. It returns your driver, connected, or a simulated one. See [Instruments](../stations/instruments.md).
+For each [role](../stations/roles.md) in the station file, a fixture with the role's name, such as `dmm` or `psu`. Scope: session. It returns your driver, connected, or a mock. See [Instruments](../stations/instruments.md).
 
 ### `instrument`
 
@@ -104,7 +104,7 @@ A dictionary of role to a record of the instrument: `role`, `driver`, `resource_
 
 ### `mock_instruments`
 
-`True` when the run simulates its instruments, otherwise `False`. Scope: session. See [Mocks](../stations/mocks.md).
+`True` when the run uses mock instruments, otherwise `False`. Scope: session. See [Mocks](../stations/mocks.md).
 
 ## Unit and part
 

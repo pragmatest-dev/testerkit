@@ -17,7 +17,7 @@ TesterKit saves the phase with each [run](../runs/runs.md), the results of testi
 
 ## Phase policies
 
-Results within a phase can only be compared if its runs met the same conditions. A production result made with a simulated meter says nothing about the board.
+Results within a phase can only be compared if its runs met the same conditions. A production result made with a [mock](../stations/mocks.md) meter, which returns preset values, says nothing about the board.
 
 So a phase can have [policies](policies.md): a policy is one thing the phase requires of every run. For example, a phase can require a serial number. If you start a run without one, TesterKit asks for it, and doesn't start the run until it has one.
 
@@ -31,7 +31,7 @@ So `development` differs from the phases you add:
 
 - **It is built in, and the default.** If nothing names a phase, the run is saved as `development`. The first `pytest` run needs no setup.
 - **It starts with no policies.** You can turn some on, one by one.
-- **It is the only phase with simulation.** [Mocks and automatic answers](policies.md#mocks-and-auto-confirm) work only here.
+- **It is the only phase with mocks.** [Mocks and automatic answers](policies.md#mocks-and-auto-confirm) work only here.
 - **Its results are kept apart.** Metrics [leave it out](#results-by-phase) once there are measurements from another phase, so an unfinished test doesn't lower the yield.
 
 A run is never moved to `development` because something is missing. It is saved in another phase only when you or the profile asked for that phase, and then it meets the policies or doesn't start.

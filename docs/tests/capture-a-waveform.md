@@ -2,11 +2,11 @@
 
 At the end of this page, a test saves an oscilloscope trace and judges the rise time and the overshoot worked out from it. The page relies on [Waveforms](waveforms.md), which explains the `Waveform` class and how a trace is linked to its numbers, and on [Limits](../limits/limits.md).
 
-The files are those of a copy of the [`08-waveform-evidence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/08-waveform-evidence), which simulates the oscilloscope and a 5 V supply.
+The files are those of a copy of the [`08-waveform-evidence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/08-waveform-evidence), where the oscilloscope and a 5 V supply are [mocks](../stations/mocks.md), objects that take the place of the drivers and return given values.
 
 ## Capture
 
-TesterKit has no oscilloscope drivers, so the driver is your own class around your oscilloscope's Python library. Replace the example's `Scope` class and keep the code below it, which generates the simulated trace:
+TesterKit has no oscilloscope drivers, so the driver is your own class around your oscilloscope's Python library. Replace the example's `Scope` class and keep the code below it, which generates the mock's trace:
 
 ```python
 # drivers/scope.py (excerpt)
@@ -36,7 +36,7 @@ class Scope:
 
 `vendor_scope` and its functions are invented: put the calls of your library there. `read_volts` waits for its end, here at most 5 seconds, and returns the samples in volts, as a list or a NumPy array; scale raw codes to volts first. Without a timeout, a missing trigger makes the test wait forever. `sample_interval` returns the time between two samples in seconds. Read it from the oscilloscope: a wrong `dt` makes the rise time wrong.
 
-The example's `conftest.py`, pytest's file for shared definitions, creates `scope` for the tests. A simulated run gets a stand-in for `Scope` that returns the generated trace. A real run gets your class: enter the oscilloscope's address there, in `Scope(resource=...)`. Your library must be installed for both, because the file imports it. To run the page without an oscilloscope, keep the example's `Scope` class and add `def arm(self) -> None: ...` to it.
+The example's `conftest.py`, pytest's file for shared definitions, creates `scope` for the tests. A run with mocks gets a mock of `Scope` that returns the generated trace. A real run gets your class: enter the oscilloscope's address there, in `Scope(resource=...)`. Your library must be installed for both, because the file imports it. To run the page without an oscilloscope, keep the example's `Scope` class and add `def arm(self) -> None: ...` to it.
 
 ## Safe supply
 
@@ -57,7 +57,7 @@ class PSU:
         raise NotImplementedError
 ```
 
-A simulated run replaces them. For a real supply, put your library's calls in every function of the class.
+A run with mocks replaces them. For a real supply, put your library's calls in every function of the class.
 
 ## Derived readings
 
@@ -111,7 +111,7 @@ def test_psu_step_response(observe, verify, powered_psu, scope) -> None:
 
 ## Result page
 
-Run the test with `pytest`. The example simulates its instruments; for the real ones, use `pytest --no-mock-instruments`. `testerkit runs` lists the run's id, and `testerkit show <run id>` prints, among other lines:
+Run the test with `pytest`. The example uses mocks; for the real instruments, use `pytest --no-mock-instruments`. `testerkit runs` lists the run's id, and `testerkit show <run id>` prints, among other lines:
 
 ```text
 Measurements:

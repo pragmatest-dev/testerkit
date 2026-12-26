@@ -10,7 +10,7 @@ Test one unit from the browser, from the start to the result, and go on to the n
 2. Pick the **Part**, the product you're testing. If there is only one, it is already picked.
 3. Type or scan the serial number into **UUT Serial Number**. UUT means the unit under test.
 4. Pick the **Profile** you were given. A profile is a named setup of the test. If you leave it empty, the project's default profile is used, which may have other limits.
-5. Look at **Mock Hardware**. If it is checked, the instruments are simulated and **your unit isn't tested**. For a real unit it has to be unchecked.
+5. Look at **Mock Hardware**. If it is checked, the instruments are replaced by [mocks](../stations/mocks.md), objects that return preset values, and **your unit isn't tested**. For a real unit it has to be unchecked.
 6. Leave **Run as** on **The profile's phase**, and **Station** as it is, unless you were told to change them. Fill in the other fields you were told to.
 7. Press **Start Test**.
 

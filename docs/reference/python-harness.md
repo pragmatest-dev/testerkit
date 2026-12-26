@@ -34,7 +34,7 @@ with harness.step() as step:
 print(step.name, step.outcome)
 ```
 
-`Mock` simulates the multimeter. The program prints:
+`Mock` makes a [mock](../stations/mocks.md), which takes the place of the multimeter. The program prints:
 
 ```text
 4.5 3.31 passed
@@ -56,7 +56,7 @@ line_regulation passed
 | `retry` | the retry settings, instead of `config["retry"]` |
 | `limits` | limits by measurement name, instead of `config["limits"]` |
 | `part_context` | the part, for limits and pins from its [characteristics](../parts/characteristics.md) |
-| `instruments`, `mock_instruments` | instruments by role, and whether they are simulated and get the replies in `mocks` |
+| `instruments`, `mock_instruments` | instruments by role, and whether they are mocks and get the replies in `mocks` |
 | `channel_store` | where `context.stream` and waveforms go |
 | `session_id` | the session the files belong to |
 

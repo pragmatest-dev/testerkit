@@ -28,7 +28,7 @@ The Metrics screen shows how a product or a line is doing over many runs. Open i
 
 **Development runs are left out when the data has runs of another phase.** A note, **development hidden**, says so, and a click on it includes them. If all runs are development, they are shown.
 
-**No screen marks a run with simulated instruments.** They are always `development` runs, so they count here whenever development runs are shown. To leave them out, choose another **Phase**. See [Simulated runs](results.md#simulated-runs).
+**No screen marks a run with [mocks](../stations/mocks.md),** objects that take the place of the instruments and return preset values. Such runs are always `development` runs, so they count here whenever development runs are shown. To leave them out, choose another **Phase**. See [Runs with mocks](results.md#runs-with-mocks).
 
 The address keeps the filters and the tab.
 

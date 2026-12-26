@@ -36,7 +36,7 @@ def test_output_voltage(pins, verify):
     verify("v_out", pins["VOUT"].measure_dc_voltage(channel), limit=V_OUT)
 ```
 
-`pins` is a fixture from TesterKit that gives the test the instrument wired to a pin of its own board. With a simulated meter that takes 1.5 s for a reading, the sites start together and one waits for the other. `site[0]` is `left`, the first in the file:
+`pins` is a fixture from TesterKit that gives the test the instrument wired to a pin of its own board. With a stand-in for the meter that takes 1.5 s for a reading, the sites start together and one waits for the other. `site[0]` is `left`, the first in the file:
 
 ```text
   site[0]: PASS  1 passed in 3.35s

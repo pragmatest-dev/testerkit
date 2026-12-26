@@ -35,7 +35,7 @@ Without a `testerkit.yaml`, tests run without defaults, and the results go to on
 
 ## Project scope
 
-**Start `pytest` in the project folder.** In any other folder, even `tests/`, `mock_instruments: true` is ignored. A run you expect to be simulated can then use real instruments, unless pytest's settings have `--mock-instruments`. Defaults, phases and profiles don't apply either. In a folder inside the project, the results still go to `data_dir`.
+**Start `pytest` in the project folder.** In any other folder, even `tests/`, `mock_instruments: true` is ignored. A run you expect to use mocks can then use real instruments, unless pytest's settings have `--mock-instruments`. Defaults, phases and profiles don't apply either. In a folder inside the project, the results still go to `data_dir`.
 
 Started in the project folder, a run looks up names in that project only: a station name from another project isn't found. In a git repository with several projects, each needs its own `testerkit.yaml` and its own pytest settings, in `pytest.ini` or a pytest section of `pyproject.toml`. Without these, a run may not find the sequence's tests.
 
@@ -64,7 +64,7 @@ phases:
 - `name` is saved with every run. Only this setting is required.
 - `data_dir` is the [folder for the results](../data/data-directory.md), relative to `testerkit.yaml`.
 - The `default_` settings name [what a run uses](#defaults) when nothing else does.
-- `mock_instruments: true` replaces the instruments with [simulated ones](../stations/mocks.md). To use real instruments, remove it and the `--mock-instruments` in `pytest.ini`.
+- `mock_instruments: true` replaces the instruments with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. To use real instruments, remove it and the `--mock-instruments` in `pytest.ini`.
 - `phases` lists the stages of testing the product goes through, and [what each one asks of a run](../profiles/policies.md). Besides the defaults, such as the unit's serial number, `production` here asks for the serial number of a fixture that has one, instruments in calibration, and measurements linked to a pin or a specified value of the part. `characterization` keeps the defaults. `development` is built in.
 
 The file can also hold values to [ask the operator for](../runs/required-inputs.md), [units](../limits/units.md) and [storage settings](../data/storage-settings.md). An unknown setting stops the run before the first test.

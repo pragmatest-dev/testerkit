@@ -77,7 +77,7 @@ A run without a keyboard, such as one started by a script, prints the full ID of
 
 An assistant that is [connected to TesterKit](../ai-agents/connect-an-agent.md) can read the open questions of the project and pass on your answer, with the tool `testerkit_dialogs`.
 
-An answer that the assistant declares as its own is accepted only when simulated instruments are switched on for the whole run. Otherwise the question stays open for you. See [Agent runs](../ai-agents/agent-runs.md).
+An answer that the assistant declares as its own is accepted only when [mock instruments](../stations/mocks.md) are switched on for the whole run. Otherwise the question stays open for you. A mock takes the place of a driver and returns preset values. See [Agent runs](../ai-agents/agent-runs.md).
 
 ## First answer
 

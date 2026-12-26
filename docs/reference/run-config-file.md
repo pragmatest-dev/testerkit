@@ -2,7 +2,7 @@
 
 Every field of `run_config.json`, the file that TesterKit saves with each `pytest` run. [Run configuration](../data/run-configuration.md) explains what it is for. It is in the project's [data directory](../data/data-directory.md), at `files/<date>/<session>/run_config.json`.
 
-This is the file of a run with simulated instruments, with some sections left out and the hashes shortened:
+This is the file of a run with [mock](../stations/mocks.md) instruments, with some sections left out and the hashes shortened:
 
 ```json
 {
@@ -72,7 +72,7 @@ A definition with a [base](../configuration/base-definitions.md) is `committed` 
 | test fixture | `--fixture`, `--fixture-serial` |
 | sequence | `--sequence`, `--no-sequence` |
 | profile and phase | `--test-profile`, `--no-test-profile`, `--test-phase` |
-| simulated instruments | `--mock-instruments`, `--no-mock-instruments` |
+| mock instruments | `--mock-instruments`, `--no-mock-instruments` |
 | prompts | `--auto-confirm` |
 
 **With `--mock-instruments`, both mock options are listed,** as in the file above, although only one was given. `mock_instruments: true` in `testerkit.yaml` isn't listed here.

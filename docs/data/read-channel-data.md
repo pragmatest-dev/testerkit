@@ -2,7 +2,7 @@
 
 Get a recorded signal back as a chart or a table, or follow it while it is measured. You need a project with a [channel](channels.md), a named signal over time.
 
-The [`09-instrument-streaming` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/09-instrument-streaming) makes one with a simulated multimeter. Run its script in the example's folder. It records `dmm.voltage` for 60 seconds:
+The [`09-instrument-streaming` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/09-instrument-streaming) makes one, with a class that stands in for the multimeter. Run its script in the example's folder. It records `dmm.voltage` for 60 seconds:
 
 ```bash
 python scripts/live_dmm_monitor.py

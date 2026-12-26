@@ -2,7 +2,7 @@
 
 At the end, two sequences call a third one with different values, and one of them repeats the call over a range of input voltages. You need a project with a [sequence](write-a-sequence.md) and the idea of a [called sequence](called-sequences.md).
 
-The output here is from a simulated supply, defined as the [pytest fixture](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are) `psu` in the project's `conftest.py`. **With the driver of a real supply there, these sequences power the board.** Set the voltages and current limits to what your board allows.
+The output here is from a stand-in for the supply, defined as the [pytest fixture](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are) `psu` in the project's `conftest.py`. **With the driver of a real supply there, these sequences power the board.** Set the voltages and current limits to what your board allows.
 
 ## Shared sequence
 

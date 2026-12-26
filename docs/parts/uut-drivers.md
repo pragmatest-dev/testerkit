@@ -66,7 +66,7 @@ def test_firmware_version(uut) -> None:
 
 If the part has no `driver`, or there is no part, `uut` is `None`.
 
-**With simulated instruments, the unit is simulated too.** Its methods then return `None`, so this test fails. Give the answer in the step's [`mocks`](../stations/mocks.md):
+**With mock instruments, the unit is replaced by a mock too.** Its methods then return `None`, so this test fails. Give the answer in the step's [`mocks`](../stations/mocks.md):
 
 ```yaml
 # sequences/firmware.yaml

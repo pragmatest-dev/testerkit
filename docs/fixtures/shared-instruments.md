@@ -6,7 +6,7 @@ You don't need an instrument for each site, and a test that takes its instrument
 
 ## Shared instrument
 
-An instrument is shared when the connections of more than one site name it. This is a shortened file from the [`12-parallel-sites` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/12-parallel-sites), which simulates its instruments:
+An instrument is shared when the connections of more than one site name it. This is a shortened file from the [`12-parallel-sites` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/12-parallel-sites), whose instruments are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values:
 
 ```yaml
 # fixtures/dual_site_bench.yaml
@@ -34,7 +34,7 @@ The `pytest` you started connects each shared instrument and disconnects it at t
 
 In the test, a shared instrument is used like any other: `dmm.measure_dc_voltage(connection.instrument_channel)`. An instrument that only one site uses is connected by that site.
 
-With simulated instruments, each site has its own [mock](../stations/mocks.md), and the sites still take turns.
+With mocks, each site has its own, and the sites still take turns.
 
 ## Instrument reservation
 

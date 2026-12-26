@@ -15,7 +15,7 @@ Open the project folder itself, the one with `testerkit.yaml`. A project made wi
 
 The Testing view then lists your tests, and a click runs one.
 
-**A click uses the real instruments of your default station,** unless the project says otherwise. To simulate them, add `mock_instruments` to `testerkit.yaml`:
+**A click uses the real instruments of your default station,** unless the project says otherwise. To replace them with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values, add `mock_instruments` to `testerkit.yaml`:
 
 ```yaml
 # testerkit.yaml

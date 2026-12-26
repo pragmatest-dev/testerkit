@@ -4,7 +4,7 @@ The run lifecycle is the order in which TesterKit works between your `pytest` co
 
 A misspelled `default_station` key in the project's settings, or a power supply that can't be connected, is normally reported before the first test, not hours into the run. You can [run a test](run-a-test.md) without knowing the order.
 
-This runs the [`07-profiles` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/07-profiles), which checks a 3.3 V supply board with simulated instruments. Some lines are left out:
+This runs the [`07-profiles` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/07-profiles), which checks a 3.3 V supply board with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. Some lines are left out:
 
 ```text
 $ pytest --uut-serial=SN001

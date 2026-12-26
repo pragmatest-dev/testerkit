@@ -1,6 +1,6 @@
 # 6. The station and the fixture
 
-You move the instruments and the wiring from Python to two files. You need the project from [lesson 5](part.md). The instruments are still simulated.
+You move the instruments and the wiring from Python to two files. You need the project from [lesson 5](part.md). The instruments are still mocks.
 
 ## Starting point
 
@@ -26,7 +26,7 @@ instruments:
       measure_dc_voltage: 3.31
 ```
 
-`psu` and `dmm` are [roles](../../stations/roles.md): the names that tests use for the instruments. `type` is the kind of instrument. `mock: true` simulates it, and `mock_config` gives the values its methods return.
+`psu` and `dmm` are [roles](../../stations/roles.md): the names that tests use for the instruments. `type` is the kind of instrument. `mock: true` replaces it with a [mock](../../stations/mocks.md), and `mock_config` gives the values its methods return.
 
 ## Instruments from TesterKit
 

@@ -4,7 +4,7 @@ At the end you have a run as a file that another program can read. You need the 
 
 ## Export command
 
-The run here is of a 3.3 V power board, tested with simulated instruments. STDF, a format of semiconductor test, needs an extra package:
+The run here is of a 3.3 V power board, tested without real instruments. STDF, a format of semiconductor test, needs an extra package:
 
 ```bash
 pip install "testerkit[stdf]"

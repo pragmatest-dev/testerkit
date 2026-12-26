@@ -2,7 +2,7 @@
 
 At the end of this page, a test that breaks once runs again, with the retry set in code, in a sequence or in a profile. [Retries](retries.md) explains what counts as failed or errored and how a retry affects the results.
 
-Work in a copy of the [`02-verify` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/02-verify), which simulates its instruments. Its `test_intermittent_glitch` breaks once on purpose.
+Work in a copy of the [`02-verify` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/02-verify), whose instruments are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. Its `test_intermittent_glitch` breaks once on purpose.
 
 ## Retry settings
 

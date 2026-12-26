@@ -4,7 +4,7 @@ At the end you have a report of one [run](../runs/runs.md), the saved results of
 
 ## Report
 
-The run here is of a 3.3 V power board, tested with simulated instruments. The start of its ID is enough:
+The run here is of a 3.3 V power board, tested without real instruments. The start of its ID is enough:
 
 ```bash
 testerkit show ec0b3300 -f html

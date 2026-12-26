@@ -6,7 +6,7 @@ With sites, one `pytest` command tests all units at the same time, and each unit
 
 ## Site
 
-You list the sites in the fixture file. This is from the [`12-parallel-sites` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/12-parallel-sites), which simulates its instruments:
+You list the sites in the fixture file. This is from the [`12-parallel-sites` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/12-parallel-sites), whose instruments are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values:
 
 ```yaml
 # fixtures/dual_site_bench.yaml

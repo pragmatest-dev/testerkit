@@ -41,7 +41,7 @@ def bringup():
 
 `channel_data("dmm.dc_voltage")` calls `show` for each new reading. The name is a [channel](../data/channels.md): the instrument's role, then what the driver method `measure_dc_voltage` measures. The [Channels](channels.md) screen lists the names in your project.
 
-The page doesn't touch an instrument. It shows what runs and scripts of the same project read, so it says "No reading yet" until one of them reads. **In a project with real instruments, `pytest` controls them.** In the [`07-profiles` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/07-profiles) they are simulated. To see the gauge move, run a test there in another terminal:
+The page doesn't touch an instrument. It shows what runs and scripts of the same project read, so it says "No reading yet" until one of them reads. **In a project with real instruments, `pytest` controls them.** In the [`07-profiles` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/07-profiles) they are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. To see the gauge move, run a test there in another terminal:
 
 ```bash
 pytest

@@ -1,6 +1,6 @@
 # 4. A sequence
 
-You move the limits, the input voltages and the order of the tests to a YAML file. You need the project from [lesson 3](limits-and-sweeps.md). The instruments are still simulated.
+You move the limits, the input voltages and the order of the tests to a YAML file. You need the project from [lesson 3](limits-and-sweeps.md). The instruments are still [mocks](../../stations/mocks.md).
 
 ## Starting point
 

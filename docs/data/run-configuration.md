@@ -71,11 +71,11 @@ A [phase](../profiles/phases.md) is the stage of testing the product is in, such
 
 `phase` has the phase you asked for and the phase the run is saved in. They differ for a [rehearsal](../profiles/rehearsals.md), a run for practice: a rehearsal of `production` has `requested` `production` and `phase` `development`.
 
-A run is in `development` unless its [profile](../profiles/profiles.md), `--test-phase` or the environment variable `TESTERKIT_TEST_PHASE` names another phase. Simulated instruments or uncommitted code don't move a run to `development`: by default, the other phases refuse to start it.
+A run is in `development` unless its [profile](../profiles/profiles.md), `--test-phase` or the environment variable `TESTERKIT_TEST_PHASE` names another phase. [Mock](../stations/mocks.md) instruments or uncommitted code don't move a run to `development`: by default, the other phases refuse to start it.
 
 ## Configuration comparison
 
-Each run also saves `config_hash`, a fingerprint of its whole configuration. Two runs with the same `config_hash` had the same definitions, launch settings and phase. In the example project, the production runs of SN001 and SN002 have the same hash. A run with simulated instruments has another one.
+Each run also saves `config_hash`, a fingerprint of its whole configuration. Two runs with the same `config_hash` had the same definitions, launch settings and phase. In the example project, the production runs of SN001 and SN002 have the same hash. A run with mock instruments has another one.
 
 When the hashes differ, compare the sections: one with another `content_hash` is a definition that changed. If all are the same, compare `source`, `overrides`, `env_launch` and `phase`.
 

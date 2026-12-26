@@ -37,7 +37,7 @@ python -m venv .venv
 
 In a new terminal, repeat the `cd` line and the one that activates the environment.
 
-Then check the files, and run the tests with simulated instruments:
+Then check the files, and run the tests with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values:
 
 ```bash
 testerkit validate

@@ -87,7 +87,7 @@ A reading taken in a loop over connections is saved with the pin, as `uut_pin`. 
 "instrument_channel": "1"
 ```
 
-Both examples simulate their instruments. Without a loop, `uut_pin` is empty, with one exception: a reading named after a characteristic, such as `verify("rail_3v3", ...)`, gets the designator of its pin, `TP2`, instead of the name. A search for `TP_VOUT` then misses it.
+Both examples use mock instruments. Without a loop, `uut_pin` is empty, with one exception: a reading named after a characteristic, such as `verify("rail_3v3", ...)`, gets the designator of its pin, `TP2`, instead of the name. A search for `TP_VOUT` then misses it.
 
 [Traceability](../data/traceability.md) explains the other fields.
 

@@ -2,7 +2,7 @@
 
 At the end you know which reading failed a unit, what the evidence says and which result counts after a retest. You need the serial number of the unit, or its run from [Find a run](find-a-run.md).
 
-The example is board SN004, which fails its 3.3 V rail, `v_rail`, and passes a retest. The instruments are simulated.
+The example is board SN004, which fails its 3.3 V rail, `v_rail`, and passes a retest. The readings were made without real instruments.
 
 ## Failed reading
 

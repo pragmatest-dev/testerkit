@@ -2,7 +2,7 @@
 
 At the end you have a script that reads an instrument, and a live chart of the readings in your browser. You need a project with a [station file](../stations/set-up-a-station.md). [Bench sessions](bench-sessions.md) explains what a connection does.
 
-The steps use the [`09-instrument-streaming` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/09-instrument-streaming). Its multimeter is simulated and opens no connection, so the address in its station file reaches no instrument. With your own driver, check the address first: the script controls whatever instrument answers there.
+The steps use the [`09-instrument-streaming` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/09-instrument-streaming). Its `DMM` driver is a stand-in class that makes up readings and opens no connection, so the address in its station file reaches no instrument. With your own driver, check the address first: the script controls whatever instrument answers there.
 
 ## Connection
 
@@ -40,7 +40,7 @@ $ python monitor.py
 3.296 V
 ```
 
-A `ConfigWarning` above the readings says that the simulated multimeter has no calibration record.
+A `ConfigWarning` above the readings says that the multimeter has no calibration record.
 
 Each reading is also saved, in the [channel](../data/channels.md) `dmm.voltage`: the role, then the method's name without `measure_`.
 

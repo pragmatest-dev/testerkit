@@ -1,6 +1,6 @@
 # Quickstart
 
-At the end you have TesterKit installed, one test that passed, and its saved result. You need Python 3.11 or later. **No hardware is used:** the instruments on this page are simulated.
+At the end you have TesterKit installed, one test that passed, and its saved result. You need Python 3.11 or later. **No hardware is used:** the instruments on this page are [mocks](../stations/mocks.md). A mock is an object that takes the place of a driver and returns the values you gave it. A driver is the code that talks to an instrument.
 
 ## Requirements
 
@@ -53,7 +53,7 @@ cd first_board
 
 | Tier | You get | Choose it when |
 |---|---|---|
-| `bringup` | one test, simulated instruments in Python | you are new, or have a new board on the bench |
+| `bringup` | one test, mock instruments in Python | you are new, or have a new board on the bench |
 | `bench` | also a station with its instruments, a part, a fixture and a sequence, as YAML files | you know these files and want examples to change |
 | `factory` | also profiles for production, validation and characterization | you are setting up a production test |
 
@@ -67,7 +67,7 @@ def test_rail_within_spec(dmm, verify) -> None:
     verify("v_rail", float(dmm.measure_dc_voltage()))
 ```
 
-- `dmm` is the multimeter, a [pytest fixture](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are): a function that prepares something for a test. It is in `tests/conftest.py`, and returns a simulated meter that always reads 3.3 V.
+- `dmm` is the multimeter, a [pytest fixture](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are): a function that prepares something for a test. It is in `tests/conftest.py`, and returns a mock meter that always reads 3.3 V.
 - `verify` is a fixture from TesterKit. It saves the reading as `v_rail` and fails the test if it is outside the limit.
 - `testerkit_limits` is a marker from TesterKit, a label above a test. It gives the limit for `v_rail`. `nominal` is the expected value, and doesn't decide if the reading passes.
 

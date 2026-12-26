@@ -42,7 +42,7 @@ An assistant can read:
 An assistant can also change things:
 
 - **Write project files.** A definition with a misspelled setting is refused and nothing is written. A wrong limit in the right form is accepted, so read the changes before you use them.
-- **Start runs.** **A run on real instruments can switch on real outputs,** like a run you start yourself. [Agent runs](agent-runs.md) says how to keep a run on simulated instruments.
+- **Start runs.** **A run on real instruments can switch on real outputs,** like a run you start yourself. [Agent runs](agent-runs.md) says how to keep a run on [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values.
 - **Answer prompts,** the questions a run asks the operator.
 
 Keep the project in Git. `git diff` then shows what the assistant changed, and you can undo it.
@@ -52,7 +52,7 @@ Keep the project in Git. `git diff` then shows what the assistant changed, and y
 For a run that the assistant starts with its tool `testerkit_run`:
 
 - [Automatic answers](../tests/automatic-answers.md) are refused on real instruments.
-- An answer that the assistant declares as its own is accepted only with simulated instruments. It can always pass on yours.
+- An answer that the assistant declares as its own is accepted only with mock instruments. It can always pass on yours.
 - The run stops when the assistant that started it closes.
 
 These limits prevent some mistakes. Protect people and equipment in hardware, as for any test.

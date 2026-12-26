@@ -6,7 +6,7 @@ A saved run holds the results. The events also hold the order in which things ha
 
 ## Event
 
-The [`08-waveform-evidence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/08-waveform-evidence) has one test. It captures a waveform from a simulated oscilloscope and checks two values calculated from it. These are the events of one run, in order:
+The [`08-waveform-evidence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/08-waveform-evidence) has one test. It captures a waveform from a [mock](../stations/mocks.md) oscilloscope, an object that takes the place of its driver and returns preset values, and checks two values calculated from it. These are the events of one run, in order:
 
 | Time | Event type | What happened |
 |---|---|---|

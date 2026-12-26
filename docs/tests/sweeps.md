@@ -22,7 +22,7 @@ def test_rail_under_load(verify, psu, eload, dmm, vin: float, load: float) -> No
 
 [pytest](https://docs.pytest.org/en/stable/), a testing library, runs the test. `testerkit_sweeps` is a [marker](https://docs.pytest.org/en/stable/how-to/mark.html), a label above a test that pytest reads. It gives the arguments `vin`, in volts, and `load`, in amperes, their values.
 
-The other arguments are [fixtures](tests.md#arguments), functions that prepare something for a test. `verify`, from TesterKit, saves a reading and judges it against `V_RAIL`. `psu` and `dmm` are the simulated power supply and multimeter of the [`02-verify` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/02-verify), defined in `conftest.py`, pytest's file for shared definitions. `eload`, an electronic load that draws a set current from the rail, is added there, also simulated:
+The other arguments are [fixtures](tests.md#arguments), functions that prepare something for a test. `verify`, from TesterKit, saves a reading and judges it against `V_RAIL`. `psu` and `dmm` are the [mock](../stations/mocks.md) power supply and multimeter of the [`02-verify` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/02-verify), defined in `conftest.py`, pytest's file for shared definitions. `eload`, an electronic load that draws a set current from the rail, is added there, as a stand-in class:
 
 ```python
 # conftest.py (addition)
@@ -42,7 +42,7 @@ The tests here leave the supply on; [Write a test](write-a-test.md) shows how a 
 
 ## Vector
 
-A vector is one set of conditions that a sweep produces, such as 4.5 V with 0.1 A. The sweep above produces six. TesterKit's `show` command prints the reading of each, always 3.31 V from the simulated multimeter, and its conditions in alphabetical order:
+A vector is one set of conditions that a sweep produces, such as 4.5 V with 0.1 A. The sweep above produces six. TesterKit's `show` command prints the reading of each, always 3.31 V from the mock multimeter, and its conditions in alphabetical order:
 
 ```text
 Measurements:

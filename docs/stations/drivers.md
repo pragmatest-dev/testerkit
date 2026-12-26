@@ -98,4 +98,4 @@ Your tests call the driver's methods with their own names and arguments, and get
 - [Bring a driver](bring-a-driver.md): use a library's class or write your own.
 - [Recorded driver calls](recorded-calls.md): which method names are saved.
 - [Addresses](addresses.md): what to write as `resource_name`.
-- [Mocks](mocks.md): stand-ins that run without your driver.
+- [Mocks](mocks.md): objects that take the place of a driver and return the values you gave them.

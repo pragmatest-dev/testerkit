@@ -1,6 +1,6 @@
 # Run a test
 
-You start a [run](runs.md) from the command line and choose what it uses. You need a project with tests. The commands here are for the [`07-profiles` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/07-profiles), whose instruments are simulated. In a project with real instruments, the same commands control them.
+You start a [run](runs.md) from the command line and choose what it uses. You need a project with tests. The commands here are for the [`07-profiles` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/07-profiles), whose instruments are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. In a project with real instruments, the same commands control them.
 
 ## Command
 
@@ -23,7 +23,7 @@ sequences/rail.yaml ......                                                      
 
 What you don't name comes from the defaults in `testerkit.yaml`, or is the only file of its kind. [Run selection](run-selection.md) has the full order.
 
-**Don't start `pytest` in a subfolder such as `tests/`.** Most settings in `testerkit.yaml` then don't apply, among them the defaults and `mock_instruments: true`, which simulates the instruments. The run can then control real ones.
+**Don't start `pytest` in a subfolder such as `tests/`.** Most settings in `testerkit.yaml` then don't apply, among them the defaults and `mock_instruments: true`, which switches the mocks on. The run can then control real ones.
 
 ## Sequence and profile
 
@@ -36,7 +36,7 @@ sequence:  rail   (from profile production)
 testerkit: phase 'development'
 ```
 
-Without `--test-phase=development`, the run would be in the profile's own [phase](../profiles/phases.md), the stage of testing the product is in. That phase, `production`, refuses a start with simulated instruments.
+Without `--test-phase=development`, the run would be in the profile's own [phase](../profiles/phases.md), the stage of testing the product is in. That phase, `production`, refuses a start with mock instruments.
 
 | Option | Effect |
 |---|---|

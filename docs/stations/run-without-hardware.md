@@ -1,6 +1,6 @@
 # Run without hardware
 
-At the end, your tests run on any computer, with readings you chose. You need [tests](../tests/write-a-test.md) and a [station file](stations.md). [Mocks](mocks.md) explains how the simulation works.
+At the end, your tests run on any computer, with mocks that return the readings you chose. You need [tests](../tests/write-a-test.md) and a [station file](stations.md). [Mocks](mocks.md) explains how they take the place of your drivers.
 
 The commands run in the folder of the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), which contacts no instrument.
 
@@ -105,7 +105,7 @@ class Meter:
         return float(self._link.query("MEAS:VOLT:DC?"))
 ```
 
-The test answers the command with the text a meter would send. pytest's [`monkeypatch`](https://docs.pytest.org/en/stable/how-to/monkeypatch.html) puts the simulated connection in place and removes it afterwards:
+The test answers the command with the text a meter would send. pytest's [`monkeypatch`](https://docs.pytest.org/en/stable/how-to/monkeypatch.html) puts the replacement connection in place and removes it afterwards:
 
 ```python
 # tests/test_meter_driver.py

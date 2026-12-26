@@ -6,7 +6,7 @@ TesterKit has a list of units, so a misspelled one in a file is found before the
 
 ## Unit
 
-This limit, for the output ripple of a board, is in millivolts, peak to peak. [Vary a limit](vary-a-limit.md#sequence-bands) shows the test and its simulated instruments:
+This limit, for the output ripple of a board, is in millivolts, peak to peak. [Vary a limit](vary-a-limit.md#sequence-bands) shows the test and the classes that stand in for its instruments:
 
 ```yaml
 # sequences/ripple.yaml

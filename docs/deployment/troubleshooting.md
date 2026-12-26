@@ -32,12 +32,12 @@ The file is from an earlier version: see [Retired settings](upgrades.md#retired-
 ## Unexpected result
 
 **`EmptyReading: verify('v_rail', ...) got no value (None)`**
-The driver method returned nothing. Check that it has a `return`. For a simulated instrument, add the method to its [mock values](../stations/mocks.md#mock-values).
+The driver method returned nothing. Check that it has a `return`. For a mock, add the method to its [mock values](../stations/mocks.md#mock-values).
 
 **pytest says `FAILED`, TesterKit says `errored` or `terminated`**
 pytest has one word for all of them. `errored` means something broke, and `terminated` that the run was stopped. [Outcomes](../runs/outcomes.md) explains each.
 
-**The run used simulated instruments, or real ones, against your intention**
+**The run used mock instruments, or real ones, against your intention**
 Start `pytest` in the project folder. In `tests/`, `mock_instruments: true` is ignored. [Mocks](../stations/mocks.md#whole-bench) lists the settings in their order.
 
 **The run used another bench's station**

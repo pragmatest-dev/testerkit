@@ -2,7 +2,7 @@
 
 The tutorial takes one power board, which makes 3.3 V from 5 V, from a plain pytest test to a production run. Each lesson adds one thing to the same project, and says what was missing without it. You can stop at any lesson: what you have then is a complete, working test.
 
-Start with the [Quickstart](../quickstart.md), which creates the project. **Lessons 1 to 7 need no hardware,** because their instruments are simulated.
+Start with the [Quickstart](../quickstart.md), which creates the project. **Lessons 1 to 7 need no hardware,** because their instruments are [mocks](../../stations/mocks.md). A mock is an object that takes the place of a driver, the code that talks to an instrument. It returns the values you gave it.
 
 ## Plain pytest
 
@@ -65,4 +65,4 @@ Each stage also exists as a finished project, with a similar board:
 | [`06-station-instruments`](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments) | a station and a fixture |
 | [`07-profiles`](https://github.com/pragmatest-dev/testerkit/tree/main/examples/07-profiles) | profiles and phases |
 
-**Most of their tests never switch the supply off.** That does no harm while the instruments are simulated. For a real bench, start from the tests in the lessons, which switch it off.
+**Most of their tests never switch the supply off.** That does no harm while the instruments are mocks. For a real bench, start from the tests in the lessons, which switch it off.

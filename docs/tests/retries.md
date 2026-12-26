@@ -24,7 +24,7 @@ def test_intermittent_glitch(verify, psu, dmm) -> None:
 
 [pytest](https://docs.pytest.org/en/stable/), a testing library, runs the test. `testerkit_retry` is a [marker](https://docs.pytest.org/en/stable/how-to/mark.html), a label above a test that pytest reads. `_attempts` counts them, so that the first one raises an error.
 
-The arguments are [fixtures](tests.md#arguments), functions that prepare something for a test. `psu`, the power supply, applies 5 V, and `dmm`, the multimeter, reads the rail. `conftest.py`, pytest's file for shared definitions, simulates both. `verify`, from TesterKit, saves the reading and judges it against `V_RAIL`, a limit of 3.2 to 3.4 V defined at the top of the file. The supply stays on; [Write a test](write-a-test.md) shows a safe end.
+The arguments are [fixtures](tests.md#arguments), functions that prepare something for a test. `psu`, the power supply, applies 5 V, and `dmm`, the multimeter, reads the rail. `conftest.py`, pytest's file for shared definitions, defines both as [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. `verify`, from TesterKit, saves the reading and judges it against `V_RAIL`, a limit of 3.2 to 3.4 V defined at the top of the file. The supply stays on; [Write a test](write-a-test.md) shows a safe end.
 
 By default, TesterKit retries nothing. Without the marker, this one error makes the whole [run](../runs/runs.md), the results of testing one unit once, end as errored: something broke before the unit was judged.
 

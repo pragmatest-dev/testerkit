@@ -36,7 +36,7 @@ It compares:
 
 Capital letters and spaces at the ends don't matter. Everything else does, so write the model exactly as the instrument reports it. The manufacturer is saved and not compared.
 
-A role without a definition and without a serial number isn't checked. What it reports is still saved with the run. A [mock](mocks.md), a stand-in without hardware, isn't checked either.
+A role without a definition and without a serial number isn't checked. What it reports is still saved with the run. A [mock](mocks.md), an object that takes the place of a driver and returns the values you gave it, isn't checked either.
 
 The check is made once, at connection. An instrument swapped later in the run isn't noticed.
 

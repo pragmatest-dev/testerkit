@@ -1,6 +1,6 @@
 # Mocks
 
-A mock is a simulated instrument: an object that takes the place of a driver and returns the values you gave it. With one, `dmm.measure_dc_voltage()` returns 3.31 and no multimeter is contacted.
+A mock is an object that takes the place of a driver and returns the values you gave it. With one, `dmm.measure_dc_voltage()` returns 3.31 and no multimeter is contacted.
 
 The test stays the same, so it runs on a computer without the bench. A pass then shows that the test runs and judges its reading. It says nothing about a unit.
 
@@ -37,7 +37,7 @@ With a [station file](stations.md), you don't write this code. TesterKit makes t
 
 If none is set, the run connects to the real instruments.
 
-A [sequence](../sequences/sequences.md) can't have this setting, because it has to run unchanged on real and on simulated instruments.
+A [sequence](../sequences/sequences.md) can't have this setting, because it has to run unchanged on real instruments and with mocks.
 
 **The setting in `testerkit.yaml` doesn't reach everything.** Although it is `true`, the real instruments are contacted when:
 

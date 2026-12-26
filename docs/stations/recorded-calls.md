@@ -56,7 +56,7 @@ For every other class, the names in the table decide. Reading an attribute such 
 - **Your own class,** also when it is built on a library's class.
 - **An instrument without a driver,** where the test gets PyVISA's own object. Its `query()` and `write()` are not recorded.
 - **An instrument that several [sites](../fixtures/sites.md) of a run share,** whatever its library.
-- **A [mock](mocks.md),** the stand-in used without hardware. Its calls are recorded like real ones, and the run marks the instrument as mocked.
+- **A [mock](mocks.md),** an object that takes the place of a driver and returns the values you gave it. Its calls are recorded like real ones, and the run marks the instrument as mocked.
 
 TesterKit gives no warning for a call it doesn't record. To have one recorded, rename the method or add one with a name from the table, or save the value in the test.
 

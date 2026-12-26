@@ -4,7 +4,7 @@ You give the 3.3 V rail of a board the limit 3.2 to 3.4 V: in the test, on the t
 
 One place is enough. In the code, the limit is next to the reading. In a sequence or a profile, you can change it without an edit to the test.
 
-The examples run on a simulated power supply and multimeter, `psu` and `dmm`, defined in the example's `conftest.py`, pytest's file for shared definitions. The simulated rail is 3.31 V.
+The examples run on a [mock](../stations/mocks.md) power supply and multimeter, `psu` and `dmm`, defined in the example's `conftest.py`, pytest's file for shared definitions. A mock takes the place of a driver and returns preset values: here the rail always reads 3.31 V.
 
 ## Safe exit
 

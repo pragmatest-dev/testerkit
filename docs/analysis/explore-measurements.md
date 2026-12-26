@@ -2,7 +2,7 @@
 
 At the end you know how one reading varies across units, conditions and days, and how much room is left to its limits. You need saved runs and the operator UI, which `testerkit serve` starts.
 
-The example is `v_rail`, the 3.3 V supply rail of a board. A [sweep](../tests/sweeps.md) measured it at three input voltages, `vin`. The instruments are simulated.
+The example is `v_rail`, the 3.3 V supply rail of a board. A [sweep](../tests/sweeps.md) measured it at three input voltages, `vin`. The readings were made without real instruments.
 
 ## Selection
 

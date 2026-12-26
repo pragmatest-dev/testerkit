@@ -25,7 +25,7 @@ Measurements:
   v_rail: 3.31 V [passed]  limit 3.2 to 3.4
 ```
 
-The test is from the [`02-verify` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/02-verify), which uses simulated instruments. The unit under test (UUT) is the board it checks. Each test is a [step](../sequences/steps.md), and `v_rail` is the name of the [reading](../tests/measurements.md).
+The test is from the [`02-verify` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/02-verify), which uses [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. The unit under test (UUT) is the board it checks. Each test is a [step](../sequences/steps.md), and `v_rail` is the name of the [reading](../tests/measurements.md).
 
 To try an instrument from a script, use a [bench session](bench-sessions.md).
 
@@ -49,7 +49,7 @@ When no test is selected, or every test is marked with pytest's `skip`, there is
 
 A start that ends before the first step or fixture isn't a run. The terminal shows the reason.
 
-This is the same test in the `production` [phase](../profiles/phases.md), a stage of testing added to the example's `testerkit.yaml`. "Mock" instruments are simulated ones, and `addopts` is pytest's setting for default options:
+This is the same test in the `production` [phase](../profiles/phases.md), a stage of testing added to the example's `testerkit.yaml`. `addopts` is pytest's setting for default options:
 
 ```text
 ERROR: phase 'production': the run does not start:

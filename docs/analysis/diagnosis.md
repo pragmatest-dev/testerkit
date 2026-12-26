@@ -4,7 +4,7 @@ A diagnosis is the evidence TesterKit collects around a failed reading: the same
 
 ## Reading history
 
-Board SN008 failed because `v_rail`, its 3.3 V supply rail, was too low at an input voltage (`vin`) of 4.5 V. This prints the diagnosis of that [run](../runs/runs.md), here without its last part. The readings come from simulated instruments:
+Board SN008 failed because `v_rail`, its 3.3 V supply rail, was too low at an input voltage (`vin`) of 4.5 V. This prints the diagnosis of that [run](../runs/runs.md), here without its last part. The readings were made without real instruments:
 
 ```bash
 testerkit history 39cf2c0e-0a24

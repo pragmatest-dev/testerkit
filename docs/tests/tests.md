@@ -14,7 +14,7 @@ def test_rail_within_spec(verify, psu, dmm) -> None:
     verify("v_rail", dmm.measure_dc_voltage(), limit=V_RAIL)
 ```
 
-`psu` is the power supply and `dmm` the multimeter. The example defines them in [`conftest.py`](https://docs.pytest.org/en/stable/reference/fixtures.html#conftest-py-sharing-fixtures-across-multiple-files), pytest's file for shared definitions, and simulates them. It never switches the supply off. [Write a test](write-a-test.md) shows how a test leaves a real bench safe.
+`psu` is the power supply and `dmm` the multimeter. The example defines them in [`conftest.py`](https://docs.pytest.org/en/stable/reference/fixtures.html#conftest-py-sharing-fixtures-across-multiple-files), pytest's file for shared definitions. They are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. The example never switches the supply off. [Write a test](write-a-test.md) shows how a test leaves a real bench safe.
 
 `verify` is from TesterKit. It saves the reading as `v_rail` and compares it with the limit, `V_RAIL`. If this reading were outside, `verify` would still save it, then fail the test at that line.
 

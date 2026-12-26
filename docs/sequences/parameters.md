@@ -127,7 +127,7 @@ sequences/rail_check.yaml: steps.power_on: `{param: suply}` is not a declared pa
 
 ## Recorded inputs
 
-The values under a step's `params` are saved as [inputs](../tests/inputs-and-outputs.md) of that step, the conditions its readings were taken under. `testerkit show` prints them after `at`, here with a simulated multimeter:
+The values under a step's `params` are saved as [inputs](../tests/inputs-and-outputs.md) of that step, the conditions its readings were taken under. `testerkit show` prints them after `at`, here with a stand-in for the multimeter:
 
 ```text
 Measurements:

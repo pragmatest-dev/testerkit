@@ -87,7 +87,7 @@ def powered_board() -> Iterator[None]:
         psu.disable_output()
 ```
 
-The classes simulate the instruments: nothing here controls real hardware. On a bench, return your own drivers from the fixtures and keep the current limit, the settling time and the `finally` that switches the supply off. `go_to` has to wait until the board is at the temperature.
+The classes stand in for the instruments: nothing here controls real hardware. On a bench, return your own drivers from the fixtures and keep the current limit, the settling time and the `finally` that switches the supply off. `go_to` has to wait until the board is at the temperature.
 
 **The board is powered while the chamber changes temperature.** If yours must not be, switch the supply on after `go_to`, with the same wait and `finally`.
 

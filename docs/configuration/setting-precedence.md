@@ -56,7 +56,7 @@ These settings hold named entries, such as `v_rail`: `limits`, `params` (values 
 
 If `tight` stated only `v_rail: {high: 3.32}`, the limit would have no `low` and no unit, so a reading of 0 V would pass. State the whole limit: joining two would make one that nobody wrote.
 
-Every other setting is replaced whole. A step with one entry under `mocks` (simulated instrument values) drops all the marker's mocks.
+Every other setting is replaced whole. A step with one entry under `mocks` (values that replace what an instrument returns) drops all the marker's mocks.
 
 ## Setting removal
 

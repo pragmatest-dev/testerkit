@@ -37,7 +37,7 @@ def test_recording(supply, dmm, verify, measure, observe, stream) -> None:
     stream("board.temperature", 24.8, unit="degC")
 ```
 
-`psu` and `dmm` are instruments from the station file of the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), simulated by `mock_instruments: true` in its `testerkit.yaml`. On a real bench, change the 5 V, the 0.5 A and the 0.1 s settling time to what your unit needs. `testerkit show` prints:
+`psu` and `dmm` are instruments from the station file of the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), [mocked](../stations/mocks.md) by `mock_instruments: true` in its `testerkit.yaml`. On a real bench, change the 5 V, the 0.5 A and the 0.1 s settling time to what your unit needs. `testerkit show` prints:
 
 ```text
 Measurements:
