@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from starlette.responses import RedirectResponse
 
-from testerkit.docs_tree import load_redirects, load_sidebar
+from testerkit.docs_tree import docs_dir, load_redirects, load_sidebar
 from testerkit.ui.pages.docs import page
 
 
@@ -16,6 +16,13 @@ def test_every_old_address_leads_to_a_page_of_the_sidebar() -> None:
     assert len(redirects) > 100
     assert set(redirects.values()) <= addresses
     assert not set(redirects) & addresses
+
+
+def test_every_shipped_page_is_in_the_sidebar_or_leads_to_one_that_is() -> None:
+    root = docs_dir()
+    pages = {p.relative_to(root).with_suffix("").as_posix() for p in root.rglob("*.md")}
+    shipped = {p for p in pages if not p.startswith("_")}
+    assert shipped <= set(load_sidebar().addresses()) | set(load_redirects())
 
 
 @pytest.mark.parametrize(
