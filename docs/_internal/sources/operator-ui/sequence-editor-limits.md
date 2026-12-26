@@ -1,5 +1,5 @@
 # operator-ui/sequence-editor-limits
-Checked: ccc85d7d
+Checked: 73112e57
 Code:
 - src/testerkit/ui/pages/sequences/limits.py
 - src/testerkit/ui/pages/sequences/limits_ui.py

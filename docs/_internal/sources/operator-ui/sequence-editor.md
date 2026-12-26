@@ -1,5 +1,5 @@
 # operator-ui/sequence-editor
-Checked: 222d109c
+Checked: 73112e57
 Code:
 - src/testerkit/ui/pages/sequences/editor.py
 - src/testerkit/ui/pages/sequences/editor_data.py
