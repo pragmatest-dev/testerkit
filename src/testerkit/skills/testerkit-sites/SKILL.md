@@ -121,7 +121,7 @@ testerkit validate                  # fixtures/*.yaml against FixtureDefinition
 ## Deeper
 Read the docs:
 ```bash
-testerkit docs show how-to/execution/multi-uut-testing
+testerkit docs show fixtures/test-several-units
 ```
 Runnable example: `examples/12-parallel-sites`.
 Sibling skills: `testerkit-tests` (verb choice, right-sizing), `testerkit-mocks`

@@ -105,10 +105,10 @@ channels`/`files` CLI subcommand; readback is UI, MCP, HTTP, or the
 ## Deeper
 Read the docs:
 ```bash
-testerkit docs show how-to/data/capture-waveform
-testerkit docs show how-to/data/capture-an-artifact
-testerkit docs show how-to/data/stream-live-channel
-testerkit docs show concepts/data/three-verbs
+testerkit docs show tests/capture-a-waveform
+testerkit docs show tests/attach-a-file
+testerkit docs show tests/stream-a-signal
+testerkit docs show tests/record-a-value
 ```
 Sibling skills: `testerkit-tests` (verb choice), `testerkit-data` (reading any of
 this back), `testerkit-debug` (events around a capture).

@@ -30,7 +30,7 @@ This is a collaborative workflow — the user approves at every gate. After rung
 - ALWAYS use ask_user_input_v0 (or AskUserQuestion in Claude Code) at approval gates — never present options as text like [A]pprove [E]dit.
 - Pass project= to ALL MCP calls after init.
 - Every step below is an MCP tool call. Read a schema with testerkit_schema before saving YAML of that kind.
-- Part characteristics use the full Capability schema (signals, conditions, controls, attributes). Read it with testerkit_project(action="read", path="docs:reference/instruments/schema").
+- Part characteristics use the full Capability schema (signals, conditions, controls, attributes). Read it with testerkit_project(action="read", path="docs:reference/part-file").
 - When `validate` reports a file with status `FAIL`, show the user its errors, fix the file and validate again before moving to the next step.
 - A sequence is written only at rung 2. Instrument matching (testerkit_match) runs only once definitions exist, at rung 4.
 </rules>
@@ -43,7 +43,7 @@ This is a collaborative workflow — the user approves at every gate. After rung
 | testerkit_project(action="list", type="instrument\|part\|station", project=...) | See what the project already defines |
 | testerkit_project(action="get", type="...", id="...", project=...) | Read a definition and the `version` a save over it needs (`save` with `version=`; `content` holds only what changes, `preview=True` shows the diff) |
 | testerkit_project(action="read", path="...", project=...) | Read a project file or `template:` |
-| testerkit_project(action="read", path="docs:<page>") | Read a shipped docs page (e.g. `docs:how-to/execution/sequences`) |
+| testerkit_project(action="read", path="docs:<page>") | Read a shipped docs page (e.g. `docs:sequences/write-a-sequence`) |
 | testerkit_project(action="new", type="instrument", id="<name>", template="generic_dmm", project=...) | Copy a shipped generic instrument definition to `instruments/<name>.yaml` |
 | testerkit_project(action="validate", path="<file or folder>", project=...) | Validate a file as `testerkit validate --json` does: `{files: [{file, status, errors}], passed, failed}` |
 | testerkit_project(action="lookup_enum", id="FRES") | Resolve datasheet abbreviation to enum value |
@@ -114,7 +114,7 @@ Emit: <gate-result phase="1" action="approved|revised" />
 Goal: a runnable test whose limits sit in the test file, running on mock instruments.
 
 <step id="2.1">
-Read the pattern: testerkit_project(action="read", path="template:test", project=project_root), and `testerkit_project(action="read", path="docs:concepts/data/three-verbs")` for `verify` / `observe` / `stream`.
+Read the pattern: testerkit_project(action="read", path="template:test", project=project_root), and `testerkit_project(action="read", path="docs:tests/record-a-value")` for `verify` / `observe` / `stream`.
 </step>
 
 <step id="2.2">
@@ -201,7 +201,7 @@ Emit: <gate-result phase="2-run" action="stop|continue" />
 Goal: operators edit limits and sweeps without touching code.
 
 <step id="3.1">
-Read testerkit_project(action="read", path="docs:how-to/execution/sequences"). Move the inline limits and sweeps into `sequences/<part>.yaml`. Each step names a test (`path.py::function` or `path.py::TestClass::method`) and carries any combination of `sweeps:`, `limits:`, `mocks:`, `characteristics:`. Limit shapes: `{low, high, unit, nominal?, comparator?}` for an explicit band, or `{characteristic: <id>, tolerance_pct: <n>}` to bind to a part characteristic (needs rung 3).
+Read testerkit_project(action="read", path="docs:sequences/write-a-sequence"). Move the inline limits and sweeps into `sequences/<part>.yaml`. Each step names a test (`path.py::function` or `path.py::TestClass::method`) and carries any combination of `sweeps:`, `limits:`, `mocks:`, `characteristics:`. Limit shapes: `{low, high, unit, nominal?, comparator?}` for an explicit band, or `{characteristic: <id>, tolerance_pct: <n>}` to bind to a part characteristic (needs rung 3).
 
 ```yaml
 # sequences/<part>.yaml
@@ -324,7 +324,7 @@ Confirm run parameters with the user, then testerkit_run(project=project_root, t
 Goal: one sequence, different limits and sweeps per test phase (development, characterization, production).
 
 <step id="6.1">
-Read testerkit_project(action="read", path="docs:how-to/execution/profiles") and show the user the profile shape. Profiles live in `profiles/<name>.yaml`; list existing ones with testerkit_project(action="list", type="profile", project=project_root).
+Read testerkit_project(action="read", path="docs:profiles/write-a-profile") and show the user the profile shape. Profiles live in `profiles/<name>.yaml`; list existing ones with testerkit_project(action="list", type="profile", project=project_root).
 </step>
 
 <step id="6.2">

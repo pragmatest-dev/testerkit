@@ -105,10 +105,10 @@ def test_validate_stays_inside_the_project_and_restores_the_working_directory(
 
 
 def test_read_docs_page_needs_no_project() -> None:
-    result = mcp_tools.testerkit_tool(action="read", path="docs:how-to/execution/sequences")
+    result = mcp_tools.testerkit_tool(action="read", path="docs:sequences/write-a-sequence")
 
     assert result["type"] == "docs"
-    assert result["path"] == "docs:how-to/execution/sequences"
+    assert result["path"] == "docs:sequences/write-a-sequence"
     assert result["content"].lstrip().startswith("#")
 
 
@@ -165,18 +165,18 @@ def test_end_to_end_on_a_scratch_project(project: str) -> None:
     assert Path(saved["path"]) == Path(project) / "instruments" / "acme_x1.yaml"
     assert report["failed"] == 0
     assert {"bench_psu", "acme_x1"} <= {i["id"] for i in listed["instruments"]}
-    docs = mcp_tools.testerkit_tool(action="read", path="docs:reference/instruments/schema")
+    docs = mcp_tools.testerkit_tool(action="read", path="docs:reference/instrument-file")
     assert docs["type"] == "docs"
 
 
 def test_the_http_read_route_serves_a_docs_page_too() -> None:
     app = FastAPI()
     app.include_router(create_api_router())
-    reply = TestClient(app).get("/api/read", params={"path": "docs:how-to/execution/sequences"})
+    reply = TestClient(app).get("/api/read", params={"path": "docs:sequences/write-a-sequence"})
 
     assert reply.status_code == 200
     assert reply.json() == mcp_tools.testerkit_tool(
-        action="read", path="docs:how-to/execution/sequences"
+        action="read", path="docs:sequences/write-a-sequence"
     )
 
 

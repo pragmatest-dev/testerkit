@@ -3,7 +3,7 @@
 AI-judgment layer only: which pattern to reach for and why, plus the
 anti-pattern catalog. User-facing build steps (imports, prerequisites, full
 walkthrough) live in the shipped `testerkit docs show
-how-to/execution/custom-operator-ui` — don't duplicate that prose here; this
+operator-ui/custom-pages` — don't duplicate that prose here; this
 file exists to make the *choice* correctly on the first pass.
 
 ## The one rule everything else follows

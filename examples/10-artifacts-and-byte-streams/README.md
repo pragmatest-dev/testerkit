@@ -89,11 +89,11 @@ the readings come from the station's `mock_config:` instead.
 
 ## See also
 
-- [How-to — Capture an artifact](../../docs/how-to/data/capture-an-artifact.md)
-  — recipe form
-- [Three verbs concept page](../../docs/concepts/data/three-verbs.md)
-  — when `observe` routes to ChannelStore vs FileStore (shape-based)
-- [Tutorial 11 — Waveforms and evidence](../../docs/tutorial/11-waveforms-and-evidence.md)
-  — companion (ChannelStore side)
-- [Tutorial 12 — Continuous monitoring](../../docs/tutorial/12-continuous-monitoring.md)
-  — companion (channels.stream side)
+- [Attach a file](../../docs/tests/attach-a-file.md)
+  — one file, a growing file and your own objects
+- [Recording functions](../../docs/reference/python-verbs.md#observe)
+  — what `observe` saves for each kind of value
+- [Waveforms](../../docs/tests/waveforms.md)
+  — a recorded signal instead of a file
+- [Stream a signal](../../docs/tests/stream-a-signal.md)
+  — a signal that is recorded while it is measured

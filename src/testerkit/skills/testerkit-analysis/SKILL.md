@@ -79,9 +79,9 @@ testerkit grafana export -o <dir>                            # dump dashboard JS
 ## Deeper
 Read the docs:
 ```bash
-testerkit docs show how-to/data/benchmarking
-testerkit docs show how-to/data/grafana-dashboards
-testerkit docs show how-to/data/compare-runs
+testerkit docs show deployment/benchmark
+testerkit docs show integrations/grafana
+testerkit docs show analysis/compare-runs
 ```
 Sibling skills: `testerkit-data` (read/export the records these metrics compute
 over), `testerkit-debug` (why one run failed), `testerkit-capture` (channels/files

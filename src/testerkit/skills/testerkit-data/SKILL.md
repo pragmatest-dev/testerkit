@@ -48,7 +48,7 @@ FieldRef.input("vin")             # a stimulus input
 ```
 
 Only `measurements` carry limits; `inputs`/`outputs` are record-only. Full
-shape: `reference/data/models` and `reference/data/parquet-schema`.
+shape: `reference/data-models` and `reference/run-file`.
 
 ## 3. CLI (tabular data)
 
@@ -130,12 +130,12 @@ Each is also a command of the same name with the same options: `testerkit_events
 ## Deeper
 Read the docs:
 ```bash
-testerkit docs show concepts/data/data-stores
-testerkit docs show reference/data/models
-testerkit docs show reference/data/query-api
-testerkit docs show reference/data/parquet-schema
-testerkit docs show how-to/data/mcp-query-runs
-testerkit docs show how-to/data/export-results
+testerkit docs show data/data-stores
+testerkit docs show reference/data-models
+testerkit docs show reference/python-queries
+testerkit docs show reference/run-file
+testerkit docs show ai-agents/ask-about-results
+testerkit docs show analysis/exports
 ```
 Sibling skills: `testerkit-analysis` (compute a statistic over these records),
 `testerkit-capture` (write channels/files in the first place), `testerkit-debug`
