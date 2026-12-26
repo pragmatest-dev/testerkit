@@ -482,6 +482,8 @@ Every MCP tool needs an equivalent HTTP endpoint (`api/app.py`).
 
 ## Development Workflow
 
+Report a fault or propose a change with one of the [issue templates](.github/ISSUE_TEMPLATE/), and fill in the parts you know. Report a security problem as [SECURITY.md](SECURITY.md) says, not in an issue. Before you open a pull request, read [What a Commit Needs](#what-a-commit-needs).
+
 ### Setup
 
 ```bash
