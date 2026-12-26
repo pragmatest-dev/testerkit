@@ -14,14 +14,15 @@ Every [pytest marker](https://docs.pytest.org/en/stable/how-to/mark.html) Tester
 | [`testerkit_mocks`](#testerkit_mocks) | simulated replies, for this test only |
 | [`testerkit_prompts`](#testerkit_prompts) | questions for the operator |
 | [`testerkit_auto_answers`](#testerkit_auto_answers) | prepared answers to them |
+| [`testerkit_params`](#testerkit_params) | values for the test's own arguments |
 
-A test can have each marker once. A second one of the same name on the same function stops pytest before the first test:
+A test can have each marker once, except `testerkit_params`. A second one of the same name on the same function stops pytest before the first test:
 
 ```text
 ERROR: tests/test_stack.py::test_a: stacked TesterKit markers not allowed: ['testerkit_retry']. Consolidate into one marker per type — multi-entry payloads (list of dicts for sweeps/mocks, multiple kwargs for limits/prompts) are supported on a single marker.
 ```
 
-A marker on a test class applies to its tests. Limits from the class and from the test are combined by name.
+A marker on a test class applies to its tests, except `testerkit_params`, which works only on a function. Limits from the class and from the test are combined by name.
 
 ## Arguments
 
@@ -140,6 +141,27 @@ A string alone is the message of a `confirm` prompt. The [`prompt`](pytest-fixtu
 `testerkit_auto_answers(<name>=<answer>, ...)`
 
 The answer to use for each prompt when [automatic answers](../tests/automatic-answers.md) are on. Without them it has no effect.
+
+### `testerkit_params`
+
+`testerkit_params(<argument>=<value>, ...)`
+
+Gives an argument of the test one fixed value, as `params` does on the [step of a sequence](../sequences/parameters.md#step-values):
+
+```python
+# tests/test_channel.py
+import pytest
+
+
+@pytest.mark.testerkit_params(channel=1)
+def test_rail(verify, dmm, channel: int) -> None:
+    verify("v_rail", dmm.measure_dc_voltage(channel=channel), limit={"low": 3.2, "high": 3.4, "unit": "V"})
+```
+
+- In a sequence, the step's `params` replace the values it names, and the others stay.
+- If a sweep has the same argument, the sweep applies.
+- An unknown argument stops pytest before the first test: `test_rail` has no argument `chanel`.
+- **Without a sequence, the value isn't saved with the reading.** To save it, record it in the test with [`context.configure`](../tests/inputs-and-outputs.md).
 
 ## File equivalents
 
