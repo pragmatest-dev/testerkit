@@ -237,6 +237,7 @@ class EditorFrame:
         phone_hint: str,
         files: Sequence[str] | None = None,
         file: str = "",
+        kind: str = "",
         title: str = "",
         description: str = "",
         on_file: Callable[[str], Any] | None = None,
@@ -265,14 +266,18 @@ class EditorFrame:
                 _icon_button("menu", "Navigation", drawer.toggle, "tk-navbtn")
                 self.file: ui.select | None = None
                 if files is not None:
-                    self.file = ui.select(
-                        list(files), value=file, on_change=lambda e: self._pick_file(e.value)
-                    )
-                    self.file.props(
-                        "borderless dense hide-bottom-space options-dense "
-                        "popup-content-class=tk-menu"
-                    ).classes("tk-inp tk-file")
-                    self.file.props["aria-label"] = "File"
+                    # the kind of file, before the picker; on a phone inside its box
+                    with ui.element("div").classes("tk-filebox"):
+                        with ui.element("h1").classes("tk-title tk-kind"):
+                            ui.label(kind)
+                        self.file = ui.select(
+                            list(files), value=file, on_change=lambda e: self._pick_file(e.value)
+                        )
+                        self.file.props(
+                            "borderless dense hide-bottom-space options-dense "
+                            "popup-content-class=tk-menu"
+                        ).classes("tk-inp tk-file")
+                        self.file.props["aria-label"] = f"{kind} file"
                 else:
                     with ui.element("h1").classes("tk-title"):
                         ui.label(title)

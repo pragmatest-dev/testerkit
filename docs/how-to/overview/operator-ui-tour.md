@@ -9,6 +9,10 @@ The operator UI starts when you run `testerkit serve` from a project
 root — by default it listens on `http://localhost:8000`. Open that
 URL in a browser; everything below is a click in the left sidebar.
 
+The sidebar marks the section of the page you are on, including the pages below it. An
+editor page also names the kind of file it shows, beside the file dropdown (inside it on
+a phone).
+
 ## Stopping `testerkit serve`
 
 Stopping `serve` stops the runs it started and waits for their cleanup. Ctrl-C, SIGTERM and a closed terminal do the same: new launches are refused, each run is asked to stop, the website stays up until the last cleanup has ended, so you can still answer a question it asks, and then `serve` ends. There is no time limit. Pressing Ctrl-C again prints which runs it waits for and skips nothing. `Ctrl-\` ends the runs now, without the rest of their cleanup, so outputs can stay on.

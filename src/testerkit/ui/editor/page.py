@@ -168,6 +168,7 @@ class EditorPage:
         ui.add_body_html(_KEYS)
         self.frame = EditorFrame(
             title=self.title,
+            kind=self.kind.capitalize(),
             files=files if self.one_file else None,
             file=self.id,
             hint=self.hint,
@@ -313,6 +314,8 @@ class EditorPage:
     # -- drawing --------------------------------------------------------------
 
     def render(self) -> None:
+        shown = f"{self.kind.capitalize()} {self.id}" if self.one_file else self.title
+        ui.page_title(f"{shown} · TesterKit")
         self.frame.set_tabs(self.tabs(), self.tab, note=self.tabs_note())
         self.frame.set_description(self.description())
         self.render_list()

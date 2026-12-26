@@ -178,17 +178,23 @@ def create_sidebar(*, fold_below: int | None = None) -> ui.left_drawer:
 
 
 def _nav_item(target: str, icon: str, label: str, *, experimental: bool = False):
-    """Create a navigation item.
+    """Create a navigation item, marked when the page shown is it or below it.
 
     ``experimental=True`` appends a small beaker marker so operators know the
     area is less mature than the rest of the platform.
     """
-    with ui.link(target=target).classes("no-underline"):
+    path = ui.context.client.page.path
+    current = path == target or (target != "/" and path.startswith(f"{target}/"))
+    with ui.link(target=target).classes("no-underline") as link:
+        if current:
+            link.props["aria-current"] = "page"
         with ui.row().classes(
             "w-full px-3 py-2 rounded hover:bg-slate-800 items-center gap-3 cursor-pointer"
-        ):
-            ui.icon(icon).classes("text-slate-400")
-            ui.label(label).classes("text-slate-200")
+        ) as row:
+            if current:
+                row.classes("bg-slate-800").style("box-shadow: inset 3px 0 0 #22a34a")
+            ui.icon(icon).classes("text-white" if current else "text-slate-400")
+            ui.label(label).classes("text-white" if current else "text-slate-200")
             if experimental:
                 ui.icon("science").classes("text-amber-400 text-sm").tooltip("Experimental")
 

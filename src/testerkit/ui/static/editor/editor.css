@@ -56,7 +56,8 @@ body.tk-editor .tk-top{grid-area:top;display:flex;flex-wrap:nowrap;align-items:c
 body.tk-editor .tk-sp{flex:1}
 body.tk-editor .tk-top .tk-desc{flex:1 1 0}
 body.tk-editor .tk-title{font:700 16px var(--disp);margin:0;white-space:nowrap}
-body.tk-editor .tk-file{flex:0 1 230px;min-width:0}
+body.tk-editor .tk-filebox{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;min-width:0}
+body.tk-editor .q-field.tk-inp.tk-file{flex:0 1 auto;width:230px}
 body.tk-editor .tk-file .q-field__control{background:var(--raise);border-radius:8px}
 body.tk-editor .tk-file .q-field__native{font:600 15px var(--ui)}
 body.tk-editor .tk-tabs{grid-area:tabs;display:flex;flex-wrap:nowrap;align-items:stretch;gap:2px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--sunk);overflow-x:auto;scrollbar-width:none;min-width:0}
@@ -354,7 +355,9 @@ body.tk-editor .tk-empty h3{margin:0;font:700 16px var(--disp);letter-spacing:0}
   body.tk-editor .tk-frame{grid-template:52px 38px minmax(0,1fr) auto/minmax(0,1fr);grid-template-areas:"top" "tabs" "list" "note"}
   body.tk-editor .tk-top{padding:0 12px;gap:8px}
   body.tk-editor .tk-top .tk-sp{display:none}
-  body.tk-editor .tk-file{flex:1 1 auto}
+  body.tk-editor .tk-filebox{flex:1 1 auto;position:relative}
+  body.tk-editor .q-field.tk-inp.tk-file{flex:1 1 auto;width:auto}
+  body.tk-editor .tk-filebox .tk-kind{position:absolute;left:7px;top:3px;z-index:2;font:500 10.5px/12px var(--ui);color:var(--mute);pointer-events:none}
   body.tk-editor .tk-title{flex:1;overflow:hidden;text-overflow:ellipsis;min-width:0}
   body.tk-editor .tk-top .tk-undo{margin-left:auto}
   body.tk-editor .tk-tabs{padding:0 8px}
@@ -366,7 +369,7 @@ body.tk-editor .tk-empty h3{margin:0;font:700 16px var(--disp);letter-spacing:0}
   body.tk-editor .q-btn.tk-sm{height:36px;min-height:36px}
   body.tk-editor .q-btn.tk-ico.tk-sm{width:36px;min-width:36px}
   body.tk-editor .tk-file .q-field__control{height:38px;min-height:38px;padding:0 6px}
-  body.tk-editor .tk-file .q-field__native{height:36px;line-height:36px;font-size:16px}
+  body.tk-editor .tk-file .q-field__native{height:36px;min-height:36px;padding:13px 0 0;line-height:20px;font-size:16px;flex-wrap:nowrap}
   body.tk-editor .tk-inp .q-field__control{height:40px;min-height:40px}
   body.tk-editor .tk-inp .q-field__native,body.tk-editor .tk-inp .q-field__input{height:38px;line-height:38px;font-size:16px}
   body.tk-editor .tk-inp .q-field__marginal{height:38px}
