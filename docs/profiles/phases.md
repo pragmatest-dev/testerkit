@@ -7,7 +7,7 @@ A phase is the stage of testing a product is in. A new power board, for example,
 - **Validation:** checking the design against its specification, for example 3.3 V ± 3 %.
 - **Production:** testing each board that is built.
 
-These are examples. You might have EVT, DVT and PVT instead, or a phase for repairs. Only `development` is built in; you name the rest.
+You might have EVT, DVT and PVT instead, or a phase for repairs. You name the phases yourself, except [`development`](#development-phase), which is built in.
 
 ## Results by phase
 
@@ -23,7 +23,18 @@ So a phase can have [policies](policies.md): a policy is one thing the phase req
 
 **A phase you add starts with the [default policies](policies.md#default-policies) on,** such as a serial number for the unit and a limit for each reading a test checks. You can turn any of them off, and turn on others. For instance, when you're characterizing boards you might not require limits, because you don't have any yet.
 
-**`development` starts with none.** You can run an unfinished test and leave out the serial number. It is also the only phase in which TesterKit lets you [simulate instruments](policies.md#mocks-and-auto-confirm).
+## Development phase
+
+`development` is the place for a test solution that isn't finished. While you write one, pieces are missing: the serial number, a limit, an instrument, a commit. You need to change something and run again at once, so nothing is required of these runs.
+
+So `development` differs from the phases you add:
+
+- **It is built in, and the default.** If nothing names a phase, the run is saved as `development`. The first `pytest` run needs no setup.
+- **It starts with no policies.** You can turn some on, one by one.
+- **It is the only phase with simulation.** [Mocks and automatic answers](policies.md#mocks-and-auto-confirm) work only here.
+- **Its results are kept apart.** Metrics [leave it out](#results-by-phase) once there are measurements from another phase, so an unfinished test doesn't lower the yield.
+
+A run is never moved to `development` because something is missing. It is saved in another phase only when you or the profile asked for that phase, and then it meets the policies or doesn't start.
 
 ## Phase selection
 
@@ -32,10 +43,6 @@ You can name the phase when you start a run, or put it in a [profile](profiles.m
 If you name one phase and the profile another, the run doesn't start. The exception is `development`: you can choose it for a single run, [in place of the profile's phase](rehearsals.md#development-override).
 
 Every phase except `development` has to be [set up in the project](set-up-a-phase.md) first. If you name one that isn't, the run doesn't start.
-
-## Default phase
-
-If nothing names a phase, the run is saved as `development`. It is saved in another phase only when you or the profile asked for that phase.
 
 ## Related pages
 
