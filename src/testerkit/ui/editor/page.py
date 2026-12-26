@@ -32,7 +32,7 @@ from testerkit.ui.editor.controls import Field, button
 from testerkit.ui.editor.dialogs import FileDiff, Problem, problem_list, save_dialog, yaml_html
 from testerkit.ui.editor.elements import el, hit
 from testerkit.ui.editor.frame import EditorFrame, PanelTab, Tab
-from testerkit.ui.editor.references import unsaved_users, wire_key
+from testerkit.ui.editor.references import unclosed_routes, unsaved_users, wire_key
 from testerkit.ui.editor.values import Refused, some
 from testerkit.ui.shared.components import config_error_card, push_url_state
 
@@ -322,9 +322,14 @@ class EditorPage:
         self.render_panel()
         self.render_state()
 
+    def standing(self) -> list[EditorProblem]:
+        """What stands in the way of a save: what the check found, and what only the editor
+        holds a save for."""
+        return [*self.problems, *unclosed_routes(self.ws)]
+
     def render_state(self) -> None:
         changed = bool(self.ws.changed())
-        new = [p for p in self.problems if not p.existed_before]
+        new = [p for p in self.standing() if not p.existed_before]
         self.frame.set_state(
             can_undo=self.ws.can_undo and not self._saving,
             can_redo=self.ws.can_redo and not self._saving,
@@ -500,6 +505,7 @@ class EditorPage:
             icon=icon,
             sub=sub,
             on_rename=on_rename,
+            name_label="File name" if on_rename == self.rename_file else "Name",
         )
         file_panel = self.one_file and on_rename == self.rename_file
         if file_panel and self.ws.is_new(self.kind, self.id):
@@ -574,8 +580,9 @@ class EditorPage:
                 text=text, file=Path(problem.file).stem, kind=kind if kind in _ICONS else None
             )
 
-        new = [p for p in self.problems if not p.existed_before]
-        old = [p for p in self.problems if p.existed_before]
+        found = self.standing()
+        new = [p for p in found if not p.existed_before]
+        old = [p for p in found if p.existed_before]
         items = [shown(p) for p in new]
         before = [shown(p) for p in old]
         listed = dict(zip(map(id, [*items, *before]), [*new, *old], strict=True))
@@ -652,7 +659,7 @@ class EditorPage:
             files = self._diffs()
             if not files:
                 self.frame.note.refused("Nothing changed, so there is nothing to save.")
-            elif any(not p.existed_before for p in self.problems):
+            elif any(not p.existed_before for p in self.standing()):
                 self._list_problems()
             else:
                 save_dialog(files, lambda: self._write(files))

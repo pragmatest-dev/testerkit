@@ -493,18 +493,10 @@ def _check_fixture_fits(root: Path, file: Path, selectable) -> None:
     Its stations are the selectable ones its ``stations:`` list names (a listed name also
     covers every station built on it), or every selectable station when it lists none.
     """
-    from testerkit.store import (
-        check_fixture_fit,
-        fixture_fits_station,
-        fixture_parts_to_check,
-        load_fixture,
-    )
+    from testerkit.store import check_fixture_against, load_fixture
 
-    fixture = load_fixture(file)
-    parts = fixture_parts_to_check(fixture, None, project_root=root)
-    fitting = [station for _, station, chain in selectable if fixture_fits_station(fixture, chain)]
-    for station in fitting or [None]:
-        check_fixture_fit(fixture, parts, station)
+    stations = [(station, chain) for _, station, chain in selectable]
+    check_fixture_against(load_fixture(file), stations, project_root=root)
 
 
 def _test_loader(root, import_step_test, code_layers):

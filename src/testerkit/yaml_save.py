@@ -351,6 +351,7 @@ class _YamlPatch:
         self.root = self.loader.get_single_node()
         self.edits: list[_Edit] = []
         self.offset = 0  # how far the file indents a list below its key
+        self.bracketed = 0  # how many one-line maps or lists enclose what is being written
 
     # --- positions -----------------------------------------------------------
 
@@ -546,7 +547,7 @@ class _YamlPatch:
         shown = [n for n in like if isinstance(n, yaml.CollectionNode) and n.value]
         if shown:
             return bool(shown[-1].flow_style)
-        if key in self.codec.block_keys:
+        if isinstance(value, dict) and key in self.codec.block_keys:
             return False
         items = list(value.values()) if isinstance(value, dict) else value
         limit = 2 if isinstance(value, dict) else 8
@@ -670,7 +671,8 @@ class _YamlPatch:
             like = _alike(beside, value)
         if key is None:
             column = self.column(start)
-            if isinstance(value, (dict, list)) and value and not self.flowed(value, like):
+            block = isinstance(value, (dict, list)) and value and not self.bracketed
+            if block and not self.flowed(value, like):
                 text = self.block(value, like).replace("\n", "\n" + " " * column)
             else:
                 text = self.inline(value, like, [node])
@@ -678,7 +680,11 @@ class _YamlPatch:
             return
         after = self.text.index(":", key.end_mark.index) + 1
         column = self.column(key.start_mark.index)
-        rendered = self.entry(str(key.value), value, like, [node]) if nested and value else ""
+        rendered = (
+            self.entry(str(key.value), value, like, [node])
+            if nested and value and not self.bracketed
+            else ""
+        )
         _, _, rest = rendered.partition("\n")
         if not rest:  # fits on the key's line, however long it is
             self.edits.append((after, end or after, " " + self.inline(value, like, [node]) + note))
@@ -706,10 +712,20 @@ class _YamlPatch:
         if _same(self.value(node), value):
             return
         if isinstance(node, yaml.MappingNode) and isinstance(value, dict) and value and node.value:
-            (self.patch_flow_mapping if node.flow_style else self.patch_mapping)(node, value, key)
+            if node.flow_style:
+                self.bracketed += 1
+                self.patch_flow_mapping(node, value, key)
+                self.bracketed -= 1
+            else:
+                self.patch_mapping(node, value, key)
         elif isinstance(node, yaml.SequenceNode) and isinstance(value, list) and value:
             if node.value:
-                (self.patch_flow_list if node.flow_style else self.patch_list)(node, value)
+                if node.flow_style:
+                    self.bracketed += 1
+                    self.patch_flow_list(node, value)
+                    self.bracketed -= 1
+                else:
+                    self.patch_list(node, value)
             else:
                 self.replace(key, node, value, beside)
         else:

@@ -443,7 +443,8 @@ body.tk-editor .tk-pinr .tk-jk{margin-right:-6px}
 body.tk-editor .tk-tr .tk-jk{margin-left:-6px}
 body.tk-editor .tk-jk.tk-fill{background:var(--rail);border-color:var(--rail)}
 body.tk-editor .tk-jk.tk-want{border-color:var(--warn)}
-body.tk-editor .tk-on>.tk-jk{background:var(--act);border-color:var(--act)}
+body.tk-editor .tk-on>.tk-jk{border-color:var(--act)}
+body.tk-editor .tk-on>.tk-jk.tk-fill{background:var(--act)}
 body.tk-editor .tk-can>.tk-jk{border-color:var(--act)}
 body.tk-editor .tk-trh{height:var(--rh);display:flex;flex-wrap:nowrap;align-items:flex-end;gap:8px;padding:0 0 3px 14px;font-size:13px;min-width:0;white-space:nowrap}
 body.tk-editor .tk-trh b{font:700 13.5px var(--disp)}
@@ -459,7 +460,7 @@ body.tk-editor .tk-wire.tk-bad{stroke:var(--warn);stroke-width:2.6}
 body.tk-editor .tk-hit{fill:none;stroke:transparent;stroke-width:14;vector-effect:non-scaling-stroke;cursor:pointer;pointer-events:stroke}
 body.tk-editor .tk-swbx{position:absolute;left:38%;width:24%;box-sizing:border-box;border:1.5px solid var(--rail);border-radius:8px;background:var(--raise);text-align:center;font-size:12px;overflow:hidden;pointer-events:none}
 body.tk-editor .tk-swbx b{display:block;height:calc(var(--rh) * .7);line-height:calc(var(--rh) * .7);font:700 12.5px/calc(var(--rh) * .7) var(--disp);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-body.tk-editor .tk-swbx button{display:block;width:100%;height:calc(var(--rh) * .75);border:0;border-top:1px solid var(--line);background:none;color:var(--mute);font:12px var(--ui);padding:0 3px;pointer-events:auto;cursor:pointer;white-space:nowrap;overflow:hidden}
+body.tk-editor .tk-swbx button{display:block;width:100%;border:0;border-top:1px solid var(--line);background:none;color:var(--mute);font:12px var(--ui);padding:0 3px;pointer-events:auto;cursor:pointer;white-space:nowrap;overflow:hidden}
 body.tk-editor .tk-swbx button.tk-on{background:var(--actbg);color:var(--act);font-weight:600}
 body.tk-editor .tk-say{padding:6px 14px;margin:0;color:var(--mute)}
 body.tk-editor .tk-say.tk-warn{color:var(--warn);font-weight:500}

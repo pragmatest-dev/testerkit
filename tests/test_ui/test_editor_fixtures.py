@@ -17,6 +17,7 @@ from testerkit.ui.editor.references import wire_key
 from testerkit.ui.editor.values import Refused
 from testerkit.ui.pages.fixtures import editor
 from testerkit.ui.pages.fixtures import editor_data as data
+from testerkit.ui.pages.fixtures import wiring_drawing as wiring
 
 _METER = """\
 manufacturer: A
@@ -109,23 +110,23 @@ def test_wiring_a_pin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     mux = data.Terminal(role="mux", channel="ch1")
     assert not project.fit(fixture, capabilities, "VOUT", mux).ok
     assert project.fit(fixture, capabilities, "GND", _hi()).ok
-    served, missing = project.served(fixture, None)
-    assert served == {"rail": [("board", "rail")]}
-    assert missing == ["VAUX has a spec but no wire."]
+    served = project.served(fixture, None)
+    assert served.specs == {"rail": [("board", "rail")]}
+    assert served.missing == ["VAUX has a spec but no wire."]
 
     # a terminal already switched is reached through the switch's next free channel
     assert ed.wire(project, "VAUX", _hi()) == "vaux"
     assert ed.said == "Wired VAUX to dmm a hi through mux ch2"
     assert ed.fixture.wires()["rail"]["route"]["channels"] == ["ch1"]
     project, ed = _open(ws)
-    assert data.shorts(ed.fixture.wires(), project.pins(ed.fixture)) == []
+    assert wiring.shorts(ed.fixture.wires(), project.pins(ed.fixture)) == []
     with pytest.raises(Refused, match="needs its own function"):
         ed.wire(project, "VOUT", _hi(terminal="lo"))
     assert "# the rail" in ws.text("fixture", "jig")
     ed.route("vaux", "switch_role", "", None)
     wires = data.Fixture(ws, "jig").wires()
     assert "route" not in wires["vaux"]
-    assert data.shorts(wires, project.pins(ed.fixture)) == [("rail", "vaux")]
+    assert wiring.shorts(wires, project.pins(ed.fixture)) == [("rail", "vaux")]
 
 
 def test_drawing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -133,19 +134,19 @@ def test_drawing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project, ed = _open(ws)
     pins, roles = project.pins(ed.fixture), project.roles(ed.fixture)
     wires = ed.fixture.wires()
-    listed = data.lines(roles, wires)
+    listed = wiring.lines(roles, wires)
     assert [x.terminal.words if x.terminal else x.head for x in listed] == [
         "dmm",
         "dmm a hi",
         "dmm a lo",
     ]
-    assert len(data.lines(roles, wires, only_used=True)) == 2
-    drawn = data.drawing(pins, listed, wires, (38, 62))
+    assert len(wiring.lines(roles, wires, only_used=True)) == 2
+    drawn = wiring.drawing(pins, listed, wires, (38, 62))
     assert [(b.role, b.wires) for b in drawn.boxes] == [("mux", (("rail", "ch1"),))]
     start = f"M0 {(drawn.pin_offset + 0.5) * 100:.0f}C"
     assert drawn.paths[0].d.startswith(start) and drawn.paths[0].d.endswith(" 100 150")
     twice = {"a": wires["rail"] | {"route": None}, "b": wires["rail"] | {"uut_pin": "VAUX"}}
-    assert data.shorts(twice, pins) == [("a", "b")]
+    assert wiring.shorts(twice, pins) == [("a", "b")]
 
 
 def test_sites_state_only_what_differs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -158,7 +159,7 @@ def test_sites_state_only_what_differs(tmp_path: Path, monkeypatch: pytest.Monke
     ed.shared_again("rail", "instrument_terminal", 1)
     _, ed = _open(ws)
     assert "connections" not in ed.fixture.sites[1]
-    with pytest.raises(Refused, match="numeric"):
+    with pytest.raises(Refused, match="only a number"):
         ed.rename_site(0, "7", [])
     with pytest.raises(Refused, match="named by meter"):
         ed.remove_site(0, ["meter"])
@@ -229,7 +230,7 @@ async def test_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         assert shown.wires["vaux"]["instrument_terminal"] == "hi"
         with user:
             shown.pick("settings")
-        await user.should_see("Boards at once", retries=50)
+        await user.should_see("Sites", retries=50)
         with user:
             shown.new_file()
         assert shown.ws.content("fixture", "new_fixture") == {

@@ -46,8 +46,14 @@ requestAnimationFrame(() => {{
   // a wiring keeps its place while the picked line shows above the sheet
   const sheet = document.querySelector(".tk-wiring .tk-panel");
   const box = row?.getBoundingClientRect();
-  if (sheet && box && box.bottom <= sheet.getBoundingClientRect().top) return;
-  if (row) list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  if (!box) return;
+  const top = list.getBoundingClientRect().top;
+  if (!sheet) list.scrollTop += box.top - top;
+  else if (box.top < top) list.scrollTop += box.top - top;
+  else {{
+    const hidden = box.bottom - sheet.getBoundingClientRect().top;
+    if (hidden > 0) list.scrollTop += hidden + 8;  // only as far as it takes
+  }}
 }});
 """
 
@@ -101,6 +107,7 @@ class SidePanel:
         icon: str | None = None,
         sub: str = "",
         on_rename: Callable[[str], Any] | None = None,
+        name_label: str = "Name",
     ) -> dict[str, ui.element]:
         """Set the panel's title and tabs, and return the container of each tab to fill.
 
@@ -119,7 +126,7 @@ class SidePanel:
                     if on_rename is None:
                         ui.label(title).classes("tk-tn-text")
                     else:
-                        name = text_field("Name", title, on_rename, cell=True)
+                        name = text_field(name_label, title, on_rename, cell=True)
                         name.element.classes("tk-tn", remove="tk-cell")
                     self.actions = ui.element("div").classes("tk-panel-actions")
                     _icon_button("x", "Close", self.close, "tk-sm", "tk-phone")

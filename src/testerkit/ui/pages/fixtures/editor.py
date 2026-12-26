@@ -12,7 +12,6 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
 from nicegui import ui
 
@@ -29,6 +28,7 @@ from testerkit.ui.editor.project import folder_contents
 from testerkit.ui.editor.references import builds_on, wire_key
 from testerkit.ui.editor.values import plain
 from testerkit.ui.pages.fixtures import editor_data as data
+from testerkit.ui.pages.fixtures import wiring_drawing as wiring
 from testerkit.ui.pages.parts.editor_data import Project as PartUsers
 from testerkit.ui.pages.parts.editor_data import entry_lines
 
@@ -67,6 +67,8 @@ class FixtureEditorPage(EditorPage):
         self.capabilities: list[Any] = []
         self.served: dict[str, list[tuple[str, str]]] = {}
         self.said_missing: list[str] = []
+        self.by_pin: dict[str, list[str]] = {}
+        self.notes: list[str] = []
         self.all_terminals = False
 
     # -- what every editor states ----------------------------------------------
@@ -97,7 +99,9 @@ class FixtureEditorPage(EditorPage):
         self.roles = self.project.roles(self.fixture)
         self.wires = self.fixture.wires(self.site)
         self.capabilities = self.project.capabilities(self.fixture)
-        self.served, self.said_missing = self.project.served(self.fixture, self.site)
+        served = self.project.served(self.fixture, self.site)
+        self.served, self.said_missing, self.by_pin = served.specs, served.missing, served.pins
+        self.notes = self.project.notes(self.fixture)
 
     def _tab(self, key: str) -> None:
         if self.opened:
@@ -146,10 +150,10 @@ class FixtureEditorPage(EditorPage):
         if kind == "n":
             return name
         wire = self.wires.get(name) if kind == "w" else None
-        return data.wire_pin(wire, self.pins) if wire else ""
+        return wiring.wire_pin(wire, self.pins) if wire else ""
 
     def editor(self) -> data.Editor:
-        return data.Editor(self.fixture)
+        return data.Editor(self.fixture, self.project)
 
     def named_by(self, id: str) -> list[str]:
         self.project.readable("names this file")
@@ -170,16 +174,26 @@ class FixtureEditorPage(EditorPage):
 
     # -- the drawing -----------------------------------------------------------
 
-    def _drawings(self) -> list[tuple[str, data.Drawing]]:
+    def _lost(self) -> str:
+        """What heads a role the wires name and the drawn station lacks."""
+        station = self.project.station_of(self.fixture)
+        if station and station not in self.project.stations:
+            return "its station does not load"
+        return "not an instrument of this station"
+
+    def _drawings(self) -> list[tuple[str, wiring.Drawing]]:
         """The wide drawing, and the narrow one that leaves out unused terminals until a pin
         is picked."""
-        wide = data.drawing(self.pins, data.lines(self.roles, self.wires), self.wires, _WIDE)
+        wide = wiring.drawing(
+            self.pins, wiring.lines(self.roles, self.wires, lost=self._lost()), self.wires, _WIDE
+        )
         only_used = not self.pin and not self.all_terminals
-        narrow = data.drawing(
+        narrow = wiring.drawing(
             self.pins,
-            data.lines(self.roles, self.wires, only_used=only_used),
+            wiring.lines(self.roles, self.wires, only_used=only_used, lost=self._lost()),
             self.wires,
             _NARROW,
+            line=1.0,
         )
         return [("tk-narrow", narrow), ("tk-desk", wide)]
 
@@ -187,15 +201,15 @@ class FixtureEditorPage(EditorPage):
         pin = self.pin
         if not pin:
             return {}
-        ends = [line.terminal for line in data.lines(self.roles, self.wires) if line.terminal]
+        ends = [
+            line.terminal
+            for line in wiring.lines(self.roles, self.wires, lost=self._lost())
+            if line.terminal
+        ]
         return {end: self.project.fit(self.fixture, self.capabilities, pin, end) for end in ends}
 
     def _warnings(self) -> list[str]:
-        found = [
-            f"{a} and {b} join two pins at one terminal, with nothing to switch between them."
-            for a, b in data.shorts(self.wires, self.pins)
-        ]
-        return found[:1] + self.said_missing
+        return wiring.short_warnings(self.wires, self.pins) + self.said_missing
 
     def build(self, files: list[str]) -> None:
         super().build(files)
@@ -211,23 +225,29 @@ class FixtureEditorPage(EditorPage):
             tuple(self.pins),
             repr(self.wires),
             repr(self._drawn),
+            tuple(self.notes),
             self._no_drawing(),
         )
 
-    def _no_drawing(self) -> str:
-        """Why there is nothing to draw, with what to do."""
-        if not self.project.station_files:
+    def _no_drawing(self) -> tuple[str, str]:
+        """Why there is nothing to draw, with what to do, and the page that does it."""
+        if not self.project.station_ids:
             return (
                 "There is no station file, so there are no instruments to wire to. Make one "
-                "under Stations."
+                "under Stations.",
+                "Stations",
             )
         if not self.pins:
-            if self.fixture.listed("parts"):
-                return "The listed parts have no pins. Add them on the part's page."
-            if not self.project.part_files:
-                return "There is no part file, so there are no pins. Make one under Parts."
-            return "This fixture fits any part. List its parts under Settings to see their pins."
-        return ""
+            listed = self.fixture.listed("parts")
+            if not self.project.part_ids:
+                return "There is no part file, so there are no pins. Make one under Parts.", "Parts"
+            if any(p not in self.project.parts for p in listed):
+                return "There are no pins to draw.", "Parts"
+            if listed:
+                return "The listed parts have no pins. Add them on the part's page.", "Parts"
+            said = "This fixture fits any part. List its parts under Settings to see their pins."
+            return said, ""
+        return "", ""
 
     def draw_list(self) -> None:
         drawings, fits, warnings = self._drawn
@@ -240,10 +260,14 @@ class FixtureEditorPage(EditorPage):
                 f"Site {name} uses the shared wires. Change one and only the difference is "
                 "saved for this site.",
             )
-        nothing = self._no_drawing()
+        for text in self.notes:
+            el("p", "tk-say tk-warn", text)
+        nothing, page = self._no_drawing()
         if nothing:
             with el("div", "tk-empty"):
                 ui.label(nothing)
+                if page:
+                    editor.button(page, lambda: ui.navigate.to(f"/{page.lower()}"))
                 editor.button("Settings", self._settings)
         if self.pins:
             for layer, drawn in drawings:
@@ -254,14 +278,14 @@ class FixtureEditorPage(EditorPage):
         for text in warnings:
             el("p", "tk-say tk-warn", text)
 
-    def _drawing(self, layer: str, drawn: data.Drawing, fits: dict) -> None:
+    def _drawing(self, layer: str, drawn: wiring.Drawing, fits: dict) -> None:
         box = el("div", f"tk-wd {layer}")
         box.style(f"height:calc(var(--rh) * {drawn.height:g} + 4px)")
         with box:
             with el("div", "tk-pins") as column:
                 column.style(f"padding-top:calc(var(--rh) * {drawn.pin_offset:g})")
                 for pin in self.pins:
-                    self._pin(pin)
+                    self._pin(pin, layer)
             with el("div", "tk-mid"):
                 svg = el("svg", "tk-wires")
                 svg.props(
@@ -272,13 +296,15 @@ class FixtureEditorPage(EditorPage):
                 with svg:
                     self._paths(drawn)
                 for switch in drawn.boxes:
-                    self._switch(switch)
+                    self._switch(switch, drawn.line)
             with el("div", "tk-terms"):
                 for line in drawn.lines:
-                    self._line(line, fits)
+                    self._line(line, fits, layer)
 
-    def _pin(self, pin: data.Pinned) -> None:
-        wired = [n for n, w in self.wires.items() if data.wire_pin(w, self.pins) == pin.name]
+    def _pin(self, pin: data.Pinned, layer: str) -> None:
+        # its own wires, and those a run takes for its specs by the net
+        wired = [n for n, w in self.wires.items() if wiring.wire_pin(w, self.pins) == pin.name]
+        wired += [n for n in self.by_pin.get(pin.name, []) if n not in wired and n in self.wires]
         key = f"w|{wired[0]}" if wired else f"n|{pin.name}"
         wanted = not wired and bool(self.project.specs(self.fixture, pin.name))
         classes = "tk-pinr" + (" tk-on" if self.pin == pin.name else "")
@@ -287,15 +313,16 @@ class FixtureEditorPage(EditorPage):
             with el("b", "tk-one"):
                 ui.label(pin.name)
             el("i", "tk-jk" + (" tk-fill" if wired else "") + (" tk-want" if wanted else ""))
-        said = ", ".join(data.wire_terminal(self.wires[n]).words for n in wired)
+        said = ", ".join(wiring.wire_terminal(self.wires[n]).words for n in wired)
         row.props["aria-label"] = f"Pin {pin.name}, " + (
             f"wired to {said}" if wired else "not wired"
         )
         row.props["aria-pressed"] = "true" if self.pin == pin.name else "false"
+        row.props["data-keep"] = f"{layer} pin {pin.name}"  # the same row after wiring
         if not pin.known:
             row.props["title"] = "No listed part has this pin"
 
-    def _line(self, line: data.Line, fits: dict) -> None:
+    def _line(self, line: wiring.Line, fits: dict, layer: str) -> None:
         end = line.terminal
         if end is None:
             with el("div", "tk-trh"):
@@ -304,8 +331,8 @@ class FixtureEditorPage(EditorPage):
                 el("span", "tk-mute tk-one", line.what)
             return
         pin = self.pin
-        used = [n for n, w in self.wires.items() if data.wire_terminal(w) == end]
-        mine = [n for n in used if not pin or data.wire_pin(self.wires[n], self.pins) == pin]
+        used = [n for n, w in self.wires.items() if wiring.wire_terminal(w) == end]
+        mine = [n for n in used if not pin or wiring.wire_pin(self.wires[n], self.pins) == pin]
         fit = fits.get(end) or data.Fit()
         classes = ["tk-tr"]
         if mine and self.selected == f"w|{mine[0]}":
@@ -331,7 +358,7 @@ class FixtureEditorPage(EditorPage):
                 self.frame.note.refused(_PICK)
 
         if used and not mine:
-            others = ", ".join(data.wire_pin(self.wires[n], self.pins) for n in used)
+            others = ", ".join(wiring.wire_pin(self.wires[n], self.pins) for n in used)
             title = f"{title} Also wired to {others}.".strip()
         with hit(" ".join(classes), click) as row:
             el("i", "tk-jk" + (" tk-fill" if used else ""))
@@ -343,18 +370,19 @@ class FixtureEditorPage(EditorPage):
             if pin and not mine and fit.ok:
                 el("em", "", "+")
         row.props["aria-label"] = f"{end.words}, {said}" + (f". {title}" if title else "")
+        row.props["data-keep"] = f"{layer} end {end.words}"
         if title:
             row.props["title"] = title
 
-    def _paths(self, drawn: data.Drawing) -> None:
-        shorted = {n for pair in data.shorts(self.wires, self.pins) for n in pair}
+    def _paths(self, drawn: wiring.Drawing) -> None:
+        shorted = {n for pair in wiring.shorts(self.wires, self.pins) for n in pair}
         picked = self.selected.partition("|")[2] if self.selected.startswith("w|") else ""
         # the picked wire last, over the others
         for path in sorted(drawn.paths, key=lambda p: p.wire == picked):
             classes = ["tk-wire"]
             if path.wire == picked:
                 classes.append("tk-on")
-            elif self.pin and data.wire_pin(self.wires[path.wire], self.pins) == self.pin:
+            elif self.pin and wiring.wire_pin(self.wires[path.wire], self.pins) == self.pin:
                 classes.append("tk-near")
             if path.wire in shorted:
                 classes.append("tk-bad")
@@ -367,7 +395,7 @@ class FixtureEditorPage(EditorPage):
             line = ui.element("path").classes(" ".join(classes))
             line.props(f'd="{path.d}" data-wire="{path.wire}"')
 
-    def _switch(self, box: data.Box) -> None:
+    def _switch(self, box: wiring.Box, line: float) -> None:
         with el("div", "tk-swbx") as element:
             element.style(
                 f"top:calc(var(--rh) * {box.top:g});height:calc(var(--rh) * {box.height:g} + 2px)"
@@ -377,8 +405,10 @@ class FixtureEditorPage(EditorPage):
             for name, channels in box.wires:
                 on = "tk-on" if self.selected == f"w|{name}" else ""
                 with hit(on, lambda n=name: self.pick(f"w|{n}")) as row:
-                    ui.label(channels)
-                row.props["aria-label"] = f"{box.role} {channels}, wire {name}"
+                    ui.label(wiring.closes(channels))
+                row.style(f"height:calc(var(--rh) * {line:g})")
+                row.props["aria-label"] = f"{box.role} {channels or 'no channel'}, wire {name}"
+                row.props["title"] = f"{name}: {channels or 'no channel yet'}"
 
     def _toggle_terminals(self) -> None:
         self.all_terminals = not self.all_terminals
@@ -410,12 +440,12 @@ class FixtureEditorPage(EditorPage):
         kind, _, name = key.partition("|")
         if kind == "w":
             wire = self.wires[name]
-            route = data.route_of(wire)
+            route = wiring.route_of(wire)
             return (
                 self.tab,
-                data.wire_pin(wire, self.pins),
+                wiring.wire_pin(wire, self.pins),
                 wire.get("function"),
-                data.wire_terminal(wire),
+                wiring.wire_terminal(wire),
                 route[0] if route else "",
                 tuple(self._siblings(name)),
                 tuple(self.roles),
@@ -439,8 +469,10 @@ class FixtureEditorPage(EditorPage):
             tuple(self.fixture.listed("parts")),
             tuple(self.fixture.listed("stations")),
             len(self.fixture.sites),
-            tuple(sorted(self.project.station_files)),
-            tuple(sorted(self.project.part_files)),
+            tuple(sorted(self.project.station_ids)),
+            tuple(sorted(self.project.part_ids)),
+            tuple(sorted(self.project.stations)),
+            tuple(sorted(self.project.parts)),
             tuple(sorted(folder_contents(self.ws, "fixtures"))),
         )
 
@@ -454,8 +486,8 @@ class FixtureEditorPage(EditorPage):
             self._settings_panel()
 
     def _siblings(self, name: str) -> list[str]:
-        pin = data.wire_pin(self.wires[name], self.pins)
-        return [n for n, w in self.wires.items() if data.wire_pin(w, self.pins) == pin]
+        pin = wiring.wire_pin(self.wires[name], self.pins)
+        return [n for n, w in self.wires.items() if wiring.wire_pin(w, self.pins) == pin]
 
     def _steps(self, name: str) -> list[str]:
         users = PartUsers(self.ws)
@@ -471,7 +503,7 @@ class FixtureEditorPage(EditorPage):
             lambda text: self._rename_wire(name, text),
         )
         if site is None:
-            pin = data.wire_pin(self.wires[name], self.pins)
+            pin = wiring.wire_pin(self.wires[name], self.pins)
             assert self.frame.panel.actions is not None
             with self.frame.panel.actions:
                 more = editor.button(
@@ -540,12 +572,13 @@ class FixtureEditorPage(EditorPage):
         chain = el("p", "tk-chain")
         with chain:
             said = ui.label("")
-        self.on_panel(lambda: setattr(said, "text", data.words(self.wires[name], self.pins)))
+        self.on_panel(lambda: setattr(said, "text", wiring.words(self.wires[name], self.pins)))
         role_name = str(wire.get("instrument_role") or "")
         role = next((r for r in self.roles if r.name == role_name), None)
         channel = str(wire.get("instrument_channel") or "")
         terminal = str(wire.get("instrument_terminal") or "")
         channels = dict(role.channels) if role else {}
+        typed = role is not None and not role.channels  # no definition says which it has
         functions = {"": "anything"} | {
             f.value: f.value.replace("_", " ") for f in MeasurementFunction
         }
@@ -558,7 +591,7 @@ class FixtureEditorPage(EditorPage):
             if picked is not None:
                 self.apply(lambda ed: ed.pick_instrument(name, picked, site))
 
-        pin = data.wire_pin(wire, self.pins)
+        pin = wiring.wire_pin(wire, self.pins)
         with el("div", "tk-row2"):
             self._picker(
                 name,
@@ -585,6 +618,10 @@ class FixtureEditorPage(EditorPage):
                 {r.name: r.name for r in self.roles if not r.switch},
                 set_instrument,
             )
+            if typed:
+                self._typed(name, "instrument_channel", "Channel", set_field)
+                self._typed(name, "instrument_terminal", "Terminal", set_field)
+                return
             self._picker(
                 name,
                 "instrument_channel",
@@ -602,14 +639,19 @@ class FixtureEditorPage(EditorPage):
                 lambda v: set_field("instrument_terminal", v),
             )
 
+    def _typed(self, name: str, field: str, label: str, change: Callable[[str, str], None]) -> None:
+        """A channel or terminal to type, for an instrument with no definition."""
+        box = editor.text_field(label, "", lambda text: change(field, text.strip()))
+        self.on_panel(lambda: box.set_value(plain(self.wires[name].get(field))))
+
     def pick_wire(self, name: str) -> None:
         with self.frame.element:
             self.select(f"w|{name}")
 
     def _route_fields(self, name: str) -> None:
         site = self.site
-        route = data.route_of(self.wires[name])
-        switches = {r.name: r for r in self.roles if r.switch}
+        route = wiring.route_of(self.wires[name])
+        switches = {r.name: r for r in self.roles if r.switch or r.driver}
 
         def change(part: str, text: str) -> None:
             self.apply(lambda ed: ed.route(name, part, text, site))
@@ -674,7 +716,7 @@ class FixtureEditorPage(EditorPage):
 
     def _pin_panel(self, pin: str) -> None:
         bodies = self.show(pin, [("wire", "Wire")], "fixture", None)
-        wired = [n for n, w in self.wires.items() if data.wire_pin(w, self.pins) == pin]
+        wired = [n for n, w in self.wires.items() if wiring.wire_pin(w, self.pins) == pin]
         specs = [name for _, name, _ in self.project.specs(self.fixture, pin)]
         known = any(p.name == pin and p.known for p in self.pins)
         with bodies["wire"]:
@@ -694,9 +736,9 @@ class FixtureEditorPage(EditorPage):
 
     def _picks(self, pin: str) -> None:
         """The free terminals that serve the pin, as buttons."""
-        used = [data.wire_terminal(w) for w in self.wires.values() if not w.get("route")]
+        used = [wiring.wire_terminal(w) for w in self.wires.values() if not w.get("route")]
         picks = []
-        for line in data.lines(self.roles, self.wires):
+        for line in wiring.lines(self.roles, self.wires, lost=self._lost()):
             end = line.terminal
             if end is None or end in used or not line.known:
                 continue
@@ -740,8 +782,8 @@ class FixtureEditorPage(EditorPage):
                             "",
                             lambda t, k=key: self.apply(lambda ed: ed.setting(k, t)),
                         )
-            self._listed("parts", "For parts", self.project.part_files)
-            self._listed("stations", "On stations", self.project.station_files)
+            self._listed("parts", "For parts", self.project.part_ids, self.project.parts)
+            self._listed("stations", "On stations", self.project.station_ids, self.project.stations)
             serial = editor.segmented(
                 "Each copy has a serial number",
                 "yes" if fixture.all.get("serialized") else "no",
@@ -775,14 +817,16 @@ class FixtureEditorPage(EditorPage):
                         small=True,
                     )
 
-    def _listed(self, key: str, label: str, files: dict[str, Any]) -> None:
+    def _listed(self, key: str, label: str, files: set[str], loaded: dict[str, Any]) -> None:
         """The parts or stations the fixture names, each to take off, and a list to add."""
         listed = self.fixture.listed(key)
         with el("div", "tk-f"):
             ui.label(label).classes("tk-lb")
             with el("div", "tk-toggles"):
                 for name in listed:
-                    gone = "" if name in files else " (no such file)"
+                    gone = "" if name in loaded else " (does not load)"
+                    if name not in files:
+                        gone = " (no such file)"
                     button = editor.button(
                         f"{name}{gone} ×",
                         lambda n=name: self.apply(lambda ed: ed.remove_listed(key, n)),
@@ -805,7 +849,7 @@ class FixtureEditorPage(EditorPage):
     def _sites(self) -> list[Field]:
         names: list[Field] = []
         with el("div", "tk-f"):
-            ui.label("Boards at once").classes("tk-lb")
+            ui.label("Sites").classes("tk-lb")
             for index, site in enumerate(self.fixture.sites):
                 with el("div", "tk-site"):
                     names.append(
@@ -867,10 +911,6 @@ def new_fixture(workspace: Workspace, root: Path) -> None:
 
 def open_new_fixture() -> None:
     new_fixture(session.workspace(Path.cwd()), Path.cwd())
-
-
-def edit_url(fixture_id: str) -> str:
-    return f"/fixtures/{quote(fixture_id)}/edit"
 
 
 @ui.page("/fixtures/{fixture_id}/edit")

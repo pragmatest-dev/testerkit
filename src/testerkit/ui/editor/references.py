@@ -4,17 +4,18 @@ unsaved changes. No UI code here."""
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any, TypeVar
 
 from testerkit import store
 from testerkit.config_errors import ConfigError
-from testerkit.editing import Workspace
+from testerkit.editing import EditorProblem, Workspace
 from testerkit.models.asset import InstrumentAsset
 from testerkit.models.config_problem import DefinitionScan
 from testerkit.models.project import ProjectConfig
 from testerkit.models.test_config import FixtureConnection
 from testerkit.schema_export import FileType
-from testerkit.ui.editor.project import file_content
+from testerkit.ui.editor.project import file_content, folder_contents
 from testerkit.ui.editor.values import Refused, as_list, as_map
 from testerkit.utils.ranges import expand_range
 
@@ -30,6 +31,8 @@ class References:
         self.root = workspace.root
         self.unreadable: list[str] = []
         """The files that do not load, so what they use cannot be told."""
+        self.reasons: dict[str, str] = {}
+        """Why each of them does not load."""
         root = self.root
         with workspace.reading():
             catalog = self._loaded(store.scan_catalog_entries(project_root=root))
@@ -60,8 +63,9 @@ class References:
         ids = {getattr(item, "id", None) for item in scan.items}
         for problem in scan.problems:
             if problem.id not in ids:
-                file = str(problem.file or problem.id)
-                self.unreadable.append(file.removeprefix(f"{self.root}/"))
+                file = str(problem.file or problem.id).removeprefix(f"{self.root}/")
+                self.unreadable.append(file)
+                self.reasons[file] = problem.problem
         return scan.items
 
     def readable(self, what: str) -> None:
@@ -175,6 +179,116 @@ def channels_named(content: Any, roles: set[str]) -> set[str]:
         for value in content:
             found |= channels_named(value, roles)
     return found
+
+
+def built_on(workspace: Workspace, id: str) -> list[str]:
+    """The fixtures that build on this one, directly or through another."""
+    contents = folder_contents(workspace, "fixtures")
+    found = [id]
+    for base in found:  # the list grows while it is walked
+        found += [n for n, c in contents.items() if c.get("base") == base and n not in found]
+    return found[1:]
+
+
+def _values(content: Any, keys: tuple[str, ...]) -> set[str]:
+    """Every text value of these keys, anywhere in a file."""
+    found: set[str] = set()
+    if isinstance(content, dict):
+        for key, value in content.items():
+            if key in keys and isinstance(value, str):
+                found.add(value)
+            found |= _values(value, keys)
+    elif isinstance(content, list):
+        for value in content:
+            found |= _values(value, keys)
+    return found
+
+
+def connections_named(content: Any) -> set[str]:
+    """The connection names a file's ``connections:`` lists ask for."""
+    found: set[str] = set()
+    if isinstance(content, dict):
+        for key, value in content.items():
+            if key == "connections" and isinstance(value, list):
+                found |= {str(v) for v in value}
+            found |= connections_named(value)
+    elif isinstance(content, list):
+        for value in content:
+            found |= connections_named(value)
+    return found
+
+
+def fixture_named_by(
+    workspace: Workspace,
+    id: str,
+    assets: Sequence[object],
+    files: dict[str, dict[str, Any]],
+) -> list[str]:
+    """The places that name a fixture file."""
+    contents = folder_contents(workspace, "fixtures")
+    found = [f"fixtures/{n}" for n, c in contents.items() if n != id and c.get("base") == id]
+    found += [str(getattr(a, "id", "")) for a in assets if getattr(a, "fixture", None) == id]
+    found += [
+        name
+        for name, content in files.items()
+        if id in _values(content, ("fixture", "default_fixture"))
+    ]
+    return found
+
+
+def site_users(workspace: Workspace, id: str, site: str, assets: Sequence[object]) -> list[str]:
+    """The asset files that name a site: those of the fixture, and of each built on it that
+    takes its sites over."""
+    contents = folder_contents(workspace, "fixtures")
+    takes = {id}
+    for name in built_on(workspace, id):  # each after the one it builds on
+        content = contents[name]
+        if "sites" not in content and content.get("base") in takes:
+            takes.add(name)
+    return [
+        str(getattr(a, "id", ""))
+        for a in assets
+        if getattr(a, "fixture", None) in takes and site in getattr(a, "sites", {})
+    ]
+
+
+def unclosed_routes(workspace: Workspace) -> list[EditorProblem]:
+    """Each wire of a changed fixture that goes through a switch and closes no channel. The
+    fixture loads with it, so only the editor holds the save."""
+    saved = Workspace(workspace.root)
+    found = []
+    for file in workspace.changed():
+        if file.kind != "fixture" or file.change == "deleted":
+            continue
+        before = _unclosed(saved.content("fixture", file.id)) if file.change == "changed" else set()
+        content = workspace.content("fixture", file.id)
+        for field, wire, site in sorted(_unclosed(content)):
+            found.append(
+                EditorProblem(
+                    id=file.id,
+                    file=file.path.relative_to(workspace.root).as_posix(),
+                    field=field,
+                    problem=f"{wire}{site} needs a switch channel",
+                    fix=None,
+                    existed_before=(field, wire, site) in before,
+                )
+            )
+    return found
+
+
+def _unclosed(content: dict[str, Any]) -> set[tuple[str, str, str]]:
+    """The (field, wire, "at site") of each route with an empty channel list."""
+    places = [("connections", "", content.get("connections"))]
+    for index, site in enumerate(as_list(content.get("sites"))):
+        name = as_map(site).get("name") or index
+        wires = as_map(site).get("connections")
+        places.append((f"sites[{index}].connections", f" at site {name}", wires))
+    return {
+        (f"{field}.{wire}.route.channels", str(wire), where)
+        for field, where, wires in places
+        for wire, entry in as_map(wires).items()
+        if "route" in as_map(entry) and as_map(as_map(entry)["route"]).get("channels") == []
+    }
 
 
 def builds_on(id: str, contents: dict[str, dict[str, Any]]) -> list[str]:

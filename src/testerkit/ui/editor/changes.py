@@ -22,6 +22,8 @@ class FileEditor:
     """Maps that change one key at a time, so their comments stay."""
     by_row: tuple[str, ...] = ()
     """Lists whose rows change one at a time, so their comments stay."""
+    words: dict[str, str] = {"hostname": "Computer name"}
+    """What a setting is called, where its key with a capital is not it."""
 
     def __init__(self, workspace: Workspace, kind: FileType, id: str) -> None:
         self.ws = workspace
@@ -53,19 +55,39 @@ class FileEditor:
                 self.said += f". {lines} copied into this file from {copied_from}"
             self.said += _lost(list(lost.elements()))
 
+    def attempt(self, label: str, edits: list[Edit]) -> None:
+        """Make one change the file may refuse; a kind that checks first says why."""
+        self.commit(label, edits)
+
     def setting(self, key: str, value: str) -> None:
         """Set one plain field of the file; empty removes it."""
-        name = "Computer name" if key == "hostname" else key.capitalize()
+        name = self.words.get(key) or key.capitalize()
+        name = name[:1].upper() + name[1:]
         if value.strip():
-            self.commit(f"{name} changed", [self._set((key,), value.strip())])
+            self.attempt(f"{name} changed", [self._set((key,), value.strip())])
         elif key in self.own:
-            self.commit(f"{name} changed", [self._remove((key,))])
+            self.attempt(f"{name} changed", [self._remove((key,))])
 
     def build_on(self, base: str) -> None:
         if base:
-            self.commit(f"Builds on {base} now", [self._set(("base",), base)])
+            self.attempt(f"Builds on {base} now", [self._set(("base",), base)])
         elif "base" in self.own:
-            self.commit("Builds on nothing now", [self._remove(("base",))])
+            self.attempt("Builds on nothing now", [self._remove(("base",))])
+
+    def merge(self, path: tuple[str | int, ...], was: Any, now: Any) -> list[Edit]:
+        """One edit for each thing that differs, at any depth, so comments beside the rest
+        stay."""
+        if was == now:
+            return []
+        if not (isinstance(was, dict) and isinstance(now, dict) and was and now):
+            return [self._set(path, now)]
+        edits: list[Edit] = []
+        for key, value in now.items():
+            if key not in was:
+                edits.append(self._set((*path, key), value))
+            else:
+                edits += self.merge((*path, key), was[key], value)
+        return edits + [self._remove((*path, key)) for key in was if key not in now]
 
     def restore(self, mapping: str, name: str) -> None:
         """Take back a ``name: null``: the base's entry is inherited again."""

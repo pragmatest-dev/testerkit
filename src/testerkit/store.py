@@ -1608,6 +1608,20 @@ def fixture_parts_to_check(
     return loaded
 
 
+def check_fixture_against(
+    fixture: FixtureDefinition,
+    selectable: Sequence[tuple[StationDefinition, Sequence[str]]],
+    *,
+    project_root: Path | None = None,
+) -> None:
+    """Raise a ``ConfigError`` when *fixture* does not fit its parts and the stations a run could
+    select, each with its ``base:`` chain."""
+    parts = fixture_parts_to_check(fixture, None, project_root=project_root)
+    fitting = [station for station, chain in selectable if fixture_fits_station(fixture, chain)]
+    for station in fitting or [None]:
+        check_fixture_fit(fixture, parts, station)
+
+
 def part_base_chain(path: Path, *, files: list[Path] | None = None) -> list[str]:
     """The part's id followed by each definition it builds on with ``base:``."""
     chain: list[str] = []
@@ -2435,6 +2449,15 @@ def _asset_definition_error(
             field=f"instruments.{unknown[0]}",
             problem=f"{unknown[0]!r} is not a role of fixture {asset.fixture!r}",
             fix=f"an asset cannot add a role; the roles are {sorted(roles)}",
+        )
+    known = sorted(site.name for site in definition.sites if site.name is not None)
+    unknown = [site for site in asset.sites if site not in known]
+    if unknown:
+        return ConfigError(
+            file=path,
+            field=f"sites.{unknown[0]}",
+            problem=f"{unknown[0]!r} is not a site of fixture {asset.fixture!r}",
+            fix=f"use one of its site names: {', '.join(known) or 'none'}",
         )
     return None
 

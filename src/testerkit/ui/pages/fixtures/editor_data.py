@@ -11,7 +11,7 @@ import copy
 import re
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from testerkit import store
 from testerkit.config_errors import ConfigError
@@ -28,9 +28,44 @@ from testerkit.models.part import PartCharacteristic, PartDefinition, Pin
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.ui.editor.changes import FileEditor
-from testerkit.ui.editor.project import file_content, folder_contents
-from testerkit.ui.editor.references import References, step_files
+from testerkit.ui.editor.project import folder_contents
+from testerkit.ui.editor.references import (
+    References,
+    built_on,
+    connections_named,
+    fixture_named_by,
+    site_users,
+    step_files,
+)
 from testerkit.ui.editor.values import Refused, as_list, as_map, number, some
+from testerkit.ui.pages.fixtures.wiring_drawing import (
+    Pinned,
+    Role,
+    Terminal,
+    route_of,
+    wire_pin,
+    wire_terminal,
+)
+
+
+class Fit(BaseModel):
+    """Whether an instrument channel serves a pin's specs."""
+
+    model_config = ConfigDict(frozen=True)
+
+    ok: bool = True
+    functions: tuple[str, ...] = ()
+    why: str = ""
+
+
+class Served(BaseModel):
+    """What a run takes through the wires."""
+
+    specs: dict[str, list[tuple[str, str]]] = Field(default_factory=dict)
+    """By wire, each (part, spec) measured through it."""
+    pins: dict[str, list[str]] = Field(default_factory=dict)
+    """By pin, the wires taken for its specs; a wire may reach a pin by its net."""
+    missing: list[str] = Field(default_factory=list)
 
 
 class Fixture:
@@ -90,246 +125,6 @@ class Fixture:
         return [str(item) for item in as_list(self.all.get(key))]
 
 
-class Terminal(BaseModel):
-    """One line of the instrument side: a role's channel and terminal."""
-
-    model_config = ConfigDict(frozen=True)
-
-    role: str
-    channel: str = ""
-    terminal: str = ""
-
-    @property
-    def words(self) -> str:
-        return " ".join(w for w in (self.role, self.channel, self.terminal) if w)
-
-
-class Role(BaseModel):
-    """One instrument or switch of the drawn station, or of the fixture itself."""
-
-    model_config = ConfigDict(frozen=True)
-
-    name: str
-    what: str
-    switch: bool
-    channels: tuple[tuple[str, tuple[str, ...]], ...]
-
-
-class Pinned(BaseModel):
-    """One line of the part side."""
-
-    model_config = ConfigDict(frozen=True)
-
-    name: str
-    designator: str = ""
-    net: str = ""
-    type: str = "signal"
-    known: bool = True
-    """Whether a part of the fixture has this pin; a wire may name one that none has."""
-
-
-class Fit(BaseModel):
-    """Whether an instrument channel serves a pin's specs."""
-
-    model_config = ConfigDict(frozen=True)
-
-    ok: bool = True
-    functions: tuple[str, ...] = ()
-    why: str = ""
-
-
-def wire_pin(wire: dict[str, Any], pins: list[Pinned]) -> str:
-    """The pin line a wire starts at: its pin, else the pin with its net, else what it names."""
-    if wire.get("uut_pin"):
-        return str(wire["uut_pin"])
-    net = str(wire.get("net") or "")
-    return next((p.name for p in pins if net and p.net == net), net)
-
-
-def wire_terminal(wire: dict[str, Any]) -> Terminal:
-    return Terminal(
-        role=str(wire.get("instrument_role") or ""),
-        channel=str(wire.get("instrument_channel") or ""),
-        terminal=str(wire.get("instrument_terminal") or ""),
-    )
-
-
-def route_of(wire: dict[str, Any]) -> tuple[str, tuple[str, ...]] | None:
-    route = wire.get("route")
-    if not isinstance(route, dict):
-        return None
-    channels = tuple(str(c) for c in as_list(route.get("channels")))
-    return str(route.get("switch_role") or ""), channels
-
-
-def words(wire: dict[str, Any], pins: list[Pinned]) -> str:
-    """A wire as one line, from the pin to the terminal."""
-    route = route_of(wire)
-    switch = f"{route[0]} {'+'.join(route[1])}".strip() if route else ""
-    return "  →  ".join(w for w in (wire_pin(wire, pins), switch, wire_terminal(wire).words) if w)
-
-
-def shorts(wires: dict[str, dict[str, Any]], pins: list[Pinned]) -> list[tuple[str, str]]:
-    """Wires that put two pins on one terminal with no switch to choose between them."""
-    found: list[tuple[str, str]] = []
-    for name, wire in wires.items():
-        for other, second in wires.items():
-            if name >= other or wire_terminal(wire) != wire_terminal(second):
-                continue
-            if wire_pin(wire, pins) == wire_pin(second, pins):
-                continue
-            first, then = route_of(wire), route_of(second)
-            if first is None or then is None or first == then:
-                found.append((name, other))
-    return found
-
-
-# -- the drawing ----------------------------------------------------------------
-
-HEAD = 0.7  # a switch box's name, and one of its channels, in rows
-LINE = 0.75
-
-
-class Line(BaseModel):
-    """One line of the instrument side: a role's name, or one of its terminals."""
-
-    model_config = ConfigDict(frozen=True)
-
-    head: str = ""
-    what: str = ""
-    terminal: Terminal | None = None
-    known: bool = True
-    """Whether the instrument states this channel and terminal."""
-
-
-class Box(BaseModel):
-    """A switch and the wires through it; ``top`` and ``height`` in rows."""
-
-    model_config = ConfigDict(frozen=True)
-
-    role: str
-    top: float
-    height: float
-    wires: tuple[tuple[str, str], ...]  # the wire, and the channels it closes
-
-
-class Path(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    wire: str
-    d: str
-
-
-class Drawing(BaseModel):
-    """Where everything goes, in rows of one height; a path's ``x`` runs from 0 to 100 and its
-    ``y`` in hundredths of a row."""
-
-    model_config = ConfigDict(frozen=True)
-
-    lines: tuple[Line, ...]
-    pin_offset: float
-    height: float
-    boxes: tuple[Box, ...]
-    paths: tuple[Path, ...]
-
-
-def lines(
-    roles: list[Role], wires: dict[str, dict[str, Any]], *, only_used: bool = False
-) -> list[Line]:
-    """The instrument side. An unused sense terminal is left out, and with ``only_used`` every
-    unused one."""
-    ends = [wire_terminal(w) for w in wires.values() if w.get("instrument_role")]
-    used = set(ends)
-    found: list[Line] = []
-    names = [r.name for r in roles if not r.switch]
-    for role in roles:
-        if role.switch:
-            continue
-        found.append(Line(head=role.name, what=role.what))
-        offered = [
-            Terminal(role=role.name, channel=channel, terminal=terminal)
-            for channel, terminals in role.channels
-            for terminal in (terminals or ("",))
-        ]
-        stated = [e for e in dict.fromkeys(ends) if e.role == role.name and e not in offered]
-        if not offered and not stated:
-            offered = [Terminal(role=role.name)]
-        for end in offered:
-            if end not in used and ("sense" in end.terminal or only_used):
-                continue
-            found.append(Line(terminal=end))
-        found += [Line(terminal=end, known=not role.channels) for end in stated]
-    for role_name in dict.fromkeys(e.role for e in ends):
-        if role_name in names:
-            continue
-        found.append(Line(head=role_name, what="not an instrument of this station"))
-        found += [
-            Line(terminal=end, known=False) for end in dict.fromkeys(ends) if end.role == role_name
-        ]
-    return found
-
-
-def drawing(
-    pins: list[Pinned],
-    listed: list[Line],
-    wires: dict[str, dict[str, Any]],
-    switches: tuple[float, float],
-) -> Drawing:
-    """Lay out the wires. ``switches`` are the left and right edge of a switch box."""
-    offset = min(2.0, max(0.0, (len(listed) - len(pins)) / 2))
-    pin_y = {p.name: offset + i + 0.5 for i, p in enumerate(pins)}
-    end_y = {line.terminal: i + 0.5 for i, line in enumerate(listed) if line.terminal}
-    routed: dict[str, list[str]] = {}
-    for name, wire in wires.items():
-        route = route_of(wire)
-        if route and wire_pin(wire, pins) in pin_y:
-            routed.setdefault(route[0], []).append(name)
-    height = max(float(len(listed)), offset + len(pins))
-    wanted = []
-    for role, names in routed.items():
-        names.sort(key=lambda n: pin_y[wire_pin(wires[n], pins)])
-        size = HEAD + LINE * len(names)
-        middle = sum(pin_y[wire_pin(wires[n], pins)] for n in names) / len(names)
-        wanted.append((max(0.0, min(middle - size / 2, height - size)), size, role, names))
-    boxes, below = [], 0.0
-    for top, size, role, names in sorted(wanted):
-        top = max(top, below)
-        below = top + size + 0.2
-        said = tuple((n, "+".join(route_of(wires[n])[1]) or "?") for n in names)  # type: ignore[index]
-        boxes.append(Box(role=role, top=top, height=size, wires=said))
-    height = max(height, below - 0.2)
-    inside = {
-        name: box.top + HEAD + LINE * i + LINE / 2
-        for box in boxes
-        for i, (name, _) in enumerate(box.wires)
-    }
-    left, right = switches
-
-    def curve(x0: float, y0: float, x1: float, y1: float) -> str:
-        middle = (x0 + x1) / 2
-        return f"C{middle:g} {y0:.0f} {middle:g} {y1:.0f} {x1:g} {y1:.0f}"
-
-    paths = []
-    for name, wire in wires.items():
-        y0, y1 = pin_y.get(wire_pin(wire, pins)), end_y.get(wire_terminal(wire))
-        if y0 is None or y1 is None:
-            continue
-        a, b = y0 * 100, y1 * 100
-        if name in inside:
-            m = inside[name] * 100
-            d = f"M0 {a:.0f}{curve(0, a, left, m)}L{right:g} {m:.0f}{curve(right, m, 100, b)}"
-        else:
-            d = f"M0 {a:.0f}{curve(0, a, 100, b)}"
-        paths.append(Path(wire=name, d=d))
-    return Drawing(
-        lines=tuple(listed),
-        pin_offset=offset,
-        height=height,
-        boxes=tuple(boxes),
-        paths=tuple(paths),
-    )
-
-
 # -- the files around the fixture ------------------------------------------------
 
 
@@ -340,12 +135,69 @@ class Project(References):
         super().__init__(workspace)
         self.ws = workspace
         self.id = id
+        self.station_ids = self._ids("stations")
+        self.part_ids = self._ids("parts")
+        with workspace.reading():
+            self.templates = self._templates()
         self.unreadable = [f for f in self.unreadable if f != f"fixtures/{id}.yaml"]
         self.files = step_files(workspace)
         """What each file that names fixtures or connections states."""
         self.definitions = folder_contents(workspace, "instruments")
         self.station_files = folder_contents(workspace, "stations")
         self.part_files = folder_contents(workspace, "parts")
+
+    def _ids(self, folder: str) -> set[str]:
+        """The ids of a folder's files, unsaved ones counted, broken ones included."""
+        with self.ws.reading():
+            paths = store.definition_files(self.root / folder, project_root=self.root)
+        return {p.stem for p in paths} | set(folder_contents(self.ws, folder))
+
+    def _templates(self) -> set[str]:
+        paths = {
+            path.stem: path
+            for path in store.definition_files(self.root / "stations", project_root=self.root)
+            if path.stem in self.stations
+        }
+        try:
+            found = store.station_templates(list(paths.values()), project_root=self.root)
+        except ConfigError:
+            return set()
+        return {path.stem for path in found}
+
+    def selectable(self) -> list[tuple[StationDefinition, list[str]]]:
+        """The stations a run could select, with their ``base:`` chains."""
+        return [
+            (station, self.station_chains[id])
+            for id, station in self.stations.items()
+            if id not in self.templates
+        ]
+
+    def missing(self, kind: str, id: str) -> str:
+        """Why the station or part ``id`` cannot be drawn from; empty when it loads."""
+        loaded, ids = (
+            (self.stations, self.station_ids) if kind == "station" else (self.parts, self.part_ids)
+        )
+        if id in loaded:
+            return ""
+        if id not in ids:
+            return f"There is no {kind} file {id}."
+        file = f"{kind}s/{id}.yaml"
+        reason = self.reasons.get(file, "").partition("\n")[0].rstrip(".")
+        return f"{file} does not load: {reason}."
+
+    def notes(self, fixture: Fixture) -> list[str]:
+        """What to say above the drawing: what does not load, and which station is drawn."""
+        drawn = self.station_of(fixture)
+        listed = fixture.listed("stations")
+        said = [self.missing("station", s) for s in listed or ([drawn] if drawn else [])]
+        said += [self.missing("part", p) for p in fixture.listed("parts")]
+        if len(listed) > 1 and drawn:
+            others = ", ".join(s for s in listed if s != drawn)
+            said.append(
+                f"These are the instruments of {self.station_name(drawn)}. "
+                f"The fixture also lists {others}."
+            )
+        return [s for s in said if s]
 
     # -- the part side ----------------------------------------------------------
 
@@ -382,15 +234,20 @@ class Project(References):
     # -- the instrument side ----------------------------------------------------
 
     def station_of(self, fixture: Fixture) -> str:
-        """The station drawn: the first the fixture lists, else the project's default or
-        first one, of those it fits."""
+        """The station drawn, never one the fixture does not list: the first listed one that
+        loads. With none listed, the project's default, else the first that is no template."""
         listed = fixture.listed("stations")
-        ids = sorted(self.station_files)
         if listed:
-            fitting = [s for s in listed if s in self.station_files]
-            return fitting[0] if fitting else (ids[0] if ids else "")
+            there = [s for s in listed if s in self.station_ids]
+            return next((s for s in there if s in self.stations), there[0] if there else "")
         default = self.project.default_station or ""
-        return default if default in self.station_files else (ids[0] if ids else "")
+        if default in self.station_ids:
+            return default
+        return min(
+            self.station_ids,
+            key=lambda s: (s not in self.stations, s in self.templates, s),
+            default="",
+        )
 
     def station_name(self, station: str) -> str:
         return str(self.station_files.get(station, {}).get("name") or station)
@@ -409,6 +266,11 @@ class Project(References):
         """The station's instruments and the fixture's own."""
         entries = {**self._station_roles(self.station_of(fixture))}
         entries.update(fixture.entries("instruments"))
+        loaded = self.fixtures.get(fixture.id)
+        own = store.fixture_roles(loaded) if loaded is not None else {}
+        driver = fixture.id if loaded is not None and loaded.driver else ""
+        if driver:
+            entries[driver] = own[driver].model_dump(mode="json", exclude_none=True)
         found = []
         for name, config in entries.items():
             definition = str(config.get("definition") or "")
@@ -425,6 +287,7 @@ class Project(References):
                     what=what or kind,
                     switch=kind == InstrumentType.SWITCH.value,
                     channels=channels,
+                    driver=name == driver,
                 )
             )
         return found
@@ -450,6 +313,12 @@ class Project(References):
         pin: str,
         terminal: Terminal,
     ) -> Fit:
+        broken = [p for p in fixture.listed("parts") if p not in self.parts]
+        if broken:
+            return Fit(ok=False, why=f"parts/{broken[0]}.yaml does not load")
+        station = self.station_of(fixture)
+        if station and station not in self.stations:
+            return Fit(ok=False, why=f"stations/{station}.yaml does not load")
         specs = self.specs(fixture, pin)
         if not specs:
             return Fit()
@@ -504,15 +373,15 @@ class Project(References):
         except (ConfigError, IndexError):
             return None
 
-    def served(self, fixture: Fixture, site: int | None) -> tuple[dict[str, list], list[str]]:
-        """For each wire the (part, spec) a run takes through it, and what is missing: the
-        pins whose specs have no wire, or why the lookup fails."""
+    def served(self, fixture: Fixture, site: int | None) -> Served:
+        """Which wire a run takes for each spec, and what is missing."""
         loaded = self.site_fixture(fixture.id, site)
-        found: dict[str, list] = {}
-        unwired: list[str] = []
-        said: list[str] = []
+        found = Served()
         if loaded is None:
-            return found, said
+            return found
+        wires = fixture.wires(site)
+        pins = self.pins(fixture)
+        bare: list[str] = []
         for part in self.drawn_parts(fixture):
             for name, spec in part.characteristics.items():
                 for pin in spec.resolved_pins:
@@ -520,50 +389,38 @@ class Project(References):
                     try:
                         wire = loaded.connection_for_pin(pin, spec.function, net)
                     except ConfigError as exc:
-                        said.append(f"{name}: {exc.problem}")
+                        found.missing.append(f"{name}: {exc.problem}")
                         continue
-                    if wire is None:
-                        unwired.append(pin)
+                    if wire is not None:
+                        found.specs.setdefault(wire.name, []).append((part.id, name))
+                        found.pins.setdefault(pin, []).append(wire.name)
+                    elif any(
+                        wire_pin(w, pins) == pin or (net and w.get("net") == net)
+                        for w in wires.values()
+                    ):
+                        function = spec.function.value.replace("_", " ")
+                        found.missing.append(f"{pin} is wired, but not for {function} ({name}).")
                     else:
-                        found.setdefault(wire.name, []).append((part.id, name))
-        pins = list(dict.fromkeys(unwired))
-        if pins:
-            verb = "have specs but no wire" if len(pins) > 1 else "has a spec but no wire"
-            said.append(f"{', '.join(pins)} {verb}.")
-        return found, said
+                        bare.append(pin)
+        bare = list(dict.fromkeys(bare))
+        if bare:
+            verb = "have specs but no wire" if len(bare) > 1 else "has a spec but no wire"
+            found.missing.append(f"{', '.join(bare)} {verb}.")
+        return found
 
     # -- what uses the fixture ---------------------------------------------------
 
     def named_by(self) -> list[str]:
         """The places that name this fixture file."""
-        found = [
-            f"fixtures/{name}"
-            for name in folder_contents(self.ws, "fixtures")
-            if name != self.id
-            and (file_content(self.ws, self.root / "fixtures" / f"{name}.yaml") or {}).get("base")
-            == self.id
-        ]
-        found += [a.id for a in self.assets if getattr(a, "fixture", None) == self.id]
-        for name, content in self.files.items():
-            if self.id in _values(content, ("fixture", "default_fixture")):
-                found.append(name)
-        return found
+        return fixture_named_by(self.ws, self.id, self.assets, self.files)
 
     def wire_users(self, name: str) -> list[str]:
-        """The step files that name a connection, when no other fixture has one so called."""
-        derived = _built_on(self.ws, self.id)
-        for other, content in folder_contents(self.ws, "fixtures").items():
-            if other not in [self.id, *derived] and as_map(content.get("connections")).get(name):
-                return []
-        return [file for file, content in self.files.items() if name in _named(content)]
+        """The step files that name a connection, whatever other fixtures have one so called."""
+        return [file for file, content in self.files.items() if name in connections_named(content)]
 
     def site_users(self, site: str) -> list[str]:
-        """The fixture's asset files that name a site."""
-        return [
-            a.id
-            for a in self.assets
-            if getattr(a, "fixture", None) == self.id and site in getattr(a, "sites", {})
-        ]
+        """The asset files that name a site of this fixture, or of one that takes it over."""
+        return site_users(self.ws, self.id, site, self.assets)
 
 
 def _pinned(name: str, pin: Pin) -> Pinned:
@@ -575,71 +432,25 @@ def _pinned(name: str, pin: Pin) -> Pinned:
     )
 
 
-def _values(content: Any, keys: tuple[str, ...]) -> set[str]:
-    """Every text value of these keys, anywhere in a file."""
-    found: set[str] = set()
-    if isinstance(content, dict):
-        for key, value in content.items():
-            if key in keys and isinstance(value, str):
-                found.add(value)
-            found |= _values(value, keys)
-    elif isinstance(content, list):
-        for value in content:
-            found |= _values(value, keys)
-    return found
-
-
-def _named(content: Any) -> set[str]:
-    """The connection names a file's ``connections:`` lists ask for."""
-    found: set[str] = set()
-    if isinstance(content, dict):
-        for key, value in content.items():
-            if key == "connections" and isinstance(value, list):
-                found |= {str(v) for v in value}
-            found |= _named(value)
-    elif isinstance(content, list):
-        for value in content:
-            found |= _named(value)
-    return found
-
-
 # -- changing -------------------------------------------------------------------
 
 
-def fit_problem(workspace: Workspace, id: str) -> str:
+def fit_problem(
+    workspace: Workspace, id: str, selectable: list[tuple[StationDefinition, list[str]]]
+) -> str:
     """Why the fixture does not load, or does not fit its parts and stations; else empty."""
     root = workspace.root
     with workspace.reading():
         try:
             path, _ = store.definition_path("fixture", id, root)
             fixture = store.load_fixture(path)
-            parts = store.fixture_parts_to_check(fixture, None, project_root=root)
-            for station in _fitting(root, fixture) or [None]:
-                store.check_fixture_fit(fixture, parts, station)
+            store.check_fixture_against(fixture, selectable, project_root=root)
         except ConfigError as exc:
             return exc.problem
     return ""
 
 
-def _fitting(root: Any, fixture: FixtureDefinition) -> list[StationDefinition]:
-    """The stations ``validate`` checks a fixture against."""
-    found: dict[Any, tuple[StationDefinition, list[str]]] = {}
-    for path in store.definition_files(root / "stations", project_root=root):
-        try:
-            found[path] = (store.load_station(path), store.station_base_chain(path))
-        except ConfigError:
-            continue  # reported for that station
-    try:
-        templates = store.station_templates(list(found), project_root=root)
-    except ConfigError:
-        templates = set()
-    return [
-        station
-        for path, (station, chain) in found.items()
-        if path not in templates and store.fixture_fits_station(fixture, chain)
-    ]
-
-
+_UNSEARCHED = "Names inside test code are not searched."
 _WORDS = {
     "uut_pin": "pin",
     "function": "use",
@@ -651,47 +462,89 @@ _WORDS = {
 }
 
 
-def _built_on(workspace: Workspace, id: str) -> list[str]:
-    """The fixtures that build on this one, directly or through another."""
-    contents = folder_contents(workspace, "fixtures")
-    found = [id]
-    for base in found:  # the list grows while it is walked
-        found += [n for n, c in contents.items() if c.get("base") == base and n not in found]
-    return found[1:]
-
-
 class Editor(FileEditor):
     """One fixture file, to change."""
 
-    def __init__(self, fixture: Fixture) -> None:
+    words = _WORDS
+
+    def __init__(self, fixture: Fixture, project: Project | None = None) -> None:
         super().__init__(fixture.ws, "fixture", fixture.id)
         self.fixture = fixture
+        self._project = project
+        self._copied = ""  # the base whose content the change being made copies here
+
+    @property
+    def project(self) -> Project:
+        if self._project is None:
+            self._project = Project(self.ws, self.id)
+        return self._project
 
     def entries(self, mapping: str) -> dict[str, Any]:
         return self.fixture.entries(mapping)
 
     def attempt(self, label: str, edits: list[Edit]) -> None:
         """Make one change, unless it would stop a fixture that loads and fits from doing so."""
+        copied, self._copied = self._copied, ""
         if not edits:
             return
+        stations = self.project.selectable()
         # this file and every one built on it, of those that load and fit now
-        sound = [i for i in [self.id, *_built_on(self.ws, self.id)] if not fit_problem(self.ws, i)]
+        sound = [
+            i
+            for i in [self.id, *built_on(self.ws, self.id)]
+            if not fit_problem(self.ws, i, stations)
+        ]
         if sound:
             trial = self.ws.copy()
             trial.change(label, edits)
             for id in sound:
-                problem = fit_problem(trial, id)
+                problem = fit_problem(trial, id, stations)
                 if problem:
                     said = problem if id == self.id else f"fixtures/{id} builds on this: {problem}"
                     raise Refused(said if said.endswith(".") else f"{said}.")
-        self.commit(label, edits)
+        self.commit(label, edits, copied_from=copied)
 
-    def setting(self, key: str, value: str) -> None:
-        label = f"{_WORDS.get(key, key).capitalize()} changed"
-        if value.strip():
-            self.attempt(label, [self._set((key,), value.strip())])
-        elif key in self.own:
-            self.attempt(label, [self._remove((key,))])
+    def rename_file(self, text: str, named_by: list[str]) -> str:
+        """Also in the wires, the role of the fixture's own controller: it is the file's name."""
+        old, driver = self.id, self.fixture.all.get("driver")
+        new = super().rename_file(text, named_by)
+        if new == old or not driver:
+            return new
+        said, self.id = self.said, new
+        own = self.own
+        places: list[tuple[tuple[str | int, ...], Any]] = [
+            (("connections",), own.get("connections"))
+        ]
+        for index, site in enumerate(as_list(own.get("sites"))):
+            places.append((("sites", index, "connections"), as_map(site).get("connections")))
+        edits: list[Edit] = []
+        for path, wires in places:
+            for name, wire in as_map(wires).items():
+                entry = as_map(wire)
+                if entry.get("instrument_role") == old:
+                    edits.append(self._set((*path, name, "instrument_role"), new))
+                if as_map(entry.get("route")).get("switch_role") == old:
+                    edits.append(self._set((*path, name, "route", "switch_role"), new))
+        if edits:
+            self.commit(f"{said}, in its wires too", edits)
+            said = self.said
+        self.said = said
+        return new
+
+    def build_on(self, base: str) -> None:
+        edits: list[Edit] = []
+        if not base:  # with no base, leaving one of its entries out means nothing
+            gone = self.fixture.left_out()
+            for mapping in dict.fromkeys(m for m, _ in gone):
+                names = [n for m, n in gone if m == mapping]
+                if len(names) == len(as_map(self.own.get(mapping))):
+                    edits.append(self._remove((mapping,)))
+                else:
+                    edits += [self._remove((mapping, n)) for n in names]
+        if base:
+            self.attempt(f"Builds on {base} now", [self._set(("base",), base)])
+        elif "base" in self.own:
+            self.attempt("Builds on nothing now", [*edits, self._remove(("base",))])
 
     def serialized(self, on: bool) -> None:
         said = "Each copy has a serial number" if on else "Copies have no serial number"
@@ -699,12 +552,6 @@ class Editor(FileEditor):
             self.attempt(said, [self._set(("serialized",), on)])
         elif "serialized" in self.own:
             self.attempt(said, [self._remove(("serialized",))])
-
-    def build_on(self, base: str) -> None:
-        if base:
-            self.attempt(f"Builds on {base} now", [self._set(("base",), base)])
-        elif "base" in self.own:
-            self.attempt("Builds on nothing now", [self._remove(("base",))])
 
     def add_listed(self, key: str, value: str) -> None:
         now = self.fixture.listed(key)
@@ -730,27 +577,15 @@ class Editor(FileEditor):
     def _wire_edits(self, name: str, entry: dict[str, Any]) -> list[Edit]:
         """The edits that give the shared wire ``name`` this content."""
         own = self.own.get("connections")
+        if name in as_map(self.fixture.base.get("connections")) and name not in as_map(own):
+            self._copied = str(self.own["base"])
         if not isinstance(own, dict) or not own:
             stated = as_map(own)
             return [self._set(("connections",), {**stated, name: entry})]
         was = own.get(name)
         if isinstance(was, dict):
-            return self._merge(("connections", name), was, entry)
+            return self.merge(("connections", name), was, entry)
         return [self._set(("connections", name), entry)]
-
-    def _merge(self, path: tuple[str | int, ...], was: Any, now: Any) -> list[Edit]:
-        """One edit for each thing that differs, so comments beside the rest stay."""
-        if was == now:
-            return []
-        if not (isinstance(was, dict) and isinstance(now, dict) and was and now):
-            return [self._set(path, now)]
-        edits: list[Edit] = []
-        for key, value in now.items():
-            if key not in was:
-                edits.append(self._set((*path, key), value))
-            else:
-                edits += self._merge((*path, key), was[key], value)
-        return edits + [self._remove((*path, key)) for key in was if key not in now]
 
     def _site_edits(self, sites: list[dict[str, Any]]) -> list[Edit]:
         """The edits that give the fixture these sites."""
@@ -759,12 +594,14 @@ class Editor(FileEditor):
             if not wires:
                 site.pop("connections", None)
         own = self.own.get("sites")
+        if not isinstance(own, list) and self.fixture.base.get("sites"):
+            self._copied = str(self.own["base"])
         if not isinstance(own, list) or len(sites) < len(own):
             return [self._set(("sites",), sites)]
         edits: list[Edit] = []
         for index, site in enumerate(sites):
             if index < len(own):
-                edits += self._merge(("sites", index), own[index], site)
+                edits += self.merge(("sites", index), own[index], site)
             else:
                 edits.append(self._set(("sites", index), site))
         return edits
@@ -775,6 +612,12 @@ class Editor(FileEditor):
         """Change fields of a wire; ``None`` takes one away. At a site only what differs from
         the shared wire is stated."""
         said = label or f"{name}: {', '.join(_WORDS.get(k, k) for k in changes)} changed"
+        now = self.fixture.wires(site)[name]
+        if "uut_pin" in changes and now.get("net"):
+            # the net is the pin's: a wire that kept the old one would still serve it
+            pins = self.project.pins(self.fixture)
+            net = next((p.net for p in pins if p.name == changes["uut_pin"]), "")
+            changes = {**changes, "net": net or None}
         if site is None:
             entry = copy.deepcopy(self.fixture.entries("connections")[name])
             for key, value in changes.items():
@@ -808,6 +651,8 @@ class Editor(FileEditor):
         wires = as_map(sites[site].get("connections"))
         entry = as_map(wires.get(name))
         entry.pop(field, None)
+        if field == "uut_pin":
+            entry.pop("net", None)
         if not entry:
             wires.pop(name, None)
         sites[site]["connections"] = wires
@@ -826,7 +671,9 @@ class Editor(FileEditor):
         }
 
     def pick_instrument(self, name: str, role: Role, site: int | None) -> None:
-        self.set_wire(name, self._instrument(role, ""), site, f"{name}: instrument changed")
+        # with no definition to choose from, the channel and terminal stay as written
+        changes = self._instrument(role, "") if role.channels else {"instrument_role": role.name}
+        self.set_wire(name, changes, site, f"{name}: instrument changed")
 
     def pick_channel(self, name: str, role: Role | None, channel: str, site: int | None) -> None:
         now = self.fixture.wires(site)[name]
@@ -862,59 +709,71 @@ class Editor(FileEditor):
         taken_names = set(wires)
         for site in range(len(fixture.sites)):
             taken_names |= set(fixture.wires(site))
-        best = next(
-            (
-                name
-                for _, name, spec in specs
-                if spec.function.value in offered[:1] and name not in taken_names
-            ),
-            pin,
-        )
-        name = _fresh(taken_names, re.sub(r"[^A-Za-z0-9_]+", "_", best).strip("_").lower())
         entry: dict[str, Any] = {"uut_pin": pin, "instrument_role": to.role}
         if to.channel:
             entry["instrument_channel"] = to.channel
         if to.terminal:
             entry["instrument_terminal"] = to.terminal
         edits: list[Edit] = []
+        note = ""
         if siblings:
             taken = {str(w.get("function")) for w in siblings.values() if w.get("function")}
-            function = next((f for f in offered if f not in taken), "")
-            for other, wire in siblings.items():
-                if wire.get("function"):
-                    continue
-                theirs = project.fit(fixture, capabilities, pin, wire_terminal(wire)).functions
-                own = next((f for f in theirs if f != function), "")
-                if not own or not function:
-                    raise Refused(
-                        f"{pin} already goes to {wire_terminal(wire).words}. A second wire needs "
-                        "its own function, and this pin has no other spec for it."
-                    )
-                stated = {**wire, "function": own}
-                edits += self._wire_edits(other, stated)
+            plain = [(n, w) for n, w in siblings.items() if not w.get("function")]
+            keeps = ""
+            for other, wire in plain:
+                # it keeps what a run measures through it now
+                served = project.served(fixture, None).specs.get(other, [])
+                theirs = [s.function.value for _, n, s in specs if any(n == m for _, m in served)]
+                theirs = theirs or list(
+                    project.fit(fixture, capabilities, pin, wire_terminal(wire)).functions
+                )
+                keeps = theirs[0] if theirs else ""
+            # with no function the two agree on, one the pin has a spec for
+            wanted = offered or tuple(dict.fromkeys(s.function.value for _, _, s in specs))
+            function = next((f for f in wanted if f not in taken and f != keeps), "")
+            if plain and not (keeps and function):
+                raise Refused(
+                    f"{pin} already goes to {wire_terminal(plain[0][1]).words}. A second wire "
+                    "needs its own function, and this pin has no other spec for it."
+                )
             if not function:
                 listed = " and ".join(sorted(t.replace("_", " ") for t in taken))
                 raise Refused(
                     f"{pin} already has a wire for {listed}. Move that wire instead, or add a "
                     "spec for something else."
                 )
+            for other, wire in plain:
+                edits += self._wire_edits(other, {**wire, "function": keeps})
+                note += f". {other} is for {keeps.replace('_', ' ')} only now"
             entry["function"] = function
+        # named for the first spec it serves that no wire has the name of
+        uses = entry.get("function") or next(iter(offered), "")
+        best = next(
+            (
+                name
+                for _, name, spec in specs
+                if spec.function.value == uses and name not in taken_names
+            ),
+            pin,
+        )
+        name = _fresh(taken_names, re.sub(r"[^A-Za-z0-9_]+", "_", best).strip("_").lower())
         said = f"Wired {pin} to {to.words}"
-        route = _through(project, fixture, entry, pin, pins)
+        route, through = _through(project, fixture, entry, pin, pins)
         if route:
             entry["route"] = route
-            said += f" through {route['switch_role']} {route['channels'][0]}"
         stated = as_map(self.own.get("connections"))
         if edits and name not in stated:
             edits.append(self._set(("connections", name), entry))
         else:
             edits += self._wire_edits(name, entry)
-        self.attempt(said, edits)
+        self.attempt(said + through + note, edits)
         return name
 
     def delete_wire(self, name: str, users: list[str]) -> None:
         if users:
-            raise Refused(f"{name} is used by {some(users)}. Take it out there first.")
+            raise Refused(
+                f"{name} is used by {some(users)}. Take it out there first. {_UNSEARCHED}"
+            )
         edits: list[Edit] = []
         sites = copy.deepcopy(self.fixture.sites)
         cut = False
@@ -955,7 +814,7 @@ class Editor(FileEditor):
         if users:
             raise Refused(
                 f"{name} is used by {some(users)}. Renaming it here would cut "
-                f"{'them' if len(users) > 1 else 'that'} loose."
+                f"{'them' if len(users) > 1 else 'that'} loose. {_UNSEARCHED}"
             )
         label = f"{name} is {new} now"
         edits: list[Edit] = [
@@ -985,13 +844,29 @@ class Editor(FileEditor):
             value = number(text)
             if value is None:
                 route.pop("settling_ms", None)
+            elif value < 0:
+                raise Refused("The wait is a number of milliseconds, 0 or more.")
             else:
                 route["settling_ms"] = value
+        if part != "settling_ms":
+            self._check_channels(str(route.get("switch_role") or ""), route.get("channels"))
         self.set_wire(name, {"route": route}, site, f"Switch of {name} changed")
+
+    def _check_channels(self, role: str, channels: Any) -> None:
+        """Refuse a channel the switch does not have, when its definition says which it has."""
+        found = next((r for r in self.project.roles(self.fixture) if r.name == role), None)
+        has = [c for c, _ in found.channels] if found else []
+        bad = next((c for c in as_list(channels) if has and str(c) not in has), None)
+        if bad is not None:
+            raise Refused(f"{role} has no channel {bad}. It has {', '.join(has)}.")
 
     # -- sites ---------------------------------------------------------------------
 
     def add_site(self) -> None:
+        if self.fixture.all.get("driver") or self.fixture.entries("instruments"):
+            raise Refused(
+                "This fixture has a driver or instruments of its own, so it holds one board only."
+            )
         sites = copy.deepcopy(self.fixture.sites)
         taken = {str(s.get("name")) for s in sites}
         if not sites:
@@ -1027,6 +902,12 @@ class Editor(FileEditor):
             return
         if users:
             raise Refused(f"This site is named by {some(users)}. Take it out there first.")
+        if name.lstrip("-").isdigit():
+            raise Refused(
+                "A site name cannot be only a number: a run reads a number as the site's position."
+            )
+        if name and name in [s.get("name") for i, s in enumerate(sites) if i != index]:
+            raise Refused(f"Another site is already called {name}.")
         if name:
             sites[index]["name"] = name
         else:
@@ -1040,9 +921,9 @@ def _through(
     entry: dict[str, Any],
     pin: str,
     pins: list[Pinned],
-) -> dict[str, Any] | None:
-    """The switch route a new wire takes when its terminal is already switched: the same
-    switch, on its first free channel."""
+) -> tuple[dict[str, Any] | None, str]:
+    """The switch route a new wire takes when its terminal is already switched, and what to
+    say: the same switch, on its first free channel."""
     wires = fixture.wires()
     shared = [
         w
@@ -1050,17 +931,19 @@ def _through(
         if wire_terminal(w) == wire_terminal(entry) and wire_pin(w, pins) != pin and route_of(w)
     ]
     if not shared:
-        return None
+        return None, ""
     switch = route_of(shared[0])
     assert switch is not None
+    route = as_map(shared[0].get("route"))
+    if len(switch[1]) != 1:  # which channels make a whole path cannot be told
+        return {**route, "channels": []}, f" through {switch[0]}. Say which channels it closes"
     role = next((r for r in project.roles(fixture) if r.name == switch[0]), None)
-    used = {
-        c for w in wires.values() for r in [route_of(w)] if r and r[0] == switch[0] for c in r[1]
-    }
+    every = [*wires.values(), *fixture.all_wires()]
+    used = {c for w in every for r in [route_of(w)] if r and r[0] == switch[0] for c in r[1]}
     free = next((c for c, _ in (role.channels if role else ()) if c not in used), "")
     if not free:
-        return None
-    return {**as_map(shared[0].get("route")), "channels": [free]}
+        return None, f". {switch[0]} has no free channel, so it goes directly to the terminal"
+    return {**route, "channels": [free]}, f" through {switch[0]} {free}"
 
 
 def _fresh(taken: set[str], name: str) -> str:

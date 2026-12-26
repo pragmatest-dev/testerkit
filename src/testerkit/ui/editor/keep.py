@@ -12,7 +12,9 @@ KEEP_SCRIPT = """<script>
   const typed = new Map();  // by element: what was typed into it
   let focus = null;
 
-  const nameOf = (el) => el.getAttribute("aria-label") || el.textContent.trim();
+  // data-keep where a row's label changes with what it holds
+  const nameOf = (el) =>
+    el.dataset.keep || el.getAttribute("aria-label") || el.textContent.trim();
   const controls = (box) => [...document.querySelector(box)?.querySelectorAll(CONTROLS) ?? []];
 
   function placeOf(el) {
