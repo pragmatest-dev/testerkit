@@ -1,0 +1,426 @@
+# Query API
+
+Every class and method of `testerkit.queries`.
+
+<!-- GENERATED:python-queries:start -->
+## Runs
+
+### `RunsQuery`
+
+See [Query from Python](../analysis/query-from-python.md).
+
+Read-only client over the runs daemon's `runs` table.
+
+`RunsQuery()`
+
+#### `RunsQuery.close`
+
+`RunsQuery.close()`
+
+Release daemon ref and close Flight client.
+
+#### `RunsQuery.count`
+
+`RunsQuery.count(*, include_incomplete: bool = False, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, outcome: str | list[str] | None = None, since: str | None = None, until: str | None = None) → int`
+
+Total number of runs matching the same filters as `list_recent`.
+
+#### `RunsQuery.count_by_outcome`
+
+`RunsQuery.count_by_outcome() → dict[str, int]`
+
+Return `{outcome: count}` over all runs.
+
+#### `RunsQuery.describe_columns`
+
+`RunsQuery.describe_columns() → ColumnSchema`
+
+Return the `runs` table's column schema.
+
+#### `RunsQuery.distinct_filter_values`
+
+`RunsQuery.distinct_filter_values() → dict[str, list[str]]`
+
+Return distinct values for each filterable run column.
+
+#### `RunsQuery.get`
+
+`RunsQuery.get(run_id: str) → RunRow | None`
+
+Return the run `run_id` names; `None` if there is none.
+
+#### `RunsQuery.index_built`
+
+`RunsQuery.index_built() → bool`
+
+Whether the index has read every run file once.
+
+#### `RunsQuery.list_for_session`
+
+`RunsQuery.list_for_session(session_id: str, *, include_incomplete: bool = False) → list[RunRow]`
+
+Return all runs sharing a `session_id` (multi-UUT siblings).
+
+#### `RunsQuery.list_recent`
+
+`RunsQuery.list_recent(limit: int = 50, *, offset: int = 0, include_incomplete: bool = False, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, outcome: str | list[str] | None = None, serial: str | list[str] | None = None, station_definition: str | list[str] | None = None, since: str | None = None, until: str | None = None) → list[RunRow]`
+
+Return one page of recent runs, most recent first.
+
+#### `RunsQuery.pareto`
+
+`RunsQuery.pareto(*, group_by: str = 'uut_part_number', top_n: int = 10, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None) → list[dict[str, Any]]`
+
+Pareto of failing runs grouped by `group_by` column.
+
+#### `RunsQuery.refused_files`
+
+`RunsQuery.refused_files() → RefusedRunFiles`
+
+Count the run files the index refused, by reason.
+
+#### `RunsQuery.refused_runs`
+
+`RunsQuery.refused_runs() → list[RefusedRun]`
+
+The runs the index refused, newest first, each with who it is and the real cause.
+
+#### `RunsQuery.usage_stats`
+
+`RunsQuery.usage_stats(by: str) → list[dict[str, Any]]`
+
+Aggregate run stats grouped by a column, entirely in SQL.
+
+## Steps
+
+### `StepsQuery`
+
+See [Query from Python](../analysis/query-from-python.md).
+
+Read-only client over the runs daemon's `steps` table.
+
+`StepsQuery()`
+
+#### `StepsQuery.close`
+
+`StepsQuery.close()`
+
+Release daemon ref and close Flight client.
+
+#### `StepsQuery.describe_columns`
+
+`StepsQuery.describe_columns() → ColumnSchema`
+
+Return the `steps` table's column schema.
+
+#### `StepsQuery.list_for_run`
+
+`StepsQuery.list_for_run(run_id: str, *, include_incomplete: bool = False, step_section: str | list[str] | None = None) → list[StepRow]`
+
+Return the LOGICAL step rows for a run, ordered by `step_index`.
+
+#### `StepsQuery.list_for_session`
+
+`StepsQuery.list_for_session(session_id: str, *, include_incomplete: bool = False, step_section: str | list[str] | None = None) → list[StepRow]`
+
+Return every step row across every run sharing a `session_id`.
+
+#### `StepsQuery.list_vectors_for_run`
+
+`StepsQuery.list_vectors_for_run(run_id: str, *, include_incomplete: bool = False, step_section: str | list[str] | None = None) → list[StepRow]`
+
+Return the condition-point (vector) rows for a run.
+
+#### `StepsQuery.pareto`
+
+`StepsQuery.pareto(*, top_n: int = 10, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None) → list[dict[str, Any]]`
+
+Failure pareto of failing steps grouped by `step_path`.
+
+#### `StepsQuery.tree_for_run`
+
+`StepsQuery.tree_for_run(run_id: str, *, include_incomplete: bool = False) → list[StepNode]`
+
+Return the step tree for a run, built from `step_path`.
+
+## Measurements
+
+### `MeasurementsQuery`
+
+See [Query from Python](../analysis/query-from-python.md).
+
+Read-only client over the runs DuckDB daemon's `measurements` view.
+
+`MeasurementsQuery()`
+
+#### `MeasurementsQuery.close`
+
+`MeasurementsQuery.close()`
+
+Release daemon ref and close Flight client.
+
+#### `MeasurementsQuery.describe_columns`
+
+`MeasurementsQuery.describe_columns() → ColumnSchema`
+
+Return the plottable column schema — curated fixed columns plus role-keyed fields.
+
+#### `MeasurementsQuery.development_hidden`
+
+`MeasurementsQuery.development_hidden(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None) → bool`
+
+Whether the analytics hide `development` for these filters: no phase given and the data in view holds another phase (what a "development hidden" chip reports).
+
+#### `MeasurementsQuery.distinct_values`
+
+`MeasurementsQuery.distinct_values(column: str, *, role: FieldRole | str | None = None, filters: FilterSet | None = None, exclude_self: bool = True, limit: int = 500) → list[FacetOption]`
+
+Return distinct values for `column` with their counts.
+
+#### `MeasurementsQuery.histogram`
+
+`MeasurementsQuery.histogram(*, field: str | FieldRef, bins: int = 30, group_by: str | FieldRef | None = None, filters: FilterSet | None = None) → list[HistogramRow]`
+
+Distribution of one field's values, bucketed into `bins` bins.
+
+#### `MeasurementsQuery.input_set_cells`
+
+`MeasurementsQuery.input_set_cells(request: InputSetCellsRequest) → list[InputSetCell]`
+
+Cells of one measurement identity over a window of station days.
+
+#### `MeasurementsQuery.input_set_days`
+
+`MeasurementsQuery.input_set_days(request: InputSetCellsRequest) → list[MeasurementDaySummaryRow]`
+
+#### `MeasurementsQuery.input_set_values`
+
+`MeasurementsQuery.input_set_values(request: InputSetValuesRequest) → list[InputSetValueRow]`
+
+The raw measurement rows of one input set (`request.input_set_code`).
+
+#### `MeasurementsQuery.input_sets`
+
+`MeasurementsQuery.input_sets(identity: MeasurementIdentity) → list[InputSetsCatalogRow]`
+
+The input sets seen on one measurement identity: each one's short code (the `input_set_code` a cell carries) and its full canonical set, a JSON list of input entries (name, pin, typed value, unit).
+
+#### `MeasurementsQuery.latest_run_limits`
+
+`MeasurementsQuery.latest_run_limits(*, x: str | FieldRef, filters: FilterSet | None = None) → list[LimitBandRow]`
+
+Limit envelope from the most recent run, keyed by the chart's X.
+
+#### `MeasurementsQuery.measurement_identities`
+
+`MeasurementsQuery.measurement_identities(*, part: str | None = None, station: str | None = None) → list[MeasurementCombinationsCatalogRow]`
+
+The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to `part` and `station` when given.
+
+#### `MeasurementsQuery.only_development_in_view`
+
+`MeasurementsQuery.only_development_in_view(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None) → bool`
+
+Whether, with no phase given, the analytics show `development` because it is the only phase the data in view holds (and the view holds some).
+
+#### `MeasurementsQuery.parametric`
+
+`MeasurementsQuery.parametric(*, y: str | FieldRef, x: str | FieldRef, filters: FilterSet | None = None, group_by: str | FieldRef | None = None, limit: int = 5000, include_incomplete: bool = False) → list[ParametricRow]`
+
+Y vs X scatter/line points over measurements, optionally split by `group_by`.
+
+#### `MeasurementsQuery.pareto`
+
+`MeasurementsQuery.pareto(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, top_n: int = 10, lot: str | list[str] | None = None, profile: str | list[str] | None = None) → list[ParetoRow]`
+
+Failure pareto analysis: top failure modes by count.
+
+#### `MeasurementsQuery.ppk`
+
+`MeasurementsQuery.ppk(field: str | FieldRef | None = None, *, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, min_samples: int = 10, lot: str | list[str] | None = None, profile: str | list[str] | None = None) → list[PpkRow]`
+
+Process performance (Ppk/Pp) per measurement.
+
+#### `MeasurementsQuery.retest`
+
+`MeasurementsQuery.retest(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None, profile: str | list[str] | None = None) → list[RetestRow]`
+
+Retest rates: how often UUTs require multiple attempts.
+
+#### `MeasurementsQuery.station_day_label`
+
+`MeasurementsQuery.station_day_label(*, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None) → StationDayLabel`
+
+The label for the station days of the runs of `part` and `station` (each a value or a list of values; each narrows when given and non-empty; exact match) whose station day falls in `since` ..
+
+#### `MeasurementsQuery.summary_counts`
+
+`MeasurementsQuery.summary_counts(*, filters: FilterSet | None = None) → SummaryCounts`
+
+Cardinality stats for the filter section's badge.
+
+#### `MeasurementsQuery.time_loss`
+
+`MeasurementsQuery.time_loss(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None, profile: str | list[str] | None = None) → list[TimeLossRow]`
+
+Time lost to failures and errors.
+
+#### `MeasurementsQuery.trend`
+
+`MeasurementsQuery.trend(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None, profile: str | list[str] | None = None) → list[TrendRow]`
+
+Yield trend over time.
+
+#### `MeasurementsQuery.yield_overall`
+
+`MeasurementsQuery.yield_overall(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None) → YieldRow | None`
+
+Pooled yield metrics over the entire filtered set — no part/station/period grouping.
+
+#### `MeasurementsQuery.yield_summary`
+
+`MeasurementsQuery.yield_summary(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None, profile: str | list[str] | None = None) → list[YieldRow]`
+
+Yield summary: FPY, final yield, run counts, duration stats.
+
+## Events
+
+### `EventStore`
+
+See [Read events](../data/read-events.md).
+
+Storage-agnostic event API.
+
+`EventStore()`
+
+#### `EventStore.close`
+
+`EventStore.close()`
+
+Stop watchers, release resources.
+
+#### `EventStore.emit`
+
+`EventStore.emit(event: EventBase, *, session_id: UUID | None = None)`
+
+Write an event to its session's log and push it to DuckDB.
+
+#### `EventStore.events`
+
+`EventStore.events(*, session_id: UUID | None = None, run_id: UUID | None = None, event_type: str | None = None, role: str | None = None, since: datetime | None = None, until: str | None = None, until_event_number: int | None = None, limit: int | None = None, run_id_prefix: str | None = None, session_id_prefix: str | None = None, flush: bool = True) → list[dict]`
+
+Query events from the DuckDB index via Flight.
+
+#### `EventStore.events_dir`
+
+Read-only attribute.
+
+The folder this store's event files are in.
+
+#### `EventStore.events_for_unmaterialized_runs`
+
+`EventStore.events_for_unmaterialized_runs(*, since: datetime | None = None, until: str | None = None, until_event_number: int | None = None) → list[dict]`
+
+Return events for runs that have `RunStarted` but no `RunMaterialized`.
+
+#### `EventStore.flush`
+
+`EventStore.flush()`
+
+Flush all buffered events to IPC files and Flight.
+
+#### `EventStore.get_event_log`
+
+`EventStore.get_event_log(session_id: UUID) → EventLog`
+
+Get or create the EventLog of a session this process runs.
+
+#### `EventStore.get_shared`
+
+`EventStore.get_shared(data_dir: Path | None = None) → EventStore`
+
+Return a process-wide shared instance for `data_dir`.
+
+#### `EventStore.ingest_files`
+
+`EventStore.ingest_files(paths: list[Path]) → bool`
+
+Have the events daemon read the event files at *paths* into its index now.
+
+#### `EventStore.on_event`
+
+`EventStore.on_event(callback: Callable[[dict], None], *, event_type: str | None = None, role: str | None = None, session_id: UUID | None = None, run_id: UUID | None = None, since: datetime | None = None, replay: str = 'matching') → Callable[[], None]`
+
+Catch-up subscription.
+
+#### `EventStore.open_dialog_events`
+
+`EventStore.open_dialog_events(*, session_id: UUID | None = None, run_id: UUID | None = None) → list[dict]`
+
+The `dialog.opened` events of the questions open now, from ONE query.
+
+#### `EventStore.sessions`
+
+`EventStore.sessions(*, session_id: UUID | None = None, since: datetime | None = None, limit: int | None = None) → list[dict]`
+
+List known sessions with metadata from SessionStarted events.
+
+### `Store`
+
+See [Data stores](../data/data-stores.md).
+
+Structural protocol for stores with an optional-close lifecycle.
+
+#### `Store.close`
+
+`Store.close()`
+
+## Field references
+
+### `FieldRef`
+
+See [Explore measurements](../analysis/explore-measurements.md).
+
+Reference to a named field, identified by (role, name).
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `name` | str | required |  |
+| `role` | `input` or `output` or `measurement` | required |  |
+| `value_type` | str or None |  |  |
+
+#### `FieldRef.input`
+
+`FieldRef.input(name: str, value_type: str | None = None) → FieldRef`
+
+#### `FieldRef.measurement`
+
+`FieldRef.measurement(name: str, value_type: str | None = None) → FieldRef`
+
+#### `FieldRef.output`
+
+`FieldRef.output(name: str, value_type: str | None = None) → FieldRef`
+
+### `FieldRole`
+
+See [Explore measurements](../analysis/explore-measurements.md).
+
+Which role a recorded field plays in a measurement vector.
+
+| Value |
+|---|
+| `input` |
+| `output` |
+| `measurement` |
+
+### `ColumnSchema`
+
+See [Explore measurements](../analysis/explore-measurements.md).
+
+Return type of `MeasurementsQuery.describe_columns()`.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `fields` | list[object] | required |  |
+| `fixed` | list[object] | required |  |
+<!-- GENERATED:python-queries:end -->
