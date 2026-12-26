@@ -5,7 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { afterEach, beforeEach, test } = require('node:test');
 const { state, reset, window } = require('./vscode');
-const { Project, failedSteps, stepLines } = require('../extension');
+const { Project, activate, failedSteps, stepLines } = require('../extension');
+const setup = require('../setup');
 
 let project;
 let root;
@@ -115,6 +116,44 @@ test('a refused run of some steps offers the whole sequence', async () => {
   assert.ok(!state.tasks[1].execution.args.some((a) => a.includes('::')));
   await project.refused(state.tasks[1].name);
   assert.deepEqual(state.shown.at(-1).buttons, [], 'a whole sequence has nothing more to offer');
+});
+
+test('a run that ended before it started says so; one that was going or was stopped does not', async () => {
+  project.pause = async () => {};
+  const watching = project.watchTasks();
+  window.terminals = [{ processId: Promise.resolve(7), sendText() {} }];
+  const end = async (then) => {
+    state.answers = ['A'];
+    await project.start({ sequence: 'rail', step: 'a' });
+    const execution = { task: state.tasks.at(-1) };
+    state.started.fire({ execution, processId: 7 });
+    await then?.();
+    state.shown = [];
+    state.ended.fire({ execution, exitCode: 2 });
+    await project.ending;
+    return state.shown.map((s) => s.text);
+  };
+  ran('A', 'passed', [], { started_at: '2020-01-01T00:00:00Z' });
+  const [said] = await end();
+  assert.match(said, /did not start/);
+  assert.deepEqual(state.shown[0].buttons, [], 'the whole sequence would not load either');
+  assert.deepEqual(await end(() => ran('A', 'terminated', [], { started_at: new Date().toISOString() })), []);
+  assert.deepEqual(await end(() => project.stop()), []);
+  watching.forEach((w) => w.dispose());
+});
+
+test('Copilot is told of TesterKit\'s tools once there is a project to ask', async (t) => {
+  t.mock.method(setup, 'look', async () => ({ python: '/env/bin/python', version: setup.NEEDS }));
+  t.mock.method(Project.prototype, 'open', async () => {});
+  t.mock.method(Project.prototype, 'command', async () => '/env/bin/testerkit');
+  state.folders = [{ uri: { fsPath: root } }];
+  let last;
+  const ask = () => { last = state.providers.testerkit.provideMcpServerDefinitions(); };
+  const starting = activate({ subscriptions: [], asAbsolutePath: (p) => p, workspaceState: { get: (_, d) => d, update() {} } });
+  ask();
+  state.providers.testerkit.onDidChangeMcpServerDefinitions(ask);
+  await starting;
+  assert.deepEqual((await last).map((s) => s.command), ['/env/bin/testerkit']);
 });
 
 test('Stop interrupts the chosen run only, and is offered only while one is going', async () => {
