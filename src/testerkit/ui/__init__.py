@@ -22,12 +22,20 @@ built-in pages so your custom panel doesn't visually drift::
 **Live event bindings** — subscribe to the event store / channel
 store so your page updates push-style as new samples arrive::
 
-    from testerkit.ui import subscribe, channel_data, bind_channel_store
+    from nicegui import ui
+
+    from testerkit.ui import channel_data
 
     @ui.page("/live-temp")
     def temp_panel():
-        data = channel_data("oven.temp_c")
-        ui.label().bind_text_from(data, "latest", lambda v: f"{v:.1f} °C")
+        temp = ui.label("No reading yet")
+        channel_data("oven.temp_c").subscribe(
+            lambda sample: temp.set_text(f"{sample.value:.1f} °C")
+        )
+
+A script with a server of its own first calls ``bind_channel_store`` once;
+``testerkit serve`` does it for the pages it serves.
+``subscribe`` calls a function with each event of an event store.
 
 The deep ``testerkit.ui.shared.components`` and
 ``testerkit.ui.shared.event_binding`` paths still work — they're the
