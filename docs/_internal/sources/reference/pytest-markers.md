@@ -14,3 +14,5 @@ Claims:
 - retry arguments: src/testerkit/models/test_config.py, RetryConfig
 - "The attribute is put back after the test": src/testerkit/execution/mocks.py, install_mocks
 - prompt keys: src/testerkit/models/test_config.py, PromptConfig
+
+- `testerkit_params`: `_marker_params`, `_params_not_swept` and `pytest_pycollect_makeitem` in `pytest_plugin/hooks.py`. Run on 2026-12-26: one function, a sweep of the same argument, an unknown argument, a class (doesn't work), two on one function (allowed), and a sequence step with and without `params`.
