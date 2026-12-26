@@ -109,6 +109,19 @@ def test_validate_type_choices_use_the_kind_names():
     ]
 
 
+def test_validate_of_the_project_root_checks_the_project_not_its_venv(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "parts/p.yaml", "name: P\n")
+    _write(tmp_path, ".venv/lib/pkg/broken.yaml", "key: [unclosed\n")
+
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(validate, ["."])
+
+    assert result.exit_code == 0, result.output
+    assert "2 passed, 0 failed" in result.output
+    assert ".venv" not in result.output
+
+
 def test_profile_file_with_unknown_parent_fails(tmp_path, monkeypatch):
     _write(tmp_path, "testerkit.yaml", "name: demo\n")
     _write(tmp_path, "profiles/dev.yaml", "extends: nope\n")

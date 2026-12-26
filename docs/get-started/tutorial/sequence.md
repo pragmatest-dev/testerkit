@@ -92,7 +92,7 @@ A misspelled setting stops the run before the first test. With `limit:` in place
 
 ```text
 sequences/power_board.yaml: steps.rail.limit: Extra inputs are not permitted
-  Fix: remove `limit:` (or fix its spelling); a test step takes: `name`, `test`, `limits`, ...
+  Fix: did you mean 'limits'? remove `limit:` (or fix its spelling); a test step takes: `name`, ...
 ```
 
 `testerkit validate` checks the files without a run.
