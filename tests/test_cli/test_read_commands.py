@@ -204,7 +204,7 @@ def test_runs_filters_narrow_before_the_limit() -> None:
 
 def test_schema_and_templates_print_what_the_tools_return() -> None:
     shown = _run("schema", "show", "part")
-    assert json.loads(shown.stdout)["type"] == "part"
+    assert json.loads(shown.stdout)["title"] == "PartDefinition"
     assert "resistance_4w" in _run("schema", "enums", "FRES").stdout
     assert "def test_" in _run("docs", "show", "template:test").stdout
     assert _run("open", "run", "abc").stdout.strip() == "http://localhost:8000/results/abc"

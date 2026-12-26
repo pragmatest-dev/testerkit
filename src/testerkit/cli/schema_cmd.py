@@ -98,7 +98,9 @@ def schema_show(yaml_type: str | None) -> None:
     """
     from testerkit.mcp.tools import schema_tool
 
-    _echo_answer(schema_tool(yaml_type))
+    answer = schema_tool(yaml_type)
+    # One type: the schema alone, so that a validator can read the output as it is.
+    _echo_answer(answer if yaml_type is None or is_problem(answer) else answer["schema"])
 
 
 @schema.command("enums")

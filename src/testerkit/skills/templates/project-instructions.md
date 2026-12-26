@@ -30,6 +30,7 @@ testerkit serve                       # Operator UI (localhost:8000)
 testerkit serve --reload              # Dev mode with auto-reload
 testerkit runs [--json]               # List recent test runs
 testerkit show <run_id> [-f html|pdf|json|csv]  # Show run details / generate report
+testerkit history <run_id> [--json]   # Why a reading failed: the same reading in every other run
 testerkit metrics summary [--json]    # Yield / pareto / ppk / trend / retest / time-loss (see `testerkit metrics --help`)
 testerkit discover [--json]           # Scan for instruments
 ```
@@ -118,7 +119,7 @@ you're asking for. Reach for:
 - `testerkit_events` / `testerkit_sessions` / `testerkit_channels` / `testerkit_files` — Event log, sessions, channel data, and FileStore artifacts
 
 **Reading test data** — ALWAYS go through a purpose-built surface: `testerkit runs`
-/ `testerkit show <run_id> -f json` (CLI), the Query API (`RunsQuery` / `StepsQuery`
+/ `testerkit show <run_id> -f json` / `testerkit history <run_id>` (CLI), the Query API (`RunsQuery` / `StepsQuery`
 / `MeasurementsQuery`), or the `testerkit_runs` / `testerkit_steps` / `testerkit_metrics`
 MCP tools. **NEVER read `data/**/*.parquet` or `data/*/_index.*.duckdb`
 directly** — that layout is internal and content-addressed (the fingerprint in
