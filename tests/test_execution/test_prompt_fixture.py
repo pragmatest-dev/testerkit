@@ -326,3 +326,4 @@ def test_missing_auto_answer_reports_config_error_without_traceback(
     assert "auto_answers:" in output
     assert "prompts/core.py" not in output
     assert "Traceback" not in output
+    assert "During handling" not in output

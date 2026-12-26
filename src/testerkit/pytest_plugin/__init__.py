@@ -1303,10 +1303,13 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
         if name in stand_ins:
             values = {**request.node.stash.get(STEP_PARAMS, {}), **item_vector_params(request.node)}
             stand_in = resolve_stand_in(stand_ins[name], values)
+        answer = unanswerable = None
         try:
             answer = ask_prompt(entry, stand_in)
         except ConfigError as exc:
-            pytest.fail(str(exc), pytrace=False)
+            unanswerable = str(exc)
+        if unanswerable is not None:  # failed outside the except: pytest prints it once
+            pytest.fail(unanswerable, pytrace=False)
         # The answer is a typed output of the step; a prompt with a ``limit:`` is judged by the
         # same resolver as ``verify``, and a miss fails the test.
         record_answer(name, entry, answer, output=True)
