@@ -13,6 +13,7 @@ import click
 from testerkit.api.dialogs.service import DialogError, list_dialogs, respond_to_dialog
 from testerkit.api.models import DialogRespondRequest
 from testerkit.cli.root import main
+from testerkit.data.data_dir import resolve_data_dir
 from testerkit.prompts.relay import OpenDialog
 
 
@@ -37,15 +38,16 @@ def _describe(dialog: OpenDialog) -> str:
 @dialogs.command("list")
 @click.option("--run", "run_id", default=None, help="Only this run's questions (full run id)")
 @click.option("--session", "session_id", default=None, help="Only this session's questions")
+@click.option("--data-dir", default=None, help="Results directory")
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
-def dialogs_list(run_id: str | None, session_id: str | None, as_json: bool):
+def dialogs_list(run_id: str | None, session_id: str | None, data_dir: str | None, as_json: bool):
     """List the questions runs are waiting on.
 
     Example:
         testerkit dialogs list
     """
     try:
-        listing = list_dialogs(run_id, session_id)
+        listing = list_dialogs(run_id, session_id, data_dir=resolve_data_dir(data_dir))
     except DialogError as exc:
         raise click.ClickException(exc.detail) from None
     if as_json:
@@ -73,6 +75,7 @@ def dialogs_list(run_id: str | None, session_id: str | None, as_json: bool):
     is_flag=True,
     help="This is an agent's own answer (accepted only with mock instruments)",
 )
+@click.option("--data-dir", default=None, help="Results directory")
 def dialogs_answer(
     dialog_id: str,
     confirmed: bool,
@@ -80,6 +83,7 @@ def dialogs_answer(
     value: str | None,
     cancelled: bool,
     as_agent: bool,
+    data_dir: str | None,
 ):
     """Offer an answer to an open question (an id, or the start of one).
 
@@ -89,7 +93,8 @@ def dialogs_answer(
     Example:
         testerkit dialogs answer 3f2a --confirm
     """
-    matches = [d for d in list_dialogs().dialogs if str(d.id).startswith(dialog_id)]
+    folder = resolve_data_dir(data_dir)
+    matches = [d for d in list_dialogs(data_dir=folder).dialogs if str(d.id).startswith(dialog_id)]
     if not matches:
         raise click.ClickException("No open question has that id; see `testerkit dialogs list`.")
     if len(matches) > 1:
@@ -102,7 +107,7 @@ def dialogs_answer(
         answered_by="agent" if as_agent else "operator",
     )
     try:
-        respond_to_dialog(str(matches[0].id), request)
+        respond_to_dialog(str(matches[0].id), request, data_dir=folder)
     except DialogError as exc:
         raise click.ClickException(exc.detail) from None
     click.echo(

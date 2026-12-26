@@ -125,7 +125,7 @@ def test_http_and_mcp_refuse_a_short_id_of_several_runs(alike: tuple[str, str]) 
     register_problem_handlers(app)
     client = TestClient(app, raise_server_exceptions=False)
     short = short_run_id(first)
-    for route in ("", "/status", "/steps", "/steps/tree", "/measurements", "/diagnosis"):
+    for route in ("", "/status", "/steps", "/steps/tree", "/measurements", "/history"):
         answer = client.get(f"/api/runs/{short}{route}")
         assert answer.status_code == 422, (route, answer.text)
         assert answer.json()["type"] == "request-not-valid"
@@ -137,7 +137,7 @@ def test_http_and_mcp_refuse_a_short_id_of_several_runs(alike: tuple[str, str]) 
         ("testerkit_runs", {"action": "get"}),
         ("testerkit_run_status", {}),
         ("testerkit_steps", {}),
-        ("testerkit_diagnose", {}),
+        ("testerkit_history", {}),
     ):
         result = _mcp(tool, run_id=short, **arguments)
         assert result.is_error, tool

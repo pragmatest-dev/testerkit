@@ -74,7 +74,7 @@ suppresses its daemon-notify hop.
 - **Verify deps before specifying** — Always check PyPI (`uv run pip index versions <pkg>`) before writing version constraints. Never guess version numbers.
 - Prefer YAML for human-editable configuration files
 - TesterKit does NOT provide instrument drivers — users bring their own (PyMeasure, PyVISA, vendor libs)
-- All MCP tools should have equivalent HTTP API endpoints
+- All MCP tools should have equivalent HTTP API endpoints and a CLI command of the same name (Y261)
 - Operator UI uses NiceGUI with Tailwind CSS classes via `.classes()`
 - **UI inputs:** Use dropdowns/autocomplete for fields with known value sets, even if dynamically populated from data
 - API routes use FastAPI for JSON endpoints

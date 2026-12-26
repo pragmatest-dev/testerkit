@@ -62,6 +62,24 @@ Measure this machine's per-store performance.
 | `-o`/`--output` | `text` | Directory for the result folder  *(default: `.benchmarks`)* |
 | `--no-save` | `flag` | Print the summary but don't write a result folder |
 
+### `testerkit channels`
+
+Query channel data from the streaming channel store.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `CHANNEL_ID` | `text` |  |
+| `--session-id` | `text` | Filter to a specific session. |
+| `--last-n` | `integer` | Return only the last N rows. |
+| `--max-points` | `integer` | Downsample to at most this many rows (M4). |
+| `--data-dir` | `text` | Results directory |
+| `--instrument-role` | `text` | Only the stream read by this instrument role. |
+| `--instrument-channel` | `text` | Only the stream read on this instrument channel. |
+| `--uut-pin` | `text` | Only the stream wired to this UUT pin; "" for streams with no pin. |
+| `--site` | `text` | Only the stream written by this site of a multi-site launch; "" for streams outside one. |
+| `--kind` | `text` | Only the samples of one kind: "number", "bool", "text", "array" or "record". |
+| `--json` | `flag` | Output as JSON |
+
 ### `testerkit connect`
 
 Enroll this machine with a TesterKit cloud server.
@@ -204,6 +222,7 @@ Offer an answer to an open question (an id, or the start of one).
 | `--value` | `text` | Answer an input question: the text or number |
 | `--cancel` | `flag` | Cancel the question (ends the run) |
 | `--as-agent` | `flag` | This is an agent's own answer (accepted only with mock instruments) |
+| `--data-dir` | `text` | Results directory |
 
 #### `testerkit dialogs list`
 
@@ -213,6 +232,7 @@ List the questions runs are waiting on.
 |---|---|---|
 | `--run` | `text` | Only this run's questions (full run id) |
 | `--session` | `text` | Only this session's questions |
+| `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
 ### `testerkit discover`
@@ -225,6 +245,7 @@ Scan for available instruments.
 | `--ni` | `flag` | NI devices only |
 | `--serial` | `flag` | Serial ports only |
 | `--lxi` | `flag` | LXI network instruments only |
+| `--protocol` | `text` | Scan this protocol, by name, also a registered one of your own.  Repeat for more. |
 | `--identify`/`--no-identify` | `flag` | Query *IDN? for each instrument |
 | `--json` | `flag` | Output as JSON |
 
@@ -248,6 +269,21 @@ Print the named documentation page to stdout.
 |---|---|---|
 | `PATH` | `text` |  |
 
+### `testerkit events`
+
+Query events from the event store.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--session-id` | `text` | Filter by session UUID. |
+| `--event-type` | `text` | Filter by event type (e.g. "channel.started", "session.started"). |
+| `--role` | `text` | Filter by instrument role. |
+| `--since` | `text` | Only events after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime.  Bare values are local time unless --utc is set. |
+| `--limit` | `integer` | Max events to return (default 100).  *(default: `100`)* |
+| `--data-dir` | `text` | Results directory |
+| `--utc` | `flag` | Display timestamps in UTC and read bare --since values as UTC. |
+| `--json` | `flag` | Output as JSON |
+
 ### `testerkit export`
 
 Export a test run or session to a different format via event replay.
@@ -258,6 +294,19 @@ Export a test run or session to a different format via event replay.
 | `-f`/`--format` | `text` | Target format (csv, json, stdf, hdf5, tdms, mdf4) |
 | `-o`/`--output-dir` | `text` | Output directory |
 | `--data-dir` | `text` | Data directory |
+
+### `testerkit files`
+
+List FileStore artifacts (blobs, waveforms, streaming captures).
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--uri` | `text` | Return the single artifact with this file:// URI. |
+| `--session-id` | `text` | Filter to artifacts written by this session. |
+| `--run-id` | `text` | Filter to artifacts produced by this run. |
+| `--limit` | `integer` | Maximum rows to return (newest first).  *(default: `50`)* |
+| `--data-dir` | `text` | Results directory |
+| `--json` | `flag` | Output as JSON |
 
 ### `testerkit fixture` (group)
 
@@ -386,6 +435,17 @@ Install provisioning config and dashboards into Grafana.
 | `--port` | `integer` | pgwire port for datasource config  *(default: `5433`)* |
 | `--folder` | `text` | Grafana folder for dashboards  *(default: `TesterKit`)* |
 
+### `testerkit history`
+
+The evidence for why a reading failed. Start here for a limit failure. It names no cause: look for the variable that goes with the bad readings yourself.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `RUN_ID` | `text` |  |
+| `--measurement-name` | `text` | Look at this measurement at every condition, passed or failed. Left out, every failed reading of the run. |
+| `--data-dir` | `text` | Results directory |
+| `--json` | `flag` | Output as JSON |
+
 ### `testerkit init`
 
 Initialize a new TesterKit project.
@@ -401,6 +461,89 @@ Initialize a new TesterKit project.
 | `--no-input` | `flag` | Run non-interactively: scaffold with defaults and never prompt (skips AI setup unless --ai is given). |
 | `--no-ai` | `flag` | Skip AI tool integration. |
 | `--name` | `text` | Project name (overrides auto-detect) |
+
+### `testerkit input-set-cells`
+
+Cells of one measurement over a window of station days (each station's local calendar date; since and until are those dates, passed through unconverted).
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--step-path` | `text` | Step path of the measurement. |
+| `--measurement-name` | `text` | Measurement name. |
+| `--since` | `text` | First station day of the window (YYYY-MM-DD). |
+| `--until` | `text` | Last station day of the window (default: no upper bound). |
+| `--characteristic` | `text` | Characteristic of the measurement. |
+| `--uut-pin` | `text` | UUT pin of the measurement. |
+| `--uut-part-number` | `text` | Narrow to one part number. |
+| `--station-hostname` | `text` | Narrow to one station hostname. |
+| `--test-phase` | `text` | Narrow to these test phases, a list (an empty list or none means every phase).  Repeat for more than one. |
+| `--sequence-id` | `text` | Narrow to one sequence. |
+| `--input-set-codes` | `text` | Keep only these input sets (their input_set_code, from testerkit_input_sets).  Repeat for more than one. |
+| `--include-retried` | `flag` | Also return retried (superseded) attempts. |
+| `--data-dir` | `text` | Results directory |
+| `--json` | `flag` | Output as JSON |
+
+### `testerkit input-set-days`
+
+The cells of testerkit_input_set_cells one station day at a time, oldest first.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--step-path` | `text` | Step path of the measurement. |
+| `--measurement-name` | `text` | Measurement name. |
+| `--since` | `text` | First station day of the window (YYYY-MM-DD). |
+| `--until` | `text` | Last station day of the window (default: no upper bound). |
+| `--characteristic` | `text` | Characteristic of the measurement. |
+| `--uut-pin` | `text` | UUT pin of the measurement. |
+| `--uut-part-number` | `text` | Narrow to one part number. |
+| `--station-hostname` | `text` | Narrow to one station hostname. |
+| `--test-phase` | `text` | Narrow to these test phases, a list (an empty list or none means every phase).  Repeat for more than one. |
+| `--sequence-id` | `text` | Narrow to one sequence. |
+| `--input-set-codes` | `text` | Keep only these input sets (their input_set_code, from testerkit_input_sets).  Repeat for more than one. |
+| `--include-retried` | `flag` | Also return retried (superseded) attempts. |
+| `--data-dir` | `text` | Results directory |
+| `--json` | `flag` | Output as JSON |
+
+### `testerkit input-set-values`
+
+Raw measurement rows of one cell, from a testerkit_input_set_cells row.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--step-path` | `text` | Step path of the measurement. |
+| `--measurement-name` | `text` | Measurement name. |
+| `--since` | `text` | First station day of the window (YYYY-MM-DD). |
+| `--input-set-code` | `text` | The input set's code, from testerkit_input_set_cells. |
+| `--until` | `text` | Last station day of the window (default: no upper bound). |
+| `--day` | `text` | Narrow to one station day of the window (YYYY-MM-DD). |
+| `--characteristic` | `text` | Characteristic of the measurement. |
+| `--uut-pin` | `text` | UUT pin of the measurement. |
+| `--uut-part-number` | `text` | Narrow to one part number. |
+| `--station-hostname` | `text` | Narrow to one station hostname. |
+| `--test-phase` | `text` | Narrow to these test phases, a list (an empty list or none means every phase).  Repeat for more than one. |
+| `--sequence-id` | `text` | Narrow to one sequence. |
+| `--include-retried` | `flag` | Also return retried (superseded) attempts. |
+| `--include` | `text` | Input / output fields to read back per row, as {"role": "output" \| "input", "name": ...} objects; values land in each row's outputs / inputs. |
+| `--outcome` | `text` | Narrow to this measurement outcome (the cell's). |
+| `--limit-low` | `float` | The cell's lower limit. Give the cell's non-null limit values (any of limit_low / limit_high / limit_comparator) to match its limit set exactly; one left out matches null. |
+| `--limit-high` | `float` | The cell's upper limit (see limit_low). |
+| `--limit-comparator` | `text` | The cell's limit comparator (see limit_low). |
+| `--cell` | `text` | One row of testerkit_input_set_cells exactly as returned. Replaces uut_part_number, station_hostname, test_phase, sequence_id, include_retried, outcome and the limit fields, which must then be left out; its identity fields must equal this call's step_path, measurement_name, characteristic, uut_pin and input_set_code. |
+| `--data-dir` | `text` | Results directory |
+| `--json` | `flag` | Output as JSON |
+
+### `testerkit input-sets`
+
+The input sets seen on one measurement.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--step-path` | `text` | Step path of the measurement. |
+| `--measurement-name` | `text` | Measurement name. |
+| `--characteristic` | `text` | Characteristic of the measurement. |
+| `--uut-pin` | `text` | UUT pin of the measurement. |
+| `--data-dir` | `text` | Results directory |
+| `--json` | `flag` | Output as JSON |
 
 ### `testerkit instrument` (group)
 
@@ -441,6 +584,19 @@ Show a resolved instrument definition as YAML.
 |---|---|---|
 | `NAME` | `text` |  |
 
+### `testerkit match`
+
+Check compatibility between parts, stations, and fixtures.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--part-definition` | `text` | part id to check compatibility for |
+| `--station-definition` | `text` | Station ID for detailed check (requires part_definition) |
+| `--fixture-definition` | `text` | Fixture ID to find compatible stations |
+| `--requirements` | `text` | Ad-hoc capability requirements for catalog instrument recommendations. Each dict: function (required), direction (required), low, high, unit (optional), accuracy (optional dict with pct_reading/pct_range/absolute), resolution (optional dict with digits/bits/value/unit), conditions (optional dict of condition dicts with low/high/unit). |
+| `--project` | `text` | Project root path (required for fixture/requirements matching) |
+| `--json` | `flag` | Output as JSON |
+
 ### `testerkit mcp` (group)
 
 MCP server commands for AI-assisted workflows.
@@ -452,6 +608,17 @@ Start the MCP server for AI agents.
 | Argument / option | Type | Description |
 |---|---|---|
 | `--transport` | `text` | Transport type (stdio, sse)  *(default: `stdio`)* |
+
+### `testerkit measurement-identities`
+
+The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to uut_part_number and station_hostname when given.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--uut-part-number` | `text` | Narrow to one part number. |
+| `--station-hostname` | `text` | Narrow to one station hostname. |
+| `--data-dir` | `text` | Results directory |
+| `--json` | `flag` | Output as JSON |
 
 ### `testerkit metrics` (group)
 
@@ -574,6 +741,17 @@ Scaffold a new test file.
 |---|---|---|
 | `NAME` | `text` |  |
 
+### `testerkit open`
+
+Get URL to view an entity in the browser UI.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `TYPE` | `text` |  |
+| `ID` | `text` |  |
+| `--base-url` | `text` | UI server URL (default: http://localhost:8000)  *(default: `http://localhost:8000`)* |
+| `--json` | `flag` | Output as JSON |
+
 ### `testerkit part` (group)
 
 Part definition commands.
@@ -617,6 +795,16 @@ Show a profile as written (authoring syntax).
 | `NAME` | `text` |  |
 | `--json` | `flag` | Output as JSON |
 
+### `testerkit run-status`
+
+Status of any run in the project, however it was started (this server, testerkit serve, a terminal, CI), read from the event log: status (pending, running or ended, derived from the rest), outcome (passed, failed, skipped, errored, terminated, aborted or done; empty while the run is going), message (why a run that could not finish ended), started_at, ended_at, progress_pct, current_step, sequence_id (the sequence the run follows, also when a profile or the project's default_sequence chose it; empty for a plain run). A run whose unit failed is ended with outcome failed; a run that could not finish is ended with outcome errored; a run whose process died is ended with outcome aborted.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `RUN_ID` | `text` |  |
+| `--data-dir` | `text` | Results directory |
+| `--json` | `flag` | Output as JSON |
+
 ### `testerkit runs` (group)
 
 List recent test runs; the add-again command tries refused runs again.
@@ -628,7 +816,14 @@ List recent test runs; the add-again command tries refused runs again.
 | `--since` | `text` | Show runs started at or after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an absolute ISO date/datetime (e.g. '2024-01-01', '2024-01-01T08:00:00', '2024-01-01T08:00:00+05:00').  Bare values are interpreted as local time unless --utc is set. |
 | `--until` | `text` | Show runs started at or before this time.  Same format as --since. |
 | `--utc` | `flag` | Display timestamps in UTC (trailing Z) and interpret bare --since/--until values as UTC.  Also enabled by setting TESTERKIT_UTC=1 in the environment. |
-| `--refused` | `flag` | List the runs the index could not show (older or newer format, damaged, not added) with the reason each was refused. Cannot be combined with --limit, --since or --until. |
+| `--uut-serial-number` | `text` | Only runs of this unit |
+| `--uut-part-number` | `text` | Only runs of this part number |
+| `--uut-lot-number` | `text` | Only runs of this lot |
+| `--station-definition` | `text` | Only runs on this station file's id |
+| `--station-hostname` | `text` | Only runs on this computer |
+| `--test-phase` | `text` | Only runs of this phase |
+| `--outcome` | `{passed, failed, skipped, errored, terminated, aborted, done}` | Only runs that ended so |
+| `--refused` | `flag` | List the runs the index could not show (older or newer format, damaged, not added) with the reason each was refused. Cannot be combined with --limit, --since, --until or a filter. |
 | `--json` | `flag` | Output as JSON |
 
 #### `testerkit runs add-again`
@@ -653,6 +848,14 @@ Export CycloneDX SBOM for a test run's software environment.
 
 JSON Schema generation for YAML validation.
 
+#### `testerkit schema enums`
+
+Look up the enum value for a datasheet abbreviation; with no TERM, the whole table.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `TERM` | `text` |  |
+
 #### `testerkit schema export`
 
 Export JSON Schema files for all TesterKit YAML types.
@@ -668,6 +871,14 @@ Refresh .vscode/schemas/ and .vscode/settings.json after a TesterKit upgrade.
 | Argument / option | Type | Description |
 |---|---|---|
 | `--project-dir` | `text` | Project root (defaults to current directory).  *(default: `.`)* |
+
+#### `testerkit schema show`
+
+Print the JSON Schema of one YAML type; with none, list the types.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `YAML_TYPE` | `text` |  |
 
 ### `testerkit sequence` (group)
 
@@ -698,6 +909,15 @@ Start the operator UI server.
 | `--host` | `text` | Address to listen on. There is no login: anyone who can reach the server can read and change the project and start runs, so use another address only on a network you trust.  *(default: `127.0.0.1`)* |
 | `--port` | `integer` | Port to bind to  *(default: `8000`)* |
 | `--reload` | `flag` | Enable auto-reload for development. An edit restarts the server, which stops its runs and waits for their cleanup. |
+
+### `testerkit sessions`
+
+List known sessions with metadata.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--data-dir` | `text` | Results directory |
+| `--json` | `flag` | Output as JSON |
 
 ### `testerkit setup` (group)
 
@@ -809,6 +1029,31 @@ Show a resolved station definition as YAML.
 | Argument / option | Type | Description |
 |---|---|---|
 | `NAME` | `text` |  |
+
+### `testerkit station-day-label`
+
+The label for the station days of the runs of uut_part_number and station_hostname.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--uut-part-number` | `text` | Narrow to one part number or a list of them (an empty list or none means every part).  Repeat for more than one. |
+| `--station-hostname` | `text` | Narrow to one station hostname or a list of them (an empty list or none means every station).  Repeat for more than one. |
+| `--since` | `text` | First station day, YYYY-MM-DD (inclusive). |
+| `--until` | `text` | Last station day, YYYY-MM-DD (inclusive). |
+| `--data-dir` | `text` | Results directory |
+| `--json` | `flag` | Output as JSON |
+
+### `testerkit steps`
+
+Query the steps table for one run.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `RUN_ID` | `text` |  |
+| `--action` | `text` | list for flat ordered rows; tree for the step_path-derived hierarchy.  *(default: `list`)* |
+| `--data-dir` | `text` | Results directory |
+| `--include-incomplete` | `flag` | Also return the steps that are running, waiting or never ran. One with no started_at and no outcome is waiting, or never ran once the run has ended. One that has started and not ended is running, until the run has ended. |
+| `--json` | `flag` | Output as JSON |
 
 ### `testerkit validate`
 

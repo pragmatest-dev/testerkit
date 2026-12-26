@@ -15,7 +15,7 @@ workflow — "the run failed, why?"
 
 | Tool | What it surfaces |
 |---|---|
-| `testerkit_diagnose(run_id=...)` | For a limit failure, start here: every reading like it with what was recorded, and which variables go with it ([details](../overview/mcp-integration.md#testerkit_diagnose)) |
+| `testerkit_history(run_id=...)` | For a limit failure, start here: every reading like it with what was recorded, and which variables go with it ([details](../overview/mcp-integration.md#testerkit_history)) |
 | `testerkit_runs(action="get", run_id=...)` | Run-level summary — outcome, station, part, started / ended timestamps, and the `session_id` the run ran in |
 | `testerkit_steps(run_id=..., action="list")` | Every step the run executed, in order, with outcome, measurement count and `started_at` |
 | `testerkit_steps(run_id=..., action="tree")` | Same data as a step_path hierarchy (better for cluster / parametrize layouts) |

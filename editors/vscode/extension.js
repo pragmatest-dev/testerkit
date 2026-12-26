@@ -73,6 +73,8 @@ function outcomeIcon(row, over) {
 // A run narrowed to some steps records the others as skipped, with this reason.
 const notSelected = (step) => step.outcome === 'skipped' && (step.message || '').startsWith('not selected');
 const partial = (view) => view.steps.some(notSelected);
+// TesterKit stores a step stopped with Ctrl-C with Python's word for it. The outcome says it already.
+const reason = (step) => ((step.message || '').startsWith('KeyboardInterrupt') ? '' : step.message || '');
 const topStep = (step) => (step.step_path || step.step_name).split('/')[0];
 const sequenceId = (file) => path.basename(file).replace(/\.ya?ml$/, '');
 
@@ -279,7 +281,7 @@ class Project {
     for (const step of view?.steps || []) {
       const bad = step.measurements.find((m) => BAD.has(m.measurement_outcome));
       if (bad) return `${bad.measurement_name} ${number(bad.measurement_value)} ${bad.measurement_unit || ''}, ${limitText(bad)}`;
-      if (BAD.has(step.outcome) && step.outcome !== 'terminated' && step.message) return step.message;  // Of a stopped step: KeyboardInterrupt.
+      if (BAD.has(step.outcome) && reason(step)) return reason(step);
     }
     return undefined;
   }
@@ -398,8 +400,8 @@ class Project {
     const view = await this.detail(run);
     const mocked = view.steps.some((s) => s.instruments.some((i) => i.mocked));
     const steps = view.steps.map((step) => item(step.step_path || step.step_name, {
-      description: [step.step_retry ? 'attempt ' + (step.step_retry + 1) : '', step.message].filter(Boolean).join(' · '),
-      tooltip: step.message || undefined, ...outcomeIcon(step, run.ended_at), open: BAD.has(step.outcome),
+      description: [step.step_retry ? 'attempt ' + (step.step_retry + 1) : '', reason(step)].filter(Boolean).join(' · '),
+      tooltip: reason(step) || undefined, ...outcomeIcon(step, run.ended_at), open: BAD.has(step.outcome),
       children: step.measurements.length ? step.measurements.map((m) => this.readingItem(m)) : undefined,
     }));
     return mocked ? [item('Simulated instruments', { icon: 'beaker' }), ...steps] : steps;
