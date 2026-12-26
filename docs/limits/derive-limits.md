@@ -1,0 +1,98 @@
+# Derive limits from a part
+
+You link the limit of a 3.3 V rail to the part, so that the limit follows the specification. You need a [sequence](../sequences/sequences.md) with a step that measures the rail, and to know what a [spec limit](spec-limits.md) is.
+
+The files are from the [`05-part-spec` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/05-part-spec), shortened here. `mock_instruments: true` in its `testerkit.yaml` and `--mock-instruments` in its `pytest.ini` replace the instruments with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values; the rail always reads 3.31 V. Work in a copy. For a real bench, remove both settings and put your own drivers and addresses in `conftest.py`.
+
+## Characteristic
+
+Find the rail in the part file, or [add it](../parts/describe-a-part.md):
+
+```yaml
+# parts/buck_3v3.yaml
+part_number: DEMO-BUCK-3V3
+name: Demo 3.3 V Buck Converter
+pins:
+  TP_VOUT: {designator: TP2, net: VOUT_3V3, type: signal}
+characteristics:
+  rail_3v3:
+    function: dc_voltage
+    direction: output
+    unit: V
+    pin: TP_VOUT
+    bands:
+      - value: 3.3
+```
+
+The name to link to is `rail_3v3`.
+
+If `parts/` has one file, a run uses it. If it has several, choose one by its `part_number`:
+
+```bash
+pytest --uut-part-number DEMO-BUCK-3V3
+```
+
+If you choose none, the run doesn't start. In a phase other than `development`, you are asked for the number first, except when `CI` is set.
+
+## Linked limit
+
+In the step, replace numbers such as `{low: 3.2, high: 3.4, unit: V}` with the name and a [tolerance](tolerances.md):
+
+```yaml
+# sequences/rail.yaml
+steps:
+  - name: rail_within_spec
+    test: tests/test_rail.py::test_rail_within_spec
+    limits:
+      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
+```
+
+**The example's own tests leave the supply on.** Add the fixture `powered_psu` from [Set a limit](set-a-limit.md#safe-exit) to `conftest.py`: it sets a current limit, waits for the rail and switches the supply off. Then replace the test file, and keep only the step above in the sequence:
+
+```python
+# tests/test_rail.py
+def test_rail_within_spec(verify, powered_psu, dmm) -> None:
+    """Check the 3.3 V rail with 5 V at the input."""
+    verify("v_rail", dmm.measure_dc_voltage())
+```
+
+The `verify` call must have no `limit=`, because [that one would apply](../configuration/setting-precedence.md).
+
+Don't leave the tolerance out, unless the part states an `accuracy` for the value. Without either, only exactly 3.3 V passes.
+
+## Marker form
+
+Without a sequence, write the same link above the test. It also applies to a step that states no limit:
+
+```python
+# tests/test_rail.py
+import pytest
+
+
+@pytest.mark.testerkit_limits(v_rail={"characteristic": "rail_3v3", "tolerance_pct": 2})
+def test_rail_within_spec(verify, powered_psu, dmm) -> None:
+    """Check the 3.3 V rail with 5 V at the input."""
+    verify("v_rail", dmm.measure_dc_voltage())
+```
+
+## Check
+
+Run `pytest --sequence rail` (for a marker without a sequence, `pytest`), copy the run's id from `testerkit runs`, and print the run with `testerkit show <run_id>`:
+
+```text
+Measurements:
+  v_rail: 3.31 V [passed]  limit 3.234 to 3.366
+```
+
+To see that it follows the part, change `value` to 3.35 and run again: the limit is now 3.283 to 3.417. Then change it back.
+
+**A misspelled name is found only by the run.** `testerkit validate` doesn't report it. With `characteristic: rail_33`, the step is errored before the test starts:
+
+```text
+Characteristic 'rail_33' not found in part 'buck_3v3'.
+```
+
+## Related pages
+
+- [Spec limits](spec-limits.md): what the link does.
+- [Trace a limit](trace-a-limit.md): find where the limit of a reading was written.

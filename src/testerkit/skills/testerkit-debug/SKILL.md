@@ -171,7 +171,7 @@ steps left out).
 Without the requirement, every calibration finding (no record, no identity, past
 due, conflicting date) and a `verify` with no limit are warnings (the value is recorded `DONE`). The policy is
 `phases:` in `testerkit.yaml`; a written list replaces the phase's built-in
-one. See `testerkit docs show reference/configuration`.
+one. See `testerkit docs show profiles/policies`.
 
 ## Best-practice defaults
 
@@ -185,9 +185,9 @@ one. See `testerkit docs show reference/configuration`.
 ## Deeper
 Read the docs:
 ```bash
-testerkit docs show how-to/data/mcp-debug-failures
-testerkit docs show how-to/data/find-flaky-tests
-testerkit docs show concepts/execution/outcomes
+testerkit docs show analysis/diagnosis
+testerkit docs show analysis/flaky-tests
+testerkit docs show runs/outcomes
 ```
 Sibling skills: `testerkit-data` (reading runs past the single failing one),
 `testerkit-analysis` (yield/Ppk across many runs), `testerkit-tests` (limit

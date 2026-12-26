@@ -5,34 +5,38 @@ title: ""
 labels: bug
 ---
 
-## Description
+**What happens**
 
-A clear description of the problem.
+What goes wrong, and what it means for the person who runs the test. Include the error message.
 
-## To reproduce
+**Steps to reproduce**
 
-Steps or a minimal example:
+The smallest project, script or command that shows it, and what it prints:
 
 ```python
 # ...
 ```
 
-## Expected behavior
+Checked at version or commit ... on (operating system, Python version).
 
-What you expected to happen.
+**What should happen**
 
-## Actual behavior
+What you expected instead.
 
-What happened instead. Include error messages and relevant log output.
+**Done when**
 
-## Environment
+- What has to be true when this is fixed.
+- A test covers it.
+- The docs pages below say what happens now, in the same pull request.
 
-- TesterKit version: `python -c "import testerkit; print(testerkit.__version__)"`
-- Python version:
-- OS:
-- Installed extras (if any):
-- Instruments involved (if any):
+**Where to look**
 
-## Additional context
+The files and functions, if you know them.
 
-Anything else that might help — linked issues, related configs, hardware setup.
+**Docs**
+
+The docs pages that describe this, if you know them.
+
+**Related**
+
+Other issues about the same thing, or: No open issue.

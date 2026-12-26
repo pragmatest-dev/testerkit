@@ -87,7 +87,7 @@ run just that one file. It puts a slow `chamber.temp` gauge (`latest`, conflated
 next to a fast `scope.ch1` trace (`live`, coalesced batches) so the policy
 difference is visible — drag the `max_hz` slider and watch the chart's delivery
 cadence change without losing points. See
-[How-to — Choosing a channel verb](../../docs/how-to/data/choosing-a-channel-verb.md).
+[Read channel data](../../docs/data/read-channel-data.md#latest-value).
 
 ## Why the imports are this shape
 
@@ -100,8 +100,9 @@ Not test code — no pytest fixtures, no `verify`/`observe` verbs. Outside
 the test path, TesterKit exposes the data stack via deep imports. The
 verbosity is informative: it signals "you're in the store-direct layer,
 not the test-author layer." See
-[concepts/data/three-verbs.md](../../docs/concepts/data/three-verbs.md)
-for the two-layer model.
+[Channels and files](../../docs/reference/python-channels-files.md)
+for these functions, and [Record a value](../../docs/tests/record-a-value.md)
+for the ones a test uses.
 
 ## What lands on disk
 
@@ -117,9 +118,9 @@ write to two different files; the operator UI unifies them on the
 
 ## See also
 
-- [Tutorial 12 — Continuous monitoring](../../docs/tutorial/12-continuous-monitoring.md)
-  — step-by-step walkthrough
-- [Three verbs concept page](../../docs/concepts/data/three-verbs.md)
-  — discrete vs continuous, two-layer surface
-- [How-to — Stream a live channel](../../docs/how-to/data/stream-live-channel.md)
-  — recipe form
+- [Stream a signal](../../docs/tests/stream-a-signal.md)
+  — record a signal from a test or a script
+- [Channels](../../docs/data/channels.md)
+  — what a channel is and how its samples are saved
+- [Read channel data](../../docs/data/read-channel-data.md)
+  — get a signal back, or follow it live

@@ -1,0 +1,117 @@
+# Validation
+
+Validation is the check that a project's YAML files are correct: TesterKit knows every setting in them, and names such as a step's test lead to something that exists. A limit with `min:` instead of `low:` is a mistake it finds.
+
+A run checks the files it reads and stops before the first test if one is wrong. `testerkit validate` finds the mistake earlier: it checks the whole [project](projects.md) without a run.
+
+## Checks at load
+
+Every time TesterKit loads a file, it checks the settings. A message calls the name of a setting a key. This sequence has a wrong one in a limit:
+
+```yaml
+# sequences/rail.yaml (invalid)
+steps:
+  - name: within_spec
+    test: tests/test_rail.py::test_rail_within_spec
+    limits:
+      v_rail: {min: 3.2, high: 3.4, unit: V}
+```
+
+```text
+sequences/rail.yaml: steps.0.limits.v_rail: 'min' is not a limit key. Did you mean 'low'?
+```
+
+The messages on this page are shortened: TesterKit prints the full path of the file. For a sequence, pytest prints a long traceback, and the message is on the last line that starts with `E`.
+
+A run also reads files that it doesn't use. A mistake in any profile stops it, and one in another station, part or asset file can too.
+
+`testerkit station list`, like the `list` commands for sequences, parts, fixtures and instrument definitions, still works when a file is wrong. It shows the file with its problem, here a station whose `dmm` entry holds only an address:
+
+```text
+bench_01
+bench_load  (problem: stations/bench_load.yaml: instruments.dmm.type: a role needs `type`, or a `definition` that gives one)
+```
+
+## Validate command
+
+Run it in the project folder. In any other folder, it prints `No YAML files found.` and exits with code 0, as if all were well.
+
+```bash
+testerkit validate
+```
+
+```text
+instruments/bench_dmm.yaml OK
+instruments/bench_psu.yaml OK
+instruments/generic_dmm.yaml OK
+instruments/generic_psu.yaml OK
+parts/buck_3v3.yaml OK
+stations/bench_01.yaml OK
+fixtures/buck_3v3_bench.yaml OK
+sequences/rail.yaml FAIL
+sequences/rail.yaml: steps.0.limits.v_rail: 'min' is not a limit key. Did you mean 'low'?
+testerkit.yaml OK
+
+8 passed, 1 failed
+```
+
+It checks `testerkit.yaml` and the files in the [project's folders](projects.md) for each kind. It skips a file whose name starts with `_` or doesn't end in `.yaml`. To check less, name files or folders, as in `testerkit validate stations`.
+
+Besides the settings, it checks what the files refer to. For example:
+
+- a step's test exists
+- a station's drivers can be loaded, which imports their Python modules
+- the pins and roles in a fixture exist in its parts and stations
+
+A file that [builds on](base-definitions.md) a wrong file fails too. For a station or fixture, the message names the file with the mistake. For an instrument definition or part, it can name the file that builds on it, so correct the base first.
+
+A wrong setting in `testerkit.yaml` ends the check there, because the other files depend on it. The output says that they were not checked. After a mistake in an asset, only that message is printed, without the results of the other files.
+
+If a file fails, the command exits with code 1, so a script can stop on it. `--json` prints the result for a program to read, except after a mistake in an asset.
+
+**A run can still stop on a file that is OK.** The command doesn't find a `default_station` without a station file, for example, or a limit that refers to a missing characteristic (a specified value of the part).
+
+## Problem format
+
+A message has these parts, though some lack the field, the line or the fix:
+
+```text
+stations/bench_01.yaml:13: name: duplicate key
+  Fix: keep one 'name:' entry
+```
+
+| Part | Here |
+|---|---|
+| File | `stations/bench_01.yaml` |
+| Line | `13`, given only for some mistakes, such as a repeated setting |
+| Field | `name`; the names above it come first, as in `instruments.dmm.type` |
+| Problem | `duplicate key` |
+| Fix | what to change, if TesterKit can tell |
+
+In a list, the field has a number that starts at 0, so `steps.0` is the first step, or the step's name, as in `steps.within_spec.test`.
+
+`Extra inputs are not permitted` means that the setting is unknown, often because it is misspelled. `(and 2 more)` at the end means that the file has further mistakes, which appear once you correct the first. A file that isn't valid YAML gets the YAML reader's own message, which names the line but not the field. For a station or part file, `testerkit validate` stops with a traceback that ends with this message and doesn't name the file. `testerkit station list` or `testerkit part list` names it.
+
+## Retired keys
+
+A key that an earlier version of TesterKit used and this one doesn't is an error. For many of them, the message names the replacement:
+
+```text
+fixtures/buck_3v3_bench.yaml: uut_resource: `uut_resource` is no longer a key here
+  Fix: use `uut_resource_name:`
+```
+
+No command converts old files. Change the key in the file yourself.
+
+## Hardware checks
+
+`testerkit validate` doesn't connect to an instrument, so a wrong address passes. These commands compare the files with the hardware:
+
+- `testerkit station check bench_01` connects each instrument of a station, and compares what it reports with the files.
+- `testerkit fixture check buck_3v3_bench` checks a fixture's wiring against the files, and connects the fixture's own instruments, if it has any.
+
+## Related pages
+
+- [Editor support](editor-support.md): see many of these mistakes while you type.
+- [Set up a station](../stations/set-up-a-station.md): write the files for a bench and check its instruments.
+- [Command line](../reference/cli.md): every option of the commands.

@@ -235,10 +235,10 @@ Saving over a file that exists needs its `version`: `get` it first and pass `ver
 ## Deeper
 Read the docs:
 ```bash
-testerkit docs show how-to/configuration/configuring-stations
-testerkit docs show how-to/configuration/custom-drivers
-testerkit docs show concepts/configuration/stations
-testerkit docs show concepts/configuration/fixtures
+testerkit docs show stations/set-up-a-station
+testerkit docs show stations/bring-a-driver
+testerkit docs show stations/stations
+testerkit docs show fixtures/fixtures
 ```
 Sibling skills: `testerkit-tests` (verbs, right-sizing), `testerkit-parts` (DUT pins +
 characteristics), `testerkit-mocks` (per-test mock overrides), `testerkit-sites`

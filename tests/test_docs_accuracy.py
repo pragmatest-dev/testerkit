@@ -49,6 +49,7 @@ from sybil.parsers.markdown.skip import SkipParser
 import testerkit
 from testerkit.cli.docs_cmd import KNOWN_SECTIONS
 from testerkit.config_errors import ConfigWarning
+from testerkit.docs_tree import moved_to
 from testerkit.models.names_and_units import project_root_for
 from testerkit.store import FILE_LOADERS, detect_file_type, read_yaml
 from testerkit.ui.pages.docs.heading_ids import HeadingSlugger
@@ -654,6 +655,9 @@ def _check_cited_paths(label: str, path: Path) -> list[Problem]:
                 continue
             if _EXAMPLE_RUN_OUTPUT.match(cited):
                 continue  # an example's run output (gitignored); exists only after it runs
+            old_address = cited.removeprefix("docs/").rstrip("/").removesuffix(".md")
+            if path.parent == _AGENTS and moved_to(old_address):
+                continue  # delete this exception once the briefs name the new pages
             if not (_REPO / cited).exists():
                 problems.append(
                     Problem(f"{label}:{number}", "path", f"cites {cited}, which does not exist")

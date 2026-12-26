@@ -3,39 +3,24 @@
 The cropped PNGs under `docs/_assets/operator-ui/` are produced by
 `scripts/regenerate-ui-screenshots.py`. The script starts a local
 `testerkit serve` on port 8765, drives Playwright through every entry in
-its `MANIFEST`, and writes one PNG per shot. The PNGs are committed;
+its list of shots, and writes one PNG per shot. The PNGs are committed;
 the script regenerates them in-place when the UI changes.
-
-## Seed the data first
-
-The script renders against `examples/07-profiles` (the canonical
-fully-featured example), so it needs that project's data populated —
-otherwise the Results / Metrics / Explore shots come back empty. Seed it
-before regenerating, and re-seed whenever you want fresh numbers:
-
-```bash
-cd examples/07-profiles
-# many distinct serials under the production profile → a real yield
-# distribution (FPY < 100 %, a measurement pareto, finite Cpk):
-for i in $(seq 1 24); do
-  uv run pytest --test-profile=production --uut-serial="SN-$(printf %03d $i)" -q
-done
-# the test suite records runs/measurements but does not stream channels,
-# and the channel registry is populated only by live writes — seed a few
-# so the /channels shot renders a populated table instead of empty:
-uv run python scripts/seed_channels.py
-cd ../..
-```
-
-Note: mocked runs are stamped `test_phase=development` by design (mock
-data isn't real), and the Metrics dashboards default to `production` — so
-the metrics shots are captured with `?phase=development` in the manifest.
 
 ## Running
 
 ```bash
-uv run python scripts/regenerate-ui-screenshots.py
+unshare --user --map-root-user --uts sh -c \
+  'hostname bench-01; .venv/bin/python scripts/regenerate-ui-screenshots.py --pages'
 ```
+
+`--pages` needs no seeding. It copies `examples/07-profiles` to a temporary folder, adds the
+files of `scripts/ui-screenshots/`, records the runs of `PAGE_RUNS` and takes every picture from
+them, also those that need a run in progress. `unshare` (Linux) keeps the name of your computer
+out of the pictures.
+
+`files.png` is the exception. It is in `MANIFEST`, from
+`examples/10-artifacts-and-byte-streams`. Run `uv run pytest` in that example, then the script
+without `--pages`.
 
 Requires `playwright>=1.58` (already a dev dep) with a Chromium install:
 
@@ -56,22 +41,22 @@ running `testerkit serve` on the default 8000.
    `<screen>-<region>`: e.g. `results-table`, `metrics-tabs`,
    `launch-station-picker`. Commit the testid addition separately from
    the docs commit so reviewers see them in isolation.
-3. Append a row to `MANIFEST` in `regenerate-ui-screenshots.py`:
+3. Append a row to `PAGE_SHOTS` in `regenerate-ui-screenshots.py`:
 
    ```python
    Shot(
        url="/results",
        selector="[data-testid='results-table']",
-       output_path="results/table.png",
+       output_path="results.png",
    ),
    ```
 
 4. Re-run the script. The new PNG lands at
-   `docs/_assets/operator-ui/results/table.png`.
+   `docs/_assets/operator-ui/results.png`.
 5. Reference it from the docs page with a relative path:
 
    ```markdown
-   ![Results — run table](../../_assets/operator-ui/results/table.png)
+   ![Results: the run table](../_assets/operator-ui/results.png)
    ```
 
 ## Updating an existing shot
@@ -85,7 +70,7 @@ The pre-commit hook `screenshot-drift-reminder` (in
 `.pre-commit-config.yaml`, implementation at
 `scripts/check-screenshot-drift.py`) helps you remember: when you
 commit a file under `src/testerkit/ui/pages/` that contains a
-`data-testid` referenced in this script's `MANIFEST`, the hook prints
+`data-testid` that the script names, the hook prints
 the rerun command. It's a reminder, not a gate — it exits 0 either
 way. The author still has to actually re-run the script and commit
 the regenerated PNGs.
@@ -96,7 +81,7 @@ the regenerated PNGs.
 |---|---|
 | Default viewport | 1440×900. Override the width per-shot via `Shot(..., viewport_width=N)` when a wide element (e.g. a results table) would otherwise render past the docs content column. |
 | Device pixel ratio | 2× always. Source PNG dimensions are double the displayed dimensions; the browser downsamples for crisp retina rendering. Don't override this per shot — pages assume uniform 2× source. |
-| Filename | `<screen>/<region>.png` — match the docs subdirectory structure |
+| Filename | `<page>.png` — the name of the page in `docs/operator-ui/` |
 | Selector | `[data-testid='...']` — stable testids only. No CSS class selectors (they break on Tailwind reflows). |
 | Page width | Don't capture full-page screenshots from this script — those belong on the tour page only and are captured manually with a viewport screenshot. This script is for cropped element shots. |
 | Element scope | One element per shot. If you want two regions on the same screen, write two entries. |

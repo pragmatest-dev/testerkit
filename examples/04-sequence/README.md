@@ -83,15 +83,15 @@ uv run pytest --sequence flow --auto-confirm
 prompt with its `auto_answer`, so the run needs no operator. Without
 the flag the operator is asked. Stand-in answers are allowed in
 `development` only: in any other phase the run does not start. See
-[How-to → Sequences](../../docs/how-to/execution/sequences.md#flow-control).
+[Automatic answers](../../docs/tests/automatic-answers.md).
 
 ## Classes and sequences
 
 A pytest test class is a group of checks that run together, written in
 Python. A sequence file is the same idea written in YAML, so an operator
 can edit or reorder the list without a code change. See
-[Concepts → Sequences](../../docs/concepts/execution/sequences.md) and
-[How-to → Sequences](../../docs/how-to/execution/sequences.md).
+[Sequences](../../docs/sequences/sequences.md) and
+[Write a sequence](../../docs/sequences/write-a-sequence.md).
 
 ## The gap this stage leaves
 

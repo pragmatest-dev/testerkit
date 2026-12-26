@@ -94,10 +94,9 @@ suppresses its daemon-notify hop.
 1. **Code** is what is true. 2. **Docs** describe the behavior. 3. **Decisions and issues** change both.
 
 - `docs/_internal/decisions/` holds the owner's decisions by category, each with a number, the rule and the reason. Read the categories your work touches **on `main`** before you propose, build or review, and cite the numbers. Its `README.md` says how to add one.
-- A GitHub issue carries the work: a bug, a feature, or a decision that is not built yet. It names the decision's number, never the discussion. Close it when the code **and** the docs follow.
-- What only the owner can decide gets the label `needs-decision`.
+- A GitHub issue carries the work: a bug, a feature, or a decision that is not built yet. It names the decision's number, never the discussion.
+- The skill `.claude/skills/work-an-issue/SKILL.md` is the procedure for every issue, question, new fault and security problem. The command `/decisions` goes through the open questions with the owner.
 - Docs that disagree with the code are corrected to the code, unless an issue says the code is wrong. Code that looks wrong gets an issue; never document a fault as intended.
-- Security problems never go into a public issue: tell the owner.
 
 ## Documentation Updates
 
@@ -107,13 +106,13 @@ suppresses its daemon-notify hop.
 - **Verify every claim against source before writing.** Open the file, read the function, then write the page. Pattern-matching from "things that look like this usually do that" produces plausible-sounding docs that don't survive an audit. Confirmed-against-source claims are the baseline, not the goal.
 - **No framework internals in user-facing pages** (anything under `docs/` not `docs/_internal/`). No file:line citations in published prose, no private attribute names (`_foo`, `_active_*_var`), no internal class names users don't construct (`MockClass`, `ConnectionIterator`, `MeasurementLimitConfig` when "the raw limit entry" reads cleaner), no implementation-chain narration. Verification artifacts belong in commit messages and audit reports, not the page. Pydantic class names users actually reference in YAML (e.g. `InstrumentDefinition`, `SpecBand`, `MeasurementFunction`) stay — those are API surface.
 - **Audit-driven fixes are per-page.** When applying audit findings across multiple docs pages: fix ONE page, re-audit, confirm 0 critical, THEN move to the next. Batch-fixing across pages propagates the same misreading into every fix; the only loop that converges is per-page fix → re-audit → next. Scrub passes ("remove internals") count as rewrites and must re-audit.
-- **The 5 reference pages under `docs/reference/` that contain generator markers** (`event-types.md`, `models.md`, `configuration.md`, `api.md`, `cli.md`, `pytest-native.md`, `query-api.md`) — never hand-edit the content between `<!-- GENERATED:...:start -->` / `<!-- GENERATED:...:end -->` markers. Run `uv run python scripts/generate_reference_docs.py --all` to regenerate. The pre-commit `reference-docs-drift` hook fails the commit on drift.
+- **Pages under `docs/reference/` with generator markers:** never hand-edit the content between `<!-- GENERATED:...:start -->` / `<!-- GENERATED:...:end -->` markers. Run `uv run python scripts/generate_reference_docs.py --all` to regenerate. The pre-commit `reference-docs-drift` hook fails the commit on drift.
 
 Do NOT bloat CLAUDE.md with implementation details — the AI can discover those from code.
 
 ## Catalog YAML
 
-Use the `testerkit-datasheets` skill (its catalog pipeline) for all catalog work. Schema reference: `docs/reference/instruments/schema.md`. Models: `src/testerkit/models/capability.py`.
+Use the `testerkit-datasheets` skill (its catalog pipeline) for all catalog work. Schema reference: `docs/reference/instrument-file.md`. Models: `src/testerkit/models/capability.py`.
 
 ## Tool Usage Rules
 

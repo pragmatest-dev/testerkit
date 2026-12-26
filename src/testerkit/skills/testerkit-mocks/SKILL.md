@@ -117,7 +117,7 @@ In a bare pytest run, a profile entry that states `mocks:` replaces the test's
 `testerkit_mocks` markers whole (`[]` clears them). In a sequence, a step that states `mocks:` uses its own
 list and replaces the test's own `testerkit_mocks` marker whole; a step that
 does not state it leaves the marker in force. Sequence-level `mocks:` are the
-defaults for steps. See `how-to/execution/sequences`, and `testerkit-profiles`
+defaults for steps. See `stations/mocks`, and `testerkit-profiles`
 for how a profile can swap mock values per test phase.
 
 ## When to reach for which
@@ -153,7 +153,8 @@ testerkit validate                     # check any station YAML you edited
 ## Deeper
 Read the docs:
 ```bash
-testerkit docs show how-to/configuration/mock-mode
+testerkit docs show stations/mocks
+testerkit docs show stations/run-without-hardware
 ```
 Sibling skills: `testerkit-tests` (verb choice, inline limits), `testerkit-stations`
 (station YAML, driver wiring), `testerkit-profiles` (phase-varying mocks).

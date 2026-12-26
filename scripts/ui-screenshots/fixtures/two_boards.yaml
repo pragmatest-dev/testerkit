@@ -1,0 +1,23 @@
+name: Two Boards
+description: Two boards at once. Both share the multimeter; each has its own supply channel.
+parts: [buck_3v3]
+stations: [bench_01]
+connections:
+  vin_source:
+    uut_pin: TP_VIN
+    net: VIN_5V
+    instrument_role: psu
+    instrument_channel: CH1
+    instrument_terminal: hi
+  vout_measure:
+    uut_pin: TP_VOUT
+    net: VOUT_3V3
+    instrument_role: dmm
+    instrument_channel: '1'
+    instrument_terminal: hi
+sites:
+  - name: left
+  - name: right
+    connections:
+      vin_source:
+        instrument_channel: CH2

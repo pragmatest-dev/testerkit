@@ -5,19 +5,38 @@ title: ""
 labels: enhancement
 ---
 
-## Problem
+**What happens**
 
-What are you trying to do that TesterKit doesn't currently support well?
+What you want to do, and what TesterKit does today.
 
-## Proposed solution
+**Steps to reproduce**
 
-A description of what you'd like to see. Sketches, API proposals, or example
-usage are welcome.
+An example that shows what is missing:
 
-## Alternatives considered
+```python
+# ...
+```
 
-Other approaches you thought about, and why they didn't fit.
+Checked at version or commit ... on (operating system, Python version).
 
-## Additional context
+**What should happen**
 
-Links to related projects, prior art, or specifications.
+What TesterKit should do instead. An example of the command, the YAML or the code helps.
+
+**Done when**
+
+- What has to be true when this is built.
+- A test covers it.
+- The docs pages below say what happens now, in the same pull request.
+
+**Where to look**
+
+The files and functions, if you know them.
+
+**Docs**
+
+The docs pages that describe this, if you know them.
+
+**Related**
+
+Other issues about the same thing, or: No open issue.
