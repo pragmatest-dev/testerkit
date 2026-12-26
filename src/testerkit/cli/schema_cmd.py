@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import Any
 
 import click
 
 from testerkit.cli.root import main
+from testerkit.models.config_problem import is_problem
 
 
 @main.group()
@@ -58,8 +61,6 @@ def schema_refresh(project_dir: str):
         pip install -U testerkit
         testerkit schema refresh
     """
-    import json
-
     from testerkit.schema_export import export_schemas, vscode_yaml_schemas
 
     root = Path(project_dir).resolve()
@@ -85,3 +86,39 @@ def schema_refresh(project_dir: str):
     rel_settings = settings_path.relative_to(root)
     click.echo(f"Refreshed {len(paths)} schema(s) in {schemas_dir.relative_to(root)}/")
     click.echo(f"Updated {rel_settings}")
+
+
+@schema.command("show")
+@click.argument("yaml_type", required=False)
+def schema_show(yaml_type: str | None) -> None:
+    """Print the JSON Schema of one YAML type; with none, list the types.
+
+    Example:
+        testerkit schema show part
+    """
+    from testerkit.mcp.tools import schema_tool
+
+    _echo_answer(schema_tool(yaml_type))
+
+
+@schema.command("enums")
+@click.argument("term", required=False)
+def schema_enums(term: str | None) -> None:
+    """Look up the enum value for a datasheet abbreviation; with no TERM, the whole table.
+
+    Example:
+        testerkit schema enums FRES
+    """
+    from testerkit.mcp.tools import testerkit_tool
+
+    if term is None:
+        click.echo(testerkit_tool("enum_reference")["markdown"])
+        return
+    _echo_answer(testerkit_tool("lookup_enum", id=term))
+
+
+def _echo_answer(answer: dict[str, Any]) -> None:
+    if is_problem(answer):
+        click.echo(answer["detail"], err=True)
+        raise SystemExit(1)
+    click.echo(json.dumps(answer, indent=2))

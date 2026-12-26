@@ -60,6 +60,7 @@ public contract. Renames after 0.1.0 require a deprecated-alias
 window. Pick names deliberately the first time.
 """
 
+import inspect
 from pathlib import Path
 from typing import Any, Literal, TypeVar
 
@@ -79,29 +80,15 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.models import Outcome
 from testerkit.data.run_ids import AmbiguousRunIdError
+from testerkit.mcp.reads import READ_TOOLS
 from testerkit.mcp.tools import (
-    channels_tool,
     definition_problem,
     dialogs_tool,
     discover_tool,
-    events_tool,
-    files_tool,
-    history_tool,
-    input_set_cells_tool,
-    input_set_days_tool,
-    input_set_values_tool,
-    input_sets_tool,
-    match_tool,
-    measurement_identities_tool,
     metrics_tool,
-    open_tool,
-    run_status_tool,
     run_tool,
     runs_tool,
     schema_tool,
-    sessions_tool,
-    station_day_label_tool,
-    steps_tool,
     testerkit_tool,
 )
 from testerkit.models.config_problem import RequestNotValidResponse, is_problem, problem
@@ -200,6 +187,23 @@ def _marked(result: _R) -> _R | ToolResult:
     if is_problem(result):
         return _ToolError(structured_content=result)
     return spell_non_finite(result)
+
+
+def _register(mcp: FastMCP, name: str, *, read_only: bool = False) -> None:
+    """Register a read tool: the function of :mod:`testerkit.mcp.reads`, its answer marked."""
+    read = READ_TOOLS[name]
+    signature = inspect.signature(read, eval_str=True)
+    signature = signature.replace(return_annotation=dict[str, Any] | ToolResult)
+
+    def tool(*args: Any, **kwargs: Any) -> Any:
+        return _marked(read(*args, **kwargs))
+
+    tool.__name__, tool.__doc__ = read.__name__, read.__doc__
+    tool.__signature__ = signature  # type: ignore[attr-defined]
+    tool.__annotations__ = {p.name: p.annotation for p in signature.parameters.values()}
+    tool.__annotations__["return"] = signature.return_annotation
+    annotations = ToolAnnotations(readOnlyHint=True) if read_only else None
+    mcp.tool(name=name, annotations=annotations)(tool)
 
 
 def _load_example_snippet(relative_path: str, max_lines: int = 40) -> str:
@@ -480,60 +484,7 @@ def create_mcp_server() -> FastMCP:
     # Tool 3: testerkit_match
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_match")
-    def match(
-        part_definition: str | None = None,
-        station_definition: str | None = None,
-        fixture_definition: str | None = None,
-        requirements: list[dict[str, Any]] | None = None,
-        project: str | None = None,
-    ) -> dict[str, Any] | ToolResult:
-        """Check compatibility between parts, stations, and fixtures.
-
-        Usage patterns:
-        - match(requirements=[...], project="...") → Recommend catalog instruments
-        - match(part_definition="...") → every station, grouped compatible / partial /
-          incompatible, each with its missing capabilities, band gaps and unchecked points
-          (the `GET /api/match` body)
-        - match(part_definition="...", station_definition="...") → that station's row plus
-          `compatible` and `matches` (the `GET /api/match` body)
-        - match(fixture_definition="...", project="...") → Find stations with required
-          instruments
-
-        Requirements format (for catalog recommendations):
-        ```python
-        testerkit_match(requirements=[
-            {"function": "dc_voltage", "direction": "input", "high": 50, "unit": "V"},
-            {"function": "dc_voltage", "direction": "output", "high": 12, "unit": "V"},
-            {"function": "dc_voltage", "direction": "input", "high": 50, "unit": "V",
-             "accuracy": {"pct_reading": 0.01, "pct_range": 0.005}},
-            {"function": "ac_voltage", "direction": "input", "high": 10, "unit": "V",
-             "conditions": {"frequency": {"low": 1000, "high": 100000, "unit": "Hz"}}},
-            {"function": "dc_voltage", "direction": "input",
-             "resolution": {"digits": 6.5}},
-        ], project=".")
-        ```
-
-        Args:
-            part_definition: part id to check compatibility for
-            station_definition: Station ID for detailed check (requires part_definition)
-            fixture_definition: Fixture ID to find compatible stations
-            requirements: Ad-hoc capability requirements for catalog instrument
-                recommendations. Each dict: function (required), direction (required),
-                low, high, unit (optional), accuracy (optional dict with
-                pct_reading/pct_range/absolute), resolution (optional dict with
-                digits/bits/value/unit), conditions (optional dict of condition
-                dicts with low/high/unit).
-            project: Project root path (required for fixture/requirements matching)
-
-        Returns:
-            Compatibility results with requirements and matches.
-        """
-        return _marked(
-            match_tool(
-                part_definition, station_definition, fixture_definition, requirements, project
-            )
-        )
+    _register(mcp, "testerkit_match")
 
     # -------------------------------------------------------------------------
     # Tool 4: testerkit_run
@@ -667,23 +618,7 @@ def create_mcp_server() -> FastMCP:
     # Tool 4b: testerkit_run_status
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_run_status", annotations=ToolAnnotations(readOnlyHint=True))
-    def run_status(run_id: str, project: str | None = None) -> dict[str, Any] | ToolResult:
-        """Status of any run in the project, however it was started (this server, `testerkit
-        serve`, a terminal, CI), read from the event log: `status` (pending, running or ended,
-        derived from the rest), `outcome` (passed, failed, skipped, errored, terminated,
-        aborted or done; empty while the run is going), `message` (why a run that could not
-        finish ended), `started_at`, `ended_at`, `progress_pct`, `current_step`,
-        `sequence_id` (the sequence the run follows, also when a profile or the project's
-        `default_sequence` chose it; empty for a plain run). A run whose
-        unit failed is ended with outcome `failed`; a run that could not finish is ended
-        with outcome `errored`; a run whose process died is ended with outcome `aborted`.
-
-        Args:
-            run_id: The run's id (`testerkit_run` returns one for the runs it starts)
-            project: Project root path (default: the working directory's project)
-        """
-        return _marked(run_status_tool(run_id, project))
+    _register(mcp, "testerkit_run_status", read_only=True)
 
     # -------------------------------------------------------------------------
     # Tool 4c: testerkit_dialogs
@@ -754,23 +689,7 @@ def create_mcp_server() -> FastMCP:
     # Tool 5: testerkit_open
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_open")
-    def open_ui(
-        type: str, id: str, base_url: str = "http://localhost:8000"
-    ) -> dict[str, Any] | ToolResult:
-        """Get URL to view an entity in the browser UI.
-
-        Use this when detailed viewing or visual editing is needed.
-
-        Args:
-            type: Entity type (part, station, run, fixture)
-            id: Entity ID
-            base_url: UI server URL (default: http://localhost:8000)
-
-        Returns:
-            URL to open in browser.
-        """
-        return _marked(open_tool(type, id, base_url))
+    _register(mcp, "testerkit_open")
 
     # -------------------------------------------------------------------------
     # Tool 6: testerkit_schema
@@ -796,118 +715,25 @@ def create_mcp_server() -> FastMCP:
     # Tool 7: testerkit_events
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_events")
-    def query_events(
-        session_id: UuidText | None = None,
-        event_type: str | None = None,
-        role: str | None = None,
-        since: IsoTime | None = None,
-        limit: int = 100,
-        project: str | None = None,
-    ) -> dict[str, Any] | ToolResult:
-        """Query events from the event store.
-
-        Args:
-            session_id: Filter by session UUID.
-            event_type: Filter by event type (e.g. "channel.started", "session.started").
-            role: Filter by instrument role.
-            since: ISO timestamp (UTC). Bare values without a timezone offset are
-                treated as UTC. Values with an explicit offset are converted to UTC.
-                Only events after this time are returned.
-            limit: Max events to return (default 100).
-            project: Project root path.
-        """
-        return _marked(events_tool(session_id, event_type, role, since, limit, project))
+    _register(mcp, "testerkit_events")
 
     # -------------------------------------------------------------------------
     # Tool 8: testerkit_sessions
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_sessions")
-    def list_sessions(project: str | None = None) -> dict[str, Any] | ToolResult:
-        """List known sessions with metadata.
-
-        Returns SessionStarted events for the 100 most recent sessions.
-
-        Args:
-            project: Project root path.
-        """
-        return _marked(sessions_tool(project))
+    _register(mcp, "testerkit_sessions")
 
     # -------------------------------------------------------------------------
     # Tool 9: testerkit_channels
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_channels")
-    def query_channels(
-        channel_id: str,
-        session_id: str | None = None,
-        last_n: int | None = None,
-        max_points: int | None = None,
-        project: str | None = None,
-        instrument_role: str | None = None,
-        instrument_channel: str | None = None,
-        uut_pin: str | None = None,
-        site: str | None = None,
-        kind: str | None = None,
-    ) -> dict[str, Any] | ToolResult:
-        """Query channel data from the streaming channel store.
-
-        Args:
-            channel_id: Channel to query (e.g. "scope.ch1_waveform").
-            session_id: Filter to a specific session.
-            last_n: Return only the last N rows.
-            max_points: Downsample to at most this many rows (M4).
-            project: Project root path.
-            instrument_role: Only the stream read by this instrument role.
-            instrument_channel: Only the stream read on this instrument channel.
-            uut_pin: Only the stream wired to this UUT pin; "" for streams with no pin.
-            site: Only the stream written by this site of a multi-site launch; "" for
-                streams outside one.
-            kind: Only the samples of one kind: "number", "bool", "text", "array" or
-                "record".
-        """
-        return _marked(
-            channels_tool(
-                channel_id,
-                session_id,
-                last_n,
-                max_points,
-                project,
-                instrument_role,
-                instrument_channel,
-                uut_pin,
-                site,
-                kind,
-            )
-        )
+    _register(mcp, "testerkit_channels")
 
     # -------------------------------------------------------------------------
     # Tool: testerkit_files
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_files")
-    def query_files(
-        uri: str | None = None,
-        session_id: str | None = None,
-        run_id: str | None = None,
-        limit: int = 50,
-        project: str | None = None,
-    ) -> dict[str, Any] | ToolResult:
-        """List FileStore artifacts (blobs, waveforms, streaming captures).
-
-        Returns catalog rows newest-first — each carrying its ``file://``
-        URI, name, format, session_id, run_id, and created_at. Fetch an
-        artifact's bytes separately via its URI (HTTP ``GET /files?uri=``).
-
-        Args:
-            uri: Return the single artifact with this ``file://`` URI.
-            session_id: Filter to artifacts written by this session.
-            run_id: Filter to artifacts produced by this run.
-            limit: Maximum rows to return (newest first).
-            project: Project root path.
-        """
-        return _marked(files_tool(uri, session_id, run_id, limit, project))
+    _register(mcp, "testerkit_files")
 
     # -------------------------------------------------------------------------
     # Tool 10: testerkit_metrics
@@ -973,303 +799,17 @@ def create_mcp_server() -> FastMCP:
             )
         )
 
-    @mcp.tool(name="testerkit_input_set_cells")
-    def query_input_set_cells(
-        step_path: str,
-        measurement_name: str,
-        since: str,
-        until: str | None = None,
-        characteristic: str | None = None,
-        uut_pin: str | None = None,
-        uut_part_number: str | None = None,
-        station_hostname: str | None = None,
-        test_phase: list[str] | None = None,
-        sequence_id: str | None = None,
-        input_set_codes: list[str] | None = None,
-        include_retried: bool = False,
-        project: str | None = None,
-    ) -> dict[str, Any] | ToolResult:
-        """Cells of one measurement over a window of station days (each station's local
-        calendar date; ``since`` and ``until`` are those dates, passed through unconverted).
+    _register(mcp, "testerkit_input_set_cells")
 
-        A cell is the measurements sharing one input set, scope (part, station, phase,
-        sequence), outcome, attempt and limit set; it carries its ``input_set_code`` and
-        statistics (n, mean, m2, min, max). No default phase filter. ``characteristic`` and
-        ``uut_pin`` match exactly: leave them out to match measurements that have none.
+    _register(mcp, "testerkit_input_set_days")
 
-        Args:
-            step_path: Step path of the measurement.
-            measurement_name: Measurement name.
-            since: First station day of the window (``YYYY-MM-DD``).
-            until: Last station day of the window (default: no upper bound).
-            characteristic: Characteristic of the measurement.
-            uut_pin: UUT pin of the measurement.
-            uut_part_number: Narrow to one part number.
-            station_hostname: Narrow to one station hostname.
-            test_phase: Narrow to these test phases, a list (an empty list or none means
-                every phase).
-            sequence_id: Narrow to one sequence.
-            input_set_codes: Keep only these input sets (their ``input_set_code``, from
-                ``testerkit_input_sets``).
-            include_retried: Also return retried (superseded) attempts.
-            project: Project root path.
-        """
-        return _marked(
-            input_set_cells_tool(
-                step_path=step_path,
-                measurement_name=measurement_name,
-                since=since,
-                until=until,
-                characteristic=characteristic,
-                uut_pin=uut_pin,
-                uut_part_number=uut_part_number,
-                station_hostname=station_hostname,
-                test_phase=test_phase,
-                sequence_id=sequence_id,
-                input_set_codes=input_set_codes,
-                include_retried=include_retried,
-                project=project,
-            )
-        )
+    _register(mcp, "testerkit_input_sets")
 
-    @mcp.tool(name="testerkit_input_set_days")
-    def query_input_set_days(
-        step_path: str,
-        measurement_name: str,
-        since: str,
-        until: str | None = None,
-        characteristic: str | None = None,
-        uut_pin: str | None = None,
-        uut_part_number: str | None = None,
-        station_hostname: str | None = None,
-        test_phase: list[str] | None = None,
-        sequence_id: str | None = None,
-        input_set_codes: list[str] | None = None,
-        include_retried: bool = False,
-        project: str | None = None,
-    ) -> dict[str, Any] | ToolResult:
-        """The cells of ``testerkit_input_set_cells`` one station day at a time, oldest first.
+    _register(mcp, "testerkit_measurement_identities")
 
-        The same arguments and filters (no default phase filter); a cell's trend is its rows
-        across the days. ``input_set_codes`` is required: name one to ten input sets (the
-        trend limit). A window with more day rows than the cell limit is refused.
-        ``characteristic`` and ``uut_pin`` match exactly: leave them out to match
-        measurements that have none.
+    _register(mcp, "testerkit_station_day_label")
 
-        Args:
-            step_path: Step path of the measurement.
-            measurement_name: Measurement name.
-            since: First station day of the window (``YYYY-MM-DD``).
-            until: Last station day of the window (default: no upper bound).
-            characteristic: Characteristic of the measurement.
-            uut_pin: UUT pin of the measurement.
-            uut_part_number: Narrow to one part number.
-            station_hostname: Narrow to one station hostname.
-            test_phase: Narrow to these test phases, a list (an empty list or none means
-                every phase).
-            sequence_id: Narrow to one sequence.
-            input_set_codes: Keep only these input sets (their ``input_set_code``, from
-                ``testerkit_input_sets``).
-            include_retried: Also return retried (superseded) attempts.
-            project: Project root path.
-        """
-        return _marked(
-            input_set_days_tool(
-                step_path=step_path,
-                measurement_name=measurement_name,
-                since=since,
-                until=until,
-                characteristic=characteristic,
-                uut_pin=uut_pin,
-                uut_part_number=uut_part_number,
-                station_hostname=station_hostname,
-                test_phase=test_phase,
-                sequence_id=sequence_id,
-                input_set_codes=input_set_codes,
-                include_retried=include_retried,
-                project=project,
-            )
-        )
-
-    @mcp.tool(name="testerkit_input_sets")
-    def query_input_sets(
-        step_path: str,
-        measurement_name: str,
-        characteristic: str | None = None,
-        uut_pin: str | None = None,
-        project: str | None = None,
-    ) -> dict[str, Any] | ToolResult:
-        """The input sets seen on one measurement.
-
-        Each row is an ``input_set_code`` (as a cell of ``testerkit_input_set_cells``
-        carries it) and its full canonical set, a JSON list of input entries (name, pin,
-        typed value, unit). ``characteristic`` and ``uut_pin`` match exactly: leave them
-        out to match measurements that have none.
-
-        Args:
-            step_path: Step path of the measurement.
-            measurement_name: Measurement name.
-            characteristic: Characteristic of the measurement.
-            uut_pin: UUT pin of the measurement.
-            project: Project root path.
-        """
-        return _marked(
-            input_sets_tool(
-                step_path=step_path,
-                measurement_name=measurement_name,
-                characteristic=characteristic,
-                uut_pin=uut_pin,
-                project=project,
-            )
-        )
-
-    @mcp.tool(name="testerkit_measurement_identities")
-    def query_measurement_identities(
-        uut_part_number: str | None = None,
-        station_hostname: str | None = None,
-        project: str | None = None,
-    ) -> dict[str, Any] | ToolResult:
-        """The measurement identities (step, name, characteristic ID, pin) seen on each part
-        and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given.
-
-        Args:
-            uut_part_number: Narrow to one part number.
-            station_hostname: Narrow to one station hostname.
-            project: Project root path.
-        """
-        return _marked(
-            measurement_identities_tool(
-                uut_part_number=uut_part_number, station_hostname=station_hostname, project=project
-            )
-        )
-
-    @mcp.tool(name="testerkit_station_day_label")
-    def query_station_day_label(
-        uut_part_number: str | list[str] | None = None,
-        station_hostname: str | list[str] | None = None,
-        since: IsoTime | None = None,
-        until: IsoTime | None = None,
-        project: str | None = None,
-    ) -> dict[str, Any] | ToolResult:
-        """The label for the station days of the runs of ``uut_part_number`` and
-        ``station_hostname``.
-
-        Summary days are each station's local calendar date. The label names the zone of the
-        stations in view: ``Day (station time, America/Los_Angeles)`` for one zone name,
-        ``Day (station time, UTC−07:00)`` for one offset and no name, ``Day (station time)``
-        for offsets that differ across a DST change, ``Day (each station's local time)`` for
-        several zones, and ``UTC day`` when none of the runs recorded an offset. When only some
-        runs recorded one, ``; older runs in UTC`` ends the parenthesis. Only runs whose
-        station day is in ``since`` .. ``until`` count. A malformed ``since`` or ``until``
-        returns a 422 problem object.
-
-        Args:
-            uut_part_number: Narrow to one part number or a list of them (an empty list or
-                none means every part).
-            station_hostname: Narrow to one station hostname or a list of them (an empty list or
-                none means every station).
-            since: First station day, ``YYYY-MM-DD`` (inclusive).
-            until: Last station day, ``YYYY-MM-DD`` (inclusive).
-            project: Project root path.
-        """
-        return _marked(
-            station_day_label_tool(
-                uut_part_number=uut_part_number,
-                station_hostname=station_hostname,
-                since=since,
-                until=until,
-                project=project,
-            )
-        )
-
-    @mcp.tool(name="testerkit_input_set_values")
-    def query_input_set_values(
-        step_path: str,
-        measurement_name: str,
-        since: str,
-        input_set_code: str,
-        until: str | None = None,
-        day: str | None = None,
-        characteristic: str | None = None,
-        uut_pin: str | None = None,
-        uut_part_number: str | None = None,
-        station_hostname: str | None = None,
-        test_phase: list[str] | None = None,
-        sequence_id: str | None = None,
-        include_retried: bool = False,
-        include: list[dict[str, str]] | None = None,
-        outcome: str | None = None,
-        limit_low: float | None = None,
-        limit_high: float | None = None,
-        limit_comparator: str | None = None,
-        cell: dict[str, Any] | None = None,
-        project: str | None = None,
-    ) -> dict[str, Any] | ToolResult:
-        """Raw measurement rows of one cell, from a ``testerkit_input_set_cells`` row.
-
-        Pass the whole cell row as ``cell`` to get exactly that cell's rows (part, station,
-        phase, outcome, attempt and limit set all matched exactly, null included). Or, for a
-        hand-written query, pass the separate filters (``outcome``, the limit set, ...); each
-        row says whether it is the ``final`` or a ``retried`` attempt. No default phase
-        filter. ``characteristic`` and ``uut_pin`` match exactly: leave them out to match
-        measurements that have none.
-
-        Args:
-            step_path: Step path of the measurement.
-            measurement_name: Measurement name.
-            since: First station day of the window (``YYYY-MM-DD``).
-            input_set_code: The input set's code, from ``testerkit_input_set_cells``.
-            until: Last station day of the window (default: no upper bound).
-            day: Narrow to one station day of the window (``YYYY-MM-DD``).
-            characteristic: Characteristic of the measurement.
-            uut_pin: UUT pin of the measurement.
-            uut_part_number: Narrow to one part number.
-            station_hostname: Narrow to one station hostname.
-            test_phase: Narrow to these test phases, a list (an empty list or none means
-                every phase).
-            sequence_id: Narrow to one sequence.
-            include_retried: Also return retried (superseded) attempts.
-            include: Input / output fields to read back per row, as ``{"role": "output" |
-                "input", "name": ...}`` objects; values land in each row's ``outputs`` /
-                ``inputs``.
-            outcome: Narrow to this measurement outcome (the cell's).
-            limit_low: The cell's lower limit. Give the cell's non-null limit values (any of
-                ``limit_low`` / ``limit_high`` / ``limit_comparator``) to match its limit set
-                exactly; one left out matches null.
-            limit_high: The cell's upper limit (see ``limit_low``).
-            limit_comparator: The cell's limit comparator (see ``limit_low``).
-            cell: One row of ``testerkit_input_set_cells`` exactly as returned. Replaces
-                ``uut_part_number``, ``station_hostname``, ``test_phase``,
-                ``sequence_id``, ``include_retried``, ``outcome`` and the limit fields, which must
-                then be left out; its identity fields must equal this call's ``step_path``,
-                ``measurement_name``, ``characteristic``, ``uut_pin`` and
-                ``input_set_code``.
-            project: Project root path.
-        """
-        return _marked(
-            input_set_values_tool(
-                step_path=step_path,
-                measurement_name=measurement_name,
-                since=since,
-                input_set_code=input_set_code,
-                until=until,
-                day=day,
-                characteristic=characteristic,
-                uut_pin=uut_pin,
-                uut_part_number=uut_part_number,
-                station_hostname=station_hostname,
-                test_phase=test_phase,
-                sequence_id=sequence_id,
-                include_retried=include_retried,
-                include=include,
-                outcome=outcome,
-                limit_low=limit_low,
-                limit_high=limit_high,
-                limit_comparator=limit_comparator,
-                cell=cell,
-                project=project,
-            )
-        )
+    _register(mcp, "testerkit_input_set_values")
 
     # -------------------------------------------------------------------------
     # Tool: testerkit_runs
@@ -1338,59 +878,13 @@ def create_mcp_server() -> FastMCP:
     # Tool: testerkit_steps
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_steps")
-    def query_steps(
-        run_id: str,
-        action: str = "list",
-        project: str | None = None,
-        include_incomplete: bool = False,
-    ) -> dict[str, Any] | ToolResult:
-        """Query the steps table for one run.
-
-        Args:
-            run_id: The run's id, or a start of it that only one run has.
-            action: ``list`` for flat ordered rows; ``tree`` for the
-                ``step_path``-derived hierarchy.
-            project: Project root path.
-            include_incomplete: Also return the steps that are running, waiting or never ran.
-                One with no ``started_at`` and no outcome is waiting, or never ran once the
-                run has ended. One that has started and not ended is running, until the run
-                has ended.
-        """
-        if action not in ("list", "tree"):
-            return _marked(problem(400, f"Unknown action '{action}'. Valid: ['list', 'tree']"))
-        return _marked(steps_tool(run_id, action, project, include_incomplete))  # type: ignore[arg-type]
+    _register(mcp, "testerkit_steps")
 
     # -------------------------------------------------------------------------
     # Tool: testerkit_history
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_history", annotations=ToolAnnotations(readOnlyHint=True))
-    def history(
-        run_id: str,
-        measurement_name: str | None = None,
-        project: str | None = None,
-    ) -> dict[str, Any] | ToolResult:
-        """The evidence for why a reading failed. Start here for a limit failure. It names no
-        cause: look for the variable that goes with the bad readings yourself.
-
-        ``table`` is CSV, one line per reading of this measurement at these conditions, with
-        every recorded variable that changed. Read it for drift, one bad unit, combinations and
-        faults that come and go, which ``patterns`` (one variable at a time, with how often
-        chance looks as strong) does not find. ``overview`` is every check of every run side by
-        side, to see whether the unit is odd in one check or many, so you need no query of your
-        own. ``always_together`` lists variables the data
-        cannot tell apart; ``never_recorded`` what to ask the user, along with repairs,
-        reseating and room temperature. Say "suspected" until a test confirms it. Offer the one
-        test that would, and run it only with the user's approval.
-
-        Args:
-            run_id: The run's id, or a start of it that only one run has.
-            measurement_name: Look at this measurement at every condition, passed or failed.
-                Left out, every failed reading of the run.
-            project: Project root path.
-        """
-        return _marked(history_tool(run_id, measurement_name, project))
+    _register(mcp, "testerkit_history", read_only=True)
 
     # -------------------------------------------------------------------------
     # Prompt: datasheet-to-test workflow

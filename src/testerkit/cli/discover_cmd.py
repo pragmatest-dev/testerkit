@@ -15,6 +15,12 @@ from testerkit.cli.root import main
 @click.option("--ni", "ni_only", is_flag=True, help="NI devices only")
 @click.option("--serial", "serial_only", is_flag=True, help="Serial ports only")
 @click.option("--lxi", "lxi_only", is_flag=True, help="LXI network instruments only")
+@click.option(
+    "--protocol",
+    "protocols",
+    multiple=True,
+    help="Scan this protocol, by name, also a registered one of your own.  Repeat for more.",
+)
 @click.option("--identify/--no-identify", default=True, help="Query *IDN? for each instrument")
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
 def discover(
@@ -22,6 +28,7 @@ def discover(
     ni_only: bool,
     serial_only: bool,
     lxi_only: bool,
+    protocols: tuple[str, ...],
     identify: bool,
     as_json: bool,
 ):
@@ -39,21 +46,21 @@ def discover(
     from testerkit.instruments.discovery import discover_and_identify
 
     # Determine which protocols to scan
-    protocols = None
+    chosen = list(protocols) or None
     if visa_only:
-        protocols = ["visa"]
+        chosen = ["visa"]
     elif ni_only:
-        protocols = ["ni"]
+        chosen = ["ni"]
     elif serial_only:
-        protocols = ["serial"]
+        chosen = ["serial"]
     elif lxi_only:
-        protocols = ["lxi"]
+        chosen = ["lxi"]
 
     if not as_json:
         click.echo("Scanning for instruments...")
 
     if identify:
-        results = discover_and_identify(protocols)
+        results = discover_and_identify(chosen)
 
         if as_json:
             data = {
@@ -74,7 +81,7 @@ def discover(
             for resource, info in items:
                 click.echo(f"  {_format_instrument(resource, info)}")
     else:
-        results = do_discover(protocols)
+        results = do_discover(chosen)
 
         if as_json:
             click.echo(json.dumps(results, indent=2, default=str))

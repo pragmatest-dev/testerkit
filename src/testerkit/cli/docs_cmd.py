@@ -94,12 +94,23 @@ def docs_show(path: str):
 
     PATH is relative to the docs root, e.g. ``concepts/data/three-verbs`` or
     ``how-to/execution/operator-prompts`` (with or without a trailing
-    ``.md``).
+    ``.md``), or a starting file the MCP tools give: ``template:test``,
+    ``template:instrument``, ``template:instrument_yaml`` or ``template:capabilities``.
 
     Example:
         testerkit docs show concepts/data/three-verbs
         testerkit docs show how-to/execution/operator-prompts
+        testerkit docs show template:test
     """
+    if path.startswith("template:"):
+        # Imported here: the tools module imports this one.
+        from testerkit.mcp.tools import read_template
+
+        template = read_template(path)
+        if template is None:
+            raise click.ClickException(f"Unknown template {path!r}")
+        click.echo(template["content"], nl=False)
+        return
     text = docs_page_text(path)
     if text is None:
         available = ", ".join(KNOWN_SECTIONS)

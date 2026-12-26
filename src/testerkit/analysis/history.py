@@ -583,6 +583,11 @@ def _input_set_values(input_set: str) -> dict[str, object]:
     return values
 
 
+def input_set_conditions(input_set: str) -> str:
+    """An input set's canonical text as the conditions line: ``load_current=150 mA, ...``."""
+    return conditions_text(_input_set_values(input_set))
+
+
 def _identity(
     name: str, characteristic: str | None, uut_pin: str | None, step_path: str | None
 ) -> MeasurementIdentity:
@@ -613,7 +618,7 @@ def _readings_of(
                 test_phase=[run.test_phase] if run.test_phase else None,
             )
         )
-        conditions = conditions_text(_input_set_values(input_set.input_set))
+        conditions = input_set_conditions(input_set.input_set)
         readings.extend(
             ConditionedReading(
                 input_set_code=input_set.input_set_code, conditions=conditions, row=row
