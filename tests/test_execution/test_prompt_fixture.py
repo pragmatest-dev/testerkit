@@ -301,3 +301,28 @@ def test_prompt_fixture_uses_the_profile_steps_prompt(
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1)
+
+
+def test_missing_auto_answer_reports_config_error_without_traceback(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(_INI)
+    pytester.makefile(".yaml", testerkit="name: demo\ndata_dir: data\n")
+    pytester.makepyfile(
+        """
+        import pytest
+
+        @pytest.mark.testerkit_prompts(
+            which={"message": "Which?", "prompt_type": "choice", "choices": ["a", "b"]}
+        )
+        def test_q(prompt):
+            prompt("which")
+        """
+    )
+    result = pytester.runpytest("-q", "--auto-confirm")
+    result.assert_outcomes(failed=1)
+    output = result.stdout.str()
+    assert "prompt 'Which?' has no stand-in answer for auto-confirm" in output
+    assert "auto_answers:" in output
+    assert "prompts/core.py" not in output
+    assert "Traceback" not in output
