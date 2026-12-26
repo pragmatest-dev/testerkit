@@ -1,0 +1,23 @@
+# stations/index
+Pages:
+- stations/stations
+- stations/set-up-a-station
+- stations/instruments
+- stations/roles
+- stations/drivers
+- stations/bring-a-driver
+- stations/recorded-calls
+- stations/addresses
+- stations/find-instruments
+- stations/identity-checks
+- stations/reservation
+- stations/mocks
+- stations/run-without-hardware
+- stations/instrument-definitions
+- stations/write-a-definition
+- stations/capabilities
+- stations/matching
+- stations/check-a-match
+- stations/assets
+- stations/calibration
+- stations/track-calibration
