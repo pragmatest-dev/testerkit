@@ -67,24 +67,29 @@ The editor changes a fixture file. The bar above has the fixture dropdown, **Set
 
 The part's pins are on the left, the instrument channels and terminals on the right, and
 each connection is a wire between them. The pins are those of the parts in `parts:`, or of
-the project's only part when the list is empty. The instruments are those of the first
-station in `stations:` (the project's default station when the list is empty) and the
-fixture's own.
+the project's only part when the list is empty. The instruments are those of one station and
+the fixture's own. The station is the first in `stations:` that loads. When the list is
+empty it is the project's default station, or else the first station that is not a template
+of another. A line above the drawing says which station is drawn when the fixture lists
+several, and names a station or part file that does not load.
 
 ### Wiring
 
 Pick a pin, then a terminal, with the mouse, a tap or the keyboard. Terminals that serve
 the pin's specs show **+**; the others are dimmed, say why on hover, and can still be
 wired. Whether a channel serves a spec is what a station match decides: the function, the
-direction, and the ranges the spec states under `signals:`.
+direction, and the ranges the spec states under `signals:`. A pin is shown as wired when a
+run would take a wire for it, by its pin name or its net. A wire moved to another pin takes
+that pin's net.
 
 A new wire is named after the spec it serves, or after the pin. A pin's second wire needs
-its own function, so both get one. A terminal that is already reached through a switch is
-wired through the same switch, on its next free channel.
+its own function, so both get one, and the first wire keeps what it was measuring. A
+terminal that is already reached through a switch is wired through the same switch, on its
+next free channel. When the editor cannot choose the channel, it says so.
 
-A warning under the drawing names the pins that have specs and no wire, and two pins
-wired to one terminal with nothing to switch between them. `testerkit validate` accepts
-both.
+Warnings under the drawing name the pins that have specs and no wire, specs that no wire to
+their pin is for, and pins joined at one terminal with nothing to switch between them.
+`testerkit validate` accepts all of these.
 
 Pick a wire to change it:
 
@@ -97,22 +102,30 @@ Pick a wire to change it:
 
 The wire's name is the title of the panel. **+ Wire** adds another from the same pin. A
 wire cannot be renamed or deleted while a sequence, profile or sidecar names it, or while
-a fixture that builds on this one would stop loading.
+a fixture that builds on this one would stop loading. The message names the files that use
+the wire. Names inside test code are not searched.
+
+A switch channel that the switch does not have and a negative wait are refused. A wire with
+a switch and no channel holds **Save** until it has one. `testerkit validate` checks
+neither.
 
 ### Sites
 
-**Settings** → **Boards at once** adds, names and removes sites; a fixture has none or at
+**Settings** → **Sites** adds, names and removes sites; a fixture has none or at
 least two. Each site is a tab above the drawing. There, pick a wire and then a terminal,
 or change a field in the panel: only what differs from the shared wire is saved for the
 site, and **↺ shared** takes it back. Wires are added, renamed and deleted under
-**All sites**. A site that a fixture asset names cannot be renamed or removed.
+**All sites**. A site that an asset of the fixture, or of a fixture built on it, names cannot
+be renamed or removed. `testerkit validate` refuses an asset that names a site its fixture
+does not have.
 
 ### Settings
 
 What the fixture builds on, its name, description, unit address, maker, model and
 revision, the parts and stations it lists, whether each copy has a serial number, its
 sites, and the file name. A part or station is refused when the fixture's wires do not
-fit it. The fixture's `driver`, `resource_name` and `instruments`, a wire's `net` and
+fit it. A change that copies lines from the fixture it builds on into this file says how
+many. The fixture's `driver`, `resource_name` and `instruments`, a wire's `net` and
 `description`, and a site's `uut_resource_name` and `description` are edited in the file.
 
 ### Saving

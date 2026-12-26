@@ -152,6 +152,10 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
 - 2026-12-25: phase 3 built (fixtures and wiring, `ui/pages/fixtures/editor*.py`). Fit is the matching
   service's, the wire a spec uses is `connection_for_pin`, and a change is refused when the fixture or one built
   on it would stop loading or fitting. Open: two pins on one terminal is only a warning (`validate` accepts it).
+- 2026-12-25: fixture review findings fixed. Restored three checks of the mockup, in the editor only: an unknown
+  switch channel and a negative wait are refused, an empty channel list holds Save. `validate` and the editor
+  refuse an asset's site that its fixture does not have. A new entry is written like its neighbours, and a
+  file that is not YAML is a `ConfigError`. Direct wires pass the switch boxes above, between or below.
 
 ## Log
 
