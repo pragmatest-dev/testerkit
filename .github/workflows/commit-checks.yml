@@ -1,0 +1,24 @@
+name: Commit checks
+
+# The checks of the commit-msg hooks, on every commit of a pull request or of a push to main.
+# A file of its own: CI cancels the run of an earlier push, and its commits would go unchecked.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  commits:
+    runs-on: ubuntu-latest
+    env:
+      REVISIONS: ${{ github.event.pull_request.base.sha || github.event.before }}..${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Code, tests, examples and changelog change together
+        run: python3 scripts/check_change_parts.py --commits "$REVISIONS"
+      - name: Docs pages change with their code
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check_docs_sources.py --commits "$REVISIONS"

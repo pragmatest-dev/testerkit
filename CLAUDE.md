@@ -94,10 +94,9 @@ suppresses its daemon-notify hop.
 1. **Code** is what is true. 2. **Docs** describe the behavior. 3. **Decisions and issues** change both.
 
 - `docs/_internal/decisions/` holds the owner's decisions by category, each with a number, the rule and the reason. Read the categories your work touches **on `main`** before you propose, build or review, and cite the numbers. Its `README.md` says how to add one.
-- A GitHub issue carries the work: a bug, a feature, or a decision that is not built yet. It names the decision's number, never the discussion. Close it when the code **and** the docs follow.
-- What only the owner can decide gets the label `needs-decision`.
+- A GitHub issue carries the work: a bug, a feature, or a decision that is not built yet. It names the decision's number, never the discussion.
+- The skill `.claude/skills/work-an-issue/SKILL.md` is the procedure for every issue, question, new fault and security problem. The command `/decisions` goes through the open questions with the owner.
 - Docs that disagree with the code are corrected to the code, unless an issue says the code is wrong. Code that looks wrong gets an issue; never document a fault as intended.
-- Security problems never go into a public issue: tell the owner.
 
 ## Documentation Updates
 
