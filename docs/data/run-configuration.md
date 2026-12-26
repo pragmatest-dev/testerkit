@@ -69,7 +69,7 @@ The serial number of the unit and the operator are not here. They are saved in t
 
 A [phase](../profiles/phases.md) is the stage of testing the product is in, such as production. The `project` section holds each phase of the project with all its [policies](../profiles/policies.md), the rules a run of that phase must follow. Policies you didn't write are saved with their default.
 
-`phase` has the phase you asked for and the phase the run is saved in. They differ for a [rehearsal](../profiles/rehearsals.md), a production run for practice: it has `requested` `production` and `phase` `development`.
+`phase` has the phase you asked for and the phase the run is saved in. They differ for a [rehearsal](../profiles/rehearsals.md), a run for practice: a rehearsal of `production` has `requested` `production` and `phase` `development`.
 
 A run is in `development` unless its [profile](../profiles/profiles.md), `--test-phase` or the environment variable `TESTERKIT_TEST_PHASE` names another phase. Simulated instruments or uncommitted code don't move a run to `development`: by default, the other phases refuse to start it.
 

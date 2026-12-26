@@ -49,7 +49,7 @@ testerkit: phase 'development'
 
 A rehearsal powers the real instruments and the real unit. The only difference from the real run is that it's saved as `development`.
 
-What stops the real run stops the rehearsal too, such as a file that isn't committed or an instrument past its calibration date. If you don't give a serial number, you're asked for one, as in production.
+What stops the real run stops the rehearsal too, such as a file that isn't committed or, if the phase requires calibration, an instrument past its date. If you don't give a serial number, you're asked for one, as in production.
 
 ## Development override
 
