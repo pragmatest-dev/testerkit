@@ -1,0 +1,84 @@
+# Channels
+
+A channel is a named signal over time, such as `dmm.voltage`, the voltage a multimeter reads during a test. TesterKit saves each value with the time it arrived. One saved value is a sample.
+
+A measurement is one reading with a verdict. A channel keeps the readings around it, so you can see how a voltage got to the value you measured.
+
+"Channel" also has other meanings at the bench: an input of an instrument, such as channel 1 of an oscilloscope, and a position of a switch. On this page it is always the recorded signal. The input is called the instrument channel.
+
+## Channel
+
+The [`09-instrument-streaming` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/09-instrument-streaming) reads a simulated multimeter 50 times a second. Shortened, its script is:
+
+```python
+# scripts/live_dmm_monitor.py (shortened)
+import testerkit.channels
+from testerkit import connect
+
+with connect("bench_01") as station:
+    dmm = station.instrument("dmm")
+    with testerkit.channels.stream("dmm.voltage") as sink:
+        for _ in range(3000):
+            sink.write(dmm.measure_voltage())
+```
+
+`connect` opens the instruments of the station `bench_01`, and `dmm` is the multimeter's [role](../stations/roles.md), its name in the station file. `stream` opens the channel `dmm.voltage`, and `sink.write` adds one sample to it. A channel needs no setup: the first sample creates it.
+
+## Stream identity
+
+A stream is one signal path within a channel name. The name and the wiring identify it. The wiring is the instrument role, the instrument channel and the pin of the unit under test, as far as they are known. When several units are tested at the same time, the [site](../fixtures/sites.md) is part of it too.
+
+The example's script makes two streams with the same name, which the Channels screen lists like this:
+
+| Channel | Latest | Type | Instrument |
+|---|---|---|---|
+| dmm.voltage | 3.34335 | number | |
+| dmm.voltage · dmm | 3.34335 | number | dmm |
+
+TesterKit records the readings of a station's instruments by itself. It names them after the role and the method, so `dmm.measure_voltage()` gives `dmm.voltage` with the instrument `dmm`. The script's own `sink.write` gives no wiring, and makes the other stream.
+
+A signal read at two pins through a switch gives two streams in the same way, so samples of different pins are never mixed. When you ask for a name, you get all its streams. To get one, [give its wiring as well](read-channel-data.md#saved-samples).
+
+## Sample kinds
+
+The kind says what a sample is:
+
+| Kind | A sample is |
+|---|---|
+| `number` | a number, such as 3.31 |
+| `bool` | true or false |
+| `text` | a text, such as a status |
+| `array` | a list of values, such as a waveform |
+| `record` | several named values, such as a voltage and a current |
+
+The first sample fixes the type of the stream for the [session](sessions.md). A whole number fits a stream of decimal numbers. Another type gives an error, in which `scalar:float` is a decimal number and `scalar:str` is a text:
+
+```text
+ValueError: Channel 'dmm.voltage': type 'scalar:float' is fixed for this session; cannot change to 'scalar:str'
+```
+
+For the recorded reading of an instrument, it is a warning, and your test still gets the value.
+
+Another session can use the same name for another kind. The Channels screen then lists the name once for each kind.
+
+## Sample sources
+
+Samples come from the [recorded readings of instruments](../stations/recorded-calls.md), from [`stream`](../tests/stream-a-signal.md) and from [`observe`](../tests/waveforms.md). A whole waveform is one sample.
+
+## Links from readings
+
+In the [`08-waveform-evidence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/08-waveform-evidence), a test records an oscilloscope waveform with `observe("scope_step", wf)` and checks the rise time calculated from it. The waveform is stored in the channel `scope_step`. The step gets an output `scope_step` with a link to it:
+
+```text
+channel://scope_step?session=4c986301-709a-46d0-aa2e-dbf140265449&sample_offset=0&instrument_role=&instrument_channel=&uut_pin=
+```
+
+The link names the channel, the session, the wiring and the sample, counted from 0. The waveform is on the **Channels** tab of the run's page, under the name of its test.
+
+A step that reads an instrument gets such a link for the instrument's channel too. Samples written with `stream` are not linked by themselves, and [pruning](manage-data.md#pruning) deletes old signals that no saved run links to. Pass the open stream to `observe` to link it: `observe("supply", sink)`.
+
+## Related pages
+
+- [Read channel data](read-channel-data.md): get a signal back, or follow it live.
+- [Stream a signal](../tests/stream-a-signal.md): record samples from a test.
+- [Channel file](../reference/channels-schema.md): the format on disk.

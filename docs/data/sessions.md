@@ -8,7 +8,7 @@ A [run](../runs/runs.md) is the results of testing one unit under test (UUT) onc
 
 ## Example session
 
-The [`12-parallel-sites` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/12-parallel-sites) tests two units at the same time. This tree is drawn from the saved runs of one session, with the serial numbers SN-A and SN-B:
+The [`12-parallel-sites` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/12-parallel-sites) tests two units at the same time. The tree shows one session of the example, started with `--uut-serials left=SN-A,right=SN-B` on the command line instead of in `pytest.ini`:
 
 ```text
 Session 012b0c2e
@@ -52,7 +52,7 @@ With the session ID you can [read the events](read-events.md) of all its runs to
 - **Runs,** beside the run ID.
 - **Events.** The events of a run and its steps, such as the start of a step, have the run ID too. Others, such as the start and end of the session, have only the session ID.
 - **[Channel data](channels.md),** a signal recorded over time. In the example, the sites share a multimeter, and the readings of each site are saved with the session ID and the name of the site.
-- **[Attached files](files.md),** such as a photo of the board. A file saved by a test has the run ID too.
+- **[Attached files](files.md),** such as a photo of the board. A file saved with `testerkit.files` during a test has the run ID too. For one saved with `observe`, the run holds the link.
 
 ## Related pages
 
