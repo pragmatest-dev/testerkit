@@ -437,7 +437,7 @@ Keys of a test step (a step with `test:`):
 | `description` | Free text, shown by `testerkit sequence show`. |
 | `params` | Constants for the test's own non-fixture arguments. A value may be `{param: name}`. A name may also be a key in the step's `sweeps:`. |
 | `sweeps` | List of layers. Keys in one layer step together; layers multiply; a key in two layers is a load error. A value is a list, `{param: name}`, or a generator: `linear` (`start`, `stop`, and `step` or `count`), `logarithmic` (`start`, `stop`, `count`; real values, both above 0), `repeat` (`value`, `count`). |
-| `limits` | See [the limit entry model](data/models.md#measurementlimitconfig). Supports direct `{low, high, nominal, unit}`, characteristic-driven `{characteristic, tolerance_pct}`, conditional `{bands: [...]}`, and `callable:`, each with an optional `guardband_pct` — see [how-to/limits.md](../how-to/execution/limits.md). `name: null` removes an inherited limit. In a sequence, `{param: name}` is accepted in `low`, `high`, `nominal` and `characteristic:` (also inside `bands:`) and is a load error in any other limit field. |
+| `limits` | See [the limit entry model](data/models.md#measurementlimitconfig). Supports direct `{low, high, nominal, unit}`, characteristic-driven `{characteristic, tolerance_pct}`, conditional `{bands: [...]}`, and `callable:`, each with an optional `guardband_pct` — see [how-to/limits.md](../how-to/execution/limits.md). `name: null` records the value without judging it, whether or not a weaker layer has a limit for the name. In a sequence, `{param: name}` is accepted in `low`, `high`, `nominal` and `characteristic:` (also inside `bands:`) and is a load error in any other limit field. |
 | `mocks` | List of mock entries: `target:` plus the keyword arguments of `unittest.mock.patch.object`. |
 | `retry` | `max_retries`, `delay`, `when` (`failed` or `errored`; left out, both are retried); see [markers](pytest/markers.md#testerkit_retry). |
 | `prompts` | `dict[name, PromptConfig]`. `name: null` removes an inherited prompt. |
@@ -492,7 +492,7 @@ Lowest first: the test's own markers, the sequence's top-level values, the step,
 
 | Field | Combination |
 |---|---|
-| `limits`, `prompts`, `params` | Merge by name. A repeated name replaces the entry whole; `name: null` removes it. |
+| `limits`, `prompts`, `params` | Merge by name. A repeated name replaces the entry whole; `name: null` removes it (under `prompts` and `params` there must be one to remove). |
 | `sweeps`, `mocks`, `retry`, `characteristics`, `connections`, `roles` | A step that states the field uses its own value and replaces the test's own marker for it whole. The sequence's top-level `mocks` and `retry` act the same way for every step. When neither states the field, the test's own marker stays in force. |
 
 The sequence's `sweeps:` and `params:` are not defaults for steps; see the table above.

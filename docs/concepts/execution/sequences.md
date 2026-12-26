@@ -56,7 +56,7 @@ How a layer combines with the one below depends on the field:
 
 | Field | A later layer... |
 |---|---|
-| `limits`, `prompts`, `params`, `auto_answers` | **merges by name.** A name it repeats replaces the entry whole; a new name adds; `name: null` removes. |
+| `limits`, `prompts`, `params`, `auto_answers` | **merges by name.** A name it repeats replaces the entry whole; a new name adds; `name: null` removes (under `limits` also when there is nothing to remove: the value is recorded, not judged). |
 | `sweeps`, `mocks`, `retry`, `marks`, `characteristics`, `connections`, `roles` | **replaces the whole value.** Stating the field anywhere above the test's own marker discards that marker's value. (`@pytest.mark.parametrize` values are the exception: they stand unless the step states the same names under `sweeps:` or `params:`.) |
 
 A field neither the sequence nor the step states is left to the test's own marker. So a bare test with inline markers keeps working inside a sequence until a step takes the field over.

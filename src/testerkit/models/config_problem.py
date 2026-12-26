@@ -18,8 +18,9 @@ _T = TypeVar("_T")
 _UNION_BRANCHES = frozenset({"FixtureConnection", "FixtureConnectionOverride"})
 
 
-def config_error_from_validation(exc: ValidationError, path: Path) -> ConfigError:
-    """The ``ConfigError`` for a schema error in *path*: file, field and message.
+def config_error_from_validation(exc: ValidationError, path: Path | None) -> ConfigError:
+    """The ``ConfigError`` for a schema error in *path* (``None``: not from a file): file,
+    field and message.
 
     A ``ConfigError`` raised inside a model validator reaches here wrapped in
     the ``ValidationError``; it is unwrapped and given the file and field.

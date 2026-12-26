@@ -343,13 +343,13 @@ def test_a_merge_error_names_the_step(pytester: pytest.Pytester) -> None:
         steps:
           - name: rail
             test: test_seq.py::test_rail
-            limits: {nope: null}
+            prompts: {nope: null}
         """,
     )
     result = _run(pytester)
     out = "\n".join(result.outlines + result.errlines)
     assert result.ret != 0
-    assert "steps.rail.limits" in out
+    assert "steps.rail.prompts" in out
     assert "removes an entry but the base has no 'nope'" in out
 
 

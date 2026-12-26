@@ -832,7 +832,8 @@ def merge_definition(
 
     Each key in *keyed_maps* merges by entry name: the same name replaces the
     inherited entry whole, a new name adds, and ``name: null`` removes (removing
-    a name the base lacks is a ``ConfigError``). Every other key the variant
+    a name the base lacks is a ``ConfigError``, except under ``limits``, where ``null``
+    also means "do not judge" and needs nothing to remove, Y124). Every other key the variant
     states — plain values and lists — replaces the base's whole; keys it does
     not state are inherited. A keyed map the variant writes as something other
     than a mapping is left for the model to reject.
@@ -849,7 +850,7 @@ def merge_definition(
                 entries[name] = copy.deepcopy(entry)
             elif name in entries:
                 del entries[name]
-            else:
+            elif key != "limits":
                 raise ConfigError(
                     field=f"{key}.{name}",
                     problem=f"`{name}: null` removes an entry but the base has no {name!r}",

@@ -29,7 +29,7 @@ from typing import Any, Protocol
 
 from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure, did_you_mean
 from testerkit.data.models import Measurement, Outcome
-from testerkit.execution._state import get_active_limits
+from testerkit.execution._state import get_active_limits, get_removed_limits
 from testerkit.execution.phase_policy import run_requirement
 from testerkit.execution.step_timeout import StepTimeout
 from testerkit.instruments.lifecycle import IdentityMismatch
@@ -207,8 +207,10 @@ def _record_unjudged(run_scope: Any, name: str, value: Any, unit: str | None) ->
         _require_limit(run_scope, name)
         run_scope.unlimited_names.add(name)
         limited = [key for key, limit in get_active_limits().items() if limit is not None]
-        near = did_you_mean(name, limited)
-        hint = f"Did you mean {near!r}, which has a limit under limits:? " if near else ""
+        removed = get_removed_limits()
+        near = did_you_mean(name, [*limited, *removed])
+        state = "is null" if near in removed else "has a limit"
+        hint = f"Did you mean {near!r}, which {state} under limits:? " if near else ""
         warnings.warn(
             f"verify({name!r}, ...) has no limit, so it was recorded without judging. "
             f"{hint}{_NO_LIMIT_FIX.format(name=name)}",
@@ -343,7 +345,6 @@ def _perform_verify(
         get_active_vector_params,
         get_current_run_scope,
         get_limit_failures,
-        get_removed_limits,
         pushed_active_characteristic,
     )
     from testerkit.execution.run_scope import _resolve_measurement_limit

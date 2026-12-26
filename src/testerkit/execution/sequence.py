@@ -38,6 +38,7 @@ from testerkit.models.capability import (
     select_band,
     unsupplied_when_name,
 )
+from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.part import PartDefinition
 from testerkit.models.sequence import (
     CLEANUP_REQUIRES_FIX,
@@ -109,6 +110,7 @@ __all__ = [
     "sequence_loop",
     "sequence_passes",
     "stated_fields",
+    "step_test_error",
     "type_word",
     "sweep_definitions",
     "sweep_rows",
@@ -154,7 +156,7 @@ class CodeLayers:
     the step states the same names under its ``params:`` or ``sweeps:``.
     """
 
-    limits: dict[str, MeasurementLimitConfig] = field(default_factory=dict)
+    limits: dict[str, MeasurementLimitConfig | None] = field(default_factory=dict)
     prompts: dict[str, PromptConfig] = field(default_factory=dict)
     sweeps: list[SweepEntry] = field(default_factory=list)
     params: dict[str, Any] = field(default_factory=dict)
@@ -289,6 +291,16 @@ def _layer(model: BaseModel) -> dict[str, Any]:
         for name in names
         if not (name in ("params", "sweeps", "roles") and isinstance(model, SequenceConfig))
     }
+
+
+def step_test_error(step: CodeStep, exc: ConfigError, file: Path) -> ConfigError:
+    """*exc*, raised by the markers of the step's test, as an error of the sequence file."""
+    return ConfigError(
+        file=file,
+        field=f"{step.where}.{_code_key(step)}",
+        problem=f"{exc.field}: {exc.problem}" if exc.field else exc.problem,
+        fix=exc.fix,
+    )
 
 
 def stated_fields(sequence: SequenceConfig, step: CodeStep) -> set[str]:
@@ -437,7 +449,8 @@ def effective_step(
     code_sweeps = without_names(code.sweeps, names.replaced)
     code_layer: dict[str, Any] = {}
     if code.limits:
-        code_layer["limits"] = dict(code.limits)
+        # A code ``null`` is no entry here; ``removed_limits`` below carries it.
+        code_layer["limits"] = {n: v for n, v in code.limits.items() if v is not None}
     if code.prompts:
         code_layer["prompts"] = dict(code.prompts)
     if code_sweeps:
@@ -524,6 +537,13 @@ def _resolve_limits(
             data = _substitute(limit.model_dump(exclude_unset=True), defaults)
             resolved[name] = MeasurementLimitConfig.model_validate(data)
         except ValidationError as exc:
+            error = config_error_from_validation(exc, None)
+            if error.field:  # the same message as for a value written as is
+                raise ConfigError(
+                    field=f"{step.where}.limits.{name}.{error.field}",
+                    problem=error.problem,
+                    fix=error.fix,
+                ) from exc
             raise ConfigError(
                 field=f"{step.where}.limits.{name}",
                 problem=f"limit {name!r} of step {step.name!r} is not valid once its params are "
@@ -1126,6 +1146,8 @@ def check_sequence(
         if load_test is not None:
             try:
                 func, code = load_test(step)
+            except ConfigError as exc:
+                raise step_test_error(step, exc, file) from exc
             except LookupError as exc:
                 raise ConfigError(
                     file=file,

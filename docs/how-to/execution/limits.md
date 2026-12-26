@@ -94,7 +94,7 @@ steps:
       startup_current: null                                 # removes it for this step
 ```
 
-`limits:` at the top of the file are defaults for every step; a step's `limits:` merge by name, a repeated name replaces the entry whole, and `name: null` removes it. See [How-to → Sequences](sequences.md#limits).
+`limits:` at the top of the file are defaults for every step; a step's `limits:` merge by name, and a repeated name replaces the entry whole. `name: null` means "record this value and do not judge it": it removes a limit from a weaker layer and keeps the part's characteristic of that name from applying. Nothing needs to set a limit for the name first, so it also works on a step that has none, at the top of a sequence, and on a test as `testerkit_limits(name=None)`. A later layer that gives the name a limit judges it again. See [How-to → Sequences](sequences.md#limits).
 
 A sequence is the preferred home for operator-edited limits — non-developers can tune without touching Python.
 
@@ -360,6 +360,20 @@ limits:
 
 There is no run-wide guardband option. A profile that wants a different margin names the limit again with the margin it wants; a profile's entry replaces the marker's or sequence's whole.
 
+## Values that are refused
+
+A value that can never be right stops the run before the test that carries it, and `testerkit validate` reports it for the files it reads. The message names the file or test, the measurement and the field.
+
+| Refused | Field named |
+|---------|-------------|
+| `low` above `high` (equal is allowed) | `low` |
+| A negative `tolerance_pct` or `tolerance_abs` | that field |
+| `tolerance_pct` and `tolerance_abs` together | `tolerance_abs` |
+| `guardband_pct` below 0 | `guardband_pct` |
+| `guardband_pct` above 100 on a two-sided window | `guardband_pct` |
+
+This holds in a marker, a sequence, a profile and a band. A value read with `{param: name}` is checked once it is read. `testerkit validate` reads a test's markers when a sequence uses the test. A `limit=` given to `verify` and the bands of a part file are not checked for these.
+
 ## Computed limits
 
 `callable:` computes the limit from the running test. Give a dotted path to a function that takes the context and returns a [`Limit`](../../reference/data/models.md#limit), or an inline expression:
@@ -390,7 +404,7 @@ Values show up in the parquet output for post-hoc analysis.
 | State | What happens | Outcome |
 |-------|--------------|---------|
 | A limit is configured (`limit=`, marker, sequence, profile or part spec) | The value is judged | `PASSED` or `FAILED` |
-| `name: null` removes an inherited limit on purpose | The value is recorded and not judged, in every phase | `DONE` |
+| `name: null`, on purpose | The value is recorded and not judged, in every phase | `DONE` |
 | Nothing is set | The run's phase decides | `ERRORED` or `DONE` |
 
 For "nothing is set", the phase's `verify_limit_configured` requirement (see [phase requirements](../../reference/configuration.md#phase-requirements)) decides:
@@ -398,7 +412,7 @@ For "nothing is set", the phase's `verify_limit_configured` requirement (see [ph
 - **The phase requires it.** It is on by default in every phase except `development`. The step ends `ERRORED`, a configuration mistake rather than a failed unit. The message names the measurement, the phase, the requirement with the `testerkit.yaml` line that turned it on (or `built in`), and the fix.
 - **The phase does not require it.** `development`, and a phase that sets `verify_limit_configured: false`. The value is recorded and the step ends `DONE`, with one warning per measurement name for the run.
 
-An `ERRORED` step is not a failure of the unit, but an `ERRORED` run is not a pass, so the yield views count it against yield. To run a phase without the check, set `verify_limit_configured: false` under it; to record one measurement without judging it, remove its limit with `name: null` or use `measure(name, value)`, which always records the value with `outcome = DONE`. The two methods divide cleanly: `verify` if a pass/fail decision belongs on the row, `measure` if not.
+An `ERRORED` step is not a failure of the unit, but an `ERRORED` run is not a pass, so the yield views count it against yield. To run a phase without the check, set `verify_limit_configured: false` under it; to record one measurement without judging it, write `name: null` under `limits:` or use `measure(name, value)`, which always records the value with `outcome = DONE`. The two methods divide cleanly: `verify` if a pass/fail decision belongs on the row, `measure` if not.
 
 ## Best practices
 
