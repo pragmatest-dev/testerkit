@@ -27,7 +27,7 @@ from testerkit.editing import (
 )
 from testerkit.schema_export import FileType
 from testerkit.ui.editor import session
-from testerkit.ui.editor.changes import FileEditor, impossible, repairable
+from testerkit.ui.editor.changes import FileEditor, impossible, in_view, repairable
 from testerkit.ui.editor.controls import Field, button
 from testerkit.ui.editor.dialogs import FileDiff, Problem, problem_list, save_dialog, yaml_html
 from testerkit.ui.editor.elements import el, hit
@@ -221,7 +221,8 @@ class EditorPage:
         found = [e for id in ids for e in impossible(self.ws, self.kind, id)]
         if found:
             more = f" (and {len(found) - 1} more)" if len(found) > 1 else ""
-            self.frame.note.to_repair(f"{found[0]}{more}")
+            first = found[0]
+            self.frame.note.to_repair(f"{first.file}, {first.field}: {in_view(first)}{more}")
 
     def files(self) -> list[str]:
         """The files there are, with the unsaved new names and without the old ones."""

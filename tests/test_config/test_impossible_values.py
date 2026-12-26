@@ -287,10 +287,7 @@ def test_one_message_everywhere_and_the_file_can_be_repaired(
     # typed into the editor, the value is not taken
     with pytest.raises(Refused) as typed:
         case.type_it(_editor(tmp_path, case))
-    fix = str(typed.value).partition("\n  Fix: ")[2]
-    assert fix
     shown = path.relative_to(tmp_path)
-    assert str(typed.value) == said(shown, case.field, case.problem, fix)
 
     # the same from a save, which writes nothing
     ident = _IDS[case.kind]
@@ -314,7 +311,9 @@ def test_one_message_everywhere_and_the_file_can_be_repaired(
     assert http.status_code == 422
     assert http.json() == mcp
     (found,) = mcp["problems"]
-    assert (found["field"], found["problem"], found["fix"]) == (case.field, case.problem, fix)
+    fix = found["fix"]
+    assert (found["field"], found["problem"]) == (case.field, case.problem)
+    assert str(typed.value) == changes.in_view(ConfigError(problem=case.problem, fix=fix))
     assert Path(found["file"]).resolve() == path.resolve()
     assert path.read_text(encoding="utf-8") == good
 

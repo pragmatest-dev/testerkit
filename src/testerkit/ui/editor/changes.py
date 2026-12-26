@@ -78,7 +78,7 @@ class FileEditor:
             if had[error.problem]:
                 had[error.problem] -= 1
             elif self.typing_channels or not isinstance(error, EmptyRoute):
-                raise Refused(str(error))
+                raise Refused(in_view(error))
 
     def attempt(self, label: str, edits: list[Edit]) -> None:
         """Make one change the file may refuse; a kind that checks first says why."""
@@ -215,6 +215,12 @@ class FileEditor:
             raise Refused(f"{new} is taken.") from exc
         self.said = f"Renamed to {new}"
         return new
+
+
+def in_view(error: ConfigError) -> str:
+    """What is wrong and what to write, without the file and field: the person is typing in it."""
+    said = [error.problem, *([error.fix] if error.fix else [])]
+    return " ".join(f"{s[:1].upper()}{s[1:]}." for s in said)
 
 
 def impossible(workspace: Workspace, kind: FileType, id: str) -> list[ImpossibleValue]:

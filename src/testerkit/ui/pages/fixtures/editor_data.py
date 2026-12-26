@@ -27,7 +27,7 @@ from testerkit.models.enums import InstrumentType
 from testerkit.models.part import PartCharacteristic, PartDefinition, Pin
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
-from testerkit.ui.editor.changes import FileEditor, checkable
+from testerkit.ui.editor.changes import FileEditor, checkable, in_view
 from testerkit.ui.editor.project import folder_contents
 from testerkit.ui.editor.references import (
     References,
@@ -454,7 +454,7 @@ def fit_problem(
             fixture = store.load_fixture(path)
             store.check_fixture_against(fixture, selectable, project_root=root)
         except ConfigError as exc:
-            return str(exc) if isinstance(exc, ImpossibleValue) else exc.problem
+            return in_view(exc) if isinstance(exc, ImpossibleValue) else exc.problem
     return ""
 
 
