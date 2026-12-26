@@ -19,7 +19,7 @@ Code:
 Decisions: Y93, Y124, Y202, Y207, Y218 (6), Y223, Y260
 Claims:
 - "any phase can have any of these policies", "One you don't mention keeps its default": src/testerkit/models/project.py, PhasePolicy.setting, DEFAULT_ON
-- "in most cases before the first step": src/testerkit/pytest_plugin/phase_check.py, check_launch; the exceptions are verify_limit_configured and measurements_linked_to_spec, checked at a step
+- "in most cases before the test starts": src/testerkit/pytest_plugin/phase_check.py, check_launch; the exceptions are verify_limit_configured and measurements_linked_to_spec, checked at a step
 - "the run waits for your answer", "an empty answer", "`CI`": src/testerkit/prompts/core.py, _ask_interactively, _ask_at_terminal_or_relay; src/testerkit/execution/identity.py, resolve_serial, resolve_fixture_serial; src/testerkit/execution/profiles.py, the required_inputs resolver
 - "`development` never asks for serial numbers": src/testerkit/pytest_plugin/helpers.py, identity_prompts_allowed
 - "the unit doesn't report its own": src/testerkit/execution/identity.py, resolve_serial

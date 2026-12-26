@@ -35,7 +35,7 @@ steps:
 
 `bench` is the station in `stations/bench.yaml`. `board_fixture` is a file you write [below](#fixture-and-calibration). If you use no fixture, leave out `fixture`, `fixture_serial_recorded` and the fixture file.
 
-Remove simulated instruments from what this profile runs: `mock_instruments: true` in `testerkit.yaml` or the profile, `mock: true` in the station file, and `mocks:` on a step. Leave out `--auto-confirm` and `auto_confirm: true` too, which answer the operator's questions automatically. With [any of these](policies.md#mocks-and-auto-confirm), the run doesn't start.
+Remove simulated instruments from what this profile runs: `mock_instruments: true` in `testerkit.yaml` or the profile, `mock: true` in the station file, and `mocks:` on a step. Leave out `--auto-confirm` and `auto_confirm: true` too, which answer the operator's questions automatically. With [any of these](policies.md#mocks-and-auto-confirm), the run doesn't start, or it stops at the step that asks for the simulated instrument.
 
 ## Unit serial numbers
 
@@ -154,7 +154,8 @@ requirement 'instruments_in_calibration' (testerkit.yaml:15): instruments are no
   dmm: calibration past due (2026-06-01)
 ```
 
-"Requirement" in the message means a policy. Correct the cause, commit the change and rehearse again.
+"Requirement" in the message means a policy. Correct the cause, commit the change and rehearse again. A failure in a rehearsal [doesn't count in production's first-pass yield](rehearsals.md#saved-phase).
+
 When the rehearsal passes, leave out `--rehearse` and give each unit's own serial number. The runs are then saved as `production`.
 
 ## Production checklist

@@ -1,6 +1,6 @@
 # Policies
 
-A policy is something a [phase](phases.md) requires of every run. For example, production can require that the unit's serial number is known.
+A policy is one thing a [phase](phases.md) requires of every run. For example, production can require that the unit's serial number is known.
 
 TesterKit checks a policy as early as it can, in most cases before the test starts. Some conditions can't be corrected afterwards: a serial number that wasn't recorded can't be added by looking at the results.
 

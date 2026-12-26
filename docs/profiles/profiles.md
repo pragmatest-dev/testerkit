@@ -42,7 +42,7 @@ steps:
 
 Everything the profile doesn't mention comes from the sequence. A limit is replaced whole, so write both ends: with only `low`, there is no upper limit.
 
-A profile can also set limits for tests that run [without a sequence](write-a-profile.md).
+A profile can also set limits for tests that run [without a sequence](write-a-profile.md#profiles-without-sequences).
 
 ## Profile settings
 
@@ -70,12 +70,12 @@ A profile chooses a phase, but it can't change the phase's [policies](policies.m
 
 ## Default profile
 
-You can set a default profile for your project, with `default_profile` in [`testerkit.yaml`](../reference/project-file.md). It's used unless you name another or ask for none. Without a default, TesterKit runs with no profile and, at the start of its output, lists the ones you could have picked. It doesn't choose one for you, even when there's only one.
+You can set a default profile for your project, with `default_profile` in [`testerkit.yaml`](../reference/project-file.md), the project's settings file. It's used unless you name another or ask for none. Without a default, TesterKit runs with no profile and, at the start of its output, lists the ones you could have picked. It doesn't choose one for you, even when there's only one.
 
 Without a profile, you can still choose a sequence when you start the run, or set a default one for the project. With neither a profile nor a sequence, the tests run with only what's written in the test code, so limits kept in the sequence aren't checked.
 
 ## Related pages
 
-- [Write a profile](write-a-profile.md): write one, run with it, and see every key it can have.
+- [Write a profile](write-a-profile.md): write one, change its steps and run with it.
 - [Sequences](../sequences/sequences.md): the list of tests a profile starts from.
 - [Phases](phases.md): the stages of testing a product goes through.

@@ -29,7 +29,7 @@ So a phase can have [policies](policies.md): a policy is one thing the phase req
 
 You can name the phase when you start a run, or put it in a [profile](profiles.md): a named set of settings for a run, such as its limits and its phase. Selecting the profile then selects the phase.
 
-If you name one phase and the profile another, the run doesn't start. The exception is `development`: you can choose it for a single run, [in place of the profile's phase](rehearsals.md).
+If you name one phase and the profile another, the run doesn't start. The exception is `development`: you can choose it for a single run, [in place of the profile's phase](rehearsals.md#development-override).
 
 Every phase except `development` has to be [set up in the project](set-up-a-phase.md) first. If you name one that isn't, the run doesn't start.
 

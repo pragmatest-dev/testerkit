@@ -19,7 +19,7 @@ The policies live only in this file. A profile can choose a phase but can't chan
 
 ## Phase selection
 
-Put it in a [profile](write-a-profile.md), so nobody has to type it:
+Put it in a [profile](write-a-profile.md), so nobody has to type it. The profile's changes to steps are left out here:
 
 ```yaml
 # profiles/line.yaml
@@ -50,9 +50,9 @@ testerkit: phase 'production'
 4 passed in 1.00s
 ```
 
-The start lists each policy that is on and where it comes from: `built in`, or a line in your file.
+The start lists each policy that is on and where it comes from: `built in`, or a line in your file. [Policies](policies.md) says what each one needs; this run needs committed files and a [calibration date](../stations/track-calibration.md) for each instrument.
 
-Without a profile that names a phase, use `--test-phase production`, the `TESTERKIT_TEST_PHASE` environment variable, or `test_phase` in a [launch request](../runs/launch-requests.md) from the HTTP API or an AI tool. In the [launch form](../operator-ui/launch.md), choose a profile: the form can only switch the profile's phase to a rehearsal or `development`. A sequence never sets the phase, because the same sequence runs in several.
+Without a profile that names a phase, use `--test-phase production`, the `TESTERKIT_TEST_PHASE` environment variable, or `test_phase` in a [launch request](../runs/launch-requests.md) from the HTTP API or an AI tool. In the [launch form](../operator-ui/launch.md), choose a profile: the form offers the profile's phase, a rehearsal of it, or `development`. A sequence never sets the phase, because the same sequence runs in several.
 
 **A run is saved in the phase it asked for, or it doesn't start.** TesterKit never saves it under another phase. If it did, production's checks would be switched off for a real unit, and the run could still pass. To try a production profile without adding to production's results, ask for a [rehearsal](rehearsals.md): it is saved as `development`.
 
@@ -100,7 +100,7 @@ To turn a policy on, write `true`, in `development` too. [Policies](policies.md)
 
 ## Refused runs
 
-What can be known at launch is checked before an instrument is connected. The problems found are listed together, each with its fix. For example:
+What can be known at launch is checked before an instrument is connected. The problems found are listed together, each with its fix. This example asks for simulated instruments and [automatic answers](policies.md#mocks-and-auto-confirm), and leaves out a step:
 
 ```bash
 pytest -v --test-profile line --uut-serial PB-0001 --mock-instruments --auto-confirm -k rail
@@ -120,7 +120,7 @@ No test ran and nothing was powered. No run is saved, so the reasons are only in
 
 (`-k rail` is pytest's way to [select tests by name](https://docs.pytest.org/en/stable/example/markers.html#using-k-expr-to-select-tests-by-keyword).)
 
-Calibration is the exception. TesterKit has to connect to an instrument to learn which one it is, so this check comes after the list above. It is still before the first step, except for [instruments a test asks for as it runs](policies.md#instrument-calibration).
+Calibration is the exception. TesterKit has to connect to an instrument to learn which one it is, so this check comes after the list above. It is still before the first step. An instrument that a test asks for only as it runs gives [a warning](policies.md#instrument-calibration) instead.
 
 ## Saved data
 
@@ -134,7 +134,7 @@ Calibration is the exception. TesterKit has to connect to an instrument to learn
 - **A sequence or profile sent inside a launch request isn't committed,** so `files_committed` refuses it.
 - **`--no-sequence` leaves out every step** if the project's default sequence would have run, so `all_steps_selected` refuses it.
 - **A fake written in Python is not seen,** such as a `MagicMock` or pytest's [`monkeypatch`](https://docs.pytest.org/en/stable/how-to/monkeypatch.html). Nor is a module or data file that isn't in git and that a test opens only while it runs.
-- **A sequence that fakes a fault with `mocks:` can't run as production.** Give it a profile of its own, in `development`.
+- **A sequence that fakes a fault with `mocks:` can run only in `development`.** Give it a profile of its own.
 - **Results sent by another program carry the phase as a label.** The test has already happened, so no policy is enforced. A name you haven't declared gives a warning.
 
 ## Related pages
