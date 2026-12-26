@@ -46,7 +46,7 @@ The address of a page is its topic and its name, as in `sequences/timeouts`. In 
 
 A link in a page is relative to that page: `steps.md` in `sequences/timeouts` is `sequences/steps`, and `../runs/runs.md` is `runs/runs`.
 
-An address that doesn't exist is an error. The command then lists the topics, which it calls sections, here shortened:
+An address from before a page was moved shows the page at its new address. An address that doesn't exist is an error. The command then lists the topics, which it calls sections, here shortened:
 
 ```text
 Error: Unknown doc path 'sequences/timeout'. Available sections: ..., tests, limits, sequences, parts, stations, ...

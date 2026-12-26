@@ -10,6 +10,7 @@ from types import ModuleType
 import pytest
 from click.testing import CliRunner
 
+from testerkit import docs_tree
 from testerkit.cli import main
 from testerkit.cli.docs_cmd import KNOWN_SECTIONS
 from testerkit.docs_tree import load_sidebar, topic_folders
@@ -26,6 +27,21 @@ def test_docs_list_and_show_know_a_topic_folder() -> None:
     assert shown.exit_code == 0 and shown.output.startswith("# ")
     # a topic with no page yet lists nothing
     assert runner.invoke(main, ["docs", "list", "limits"]).exit_code == 0
+
+
+def test_docs_show_follows_the_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
+    moved = {"gone/away": "get-started/index", "gone/index": "tests/tests"}
+    monkeypatch.setattr(docs_tree, "load_redirects", lambda: moved)
+    runner = CliRunner()
+
+    def show(address: str) -> str:
+        shown = runner.invoke(main, ["docs", "show", address])
+        assert shown.exit_code == 0, shown.output
+        return shown.output
+
+    assert show("gone/away") == show("gone/away.md") == show("get-started/index")
+    assert show("gone") == show("tests/tests")
+    assert runner.invoke(main, ["docs", "show", "gone/elsewhere"]).exit_code == 1
 
 
 def test_the_wheel_takes_the_docs_folders_that_are_there(

@@ -110,6 +110,12 @@ def load_redirects() -> dict[str, str]:
     return {old: new for old, new in pairs}
 
 
+def moved_to(address: str) -> str | None:
+    """The new address of a replaced page. ``concepts`` is short for ``concepts/index``."""
+    redirects = load_redirects()
+    return redirects.get(address) or redirects.get(f"{address}/index")
+
+
 def topic_folders(sidebar: Sidebar) -> list[str]:
     """The folders under ``docs/`` that the sidebar's pages live in, in sidebar order."""
     return list(dict.fromkeys(address.split("/", 1)[0] for address in sidebar.addresses()))

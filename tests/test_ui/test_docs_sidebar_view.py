@@ -73,7 +73,7 @@ async def test_a_written_page_shows_the_sidebar_with_its_topic_open() -> None:
 
 
 async def test_an_old_address_opens_the_new_page(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(page, "load_redirects", lambda: {"gone/away": "get-started/index"})
+    monkeypatch.setattr(page, "moved_to", {"gone/away": "get-started/index"}.get)
     async with _viewer() as user:
         await user.open("/docs/gone/away")
         await user.should_see("Get started")

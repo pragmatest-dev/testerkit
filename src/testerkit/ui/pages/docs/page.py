@@ -6,7 +6,7 @@ from pathlib import Path
 from nicegui import ui
 from starlette.responses import RedirectResponse
 
-from testerkit.docs_tree import OLD_SECTIONS, docs_dir, load_redirects, load_sidebar
+from testerkit.docs_tree import OLD_SECTIONS, docs_dir, load_sidebar, moved_to
 from testerkit.ui.pages.docs.heading_ids import render_docs_html
 from testerkit.ui.pages.docs.sidebar import render_sidebar, topic_of, written_sidebar
 
@@ -67,10 +67,12 @@ def _find_page_section(page_name: str) -> str | None:
 
 def _moved(address: str) -> RedirectResponse | None:
     """The way to the new page, for an old address whose file is gone."""
-    new = load_redirects().get(address)
-    if new and not (DOCS_DIR / f"{address}.md").is_file() and (DOCS_DIR / f"{new}.md").is_file():
-        return RedirectResponse(f"/docs/{new}")
-    return None
+    new = moved_to(address)
+    if not new or not (DOCS_DIR / f"{new}.md").is_file():
+        return None
+    if any((DOCS_DIR / f"{old}.md").is_file() for old in (address, f"{address}/index")):
+        return None
+    return RedirectResponse(f"/docs/{new}")
 
 
 def _create_docs_layout(section: str | None = None, page: str | None = None):
@@ -686,8 +688,7 @@ def section_index(section: str):
     if section.endswith(".md"):
         section = section[:-3]
 
-    # ``/docs/tutorial`` is the address of that section's index page.
-    if moved := _moved(section) or _moved(f"{section}/index"):
+    if moved := _moved(section):
         return moved
 
     # A topic folder's own address leads to its first page, so relative links resolve.

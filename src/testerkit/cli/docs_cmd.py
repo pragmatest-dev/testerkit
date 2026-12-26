@@ -13,7 +13,7 @@ from pathlib import Path
 import click
 
 from testerkit.cli.root import main
-from testerkit.docs_tree import doc_sections
+from testerkit.docs_tree import doc_sections, moved_to
 from testerkit.docs_tree import docs_dir as _docs_dir
 
 # Folders that ship as user-facing docs.
@@ -21,13 +21,18 @@ KNOWN_SECTIONS = doc_sections()
 
 
 def docs_page_text(path: str) -> str | None:
-    """The text of the shipped docs page at *path* (with or without ``.md``), or ``None``."""
+    """The text of the shipped docs page at *path* (with or without ``.md``), or ``None``.
+
+    The old address of a page that is gone gives its new page.
+    """
     root = _docs_dir()
-    rel = path if path.endswith(".md") else f"{path}.md"
-    doc_path = (root / rel).resolve()
-    if rel.split("/", 1)[0] not in KNOWN_SECTIONS or not doc_path.is_relative_to(root.resolve()):
-        return None
-    return doc_path.read_text() if doc_path.is_file() else None
+    address = path.removesuffix(".md")
+    doc_path = (root / f"{address}.md").resolve()
+    shipped = address.split("/", 1)[0] in KNOWN_SECTIONS
+    if shipped and doc_path.is_relative_to(root.resolve()) and doc_path.is_file():
+        return doc_path.read_text()
+    new = moved_to(address)
+    return docs_page_text(new) if new else None
 
 
 @main.group()
@@ -49,7 +54,7 @@ def docs_list(section: str | None):
 
     Example:
         testerkit docs list
-        testerkit docs list concepts
+        testerkit docs list tests
     """
     root = _docs_dir()
     if section is not None:
@@ -78,14 +83,15 @@ def docs_list(section: str | None):
 def docs_show(path: str):
     """Print the named documentation page to stdout.
 
-    PATH is relative to the docs root, e.g. ``concepts/data/three-verbs`` or
-    ``how-to/execution/operator-prompts`` (with or without a trailing
-    ``.md``), or a starting file the MCP tools give: ``template:test``,
-    ``template:instrument``, ``template:instrument_yaml`` or ``template:capabilities``.
+    PATH is relative to the docs root, e.g. ``tests/measurements`` or
+    ``get-started/tutorial/part``, with or without a trailing ``.md``. The old
+    address of a page that has moved shows the new page. PATH can also be a
+    starting file the MCP tools give: ``template:test``, ``template:instrument``,
+    ``template:instrument_yaml`` or ``template:capabilities``.
 
     Example:
-        testerkit docs show concepts/data/three-verbs
-        testerkit docs show how-to/execution/operator-prompts
+        testerkit docs show tests/measurements
+        testerkit docs show get-started/tutorial/part
         testerkit docs show template:test
     """
     if path.startswith("template:"):
