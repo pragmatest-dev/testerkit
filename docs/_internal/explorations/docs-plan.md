@@ -171,16 +171,16 @@ The coordinator updates this table when a topic is merged into the docs branch.
 | Tests | 20 | 20 | reading and accuracy, as a group | 2026-12-25 |
 | Limits | 16 | 16 | reading and accuracy, as a group | 2026-12-25 |
 | Sequences | 15 | 15 | reading and accuracy, as a group | 2026-12-25 |
-| Parts | 6 | | | |
-| Stations and instruments | 22 | 22 | reading done, accuracy next | |
-| Fixtures | 8 | | | |
+| Parts | 6 | 6 | reading done, accuracy running |  |
+| Stations and instruments | 22 | 22 | reading and accuracy, as a group | 2026-12-25 |
+| Fixtures | 8 | 8 | reading done, accuracy next |  |
 | Profiles and phases | 8 | 8 | per page, then as a topic | 2026-12-25 |
 | Runs | 14 | 14 | reading and accuracy, as a group | 2026-12-25 |
-| Operator UI | 22 | | | |
-| Deployment | 8 | | | |
+| Operator UI | 22 | 22 | reading done, corrections running |  |
+| Deployment | 8 | 7 | reading done, corrections running |  |
 | Data | 19 | 19 | reading and accuracy, as a group | 2026-12-25 |
-| Analysis | 21 | | | |
-| AI agents | 8 | | | |
+| Analysis | 21 | 7 | the seven: reading done, accuracy running |  |
+| AI agents | 8 | 8 | reading and accuracy, as a group | 2026-12-25 |
 | Integrations | 10 | | | |
 | Configuration | 8 | 8 | per page, the last four as a group | 2026-12-25 |
 | Reference | 40 | | | |
