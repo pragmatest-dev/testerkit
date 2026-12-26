@@ -1,0 +1,146 @@
+# 6. The station and the fixture
+
+You move the instruments and the wiring from Python to two files. You need the project from [lesson 5](part.md). The instruments are still simulated.
+
+## Starting point
+
+`psu` and `dmm` are functions in `conftest.py`. For a second bench you would have to edit them, and the results don't say which bench or instrument was used.
+
+## Station file
+
+A [station](../../stations/stations.md) is a test bench. Create the folder `stations` and this file:
+
+```yaml
+# stations/bench_01.yaml
+name: Bench 01
+instruments:
+  psu:
+    type: psu
+    mock: true
+    mock_config:
+      measure_current: 0.05
+  dmm:
+    type: dmm
+    mock: true
+    mock_config:
+      measure_dc_voltage: 3.31
+```
+
+`psu` and `dmm` are [roles](../../stations/roles.md): the names that tests use for the instruments. `type` is the kind of instrument. `mock: true` simulates it, and `mock_config` gives the values its methods return.
+
+## Instruments from TesterKit
+
+TesterKit makes a pytest fixture for each role, with the same name. Delete your own `psu` and `dmm`, and keep `supply`:
+
+```python
+# tests/conftest.py
+import pytest
+
+
+@pytest.fixture
+def supply(psu):
+    """The power supply with a current limit, switched off after the test."""
+    psu.set_current_limit(0.5)
+    yield psu
+    psu.disable_output()
+```
+
+`supply` now gets `psu` from the station. The tests don't change for this. If you leave `psu` or `dmm` in `conftest.py`, the run stops before the first test and names the one to delete.
+
+## Fixture file
+
+This fixture is the hardware between the bench and the board. Create the folder `fixtures` and this file:
+
+```yaml
+# fixtures/board_fixture.yaml
+name: Power board fixture
+parts: [power_board]
+connections:
+  vin_source:
+    uut_pin: VIN
+    instrument_role: psu
+    instrument_channel: "1"
+  vout_measure:
+    uut_pin: VOUT
+    instrument_role: dmm
+    instrument_channel: "1"
+```
+
+Each entry under `connections` is a wire: a pin from the part file, and the instrument and channel it goes to. Name both files in `testerkit.yaml`:
+
+```yaml
+# testerkit.yaml
+name: "first_board"
+data_dir: "data"
+mock_instruments: true
+default_sequence: power_board
+default_station: bench_01
+default_fixture: board_fixture
+```
+
+## Connections
+
+The limit of the step `rail` is linked to `rail_3v3`, which the part file puts at pin `VOUT`. The fixture file connects that pin to `dmm`. TesterKit gives the test this [connection](../../fixtures/connections.md) in `context.connections`, and the test measures in a loop over it:
+
+```python
+# tests/test_board.py
+import time
+
+
+def test_input_current(supply, verify):
+    supply.set_voltage(5.0)
+    supply.enable_output()
+    time.sleep(0.5)  # until the board has settled
+    verify("i_in", supply.measure_current())
+
+
+def test_rail(supply, dmm, verify, context, vin):
+    supply.set_voltage(vin)
+    supply.enable_output()
+    time.sleep(0.5)  # until the rail has settled
+    for _ in context.connections:
+        verify("v_rail", dmm.measure_dc_voltage())
+```
+
+`context` is a pytest fixture from TesterKit, with facts about the run. The loop runs once here, because one wire goes to the pin. For an instrument with several channels, [pass the channel to the driver](../../fixtures/use-connections.md#connection-loop) in the loop.
+
+**A test whose step has connections must use the loop.** Without it, the step is errored. `test_input_current` needs no loop, because its limit isn't linked to a characteristic.
+
+Run it:
+
+```bash
+pytest -v
+```
+
+```text
+sequences/power_board.yaml::input_current PASSED                         [ 25%]
+sequences/power_board.yaml::rail[vin=4.5] PASSED                         [ 50%]
+sequences/power_board.yaml::rail[vin=5.0] PASSED                         [ 75%]
+sequences/power_board.yaml::rail[vin=5.5] PASSED                         [100%]
+```
+
+`testerkit show` now has `Station: bench_01`. It also lists `observed` lines, which are [recorded driver calls](../../stations/recorded-calls.md). To see where a reading was taken, write the run to a file:
+
+```bash
+testerkit show <run id> -f json -o reports/board.json
+```
+
+In that file, each `v_rail` has, among others:
+
+```text
+"characteristic": "rail_3v3",
+"uut_pin": "VOUT",
+"fixture_connection": "vout_measure",
+"instrument_role": "dmm",
+"instrument_channel": "1",
+```
+
+## Missing piece
+
+The board has one set of limits. While it is new, you may want wider ones, and in production tighter ones. The [next lesson](profiles-and-phases.md) adds them without a copy of the sequence.
+
+## Related pages
+
+- [Instruments](../../stations/instruments.md): what TesterKit does with them during a run.
+- [Prompts](../../tests/prompts.md): ask the operator to connect the board.
+- [`06-station-instruments`](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments): a similar project to download.
