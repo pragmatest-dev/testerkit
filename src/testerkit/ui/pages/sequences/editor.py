@@ -33,7 +33,7 @@ from testerkit.ui.editor.fit import more_chip
 from testerkit.ui.editor.icons import icon_svg
 from testerkit.ui.editor.keeping import redrawn
 from testerkit.ui.editor.page import open_page
-from testerkit.ui.editor.values import UNITS, as_map, count_text, unit_text
+from testerkit.ui.editor.values import UNITS, as_map, count_text, fitted_name, unit_text
 from testerkit.ui.pages.sequences import editor_data as data
 from testerkit.ui.pages.sequences import library, params, question, sweeps
 from testerkit.ui.pages.sequences.history_ui import HistoryPage
@@ -51,7 +51,7 @@ class SequenceEditorPage(HistoryPage):
     folder = "sequences"
     route = "/sequences"
     title = "Sequences"
-    hint = "Pick a row to set it up. Drag the dots to reorder."
+    hint = "Type in any cell. Paste limits from a spreadsheet. Drag the dots to reorder."
     phone_hint = "Tap a row to set it up."
     new_stem = "new_sequence"
     new_content: dict[str, Any] = {"steps": []}
@@ -994,7 +994,7 @@ class SequenceEditorPage(HistoryPage):
 
         def change(editing: data.Editor) -> str:
             if not editing.add_param(text):
-                self.new_param = data.fitted_name(text)
+                self.new_param = fitted_name(text)
             return "added"
 
         with self.frame.element:  # what was typed in is rebuilt on the way

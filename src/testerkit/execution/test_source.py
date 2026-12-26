@@ -86,6 +86,8 @@ class TestFunction(BaseModel):
     """The module's, class's and own markers that carry configuration, as pytest orders them."""
     markers_read: bool = True
     """``False``: ``markers`` may not be all of them."""
+    module_markers: int = 0
+    """How many of ``markers``, the first ones, are the module's."""
     signature: inspect.Signature
     signature_read: bool = True
     """``False``: a decorator may give the test other arguments."""
@@ -370,6 +372,7 @@ class TestSource:
             doc=(ast.get_docstring(node) or "").partition("\n")[0],
             arguments=_arguments(node, signature),
             markers=[*marks, *own],
+            module_markers=len(self._module_marks[0]),
             markers_read=read and own_read,
             signature=signature,
             signature_read=plain and own_plain,

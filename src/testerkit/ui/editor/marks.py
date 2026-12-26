@@ -244,13 +244,6 @@ class Window(BaseModel):
     high: float
 
 
-def condition_chart(windows: Sequence[Window], *, unit: str, axis_unit: str, label: str) -> ui.html:
-    """The allowed range along one condition: a narrower row lies over a wider one."""
-    return ui.html(
-        condition_chart_svg(windows, unit=unit, axis_unit=axis_unit, label=label), sanitize=False
-    ).classes("tk-chart")
-
-
 def condition_chart_svg(windows: Sequence[Window], *, unit: str, axis_unit: str, label: str) -> str:
     edges = sorted({v for w in windows for v in (w.start, w.end) if v is not None})
     if len(edges) < 2 or edges[-1] <= edges[0]:

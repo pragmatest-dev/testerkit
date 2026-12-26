@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import copy
 import inspect
-import re
 from collections import Counter
 from collections.abc import Callable, Collection
 from collections.abc import Sequence as Listed
@@ -46,6 +45,7 @@ from testerkit.ui.editor.values import (
     as_list,
     as_map,
     count_text,
+    fitted_name,
     typed,
     typed_words,
 )
@@ -469,13 +469,6 @@ class Sequence:
 def _same(one: Any, other: Any) -> bool:
     """Equal and written alike: ``1``, ``1.0`` and ``true`` are three values."""
     return repr(one) == repr(other)
-
-
-def fitted_name(text: str) -> str:
-    """``text`` as a step's name may be written: letters, digits and ``_``, no digit first;
-    empty when nothing of it is left."""
-    name = re.sub(r"[^A-Za-z0-9_]+", "_", text.strip()).strip("_")
-    return f"_{name}" if name[:1].isdigit() else name
 
 
 def unique_name(name: str, taken: Collection[str]) -> str:

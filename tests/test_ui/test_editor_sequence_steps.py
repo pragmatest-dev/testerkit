@@ -15,9 +15,8 @@ from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.store import load_sequence
 from testerkit.ui.editor import session
-from testerkit.ui.editor.values import Refused
+from testerkit.ui.editor.values import Refused, fitted_name
 from testerkit.ui.pages.sequences import editor, library
-from testerkit.ui.pages.sequences import editor_data as data
 from tests.test_ui.test_editor_sequences import _editor, _file, _project, _sequence
 
 _TESTS = '''\
@@ -385,7 +384,7 @@ def test_the_step_a_problem_is_in_after_a_change(tmp_path: Path) -> None:
     ws = _named(tmp_path)
     assert not ws.check().problems
     assert _file(ws).startswith("auto_answers")
-    assert data.fitted_name("  a b  ") == "a_b"
+    assert fitted_name("  a b  ") == "a_b"
 
 
 def _root() -> None:

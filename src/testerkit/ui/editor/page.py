@@ -197,6 +197,8 @@ class EditorPage:
     def build(self, files: list[str]) -> None:
         ui.add_body_html(_KEYS)
         ui.add_body_html(_FOCUS)
+        # here, not later: a listener added after the page is drawn makes the whole of it anew
+        ui.on("tk_focus", lambda _: self.focused())
         self.frame = EditorFrame(
             title=self.title,
             kind=self.kind.capitalize(),
@@ -503,7 +505,8 @@ class EditorPage:
 
     def focus_row(self) -> None:
         """Put the focus on the name of the picked row, once it is drawn."""
-        ui.run_javascript(_FOCUS_ROW)
+        # not ``ui.run_javascript``: the button that was pressed may be gone with the redraw
+        self.frame.element.client.run_javascript(_FOCUS_ROW)
 
     def on_list(self, sync: Callable[[], None]) -> None:
         self._list_sync.append(sync)
@@ -892,7 +895,6 @@ async def open_page(page: EditorPage, *, created: bool = False) -> None:
     if read:
         names = ", ".join(page.short(path) for path in read)
         said = f"{names} changed outside and {'was' if len(read) == 1 else 'were'} read again"
-    ui.on("tk_focus", lambda _: page.focused())
     if said:
         page.frame.note.changed(said)
     if fresh and await session.lost_changes():

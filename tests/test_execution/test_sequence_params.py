@@ -151,7 +151,7 @@ steps:
     result = run_pytest(pytester, "--sequence", "buck")
     assert result.ret != 0
     out = "\n".join(result.outlines + result.errlines)
-    assert "is a str, but the test's default for `vin`" in out
+    assert "is text, but the test's default for `vin`" in out
 
 
 def test_an_argument_with_no_value_and_no_fixture_is_a_config_error(

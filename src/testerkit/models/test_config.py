@@ -153,9 +153,10 @@ def _check_zipped_lengths(groups: dict[str, Any]) -> None:
                 )
                 raise ConfigError(
                     field=short,
-                    problem=f"{short} and {long} change together, so they need the same "
-                    f"number of values: {short} has {few}, {long} has {many}",
-                    fix="give them as many values, or write them as separate items under `sweeps:`",
+                    problem=f"`{short}` and `{long}` change together, so they need the same "
+                    f"number of values: `{short}` has {few}, `{long}` has {many}",
+                    fix="give both the same number of values, or write them as separate items "
+                    "under `sweeps:`",
                 )
 
 

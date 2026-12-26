@@ -93,7 +93,7 @@ body.tk-editor .tk-inp.tk-tn .q-field__native,body.tk-editor .tk-tn-text{font:70
 body.tk-editor .tk-tn-text{flex:1;min-width:0;padding:4px 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.tk-editor .tk-panel-actions{display:flex;flex-wrap:nowrap;gap:5px;align-items:center}
 body.tk-editor .tk-panel-sub{padding-left:30px;margin:0;width:100%}
-body.tk-editor .tk-ptabs{display:flex;flex-wrap:nowrap;gap:18px;margin-top:10px}
+body.tk-editor .tk-ptabs{display:flex;flex-wrap:nowrap;gap:14px;margin-top:10px}
 body.tk-editor .tk-ptab{background:none;border:0;border-bottom:2px solid transparent;padding:6px 0 8px;color:var(--mute);font:500 13px var(--ui);white-space:nowrap;cursor:pointer}
 body.tk-editor .tk-ptab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--act)}
 /* every tab sits in the same cell, so the panel is as tall as its tallest tab and switching moves nothing */
@@ -325,6 +325,7 @@ body.tk-editor .tk-verdict{display:flex;flex-wrap:wrap;align-items:baseline;gap:
 body.tk-editor .tk-ut{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:0 12px;width:100%;font-size:12.5px}
 body.tk-editor .tk-ut>*{border-top:1px solid var(--line);padding:4px 0}
 body.tk-editor .tk-ut>b{text-align:right;font-weight:500}
+body.tk-editor .tk-ut a{color:var(--act)}
 body.tk-editor .tk-layers{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px;align-items:center;width:100%;font-size:12.5px}
 body.tk-editor .tk-layers .tk-under{grid-column:2/-1}
 body.tk-editor .tk-steps .tk-nothing{grid-column:3/7;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:repeating-linear-gradient(135deg,transparent 0 5px,var(--line) 5px 6px)}
@@ -458,6 +459,9 @@ body.tk-editor .tk-empty h3{margin:0;font:700 16px var(--disp);letter-spacing:0}
   body.tk-editor .q-btn.tk-ico{width:38px;min-width:38px}
   body.tk-editor .q-btn.tk-sm{height:36px;min-height:36px}
   body.tk-editor .q-btn.tk-ico.tk-sm{width:36px;min-width:36px}
+  /* a link in the text is small to look at, and as large as a finger to touch */
+  body.tk-editor .tk-lk,body.tk-editor .tk-link{position:relative}
+  body.tk-editor .tk-lk::after,body.tk-editor .tk-link::after{content:"";position:absolute;inset:-12px -10px}
   body.tk-editor .tk-file .q-field__control{height:38px;min-height:38px;padding:0 6px}
   body.tk-editor .tk-file .q-field__native{height:36px;min-height:36px;padding:13px 0 0;line-height:20px;font-size:16px;flex-wrap:nowrap}
   body.tk-editor .tk-inp .q-field__control{height:40px;min-height:40px}

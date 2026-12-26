@@ -199,13 +199,12 @@ def test_pairs_of_different_length_are_held_with_the_model_s_message(tmp_path: P
     _editor(ws).sweep_join("rail", "vin", 0)
     [problem] = ws.check().problems
     said = (
-        "vin and load change together, so they need the same number of values: "
-        "vin has 1, load has 2"
+        "`vin` and `load` change together, so they need the same number of values: "
+        "`vin` has 1, `load` has 2"
     )
     assert problem.problem == said
-    assert (
-        problem.fix == "give them as many values, or write them as separate items under `sweeps:`"
-    )
+    fix = "give both the same number of values, or write them as separate items under `sweeps:`"
+    assert problem.fix == fix
     assert problem.field == "steps.rail.sweeps.0.vin"
     with pytest.raises(ValidationError) as refused:
         SweepEntry.model_validate({"load": [1, 2], "vin": [5]})

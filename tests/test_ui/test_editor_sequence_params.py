@@ -154,7 +154,7 @@ def test_a_value_of_another_type_has_validate_s_message(tmp_path: Path) -> None:
     _editor(ws).param("rail", "vin", "high")
     [problem] = ws.check().problems
     assert problem.problem == (
-        "'high' is a str, but the test's default for `vin` (12.0) is a float"
+        "'high' is text, but the test's default for `vin` (12.0) is a number"
     )
 
 

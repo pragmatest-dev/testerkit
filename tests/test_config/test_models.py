@@ -251,7 +251,7 @@ class TestSweepEntry:
         with pytest.raises(ValueError) as exc:
             SweepEntry.model_validate({"vin": [3.3, 5.0], "vout": [1.0]})
         message = str(exc.value)
-        assert "vout has 1, vin has 2" in message
+        assert "`vout` has 1, `vin` has 2" in message
         assert "write them as separate items under `sweeps:`" in message
 
 

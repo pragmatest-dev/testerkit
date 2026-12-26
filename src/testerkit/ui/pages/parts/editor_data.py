@@ -23,6 +23,7 @@ from testerkit.ui.editor.values import (
     as_list,
     as_map,
     count_text,
+    fitted_name,
     number,
     plain,
     some,
@@ -432,12 +433,6 @@ def entry_lines(text: str, mapping: str, name: str) -> range:
 # -- changing ----------------------------------------------------------------
 
 
-def clean_name(text: str) -> str:
-    """The text as a name a file and a test can use."""
-    name = re.sub(r"[^A-Za-z0-9_]+", "_", text.strip()).strip("_")
-    return f"_{name}" if name[:1].isdigit() else name
-
-
 def fresh(taken: Any, stem: str) -> str:
     name, number = stem, 2
     while name in taken:
@@ -795,7 +790,7 @@ class Editor(FileEditor):
 
     def rename(self, project: Project, mapping: str, old: str, text: str) -> str:
         """Returns the new name."""
-        new = clean_name(text)
+        new = fitted_name(text)
         if not new:
             raise Refused("It needs a name.")
         if new == old:

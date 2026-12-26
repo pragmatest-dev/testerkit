@@ -178,8 +178,11 @@ def measures(
     in_code = {n.name: n for n in found.names}
     names = list(in_code)
     for name, stated in layers.items():
+        # a marker of the whole module also names what other tests of the file measure
+        elsewhere = stated[-1][0] == "test" and name in found.module_only
         if name not in names and (stated[-1][0] != "sequence" or name in code.limits):
-            names.append(name)
+            if found.has_built_names or not elsewhere:
+                names.append(name)
     pending = [n for n in sequence.unwritten.names.get(step_name, []) if n not in names]
     names += pending
     replacing = _profile_limits(sequence, step_name, step)

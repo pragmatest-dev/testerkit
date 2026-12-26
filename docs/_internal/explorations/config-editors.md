@@ -212,6 +212,15 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   With 240 runs of 5 steps the queries of a step take 0.04 s (0.13 s for a step of 3 vectors); with 50
   steps a typed limit shows its new count in 0.16 to 0.27 s. Also corrected from package 7: the words
   for uneven lists, **repeats × 3** and **needs a value**.
+- 2026-12-26: review of the sequence editor. A redraw keeps the elements that stay
+  (`ui/editor/keeping.py`), and the page holds what it sends until the server knows it again. NiceGUI
+  4.2.0, the newest, still leaves `did_handshake` set on a disconnect. The page follows the default
+  profile's limits, says when the test's limits cannot be read, does not judge a reading in another
+  unit, counts only the last attempt, and reads a file again that changed outside. With 50 steps, last
+  change on screen, median: typed limit 0.29 s, typed param 0.30 s, picking a step 0.27 s. Open: a
+  limit that states only a tolerance is accepted by the model, because only the step knows which
+  characteristic it has; the number of vectors under a profile that changes sweeps is the sequence's
+  own, marked; "set by profile" is cut off in the list's limit columns.
 
 ## Log
 

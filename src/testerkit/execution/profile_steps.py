@@ -31,11 +31,11 @@ from testerkit.execution.sequence import (
     SkipChoice,
     check_calls,
     check_interface_value,
+    kind_phrase,
     load_called,
     resolve_names,
     step_level,
     step_requires,
-    type_word,
     unmet_requirement,
 )
 from testerkit.models.project import ProfileConfig, ProfileStep
@@ -484,7 +484,7 @@ def apply_profile_interface(
                 name,
                 param,
                 f"`params.{param}`: {problem}",
-                f"give `{param}` a {type_word(sequence.params[param])}",
+                f"give `{param}` {kind_phrase(sequence.params[param])}",
                 field=f"params.{param}",
             )
     if not profile.params:

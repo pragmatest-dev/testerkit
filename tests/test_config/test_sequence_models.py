@@ -94,7 +94,7 @@ class TestSweepValues:
 
     def test_equal_length_check_still_applies_to_lists(self):
         said = _fail(SequenceSweepEntry, {"vin": [1, 2], "vout": [1]})
-        assert "vout has 1, vin has 2" in said
+        assert "`vout` has 1, `vin` has 2" in said
 
     def test_unresolved_values_skip_the_length_check(self):
         SequenceSweepEntry.model_validate({"vin": [1, 2], "vout": {"param": "p"}})

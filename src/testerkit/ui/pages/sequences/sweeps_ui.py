@@ -6,7 +6,7 @@ from typing import Any
 
 from nicegui import ui
 
-from testerkit.ui.editor.elements import el, why
+from testerkit.ui.editor.elements import el, unmarked, why
 from testerkit.ui.editor.keeping import redrawn
 from testerkit.ui.editor.sweep_view import SweepShown, SweepTab
 from testerkit.ui.editor.values import count_text
@@ -196,7 +196,9 @@ class SweepPage(LimitsPage):
             return "counting vectors", "", False
         if left := self.left.get(step or ""):
             said = left[0].removeprefix(f"step '{step}': ")
-            return said[:1].upper() + said[1:], "", True
+            if not said.startswith("`"):  # a name keeps its own letters
+                said = said[:1].upper() + said[1:]
+            return unmarked(said), "", True
         count = len(shown.loops)
         if step is not None:
             big, small = sweeps.headline(self.counts.get(step), own=count, broken=self.broken_now)

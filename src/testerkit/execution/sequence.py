@@ -111,7 +111,7 @@ __all__ = [
     "sequence_passes",
     "stated_fields",
     "step_test_error",
-    "type_word",
+    "kind_phrase",
     "sweep_definitions",
     "sweep_rows",
     "translate_roles",
@@ -717,7 +717,7 @@ def sequence_loop(sequence: SequenceConfig, file: Path) -> list[SweepEntry]:
             file=file,
             field=f"sweeps.{name}",
             problem=problem,
-            fix=f"give `{name}` a {type_word(sequence.params[name])}",
+            fix=f"give `{name}` {kind_phrase(sequence.params[name])}",
         )
     for entry in entries:
         for name in entry.root:
@@ -1719,7 +1719,7 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
                 file=file,
                 field=f"{step.where}.{where}.{name}",
                 problem=f"step {step.name!r}: {problem}",
-                fix=f"pass `{name}` a {type_word(callee.params[name])}, "
+                fix=f"pass `{name}` {kind_phrase(callee.params[name])}, "
                 f"or change `{name}`'s default in `{step.sequence}`",
             )
         if sequence.roles:
@@ -2006,11 +2006,23 @@ def _as_written(value: Any) -> Any:
     return value
 
 
+def kind_phrase(value: Any) -> str:
+    """ "a number", "text" and so on: the values a default of this kind takes. A whole number
+    takes any number."""
+    if isinstance(value, bool):
+        return "true or false"
+    if isinstance(value, str):
+        return "text"
+    return f"a {'number' if isinstance(value, (int, float)) else type_word(value)}"
+
+
 def type_word(value: Any) -> str:
     """The kind of a value, in the words a config author uses."""
     if isinstance(value, bool):
-        return "true/false"
-    if isinstance(value, (int, float)):
+        return "true or false"
+    if isinstance(value, int):
+        return "whole number"
+    if isinstance(value, float):
         return "number"
     if isinstance(value, str):
         return "text"
@@ -2034,7 +2046,7 @@ def check_interface_value(name: str, value: Any, default: Any) -> str | None:
         return None
     return (
         f"`{name}` is {value!r} ({type_word(value)}), but the interface default "
-        f"{default!r} makes it a {type_word(default)}"
+        f"{default!r} makes it {kind_phrase(default)}"
     )
 
 
@@ -2103,10 +2115,10 @@ def resolve_step_params(
                     file=file,
                     field=field,
                     problem=(
-                        f"{value!r} is a {type(value).__name__}, but the test's default for "
-                        f"`{name}` ({default!r}) is a {type(default).__name__}"
+                        f"{value!r} is {kind_phrase(value)}, but the test's default for "
+                        f"`{name}` ({default!r}) is {kind_phrase(default)}"
                     ),
-                    fix=f"give `{name}` a {type(default).__name__}",
+                    fix=f"give `{name}` {kind_phrase(default)}",
                 )
         resolved[name] = value
     return resolved

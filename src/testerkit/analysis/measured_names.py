@@ -15,9 +15,11 @@ from typing import Literal
 from pydantic import BaseModel
 
 from testerkit.analysis.measurements_query import MeasurementsQuery
+from testerkit.config_errors import ConfigError
 from testerkit.data.read_models import InputSetCellsRequest
 from testerkit.execution.test_source import (
     FunctionNode,
+    TestFunction,
     TestSource,
     module_file,
     read_source,
@@ -50,6 +52,8 @@ class CodeNames(BaseModel):
     """A call builds its name while running, so ``names`` may not be all of them."""
     problem: str | None = None
     """Why the code could not be read."""
+    module_only: set[str] = set()
+    """Names that only a ``testerkit_limits`` marker of the whole module states."""
 
 
 class MeasuredName(BaseModel):
@@ -83,6 +87,7 @@ def names_in_code(
         if function is None:
             raise LookupError(f"{target} has no function {rest!r}")
         tree, start = source.tree, function.node
+        module_only = _module_limits(function, test)
     except SyntaxError as exc:
         return CodeNames(problem=f"{target} has a syntax error on line {exc.lineno}: {exc.msg}")
     except (LookupError, OSError, ValueError) as exc:
@@ -116,7 +121,20 @@ def names_in_code(
     return CodeNames(
         names=[_code_name(name, line, calls[name]) for name, line in first.items()],
         has_built_names=built,
+        module_only=module_only,
     )
+
+
+def _module_limits(function: TestFunction, test: str) -> set[str]:
+    from testerkit.pytest_plugin.step_code import code_layers
+
+    mine = function.module_markers
+    try:
+        module = code_layers(function.markers[:mine], test).limits
+        own = code_layers(function.markers[mine:], test).limits
+    except (ConfigError, ValueError):
+        return set()  # loading the step says what is wrong
+    return set(module) - set(own)
 
 
 def _code_name(name: str, line: int, calls: list[ast.Call]) -> CodeName:

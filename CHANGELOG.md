@@ -30,6 +30,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - The editor pages read a file again that changed outside them and has no unsaved changes, and
   say so. A file with unsaved changes keeps them, and **Read it again** drops those of that file
   only.
+- The sequence editor lists a name from a module-wide `testerkit_limits` marker only under the
+  tests that measure it. On a phone the small links have a larger area to touch, a **Save** that
+  cannot be used is no longer reached with the keyboard, and the serial links in History have more
+  contrast.
+- Messages about a value of the wrong kind say number, text, true or false and list, not Python's
+  type names, and name the sweeps that change together in backticks.
 - The operator UI edits parts. `/parts/{id}/edit` shows a part's specs, pins, buses and settings, with undo and redo; **Save** shows the change to each file before it writes. Past readings are drawn on the condition row a run would take at the conditions they recorded, and on none when those are not all known. A part file, pin, spec or bus can be renamed, keeping the file's comments; a change that has to remove a comment says so before the save. Unsaved changes are held by `testerkit serve` until saved, per browser tab, a new file that was never saved can be dropped, and typed text and the cursor stay while the page redraws. The part page has an **Edit** button and the parts list a **New** button.
 - The operator UI edits assets. `/assets/edit` lists every physical item with its calibration, soonest to run out on top, and adds, changes, renames and deletes asset files, saving as the part editor does. An asset's page and the Instruments Inventory tab have an **Edit** button.
 - The operator UI edits instrument definitions. `/instruments/{id}/edit` shows what a model measures and supplies, with the values your parts need on each range, and its channels; it renames them only when nothing is wired to them. A definition's page has an **Edit** button and the Instruments page a **New** button.

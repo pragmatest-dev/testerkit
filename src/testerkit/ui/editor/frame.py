@@ -403,6 +403,7 @@ class EditorFrame:
         # Not disabled: a click while a typed value is still on its way must not be lost.
         self._save.classes(remove="tk-off") if can_save else self._save.classes(add="tk-off")
         self._save.props["aria-disabled"] = "false" if can_save else "true"
+        self._save.props["tabindex"] = "0" if can_save else "-1"
         self._save.props["title"] = "" if can_save else save_hint
         self._save.update()
         self._left_count.text = str(left)

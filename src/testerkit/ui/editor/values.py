@@ -162,6 +162,13 @@ def words_text(words: list[str]) -> str:
     return ", ".join(said)
 
 
+def fitted_name(text: str) -> str:
+    """``text`` as a name a file and a test can use: letters, digits and ``_``, no digit first;
+    empty when nothing of it is left."""
+    name = re.sub(r"[^A-Za-z0-9_]+", "_", text.strip()).strip("_")
+    return f"_{name}" if name[:1].isdigit() else name
+
+
 def count_text(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
 

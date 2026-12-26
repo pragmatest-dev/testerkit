@@ -104,7 +104,8 @@ which holds **Save** until you write it.
 - **Another test** is picked in the list at the top of Params. Settings that the new
   test or sequence cannot take are dropped, and the note names them.
 - **Delete** a step with the button at the top of the panel. It is refused while another
-  step takes its answer with `{output:}`.
+  step takes its answer with `{output:}`. The keyboard focus moves to the row that takes its
+  place, and after **Duplicate** to the new row.
 - **Tick** several steps to **Duplicate**, **Skip**, **Delete** or set **Retry** on all of
   them at once.
 

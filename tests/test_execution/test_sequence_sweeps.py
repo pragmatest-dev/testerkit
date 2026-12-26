@@ -497,7 +497,7 @@ steps:
 """,
     )
     assert result.exit_code == 1
-    assert "load has 2, vin has 3" in result.output
+    assert "`load` has 2, `vin` has 3" in result.output
 
 
 def test_a_when_name_no_sweep_supplies_is_a_load_error(tmp_path: Path) -> None:
