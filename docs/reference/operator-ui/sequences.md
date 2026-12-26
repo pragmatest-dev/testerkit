@@ -277,6 +277,11 @@ judged, unless the run's phase requires limits, and **Save** works. A limit writ
 (`verify(name, value, limit=...)`) wins over every other, the step's own included: its
 cells are not typed in, and the panel says where to change it.
 
+The page reads a test's markers without running it. When it cannot read all of them, for
+example because their values are built in the code, a measurement that no file sets a limit
+for says **in the test**, and no past reading is judged against it. You can still give the
+step a limit of its own.
+
 A `low` above `high` is written, marks both fields and holds **Save**. On a narrow window
 the limits are edited in the panel, and the list shows a summary.
 

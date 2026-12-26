@@ -233,7 +233,7 @@ class LimitsPage(EditorPage):
             limit_strip(number_of(shown.low), number_of(shown.high))
 
     def _form_choice(self, step: str, m: data.Measure) -> None:
-        offered = {"": "No limit"} if not m.shown_form else {}
+        offered = {"": "In the test" if m.unread else "No limit"} if not m.shown_form else {}
         offered |= {
             form: said
             for form, said in limits.FORMS.items()

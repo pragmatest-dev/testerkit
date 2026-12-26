@@ -42,6 +42,8 @@ if TYPE_CHECKING:
 
 NO_LIMIT = "No limit. Recorded, not judged; a phase that requires limits stops here."
 UNJUDGED = "recorded, not judged"  # written ``null``, or only what ``measure`` records
+IN_TEST = "in the test"
+UNREAD = "The test sets limits which cannot be read without running it."
 FORMS = {"part": "From the part", "range": "Low, high", "nom": "Nominal ±", "none": "Only record"}
 # who states a limit, weakest first
 _LAYERS = {"test": "test code", "sequence": "whole sequence", "": "this step"}
@@ -102,6 +104,8 @@ class Measure(BaseModel):
     judged: bool = True
     bad: bool = False
     """Whether low is above high."""
+    unread: bool = False
+    """Whether nothing shown states a limit and the test may, in markers that cannot be read."""
     bound: Limit | None = None
     """What judges a reading, where one limit does it: not with bands, a calculated limit, one
     set in the call, different numbers per part, or a value only recorded."""
@@ -183,7 +187,14 @@ def measures(
     test_char = _test_char(sequence, step, code, layers)
     rows = [
         _measure(
-            sequence, step_name, name, layers.get(name, []), test_char, in_code.get(name), runs
+            sequence,
+            step_name,
+            name,
+            layers.get(name, []),
+            test_char,
+            in_code.get(name),
+            runs,
+            unread=code.partial,
         )
         for name in names
     ]
@@ -238,7 +249,7 @@ def _replaced(sequence: Sequence, m: Measure, raw: Any, test_char: str | None) -
         judged=raw is not None,
         **{key: found[key] for key in kept if key in found},
     )
-    unset = (NO_LIMIT, f"The file says `{m.name}: null`, so it is recorded and not judged.")
+    unset = (NO_LIMIT, UNREAD, f"The file says `{m.name}: null`, so it is recorded and not judged.")
     notes = [n for n in m.notes if n not in unset]
     return m.model_copy(update={"profiled": over, "notes": notes})
 
@@ -294,6 +305,8 @@ def _measure(
     test_char: str | None,
     code: CodeName | None,
     runs: str,
+    *,
+    unread: bool = False,
 ) -> Measure:
     """One measurement as the run judges it. A limit the test's own call gives wins over
     every entry, and what only ``measure`` records is never judged."""
@@ -311,6 +324,9 @@ def _measure(
         )
     elif not layers and in_part:
         found = _describe(sequence, MeasurementLimitConfig(characteristic=name), test_char, name)
+    elif not layers and unread and judged:
+        found = {"text": IN_TEST, "source": "test"}
+        notes.append(UNREAD)
     elif not layers:
         found = {"typed": True}
         if judged:
@@ -350,6 +366,7 @@ def _measure(
         line=line,
         judged=judged,
         own=own,
+        unread=found.get("text") == IN_TEST and not layers,
         notes=notes,
         below=below,
         below_part=[said.get("form") == "part" or said.get("source") == "part" for said in shown],
@@ -400,7 +417,7 @@ def _call_values(code: CodeName) -> dict[str, Any]:
     except ValidationError:
         limit = None  # the run refuses it, and says why
     values = _numbers(limit, "") if limit else {}
-    return {**(values or {"text": "in the test"}), "source": "test", "form": "call"}
+    return {**(values or {"text": IN_TEST}), "source": "test", "form": "call"}
 
 
 def _describe(sequence: Sequence, raw: Any, test_char: str | None, name: str) -> dict[str, Any]:
