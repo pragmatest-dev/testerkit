@@ -1,6 +1,6 @@
 # Stage 12 — Multi-site parallel testing
 
-The worked example for [tutorial Step 13](../../docs/tutorial/13-parallel-testing.md).
+The worked example for [Test several units at once](../../docs/fixtures/test-several-units.md).
 
 Two UUT positions on one bench, tested at the same time. Each position is
 a **site**. `fixtures/dual_site_bench.yaml` declares
@@ -12,8 +12,9 @@ that's what turns a bare `pytest` invocation into a parallel run: the
 each running the full test session against its own site — no test code
 change required to go from one UUT to two.
 
-See [docs/how-to/execution/multi-uut-testing.md](../../docs/how-to/execution/multi-uut-testing.md)
-for the full site model reference this example exercises.
+See [Sites](../../docs/fixtures/sites.md) for what a site is and
+[Shared instruments](../../docs/fixtures/shared-instruments.md) for how two sites
+take turns on one instrument.
 
 ## What's in here
 

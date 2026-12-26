@@ -638,7 +638,7 @@ def _create_starter_files(path: Path) -> list[str]:
             "#   2. testerkit station setup      — create a real station config\n"
             "#   3. Keep mock_config sections — they're used by --mock-instruments for CI\n"
             "#\n"
-            "# See: docs/tutorial/07-real-instruments.md\n\n"
+            "# See: testerkit docs show stations/set-up-a-station\n\n"
         )
         station_file.write_text(comment_header + dump_yaml(station_content))
         created_files.append("stations/starter.yaml")

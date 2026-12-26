@@ -107,7 +107,7 @@ concepts:
       data dir, multi-site knobs, profiles, and required operator inputs.
     model: testerkit.models.project.ProjectConfig
     authored_at: testerkit.yaml
-    docs: docs/reference/configuration.md
+    docs: docs/configuration/projects.md
     relationships:
       - { kind: declares,   target: profile_config }
       - { kind: declares,   target: multi_site_config }
@@ -133,7 +133,7 @@ concepts:
       overrides the sequence's steps by path. Selected by name.
     model: testerkit.models.project.ProfileConfig
     authored_at: testerkit.yaml (under profiles:)
-    docs: docs/concepts/data/sessions.md
+    docs: docs/profiles/profiles.md
     relationships:
       - { kind: references,        target: station_config }   # stations[]
       - { kind: references,        target: fixture_config }   # fixture binding
@@ -205,7 +205,7 @@ concepts:
       characteristics. ATML "UUT Description".
     model: testerkit.models.part.PartDefinition
     authored_at: parts/*.yaml | parts/{id}/spec.yaml
-    docs: docs/concepts/configuration/parts.md
+    docs: docs/parts/parts.md
     relationships:
       - { kind: exposes,             target: pin }
       - { kind: exposes,             target: signal_group }
@@ -242,7 +242,7 @@ concepts:
       instrument INPUT capabilities by direction flip.
     model: testerkit.models.part.PartCharacteristic
     authored_at: parts/*.yaml (under characteristics:)
-    docs: docs/concepts/configuration/capabilities.md
+    docs: docs/parts/characteristics.md
     relationships:
       - { kind: inherits_from, target: capability }
       - { kind: references,    target: pin }
@@ -255,7 +255,7 @@ concepts:
       socket.gethostname().
     model: testerkit.models.station.StationDefinition
     authored_at: stations/*.yaml
-    docs: docs/concepts/configuration/stations.md
+    docs: docs/stations/stations.md
     relationships:
       - { kind: equips,  target: station_instrument_config }
 
@@ -276,7 +276,7 @@ concepts:
       entries. Tier 1 of (catalog → asset → record).
     model: testerkit.models.catalog.InstrumentDefinition
     authored_at: instruments/**/*.yaml
-    docs: docs/reference/instruments/schema.md
+    docs: docs/stations/instrument-definitions.md
     relationships:
       - { kind: offers,  target: channel_topology }
       - { kind: offers,  target: attribute }
@@ -322,7 +322,7 @@ concepts:
       definitions this fixture can wire against.
     model: testerkit.models.test_config.FixtureDefinition
     authored_at: fixtures/*.yaml
-    docs: docs/concepts/configuration/fixtures.md
+    docs: docs/fixtures/fixtures.md
     relationships:
       - { kind: wires,  target: fixture_connection }
       - { kind: partitions_into,  target: fixture_site }
@@ -377,7 +377,7 @@ concepts:
       direction + signals/conditions/controls/attributes. ATML/IVI/
       IEEE 1641 lineage.
     model: testerkit.models.capability.Capability
-    docs: docs/concepts/configuration/capabilities.md
+    docs: docs/stations/capabilities.md
     relationships:
       - { kind: references, target: measurement_function }   # function: MeasurementFunction
       - { kind: references, target: direction }              # direction: Direction
@@ -463,7 +463,7 @@ concepts:
       tests:; function = leaf. Reserved keys at every level: runner,
       tests. Every other key is a typed TesterKit-marker sub-model.
     model: testerkit.models.test_config.TestEntry
-    docs: docs/concepts/execution/step-manifest.md
+    docs: docs/data/data-model.md
     relationships:
       - { kind: nests,  target: test_entry }                # recursive tests:
       - { kind: configures,  target: measurement_limit_config }  # limits:
@@ -567,7 +567,7 @@ concepts:
       joins use it as the parent key. No single Pydantic model — the
       lifecycle is bracketed by SessionStarted/SessionEnded events.
     model: null
-    docs: docs/concepts/data/sessions.md
+    docs: docs/data/sessions.md
     relationships:
       - { kind: contains, target: test_run }    # one or many (single-UUT vs multi-site)
       - { kind: emits,    target: session_started }
@@ -581,7 +581,7 @@ concepts:
       git context, operator, collected items, executed steps, custom
       metadata, and the final outcome.
     model: testerkit.data.models.TestRun
-    docs: docs/concepts/data/data-stores.md
+    docs: docs/runs/runs.md
     relationships:
       - { kind: stored_in,  target: run_store }
       - { kind: contains,   target: test_step }
@@ -643,7 +643,7 @@ concepts:
       Physical instance of a Part — serial, part_number, revision,
       lot_number. Created at run start from operator scan or CLI.
     model: testerkit.data.models.UUT
-    docs: docs/concepts/architecture-erd.md
+    docs: docs/runs/unit-identity.md
     relationships:
       - { kind: instance_of, target: part }
 
@@ -733,8 +733,8 @@ concepts:
       measurements. Backed by a long-lived daemon ingesting RunEnded
       cohorts into DuckDB-queryable parquet.
     model: testerkit.data.run_store.RunStore
-    docs: docs/concepts/data/data-stores.md
-    docs_extra: docs/reference/data/parquet-schema.md
+    docs: docs/data/data-stores.md
+    docs_extra: docs/reference/run-file.md
 
   - id: event_store
     category: store
@@ -742,7 +742,7 @@ concepts:
       Append-only parquet log of every emitted Event. The source of
       truth before materialization; subscribers tail it for live UI.
     model: testerkit.data.event_store.EventStore
-    docs: docs/concepts/data/event-log.md
+    docs: docs/data/events.md
 
   - id: channel_store
     category: store
@@ -750,7 +750,7 @@ concepts:
       Live waveform / streaming-data store served over Arrow Flight.
       Subscribers receive ChannelSample batches in real time.
     model: testerkit.data.channels.store.ChannelStore
-    docs: docs/concepts/data/flight-streaming.md
+    docs: docs/data/channels.md
 
 
 # =============================================================================

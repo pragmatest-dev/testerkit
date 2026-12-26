@@ -23,7 +23,7 @@ tests/test_example.py::test_rail_within_spec PASSED                      [100%]
 ============================== 1 passed in 0.06s ===============================
 ```
 
-The test passes against a mock instrument, with no station, part or hardware. The [tutorial](./docs/tutorial/index.md) adds one concept per step from this project.
+The test passes against a mock instrument, with no station, part or hardware. The [tutorial](./docs/get-started/tutorial/index.md) builds a project like this one step by step.
 
 **Or explore it without installing:** [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/pragmatest-dev/testerkit-starter) — a browser sandbox with mock instruments, the UI, analytics, and AI. Real instrument control needs a local install.
 
@@ -36,17 +36,17 @@ def test_rail_within_spec(dmm, verify) -> None:
     verify("v_rail", float(dmm.measure_dc_voltage()))
 ```
 
-`dmm` is a mock fixture from `tests/conftest.py`. `verify` comes from the TesterKit plugin for pytest: it records the measurement and checks it against the `v_rail` limit. `testerkit.yaml` sets `data_dir: data` and `mock_instruments: true`, so each run is a parquet file under `my_project/data/runs/runs/<date>/`. Add a station, part and fixture with `--tier bench`; see [Tiers](./docs/concepts/overview/tiers.md).
+`dmm` is a mock fixture from `tests/conftest.py`. `verify` comes from the TesterKit plugin for pytest: it records the measurement and checks it against the `v_rail` limit. `testerkit.yaml` sets `data_dir: data` and `mock_instruments: true`, so each run is a parquet file under `my_project/data/runs/runs/<date>/`. Add a station, part and fixture with `--tier bench`; see [the project tiers](./docs/get-started/quickstart.md#new-project).
 
 ## Learning path
 
 After the first test runs, the recommended progression:
 
-1. **[Tutorial](./docs/tutorial/index.md)** — Thirteen short chapters from a first test through continuous production monitoring. Read in order; each builds on the last.
+1. **[Tutorial](./docs/get-started/tutorial/index.md)** — Nine lessons from a plain pytest test to a production run on real instruments. Read in order; each adds one thing to the last.
 2. **[Examples](./examples/README.md)** — A seven-step learning chain (`01-vanilla` → `07-profiles`), each a diff off the last, plus five standalone topical examples (`08-waveform-evidence` → `12-parallel-sites`) covering evidence, streaming, artifacts, querying, and multi-site. Clone, run, modify.
-3. **[Concepts](./docs/concepts/index.md)** — Reference for the vocabulary: station, fixture, part, sequence, capability, vector.
+3. **[Glossary](./docs/reference/glossary.md)** — What each word means: station, fixture, part, sequence, capability, vector.
 
-When you're ready to leave mocks behind, [Real Instruments](./docs/tutorial/07-real-instruments.md) covers the transition.
+When you're ready to leave mocks behind, [Set up a station](./docs/stations/set-up-a-station.md) covers the transition.
 
 ```bash
 testerkit discover                 # scan for real instruments
@@ -145,9 +145,9 @@ testerkit setup <tool>             # AI tool integration
 
 ## Docs
 
-- [Quick start](./docs/tutorial/quickstart.md) — First project in 5 minutes
-- [Architecture overview](./docs/concepts/overview/architecture.md) — How things connect
-- [docs/](./docs/) — Tutorial, how-to, reference, concepts
+- [Quickstart](./docs/get-started/quickstart.md) — First project in 5 minutes
+- [Overview](./docs/get-started/index.md) — What TesterKit is and how things connect
+- [Reference](./docs/reference/index.md) — Every command, option, file and function
 
 ## License
 

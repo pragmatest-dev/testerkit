@@ -463,3 +463,19 @@ body {
   flex: 1;
   min-width: 0;
 }
+
+/* The docs tree: a column beside the page; on a phone, a Menu button above it. */
+.docs-tree { flex-shrink: 0; }
+.docs-nav { overflow-x: hidden; }
+/* one line per page: no gaps or tall headers inside the tree */
+.docs-nav .q-expansion-item__content { gap: 0; padding: 0 0 4px; }
+.docs-nav .q-expansion-item .q-item { min-height: 30px; padding-top: 0; padding-bottom: 0; }
+.docs-nav .q-expansion-item .q-item__section--side { padding-left: 4px; }
+.docs-menu { display: none; }
+
+@media (max-width: 760px) {
+  .docs-layout { flex-direction: column; }
+  .docs-menu { display: inline-flex; }
+  .docs-nav { display: none; position: static; height: auto; width: 100%; border-right: 0; }
+  .docs-nav.docs-nav-open { display: flex; }
+}

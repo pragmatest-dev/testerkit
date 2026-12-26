@@ -546,7 +546,6 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "pytest_plugin/xdist_workers.py": "the controller's own temporary worker lock files",
     "mcp/tools.py": "project file browsing",
     "ui/custom.py": "the project's own ui/*.py pages",
-    "ui/pages/docs/page.py": "shipped docs",
     "ui/shared/services.py": "test source files",
 }
 

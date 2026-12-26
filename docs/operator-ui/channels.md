@@ -1,0 +1,50 @@
+# Channels
+
+The Channels screen lists the recorded signals, such as the voltage a multimeter read, and plots each one, also while it is being recorded. Open it at `/channels`.
+
+![A table of voltage signals with the latest value, a small curve, the type, the instrument and the time of the last update](../_assets/operator-ui/channels.png)
+
+## Contents
+
+Each row is a [stream](../data/channels.md#stream-identity), one signal path. `dmm.dc_voltage · TP_VOUT @ left` is the multimeter's voltage at the pin `TP_VOUT`, for the site `left`. `@` is there only when several units were tested at once. Without a known pin, the instrument's role stands in its place, with the channel if it is known, as in `psu.voltage · psu`. A name alone is a signal that a test wrote itself. **Latest** is the last value, and **History** a small curve of the last samples. The list updates during a run.
+
+## Actions
+
+A click on a row opens the signal's page, with its details, a chart and a table of the samples. The word beside its name tells you if it is being recorded:
+
+| Word | Meaning |
+|---|---|
+| **live** | Samples are arriving. The chart follows them. |
+| **open** | The recording started while the page was open, but no sample arrived in the last few seconds. |
+| **closed** | The recording ended. |
+| **idle** | No sample in the last few seconds, and the page didn't see the recording start. It may still be going on. |
+
+**Time** and **Offset** set the X axis. **Offset** is the number of the sample, counted from the start of each session, which lays several recordings over each other.
+
+## Filters
+
+On the list: **Channel ID contains**, **Type** and **Instrument**. **Don't use Since (ISO) and Until (ISO) there:** the first hides nothing, and the second hides every signal. On a signal's page, **Since** and **Until** take a date. The address keeps them.
+
+## Command
+
+`testerkit channels` prints the samples of one signal:
+
+```text
+$ testerkit channels dmm.dc_voltage --last-n 2
+received_at               value       session_id
+------------------------  ----------  ------------------------------------
+2026-12-25T23:36:05-0700  3.29852411  333371e1-4d1f-4ffd-98f0-97853de75967
+2026-12-25T23:36:05-0700  3.29882946  333371e1-4d1f-4ffd-98f0-97853de75967
+```
+
+## Empty state
+
+- "No channels recorded yet." No test has saved a signal.
+- "No channels match the current filters."
+- An unknown name gives "Channel 'name' is not registered."
+
+## Related pages
+
+- [Channels](../data/channels.md): what a channel and a stream are.
+- [Read channel data](../data/read-channel-data.md): get the samples with a command or Python.
+- [Stream a signal](../tests/stream-a-signal.md): record one in a test.

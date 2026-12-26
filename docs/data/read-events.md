@@ -1,0 +1,101 @@
+# Read events
+
+List the [events](events.md) of a run or a session: in the operator UI, in the terminal, through an AI agent, or in Python. You need a project with at least one run. The output here comes from the [`08-waveform-evidence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/08-waveform-evidence), after `pytest --uut-serial SN001`.
+
+## Screen
+
+Start the operator UI in the project folder and open the address that the command prints:
+
+```bash
+testerkit serve
+```
+
+For one run, choose **Results**, open the run and choose its **Events** tab. The list includes the events of the session around the run, such as `session.started`:
+
+| Timestamp | Type | Role | Summary |
+|---|---|---|---|
+| 2026-12-25 20:28:39 | `run.started` | | SN001 |
+| 2026-12-25 20:28:41 | `channel.started` | | scope_step (V) |
+| 2026-12-25 20:28:41 | `test.measurement` | | rise_time_us = 11.0 (passed) |
+
+The screen and the command show local time; the Python output below is in UTC. Some rows are left out here. Click a row to see all the fields of the event.
+
+For all sessions together, choose **Events** in the sidebar. You can filter by event type, by role (the name of an instrument, such as `dmm`) and by start time. The screen shows the latest 100 events that match, oldest first. Raise **Limit** to see more. The address in the browser keeps the filters, so you can bookmark it.
+
+## Command
+
+`testerkit events` prints the latest 100 events, oldest first. Filter by session, event type, role or start time:
+
+```bash
+testerkit events --event-type test.measurement --since 1h
+```
+
+```text
+occurred_at               event_type        session_id                            run_id         outcome
+------------------------  ----------------  ------------------------------------  -------------  -------
+2026-12-25T22:37:45-0700  test.measurement  8cc298c4-e787-4d05-8753-571eeb081b56  b6af69b2-5e15  passed
+2026-12-25T22:37:45-0700  test.measurement  8cc298c4-e787-4d05-8753-571eeb081b56  b6af69b2-5e15  passed
+```
+
+The table has only the main fields. `--json` prints them all, such as a measurement's name and value.
+
+## Agent tool
+
+An AI agent [connected to TesterKit](../ai-agents/connect-an-agent.md) reads events with the tool `testerkit_events`. It filters by session, not by run. The agent finds the session ID in the `session_id` field that `testerkit_runs` gives for the run, and passes it on:
+
+```json
+{
+  "session_id": "4c986301-709a-46d0-aa2e-dbf140265449",
+  "event_type": "test.measurement"
+}
+```
+
+The answer has the matching events under `events` and their number under `count`. Without a `limit`, it has the latest 100. If `count` is 100, set a higher `limit`.
+
+The [HTTP API](../reference/http-api.md) has the same filters at `/api/events`.
+
+## Python
+
+`queries.RunsQuery` finds the run, and `queries.EventStore` reads its events. Run this in the project folder:
+
+```python
+# list_events.py
+from testerkit import queries
+
+with queries.RunsQuery() as runs:
+    run = runs.list_recent(limit=1)[0]
+store = queries.EventStore()
+
+for event in store.events(session_id=run.session_id):
+    print(event["occurred_at"][11:19], event["event_type"])
+
+for event in store.events(run_id=run.run_id, event_type="test.measurement"):
+    print(event["measurement_name"], event["value"], event["unit"], event["outcome"])
+```
+
+```text
+03:28:32 session.started
+03:28:39 run.started
+03:28:39 test.steps_discovered
+03:28:39 test.step_started
+03:28:41 channel.started
+03:28:41 test.observation
+03:28:41 test.measurement
+03:28:41 test.measurement
+03:28:41 test.step_ended
+03:28:41 run.ended
+03:28:41 channel.ended
+03:28:41 session.ended
+03:28:42 run.materialized
+rise_time_us 11.0 us passed
+overshoot_v 0.038757089961574565 V passed
+```
+
+Each event is a dictionary. Its times are text in UTC. Events come in the order they were recorded, oldest first. `limit` keeps the latest ones; without it you get every match.
+
+With `run_id` you get only the events that carry the run's ID. The first loop uses `session_id`, which also gives the start and end of the session.
+
+## Related pages
+
+- [Query API](../reference/python-queries.md): every filter of `EventStore.events`.
+- [Event types](../reference/event-types.md): the fields of each event.

@@ -89,7 +89,7 @@ supplies an identity value, and the serial is never offered from a previous run.
 
 When a run uses a sequence (`pytest --sequence <id>`), the same entries go under
 `prompts:` at the top of `sequences/<id>.yaml` or on a step, so an operator can
-edit the wording without code (`testerkit docs show how-to/execution/sequences`).
+edit the wording without code (`testerkit docs show tests/ask-the-operator`).
 
 A run you start with the `testerkit_run` MCP tool asks its questions of you, the agent
 (any run's open questions show, whoever started it): poll `testerkit_dialogs`
@@ -101,8 +101,8 @@ mock instruments (`agent_answers_allowed` on the question),
 else it ignores it and the question stays open. Give a `required_inputs:` value up front with `testerkit_run`'s
 `inputs`.
 
-Depth: `testerkit docs show how-to/execution/operator-prompts` — the three
-prompt types, marker-scope rules, and message-wording guidance in full.
+Depth: `testerkit docs show tests/prompts` — the three prompt types, prompts in a
+test or a sequence, judged answers and waiting.
 Hung/timed-out prompts in CI are a `testerkit-debug` triage case
 (`TESTERKIT_AUTO_CONFIRM` unset; under `CI` the run stops naming it).
 
@@ -174,8 +174,8 @@ if station.channel_store:
     bind_channel_store(station.channel_store)   # once, at app startup
 ```
 
-Depth: `testerkit docs show how-to/execution/custom-operator-ui` — full
-step-by-step including reading channel data outside a page context.
+Depth: `testerkit docs show operator-ui/custom-pages` — the page file, live data,
+the shared layout and load errors.
 
 ## 3. Standalone interactive bench control (no pytest)
 

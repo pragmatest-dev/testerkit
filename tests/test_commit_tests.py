@@ -38,8 +38,18 @@ def test_a_changed_script_runs_the_tests_that_name_its_file() -> None:
     assert commit_tests.chosen_tests(["scripts/gen_docs.py"], tests) == ["tests/test_gen.py"]
 
 
+def test_a_changed_page_skill_or_agent_brief_runs_the_docs_test() -> None:
+    tests = {**_TESTS, commit_tests.DOCS_TEST: "the docs test\n"}
+    for path in (
+        "docs/limits/limits.md",
+        "src/testerkit/skills/testerkit-profiles/SKILL.md",
+        ".claude/agents/docs-writer.md",
+    ):
+        assert commit_tests.chosen_tests([path], tests) == [commit_tests.DOCS_TEST]
+
+
 def test_a_change_no_test_names_runs_nothing() -> None:
-    assert commit_tests.chosen_tests(["docs/index.md", "src/testerkit/ui/app.py"], _TESTS) == []
+    assert commit_tests.chosen_tests(["README.md", "src/testerkit/ui/app.py"], _TESTS) == []
 
 
 def test_the_full_suite_runs_for_a_merge_into_main_or_when_asked() -> None:

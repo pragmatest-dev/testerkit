@@ -1,0 +1,66 @@
+# configuration/setting-precedence
+Checked: 7ae39de0
+Code:
+- examples/03-inline-limits (tests/test_rail.py, conftest.py)
+- src/testerkit/execution/sequence.py
+- src/testerkit/execution/profile_steps.py
+- src/testerkit/execution/profiles.py
+- src/testerkit/execution/run_scope.py
+- src/testerkit/execution/sidecar.py
+- src/testerkit/execution/verify.py
+- src/testerkit/models/sequence.py
+- src/testerkit/models/project.py
+- src/testerkit/models/capability.py
+- src/testerkit/models/test_config.py
+- src/testerkit/pytest_plugin/__init__.py
+- src/testerkit/pytest_plugin/hooks.py
+- src/testerkit/pytest_plugin/helpers.py
+- src/testerkit/pytest_plugin/markers.py
+- src/testerkit/pytest_plugin/autouse.py
+- src/testerkit/pytest_plugin/step_code.py
+- src/testerkit/store.py
+- src/testerkit/api/config_lists.py
+- src/testerkit/cli/profile.py
+- src/testerkit/cli/runs.py
+- src/testerkit/ui/pages/profiles/detail.py
+Decisions: Y79, Y218 (76), Y218 (94), Y218 (96), Y218 (193), Y209, Y111, Y74, Y94, Y118, Y120, Y34, S1, S2
+Claims:
+- "a sequence or a profile can change a setting without an edit to the test": S1, S2; src/testerkit/models/sequence.py, SequenceStep; src/testerkit/models/project.py, ProfileConfig
+- the order marker, top of the sequence, step, profile's entry: src/testerkit/execution/sequence.py, effective_step; src/testerkit/execution/profile_steps.py, override_step
+- the top of the profile as a default, only for on_fail, on_error and timeout_seconds, before the step: src/testerkit/execution/sequence.py, cascade; src/testerkit/models/project.py, ProfileConfig (no limits, mocks or retry at the top)
+- "A profile without a sequence names tests instead of steps, and replaces their markers' settings": src/testerkit/execution/profile_steps.py, discovered_entry, discovered_replaced; src/testerkit/pytest_plugin/markers.py, replace_code_markers
+- "No TesterKit command line option states a setting of a single step": src/testerkit/pytest_plugin/hooks.py, pytest_addoption (every option read)
+- "replace a setting of the whole run, as --mock-instruments does with mock_instruments": src/testerkit/pytest_plugin/helpers.py, mocks_active
+- "the top of a profile can replace the default values of the sequence's parameters", "A step with its own on_fail keeps it": src/testerkit/execution/sequence.py, cascade; src/testerkit/execution/profile_steps.py, apply_profile_interface (params)
+- "the three settings at the top of the profile apply inside the call. The calling sequence's defaults don't": Y111, Y209; src/testerkit/pytest_plugin/hooks.py, _policy_of
+- "the calling step can set the called sequence's parameters": src/testerkit/execution/sequence.py, effective_step (values over params)
+- "replaces the whole entry of the same name", "Every other setting is replaced whole": src/testerkit/store.py, merge_definition; src/testerkit/execution/sequence.py, _KEYED_MAPS; auto_answers of a marker: src/testerkit/pytest_plugin/__init__.py, prompt
+- "one that nobody wrote": Y79; "a reading of 0 V would pass": a limit with only a high, src/testerkit/models/test_config.py, Limit
+- a fixed value against a sweep, parametrize for other arguments: src/testerkit/execution/sequence.py, resolve_names
+- "removes the limit", "saved without being judged": src/testerkit/execution/verify.py, _perform_verify
+- "null removes only an entry from the marker or the top of the sequence", "the run stops before the first test": src/testerkit/store.py, merge_definition; a step's own entry is gone before the merge: src/testerkit/execution/profile_steps.py, override_step
+- "marks: [] leaves the test's own pytest markers": src/testerkit/pytest_plugin/hooks.py, _apply_step_config
+- "sweeps there repeats the whole sequence, and params declares its parameters": src/testerkit/execution/sequence.py, _layer, sequence_passes; src/testerkit/models/sequence.py, SequenceConfig
+- null brings back the default: src/testerkit/execution/sequence.py, cascade, stated_fields (retry)
+- "A limit written inside a verify call applies over all of these", the limit of the part "applies by itself only when": src/testerkit/execution/run_scope.py, _resolve_measurement_limit
+- bands: Y34; src/testerkit/models/capability.py, select_band. Asset addresses: configuration/definitions-and-assets
+- "shows where each limit comes from", "Neither lists a limit that only a marker or a verify call states": src/testerkit/api/config_lists.py, profile_detail, _step_view, _assume_code; src/testerkit/ui/pages/profiles/detail.py
+- not on the page: the old log's exception "tighter guardband wins" has no code; guardband_pct is a field of a limit and is replaced with it (src/testerkit/execution/sidecar.py)
+Runs (copies of examples 03 and 05, instruments simulated):
+- null under limits with nothing to remove: testerkit validate accepts it (#255)
+- the page's files; pytest, --sequence rail, --test-profile tight: limits 3.2 to 3.4, 3.25 to 3.35, 3.28 to 3.32; testerkit show and testerkit profile show tight --json: the output on the page
+- tight with only {high: 3.32}: limit <= 3.32, no unit
+- the top of the sequence against a marker: the sequence's limit; a module marker against the test's own: the test's own
+- on_fail: stop at the top of the sequence, continue at the top of the profile: continues; stop on the step: stops; continue in the profile's entry: continues; the same inside a call; the caller's own on_fail: no effect inside the call
+- timeout_seconds of the step against the top of the profile: the step's
+- a call: default of the param, the caller's value, the profile's entry for the call, and for the step inside: each replaces the one before
+- mocks: a step with one entry, or [], drops the marker's; sweeps and sweeps: [] the same
+- a param in a step against a marker's sweep, a sweep in a step against a marker's param, a profile's param against a step's sweep, both in one step: as on the page
+- parametrize a, step sweeps b: both apply; step states a: parametrize is replaced
+- null: over a marker's or the sequence top's limit, param and prompt: removed; only in the step, only in the part, or nowhere: ConfigError at collection; in a profile without a sequence: no error
+- null for retry, on_fail (step and top of the profile) and timeout_seconds: no retry, continue, no timeout
+- limit= in verify with a step's limit and a profile's null: the limit in verify
+- a characteristic with the reading's name: judged by the part; with a marker's limit for that name: the marker's
+- two bands, one inside the other, in both orders: the inner one
+- mock_instruments: profile over testerkit.yaml, environment variable over the profile, option over the variable
+- profile show with a limit only in the marker: no limit listed

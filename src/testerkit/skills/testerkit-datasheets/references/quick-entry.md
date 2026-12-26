@@ -76,9 +76,9 @@ testerkit_project(action="new", type="instrument", id="<NAME>", template="<templ
 
 If the command fails with "the instrument definition already exists", `instruments/<NAME>.yaml` is already there: pass a different `NAME`, or use the existing file. The command never overwrites.
 
-A variant definition (an option code on a base instrument) can name a `base:` definition inside the project's `instruments/` folder, only there. A quick entry does not set `base:`; for variants see `testerkit_project(action="read", path="docs:reference/instruments/schema")`, section "Variants (option codes)".
+A variant definition (an option code on a base instrument) can name a `base:` definition inside the project's `instruments/` folder, only there. A quick entry does not set `base:`; for `base:` see `testerkit_project(action="read", path="docs:configuration/base-definitions")`.
 
-If the instrument's type is not one of these six (a spectrum analyzer, DAQ, LCR meter, counter, power meter and so on), there is no template. Write step 2.2's YAML with that type's canonical name, taken from the `InstrumentType` list (`testerkit_project(action="read", path="docs:reference/data/models")`), and use the channel and capability shapes from the instrument schema reference (`testerkit_project(action="read", path="docs:reference/instruments/schema")`). If you are not confident about the type's capabilities, recommend the catalog pipeline and stop.
+If the instrument's type is not one of these six (a spectrum analyzer, DAQ, LCR meter, counter, power meter and so on), there is no template. Write step 2.2's YAML with that type's canonical name, taken from the `InstrumentType` list (`testerkit_project(action="read", path="docs:reference/value-lists")`), and use the channel and capability shapes from the instrument schema reference (`testerkit_project(action="read", path="docs:reference/instrument-file")`). If you are not confident about the type's capabilities, recommend the catalog pipeline and stop.
 </step>
 
 <step id="2.2">
@@ -100,7 +100,7 @@ capabilities:
   # Include function, direction, signals with ranges
 ```
 
-Each `capabilities:` entry has `function`, `direction` and `signals` (a range per signal, with a unit); the full shape, the allowed `function` values (the `MeasurementFunction` list) and the `channels:` shape are in `testerkit_project(action="read", path="docs:reference/instruments/schema")`, sections "Capabilities", "MeasurementFunction enum" and "Channel topology". Follow that page when you write the entries; a made-up `function` name fails to load.
+Each `capabilities:` entry has `function`, `direction` and `signals` (a range per signal, with a unit); the full shape and the `channels:` shape are in `testerkit_project(action="read", path="docs:reference/instrument-file")`, sections "Capabilities" and "Channels", and the allowed `function` values in `testerkit_project(action="read", path="docs:reference/value-lists")`, section "Functions". Follow that page when you write the entries; a made-up `function` name fails to load.
 
 Key rules for quick entries:
 - Quote `model`: a model that is all digits (a Keithley "2400") fails to load unquoted
@@ -168,7 +168,7 @@ to ensure accurate specifications.
 
 <see_also>
 - `../SKILL.md` - routing between the pipelines
-- `testerkit_project(action="read", path="docs:reference/instruments/schema")` - the definition YAML shape
-- `testerkit_project(action="read", path="docs:reference/instruments/cookbook")` - worked recipes
+- `testerkit_project(action="read", path="docs:reference/instrument-file")` - the definition YAML shape
+- `testerkit_project(action="read", path="docs:reference/capability-cookbook")` - worked recipes
 - the `testerkit-stations` skill - how a station uses the definition
 </see_also>

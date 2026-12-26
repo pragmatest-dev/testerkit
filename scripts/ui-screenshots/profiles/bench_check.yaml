@@ -1,0 +1,5 @@
+# The rail check with an operator at the bench.
+sequence: bench_check
+test_phase: development
+stations: [bench_01]
+fixture: buck_3v3_bench

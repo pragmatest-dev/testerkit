@@ -26,3 +26,10 @@ the kind like any other file, the inline file is deleted after the run, and a pr
 run's `git_commit` and its `-dirty` mark, and by the `files_committed` setting. *Why (owner):* tests
 can be large, and they are not a run's configuration. An opt-in copy of a run's test files through
 the files store is a later feature (ROADMAP).
+
+**Y272 – TesterKit 0.8.0 supports upgrades from 0.7.0 on, not from older versions.** Results saved by
+0.7.0 or newer open in 0.8.0. Settings files are not converted: `testerkit validate` and an upgrade
+guide say what to change, and the user commits it. *Why (owner):* "Configs are easy, we just need to
+give guidance or run tools against existing and they can do change commits." Nobody can repair saved
+results by hand. Replaces Y71 and the part of Y52 that refuses older data, from 0.7.0 on. Not built
+yet: #295.

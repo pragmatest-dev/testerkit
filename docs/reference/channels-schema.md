@@ -1,0 +1,71 @@
+# Channel file
+
+TesterKit saves the samples of a [channel](../data/channels.md), a named signal over time, in [Arrow](https://arrow.apache.org/docs/python/ipc.html) files, a table format that many programs and languages can read. To get samples without opening files, use [the command or the Python function](../data/read-channel-data.md).
+
+## File name
+
+```text
+data/channels/2026-12-26/dmm.dc_voltage~0ad485d8_38ac5060.arrow
+```
+
+| Part | What it is |
+|---|---|
+| `data` | the project's [data directory](../data/data-directory.md) |
+| `2026-12-26` | the date in UTC |
+| `dmm.dc_voltage` | the name of the channel |
+| `~0ad485d8` | a code for the instrument, its channel and the pin, which [tells streams of one name apart](../data/channels.md#stream-identity); missing when no wiring is known |
+| `38ac5060` | the start of the [session](../data/sessions.md) ID |
+
+A long signal is split into several files. The later ones have a number at the end, such as `_001`. By default, a file is closed after 100 samples or 1 second; [`channels.writer_flush_threshold` and `channels.writer_flush_interval`](../data/storage-settings.md#channel-settings) change that.
+
+## Columns
+
+One row is one sample.
+
+| Column | Type | What it holds |
+|---|---|---|
+| `received_at` | time in UTC, microseconds | when TesterKit got the sample |
+| `sampled_at` | time in UTC, microseconds | when the instrument took it; empty if not known |
+| `value` | depends on the kind | the sample |
+| `sample_interval` | double | seconds between the values of an array; only in files of arrays |
+| `source_method` | text | what made the sample: the driver's method, such as `measure_dc_voltage`, the name of a setting, `observe` or `stream` |
+| `session_id` | text | the session |
+| `sample_offset` | int64 | the position in the signal, from 0 |
+
+The file's metadata has the version of this layout, `schema_version`, and `testerkit.channel_descriptor`, a JSON text with the name, the unit, the instrument, its channel, the pin and the site.
+
+This script reads one file with [PyArrow](https://arrow.apache.org/docs/python/ipc.html), which is installed with TesterKit. Run it in the project folder:
+
+```python
+# scripts/read_channel_file.py
+from pathlib import Path
+
+import pyarrow as pa
+
+path = sorted(Path("data/channels").glob("*/dmm.dc_voltage*.arrow"))[0]
+
+with pa.ipc.open_stream(path) as reader:
+    table = reader.read_all()
+
+for row in table.slice(0, 2).to_pylist():
+    print(row["sample_offset"], row["value"], row["source_method"])
+```
+
+```text
+0 3.31 measure_dc_voltage
+1 3.31 measure_dc_voltage
+```
+
+## Kinds
+
+The [kind](../data/channels.md#sample-kinds) of the signal decides the type of `value`:
+
+| Kind | Column |
+|---|---|
+| number | `value`: double or int64 |
+| bool | `value`: bool |
+| text | `value`: string |
+| array | `value`: a list of one of these types, and `sample_interval` |
+| record | no `value`; one column for each named value |
+
+The first sample fixes the type for the session.

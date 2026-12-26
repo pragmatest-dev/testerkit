@@ -36,7 +36,7 @@ the outputs lane.
 `context` is the one fixture for recording at every level: `context.configure(name,
 value)` records an input and `context.observe(name, value)` an output on the record
 you are in (step or vector). `level="run"` is the only other value and writes the run
-record. Run-level values use `context` with `level="run"`. Depth: `how-to/execution/test-context`.
+record. Run-level values use `context` with `level="run"`. Depth: `tests/inputs-and-outputs`.
 
 ## 2. Write the smallest test — zero config
 
@@ -88,7 +88,7 @@ Climb only as far as the request needs — stop at the lowest rung that works:
 
 A sequence lists the tests a run executes as steps; each step carries its own
 `limits`, `sweeps`, `params`, `mocks`, `retry`, `prompts`. The tests stay plain
-pytest functions. Depth: `testerkit docs show how-to/execution/sequences`.
+pytest functions. Depth: `testerkit docs show sequences/write-a-sequence`.
 
 **Flow in a sequence** (all YAML, no test code): a step is `test:`, `action:` (code that
 does something and is not meant to judge; same keys as `test:` except `limits:`),
@@ -112,8 +112,8 @@ interrupted once: its `finally:` blocks run to their end with no second limit, s
 have a limit belongs in a `cleanup:` step with its own `timeout_seconds`. A call step
 and a prompt step refuse it, and `marks: [{timeout: N}]` is refused.
 `pytest --sequence <id> --auto-confirm` runs prompt steps without an operator, using
-each prompt's `auto_answer:` stand-in, in `development` only. Pages: `how-to/execution/sequences` (Flow control, Call another
-sequence), `how-to/execution/operator-prompts`.
+each prompt's `auto_answer:` stand-in, in `development` only. Pages: `sequences/control-the-flow`,
+`sequences/called-sequences`, `tests/automatic-answers`.
 
 A **call step** (`sequence: <id>`) carries only `name`, `description`, `on_fail`,
 `on_error`, `requires`, `params`, `sweeps` and `roles`. `params:`/`sweeps:` keys must be params
@@ -171,7 +171,7 @@ def test_line_reg(verify, vin): ...
 or `@pytest.mark.testerkit_sweeps([{"vin": [4.5, 5.0, 5.5]}])`. Inner looping (the `vectors`
 fixture inside the body) is an optimization for expensive setup — teach outer first.
 Operator-editable sweeps go in a sequence step: `sweeps: [{vin: [4.5, 5.0, 5.5]}]`
-(see `how-to/execution/sequences`).
+(see `tests/sweeps`).
 
 ## 6. Run it, then validate
 
@@ -211,12 +211,12 @@ instruments that agree with each other do not rule the bench out. So:
 ## Deeper
 Read the docs:
 ```bash
-testerkit docs show concepts/overview/tiers
-testerkit docs show how-to/execution/writing-tests
-testerkit docs show how-to/execution/limits
-testerkit docs show how-to/execution/sequences
-testerkit docs show how-to/execution/spec-driven-testing
-testerkit docs show how-to/execution/test-context
+testerkit docs show get-started/tutorial/index
+testerkit docs show tests/write-a-test
+testerkit docs show limits/set-a-limit
+testerkit docs show sequences/write-a-sequence
+testerkit docs show limits/derive-limits
+testerkit docs show tests/context
 ```
 Sibling skills: `testerkit-mocks`, `testerkit-stations`, `testerkit-parts`, `testerkit-profiles`,
 `testerkit-sites`, `testerkit-capture`, `testerkit-data`, `testerkit-analysis`, `testerkit-debug`, `testerkit-interactive`.

@@ -1,0 +1,66 @@
+# Process capability
+
+Process capability compares how much a reading varies from unit to unit with the room its limits leave. TesterKit calculates Ppk and Pp: a Ppk of 1 means that the average is three standard deviations away from the nearer limit.
+
+Yield changes only when a unit fails. Ppk falls as the readings spread or move towards a limit, also while every unit still passes.
+
+## Definition
+
+The standard deviation, sigma, is that of all readings together.
+
+- **[Ppk](https://en.wikipedia.org/wiki/Process_performance_index):** the distance from the average to the nearer limit, divided by 3 sigma. With only one limit, that limit is used.
+- **Pp:** the distance between the limits, divided by 6 sigma. It ignores where the average is, and needs both limits.
+
+Cpk is a different number: it uses the variation inside small groups of readings. TesterKit doesn't calculate it.
+
+## Counted runs
+
+Ppk uses every reading that is a number, also from failed runs, [retries](../tests/retries.md), retests and runs that haven't ended.
+
+Readings go into one row if they have the same part, station, measurement name, [characteristic](../parts/characteristics.md), pin and limits. A characteristic is the property of the part that was measured. A row needs at least 10 readings, or as many as you set with `--min-samples`. A measurement with fewer isn't in the table, even if it failed.
+
+## Example
+
+These are the ten boards from [Yield](yield.md#example). `v_rail` has 12 readings with the limits 3.2 and 3.4 V. Their average is 3.2949 V and sigma is 0.0400 V.
+
+- To the low limit: (3.2949 − 3.2) / (3 × 0.0400) = 0.79
+- To the high limit: (3.4 − 3.2949) / (3 × 0.0400) = 0.88
+- Pp: (3.4 − 3.2) / (6 × 0.0400) = 0.83
+
+Ppk is the smaller of the first two, 0.79:
+
+```text
+$ testerkit metrics ppk --test-phase production
+Measurement              Characteristic   Pin            N       Mean      Sigma     Ppk      Pp
+-----------------------------------------------------------------------------------------------
+ripple                   -                -             11    36.4273     7.3870   0.612     N/A
+v_rail                   -                -             12     3.2949     0.0400   0.790   0.833
+i_idle                   -                -             11    12.1727     0.2533   3.720     N/A
+```
+
+The lowest Ppk comes first. `ripple` is in mV with a high limit of 50 mV, and `i_idle` is the idle current in mA with a high limit of 15 mA. Without a low limit they have no Pp.
+
+## Interpretation
+
+**The Metrics screen colors Ppk** green from 1.33, orange from 1.0 and red below. The color doesn't consider the number of readings, so check `N` first.
+
+**Ppk far below Pp means that the average is off center.** Here they are close, so centering the average would change little.
+
+**One reading can decide the number.** The failed 3.17 V reading of SN004 causes most of the spread of `v_rail`. Look at the readings in [Explore measurements](explore-measurements.md) and find out why it happened. It belongs in the Ppk unless you have shown that the measurement was wrong.
+
+**10 readings are few.** The [NIST handbook](https://www.itl.nist.gov/div898/handbook/pmc/section1/pmc16.htm) gives about 50 independent readings as large enough. Readings of the same board aren't independent.
+
+**Different conditions are mixed.** If a [sweep](../tests/sweeps.md) measures `v_rail` at three input voltages, all readings go into one row, and the difference between the voltages counts as variation. So do readings with the same name in different steps. Explore measurements keeps conditions apart.
+
+**`N/A` for Ppk** means that there is no limit or that all readings are equal.
+
+## Screens and commands
+
+- **Command line:** `testerkit metrics ppk`. `--json` adds the part, station and limits of each row.
+- **[Metrics screen](../operator-ui/metrics.md):** the **Ppk** tab lists the 15 lowest, always with at least 10 readings.
+- **[HTTP API](../reference/http-api.md):** `GET /api/metrics/ppk`.
+
+## Related pages
+
+- [Metric definitions](../reference/metric-definitions.md#capability): the formulas.
+- [Guardbands](../limits/guardbands.md): limits tighter than the specification.

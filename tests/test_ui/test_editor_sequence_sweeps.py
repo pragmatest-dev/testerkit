@@ -324,7 +324,8 @@ def _examples() -> list[tuple[str, list[dict[str, Any]]]]:
 
 def test_the_page_counts_every_example_sweep_as_a_run_does(tmp_path: Path) -> None:
     examples = _examples()
-    assert len(examples) > 30
+    # Both places still give examples, so an extraction that finds nothing fails here.
+    assert {source.split("/")[0] for source, _ in examples} == {"docs", "examples"}
     tests, steps = [], []
     for at, (_, layers) in enumerate(examples):
         names = ", ".join(name for layer in layers for name in layer)
