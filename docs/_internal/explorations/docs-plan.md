@@ -34,7 +34,7 @@ The writer finishes a page completely before starting the next one.
 9. **Fix, then review again** until a review finds no error. The second review covers the sentences that changed and what they touch; it is a full one when the page's structure changed. A sentence that is only removed needs no review.
 10. **Commit** the page with its sources file. One page, one commit.
 
-**Links and front matter.** Link to a page by its address in the structure with `.md`, also when it isn't written yet. Leave out front matter until the viewer reads it (Mechanics); the kind and the question stand in the contract.
+**Links and front matter.** Link to a page by its address in the structure with `.md`, also when it isn't written yet: the docs test accepts the addresses in `tests/docs_planned_pages.txt` and no others. Leave out front matter until the viewer reads it (Mechanics); the kind and the question stand in the contract.
 
 If the third accuracy review still finds errors, stop that page, report it and go on.
 
@@ -54,7 +54,7 @@ The writer fixes what it finds, one page at a time, and each page that changed a
 
 1. The coverage check in section 5 of the structure is run against the code again: every setting, fixture, marker, option, command, screen, route and tool has a home.
 2. One reader follows the route of a new test engineer, from the Overview through the Quickstart and the lessons, in an empty folder.
-3. The docs tests run, then the full suite, once.
+3. `tests/docs_planned_pages.txt` is deleted, so every link must lead to a page. The docs tests run, then the full suite, once.
 4. The owner says when it is merged. Merging to `main` publishes the pages.
 
 ## Lanes
