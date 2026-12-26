@@ -26,7 +26,7 @@ def test_docs_list_and_show_know_a_topic_folder() -> None:
 
 def test_docs_show_finds_a_page_that_has_moved() -> None:
     shown = CliRunner().invoke(main, ["docs", "show", "concepts/data/three-verbs"])
-    assert shown.exit_code == 0 and shown.output.startswith("# Measurements")
+    assert shown.exit_code == 0 and shown.output.startswith("# Record a value")
 
 
 def test_docs_show_follows_the_redirects(monkeypatch: pytest.MonkeyPatch) -> None:

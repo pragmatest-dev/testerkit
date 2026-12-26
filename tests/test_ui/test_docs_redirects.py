@@ -28,8 +28,8 @@ def test_every_shipped_page_is_in_the_sidebar_or_leads_to_one_that_is() -> None:
 @pytest.mark.parametrize(
     ("files", "moved"),
     [
-        (["tests/measurements"], True),  # old file gone, new page written
-        (["concepts/data/three-verbs", "tests/measurements"], False),  # old page still there
+        (["tests/record-a-value"], True),  # old file gone, new page written
+        (["concepts/data/three-verbs", "tests/record-a-value"], False),  # old page still there
         ([], False),  # new page not written yet
     ],
 )
@@ -44,4 +44,4 @@ def test_the_viewer_redirects_only_from_a_gone_page_to_a_written_one(
     response = page._moved("concepts/data/three-verbs")
     assert isinstance(response, RedirectResponse) is moved
     if response:
-        assert response.headers["location"] == "/docs/tests/measurements"
+        assert response.headers["location"] == "/docs/tests/record-a-value"
