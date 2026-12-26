@@ -1,4 +1,4 @@
 """Sequence pages — the list."""
 
 # Import pages to register routes
-from testerkit.ui.pages.sequences import list  # noqa: F401
+from testerkit.ui.pages.sequences import editor, list  # noqa: F401

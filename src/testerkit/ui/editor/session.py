@@ -6,10 +6,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from nicegui import app, background_tasks, context, run, ui
 
-from testerkit.editing import EditorProblem, Workspace
+from testerkit.editing import Workspace
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ def mark_unsaved(unsaved: bool) -> None:
 
 
 class Problems:
-    """Runs ``Workspace.problems`` in a worker thread after changes.
+    """Runs ``Workspace.problems``, or ``ask``, in a worker thread after changes.
 
     One check runs at a time; an answer that a newer change has passed is dropped.
     ``found`` is called with the latest answer, ``failed`` when the check itself broke.
@@ -70,10 +71,12 @@ class Problems:
         self,
         workspace: Workspace,
         parent: ui.element,
-        found: Callable[[list[EditorProblem]], None],
+        found: Callable[[Any], None],
         failed: Callable[[str], None],
+        ask: Callable[[], Any] | None = None,
     ) -> None:
-        self._workspace, self._parent = workspace, parent
+        self._parent = parent
+        self._ask = ask or workspace.problems
         self._found, self._failed = found, failed
         self._asked = 0
         self._running = False
@@ -89,7 +92,7 @@ class Problems:
             while True:
                 asked = self._asked
                 try:
-                    problems = await run.io_bound(self._workspace.problems)
+                    problems = await run.io_bound(self._ask)
                 except Exception as exc:  # a broken project must not stop the editor
                     logger.exception("checking the unsaved changes failed")
                     problems, error = None, str(exc)

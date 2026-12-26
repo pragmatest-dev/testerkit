@@ -17,6 +17,11 @@ _PATHS = {
     "station": '<path d="M2 13h12M3 13V8h4v5M9 13V4h4v9M4.5 10h1M10.5 6.5h1"/>',
     "instrument": '<path d="M2.5 2v11.5H14"/><path d="M2.5 5H8c3 0 3 3 3 8.5"/>',
     "asset": '<path d="M2 4h12v10H2zM2 7h12M5 2v3M11 2v3"/>',
+    "sequence": '<path d="M2 3.5h7M5 8h9M5 12.5h9M2.5 3.5v9H5"/>',
+    "test": '<path d="M2 3h12M2 13h12"/><path d="M2 9.5l3-2 2.5 2.2 3-4L14 8"/>',
+    "action": '<path d="M9 2 4 9h3.6L7 14l5-7H8.4z"/>',
+    "call": '<path d="M2 3.5h7M5 8h9M5 12.5h9M2.5 3.5v9H5"/>',
+    "prompt": '<path d="M2 3h12v8H8.5L5 14v-3H2z"/>',
 }
 
 

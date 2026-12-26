@@ -168,6 +168,9 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
 - 2026-12-26: packages 1 and 2 built. The editors read test and driver files and never run them; `validate`
   and pytest share the argument and sweep-name rules; vector counts are a model. An argument that nothing
   explains is a warning, worded as what was looked for, and a value from the default profile counts.
+- 2026-12-26: package 3 built: `/sequences/{id}/edit` opens, shows, edits properties and saves. The kit
+  gained a folding heading, a picker of several names, a page hook for the whole check result, and no New
+  button for a kind that cannot fill a new file.
 
 ## Log
 

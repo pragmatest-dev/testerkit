@@ -1,12 +1,13 @@
 # Sequences
 
-**URL:** `/sequences`
+**URLs:** `/sequences` (list), `/sequences/{id}/edit` (the sequence editor)
 
 A [sequence](../../concepts/execution/sequences.md) is a standalone YAML file under
 `sequences/`: the ordered steps of a test, the parameters they share and the limits they
-use. The Sequences page lists the sequence files of the project. It is read-only and has no
-detail page: rows are not clickable. To change a sequence, edit its YAML file; the run
-reads the file when it starts, and the page rescans the files on every load.
+use. The Sequences page lists the sequence files of the project, and a click on a row opens
+it in the [editor](#editor--sequencesidedit). The editor changes the same files, so you can
+use it or a text editor. A run reads the file when it starts, and the list rescans the
+files on every load.
 
 Reach it from the sidebar's **Sequences** entry (CONFIGURATION, between
 [Tests](tests.md) and [Profiles](profiles.md)).
@@ -56,6 +57,42 @@ When the project has no sequence files, the page shows a card instead of the tab
 > Add a sequence file under sequences/&lt;name&gt;.yaml. See the sequences reference for the schema.
 
 The schema is in [Configuration reference → Sequence](../configuration.md#sequence--sequencesidyaml).
+
+## Editor — `/sequences/{id}/edit`
+
+The list shows one line per step, under **Setup**, **Steps** (**Main** when there is a
+setup or a cleanup) and **Cleanup**; a heading folds its steps away. Each line shows the
+names the step measures, their low, high and unit, and what else the step is set to,
+with its number of vectors. The first line is the whole sequence. Picking a line opens it
+in the panel, which has **Properties** and **YAML**.
+
+| Picked | What you set in Properties |
+|---|---|
+| A step | Needs (earlier steps only), on fail, on error, retry, timeout per vector, connections, skip reason, description. A step offers only what its kind takes: a cleanup step has no needs, on fail or on error; a call or a question has no retry, timeout or connections. |
+| The whole sequence | Name, description, on fail, on error, retry and timeout for every step that does not set its own, instrument roles, and the roles reserved for the whole sequence. |
+
+Choosing **default** takes the setting out of the file and names the value then in force.
+Connections are offered from the project's fixtures, and roles from its stations. What the
+file states and the panel has no field for is listed under **Also in the file**.
+
+The editor shows measurements, limits, parameters, sweeps and questions without changing
+them, and it does not add, move or delete steps: edit the file for those.
+
+**Limits.** Blue numbers come from the part. A sequence names no part, so numbers are shown
+only when every part with that spec gives the same; otherwise the line says **from the
+part** and the panel lists each part. Grey numbers are a limit of the whole sequence or of
+the test's own marker, and the panel says which. A measurement without a limit has empty
+cells: it is recorded and not judged, unless the run's phase requires limits.
+
+**Vectors and notes.** The counts and notes are those of `testerkit validate` over your
+unsaved changes. A count is greyed while it is being worked out. While the file has a
+problem, a swept step says that it is counted once the problem is corrected, and a step
+whose code cannot be read in full says that its count is not known. A warning is a note on
+its step and does not stop **Save**; a problem does.
+
+**Saving**, undo, unsaved changes and comments work as in the
+[part editor](parts.md#editor--partsidedit). Renaming the file is refused while a profile,
+a call step of another sequence or `default_sequence` names it.
 
 ## See also
 

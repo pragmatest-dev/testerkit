@@ -37,7 +37,7 @@ from testerkit.ui.editor.values import Refused, some
 from testerkit.ui.shared.components import config_error_card, push_url_state
 
 _WAIT = "Saving. Nothing can be changed until it is done."
-_ICONS = ("part", "fixture", "station", "instrument", "asset")
+_ICONS = ("part", "fixture", "station", "instrument", "asset", "sequence")
 # Enter goes to the same cell of the next row, and stays where there is none.
 _KEYS = """<script>
 document.addEventListener("keydown", (event) => {
@@ -78,6 +78,11 @@ class EditorPage:
     one_file: bool = True
     """Whether the page shows the one file picked in the top bar. When not, every file of the
     kind is a row of the list, its key is the file's name, and the page has no picker."""
+    can_new: bool = True
+    """Whether the page offers New. Not for a kind whose new, empty file it cannot fill."""
+    checks_on_open: bool = False
+    """Whether the files are checked when the page opens, also without a change: for a page
+    that shows what only the check knows."""
 
     def __init__(self, id: str, root: Path, tab: str, select: str) -> None:
         self.id, self.root = id, root
@@ -95,6 +100,8 @@ class EditorPage:
         self._list_sync: list[Callable[[], None]] = []
         self._panel_sync: list[Callable[[], None]] = []
         self._saving = False
+        self.pending = False
+        """Whether a check is running, so what the last one found may be out of date."""
         self.on_disk: set[str] = set()
         """The ids of the files there are."""
 
@@ -162,6 +169,14 @@ class EditorPage:
     def ready(self) -> None:
         """Called once the page is first drawn."""
 
+    def ask(self) -> Any:
+        """What a check asks of the workspace. It runs in a worker thread."""
+        return self.ws.problems()
+
+    def take(self, answer: Any) -> list[EditorProblem]:
+        """Keep what a page shows of the answer of :meth:`ask`; the problems in it."""
+        return answer
+
     # -- the page -------------------------------------------------------------
 
     def build(self, files: list[str]) -> None:
@@ -176,7 +191,7 @@ class EditorPage:
             tab=self.tab,
             on_file=self._open,
             on_settings=self._settings if self.one_file else None,
-            on_new=self.new_file,
+            on_new=self.new_file if self.can_new else None,
             on_undo=self.undo,
             on_redo=self.redo,
             on_save=self.save,
@@ -198,21 +213,22 @@ class EditorPage:
 
     def start(self, *, created: bool) -> None:
         self.checks = session.Problems(
-            self.ws, self.frame.element, self._checked, self._check_failed
+            self.ws, self.frame.element, self._checked, self._check_failed, self.ask
         )
         self.read()
         self.opened = True
         if not self.selected:
             self.selected = self.first(self.tab)
+        self.pending = self.checks_on_open or bool(self.ws.changed())
         self.render()
         if created:
             self.frame.note.changed(self.new_note)
             self.frame.panel.open()
             ui.run_javascript(_NAME_IT)  # the cursor in the file's name
-        if self.ws.changed():
+        if self.pending:
             self.checks.check()
-            if self._moved():
-                self._conflict()
+        if self.ws.changed() and self._moved():
+            self._conflict()
         self.ready()
 
     def say_impossible(self) -> None:
@@ -280,6 +296,7 @@ class EditorPage:
         self.read()
         if self.one_file:
             self.frame.set_files(self.files(), self.id)
+        self.pending = True
         self.render()
         session.mark_unsaved(bool(self.ws.changed()))
         self.checks.check()
@@ -566,13 +583,15 @@ class EditorPage:
 
     # -- problems and saving ---------------------------------------------------
 
-    def _checked(self, problems: list[EditorProblem]) -> None:
-        self.problems = problems
-        for sync in self._panel_sync:
+    def _checked(self, answer: Any) -> None:
+        self.pending = False
+        self.problems = self.take(answer)
+        for sync in [*self._list_sync, *self._panel_sync]:
             sync()
         self.render_state()
 
     def _check_failed(self, reason: str) -> None:
+        self.pending = False
         self.frame.note.refused(f"The changes could not be checked: {reason}")
 
     def _list_problems(self) -> None:

@@ -254,6 +254,45 @@ def choice(
         return build()
 
 
+def picker(
+    label: str,
+    chosen: Sequence[str],
+    offered: Sequence[str],
+    on_change: Callable[[list[str]], Any],
+    *,
+    none: str = "",
+    unknown: Sequence[str] = (),
+) -> None:
+    """Several names out of a list: one chip each, tapped to take it away, and one to add.
+    ``none`` says what holds when nothing is chosen; a name in ``unknown`` is marked."""
+    with ui.element("div").classes("tk-f"):
+        ui.label(label).classes("tk-lb")
+        with ui.element("div").classes("tk-picker"):
+            for name in chosen:
+                taken = ui.element("button").classes("tk-chip tk-pick")
+                if name in unknown:
+                    taken.classes("tk-warn")
+                taken.props["type"] = "button"
+                taken.props["aria-label"] = f"Remove {name} from {label}"
+                taken.on("click", lambda _, n=name: on_change([x for x in chosen if x != n]))
+                with taken:
+                    ui.label(f"{name} ×")
+            left = [name for name in offered if name not in chosen]
+            if left:
+                add = ui.select(
+                    {"": "+ Add" if chosen or not none else none} | {n: n for n in left},
+                    value="",
+                    on_change=lambda e: e.value and on_change([*chosen, e.value]),
+                )
+                add.props(
+                    "borderless dense hide-bottom-space options-dense popup-content-class=tk-menu"
+                )
+                add.classes("tk-inp tk-add-to")
+                add.props["aria-label"] = f"Add to {label}"
+            elif not chosen:
+                ui.label(none).classes("tk-mute")
+
+
 class Segmented:
     """One choice out of a few, all in sight."""
 

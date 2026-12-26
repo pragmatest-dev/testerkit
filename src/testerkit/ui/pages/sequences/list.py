@@ -1,5 +1,7 @@
 """Sequences list page — one row per sequence file."""
 
+from urllib.parse import quote
+
 from nicegui import ui
 
 from testerkit.api.config_lists import list_sequences_response
@@ -98,6 +100,7 @@ def sequences_page(status: str = ""):
             columns=columns,
             rows=with_row_keys(problem_rows if problems_only else problem_rows + rows, "id"),
             row_key="row_key",
+            on_row_click=lambda r: ui.navigate.to(f"/sequences/{quote(str(r['id']))}/edit"),
         )
         table.props('data-testid="sequences-table"')
         status_cell_slot(table, "status")

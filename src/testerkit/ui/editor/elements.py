@@ -24,6 +24,15 @@ def hit(classes: str, on_click: Callable[[], Any]) -> ui.element:
     return element
 
 
+def fold_line(title: str, note: str, folded: bool, on_click: Callable[[], Any]) -> None:
+    """The heading of a part of a list, which shows or hides it."""
+    with hit("tk-fold", on_click) as line:
+        ui.label("▸" if folded else "▾")
+        el("b", "", title)
+        el("span", "tk-mute tk-one", note)
+    line.props["aria-expanded"] = "false" if folded else "true"
+
+
 def why(text: str) -> ui.label:
     """A line of explanation."""
     return ui.label(text).classes("tk-why")
