@@ -131,7 +131,7 @@ JSON has no `NaN` or infinity, so HTTP and MCP answers hold them as the words `"
 | `GET` | `/api/runs/refused` | `RefusedRunsReport` | List the runs the index could not show, with the reason each was refused. |
 | `POST` | `/api/runs/refused/try-adding-again` | `TryAddingAgainResult` | Re-read every refused run file once and report what happened to each run. |
 | `GET` | `/api/runs/{run_id}` | `RunView` | Get a specific test run with steps, instruments, and measurements. |
-| `GET` | `/api/runs/{run_id}/history` | `ReadingHistory` | The evidence for why a reading failed: every reading like it, side by side. |
+| `GET` | `/api/runs/{run_id}/history` | `RunHistory` | The evidence for why a reading failed: every reading like it, side by side. |
 | `GET` | `/api/runs/{run_id}/measurements` | `MeasurementsListResponse` | Get measurements for a test run. |
 | `GET` | `/api/runs/{run_id}/steps` | `StepsListResponse` | List steps for a run, ordered by step_index. |
 | `GET` | `/api/runs/{run_id}/steps/tree` | `StepsTreeResponse` | Hierarchical step tree built from ``step_path``. |

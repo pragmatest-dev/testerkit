@@ -7,7 +7,7 @@ alone would look as strong, which variables the data cannot tell apart, and what
 recorded. It names no cause: that is for the reader, and a test confirms it. Nothing here calls a
 model.
 
-:func:`diagnose_reading` is pure over rows already read; :func:`load_history` reads them through
+:func:`reading_history` is pure over rows already read; :func:`load_history` reads them through
 the public query classes.
 """
 
@@ -119,7 +119,7 @@ class Pattern(BaseModel):
     chance: Number
 
 
-class ReadingDiagnosis(BaseModel):
+class ReadingHistory(BaseModel):
     """One reading beside every reading like it.
 
     ``table`` is CSV, oldest first: one line per reading with every variable that changed.
@@ -150,7 +150,7 @@ class ReadingDiagnosis(BaseModel):
     never_recorded: list[str]
 
 
-class ReadingHistory(BaseModel):
+class RunHistory(BaseModel):
     """The evidence for a run's readings. ``message`` says why there is none. ``never_changed``
     holds what every reading's own ``never_changed`` would repeat.
 
@@ -164,7 +164,7 @@ class ReadingHistory(BaseModel):
     uut_serial_number: str | None = None
     message: str | None = None
     never_changed: Annotated[dict[str, Recorded], SPELLED] = {}
-    readings: list[ReadingDiagnosis] = []
+    readings: list[ReadingHistory] = []
     overview: str = ""
     overview_checks_left_out: int = 0
     text: str
@@ -358,9 +358,9 @@ def _summary(row: MeasurementRow, others: Sequence[MeasurementRow], repeats: int
     return said
 
 
-def diagnose_reading(
+def reading_history(
     target: ConditionedReading, readings: Sequence[ConditionedReading]
-) -> ReadingDiagnosis:
+) -> ReadingHistory:
     """The evidence around ``target`` in ``readings``: the same measurement's readings, at every
     condition, this one included."""
     row = target.row
@@ -435,7 +435,7 @@ def diagnose_reading(
         unit,
     )
 
-    return ReadingDiagnosis(
+    return ReadingHistory(
         measurement_name=row.measurement_name or "",
         step_path=row.step_path,
         characteristic=row.characteristic,
@@ -498,7 +498,7 @@ def _against_nominal(
     return f"{conditions or 'no conditions'}: {text}"
 
 
-def diagnosis_text(diagnosis: ReadingDiagnosis, unit_name: str | None = None) -> str:
+def history_text(diagnosis: ReadingHistory, unit_name: str | None = None) -> str:
     """One reading's evidence as short lines, without the table."""
     d = diagnosis
     title = d.measurement_name + (f" at {d.conditions}" if d.conditions else "")
@@ -860,7 +860,7 @@ def load_history(
     measurement_name: str | None = None,
     *,
     data_dir: Path | str | None = None,
-) -> ReadingHistory | None:
+) -> RunHistory | None:
     """The evidence for a run's readings: every failed reading, or with ``measurement_name`` that
     measurement at every condition, passed or failed. ``None`` for an unknown run."""
     with RunsQuery(_data_dir=data_dir) as runs:
@@ -871,8 +871,8 @@ def load_history(
             time.sleep(0.25)
     full_id = run.run_id or run_id
 
-    def nothing(message: str) -> ReadingHistory:
-        return ReadingHistory(
+    def nothing(message: str) -> RunHistory:
+        return RunHistory(
             run_id=full_id,
             uut_serial_number=run.uut_serial_number,
             message=message,
@@ -894,7 +894,7 @@ def load_history(
         )
     )
 
-    readings: list[ReadingDiagnosis] = []
+    readings: list[ReadingHistory] = []
     overview, left_out = "", 0
     if wanted:
         with MeasurementsQuery(_data_dir=data_dir) as query, RunsQuery(_data_dir=data_dir) as runs:
@@ -911,7 +911,7 @@ def load_history(
                     ),
                     key=lambda r: _order(r.row),
                 )
-                readings.extend(diagnose_reading(t, rows) for t in targets)
+                readings.extend(reading_history(t, rows) for t in targets)
             if readings:
                 overview, left_out = _overview(runs, run)
 
@@ -936,12 +936,12 @@ def load_history(
         reading.never_changed = {
             name: value for name, value in reading.never_changed.items() if name not in shared
         }
-    return ReadingHistory(
+    return RunHistory(
         run_id=full_id,
         uut_serial_number=run.uut_serial_number,
         never_changed=shared,
         readings=readings,
         overview=overview,
         overview_checks_left_out=left_out,
-        text="\n\n".join(diagnosis_text(r, run.uut_serial_number) for r in readings),
+        text="\n\n".join(history_text(r, run.uut_serial_number) for r in readings),
     )

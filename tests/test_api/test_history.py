@@ -20,9 +20,9 @@ from fastmcp import Client
 
 from testerkit.analysis.history import (
     ConditionedReading,
-    ReadingDiagnosis,
-    diagnose_reading,
-    diagnosis_text,
+    ReadingHistory,
+    history_text,
+    reading_history,
 )
 from testerkit.api.app import create_api_router
 from testerkit.data.data_dir import resolve_data_dir
@@ -62,8 +62,8 @@ def _readings(
     return out
 
 
-def _diagnose(readings: Sequence[ConditionedReading], index: int = -1) -> ReadingDiagnosis:
-    return diagnose_reading(readings[index], readings)
+def _history(readings: Sequence[ConditionedReading], index: int = -1) -> ReadingHistory:
+    return reading_history(readings[index], readings)
 
 
 def _recorded(
@@ -93,7 +93,7 @@ _MOVED = _recorded(
 
 
 def test_the_table_holds_what_changed_and_the_rest_is_named_once() -> None:
-    found = _diagnose(_MOVED)
+    found = _history(_MOVED)
     rows = list(csv.DictReader(io.StringIO(found.table)))
     assert [r["meter"] for r in rows] == _METERS
     assert [r["value (mV)"] for r in rows[:2]] == ["190", "181"]
@@ -108,21 +108,21 @@ def test_the_table_holds_what_changed_and_the_rest_is_named_once() -> None:
 
 
 def test_a_pattern_says_how_often_chance_looks_as_strong() -> None:
-    first, *rest = _diagnose(_MOVED).patterns
+    first, *rest = _history(_MOVED).patterns
     assert (first.variable, first.averages) == ("meter", "M1 191 mV (6), M2 181 mV (6)")
     assert first.chance < 0.05
     assert next(p for p in rest if p.variable == "station_definition").chance > 0.5
     # The same readings against labels that have nothing to do with them.
     scatter = [181, 184, 179, 183, 180, 182, 184, 179, 182, 181, 180, 183]
     noise = _readings(*[(f"U{i}", b, v) for i, (b, v) in enumerate(zip(_BENCHES, scatter))])
-    assert min(p.chance for p in _diagnose(noise).patterns) > 0.05
+    assert min(p.chance for p in _history(noise).patterns) > 0.05
 
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf")])
 def test_a_reading_that_is_no_number_does_not_make_noise_look_like_a_cause(bad: float) -> None:
     rows = [(f"U{i}", _BENCHES[i % 12], 180.0 + (i * 7) % 5) for i in range(24)]
-    without = _diagnose(_readings(*rows))
-    found = _diagnose(_readings(("U99", _A, bad), *rows))
+    without = _history(_readings(*rows))
+    found = _history(_readings(("U99", _A, bad), *rows))
     assert [(p.variable, p.chance) for p in found.patterns] == [
         (p.variable, p.chance) for p in without.patterns
     ]
@@ -133,8 +133,8 @@ def test_a_recorded_value_does_not_replace_a_stored_field() -> None:
     readings = _recorded(
         _readings(("U1", _A, 180.0), ("U2", _B, 181.0)), station_definition=["left", "right"]
     )
-    row = next(csv.DictReader(io.StringIO(_diagnose(readings).table)))
-    together = _diagnose(readings).always_together
+    row = next(csv.DictReader(io.StringIO(_history(readings).table)))
+    together = _history(readings).always_together
     assert row["station_definition"] == _A
     assert "station_definition (recorded)" in {
         *row,
@@ -151,19 +151,19 @@ def test_a_lot_comes_before_the_units_in_it() -> None:
         reading.row.uut_lot_number = "bad"
     for reading in history[:5]:
         reading.row.uut_lot_number = "good"
-    first = _diagnose(history).patterns[0]
+    first = _history(history).patterns[0]
     assert first.variable == "uut_lot_number"
     assert first.averages.startswith("bad 196.8 mV (5), good 181.94 mV (5)")
 
 
 def test_a_first_unit_has_no_pattern() -> None:
-    found = _diagnose(_readings(("SN", _A, 203.2)))
+    found = _history(_readings(("SN", _A, 203.2)))
     assert found.patterns == []
     assert found.summary == "No other unit has been measured at these conditions."
 
 
 def test_a_run_with_no_serial_is_a_unit_of_its_own() -> None:
-    found = _diagnose(_readings(("", _A, 180.0), ("", _A, 181.0), ("", _A, 182.0)))
+    found = _history(_readings(("", _A, 180.0), ("", _A, 181.0), ("", _A, 182.0)))
     assert found.summary.startswith("2 other units measured at these conditions")
     assert "This unit has" not in found.summary
 
@@ -171,7 +171,7 @@ def test_a_run_with_no_serial_is_a_unit_of_its_own() -> None:
 def test_a_long_history_keeps_the_readings_nearest_in_time() -> None:
     long = _readings(*[(f"U{i}", _A, 180 + i % 7) for i in range(200)])
     for index, first in ((0, "run-0"), (100, "run-25"), (199, "run-50")):
-        found = _diagnose(long, index)
+        found = _history(long, index)
         rows = list(csv.DictReader(io.StringIO(found.table)))
         assert (rows[0]["run"], len(rows), found.readings_left_out) == (first, 150, 50)
 
@@ -180,7 +180,7 @@ def test_the_text_sets_the_run_against_nominal() -> None:
     fail, light = _readings(("SN", _A, 203.2), ("SN", _A, 99.1))
     fail.row.limit_nominal, light.row.limit_nominal, light.row.run_id = 180, 98, fail.row.run_id
     light = light.model_copy(update={"input_set_code": "light", "conditions": "load=10"})
-    text = diagnosis_text(diagnose_reading(fail, [fail, light]), "SN")
+    text = history_text(reading_history(fail, [fail, light]), "SN")
     assert text.startswith("dropout: SN read 203.2 mV [failed], limit <= 198 mV")
     assert "- load=10: 99.1 mV, 1.1 mV above nominal 98 mV [passed]" in text
     assert "203.2 mV, 23.2 mV above nominal 180 mV [failed]" in text
