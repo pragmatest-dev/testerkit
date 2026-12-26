@@ -145,13 +145,11 @@ def _validate_project(
 
     files: list[Path] = []
     paths = [root / p for p in paths]  # an absolute path stays itself
-    if paths:
-        for p in paths:
-            if p.is_dir():
-                files.extend(definition_files(p, project_root=root))
-            else:
-                files.append(p)
-    else:
+    resolved_root = root.resolve()
+    # Naming the project root checks the whole project, as leaving out paths does: walking
+    # the root would also pick up YAML in .venv and other tool folders.
+    whole_project = not paths or any(p.resolve() == resolved_root for p in paths)
+    if whole_project:
         for dirname in (
             "instruments",
             "assets",
@@ -166,6 +164,13 @@ def _validate_project(
         project_yaml = root / "testerkit.yaml"
         if project_yaml.exists():
             files.append(project_yaml)
+    for p in paths:
+        if p.resolve() == resolved_root:
+            continue
+        if p.is_dir():
+            files.extend(definition_files(p, project_root=root))
+        else:
+            files.append(p)
 
     # Project-level checks: one id in two files, a project file shadowing a
     # shipped definition. A project file that does not load is reported on

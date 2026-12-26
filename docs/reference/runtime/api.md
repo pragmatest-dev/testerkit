@@ -252,7 +252,7 @@ JSON has no `NaN` or infinity, so HTTP and MCP answers hold them as the words `"
 | `GET` | `/api/assets` | `AssetsResponse` | List asset records (physical copies of instruments, fixtures, stations) and those that did not load. |
 | `GET` | `/api/assets/{asset_id}` | `AssetRow` | Get an asset by file name, or by serial number when only one asset has it. |
 | `POST` | `/api/new/{entity_type}` | `NewEntityResponse` | Create an entity from a shipped template (an instrument definition). |
-| `GET` | `/api/validate` | `ValidateResponse` | Validate a project file or folder, as ``testerkit validate --json`` does. |
+| `GET` | `/api/validate` | `ValidateResponse` | Validate a project file or folder, or the whole project when `path` is left out, as ``testerkit validate --json`` does. |
 <!-- GENERATED:api-http-routes:end -->
 
 ### Response format

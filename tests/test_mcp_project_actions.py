@@ -98,10 +98,54 @@ def test_validate_stays_inside_the_project_and_restores_the_working_directory(
     missing = mcp_tools.testerkit_tool(
         action="validate", path="instruments/x.yaml", project=project
     )
-    no_path = mcp_tools.testerkit_tool(action="validate", project=project)
+    whole = mcp_tools.testerkit_tool(action="validate", project=project)
 
-    assert (outside["status"], missing["status"], no_path["status"]) == (422, 404, 400)
+    assert (outside["status"], missing["status"]) == (422, 404)
+    assert whole["failed"] == 0 and whole["passed"] == 1
     assert Path.cwd() == before
+
+
+def test_validate_without_a_path_checks_the_whole_project_like_the_cli(project: str) -> None:
+    mcp_tools.testerkit_tool(
+        action="new", type="instrument", id="d1", template="generic_dmm", project=project
+    )
+    (Path(project) / "instruments" / "bad.yaml").write_text("manufacturer: Acme\nbogus_key: 1\n")
+    broken = Path(project) / ".venv" / "lib" / "pkg" / "broken.yaml"
+    broken.parent.mkdir(parents=True)
+    broken.write_text("key: [unclosed\n")
+
+    report = mcp_tools.testerkit_tool(action="validate", project=project)
+    same = mcp_tools.testerkit_tool(action="validate", path=".", project=project)
+
+    assert report == same
+    assert [(f["file"], f["status"]) for f in report["files"]] == [
+        ("instruments/bad.yaml", "FAIL"),
+        ("instruments/d1.yaml", "OK"),
+        ("testerkit.yaml", "OK"),
+    ]
+
+
+def test_http_validate_without_a_path_checks_the_whole_project(
+    project: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(project)
+    mcp_tools.testerkit_tool(
+        action="new", type="instrument", id="d1", template="generic_dmm", project=project
+    )
+    broken = Path(project) / ".venv" / "lib" / "pkg" / "broken.yaml"
+    broken.parent.mkdir(parents=True)
+    broken.write_text("key: [unclosed\n")
+    app = FastAPI()
+    app.include_router(create_api_router())
+
+    reply = TestClient(app).get("/api/validate", params={"project": project})
+
+    assert reply.status_code == 200
+    assert reply.json() == mcp_tools.testerkit_tool(action="validate", project=project)
+    assert [f["file"] for f in reply.json()["files"]] == [
+        "instruments/d1.yaml",
+        "testerkit.yaml",
+    ]
 
 
 def test_read_docs_page_needs_no_project() -> None:
