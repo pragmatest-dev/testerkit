@@ -12,6 +12,9 @@ Code:
 - src/testerkit/data/exporters/json_exporter.py
 - src/testerkit/cli/runs.py
 - src/testerkit/ui/pages/results/list.py
+- src/testerkit/models/local_state.py
+- src/testerkit/cli/dialogs_cmd.py
+- src/testerkit/ui/shared/dialogs.py
 Decisions: Y33, Y180, Y181, Y202, Y223, Y236
 Claims:
 - "Listing uut_serial, uut_part_number or uut_revision here is an error": src/testerkit/models/project.py, REFUSED_INPUT_KEYS, _check_required_input_keys
@@ -29,6 +32,7 @@ Claims:
 - the login name, --operator: src/testerkit/execution/profiles.py, fill_operator, os_login_user, install_session_inputs; Y181
 - "saved as the run's operator", "the unit's lot number": src/testerkit/execution/profiles.py, RUN_COLUMN_OPTIONS; Y180
 - "Every other input is saved under its own name, for the whole run": src/testerkit/execution/profiles.py, record_required_inputs; src/testerkit/data/exporters/json_exporter.py; Y236
+- "The last three answers": src/testerkit/models/local_state.py, RECENT_LIMIT; the list in the browser: src/testerkit/ui/shared/dialogs.py; recent values: src/testerkit/cli/dialogs_cmd.py, _describe
 Runs (new small project with git and its own data folder):
 - pytest --test-phase production in a terminal, answered WO-4711 and SN001: the output on the page, lines left out; its JSON export: the lines on the page
 - the page's YAML as written, for production and with the development setting: asked in both; an empty answer to a number and a choice question: asked again
@@ -40,3 +44,4 @@ Runs (new small project with git and its own data folder):
 - required_inputs_recorded false for production: not asked; true for development: asked
 - uut_part_number as a required input: refused
 - two sites (copy of 12-parallel-sites): asked once, saved with both runs
+- five starts with WO-1 to WO-5: the fifth question shows "Recent: WO-4, WO-3, WO-2"; testerkit dialogs list during a sixth: "recent values: WO-5, WO-4, WO-3", with --json as suggestions

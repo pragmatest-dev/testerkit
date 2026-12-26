@@ -53,7 +53,42 @@ pytest
 
 If two stations of the project have a `dmm` role, the gauge shows the readings of both.
 
+**On a page with many channels, don't draw for every reading.** Keep the newest reading in a variable, and draw from one [`ui.timer`](https://nicegui.io/documentation/timer), such as every 0.1 seconds.
+
 To control instruments from a page, connect to the bench first: see [Use the bench from Python](../runs/use-the-bench.md).
+
+## Own server
+
+A script can show live readings with a server of its own. It connects to the station and calls `bind_channel_store` once at the start, which `testerkit serve` does for the pages in `ui/`. When the server stops, it stops the station:
+
+```python
+# scripts/bench_monitor.py
+from nicegui import app, ui
+
+import testerkit
+from testerkit.ui import bind_channel_store, channel_data
+
+bench = testerkit.connect("bench_01", mock=True)
+bench.start()
+app.on_startup(lambda: bind_channel_store(bench.channel_store))
+app.on_shutdown(bench.stop)
+
+
+@ui.page("/")
+def monitor():
+    reading = ui.label("No reading yet")
+    channel_data("dmm.dc_voltage").subscribe(
+        lambda sample: reading.set_text(f"{sample.value:.3f} V")
+    )
+    ui.timer(1.0, lambda: bench.instrument("dmm").measure_dc_voltage())
+
+
+ui.run(host="127.0.0.1", reload=False)
+```
+
+**Without `mock=True`, it reads the real multimeter.**
+
+For [events](../data/events.md) instead of readings, use `subscribe` from `testerkit.ui`. `subscribe(bench.event_store, show_event, replay="none")` calls your function `show_event` with each new event.
 
 ## Shared layout
 

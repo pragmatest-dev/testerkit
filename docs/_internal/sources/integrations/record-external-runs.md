@@ -12,3 +12,4 @@ Runs (one project, simulated instruments):
 - an OSError at the second reading with abort, and with finish in finally
 - null as a value: errored measurement, step and run
 - not run from LabVIEW or another program
+- TesterKitClient in a test function: testerkit runs lists two runs, one of the client and one of pytest

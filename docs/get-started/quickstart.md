@@ -9,6 +9,8 @@ At the end you have TesterKit installed, one test that passed, and its saved res
 
 The [Overview](index.md#suitability) says which operating system TesterKit is tested on.
 
+To try TesterKit without installing it, open the [starter project](https://github.com/pragmatest-dev/testerkit-starter) and click **Open in GitHub Codespaces**. It runs in your browser, with mock instruments.
+
 ## Installation
 
 Make a folder for your work. In it, create a [virtual environment](https://docs.python.org/3/library/venv.html), a private place for Python packages, and install TesterKit there:

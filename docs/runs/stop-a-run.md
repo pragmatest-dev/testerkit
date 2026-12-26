@@ -56,6 +56,8 @@ In these cases an output can stay on, as after a [forced end](#forced-end):
 
 On Linux, closing the terminal does the same as Ctrl-C, because an output could otherwise stay on unattended. On macOS and Windows this is untested: press Ctrl-C and wait for the end first.
 
+**Over ssh,** a lost connection ends the run only once the ssh server notices it. Set [`ClientAliveInterval`](https://man.openbsd.org/sshd_config#ClientAliveInterval) on that server, or start long runs from the [operator UI](../operator-ui/launch.md) or in [`tmux`](https://github.com/tmux/tmux/wiki), a terminal that stays open on the server. Leaving `tmux` with its detach command doesn't stop the run.
+
 **A run started with `nohup` goes on** when its terminal closes. Stop it [by its process](#stopped-server).
 
 ## Stopped server

@@ -65,6 +65,14 @@ The sections don't contain your test code. A limit written in a test, with a mar
 
 The serial number of the unit and the operator are not here. They are saved in the run itself.
 
+TesterKit takes these secrets out of the configuration before it saves it:
+
+- **By name:** the value of a setting whose name has a word such as `password`, `token`, `secret`, `credential` or `api_key` in it, under `params`, `mock_config`, `connections` and `auto_answers`. `[redacted]` is saved in its place.
+- **By form:** a text with a bearer token, a GitHub token or a private key in it, in the same places and in the launch settings. It is also saved as `[redacted]`.
+- **In an address:** the user and the password, as in `tcp://user:password@host`, in every setting. `REDACTED` is saved in their place.
+
+Every other value is saved as it is.
+
 ## Phase settings
 
 A [phase](../profiles/phases.md) is the stage of testing the product is in, such as production. The `project` section holds each phase of the project with all its [policies](../profiles/policies.md), the rules a run of that phase must follow. Policies you didn't write are saved with their default.

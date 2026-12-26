@@ -93,6 +93,15 @@ For an instrument that doesn't know `*IDN?`, set `self.manufacturer`, `self.mode
 
 A manufacturer's Python package or DLL fits the same class: open it in `connect()`, close it in `disconnect()`, and call it in your methods. `resource_name` can be any text it needs, such as `Dev1` or `COM3`. Python's [`ctypes`](https://docs.python.org/3/library/ctypes.html) calls a DLL.
 
+On a computer without the package, `testerkit validate` reports that the driver can't be loaded. To let the file load there, import the package like this:
+
+```python
+try:
+    import nidaqmx
+except ImportError:
+    nidaqmx = None
+```
+
 ## Driver check
 
 Let pytest find the `drivers` folder, with the [`pythonpath` setting](drivers.md#driver-path). Then check the files, which connects nothing:

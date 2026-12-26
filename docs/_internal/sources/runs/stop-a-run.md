@@ -32,6 +32,7 @@ Claims:
 - 10 seconds with pytest -n: pytest-xdist 3.8.0, xdist/workermanage.py, EXIT_TIMEOUT
 - Python 3.13 and finally: the warning TesterKit prints at the start of each run on that version
 - a canceled prompt stops the run and cleanup steps run: src/testerkit/prompts/core.py, _take_offer
+- "Over ssh": src/testerkit/pytest_plugin/stop_signals.py (SIGHUP, and the check for a terminal that is gone); ClientAliveInterval: sshd_config(5). No ssh connection was cut
 Runs (a new project with its own data folder, the sequence on the page, a station with a simulated supply that writes down each call; switching off takes 3 seconds; in a pseudo-terminal on Linux):
 - Ctrl-C during soak: output OFF, then disconnect, run terminated
 - Ctrl-C during soak and again during power_off: the output on the page (lines left out), power_off finished, run terminated; testerkit show: the output on the page (lines left out)
@@ -46,3 +47,4 @@ Runs (a new project with its own data folder, the sequence on the page, a statio
 - pgrep -af pytest during a nohup run and a run of the server: each command contains --uut-serial=<serial number>
 - Ctrl-\ during soak: power_off never ran, no OFF, disconnect called, run aborted
 - a prompt canceled with dialogs answer --cancel: OFF, disconnect, run terminated
+- pytest in tmux, a second terminal attached and closed: the run passed

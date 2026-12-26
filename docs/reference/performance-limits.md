@@ -21,6 +21,8 @@ One program saves for each [test site](../fixtures/sites.md).
 | 2 | 23.2 |
 | 4 | 29.2 |
 
+If a Python program starts others that save runs, start them with `multiprocessing.get_context("spawn")`. With `fork`, the default on Linux before Python 3.14, they can hang.
+
 `testerkit runs` lists 20 runs and `RunsQuery().list_recent()` returns 50 unless you set a limit. `MeasurementsQuery().parametric()` returns 5000 points unless you do, [without a message when there are more](../analysis/query-from-python.md#measurements).
 
 ## Events

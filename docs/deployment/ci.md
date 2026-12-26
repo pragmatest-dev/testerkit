@@ -77,6 +77,8 @@ The server decides by the exit code of each command: 0 is a success, anything el
 
 pytest lists [all its codes](https://docs.pytest.org/en/stable/reference/exit-codes.html). `testerkit validate` ends with 1 if a file is wrong.
 
+To see each step in the CI server's own list of results, add `--junitxml=results.xml` to the `pytest` command. pytest then writes a [JUnit file](https://docs.pytest.org/en/stable/how-to/output.html#creating-junitxml-format-files), a format that CI servers read.
+
 To see that a bad reading fails, [give a mock a failing value](../stations/run-without-hardware.md#failing-value) once.
 
 ## Related pages

@@ -13,6 +13,7 @@ Claims:
 - the tier table: src/testerkit/init.py, init_project, _create_starter_files, _create_factory_profiles
 - "--no-ai": src/testerkit/cli/project.py, init
 - "init wrote data_dir: data": src/testerkit/init.py, init_project
+- the starter project and its button: README.md of the repository testerkit-starter, opened on 2026-12-26; the button leads to a new codespace; its devcontainer.json makes the project with mock instruments. No codespace was started
 Runs:
 - fresh venv, pip install of this commit, testerkit --version: as on the page
 - testerkit init first_board --tier bringup --no-ai, pytest -v, testerkit runs, testerkit show: as on the page

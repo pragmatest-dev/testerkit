@@ -44,6 +44,16 @@ sequences/board_check.yaml::power_off PASSED                             [100%]
 
 `no_load` doesn't run. Setup and cleanup do, and the sequence's limits apply. [Step selection](../sequences/step-selection.md) has more ways to choose.
 
+These options of pytest help too:
+
+| Option | Effect |
+|---|---|
+| `--lf` | runs only the steps that failed when they last ran; it doesn't find steps with a [sweep](sweeps.md) |
+| `--maxfail=2` | stops the run after two failures; the cleanup steps still run |
+| `--tb=short`, `--tb=line`, `--tb=no` | prints less about each failure |
+
+`--ff`, which runs failed tests first, changes nothing in a sequence, because its steps keep their order.
+
 ## Debugger
 
 With [`--pdb`](https://docs.pytest.org/en/stable/how-to/failures.html#using-python-library-pdb-with-pytest), pytest stops where a test fails and opens Python's debugger, before the cleanup steps:

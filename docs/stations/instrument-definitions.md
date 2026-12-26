@@ -31,6 +31,8 @@ instruments:
 
 A definition describes the model, so two meters of the same model share one. The serial number and calibration of each meter belong in its [asset](assets.md).
 
+A file whose name starts with `_` or contains `.variants.` is left out of the list of definitions and of [matching](matching.md).
+
 The file can be in a subfolder of `instruments/`, but its name must be unique in the project. A name without a file is an error, shown here with the path shortened:
 
 ```text

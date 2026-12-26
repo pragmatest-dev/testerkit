@@ -45,6 +45,8 @@ failed 8651787a-fef7-4b1d-90b0-20c1b37aada5
 
 It prints the outcome and the run ID. `failed` is right here: 5.60 V is above the limit of 5.25 V.
 
+Don't use the client in a test that `pytest` runs. TesterKit already saves a run for it, and the client would save a second one. Use [`verify` or `measure`](../tests/measurements.md) there.
+
 ## Steps and measurements
 
 Look at the run with the start of its ID:

@@ -39,7 +39,7 @@ These have the same value on every row of the file. A column without a type is t
 | `part_definition`, `part_name`, `part_revision` | the [part](../parts/parts.md) file |
 | `station_definition`, `station_name`, `station_location` | the [station](../stations/stations.md) file |
 | `station_serial_number`, `station_manufacturer`, `station_model` | the station's [asset](../stations/assets.md) |
-| `station_hostname`, `machine_id` | the computer |
+| `station_hostname`, `machine_id` | the computer: its name, and a random ID that TesterKit makes once for each computer and keeps outside the data directory |
 | `station_timezone`, `station_utc_offset_minutes` (int32) | its [time zone](../data/time-zones.md) |
 | `fixture_definition`, `fixture_serial_number`, `fixture_manufacturer`, `fixture_model` | the [test fixture](../fixtures/fixtures.md) |
 | `operator_id`, `operator_name` | the operator |
@@ -88,6 +88,8 @@ The columns `inputs` and `outputs` are lists of named values. Each entry has a `
 | `scalar:datetime` | `value_timestamp` |
 | `uri` | `value_text`, a link to a [channel](channels-schema.md) or a [file](files-schema.md) |
 | `list`, `dict` | `value_json` |
+
+JSON has no `NaN` and no infinity. In `value_json`, such a number is `{"$numberDouble": "NaN"}`, with `"Infinity"` or `"-Infinity"` for the others.
 
 The column `instruments` is a list. The `run` row has every instrument, the other rows those the step used:
 

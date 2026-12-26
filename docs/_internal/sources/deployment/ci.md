@@ -14,4 +14,5 @@ Runs:
 - a copy of examples/06-station-instruments with CI=true: the last two commands of the workflow (0); without --auto-confirm (2, the message); a mocked reading of 2.0 V and one of None (1); --test-phase production with mocks (4); -k without a match (5); a role the station lacks (2)
 - a default profile with test_phase production: refused; with --test-phase development: 9 passed
 - drivers.DMMM in the station file: the mocked run passes, validate fails
+- --junitxml on a copy of examples/04-sequence: one testcase for each step and sweep value
 Not run: the workflow file on GitHub

@@ -117,7 +117,9 @@ python -c "import sys, pyarrow.parquet as pq; print(pq.read_schema(sys.argv[1]).
 b'0.2'
 ```
 
-Check it in your loader, and stop at a version you haven't tested. [Upgrades](../deployment/upgrades.md) says what to do with older files in TesterKit.
+Files of one version can still differ, because a newer TesterKit may add columns. A program that reads several files at once must match the columns by name: `union_by_name=true` in DuckDB, `mergeSchema` in Spark.
+
+Check the version in your loader, and stop at one you haven't tested. [Upgrades](../deployment/upgrades.md) says what to do with older files in TesterKit.
 
 ## Related pages
 

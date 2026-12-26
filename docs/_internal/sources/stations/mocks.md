@@ -27,3 +27,4 @@ Runs:
 - mock_instruments in a sequence: refused; the messages for phase production
 - the JSON report: mocked per instrument
 - TESTERKIT_MOCK_INSTRUMENTS=true with mock_instruments: true in testerkit.yaml: the instrument was contacted
+- side_effect and return_value TimeoutError in a sequence, and TimeoutError in mock_config: text is returned, nothing raised; the marker with TimeoutError("no reply"): raised

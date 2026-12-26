@@ -16,6 +16,8 @@ Claims:
 - an empty model isn't checked: src/testerkit/instruments/pool.py, _expected_identity
 - the driver of the definition: src/testerkit/instruments/pool.py, _resolve_driver_class
 - the asset needs the definition: src/testerkit/instruments/loader.py, apply_asset_calibration
+- "left out of the list of definitions and of matching": src/testerkit/store.py, _skip_catalog_file, _iter_catalog_files
 Runs:
 - instrument new --from generic_dmm, and with an unknown template
 - validate of a station with an unknown definition; types scope and vacuum_gauge
+- instruments/_x.yaml and instruments/bench_dmm.variants.x.yaml: not in testerkit instrument list; validate checks the second one

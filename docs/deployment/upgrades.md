@@ -26,7 +26,7 @@ To go back, use `pip install -r before-upgrade.txt` and the earlier commit of yo
 
 ## Old results
 
-The upgrade doesn't change or delete saved runs. A version lists only runs in the data format it reads, though. TesterKit 0.6.0 writes format 0.1, and 0.7 writes and reads 0.2. The first `testerkit runs` after the upgrade says so:
+The upgrade doesn't change or delete saved runs. A version lists only runs in the data format it reads, though. TesterKit 0.6.0 writes format 0.1, and 0.7 writes and reads 0.2. Within one format, an upgrade only adds columns, which are empty in older runs. A new number means that columns were renamed or removed, or have another meaning. The first `testerkit runs` after the upgrade says so:
 
 ```text
 Restarting RunsDuckDBManager daemon (running instance is incompatible with this client)

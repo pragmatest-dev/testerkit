@@ -16,6 +16,16 @@ The instruments and values are made up. Copy the form of an entry and put in the
 
 A name can be a signal, a condition or a control of one capability, and only one of them.
 
+Facts about the whole instrument go under `attributes` at the top level of the file:
+
+```yaml
+# instruments/meter.yaml (under attributes:)
+operating_temperature: {range: {low: 0, high: 55, unit: degC}}
+warmup_time: {value: 1800, unit: s}
+```
+
+You choose the names. Usual ones are `operating_temperature`, `storage_temperature`, `operating_humidity`, `warmup_time`, `calibration_interval`, `weight`, `pollution_degree` and names that start with `dimension_`.
+
 ## Meters
 
 ### Accuracy by frequency

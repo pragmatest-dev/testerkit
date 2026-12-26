@@ -17,3 +17,4 @@ Runs (PyVISA against simulated instruments on the same PC; the addresses on the 
 - a misspelled driver module: validate reports it
 - the PyMeasure class with the question in connect(), and a meter that doesn't answer: the run stops before the first test
 - addresses in the long form, stations/bench_01.yaml
+- a driver file that imports a missing package: validate reports it as not loaded; with try and except ImportError: OK

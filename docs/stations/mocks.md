@@ -75,6 +75,17 @@ dmm:
 
 `target` is the role and the method. The other settings are those of Python's [`patch.object`](https://docs.python.org/3/library/unittest.mock.html#patch-object). For example, `side_effect: [1.0, 2.0]` returns a different value for each call. In Python, the marker `@pytest.mark.testerkit_mocks([...])` takes the same list. [Run without hardware](run-without-hardware.md#mocked-method) runs this step.
 
+To test what happens when a call fails, use the marker. In YAML, the name of an error is only text, so nothing is raised:
+
+```python
+@pytest.mark.testerkit_mocks([
+    {"target": "dmm.measure_dc_voltage", "side_effect": TimeoutError("no reply")},
+])
+def test_lost_meter(dmm):
+    with pytest.raises(TimeoutError):
+        dmm.measure_dc_voltage()
+```
+
 **With `mocks`, the instrument stays real.** Without the settings above, the run still connects to the real instrument, and the test's other calls reach it: `psu.set_voltage(5.0)` sets a real voltage.
 
 A misspelled role in `target` gives a warning, and nothing is replaced.
