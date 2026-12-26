@@ -45,15 +45,17 @@ requestAnimationFrame(() => {{
   const row = list?.querySelector(".tk-on");
   // a wiring keeps its place while the picked line shows above the sheet
   const sheet = document.querySelector(".tk-wiring .tk-panel");
-  const box = row?.getBoundingClientRect();
-  if (!box) return;
+  if (!row) return;
   const top = list.getBoundingClientRect().top;
-  if (!sheet) list.scrollTop += box.top - top;
-  else if (box.top < top) list.scrollTop += box.top - top;
-  else {{
-    const hidden = box.bottom - sheet.getBoundingClientRect().top;
-    if (hidden > 0) list.scrollTop += hidden + 8;  // only as far as it takes
-  }}
+  if (!sheet) {{ list.scrollTop += row.getBoundingClientRect().top - top; return; }}
+  // both ends of the picked wire, scrolled only as far as it takes; the pin when not both fit
+  const boxes = [...list.querySelectorAll(".tk-on")].filter((e) => e.offsetParent)
+    .map((e) => e.getBoundingClientRect());
+  if (!boxes.length) return;
+  const first = Math.min(...boxes.map((b) => b.top));
+  const hidden = Math.max(...boxes.map((b) => b.bottom)) - sheet.getBoundingClientRect().top;
+  if (first < top) list.scrollTop += first - top;
+  else if (hidden > 0) list.scrollTop += Math.min(hidden + 8, first - top);
 }});
 """
 
