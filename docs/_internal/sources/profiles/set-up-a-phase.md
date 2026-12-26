@@ -23,7 +23,7 @@ Claims:
 - "With nothing under it, it is complete", "you write only what you want to change": src/testerkit/models/project.py, PhasePolicy.setting
 - "where it comes from", "names a default policy that you turned off": src/testerkit/execution/phase_policy.py, banner_lines, RequirementInForce.source
 - the ways to name a phase: src/testerkit/pytest_plugin/helpers.py, requested_test_phase; src/testerkit/api/models.py, LaunchRequest
-- "the form can only switch the profile's phase to a rehearsal or `development`": src/testerkit/ui/pages/launch.py, launch_page (Run as offers the profile's phase, a rehearsal and development)
+- "the form offers the profile's phase, a rehearsal of it, or `development`": src/testerkit/ui/pages/launch.py, launch_page (Run as offers the profile's phase, a rehearsal and development)
 - "saved in the phase it asked for, or it doesn't start", and the reason: Y223; src/testerkit/pytest_plugin/helpers.py, _decide_phase_rules
 - the message for an undeclared phase: src/testerkit/execution/phase_policy.py, check_phase_name
 - "listed together, each with its fix": src/testerkit/pytest_plugin/phase_check.py, check_launch
