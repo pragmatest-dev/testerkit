@@ -380,8 +380,18 @@ def _echo(name: str, value: dict[str, Any], *, utc: bool) -> None:
     _echo_table(rows, columns, utc=utc)
 
 
+def _echo_csv(text: str, what: str) -> None:
+    """The header and the newest rows: the failure asked about is one of the last."""
+    header, *rows = text.strip().splitlines() or [""]
+    click.echo(f"  {header}")
+    if len(rows) > _ROWS:
+        click.echo(f"  ... {len(rows) - _ROWS} earlier {what} (--json has all of them)")
+    for line in rows[-_ROWS:]:
+        click.echo(f"  {line}")
+
+
 def _echo_history(value: dict[str, Any]) -> None:
-    """Each reading's table and patterns; the overview and the rest are in ``--json``."""
+    """Each reading's table and patterns, then every check of every run."""
     click.echo(f"Run {short_run_id(value['run_id'])}  UUT {value.get('uut_serial_number') or ''}")
     if value.get("message"):
         click.echo(value["message"])
@@ -394,10 +404,7 @@ def _echo_history(value: dict[str, Any]) -> None:
             f"[{reading.get('measurement_outcome') or ''}]"
         )
         click.echo(reading["summary"])
-        lines = reading["table"].strip().splitlines()
-        for line in lines[: _ROWS + 1]:
-            click.echo(f"  {line}")
-        _left_over(len(lines) - _ROWS - 1, "readings")
+        _echo_csv(reading["table"], "readings")
         if reading["patterns"]:
             click.echo("Patterns (chance near 0 is unlikely to be chance):")
             for pattern in reading["patterns"][:10]:
@@ -405,6 +412,9 @@ def _echo_history(value: dict[str, Any]) -> None:
                     f"  {pattern['variable']} (chance {pattern['chance']}): {pattern['averages']}"
                 )
             _left_over(len(reading["patterns"]) - 10, "patterns")
+    if value.get("overview"):
+        click.echo("\nEvery check of every run:")
+        _echo_csv(value["overview"], "runs")
 
 
 for _tool, _function in READ_TOOLS.items():

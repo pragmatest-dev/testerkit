@@ -42,7 +42,8 @@ printing. For the UI: `/results/<run_id>` (finished) or `/live/<run_id>`
 Start with `testerkit history <run_id>` (MCP `testerkit_history(run_id=...)`, HTTP
 `GET /api/runs/{run_id}/history`), before you export or collect runs yourself: it already
 holds the same reading from the other runs. It gives the evidence and names no cause;
-finding the variable that matters is your job. In the object (`--json`, MCP, HTTP), `readings`
+finding the variable that matters is your job. The plain output ends with every check of
+every run side by side. In the object (`--json`, MCP, HTTP), `readings`
 has one entry per failed reading, and `table`, `patterns`, `always_together` and
 `never_recorded` are inside each entry; `overview` is beside `readings`.
 

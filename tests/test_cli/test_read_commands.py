@@ -15,6 +15,7 @@ from click.testing import CliRunner, Result
 from fastmcp import Client
 
 from testerkit.cli import main
+from testerkit.cli.reads import _echo_history
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.run_store import RunStore
 from testerkit.mcp.server import create_mcp_server
@@ -208,3 +209,14 @@ def test_schema_and_templates_print_what_the_tools_return() -> None:
     assert "resistance_4w" in _run("schema", "enums", "FRES").stdout
     assert "def test_" in _run("docs", "show", "template:test").stdout
     assert _run("open", "run", "abc").stdout.strip() == "http://localhost:8000/results/abc"
+
+
+def test_history_prints_the_newest_rows_and_every_check(capsys: pytest.CaptureFixture[str]) -> None:
+    rows = "\n".join(["run,vout (V)", *(f"r{n},3.3" for n in range(50))])
+    reading = {"measurement_name": "vout", "conditions": "", "summary": "", "table": rows}
+    _echo_history(
+        {"run_id": str(uuid4()), "readings": [{**reading, "patterns": []}], "overview": rows}
+    )
+    out = capsys.readouterr().out
+    assert "... 10 earlier readings" in out and "... 10 earlier runs" in out
+    assert out.count("  r49,3.3") == 2 and "  r9,3.3" not in out
