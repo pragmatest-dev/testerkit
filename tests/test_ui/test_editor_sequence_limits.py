@@ -158,7 +158,7 @@ def test_only_record_writes_null_and_keeps_the_part_away(tmp_path: Path) -> None
     assert _held(ws) == {"v_rail": None}
     assert "v_rail: null" in ws.text("sequence", "seq")
     found = _measure(ws, "v_rail")
-    assert (found.text, found.low, found.typed) == ("only recorded", "", False)
+    assert (found.text, found.low, found.typed) == ("recorded, not judged", "", False)
 
 
 def test_a_form_with_no_numbers_writes_nothing_yet(tmp_path: Path) -> None:
@@ -352,3 +352,59 @@ async def test_the_page_does_not_wait_for_past_results(
         release.set()
         if not failing:
             await user.should_see("v_past", retries=50)
+
+
+def test_a_limit_from_the_part_is_marked_so_where_the_step_names_the_spec(tmp_path: Path) -> None:
+    ws = _limits(tmp_path, **_parts(2, 2))
+    _editor(ws).limit_form("rail", "v_rail", "part")
+    found = _measure(ws, "v_rail")
+    assert (found.own, found.shade, found.low) == (True, "part", "3.234")
+    _editor(ws).limit_value("rail", "v_rail", "high", "3.5")
+    assert _measure(ws, "v_rail").shade == ""  # the step states these numbers
+
+
+def test_no_line_below_repeats_the_steps_own_limit(tmp_path: Path) -> None:
+    whole = "limits: {v_rail: {low: 3, high: 3.6}, i_leak: {low: 0, high: 2}}\n"
+    step = "    limits: {v_rail: {low: 3, high: 3.6, spec_ref: S1}, i_leak: {low: 0, high: 1}}\n"
+    ws = _limits(tmp_path, whole + _SEQ + step)
+    same, other = _measure(ws, "v_rail"), _measure(ws, "i_leak")
+    assert (same.below, other.below) == ([], ["whole sequence: 0 to 2"])
+    _editor(ws).limit_reset("rail", "v_rail")  # the way back stays
+    assert _measure(ws, "v_rail").source == "sequence"
+
+
+def test_a_null_and_a_measure_only_name_say_the_same(tmp_path: Path) -> None:
+    ws = _limits(tmp_path, _SEQ + "    limits: {v_rail: null}\n")
+    found = _measure(ws, "v_rail")
+    assert (found.text, found.form) == ("recorded, not judged", "none")
+    assert "name: null" in " ".join(found.notes).replace("v_rail", "name")
+
+
+@pytest.mark.parametrize("side", ["low", "high"])
+def test_one_side_of_a_limit_from_the_part_is_not_emptied_by_typing_or_pasting(
+    tmp_path: Path, side: str
+) -> None:
+    ws = _limits(tmp_path, **_parts(2, 2))
+    _editor(ws).limit_form("rail", "v_rail", "part")
+    before = ws.text("sequence", "seq")
+    with pytest.raises(Refused, match="comes from the part"):
+        _editor(ws).limit_value("rail", "v_rail", side, "")
+    block = "\t3.5" if side == "low" else "3\t"
+    with pytest.raises(Refused, match=f"rail v_rail {side}: .*comes from the part"):
+        _editor(ws).limit_paste("rail", "v_rail", "low", block)
+    assert ws.text("sequence", "seq") == before
+
+
+def test_what_has_no_number_yet_says_it_is_not_written(tmp_path: Path) -> None:
+    ws = _limits(tmp_path)
+    unwritten = data.Unwritten()
+
+    def page() -> data.Sequence:
+        return data.Sequence(ws, "seq", data.Project(ws), unwritten=unwritten)
+
+    data.Editor(page()).add_measure("rail", "v_new")
+    data.Editor(page()).limit_form("rail", "v_rail", "nom")
+    found = {m.name: m.waiting for m in page().rows["rail"].measures}
+    assert (found["v_new"], found["v_rail"], found["i_leak"]) == (True, True, False)
+    data.Editor(page()).limit_value("rail", "v_new", "high", "1")
+    assert not next(m for m in page().rows["rail"].measures if m.name == "v_new").waiting

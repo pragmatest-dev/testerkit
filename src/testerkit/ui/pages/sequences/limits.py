@@ -40,8 +40,7 @@ if TYPE_CHECKING:
     from testerkit.ui.pages.sequences.editor_data import Sequence
 
 NO_LIMIT = "No limit. Recorded, not judged; a phase that requires limits stops here."
-UNJUDGED = "recorded, not judged"  # a name only ``measure`` records
-RECORD_ONLY = "only recorded"  # a limit written ``null``
+UNJUDGED = "recorded, not judged"  # written ``null``, or only what ``measure`` records
 FORMS = {"part": "From the part", "range": "Low, high", "nom": "Nominal ±", "none": "Only record"}
 # who states a limit, weakest first
 _LAYERS = {"test": "test code", "sequence": "whole sequence", "": "this step"}
@@ -97,6 +96,8 @@ class Measure(BaseModel):
     """Whether the step itself states it."""
     pending: bool = False
     """Whether it was added on the page and is not yet in the file."""
+    waiting: bool = False
+    """Whether the page holds a name or a form for it that has no number yet."""
     judged: bool = True
     bad: bool = False
     """Whether low is above high."""
@@ -109,10 +110,21 @@ class Measure(BaseModel):
     written: list[str] = []
     """The entry as the file could write it, for one only the file can change."""
     below: list[str] = []
-    """The layers the step's own limit replaces, each as a line."""
+    """The layers the step's own limit replaces, each as a line; none when the one below it
+    gives the same limit."""
+    below_part: list[bool] = []
+    """Which lines of ``below`` give a limit of the part."""
+    restores: bool = False
+    """Whether something else judges it once the step's own entry is gone."""
     notes: list[str] = []
     unknown: str = ""
     """The note that neither the test nor past results have this name."""
+
+    @property
+    def shade(self) -> str:
+        """Where the numbers or words shown come from: ``part``, ``test``, ``sequence``, or
+        empty where the step states them itself."""
+        return "part" if "part" in (self.form, self.source) else self.source
 
     def side(self, value: str) -> str:
         """What the cell of one side of the limit shows: ``none`` where only the other is
@@ -157,8 +169,15 @@ def measures(
         )
         for name in names
     ]
+    held = sequence.unwritten
     rows = [
-        _noted(m, sequence, step_name, found, in_code, name in pending)
+        _noted(m, sequence, step_name, found, in_code, name in pending).model_copy(
+            update={
+                "waiting": name in pending
+                or (step_name, name) in held.forms
+                or (step_name, name) in held.nominals
+            }
+        )
         for name, m in zip(names, rows)
     ]
     return rows, layers
@@ -237,7 +256,9 @@ def _measure(
         if judged:
             notes.append(NO_LIMIT)
     elif raw is None:
-        found = {"text": RECORD_ONLY, "form": "none"}
+        found = {"text": UNJUDGED, "form": "none"}
+        if judged:
+            notes.append(f"The file says `{name}: null`, so it is recorded and not judged.")
     else:
         found = _describe(sequence, raw, test_char, name)
     found.setdefault("source", "" if not layers else source)
@@ -247,15 +268,15 @@ def _measure(
             "no effect."
         )
     own = bool(layers) and source == ""
-    below = []
+    lower: list[tuple[str, Any]] = []
     if own:
-        below = [
-            f"{_LAYERS[s]}: {_words(sequence, entry, test_char, name)}"
-            for s, entry in reversed(layers[:-1])
-        ]
-        if not below and in_part:
-            by_name = MeasurementLimitConfig(characteristic=name)
-            below = [f"part: {_words(sequence, by_name, test_char, name)}"]
+        lower = [(_LAYERS[s], entry) for s, entry in reversed(layers[:-1])]
+        if not lower and in_part:
+            lower = [("part", MeasurementLimitConfig(characteristic=name))]
+    shown = [_layer(sequence, entry, test_char, name) for _, entry in lower]
+    if shown and _limit_of(shown[0]) == _limit_of(found):
+        lower, shown = [], []  # the line below would repeat the step's own
+    below = [f"{layer}: {_words(said)}" for (layer, _), said in zip(lower, shown)]
     line = _line(name, found, judged)
     if not judged:  # the row says so in place of any numbers
         found = {**found, "text": UNJUDGED, "typed": False}
@@ -271,6 +292,8 @@ def _measure(
         own=own,
         notes=notes,
         below=below,
+        below_part=[said.get("form") == "part" or said.get("source") == "part" for said in shown],
+        restores=own and (len(layers) > 1 or in_part),
         shown_form=pending or found.get("form", ""),
         **found,
     )
@@ -291,11 +314,20 @@ def _line(name: str, found: dict[str, Any], judged: bool) -> str:
     return f"{name}: " + ", ".join(x for x in (numbers, said, unjudged) if x)
 
 
-def _words(sequence: Sequence, raw: Any, test_char: str | None, name: str) -> str:
-    """One layer's limit in a few words."""
+def _layer(sequence: Sequence, raw: Any, test_char: str | None, name: str) -> dict[str, Any]:
+    """What one layer's entry gives."""
     if raw is None:
-        return RECORD_ONLY
-    found = _describe(sequence, raw, test_char, name)
+        return {"text": UNJUDGED}
+    return _describe(sequence, raw, test_char, name)
+
+
+def _limit_of(found: dict[str, Any]) -> tuple[Any, ...]:
+    """What two entries share when they judge alike."""
+    return tuple(found.get(key) or "" for key in ("low", "high", "unit", "text", "by_part"))
+
+
+def _words(found: dict[str, Any]) -> str:
+    """One layer's limit in a few words."""
     if found.get("text"):
         return found["text"]
     numbers = _range(found.get("low", ""), found.get("high", ""))
@@ -550,9 +582,7 @@ class LimitEdits(FileEditor):
         except ConfigError as exc:
             raise Refused(in_view(exc)) from exc
 
-    def _changed_entry(
-        self, step: str, m: Measure, changes: dict[str, Any], *, pasted: bool = False
-    ) -> Any:
+    def _changed_entry(self, step: str, m: Measure, changes: dict[str, Any]) -> Any:
         """The step's own entry after ``changes`` to low, high and unit."""
         current: dict[str, Any] = {
             "low": number(m.low),
@@ -566,13 +596,14 @@ class LimitEdits(FileEditor):
         if m.form == "range" or (m.form == "nom" and set(changes) == {"unit"}):
             new = {**base, **changes}
         elif derived:
-            emptied = any(side in changes and changes[side] is None for side in ("low", "high"))
-            if emptied and not pasted:
-                comes = "the part" if m.form == "part" else "its nominal value"
-                raise Refused(
-                    f"This limit comes from {comes}. Change its form on the right to clear "
-                    "one side."
-                )
+            for side in ("low", "high"):
+                if side in changes and changes[side] is None and current[side] is not None:
+                    comes = "the part" if m.form == "part" else "its nominal value"
+                    raise _OneSide(
+                        side,
+                        f"This limit comes from {comes}. Change its form on the right to "
+                        "clear one side.",
+                    )
             new = {"spec_ref": base.get("spec_ref"), **current, **changes}
         else:
             new = {"unit": current["unit"], **changes}
@@ -653,7 +684,7 @@ class LimitEdits(FileEditor):
         label = f"{step}: limit of {name} written another way"
         entry: Any = None
         if form == "none":
-            label = f"{step}: {name} is only recorded"
+            label = f"{step}: {name} is {UNJUDGED}"
         elif form == "part":
             entry = {"characteristic": self._spec_for(m)}
         elif form == "range" and (m.low or m.high):
@@ -804,7 +835,9 @@ class LimitEdits(FileEditor):
                 left.append(f"{where}: {_why_not(m)}")
                 continue
             try:
-                entry = self._changed_entry(owner, m, values, pasted=True)
+                entry = self._changed_entry(owner, m, values)
+            except _OneSide as exc:
+                raise Refused(f"Nothing pasted. {where} {exc.side}: {exc}") from exc
             except Refused as exc:
                 left.append(f"{where}: {exc}")
                 continue
@@ -817,6 +850,14 @@ class LimitEdits(FileEditor):
         said += f". {skipped}" if skipped else ""
         self._write(updates, said)
         return said
+
+
+class _OneSide(Refused):
+    """One side emptied of a limit whose two sides come from one thing."""
+
+    def __init__(self, side: str, said: str) -> None:
+        super().__init__(said)
+        self.side = side
 
 
 def _why_not(m: Measure) -> str:

@@ -190,7 +190,7 @@ name the test itself records is not typed over; a name you added is.
 A block of low, high and unit copied from a spreadsheet can be pasted on a cell. It fills
 that line and the lines below it, over several steps, and one **Undo** takes it back. A
 value that is not a number, an unknown unit or too many columns refuses the whole block and
-names the cell. A line that takes no typed limit (set in the call, only recorded, written
+names the cell. A line that takes no typed limit (set in the call, recorded and not judged, written
 in a form the cells cannot hold) is left as it is, and the note names it.
 
 The **Limits** tab of a test has a block for each measurement. Its dropdown says how the
@@ -205,7 +205,7 @@ limit is written:
 
 A nominal and its tolerance are written once both are filled in. A form or an added
 measurement that has no numbers yet is kept by the page only, and is gone when the page is
-loaded again. A written `tolerance_abs` is shown and kept. Bands, a comparator, a
+loaded again; until it has a number, **not written yet** stands beside its name. A written `tolerance_abs` is shown and kept. Bands, a comparator, a
 guardband and a `{param:}` value show as text, with the YAML in the panel, and are edited
 in the file.
 
@@ -217,15 +217,19 @@ the test builds names while it runs, the note says that it cannot be sure.
 A limit is stated whole. Typing over one that comes from the test's marker, the whole
 sequence or the part writes the step's own limit, with the other side and the unit, and
 the note says so. **↺** removes the step's own limit; the panel shows what then holds. An
-emptied cell is refused when it would bring another limit back.
+emptied cell is refused when it would bring another limit back. One side of a limit from
+the part or from a nominal cannot be emptied, typed or pasted: change its form in the panel.
+Under the step's own limit the panel strikes through the limits it replaces, unless the one
+just below gives the same.
 
-Blue numbers come from the part. A sequence names no part, so numbers are shown only when
+Blue numbers and words come from the part, also where the step names the spec itself; black
+numbers are stated by the step. A sequence names no part, so numbers are shown only when
 every part with that spec gives the same; otherwise the line says **from the part** and
 the panel lists each part. Grey italic numbers are a limit of the whole sequence or of the
 test's own marker. A measurement without a limit has empty cells: it is recorded and not
-judged, unless the run's phase requires limits, and **Save** works. A name that the test
-only records with `measure()` says **recorded, not judged**: it can carry a limit, but
-nothing judges by it. A limit the test hands to the call
+judged, unless the run's phase requires limits, and **Save** works. A limit written
+`name: null`, and a name that the test only records with `measure()`, say
+**recorded, not judged**, and the panel says why. A limit on a measured name is never judged. A limit the test hands to the call
 (`verify(name, value, limit=...)`) wins over every other, the step's own included: its
 cells are not typed in, and the panel says where to change it.
 

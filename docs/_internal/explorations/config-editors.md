@@ -194,7 +194,10 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   and names are suggested from past results. The kit gained changing a field's placeholder, a dropdown
   without a label, Enter going to the next cell of a column also within a row, a strip with no readings
   naming only its limits, and typed text no longer being put back over what the server has written.
-  Not met: 0.3 s for a cell with 50 steps of 2 measurements (median 0.57 s); a paste of 20 rows takes 6.7 s.
+- 2026-12-26: after review of package 6. A change that sets values in one file is patched once, the
+  save reuses the text of its trial, and a draw reads again only what changed. With 50 steps of 2
+  measurements a typed cell takes 0.47 s (goal 0.35 s, not met: most of the rest is the YAML
+  patcher copying its node tree) and a paste of 20 rows 0.49 s (goal 1 s).
 
 ## Log
 

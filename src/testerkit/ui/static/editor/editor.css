@@ -301,10 +301,11 @@ body.tk-editor .tk-chip.tk-stale{opacity:.5}
 body.tk-editor .tk-steps .tk-cel.tk-col{display:flex;align-items:center;padding:0;line-height:normal}
 body.tk-editor .tk-steps .tk-cel .q-field{width:100%}
 body.tk-editor .tk-steps .tk-cel input[readonly]{color:var(--mute);text-overflow:ellipsis}
-body.tk-editor .tk-from-part,body.tk-editor .tk-from-part input{color:var(--act)}
+body.tk-editor .tk-from-part,body.tk-editor .tk-from-part input,body.tk-editor .tk-from-part .tk-inp input:is(.q-field__native,[readonly]){color:var(--act)}
 body.tk-editor :is(.tk-from-test,.tk-from-sequence),body.tk-editor :is(.tk-from-test,.tk-from-sequence) input:not([readonly]){color:var(--mute);font-style:italic}
 body.tk-editor .tk-limit{display:flex;flex-direction:column;gap:6px;width:100%;border-top:1px solid var(--line);padding-top:8px}
 body.tk-editor .tk-limit:first-child{border-top:0;padding-top:0}
+body.tk-editor .tk-waiting{font-size:12px;margin-right:auto}
 body.tk-editor .tk-ln1{display:flex;justify-content:space-between;align-items:center;gap:8px}
 body.tk-editor .tk-ln1>b{min-width:0;overflow-wrap:anywhere}
 body.tk-editor .tk-ln1>.q-field.tk-inp{width:150px;flex:none}
@@ -327,6 +328,7 @@ body.tk-editor .tk-notes:empty{display:none}
 body.tk-editor .tk-why.tk-warn{color:var(--warn);overflow-wrap:anywhere}
 body.tk-editor .tk-why.tk-indent{padding-left:12px}
 body.tk-editor .tk-why.tk-mono{font-family:var(--mono);font-size:12px;overflow-wrap:anywhere}
+body.tk-editor :is(.tk-why,s).tk-from-part,body.tk-editor .tk-from-part .q-field__native>span{color:var(--act)}
 
 /* a narrow phone: the method's name has its own line */
 @media (max-width:400px){

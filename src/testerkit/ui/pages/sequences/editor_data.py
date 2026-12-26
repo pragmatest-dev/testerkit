@@ -48,7 +48,6 @@ from testerkit.ui.editor.values import (
 from testerkit.ui.pages.sequences import params, question
 from testerkit.ui.pages.sequences.library import Offer
 from testerkit.ui.pages.sequences.limits import (
-    RECORD_ONLY,
     UNJUDGED,
     LimitEdits,
     Measure,
@@ -452,10 +451,7 @@ def summary(row: Row) -> str:
         return ""
     if len(row.measures) > 1:
         said = count_text(len(row.measures), "measurement")
-        bare = sum(
-            m.text in (RECORD_ONLY, UNJUDGED) or not (m.low or m.high or m.text)
-            for m in row.measures
-        )
+        bare = sum(m.text == UNJUDGED or not (m.low or m.high or m.text) for m in row.measures)
         return f"{said}, {bare} without limit" if bare else said
     [m] = row.measures
     if m.text:
@@ -748,7 +744,7 @@ class Editor(LimitEdits):
             elif "limit" not in asked:
                 asked["limit"] = {}
 
-        said = "judged" if judged else "only recorded"
+        said = "judged" if judged else UNJUDGED
         self._ask(step, f"{step}: the answer is {said}", change)
 
     def ask_bound(self, step: str, side: str, value: float | None) -> None:

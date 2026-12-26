@@ -134,7 +134,7 @@ class LimitsPage(EditorPage):
             _renameable(named, m.own or m.pending)
             named.set_value(m.name)
             _title(named.element, m.line)
-            style = f"tk-from-{m.source}" if m.source else ""
+            style = f"tk-from-{m.shade}" if m.shade else ""
             values = {"low": m.low, "high": m.high, "unit": m.unit}
             for column, holder in zip(_COLUMNS, holders):
                 _style(holder, style)
@@ -203,6 +203,8 @@ class LimitsPage(EditorPage):
         with el("div", "tk-limit"):
             with el("div", "tk-ln1"):
                 el("b", "", m.name)
+                if m.waiting:
+                    el("span", "tk-mute tk-waiting", "not written yet")
                 if m.form not in ("call", "text") or m.shown_form != m.form:
                     self._form_choice(step, m)
             if m.shown_form == "part":
@@ -221,7 +223,7 @@ class LimitsPage(EditorPage):
                 if note == m.unknown:
                     line.classes("tk-warn")
             if m.source in ("test", "sequence") and not (m.own or m.pending):
-                why(m.line)
+                _shade(why(m.line), m)
             self._layers(step, m)
 
     def _form_choice(self, step: str, m: data.Measure) -> None:
@@ -231,13 +233,15 @@ class LimitsPage(EditorPage):
             for form, said in limits.FORMS.items()
             if form != "part" or self.sequence.project.specs
         }
-        choice(
+        chosen = choice(
             f"How {m.name} is judged",
             m.shown_form,
             offered,
             lambda form: self._change(lambda e: e.limit_form(step, m.name, form)),
             bare=True,
         )
+        if m.shown_form == "part":
+            chosen.classes("tk-from-part")
 
     def _part_fields(self, step: str, m: data.Measure) -> None:
         specs = list(self.sequence.project.specs)
@@ -251,7 +255,7 @@ class LimitsPage(EditorPage):
         if m.beside:
             why(f"Beside the spec, in the file: {m.beside}")
         for line in m.by_part:
-            why(line)
+            why(line).classes("tk-from-part")
 
     def _field(
         self,
@@ -314,16 +318,23 @@ class LimitsPage(EditorPage):
         if not (m.own or m.pending):
             return
         with el("div", "tk-layers"):
-            el("span", "tk-mute", "this step" if m.own else "not yet in the file")
-            el("b", "tk-one", m.line.partition(": ")[2] if m.own else "")
-            gone = m.pending or (not m.below and bool(m.unknown))
+            el("span", "tk-mute", "this step" if m.own else "")
+            _shade(el("b", "tk-one", m.line.partition(": ")[2] if m.own else ""), m)
+            gone = m.pending or (not m.restores and bool(m.unknown))
             with hit("tk-lk", lambda: self._change(lambda e: e.limit_reset(step, m.name))) as back:
                 ui.label("× remove" if gone else "↺")
             back.props["aria-label"] = f"{m.name}: {'remove' if gone else 'take back'}"
-            for line in m.below:
+            for line, from_part in zip(m.below, m.below_part):
                 layer, _, words = line.partition(": ")
                 el("span", "tk-mute", layer)
-                el("s", "tk-mute tk-one tk-under", words)
+                shade = "tk-from-part" if from_part else "tk-mute"
+                el("s", f"{shade} tk-one tk-under", words)
+
+
+def _shade(element: ui.element, m: data.Measure) -> None:
+    """Blue for what comes from the part."""
+    if m.shade == "part":
+        element.classes("tk-from-part", remove="tk-mute")
 
 
 def _number(text: str) -> float | None:

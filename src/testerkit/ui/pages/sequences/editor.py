@@ -464,7 +464,9 @@ class SequenceEditorPage(LimitsPage):
                     text, tone, _ = found[0]
                     el("span", f"tk-chip tk-{tone}", text)
                 if summary:
-                    el("span", "tk-mute", summary)
+                    measures = now.measures if now else []
+                    blue = len(measures) == 1 and measures[0].shade == "part"
+                    el("span", "tk-from-part" if blue else "tk-mute", summary)
                 el("span", "tk-chev tk-mute", "▾")
 
         self.on_list(sync)
