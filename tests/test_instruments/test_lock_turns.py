@@ -157,8 +157,13 @@ def test_an_interrupted_take_leaves_nothing_locked(
 
         return call
 
+    ours = _sanitize_resource(key)  # a leftover lock of another test can be let go meanwhile
+
+    def is_ours(lock: BaseFileLock) -> bool:
+        return ours in lock.lock_file
+
     def is_turn(lock: BaseFileLock, *_: Any) -> bool:
-        return lock.lock_file.endswith(".turn.lock")
+        return is_ours(lock) and lock.lock_file.endswith(".turn.lock")
 
     with monkeypatch.context() as patch:
         if after == "note written":
@@ -179,7 +184,9 @@ def test_an_interrupted_take_leaves_nothing_locked(
             patch.setattr(
                 FileLock,
                 "acquire",
-                interrupting(FileLock.acquire, lambda lock, *_: is_turn(lock) is wanted),
+                interrupting(
+                    FileLock.acquire, lambda lock, *_: is_ours(lock) and is_turn(lock) is wanted
+                ),
             )
         with pytest.raises(KeyboardInterrupt) as interrupted:  # keeps the frames, as pytest does
             acquire_resource(key, meta, timeout=-1)
