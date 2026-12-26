@@ -19,7 +19,7 @@ TesterKit saves the phase with each [run](../runs/runs.md), the results of testi
 
 Results within a phase can only be compared if its runs met the same conditions. A production result made with a simulated meter says nothing about the board.
 
-So a phase can have [policies](policies.md): a policy is one thing the phase requires of every run. For example, a phase can require a serial number. If you start a run without one, TesterKit asks for it. If nobody can answer, the run doesn't start.
+So a phase can have [policies](policies.md): a policy is one thing the phase requires of every run. For example, a phase can require a serial number. If you start a run without one, TesterKit asks for it, and doesn't start the run until it has one.
 
 **A phase you add starts with the [default policies](policies.md#default-policies) on,** such as a serial number for the unit and a limit for each reading a test checks. You can turn any of them off, and turn on others. For instance, when you're characterizing boards you might not require limits, because you don't have any yet.
 
