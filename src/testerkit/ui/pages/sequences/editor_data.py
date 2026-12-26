@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import inspect
 import re
+from collections import Counter
 from collections.abc import Callable, Collection
 from collections.abc import Sequence as Listed
 from functools import cached_property
@@ -953,12 +954,33 @@ class Editor(SequenceSweepEdits, LimitEdits):
                 RenameKey(kind="sequence", id=self.id, path=("auto_answers", name), name=new)
             )
         edits += Profiles(self.ws, self.id).renamed(name, new)
-        self.commit(f"Renamed to {new}", edits)
+        profiles_too = self._commit_with_profiles(f"Renamed to {new}", edits)
         if new != wanted:
-            self.said = f"{wanted} is taken, so this is {new}"
+            self.said = f"{wanted} is taken, so this is {new}{profiles_too}"
         elif new != text.strip():
-            self.said = f"Renamed to {new}. A name uses letters, digits and _"
+            self.said = f"Renamed to {new}. A name uses letters, digits and _{profiles_too}"
         return new
+
+    def _commit_with_profiles(self, label: str, edits: list[Edit]) -> str:
+        """Commit, and add to what is said each profile that changed too, with every comment
+        it loses; returns that addition."""
+        ids = sorted({edit.id for edit in edits if edit.kind == "profile"})
+        before = {id: self.ws.text("profile", id) for id in ids}
+        self.commit(label, edits)
+        too = ""
+        for id, text in before.items():
+            after = self.ws.text("profile", id)
+            if after == text:
+                continue
+            too += f". Profile {id} changed too"
+            lost = Counter(store.definition_comments(text))
+            lost -= Counter(store.definition_comments(after))
+            if lost:
+                shown = ", ".join(f"“{c}”" for c in lost.elements())
+                too += f", and lost {shown}"
+        if self.said:
+            self.said += too
+        return too
 
     def _answers(self, name: str) -> bool:
         """Whether the sequence's ``auto_answers:`` holds a stand-in for the question
@@ -1011,7 +1033,7 @@ class Editor(SequenceSweepEdits, LimitEdits):
             them = "them" if len(names) > 1 else "it"
             needs = "needs" if len(freed) == 1 else "need"
             label += f". {', '.join(freed)} no longer {needs} {them}"
-        self.commit(label, edits)
+        self._commit_with_profiles(label, edits)
 
     def duplicate(self, names: list[str]) -> list[str]:
         """Copy each step to just after itself; the copies' names, in running order."""

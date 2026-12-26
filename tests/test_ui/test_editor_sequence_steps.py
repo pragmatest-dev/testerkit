@@ -206,7 +206,8 @@ def test_a_name_is_made_to_fit_and_is_the_only_one(tmp_path: Path) -> None:
     assert _editor(ws).rename("rail", "3v3 rail") == "_3v3_rail"
     editing = _editor(ws)
     assert editing.rename("_3v3_rail", "power") == "power_2"
-    assert editing.said == "power is taken, so this is power_2"
+    said = "power is taken, so this is power_2"
+    assert editing.said == f"{said}. Profile bench changed too. Profile outer changed too"
     with pytest.raises(Refused, match="A step needs a name."):
         _editor(ws).rename("power_2", " - ")
 
@@ -215,10 +216,8 @@ def test_a_delete_drops_the_references(tmp_path: Path) -> None:
     ws = _named(tmp_path)
     editing = _editor(ws)
     editing.delete(["power"])
-    assert (
-        editing.said
-        == "Deleted power. rail no longer needs it. The comment “# power first” is lost with it"
-    )
+    said = "Deleted power. rail no longer needs it. The comment “# power first” is lost with it"
+    assert editing.said == f"{said}. Profile bench changed too. Profile outer changed too"
     assert "requires" not in _content(ws)["steps"][1]
     assert list(_content(ws, "bench", "profile")["steps"]) == ["rail", "inner/deep"]
     assert _content(ws, "outer", "profile")["steps"]["whole/rail"] == {}

@@ -14,6 +14,7 @@ from nicegui import ui
 
 from testerkit.editing import CheckResult, EditorProblem
 from testerkit.execution.sequence import StepVectors, StepWarning
+from testerkit.schema_export import FileType
 from testerkit.store import definition_path, scan_sequences
 from testerkit.ui.editor import session
 from testerkit.ui.editor.addlist import AddGroup, AddItem, AddList, add_sheet
@@ -105,6 +106,20 @@ class SequenceEditorPage(HistoryPage):
 
     def ask(self) -> CheckResult:
         return self.ws.check()
+
+    def _step(self, label: str | None, files: list[tuple[FileType, str]], said: str) -> None:
+        """Undo and redo; a step that an Undo brings back is named."""
+        before = set(self.sequence.rows)
+        super()._step(label, files, said)
+        rows = self.sequence.rows
+        back = [name for name in rows if name not in before]
+        if label and said.startswith("Took back") and back and len(rows) > len(before):
+            text = f"{', '.join(back)} came back"
+            for kind, id in files:
+                if kind == "profile":
+                    text += f". Profile {id} is as before too"
+            with self.frame.element:
+                self.frame.note.changed(text, undo=False)
 
     def take(self, answer: CheckResult) -> list[EditorProblem]:
         path, _ = definition_path("sequence", self.id, self.root)

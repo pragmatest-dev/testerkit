@@ -111,7 +111,8 @@ which holds **Save** until you write it.
 A rename, a delete and another test follow through to every place that names the step, as
 one change that **Undo** takes back: `requires:`, `{output:}`, the sequence's
 `auto_answers:`, and the `steps:` of each profile that runs the sequence, itself or through
-a call.
+a call. The line under the list names each profile that changed with a rename or a delete, and
+every comment it lost.
 
 ### Params
 
