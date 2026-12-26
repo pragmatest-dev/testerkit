@@ -1,0 +1,5 @@
+# Two boards at once, left and right.
+sequence: bench_check
+test_phase: development
+stations: [bench_01]
+fixture: two_boards

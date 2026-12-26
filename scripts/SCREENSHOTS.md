@@ -6,6 +6,21 @@ The cropped PNGs under `docs/_assets/operator-ui/` are produced by
 its `MANIFEST`, and writes one PNG per shot. The PNGs are committed;
 the script regenerates them in-place when the UI changes.
 
+## The pictures of docs/operator-ui/
+
+```bash
+unshare --user --map-root-user --uts sh -c \
+  'hostname bench-01; .venv/bin/python scripts/regenerate-ui-screenshots.py --pages'
+```
+
+`--pages` needs no seeding. It copies `examples/07-profiles` to a temporary folder, adds the
+files of `scripts/ui-screenshots/`, records the runs of `PAGE_RUNS` and takes every picture from
+them, also those that need a run in progress. `unshare` (Linux) keeps the name of your computer
+out of the pictures. `files.png` is the exception: it is in `MANIFEST`, from
+`examples/10-artifacts-and-byte-streams`.
+
+The rest of this page is about the older pictures, in the subfolders.
+
 ## Seed the data first
 
 The script renders against `examples/07-profiles` (the canonical
