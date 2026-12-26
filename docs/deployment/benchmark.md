@@ -19,8 +19,6 @@ It took a minute and a half on the computer below. The report is printed and sav
 | `-o reports` | saves the report under `reports` |
 | `--no-save` | only prints it |
 
-For the line about memory and processor use, install `psutil` with `pip install "testerkit[benchmark]"`.
-
 ## Report
 
 This is the first part, with some lines left out:
