@@ -47,8 +47,8 @@ class YamlText:
     """Whether a snippet loads as the given data."""
     dump_scalar: Callable[[Any], str]
     """A number, boolean or date as a file writes it."""
-    dump_block: Callable[[Any, str | None, int], str]
-    """A mapping or list in block style at column 0, lists indented by the offset."""
+    block_keys: frozenset[str]
+    """The keys whose maps are written one line for each entry, unless the file does otherwise."""
     dump_document: Callable[[dict[str, Any]], str]
     """A whole new document."""
 
@@ -522,20 +522,78 @@ class _YamlPatch:
             return "'" + value.replace("'", "''") + "'"
         return json.dumps(value, ensure_ascii=False)
 
-    def flow(self, value: Any) -> str:
+    # --- new content, in the style of what stands beside it -----------------
+    #
+    # ``like`` are the nodes that already hold the same thing (the same key of another
+    # entry, or the other entries of this map or list); ``near`` are all its siblings.
+
+    def name(self, key: Any) -> str:
+        return self.scalar(key, quote=None, flow=True)
+
+    def quote_for(self, value: Any, nodes: Sequence[yaml.Node]) -> str | None:
+        """The quote the neighbours would put around ``value``: theirs when it needs one,
+        else only when they quote what does not."""
+        needed = isinstance(value, str) and not self.codec.parses_as(f"k: {value}", {"k": value})
+        for node in nodes:
+            if isinstance(node, yaml.ScalarNode) and node.style in ("'", '"'):
+                if needed or self.codec.parses_as(f"k: {node.value}", {"k": node.value}):
+                    return node.style
+        return None
+
+    def flowed(self, value: Any, like: Sequence[yaml.Node], key: Any = None) -> bool:
+        """Whether ``value``, a map or list, is written on one line: as the last neighbour
+        that holds something is, else a short one (a map of at most two settings)."""
+        shown = [n for n in like if isinstance(n, yaml.CollectionNode) and n.value]
+        if shown:
+            return bool(shown[-1].flow_style)
+        if key in self.codec.block_keys:
+            return False
+        items = list(value.values()) if isinstance(value, dict) else value
+        limit = 2 if isinstance(value, dict) else 8
+        return len(items) <= limit and not any(isinstance(v, (dict, list)) for v in items)
+
+    def inline(self, value: Any, like: Sequence[yaml.Node], near: Sequence[yaml.Node]) -> str:
+        """``value`` as it stands on one line."""
         if isinstance(value, dict):
-            return "{" + ", ".join(self.pair(k, v) for k, v in value.items()) + "}"
+            maps = [n for n in like if isinstance(n, yaml.MappingNode)]
+            beside = [v for m in maps for _, v in m.value]
+            pairs = (
+                f"{self.name(k)}: {self.inline(v, _under(maps, k), beside)}"
+                for k, v in value.items()
+            )
+            return "{" + ", ".join(pairs) + "}"
         if isinstance(value, list):
-            return "[" + ", ".join(self.flow(v) for v in value) + "]"
-        return self.scalar(value, quote='"' if isinstance(value, str) else None, flow=True)
+            items = [i for n in like if isinstance(n, yaml.SequenceNode) for i in n.value]
+            return "[" + ", ".join(self.inline(v, items, items) for v in value) + "]"
+        return self.scalar(value, quote=self.quote_for(value, like or near), flow=True)
 
-    def pair(self, key: Any, value: Any) -> str:
-        """One ``key: value`` inside a flow mapping."""
-        name = self.scalar(key, quote=None, flow=True) if isinstance(key, str) else key
-        return f"{name}: {self.flow(value)}"
+    def entry(
+        self, key: Any, value: Any, like: Sequence[yaml.Node], near: Sequence[yaml.Node]
+    ) -> str:
+        """A new ``key: value``, at column 0."""
+        name = self.name(key)
+        if not isinstance(value, (dict, list)):
+            quote = self.quote_for(value, like or near)
+            return f"{name}: {self.scalar(value, quote=quote, flow=False)}"
+        if not value or self.flowed(value, like, key):
+            return f"{name}: {self.inline(value, like, near)}"
+        indent = " " * (self.offset if isinstance(value, list) else 2)
+        return f"{name}:\n" + textwrap.indent(self.block(value, like), indent)
 
-    def block(self, data: Any, key: str | None = None) -> str:
-        return self.codec.dump_block(data, key, self.offset)
+    def block(self, value: Any, like: Sequence[yaml.Node]) -> str:
+        """A map or list written one line for each entry, at column 0."""
+        if isinstance(value, dict):
+            maps = [n for n in like if isinstance(n, yaml.MappingNode)]
+            beside = [v for m in maps for _, v in m.value]
+            return "\n".join(self.entry(k, v, _under(maps, k), beside) for k, v in value.items())
+        items = [i for n in like if isinstance(n, yaml.SequenceNode) for i in n.value]
+        return "\n".join(self.item(v, items) for v in value)
+
+    def item(self, value: Any, items: Sequence[yaml.Node]) -> str:
+        """A new ``- value`` of a block list whose items are ``items``."""
+        if isinstance(value, (dict, list)) and value and not self.flowed(value, items):
+            return "- " + self.block(value, items).replace("\n", "\n  ")
+        return "- " + self.inline(value, items, items)
 
     # --- patching ------------------------------------------------------------
 
@@ -564,8 +622,15 @@ class _YamlPatch:
         gaps.append(self.text[position : node.end_mark.index - 1])
         return any("#" in gap for gap in gaps)
 
-    def replace(self, key: yaml.Node | None, node: yaml.Node, value: Any) -> None:
-        """Write *value* where *node* is, the value of *key* or (without one) a list item."""
+    def replace(
+        self,
+        key: yaml.Node | None,
+        node: yaml.Node,
+        value: Any,
+        beside: Sequence[yaml.Node] = (),
+    ) -> None:
+        """Write *value* where *node* is, the value of *key* or (without one) a list item.
+        *beside* are the other entries of its map, whose style an empty one takes."""
         if isinstance(node, yaml.CollectionNode) and node.flow_style and self.has_comments(node):
             raise self.refuse(node)
         end = self.end(node)
@@ -600,25 +665,23 @@ class _YamlPatch:
                 quote = '"'
             self.edits.append((start, end, self.scalar(value, quote=quote, flow=False) + note))
             return
+        like = [node] if isinstance(node, yaml.CollectionNode) and node.value else []
+        if not like and isinstance(value, (dict, list)):
+            like = _alike(beside, value)
         if key is None:
             column = self.column(start)
-            if nested and value:
-                flowed = isinstance(node, yaml.CollectionNode) and node.flow_style
-                if flowed:
-                    text = self.flow(value)
-                else:
-                    text = self.block(value).rstrip("\n").replace("\n", "\n" + " " * column)
+            if isinstance(value, (dict, list)) and value and not self.flowed(value, like):
+                text = self.block(value, like).replace("\n", "\n" + " " * column)
             else:
-                text = self.flow(value)
+                text = self.inline(value, like, [node])
             self.edits.append((start, end or start, text + note))
             return
         after = self.text.index(":", key.end_mark.index) + 1
         column = self.column(key.start_mark.index)
-        name = str(key.value)
-        rendered = self.block({name: value}).rstrip("\n") if nested and value else ""
+        rendered = self.entry(str(key.value), value, like, [node]) if nested and value else ""
         _, _, rest = rendered.partition("\n")
         if not rest:  # fits on the key's line, however long it is
-            self.edits.append((after, end or after, " " + self.flow(value) + note))
+            self.edits.append((after, end or after, " " + self.inline(value, like, [node]) + note))
             return
         # A comment after the key stays on the key's line, above the block written below it.
         rest_of_line = self.text[end or after : self.line_end(end or after)].rstrip()
@@ -632,19 +695,25 @@ class _YamlPatch:
         else:
             self.edits.append((after, end or after, note + "\n" + lines))
 
-    def patch(self, node: yaml.Node, value: Any, key: yaml.Node | None = None) -> None:
+    def patch(
+        self,
+        node: yaml.Node,
+        value: Any,
+        key: yaml.Node | None = None,
+        beside: Sequence[yaml.Node] = (),
+    ) -> None:
         """Record the edits that make *node* hold *value*."""
         if _same(self.value(node), value):
             return
-        if isinstance(node, yaml.MappingNode) and isinstance(value, dict) and value:
+        if isinstance(node, yaml.MappingNode) and isinstance(value, dict) and value and node.value:
             (self.patch_flow_mapping if node.flow_style else self.patch_mapping)(node, value, key)
         elif isinstance(node, yaml.SequenceNode) and isinstance(value, list) and value:
             if node.value:
                 (self.patch_flow_list if node.flow_style else self.patch_list)(node, value)
             else:
-                self.replace(key, node, value)
+                self.replace(key, node, value, beside)
         else:
-            self.replace(key, node, value)
+            self.replace(key, node, value, beside)
 
     def _pairs(self, node: yaml.MappingNode) -> list[tuple[Any, yaml.Node, yaml.Node]]:
         return [(self.value(k), k, v) for k, v in node.value if k.tag != "tag:yaml.org,2002:merge"]
@@ -659,7 +728,8 @@ class _YamlPatch:
             return
         for index in kept:
             name, key_node, value_node = pairs[index]
-            self.patch(value_node, value[name], key_node)
+            beside = [v for _, _, v in pairs if v is not value_node]
+            self.patch(value_node, value[name], key_node, beside)
         spans = self.spans(
             [
                 (k.start_mark.index, self.end(v) or self.text.index(":", k.end_mark.index) + 1)
@@ -687,8 +757,10 @@ class _YamlPatch:
         }
         if added:
             column = self.column(first_key)
+            beside = [v for _, _, v in pairs]
             lines = "".join(
-                textwrap.indent(self.block({k: v}), " " * column) for k, v in added.items()
+                textwrap.indent(self.entry(k, v, _alike(beside, v), beside) + "\n", " " * column)
+                for k, v in added.items()
             )
             at = spans[-1][1]
             if at and self.text[at - 1] != "\n":
@@ -731,7 +803,8 @@ class _YamlPatch:
             name, key_node, value_node = pairs[index]
             start, end = spans[index]
             if self.end(value_node) is None:
-                return f"{self.text[start : key_node.end_mark.index]}: {self.flow(value[name])}"
+                written = self.inline(value[name], [], [v for _, _, v in pairs])
+                return f"{self.text[start : key_node.end_mark.index]}: {written}"
             return self.sub(start, end, value_node, value[name], key_node)
 
         entries: list[tuple[int | None, Callable[[], str]]] = [
@@ -739,8 +812,11 @@ class _YamlPatch:
             for index, name in enumerate(names)
             if name in value
         ]
+        beside = [v for _, _, v in pairs]
         entries += [
-            (None, lambda k=k, v=v: self.pair(k, v)) for k, v in value.items() if k not in names
+            (None, lambda k=k, v=v: f"{self.name(k)}: {self.inline(v, _alike(beside, v), beside)}")
+            for k, v in value.items()
+            if k not in names
         ]
         if not self.relay(node, spans, entries):
             body = ", ".join(render() for _, render in entries)
@@ -822,7 +898,7 @@ class _YamlPatch:
                 if self.comments_in(self.line_end(above), self.line_end(spans[old][1]), items[old]):
                     raise self.refuse_unsure(items[old])
         entries: list[tuple[int | None, Callable[[], str]]] = [
-            (old, lambda new=new: self.flow(new))
+            (old, lambda new=new: self.inline(new, items, items))
             if old is None
             else (old, lambda old=old, new=new: self.sub(*spans[old], items[old], new))
             for old, new in zip(matched, value, strict=True)
@@ -850,15 +926,12 @@ class _YamlPatch:
                 raise self.refuse_unsure(items[old])
         gaps = [self.text[a[1] : b[0]] for a, b in zip(spans, spans[1:], strict=False)]
         column = self.column(dashes[0])
-        flowed = all(isinstance(x, yaml.CollectionNode) and x.flow_style for x in items)
         chunks = []
         for old, new in zip(matched, value, strict=True):
             if old is not None:
                 chunk = self.sub(*spans[old], items[old], new)
-            elif flowed and isinstance(new, (dict, list)):
-                chunk = " " * column + "- " + self.flow(new)
             else:
-                chunk = textwrap.indent(self.block([new]).lstrip(), " " * column)
+                chunk = textwrap.indent(self.item(new, items), " " * column)
             chunks.append(chunk if chunk.endswith("\n") else chunk + "\n")
         region = chunks[0]
         for index, chunk in enumerate(chunks[1:]):
@@ -866,6 +939,20 @@ class _YamlPatch:
         if not self.text[: spans[-1][1]].endswith("\n"):
             region = region.rstrip("\n")
         self.edits.append((spans[0][0], spans[-1][1], region))
+
+
+def _under(maps: Sequence[yaml.MappingNode], key: Any) -> list[yaml.Node]:
+    """What each of *maps* holds at *key*."""
+    return [v for m in maps for k, v in m.value if k.value == str(key)]
+
+
+def _alike(nodes: Sequence[yaml.Node], value: Any) -> list[yaml.Node]:
+    """The nodes that hold the same sort of thing as *value*: maps, lists or single values."""
+    if isinstance(value, dict):
+        return [n for n in nodes if isinstance(n, yaml.MappingNode)]
+    if isinstance(value, list):
+        return [n for n in nodes if isinstance(n, yaml.SequenceNode)]
+    return [n for n in nodes if isinstance(n, yaml.ScalarNode)]
 
 
 def comment_texts(text: str) -> list[str]:

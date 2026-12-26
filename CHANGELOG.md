@@ -44,6 +44,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 ### Changed
 
 - Messages about a definition file that does not load no longer start with "Value error, ".
+- A new entry that an editor or a save writes into a file follows the entries beside it: one line for each setting when they are written so, one line in brackets when they are. With none beside it, an entry of more than two settings gets a line for each. Text is quoted only when YAML needs it or its neighbours do it.
+- A definition file that is not YAML is reported by name and line by `testerkit validate` and the editor pages; before, `validate` could stop with a traceback.
 - `GET /api/runs` and MCP `testerkit_runs(action="list")` no longer have `file_path` in a run. It was always empty over HTTP.
 - **A run ends when whatever started it is gone** (Linux; macOS and Windows are untested). When its terminal closes (also for a background job whose shell has left), when `testerkit serve` or the AI assistant that started it ends or is killed, or when the main process of a multi-site run is killed, the run now does what Ctrl-C does: it is TERMINATED and its cleanup runs, however long it takes. Before, a closed terminal ended the run with no cleanup, and a run whose `serve` or assistant had gone went on. A run started with `nohup` still goes on.
 - Stopping `testerkit serve` (Ctrl-C, SIGTERM, a closed terminal) refuses new launches, stops its runs and keeps the website up until their cleanup has ended. There is no time limit: a service manager needs one set to none (`TimeoutStopSec=infinity` with systemd).

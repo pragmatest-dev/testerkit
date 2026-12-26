@@ -185,7 +185,7 @@ def test_editing_keeps_what_it_does_not_offer(tmp_path: Path) -> None:
     _editor(ws).frequency(bus, 400000)
     _editor(ws).remove_signal(bus, 0)
     text = ws.text("part", "board")
-    for part in (*kept, "# warm", "# The rail.", "frequency: 400000", 'role: "clock"'):
+    for part in (*kept, "# warm", "# The rail.", "frequency: 400000", "role: clock"):
         assert part in text
     group = data.Part(ws, "board").entries("signal_groups")[bus]
     assert group["signals"] == [{"pin": "GND", "role": "clock"}]

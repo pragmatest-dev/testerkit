@@ -156,7 +156,7 @@ def test_a_station_built_on_another(tmp_path: Path) -> None:
     name = _editor(ws, "two").add_role()
     assert name == "new_role"
     _editor(ws, "two").role(name, "serial_number", "SN-9")
-    assert 'instruments:\n  new_role: {serial_number: "SN-9"}' in ws.text("station", "two")
+    assert "instruments:\n  new_role: {serial_number: SN-9}" in ws.text("station", "two")
     _editor(ws, "two").role(name, "serial_number", "")
     # a role that names nothing yet is for validate to report
     assert [p.field for p in ws.problems() if not p.existed_before] == ["instruments.new_role.type"]

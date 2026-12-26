@@ -32,7 +32,6 @@ from __future__ import annotations
 import copy
 import os
 import re
-import textwrap
 import time
 import warnings
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
@@ -353,7 +352,12 @@ def read_yaml(path: Path, *, hold_sweeps: bool = False) -> dict[str, Any]:
     with ``hold_sweeps`` the ones under a ``sweeps`` key stay as written.
     See :func:`expand_ranges` below for the supported keys.
     """
-    loaded = _load_yaml_text(_file_text(path), path) or {}
+    try:
+        loaded = _load_yaml_text(_file_text(path), path) or {}
+    except (yaml.YAMLError, UnicodeDecodeError) as exc:
+        mark = getattr(exc, "problem_mark", None)
+        line = None if mark is None else mark.line + 1
+        raise ConfigError(file=path, line=line, problem=str(exc)) from exc
     return expand_ranges(loaded, path, hold_sweeps=hold_sweeps)
 
 
@@ -1186,36 +1190,11 @@ def _sparse_definition_data(
     return own
 
 
-def _render_block(data: Any, key: str | None, offset: int) -> str:
-    """*data*, a one-key mapping or a list, as TesterKit writes it, at column 0."""
-    ry = YAML()
-    ry.Representer = _Representer
-    ry.default_flow_style = False
-    ry.width = 120
-    ry.indent(mapping=2, sequence=2 + offset, offset=offset)
-    styled = _fmt_apply_style(data, key=key)
-    styled.fa.set_block_style()
-    buf = StringIO()
-    ry.dump(styled, buf)
-    return textwrap.dedent(buf.getvalue())
-
-
 def _parses_as(snippet: str, data: Any) -> bool:
     try:
         return yaml.safe_load(snippet) == data
     except yaml.YAMLError:
         return False
-
-
-_YAML_TEXT = YamlText(
-    load=_load_yaml_text,
-    parses_as=_parses_as,
-    dump_scalar=lambda value: (
-        yaml.safe_dump([value], default_flow_style=True, width=10**6).strip()[1:-1]
-    ),
-    dump_block=_render_block,
-    dump_document=lambda data: dump_yaml(data),
-)
 
 
 @contextmanager
@@ -3330,6 +3309,17 @@ def dump_yaml(
     buf = StringIO()
     ry.dump(styled, buf)
     return buf.getvalue()
+
+
+_YAML_TEXT = YamlText(
+    load=_load_yaml_text,
+    parses_as=_parses_as,
+    dump_scalar=lambda value: (
+        yaml.safe_dump([value], default_flow_style=True, width=10**6).strip()[1:-1]
+    ),
+    block_keys=frozenset(_FMT_BLOCK_KEYS),
+    dump_document=lambda data: dump_yaml(data),
+)
 
 
 def _has_path(data: Any, path: tuple[str | int, ...]) -> bool:
