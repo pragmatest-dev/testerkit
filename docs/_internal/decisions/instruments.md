@@ -97,6 +97,18 @@ error came after the readings were taken and judged, adding a fixture file broke
 people wrote empty loops to avoid it. Same rule as an unused limit (Y288). Accepted: a test that reads
 one of a characteristic's eight pins with the instrument itself gets no message.
 
+**Y314 – Every loop over the connections visits every connection,** also the second one in a test, and a
+loop over one saved selection. *Why:* the second loop ran zero times, so its checks were skipped and the
+test passed. A loop that works as any list in Python needs no rule to learn. *Completes Y233. Not built
+yet: #176.*
+
+**Y313 – In matching, one meter may serve several readings, and the result says how it gets to them.**
+With a switch in the station the result names it. Without one it says that someone has to move the probe
+during the test; the station is still `compatible`. A supply channel serves one input. *Why (owner):* "To use
+a multimeter on two test points through automation you'd need a switch/mux", and "some tests might have an
+operator manually move a test probe". Counting a meter once made the usual bench look incomplete. The
+station shows that a switch exists; only the fixture shows what is wired to it. *Not built yet: #138, #162.*
+
 **Y123 – A wiring check is an ordinary step.** *Why (owner):* "anyone can write a step and not rely on
 magic".
 
@@ -132,6 +144,12 @@ and instruments that accept one connection only. *Not built yet: #259, #150.*
 **Y48, Y199 – A closed route belongs to the run that closed it.** Others wait; each run opens only its
 own routes. Whoever talks to the switch protects it. *Why:* opening everything would cut another
 site's power.
+
+**Y316 – An instrument that the fixture routes through is a switch, also without `type: switch`.** A test
+that uses it directly follows the rules of Y48 and Y199, as routes already do without the word:
+`open_all()` is refused while another run has a route closed, and taking the whole switch waits for other
+runs' routes. *Why:* the fixture already says what the instrument is, so nobody has to say it twice.
+*Not built yet: #116.*
 
 **Y228 – `context.changed` remembers a value only if the test asked about it,** and forgets it when
 the vector breaks right after the change.
