@@ -6,11 +6,13 @@ from typing import Any
 
 from nicegui import ui
 
-from testerkit.ui.editor.elements import el, unmarked, why
+from testerkit.ui.editor.controls import button
+from testerkit.ui.editor.elements import el, hit, unmarked, why
 from testerkit.ui.editor.keeping import redrawn
 from testerkit.ui.editor.sweep_view import SweepShown, SweepTab
 from testerkit.ui.editor.values import count_text
-from testerkit.ui.pages.sequences import params, sweeps
+from testerkit.ui.pages.sequences import editor_data as data
+from testerkit.ui.pages.sequences import params, profile_edit, sweeps
 from testerkit.ui.pages.sequences.limits_ui import LimitsPage
 
 _RUNS_ONCE = {"test": "The test", "action": "The test", "call": "The sequence"}
@@ -59,7 +61,10 @@ class SweepPage(LimitsPage):
 
     def _sweep_key(self, step: str | None) -> str:
         """What the Sweep tab holds, to draw it anew when that changes."""
-        return self._sweep_shown(step).model_dump_json()
+        shown = self._sweep_shown(step).model_dump_json()
+        if step is None:
+            return shown
+        return f"{shown}{self.sequence.unread(self.sequence.steps[step], 'sweeps')}"
 
     def _sweep_add(self, step: str | None, name: str) -> None:
         self.sweep_picked[step or ""] = name
@@ -93,8 +98,8 @@ class SweepPage(LimitsPage):
 
     def _sweep_panel(self, step: str | None) -> None:
         shown = self._sweep_shown(step)
-        if step is not None and (profile := self.sequence.rows[step].profile_sweep):
-            why(f"profile {profile} changes this")
+        if step is not None:
+            self._sweeps_unread(step)
         if step is not None and shown.loops and "sweeps" not in self.sequence.steps[step]:
             why("These loops are the test’s own. A change here replaces them for this step.")
         tab = SweepTab(
@@ -108,6 +113,7 @@ class SweepPage(LimitsPage):
             counts=lambda: self._sweep_counts(step, shown),
             outer_text=lambda loop: self._sweep_outer(step, shown, loop),
             refused=self.frame.note.refused,
+            was=(lambda: self._sweep_was(step)) if self.layer and step else None,
         )
         self.on_panel(tab.sync)
         if step is None:
@@ -119,6 +125,52 @@ class SweepPage(LimitsPage):
                         why(line).classes("tk-warn")
 
             self.on_panel(sync)
+
+    def _sweeps_unread(self, step: str) -> None:
+        """Say that the loops of a step are the code's, which cannot be read."""
+        held = self.sequence.steps[step]
+        code = self.sequence.layers(held)
+        where = self.sequence.unread(held, "sweeps")
+        if where is None:
+            if code.parametrize or "parametrize" in code.unread:
+                said = self.sequence.loops_said(step)
+                why(f"Sweep, the test’s parametrize included: {said}")
+            return
+        why(f"Sweep: {data.unread_words(where)}")
+        if "sweeps" not in code.unread:  # only a parametrize, which no entry removes
+            return
+
+        def none(editing: data.Editor) -> None:
+            editing.sweeps_none(step)
+
+        button("No sweep", lambda: self._change(none), small=True)
+
+    def _sweep_was(self, step: str) -> None:
+        """What the sequence sweeps, where the profile of the tab changes it, and the way
+        back."""
+        base = self.sequence.base
+        assert base is not None
+        was = base.loops_said(step)
+        if was == self.sequence.loops_said(step):
+            return
+        chip = self.count_of(step, self.sequence.rows[step])
+        with el("span", "tk-swwas") as box:
+            box.mark("sweep-was")
+            old = chip.was if chip and chip.was else was or "no sweep"
+            el("s", "tk-mute tk-one", old).props["title"] = was
+
+            def taken(editing: data.Editor) -> None:
+                assert isinstance(editing, profile_edit.ProfileEditor)
+                editing.take_back_sweeps(step)
+
+            back = lambda: self._change(taken)  # noqa: E731
+            with hit("tk-lk", back) as arrow:
+                ui.label("↺")
+            arrow.props["aria-label"] = "sweeps back to the sequence"
+            arrow.props["title"] = "Back to the sequence"
+
+    def count_of(self, name: str, row: data.Row) -> data.Chip | None:
+        raise NotImplementedError  # the page's, on a profile's tab
 
     def _sweep_warnings(self) -> list[str]:
         """What a sweep of the whole sequence costs, and a name of it that no step reads."""

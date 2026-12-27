@@ -32,7 +32,7 @@ def config_error_from_validation(exc: ValidationError, path: Path | None) -> Con
         if isinstance(inner, ImpossibleValue):
             # a site's connection is tried as each of two models, and the loc says which
             loc = ".".join(str(p) for p in error["loc"] if p not in _UNION_BRANCHES) or None
-            field = f"{loc}.{inner.field}" if loc and inner.field else inner.field or loc
+            field = _located(loc, inner.field, error.get("input"))
             found = type(inner)(
                 file=path, field=field, problem=inner.problem, fix=inner.fix, line=inner.line
             )
@@ -54,7 +54,7 @@ def config_error_from_validation(exc: ValidationError, path: Path | None) -> Con
                 problem=inner.problem,
                 file=path,
                 line=inner.line,
-                field=f"{loc}.{inner.field}" if loc and inner.field else inner.field or loc,
+                field=_located(loc, inner.field, error.get("input")),
                 fix=inner.fix,
             )
     first = errors[0]
@@ -64,6 +64,18 @@ def config_error_from_validation(exc: ValidationError, path: Path | None) -> Con
     problem = said + (f" (and {more} more)" if more else "")
     field = ".".join(str(part) for part in first["loc"]) or None
     return ConfigError(problem=problem, file=path, field=field)
+
+
+def _located(loc: str | None, field: str | None, given: object) -> str | None:
+    """Where *field*, as a validator names it, is in the file: under *loc*, the place
+    Pydantic checked. A check of one field already is at it, so its name stands once; a
+    check of a whole model, whose *given* holds the field, names one under it."""
+    if not loc or not field:
+        return field or loc
+    under = isinstance(given, dict) and field.partition(".")[0] in given
+    if not under and (loc == field or loc.endswith(f".{field}")):
+        return loc
+    return f"{loc}.{field}"
 
 
 class ConfigProblem(BaseModel):

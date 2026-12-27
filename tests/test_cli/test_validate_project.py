@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import click
+import pytest
 from click.testing import CliRunner
 
 import testerkit
@@ -22,9 +23,9 @@ def _write(root: Path, rel: str, text: str) -> Path:
     return path
 
 
-def _validate(root: Path, monkeypatch) -> tuple[int, str]:
+def _validate(root: Path, monkeypatch, *paths: str) -> tuple[int, str]:
     monkeypatch.chdir(root)
-    result = CliRunner().invoke(validate, [])
+    result = CliRunner().invoke(validate, list(paths))
     return result.exit_code, result.output
 
 
@@ -526,3 +527,55 @@ def test_a_fixture_for_another_station_is_not_checked_against_this_one(tmp_path,
     code, output = _validate(tmp_path, monkeypatch)
 
     assert code == 0, output
+
+
+@pytest.mark.parametrize(
+    ("test", "file"),
+    [
+        ("def test_rail():\n    pass\n", "profiles/p.yaml"),
+        # a fixture of an installed plugin can take the role, and a run then passes
+        ("def test_rail(powered):\n    pass\n", "sequences/rail.yaml"),
+    ],
+)
+def test_validate_warns_of_a_role_no_file_of_the_project_writes(tmp_path, monkeypatch, test, file):
+    step = "  - name: rail\n    test: t.py::test_rail\n"
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "t.py", test)
+    roles = "    roles: {zz: dmm}\n" if file.startswith("sequences") else ""
+    _write(tmp_path, "sequences/rail.yaml", f"steps:\n{step}{roles}")
+    if not roles:
+        _write(tmp_path, file, "sequence: rail\nsteps:\n  rail: {roles: {zz: dmm}}\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+    assert "warning:" in output and "role `zz`" in output, output
+
+
+@pytest.mark.parametrize(
+    ("files", "failing", "said"),
+    [
+        (
+            {"testerkit.yaml": "name: demo\ndefault_profile: nothere\n"},
+            "testerkit.yaml",
+            "Unknown --test-profile='nothere'",
+        ),
+        (
+            {"profiles/p.yaml": "sequence: rail\nsteps:\n  rail: {connections: [nowhere]}\n"},
+            "profiles/p.yaml",
+            "Fixture connection 'nowhere' not found in fixture config.",
+        ),
+    ],
+)
+def test_validate_finds_what_stops_a_run(tmp_path, monkeypatch, files, failing, said):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "t.py", "def test_rail():\n    pass\n")
+    _write(tmp_path, "sequences/rail.yaml", "steps:\n  - name: rail\n    test: t.py::test_rail\n")
+    for name, text in files.items():
+        _write(tmp_path, name, text)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1, output
+    assert _fails(output) == [failing]
+    assert said in output

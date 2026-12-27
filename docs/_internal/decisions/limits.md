@@ -19,6 +19,20 @@ which a huge number would be wrong gets a `high` too. *Why (owner):* a built-in 
 "ultra-specific and magic", we don't control the drivers, and a number that large fails every limit with
 an upper end. *Completes Y242 (#97).*
 
+**Y288 – A step's own limit that no measurement used gives a warning, in every phase, and never changes
+the outcome.** It states what is known: for which measurement the limit is, that it was not used, and
+what the step measured. It suggests no other name, because what the author meant is unknown. A limit has
+no name of its own; the name is the measurement's. A shared limit at the top of the
+sequence, and a step that was skipped or stopped early, give none. *Why (owner):* "we aren't preventing
+all mistakes... we're giving tools to get testing done"; a test may take a measurement only sometimes.
+A policy that a step's limits must be used is left for later, because steps that run a sequence make it
+complicated. *Not built yet: #98.*
+
+**Y289 – A limit in the `verify` call is a default, like every other setting in the code.** A sequence
+or profile that sets a limit for the same measurement replaces it, and `null` there removes it. A limit that
+depends on an earlier reading is a function that reads the value from the context, not a limit
+calculated in the call. *Why (owner):* it "is the order for all settings" (Y79). *Not built yet: #99.*
+
 **Y124 – A `verify` without a limit: the phase decides.** Required: the step errors. Not required:
 recorded, with one warning. A limit written as `null` always means "record, do not judge".
 *Why:* test code must not change for a phase that has no limits yet.
@@ -26,6 +40,23 @@ recorded, with one warning. A limit written as `null` always means "record, do n
 **Y28, Y82 – No automatic uncertainty and no margin for a whole phase.** A margin is
 `guardband_pct` on one limit. *Why:* margins are sized per measurement; one percentage for a
 phase fits none of them.
+
+**Y290 – A margin is a percentage, `guardband_pct`, or an amount in the limit's unit, `guardband_abs`;
+never both on one limit.** With one end, the percentage is of the limit's value, whether or not the
+comparator is written: `{high: 5, guardband_pct: 20}` accepts up to 4. With two ends, the percentage is of the
+distance and half of it comes off each end; an amount comes off each end whole. *Why:* a dropped margin
+passes units that should fail, and conformity guides subtract the measurement uncertainty, an amount,
+from a one-sided limit (UKAS LAB 48, Sandia SAND2021-8069); a factor on the limit is in use too
+(NASA-HDBK-8739.19-4, 5.3.2). *Completes Y82. Not built yet: #87.*
+
+**Y291 – A band in a part file takes `low`, `high`, `nominal` and `typical`, each copied from the
+datasheet's column of that name.** `low` and `high` become the limit. `nominal` is the target and replaces
+`value`; it judges only with a tolerance or an accuracy. `typical` is a note: it never judges and no limit
+is derived from it. `qualifier` goes away in part files: the four names say it, and with it a band could
+contradict itself. In instrument files, `value` and `qualifier` stay. *Why:* only minimum and maximum are guaranteed;
+nominal (the design target) and typical (what most units show) are different things, and which one a
+datasheet prints varies by maker and table. The number was already saved as `nominal`. *Completes Y230.
+Not built yet: #89.*
 
 **Y164 – A one-sided check on a part's spec uses the matching edge.** `LE` on 3.3 V ±2 % checks
 ≤ 3.366 V.

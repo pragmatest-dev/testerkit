@@ -27,6 +27,7 @@ from testerkit.copies import (
     StationCopy,
     choose_fixture_copy,
     choose_station,
+    no_such_fixture,
 )
 from testerkit.data._process import site_count as launch_site_count
 from testerkit.execution._state import (
@@ -780,18 +781,6 @@ def resolve_station_id(config) -> str | None:
     return choice[0].stem if choice is not None else None
 
 
-def _no_such_fixture(selector: str, value: str, config) -> ConfigError:
-    found = ", ".join(path.stem for path in _kind_files(config, "fixtures"))
-    return ConfigError(
-        field=selector,
-        problem=(
-            f"{selector} {value!r} matches no fixture definition "
-            f"({'found: ' + found if found else 'no fixture files found'})"
-        ),
-        fix=f"name an existing fixture definition, or add fixtures/{value}.yaml",
-    )
-
-
 _FIXTURE_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
 _IMPLICIT_FIXTURE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
 
@@ -846,20 +835,24 @@ def _explicit_fixture(config) -> tuple[Path, str] | None:
     if cli_fixture:
         match = resolve_id_or_path(config, cli_fixture, "fixtures")
         if match is None:
-            raise _no_such_fixture("--fixture", cli_fixture, config)
+            raise no_such_fixture("--fixture", cli_fixture, _kind_files(config, "fixtures"))
         return match, "--fixture"
 
     if profile_fixture:
         match = find_yaml_in_subdir(config, "fixtures", f"{profile_fixture}.yaml")
         if match is None:
-            raise _no_such_fixture("profile fixture", profile_fixture, config)
+            raise no_such_fixture(
+                "profile fixture", profile_fixture, _kind_files(config, "fixtures")
+            )
         return match, "profile"
 
     project = load_project_defaults()
     if project.default_fixture:
         match = find_yaml_in_subdir(config, "fixtures", f"{project.default_fixture}.yaml")
         if match is None:
-            raise _no_such_fixture("default_fixture", project.default_fixture, config)
+            raise no_such_fixture(
+                "default_fixture", project.default_fixture, _kind_files(config, "fixtures")
+            )
         return match, "default_fixture"
     return None
 

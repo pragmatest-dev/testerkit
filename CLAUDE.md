@@ -32,6 +32,16 @@ testerkit discover                # Scan for instruments
 testerkit mcp serve               # Start MCP server
 ```
 
+## Commits, Tests and Merges
+
+`main` can be shipped at any time: it only takes changes that passed the full suite. That run takes 10 minutes or more, and only one test session runs on a machine at a time, so work is collected on `dev` and goes into `main` in batches.
+
+- **While you work, run only the test files that cover your change.** Never whole test folders, never the full suite. Never set another path for the test lock.
+- **Commit once per finished change, not per small step.** The commit hook runs only the tests of the changed code.
+- **Finished and reviewed branches merge into `dev`,** in its worktree `.claude/worktrees/dev`. Leave that worktree clean.
+- **Only the Testerkit Factory session merges `dev` into `main`** and pushes it: a batch at a time, when the machine is free, never after every commit. It is one full merge, never a squash, and it runs the full suite. The other sessions start no tests meanwhile.
+- **Whoever starts agents checks what they run.** Agents don't commit before their work is reviewed.
+
 ## Folder Convention
 
 Entity-aligned folders contain YAML configuration files. Code folders contain Python scripts.

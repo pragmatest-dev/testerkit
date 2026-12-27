@@ -52,9 +52,11 @@ What you write is combined with the step like this:
 
 | In the profile | Effect on the step |
 |---|---|
-| `limits`, `params`, `prompts`, `auto_answers` | an entry replaces the one with the same name whole; the others stay |
+| `limits`, `params`, `prompts`, `auto_answers`, `roles` | an entry replaces the one with the same name whole; the others stay |
 | `skip` | `true` or a reason skips the step; `false` runs one that the sequence skips |
 | any other setting, such as `sweeps`, `retry` or `mocks` | replaces the step's setting whole |
+
+`name: null` under `params`, `prompts` or `roles` takes that entry of the step away, so the test's own value applies; under `limits` it records the reading without judging it. See [Setting removal](../configuration/setting-precedence.md#setting-removal).
 
 So if a step sweeps input voltage and load, and the profile's `sweeps` has only input voltage, the load is no longer swept. A limit works the same way: with only `low` for `v_rail`, there is no upper limit.
 
@@ -68,6 +70,15 @@ If you write a name the sequence doesn't have, such as `rial`, no test runs. The
 steps.rial: profile 'lab': `steps.rial` matches no step of sequence 'power_board' (stopped at the top)
   Fix: use one of: input_current, rail; a step inside a call is `call/step`
 ```
+
+A mistake in a setting that the profile states stops the run, and the message names the profile's file and key, here for a sweep of a name the test doesn't have:
+
+```text
+profiles/lab.yaml: steps.rail.sweeps.vinn: step 'rail': `tests/test_power_board.py::test_rail` has no argument `vinn`
+  Fix: use one of its arguments: vin, verify, or take the `vectors` fixture to walk the sweeps yourself
+```
+
+A mistake in the sequence itself names the sequence's file.
 
 ## Allowed stations
 
@@ -126,7 +137,7 @@ To use a profile whenever you don't name one, make it the [default profile](prof
 
 ## Profile inspection
 
-You can check a profile without running a test. `testerkit validate` finds unknown keys, and step names that aren't in the profile's sequence:
+You can check a profile without running a test. `testerkit validate` finds unknown keys, and lays the profile over its sequence to find what would stop a run of it, such as a sweep of a name the test doesn't have. See [Profile checks](../configuration/validation.md#profile-checks). Under an OK profile, it lists the vectors of each swept step:
 
 ```bash
 testerkit validate profiles/lab.yaml
@@ -134,6 +145,8 @@ testerkit validate profiles/lab.yaml
 
 ```text
 profiles/lab.yaml OK
+  rail: vin(5) = [4.5, 4.75, 5.0, 5.25, 5.5]
+  rail: 5 vectors = vin(5)
 
 1 passed, 0 failed
 ```

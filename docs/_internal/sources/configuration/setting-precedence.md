@@ -38,7 +38,9 @@ Claims:
 - "one that nobody wrote": Y79; "a reading of 0 V would pass": a limit with only a high, src/testerkit/models/test_config.py, Limit
 - a fixed value against a sweep, parametrize for other arguments: src/testerkit/execution/sequence.py, resolve_names
 - "removes the limit", "saved without being judged": src/testerkit/execution/verify.py, _perform_verify
-- "null removes only an entry from the marker or the top of the sequence", "the run stops before the first test": src/testerkit/store.py, merge_definition; a step's own entry is gone before the merge: src/testerkit/execution/profile_steps.py, override_step
+- "there must be an entry to remove", from the marker, the top of the sequence or the step a profile changes; "the run stops before the first test": src/testerkit/store.py, merge_definition; src/testerkit/execution/profile_steps.py, override_step; src/testerkit/execution/sequence.py, effective_step (#102, #213)
+- "roles" among the named entries: src/testerkit/execution/profile_steps.py, override_step (_BY_NAME)
+- "the message names the profile's file": src/testerkit/execution/profile_steps.py, Layer.blame
 - "marks: [] leaves the test's own pytest markers": src/testerkit/pytest_plugin/hooks.py, _apply_step_config
 - "sweeps there repeats the whole sequence, and params declares its parameters": src/testerkit/execution/sequence.py, _layer, sequence_passes; src/testerkit/models/sequence.py, SequenceConfig
 - null brings back the default: src/testerkit/execution/sequence.py, cascade, stated_fields (retry)

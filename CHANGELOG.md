@@ -12,7 +12,15 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- **Breaking:** `testerkit validate`, MCP, HTTP and the editors' check lay each profile over its sequence, so they fail a profile that they passed and that stops a run: a sweep or param the test does not have, or of another type, a `{param:}` nobody declares, `requires:` of a later or unknown step, a band gap under the profile's sweep, a `fixture:`, `stations:` or `test_phase:` that does not exist, and, without a sequence, a `steps:` key that matches no test or two, or a sweep of an unknown name. Tests are read, not run. A mistake of the sequence is reported once, at the sequence, and its profiles say `not counted: the sequence has a problem`. Each profile shows its own numbers of vectors. A band gap that a profile's `sweeps:` or `params:` makes is reported, by the run too, at the profile's file and `steps.<step>.sweeps` or `.params`. A profile that does not load gives one line ([#153](https://github.com/pragmatest-dev/testerkit/issues/153)). Where the project's pytest settings leave a key uncertain, and where the profile's phase does not run with its mocks or auto-confirm, the answer is a note.
+- **Breaking:** a profile's `roles:` for a step changes the step's `roles:` name by name, as `limits:` does, and `name: null` removes one. It replaced the whole map, so a step that swapped two instruments could end with both names on one. A profile that relied on that to drop the step's other names writes `name: null` for each, and `roles: {}` now changes nothing ([#102](https://github.com/pragmatest-dev/testerkit/issues/102)).
+- **Breaking:** `testerkit validate` fails two things that stop a run and that it passed: a `default_profile` that has no file in `profiles/`, and a name under `connections:` that no fixture has. It warns of a role under a step's `roles:` that the test doesn't take and that no Python file of the project writes.
+- Headers and messages count one thing as one: `1 profile`, not `1 profiles`.
+- A profile's `name: null` under `params:` or `prompts:` removes what only the step sets. The run stopped with "the base has no" that name ([#213](https://github.com/pragmatest-dev/testerkit/issues/213)).
+- An error about a setting that a profile states names the profile's file and `steps.<step>.<field>`, inside a called sequence too. It named the sequence's file, or no file.
+- A channel that starts with an integer saves the floats that follow. They were lost, with one warning. From the first float on, the channel holds floats for the rest of the session ([#301](https://github.com/pragmatest-dev/testerkit/issues/301)).
 - The message for a limit with `low` above `high` writes whole numbers without `.0`.
+- An error about one setting names it once. It read `steps.rail.timeout_seconds.timeout_seconds`, and the same for `skip` and `marks`.
 - `testerkit serve` no longer logs "The parent slot of the element has been deleted" for a page that was closed before it connected.
 - The operator UI no longer throws away what is clicked or typed while its connection to `testerkit serve` is down: the page holds it, also what it was sending when the connection was found dead, and sends it once the server knows the page again. **Save** is refused, naming the field, when a field shows typed text that the server never got.
 - `MeasurementsQuery.parametric` no longer fails when `group_by` names a column that is empty for a row, such as `sequence_id` for a run without a sequence: such rows are grouped under `""`.
@@ -25,10 +33,32 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - Every key, option, parameter, field and value has a description. The reference pages, `--help` (also for arguments), the MCP tools, `/api/docs` and the schemas from `testerkit schema export` show it ([#298](https://github.com/pragmatest-dev/testerkit/issues/298)).
 - `testerkit docs show`, MCP `testerkit_project(action="read", path="docs:<page>")` and the `/docs` pages of the operator UI accept the old address of a page that has moved and show the new page.
 - The operator UI opens a sequence. `/sequences/{id}/edit` shows every step with a line for each measurement, its limits and its number of vectors, and sets each step's and the whole sequence's properties (needs, on fail, on error, retry, timeout, connections or roles, skip, description), with undo and **Save** as in the part editor. A **Params** tab has a line for each argument of a step's test or called sequence, with its default, and edits the sequence's own params; a list typed as `[1, 2]` is sent as one value, a number with a leading zero such as `007` as text, and a field offers the sequence's params and the answers of earlier prompts. A prompt has a **Prompt** tab for its text, kind of answer, choices and what is right. A **Sweep** tab, on a step and on the whole sequence, adds, orders and removes loops, changes names together or separately, and gives values as a list, a linear or log range or a repeated value, with the values and the number of vectors shown. Limits are typed in the list (with paste from a spreadsheet as one undo step) or on a **Limits** tab, from the part, as low and high, as a nominal with a tolerance, or as record only; an unknown measurement name gets a note with a near one. Steps are added from the project's tests, functions and sequences, or as a prompt; moved by dragging or with arrows; renamed, given another test, duplicated, skipped and deleted. A rename or delete follows through to `requires:`, `{output:}`, `auto_answers:` and the `steps:` of profiles. A row of the sequence list opens it, and **New** makes one.
-- The sequence editor shows a limit that the default profile sets as the one a run uses, with
-  **set by profile**, and says where the profile changes a step's sweep.
-- Where a test's markers cannot be read without running it, the sequence editor says that a
-  measurement's limit may be **in the test**, not that it has none.
+- The sequence editor has a tab for each profile that names the sequence, with the number of its
+  changes. The tab shows the run as that profile has it: changed steps and values with the old ones
+  struck through, skipped steps, the whole run's settings, vector counts and past readings judged
+  by its limits. An entry that is the same as the sequence is listed in grey and not counted.
+  Where the window has no room for the list of changes, the line under the list opens it.
+ The **Sequence** tab shows the file's own
+  values, and says where the default profile changes a step, such as **Own limit: production ›**.
+- A profile is changed on its tab: the params, properties and prompts of a step, and for the whole run
+  the phase, description, stations, fixture, mock instruments, auto answers, on fail, on error and
+  step timeout. Only what differs from the sequence is written to the profile, one undo step each,
+  and **↺** takes a value, a step's changes or all of the profile's changes to the sequence back. **+ Profile** makes one; **Duplicate**, **Name**
+  and **Delete profile** copy, rename and delete it, the last two not while it is the
+  `default_profile`. A profile's page has **Edit**, and **New** on the Profiles page asks which
+  sequence the profile is for and opens it there.
+- **Compare**, at the right end of the sequence editor's tabs, shows every profile of a sequence
+  side by side: a line for the whole run and each step, and in the panel what each place gives the
+  picked step, with a line that opens it on that tab.
+- A step's limits and sweeps are changed on a profile's tab, with the fields, forms, paste and loop
+  controls of the **Sequence** tab. A changed cell shows the sequence's value struck through; the
+  **Limits** tab lists what states each limit, the unused ones struck; a limit set in the `verify`
+  call, or for a value that is only recorded, says that the profile's has no effect; past readings
+  are compared with the sequence's limit; and the **Sweep** tab shows what the sequence has, with
+  **↺**.
+- Where a test's markers cannot be read without running it, the sequence editor says **in the
+  test** for a limit, a retry, connections or a sweep that they may set, not that there is none,
+  and shows no weaker marker's value in its place.
 - The sequence editor shows past readings under each limit and on a **History** tab: how many of the last units would fail the limit being typed, and which, each linking to its run.
 - The editor pages read a file again that changed outside them and has no unsaved changes, and
   say so. A file with unsaved changes keeps them: **Save** is refused, and **Read it again** drops

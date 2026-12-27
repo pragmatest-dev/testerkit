@@ -340,10 +340,12 @@ def run_wave_svg(values: Sequence[float], *, hold: int, total: int, log: bool = 
 _AXIS_DOTS = 300
 
 
-def value_axis_svg(values: Sequence[float], *, log: bool = False) -> str:
+def value_axis_svg(
+    values: Sequence[float], *, log: bool = False, scale: Sequence[float] = ()
+) -> str:
     """The values on a line from the smallest to the largest, with a tick at each decade of a
-    log scale."""
-    low, high = min(values), max(values)
+    log scale. ``scale`` is other values that the line spans too, so several lines share it."""
+    low, high = min(scale or values), max(scale or values)
     log = log and low > 0 and high > low
 
     def x(value: float) -> float:

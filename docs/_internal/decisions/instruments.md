@@ -66,6 +66,32 @@ limit from the part never needs one.
 **Y69 – A fixture says which parts and stations it fits.** The instruments it needs follow from its
 connections.
 
+**Y293 – A test can start from an instrument, a UUT pin, a wire or a spec, and the last three give the
+same object.** `dmm` gives the instrument itself, from the user's own pytest fixture or the station.
+`pins["VOUT"]`, `connections["vout_measure"]` and a loop over `connections` give a connection, with its
+`instrument` and `instrument_channel`. A name works without listing it in a step. A pin with two
+connections is an error that lists them. `pins.channel()` goes away. The test passes the channel to the
+driver; TesterKit never fills it in, and warns where it can see that the driver used another channel than
+the wired one. *Why (owner):* "They're all different ways of thinking about the test and require different
+levels of setup and station/sequence/test coupling". With one object, going from one way to the next
+changes how the wire is found, not the line that measures. An exception to Y49, which leaves changes to
+test code for later: it breaks tests, so it comes before 0.8.0. The five forms, for teaching:
+[ways to reach an instrument](../teaching/ways-to-reach-an-instrument.md). *Not built yet: #101.*
+
+**Y295 – A reading names its connection with `connection=`,** in `verify` and `measure`:
+`verify("v_out", reading, connection=vout)`. It is then saved with the pin, instrument and channel, as in a
+loop. It is optional; without it, a reading outside a loop is saved without a pin. In a loop, the loop's
+connection is used unless the call names another. *Why:* the call gets only a number, and taking the
+connection looked up last would save the wrong pin as soon as a test looks up two. *Completes Y293.
+Not built yet: #101.*
+
+**Y296 – A listed connection that the test never uses gives a warning; the outcome is unchanged.** It
+counts for `connections:` and `characteristics:` on a step or a marker. A loop, a lookup by pin or name,
+and `connection=` count as using it. A limit linked to the part asks for no connection (Y139). *Why:* the
+error came after the readings were taken and judged, adding a fixture file broke working tests, and
+people wrote empty loops to avoid it. Same rule as an unused limit (Y288). Accepted: a test that reads
+one of a characteristic's eight pins with the instrument itself gets no message. *Not built yet: #155.*
+
 **Y123 – A wiring check is an ordinary step.** *Why (owner):* "anyone can write a step and not rely on
 magic".
 
@@ -76,7 +102,27 @@ magic".
 
 **Y218 (184), Y218 (189) – A step reserves what it takes, for the whole step, and never waits in the
 middle of a test.** A sequence keeps what its `reserve:` names until its cleanup ends.
-*Why:* two sites waiting for each other would hang.
+*Why:* two sites waiting for each other would hang. *Amended by Y294: a lookup waits if the test gives
+it a `timeout`.*
+
+**Y294 – Nothing talks to an instrument unless it holds the reservation, and that includes connecting.**
+- At run start each instrument is reserved, connected, identified and released, one at a time. A run
+  waits for a busy one and says who has it.
+- What a test takes as arguments is reserved before the test starts and kept for the whole step.
+  `instruments` reserves the whole station.
+- `instrument("dmm")`, in a test or a script, reserves only that instrument and stops at once if it is
+  busy. In a test it is kept until the step ends, in a script until it disconnects. `timeout=30` waits up
+  to 30 seconds and says for whom. `reserve=False` works outside the lock, at the program's own risk.
+  Only a script may wait without a limit.
+- A run stops, and says so, when the program that started it holds an instrument it needs.
+- Connecting to a switch does not block another run's routes.
+
+*Why:* in a trial with real processes on a simulated instrument with one reply buffer, a run that started
+read and disturbed another run's measurement, and `instrument("dmm")` gave both runs wrong numbers with
+no error. A lookup reserves one instrument, not the station, because only what is needed is limited
+(Y218 (42)). Multi-site runs whose sites share instruments still refuse tests that take `instrument` or
+`instruments`. Open: disconnecting at run end, how a run recognises that its starter holds an instrument,
+and instruments that accept one connection only. *Not built yet: #259, #150.*
 
 **Y48, Y199 – A closed route belongs to the run that closed it.** Others wait; each run opens only its
 own routes. Whoever talks to the switch protects it. *Why:* opening everything would cut another

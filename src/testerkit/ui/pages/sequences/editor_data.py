@@ -19,14 +19,18 @@ from pydantic import BaseModel, ConfigDict
 
 from testerkit import store
 from testerkit.analysis.measured_names import names_in_code
-from testerkit.cli.validate import run_profile
+from testerkit.cli.validate_profiles import NOT_COUNTED
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Edit, RenameKey, Workspace
+from testerkit.execution.profile_steps import skip_effects
 from testerkit.execution.sequence import (
     CodeLayers,
+    InCode,
     StepVectors,
     StepWarning,
     is_output_ref,
+    load_called,
+    without_names,
 )
 from testerkit.execution.test_source import (
     TestFunction,
@@ -40,6 +44,7 @@ from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import SequenceStep
 from testerkit.models.test_config import is_param_ref
 from testerkit.ui.editor.project import folder_contents
+from testerkit.ui.editor.sweeps import value_text
 from testerkit.ui.editor.values import (
     Refused,
     as_list,
@@ -49,14 +54,17 @@ from testerkit.ui.editor.values import (
     typed,
     typed_words,
 )
-from testerkit.ui.pages.sequences import params, question
+from testerkit.ui.pages.sequences import params, profile_layer, question, sweeps
 from testerkit.ui.pages.sequences.library import Offer
 from testerkit.ui.pages.sequences.limits import (
+    IN_TEST,
     UNJUDGED,
     LimitEdits,
     Measure,
     Unwritten,
+    entry_measure,
     flow,
+    layers_said,
     measures,
 )
 from testerkit.ui.pages.sequences.limits import (
@@ -72,7 +80,9 @@ from testerkit.ui.pages.sequences.references import (
 from testerkit.ui.pages.sequences.sweeps import SequenceSweepEdits
 
 _SECTIONS = {"setup": "Setup", "main": "Main", "cleanup": "Cleanup"}
-_DEFAULTS = {"on_fail": "continue", "on_error": "stop"}
+_NO_EFFECT = "no effect: the sequence sweeps it"
+_SAME = "same as the sequence"
+_OWN = {"limits": "limit", "sweeps": "sweep", "params": "param"}
 _SHOWN_KINDS: dict[str, Literal["test", "action", "call", "prompt"]] = {
     "test": "test",
     "action": "action",
@@ -85,7 +95,11 @@ _SAID = {
     "reserve": "reserved",
     "timeout_seconds": "timeout",
     "skip": "skip reason",
+    "test_phase": "phase",
+    "auto_confirm": "auto answers",
 }
+TEST_CODE = "test code"
+"""The source of a value that a marker of the test gives."""
 SKIPPED = "Skipped for now"
 """The reason a skip of the bar of picked steps writes."""
 # what a call step may hold, besides its name
@@ -104,10 +118,14 @@ class Chip(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
+    key: str = ""
+    """The field it is of, empty for what the check says."""
     text: str
     title: str = ""
     """The whole of it, where the text is not."""
     tone: str = ""
+    was: str = ""
+    """On a profile's tab, what the sequence has in its place."""
 
 
 class Row(BaseModel):
@@ -127,8 +145,25 @@ class Row(BaseModel):
     skipped: bool = False
     loops: bool = False
     """Whether a sweep runs the step more than once."""
-    profile_sweep: str = ""
-    """The default profile, when it changes how often a run sweeps the step."""
+
+
+class Change(BaseModel):
+    """One thing a profile's file states."""
+
+    model_config = ConfigDict(frozen=True)
+
+    step: str = ""
+    """The row it is in; empty for the whole run."""
+    key: str = ""
+    """The key of the profile's entry under ``steps:``, such as ``call/step``."""
+    field: str
+    name: str = ""
+    """The entry of the field, for one that is changed name by name."""
+    label: str
+    was: str = ""
+    now: str
+    note: str = ""
+    """Why it changes nothing."""
 
 
 class Section(BaseModel):
@@ -160,6 +195,8 @@ class Project:
             )
             fixtures = store.scan_fixtures(project_root=self.root).items
             stations = store.scan_stations(project_root=self.root).items
+        self.fixtures = sorted(f.id for f in fixtures if f.id)
+        self.stations = sorted(s.id for s in stations if s.id)
         self.specs: dict[str, str] = {}
         """The specs of the project's parts, each with its unit."""
         for part in self.parts:
@@ -219,7 +256,8 @@ def _called(content: dict[str, Any]) -> set[str]:
 
 
 class Sequence:
-    """One sequence file as it stands, with its unsaved changes."""
+    """One sequence file as it stands, with its unsaved changes; with ``layer``, what that
+    profile makes of it, and ``base`` the sequence itself."""
 
     def __init__(
         self,
@@ -227,15 +265,41 @@ class Sequence:
         id: str,
         project: Project,
         *,
+        layer: str = "",
         unwritten: Unwritten | None = None,
         recorded: dict[str, set[str]] | None = None,
+        content: dict[str, Any] | None = None,
+        files: dict[str, dict[str, Any]] | None = None,
+        base: Sequence | None = None,
+        alone: bool = False,
     ) -> None:
+        """``base`` is the sequence itself where the caller has read it, for one of several
+        profiles. ``alone`` is the sequence as what a profile lies on: no other profile, the
+        default one included, gives it a value."""
         self.ws, self.id, self.project = workspace, id, project
+        self.alone = alone
+        self.layer = layer
+        self.base: Sequence | None = None
+        self.laid = profile_layer.Laid()
+        self._files = files
+        """What the profiles state, when the caller has read them."""
+        if layer:
+            self.base = base or Sequence(
+                workspace, id, project, recorded=recorded, content=content, alone=True
+            )
+            self.laid = profile_layer.lay(workspace, id, layer, self.base.all, files)
+        self.error = self.laid.error
+        self._default_problem = ""
         self.unwritten = unwritten or Unwritten()
         self.recorded = recorded or {}
         """Past results' names, by step."""
         self.layers_of: dict[str, dict[str, list[tuple[str, Any]]]] = {}
-        self.all: dict[str, Any] = workspace.content("sequence", id)
+        if layer:
+            content = self.laid.content
+        elif content is None:
+            content = workspace.content("sequence", id)
+        self.knock_on = self.laid.knock_on if layer else self._knock_on(content)
+        self.all: dict[str, Any] = content
         self.word = "main" if "main" in self.all else "steps"
         self._load = source_loader(workspace.root, read=project.source)
         self._code: dict[str, CodeLayers] = {}
@@ -275,32 +339,50 @@ class Sequence:
         return names[: names.index(name)]
 
     @cached_property
+    def given_by(self) -> tuple[str, ProfileConfig | None]:
+        """The profile whose values a run of what is shown gets."""
+        if self.layer:
+            return self.layer, self.laid.profile
+        return ("", None) if self.alone else self.default_profile
+
+    @property
+    def default_problem(self) -> str:
+        """Why the default profile cannot be read; empty when it can, or there is none."""
+        _ = self.default_profile  # reading it finds the problem
+        return self._default_problem
+
+    @cached_property
     def default_profile(self) -> tuple[str, ProfileConfig | None]:
-        """The default profile's name, and the profile when it runs this sequence."""
+        """The default profile's name, and the profile when it loads and runs this sequence."""
+        name = profile_layer.default_name(self.ws)
+        if not name:
+            return "", None
         with self.ws.reading():
             try:
-                name, profile = run_profile(self.ws.root)
-            except ConfigError:
-                return "", None
-        return name, profile if profile is not None and profile.sequence == self.id else None
+                path, _ = store.definition_path("profile", name, self.ws.root)
+                profile = store.load_profile(path)
+            except (OSError, ConfigError) as exc:
+                how = "does not exist" if isinstance(exc, OSError) else "does not load"
+                self._default_problem = (
+                    f"The default profile `{name}` {how}. It is set in testerkit.yaml "
+                    "as `default_profile`."
+                )
+                return name, None
+        return name, profile if profile.sequence == self.id else None
 
-    def _profile_sweep(self, name: str, kind: str, step: dict[str, Any], code: CodeLayers) -> str:
-        """The default profile's name, when it may sweep the step otherwise than the file."""
-        said, profile = self.default_profile
-        if profile is None:
-            return ""
-        entry = profile.steps.get(name)
-        if kind == "call":  # the entries of the steps inside count too
-            changes = any(
-                (key == name or key.startswith(f"{name}/")) and (made.sweeps or made.params)
-                for key, made in profile.steps.items()
-            )
-        else:
-            swept = params.resolved_sweeps(code, step) | params.swept_keys(self.all.get("sweeps"))
-            changes = entry is not None and bool(entry.sweeps or set(entry.params) & swept)
-        written = [step.get("sweeps"), self.all.get("sweeps")]
-        changes = changes or any(refers(written, param) for param in profile.params)
-        return said if changes else ""
+    def _knock_on(self, content: dict[str, Any]) -> dict[str, str]:
+        """By step path, why a run skips a step that states no skip."""
+        steps = [s for key in (*_SECTIONS, "steps") for s in as_list(content.get(key))]
+        if not any(as_map(s).get("requires") for s in steps):
+            return {}  # only `requires` passes a skip on: no need to load the file again
+        with self.ws.reading():
+            try:
+                path, _ = store.definition_path("sequence", self.id, self.ws.root)
+                sequence = store.load_sequence(path)
+                effects = skip_effects("", None, sequence, path, load_called)
+            except (OSError, ConfigError, ValueError):
+                return {}  # the check says what is wrong
+        return {step: knock.why for step, knock in effects.knock_on.items()}
 
     def at(self, field: str) -> str:
         """The step a problem is in, from its field; empty for the file."""
@@ -343,11 +425,38 @@ class Sequence:
             runs=runs,
             measures=found,
             no_limits=nothing,
-            chips=self._chips(step),
-            skipped=bool(step.get("skip")),
+            chips=self._chips(name, step, code),
+            skipped=bool(step.get("skip"))
+            or name in self.knock_on
+            or self._skipped_in_code(name, step, code),
             loops=loops,
-            profile_sweep=self._profile_sweep(name, _SHOWN_KINDS[kind], step, code),
         )
+
+    def retry_of(self, step: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        """The retry a run gives the step, and whether the test's code is where it is from."""
+        for place in (step, self.all):
+            if "retry" in place:
+                return as_map(place["retry"]), False
+        found = self.layers(step).in_code("retry")
+        return as_map(found.value), found != InCode()
+
+    def connections_of(self, step: dict[str, Any]) -> tuple[Any, bool]:
+        """The connections a run gives the step, and whether the test's code is where they are
+        from."""
+        if "connections" in step:
+            return step["connections"], False
+        found = self.layers(step).in_code("connections")
+        return found.value, found != InCode()
+
+    def unread(self, step: dict[str, Any], field: str) -> str | None:
+        """Where the test's code sets the field of the step in a way that cannot be read, empty
+        where that is not known; ``None`` when what a run has of it is known."""
+        # mocks, prompts and params are added to name by name, so a stated one leaves the rest
+        if field in ("retry", "connections", "sweeps") and field in step:
+            return None
+        if field == "retry" and field in self.all:
+            return None
+        return self.layers(step).in_code(field).unread
 
     def function(self, ref: str) -> TestFunction | None:
         """The function a step's ``test:`` or ``action:`` names, when its file shows it."""
@@ -364,47 +473,254 @@ class Sequence:
     def layers(self, step: dict[str, Any]) -> CodeLayers:
         """What the markers of the step's test carry."""
         target = str(step.get("test") or step.get("action") or "")
-        try:
-            loaded = SequenceStep.model_validate({"name": "step", "test": target})
-            _, code = self._load(loaded)
-        except (ConfigError, LookupError, ValueError):
-            return CodeLayers()  # the check says what is wrong
-        return code
+        if target not in self._code:
+            self._code[target] = profile_layer.code_of(self._load, step)
+        return self._code[target]
 
-    def _chips(self, step: dict[str, Any]) -> list[Chip]:
+    @cached_property
+    def below(self) -> profile_layer.Below:
+        """What a profile lies on, when this is the sequence itself."""
+        return profile_layer.Below(self.all, self.layers)
+
+    def _skipped_in_code(self, name: str, step: dict[str, Any], code: CodeLayers) -> bool:
+        """Whether the test's code skips the step: a stated ``skip`` replaces it, also ``false``."""
+        over = as_map(as_map(self.laid.written.get("steps")).get(name)) if self.layer else {}
+        return code.skipped and "skip" not in {**step, **over}
+
+    def _chips(self, name: str, step: dict[str, Any], code: CodeLayers) -> list[Chip]:
         """The marks of a step, the most important first."""
-        chips = []
+        found = []
         skip = step.get("skip")
-        if skip and str(skip).strip():
-            chips.append("skipped" if skip is True else f"skipped: {skip}")
+        if why := self.knock_on.get(name):
+            needed = why.split("'")[1]
+            found.append(Chip(key="skip", text=f"skipped with {needed}", title=why))
+        elif skip and str(skip).strip():
+            found.append(Chip(key="skip", text="skipped" if skip is True else f"skipped: {skip}"))
+        elif self._skipped_in_code(name, step, code):
+            found.append(Chip(key="skip", text="skipped", title=TEST_CODE))
         if "prompt" in step:
-            chips.append(str(as_map(step.get("prompt")).get("prompt_type") or "confirm"))
+            kind = str(as_map(step.get("prompt")).get("prompt_type") or "confirm")
+            found.append(Chip(key="prompt", text=kind))
         swept = {n for layer in as_list(step.get("sweeps")) for n in as_map(layer)}
         given = []
-        for name, value in as_map(step.get("params")).items():
-            if name in swept:
+        for param, value in as_map(step.get("params")).items():
+            if param in swept:
                 continue
             ref = as_map(value)
             if "param" in ref:
-                given.append(f"{name} = {ref['param']}")
+                given.append(f"{param} = {ref['param']}")
             elif "output" in ref:
-                given.append(f"{name} from {ref['output']}")
+                given.append(f"{param} from {ref['output']}")
             else:
-                given.append(f"{name} {flow(value)}")
-        later = []
-        retries = as_map(step.get("retry")).get("max_retries")
-        if retries:
-            later.append(f"retry {retries}×")
-        if step.get("on_fail") == "stop":
-            later.append("on fail stop")
-        if step.get("on_error") == "continue":
-            later.append("on error continue")
-        found = [Chip(text=text) for text in chips]
+                given.append(f"{param} {flow(value)}")
         if len(given) > 1:
-            found.append(Chip(text=f"{len(given)} params", title=", ".join(given)))
+            found.append(Chip(key="params", text=f"{len(given)} params", title=", ".join(given)))
         else:
-            found += [Chip(text=text) for text in given]
-        return found + [Chip(text=text) for text in later]
+            found += [Chip(key="params", text=text) for text in given]
+        retry, from_code = self.retry_of(step)
+        if (where := self.unread(step, "retry")) is not None:
+            found.append(Chip(key="retry", text=f"retry {IN_TEST}", title=where))
+        elif retries := retry.get("max_retries"):
+            title = TEST_CODE if from_code else ""
+            found.append(Chip(key="retry", text=f"retry {retries}×", title=title))
+        if step.get("on_fail") == "stop":
+            found.append(Chip(key="on_fail", text="on fail stop"))
+        if step.get("on_error") == "continue":
+            found.append(Chip(key="on_error", text="on error continue"))
+        return found
+
+    # -- what a profile changes
+
+    @cached_property
+    def changes(self) -> list[Change]:
+        """What the file of the profile states, one for each field or named entry, each with
+        what it was and what it is now."""
+        base, profile = self.base, self.laid.profile
+        if base is None or profile is None:
+            return []
+        found = []
+        for key, field, name, stated in profile_layer.entries(self.laid.written):
+            step, _, inner = key.partition("/")
+            same = profile_layer.is_same(base.below, self.laid.written, key, field, name, stated)
+            if not key:
+                found.append(self._top_change(field, name, stated, same))
+            elif inner:  # a step inside a called sequence, which has no row here
+                label = f"{inner}: {name or _said(field)}"
+                found.append(
+                    Change(
+                        step=step,
+                        key=key,
+                        field=field,
+                        name=name,
+                        label=label,
+                        now=self._stated_words(field, name, stated),
+                    )
+                )
+            elif step in base.steps:
+                found.append(self._step_change(step, field, name, same))
+        return found
+
+    def _stated_words(self, field: str, name: str, stated: Any) -> str:
+        """What the profile writes for a step inside a call, which has no row to read."""
+        if field != "limits":
+            return _emptied(field, stated) or flow(stated)
+        return limit_words(entry_measure(self, name, stated))
+
+    def _top_change(self, field: str, name: str, stated: Any, same: bool) -> Change:
+        assert self.base is not None
+        note = ""
+        if field == "params":
+            was = _words(as_map(self.base.all.get("params")).get(name))
+            if name in params.swept_keys(self.base.all.get("sweeps")):
+                note = _NO_EFFECT
+        elif field in profile_layer.DEFAULTS:
+            was = str(self.base.all.get(field) or profile_layer.DEFAULTS[field])
+        else:
+            was = _words(self.base.all.get(field))
+        now = _words(stated)
+        if not note and same:
+            note = _SAME
+        return Change(
+            field=field, name=name, label=name or _said(field), was=was, now=now, note=note
+        )
+
+    def _step_change(self, step: str, field: str, name: str, same: bool) -> Change:
+        assert self.base is not None
+        was = self.base.value(step, field, name)
+        now = self.value(step, field, name)
+        note = ""
+        if field == "params" and name in self._swept(step):
+            note = _NO_EFFECT
+        elif same:
+            note = _SAME
+        if field == "limits" and (dead := self._dead(step, name)):
+            was, note = "", f"no effect: {dead}"
+            said = layers_said(self, step, name)
+            now = next(s.words for s in said if s.who == self.layer)
+        label = name or _said(field)
+        return Change(
+            step=step, key=step, field=field, name=name, label=label, was=was, now=now, note=note
+        )
+
+    def _dead(self, step: str, name: str) -> str:
+        """Why the profile's limit of a measurement has no effect, if it has none."""
+        return next((m.dead for m in self.rows[step].measures if m.name == name), "")
+
+    def _swept(self, step: str) -> set[str]:
+        held = self.steps[step]
+        own = params.swept_keys(held.get("sweeps"))
+        return own | params.swept_keys(self.all.get("sweeps"))
+
+    def loops_said(self, step: str | None) -> str:
+        """The swept names of a step, or of the whole sequence, with their values."""
+        held = None if step is None else self.steps[step]
+        if held is not None and self.unread(held, "sweeps") is not None:
+            return IN_TEST
+        said = [
+            " with ".join(
+                f"{s.name}: {s.text if s.values is None else ', '.join(map(value_text, s.values))}"
+                for s in loop
+            )
+            for loop in sweeps.loops(self, step)
+        ]
+        if held is not None and "sequence" not in held:
+            # the test's parametrize sweeps too, whatever sweeps the step states
+            said += self._parametrized(held)
+        return "; ".join(said)
+
+    def _parametrized(self, held: dict[str, Any]) -> list[str]:
+        """The loops a ``parametrize`` of the test adds to a step's, in words."""
+        code = self.layers(held)
+        if "parametrize" in code.unread:
+            return [IN_TEST]
+        taken = {n for n, v in as_map(held.get("params")).items() if v is not None}
+        taken |= params.swept_keys(held.get("sweeps"))
+        return [
+            " with ".join(
+                f"{name}: {', '.join(map(value_text, values))}"
+                for name, values in layer.root.items()
+            )
+            for layer in without_names(code.parametrize, taken)
+        ]
+
+    def value(self, step: str, field: str, name: str) -> str:
+        """What a step has for one field, or for one name of a field, in words."""
+        held = self.steps[step]
+        fields = ("retry", "connections", "sweeps", "mocks", "prompts")
+        if field in fields and self.unread(held, field) is not None:
+            return IN_TEST
+        if field == "connections":
+            connections = self.connections_of(held)[0]
+            return _emptied(field, connections) or _words(connections)
+        if field == "params" and name not in as_map(held.get("params")):
+            # a sweep of the code gives it, which no line of the params shows
+            if self.unread(held, "sweeps") is not None:
+                return IN_TEST
+            for loop in sweeps.loops(self, step):
+                for swept in loop:
+                    if swept.name == name and swept.values is not None:
+                        return ", ".join(map(value_text, swept.values))
+        if field == "sweeps":
+            return self.loops_said(step) or "none"
+        if field == "limits":
+            found = next((m for m in self.rows[step].measures if m.name == name), None)
+            return "" if found is None else limit_words(found)
+        if field == "params":
+            line = next((p for p in params.step_params(self, step).lines if p.name == name), None)
+            if line is None:
+                return ""
+            # one that stands for a param of the sequence, as the list of steps writes it
+            return f"= {line.text}" if line.linked else line.said or line.text or line.default
+        if field == "retry":
+            return str(self.retry_of(held)[0].get("max_retries") or "no")
+        if field in profile_layer.DEFAULTS:
+            return str(held.get(field) or self.all.get(field) or profile_layer.DEFAULTS[field])
+        if field == "skip":
+            skip = held.get("skip")
+            return "yes" if skip is True else str(skip or "no")
+        if name:
+            return _words(as_map(held.get(field)).get(name))
+        return _words(held.get(field))
+
+    def own_line(self, step: str) -> str:
+        """The line of a step that the default profile changes, so that nobody takes the
+        file's value for the one a run uses. Empty for a step it leaves as it is."""
+        name, written = self._default_written
+        if not written or step not in self.steps:
+            return ""
+        held = self.steps[step]
+        inner = f"{step}/"
+        fields = set()
+        for where, field, entry, stated in profile_layer.entries(written):
+            if where.startswith(inner):
+                fields.add(field)
+            elif where not in (step, ""):
+                continue
+            elif profile_layer.is_same(self.below, written, where, field, entry, stated):
+                continue
+            elif where:
+                fields.add(field)
+                if field == "params" and entry in params.swept_keys(held.get("sweeps")):
+                    fields.add("sweeps")  # the value ends the sweep
+            elif field == "params" and refers(held, entry):
+                fields.add("params")
+        if not fields:
+            return ""
+        order = ["limits", "sweeps", "params"]
+        ordered = sorted(fields, key=lambda f: (order.index(f) if f in order else 9, f))
+        words = ", ".join(_OWN.get(f) or _said(f) for f in ordered)
+        return f"Own {words}: {name}"
+
+    @cached_property
+    def _default_written(self) -> tuple[str, dict[str, Any]]:
+        """The default profile's name and what it states, when it runs this sequence."""
+        name, profile = self.default_profile
+        if profile is None:
+            return name, {}
+        files = self._files
+        if files is None:
+            files = profile_layer.written_profiles(self.ws)
+        return name, files.get(name, {})
 
     # -- another test
 
@@ -471,6 +787,18 @@ def _same(one: Any, other: Any) -> bool:
     return repr(one) == repr(other)
 
 
+def param_value(sequence: Sequence, step: str | None, text: str) -> Any:
+    """What typed text gives a param. In a step, a bare name of a sequence param links to it,
+    and the words of an earlier answer take that answer."""
+    if step is not None:
+        if text in as_map(sequence.all.get("params")):
+            return {"param": text}
+        for asked in params.questions(sequence, step):
+            if text == params.answer_text(asked):
+                return {"output": asked}
+    return typed(text)
+
+
 def unique_name(name: str, taken: Collection[str]) -> str:
     found, number = name, 2
     while found in taken:
@@ -493,10 +821,10 @@ def summary(row: Row) -> str:
         return ""
     if len(row.measures) > 1:
         said = count_text(len(row.measures), "measurement")
-        shown = [m.in_force for m in row.measures]
+        shown = row.measures
         bare = sum(m.text.startswith(UNJUDGED) or not (m.low or m.high or m.text) for m in shown)
         return f"{said}, {bare} without limit" if bare else said
-    return limit_words(row.measures[0].in_force)
+    return limit_words(row.measures[0])
 
 
 def short_warnings(step: str, found: Listed[StepWarning]) -> list[str]:
@@ -534,6 +862,28 @@ def short_chip(text: str) -> str:
     return "not counted" if text.startswith("counted once") else ""
 
 
+def layer_chips(was: Row, now: Row) -> list[Chip]:
+    """The chips of a step on a profile's tab: one that differs from the sequence's says what
+    was there."""
+    before = {key: ", ".join(c.text for c in was.chips if c.key == key) for key in
+              dict.fromkeys(c.key for c in was.chips)}  # fmt: skip
+    found = []
+    for chip in now.chips:
+        old = before.pop(chip.key, "")
+        changed = chip.text != old
+        found.append(chip.model_copy(update={"was": old, "tone": "act"}) if changed else chip)
+    found += [Chip(key=key, text="none", was=old, tone="act") for key, old in before.items()]
+    return found
+
+
+def retry_entry(below: Sequence, step: str | None, value: str) -> dict[str, Any]:
+    """A ``retry:`` to write where none is stated yet. It replaces the whole of what holds
+    beneath, the test code's included, so the delay and the condition of that come along."""
+    held = below.retry_of(below.steps[step])[0] if step else as_map(below.all.get("retry"))
+    kept = {k: v for k, v in held.items() if k in ("delay", "when")}
+    return {"max_retries": int(value), **kept}
+
+
 def count_chip(
     count: StepVectors | None, *, loops: bool, pending: bool, broken: bool
 ) -> tuple[str, str] | None:
@@ -551,26 +901,101 @@ def count_chip(
     return count_text(count.total, "vector"), "stale" if pending else "act"
 
 
+def layer_count(
+    row: Row,
+    before: Row | None,
+    count: StepVectors | None,
+    base_count: StepVectors | None,
+    *,
+    pending: bool,
+    broken: bool,
+    base_broken: bool,
+) -> Chip | None:
+    """The vector count of a step under a profile, and what the sequence has where it is
+    another. ``before`` is the sequence's row."""
+    said = count_chip(count, loops=row.loops, pending=pending, broken=broken)
+    if base_broken and row.loops:
+        return Chip(key="count", text=NOT_COUNTED)
+    was = before and count_chip(base_count, loops=before.loops, pending=pending, broken=False)
+    if said is None and was and count is not None:
+        # a profile that takes the last loop away still changes the number
+        said = count_chip(count, loops=True, pending=pending, broken=broken)
+    if said is None:
+        return None
+    changed = was is not None and was[0] != said[0]
+    return Chip(
+        key="count",
+        text=said[0],
+        tone="act" if changed else said[1],
+        was=was[0] if changed and was else "",
+    )
+
+
+def unread_words(where: str) -> str:
+    """What stands where a field's value would, when the code's cannot be read."""
+    return f"{IN_TEST}, {where}" if where else IN_TEST
+
+
 def options(sequence: Sequence, name: str | None, key: str) -> tuple[str, dict[str, str]]:
     """What a dropdown of the panel holds and offers; ``""`` leaves the key out and names
     the value then in force. ``name`` is ``None`` for the whole sequence."""
     own = sequence.all if name is None else sequence.steps[name]
     above: dict[str, Any] = {} if name is None else sequence.all
     if key == "retry":
+        from_code = False
+        if name is not None:
+            above = {"retry": above.get("retry")}
+            if "retry" not in sequence.all:
+                stated, from_code = sequence.retry_of(
+                    {k: v for k, v in own.items() if k != "retry"}
+                )
+                above = {"retry": stated}
         default = str(as_map(above.get("retry")).get("max_retries") or 0)
         written = as_map(own.get("retry"))
         value = str(written.get("max_retries", 0)) if "retry" in own and written else ""
         offered = {"0": "no", "1": "1", "2": "2", "3": "3"}
         if value and value not in offered:
             offered[value] = value
-        return value, {"": f"{offered.get(default, default)} (default)", **offered}
-    in_force = above.get(key) or _DEFAULTS[key]
+        said = TEST_CODE if from_code else "default"
+        absent = f"{offered.get(default, default)} ({said})"
+        if name is not None:
+            without = {k: v for k, v in own.items() if k != "retry"}
+            if sequence.unread(without, "retry") is not None:
+                absent = IN_TEST
+        return value, {"": absent, **offered}
+    in_force = above.get(key) or profile_layer.DEFAULTS[key]
     offered = {"": f"{in_force} (default)", "continue": "continue", "stop": "stop"}
     if key not in own:
         return "", offered
     if own[key] is None:
         return "null", {**offered, "null": "none"}
     return str(own[key]), offered
+
+
+def _said(field: str) -> str:
+    return _SAID.get(field, field.replace("_", " "))
+
+
+def _emptied(field: str, value: Any) -> str:
+    """``none`` for connections or sweeps of which nothing is left."""
+    return "none" if value == [] and field in ("connections", "sweeps") else ""
+
+
+def retry_note(sequence: Sequence, step: str) -> str:
+    """What a chosen retry does not keep of a marker that cannot be read."""
+    held = sequence.steps[step]
+    retry, from_code = sequence.retry_of(held)
+    if from_code or not retry.get("max_retries") or "retry" not in sequence.layers(held).unread:
+        return ""
+    return "The marker’s delay and condition are not kept."
+
+
+def _words(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    return value if isinstance(value, str) else flow(value)
 
 
 class Editor(SequenceSweepEdits, LimitEdits):
@@ -595,11 +1020,19 @@ class Editor(SequenceSweepEdits, LimitEdits):
         path, own = self._at(step)
         said = _SAID.get(key, key.replace("_", " "))
         label = f"{step}: {said} changed" if step else f"{said.capitalize()} changed"
-        if value is None or value == "" or value == []:
+        stated = value == [] and step and key == "connections" and not self._same_without(step, key)
+        if not stated and (value is None or value == "" or value == []):
             if key in own:
                 self.commit(label, [self._remove((*path, key))])
         elif value != "null" and (key not in own or own[key] != value):
             self.commit(label, [self._set((*path, key), value)])
+
+    def _same_without(self, step: str, key: str) -> bool:
+        """Whether a run does the same with the step's ``key`` left out as with it empty: the
+        question a profile's tab asks of an entry, asked of the sequence over the test's code."""
+        below = profile_layer.Below(self.sequence.all, self.sequence.layers)
+        below.steps[step] = {k: v for k, v in self.sequence.steps[step].items() if k != key}
+        return profile_layer.is_same(below, {}, step, key, "", [])
 
     def retry(self, step: str | None, value: str) -> None:
         path, own = self._at(step)
@@ -607,7 +1040,7 @@ class Editor(SequenceSweepEdits, LimitEdits):
         if not value:
             self.set(step, "retry", None)
         elif not isinstance(written, dict):
-            self.set(step, "retry", {"max_retries": int(value)})
+            self.set(step, "retry", retry_entry(self.sequence, step, value))
         elif written.get("max_retries", 0) != int(value):
             label = f"{step}: retry changed" if step else "Retry changed"
             self.commit(label, [self._set((*path, "retry", "max_retries"), int(value))])
@@ -628,15 +1061,7 @@ class Editor(SequenceSweepEdits, LimitEdits):
                 raise Refused(f"{name} needs a value. Remove the param to take it away.")
             self._drop_param(step, name)
             return
-        if step is not None and text in as_map(self.own.get("params")):
-            self._put_param(step, name, {"param": text})
-            return
-        if step is not None:
-            for question in params.questions(self.sequence, step):
-                if text == params.answer_text(question):
-                    self.answer(step, name, question)
-                    return
-        self._put_param(step, name, typed(text))
+        self._put_param(step, name, param_value(self.sequence, step, text))
 
     def answer(self, step: str, name: str, question: str) -> None:
         """Hand the answer of an earlier question to an argument of a step."""
@@ -1070,13 +1495,15 @@ class Editor(SequenceSweepEdits, LimitEdits):
         for name in code:
             path, own = self._at(name)
             written = own.get("retry")
-            if value == "0" and not inherited:
+            found = self.sequence.layers(own).in_code("retry")
+            coded = found.unread is not None or as_map(found.value).get("max_retries")
+            if value == "0" and not (inherited or coded):
                 if "retry" in own:
                     edits.append(self._remove((*path, "retry")))
             elif isinstance(written, dict):
                 edits.append(self._set((*path, "retry", "max_retries"), int(value)))
             else:
-                edits.append(self._set((*path, "retry"), {"max_retries": int(value)}))
+                edits.append(self._set((*path, "retry"), retry_entry(self.sequence, name, value)))
         said = f"Retry {'none' if value == '0' else value} on {count_text(len(code), 'step')}"
         if others := len(names) - len(code):
             said += f", {others} cannot be retried"

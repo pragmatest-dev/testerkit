@@ -5,6 +5,7 @@ from urllib.parse import quote
 from nicegui import ui
 
 from testerkit.api.config_lists import list_sequences_response
+from testerkit.ui.editor.values import count_text
 from testerkit.ui.pages.sequences.editor import open_new_sequence
 from testerkit.ui.shared.components import (
     HeaderProblems,
@@ -37,7 +38,7 @@ def sequences_page(status: str = ""):
         page_header(
             "Sequences",
             icon="account_tree",
-            badge=f"{len(response.sequences)} sequences",
+            badge=count_text(len(response.sequences), "sequence"),
             problems=HeaderProblems(
                 total=len(response.problems),
                 active=problems_only,

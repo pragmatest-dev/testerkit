@@ -10,6 +10,13 @@ important information into file names."
 Elsewhere below the root it may be a separate project. *Why:* one file must not have two kinds.
 Not built yet: #260.
 
+**Y75 – By default, a key that holds several entries is plural and a key that holds one value is
+singular:** a map keyed by name, or a list when the order means something (`limits:`, `prompts:`,
+`params:`, `sweeps:`); singular for one (`limit:`, `prompt:`, `test:`, `sequence:`). A key may differ
+when there is a reason, such as a group name (`setup:`) or a clause (`when:`); the reason is written on
+the naming page. *Why:* the key should tell the user whether to write one value or several, without
+forcing an awkward name. Keys that differ without a recorded reason: #316.
+
 **Y263 – Each run saves the configuration it used as one `run_config.yaml` in the files store:**
 a flat map of project path to that file's text, exactly as written, holding only the files the run
 used. No top-level key, no redaction, saved whatever the git state; the existing loaders read it back,

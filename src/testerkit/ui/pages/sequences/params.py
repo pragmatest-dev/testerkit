@@ -23,6 +23,7 @@ from testerkit.execution.test_source import TestFunction, arguments_of
 from testerkit.models.test_config import SweepEntry
 from testerkit.ui.editor.project import folder_contents
 from testerkit.ui.editor.values import as_list, as_map, as_typed
+from testerkit.ui.pages.sequences.limits import IN_TEST
 
 if TYPE_CHECKING:
     from testerkit.ui.pages.sequences.editor_data import Sequence
@@ -275,7 +276,7 @@ def _code(sequence: Sequence, step: str, held: dict[str, Any]) -> Params:
         roles=roles,
         station_roles={*sequence.project.roles, *as_list(sequence.all.get("roles"))},
     )
-    profile, held_by = sequence.default_profile
+    profile, held_by = sequence.given_by
     given = given_by_profile(held_by, sequence.id).get(step, set())
     asked = questions(sequence, step)
     lines = []
@@ -287,7 +288,13 @@ def _code(sequence: Sequence, step: str, held: dict[str, Any]) -> Params:
         if argument.kind in ("fixture", "role") and name not in swept:
             continue
         default = argument.default_text or ""
-        if name in code.params:
+        # a marker that cannot be read may give the value, or sweep the argument
+        unread = [code.unread.get("params"), code.unread.get("parametrize")]
+        if "sweeps" not in held:
+            unread.append(code.unread.get("sweeps"))
+        if name not in written and any(where is not None for where in unread):
+            default = IN_TEST
+        elif name in code.params:
             default = as_typed(code.params[name])
         elif argument.default is not None:
             default = as_typed(argument.default, as_map(sequence.all.get("params")))

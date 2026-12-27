@@ -34,8 +34,8 @@ from testerkit.api.responses import (
 )
 from testerkit.config_errors import ConfigError
 from testerkit.execution.profile_steps import (
+    Layer,
     SkipEffects,
-    apply_profile_steps,
     check_profile,
     discovered_keys,
     skip_choices,
@@ -424,7 +424,7 @@ def _views(
     effects: SkipEffects,
 ) -> list[ProfileStepView]:
     """Every step of *sequence* (calls expanded) as *profile* leaves it."""
-    applied = apply_profile_steps(sequence, profile, prefix, name)
+    applied = Layer(profile, name).called(prefix, sequence).sequence
     views: list[ProfileStepView] = []
     for original, step in zip(sequence.all_steps, applied.all_steps, strict=True):
         path = f"{prefix}{step.name}"

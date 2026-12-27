@@ -10,6 +10,7 @@ from nicegui import ui
 
 from testerkit.config_errors import ConfigError
 from testerkit.store import dump_yaml
+from testerkit.ui.editor.values import count_text
 from testerkit.ui.pages.designer.graph import build_graph_option
 from testerkit.ui.pages.designer.matching import (
     auto_suggest_connections,
@@ -225,7 +226,9 @@ def _rebuild_status(state: DesignerState, container, rebuild) -> None:
             ui.label(f"{state.available_pin_count} available").classes("text-sm text-slate-400")
         with ui.row().classes("items-center gap-2"):
             ui.icon("precision_manufacturing").classes("text-purple-500 text-sm")
-            ui.label(f"{len(state.instruments)} instruments").classes("text-sm text-slate-600")
+            ui.label(count_text(len(state.instruments), "instrument")).classes(
+                "text-sm text-slate-600"
+            )
 
         if state.selected_pin:
             with ui.row().classes("items-center gap-2 bg-blue-50 rounded px-3 py-1"):

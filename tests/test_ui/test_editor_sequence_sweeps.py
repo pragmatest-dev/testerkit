@@ -499,3 +499,21 @@ async def test_the_tab_shows_loops_that_are_not_typed_values(
         await user.should_see("Set in the file: {param: rails}", retries=100)
         await user.should_see("2 vectors", retries=100)
         assert not ws.changed()
+
+
+def test_stopping_the_last_loop_of_a_step_does_not_bring_the_loops_of_the_code_back(
+    tmp_path: Path,
+) -> None:
+    ws = _project(
+        tmp_path,
+        {
+            "tests/test_sweep.py": "import pytest\n\n"
+            '@pytest.mark.testerkit_sweeps([{"vin": [1, 2]}])\n'
+            "def test_marked(vin=0):\n    pass\n",
+            "sequences/seq.yaml": f"steps:\n  - name: marked\n    test: {T}test_marked\n"
+            "    sweeps:\n      - {vin: [3, 4, 5]}\n",
+        },
+    )
+    _editor(ws).sweep_remove("marked", "vin")
+    assert _step(ws, "marked")["sweeps"] == []
+    assert _counted(ws)["marked"].total == 1
