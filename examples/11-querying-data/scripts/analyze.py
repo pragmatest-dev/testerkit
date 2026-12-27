@@ -48,13 +48,13 @@ def main() -> None:
     deadline = time.monotonic() + 30
     expected = len(list(data_dir.glob("runs/**/*.parquet")))
     while time.monotonic() < deadline:
-        with RunsQuery(_data_dir=data_dir) as runs_q:
+        with RunsQuery() as runs_q:
             if len(runs_q.list_recent(limit=expected + 5)) >= expected:
                 break
         time.sleep(1.0)
 
     # 1. Recent runs — what's in this project?
-    with RunsQuery(_data_dir=data_dir) as runs_q:
+    with RunsQuery() as runs_q:
         runs = runs_q.list_recent(limit=20)
         print(f"\n{len(runs)} recent runs (most recent first):")
         for r in runs[:8]:
@@ -82,7 +82,7 @@ def main() -> None:
 
     # 4. Yield summary — one row per (part, station, phase, period)
     _hr()
-    with MeasurementsQuery(_data_dir=data_dir) as m_q:
+    with MeasurementsQuery() as m_q:
         try:
             yield_rows = m_q.yield_summary()
             print(f"\nYield summary — {len(yield_rows)} (part, station, phase) groupings:")
@@ -107,7 +107,7 @@ def main() -> None:
     # 6. EventStore — timeline replay
     _hr()
     print("\nEvent timeline (latest 10 lifecycle events):")
-    event_store = EventStore(_data_dir=data_dir)
+    event_store = EventStore()
     try:
         events = event_store.events(limit=10)
         for evt in events[-10:]:

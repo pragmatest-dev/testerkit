@@ -34,7 +34,7 @@ Python's own `input()` works only at the keyboard and leaves no record. A prompt
 
 `prompt_type` sets what the operator can answer:
 
-- **`confirm`** shows an instruction, such as "Seat the board". The operator presses Enter in the terminal or Confirm in the browser. There is no "no": [cancelling](#waiting) stops the run. This type is the default, so `prompt: "Seat the board."` is enough.
+- **`confirm`** shows an instruction, such as "Seat the board". The operator presses Enter in the terminal or Confirm in the browser. There is no "no": [cancelling](#waiting) stops the run. This type is the default, so `prompt: "Seat the board."` is enough. For several things to do at once, such as connecting a set of leads, write one message with a line for each (`prompt: |`), so that the operator confirms once.
 - **`choice`** offers the options in `choices`.
 - **`text`** takes typed or scanned text, such as a label.
 - **`number`** takes a number, such as a thermometer reading. `unit` sets its unit.

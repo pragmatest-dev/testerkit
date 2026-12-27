@@ -1,5 +1,5 @@
 # tests/debug-a-test
-Checked: 9edc7f8b
+Checked: d23454b9
 Code:
 - examples/04-sequence/tests/test_rail.py
 - src/testerkit/execution/step_timeout.py

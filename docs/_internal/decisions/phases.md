@@ -34,16 +34,33 @@ either one off. *Why:* a rule that nothing could turn off was a hidden assumptio
 *Why:* the old names followed four different patterns. *Renames the settings of Y223 and Y202. Not
 built yet: #285.*
 
+**Y285 – `require_operator_answers` accepts only a value that a person named:** `operator` and
+`agent_relayed` (Y280), at a prompt and at the start of a run. Auto answers and an agent's own values are
+refused. There is no other rule for agents: where the policy is off, as in `development` by default, an
+agent may choose values, also on real instruments, and they are saved as `agent`. A project that wants
+the protection in `development` turns the policy on there. *Why (owner):* it is "a real good policy
+lever", and nothing is on by default in `development` (Y270). *Replaces the fixed rule for agents on real
+instruments in Y218 (86).* Not built yet: #285, #250.
+
 **Y270 – `development` differs only by its defaults: every policy starts off.** What a run must meet
-never depends on the name `development` itself. The name stays the default phase, where rehearsals are
-saved, the one phase a profile can be switched to for a launch, and what metrics leave out.
+never depends on the name `development` itself. The name stays the default phase, the one phase a profile can be switched to
+for a launch, and what metrics leave out.
 `testerkit init` writes nothing about it. *Why:* it is the place for a test solution that still misses
 pieces, where fast changes matter most. *Not built yet: #285.*
 
 **Y223 – Two ways to run a production profile without it counting.** `--test-phase development`
-runs its settings without its rules. `--rehearse` keeps its rules. Both save the run as
-`development`, for one launch only, never from a file. *Why:* a profile must be testable while it
-is being written.
+runs its settings without its rules and saves the run as `development`. `--rehearse` keeps its
+rules (Y292). Both for one launch only, never from a file. *Why:* a profile must be testable while
+it is being written.
+
+**Y292 – A rehearsal is saved as the phase it rehearsed, with `rehearsal: true`.** `test_phase` always
+names the phase whose policy the run met; a run counts only if it is not `development` and not a
+rehearsal, decided by one helper. `rehearsal` is set at run start, is on every table that carries
+`test_phase`, and joins the summary keys; a rehearsal is not a yield attempt; with `development` it is
+refused. *Why:* the phase must say which policy ran, and test formats keep phase and purpose apart
+(STDF `TEST_COD`, `MODE_COD`). *Replaces "where rehearsals are saved" in Y270, "both save the run as
+`development`" in Y223, and "no new column" for this fact in phases rules 8 and 12. Not built yet:
+#313.*
 
 **Y251 – The launch form offers the same choices:** the profile's phase (the default), a rehearsal,
 or `development`. *Amends Y218 (37).*

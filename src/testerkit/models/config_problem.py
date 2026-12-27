@@ -9,7 +9,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Generic, TypeVar
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from testerkit.config_errors import ConfigError, ImpossibleValue
 
@@ -84,12 +84,14 @@ class ConfigProblem(BaseModel):
     Carries ``ConfigError``'s fields plus ``id``, taken from the file name.
     """
 
-    id: str
-    file: str
-    line: int | None = None
-    field: str | None = None
-    problem: str
-    fix: str | None = None
+    id: str = Field(description="File name without `.yaml`.")
+    file: str = Field(description="Path of the file.")
+    line: int | None = Field(default=None, description="Line of the problem, when it is known.")
+    field: str | None = Field(
+        default=None, description="Key that is wrong, such as `limits.v_rail.low`."
+    )
+    problem: str = Field(description="What is wrong.")
+    fix: str | None = Field(default=None, description="How to correct it.")
 
     @classmethod
     def from_error(cls, exc: Exception, path: Path) -> ConfigProblem:
@@ -128,11 +130,17 @@ class DefinitionProblemResponse(BaseModel):
     ``about:blank`` problem whose ``detail`` is the error's own text.
     """
 
-    type: str = "definition-not-loaded"
-    title: str = "A definition file did not load"
-    status: int = 422
-    detail: str
-    problems: list[ConfigProblem] | None = None
+    type: str = Field(
+        default="definition-not-loaded", description="Kind of problem, as a short name."
+    )
+    title: str = Field(
+        default="A definition file did not load", description="Summary of the kind of problem."
+    )
+    status: int = Field(default=422, description="HTTP status of the answer.")
+    detail: str = Field(description="What is wrong in this case.")
+    problems: list[ConfigProblem] | None = Field(
+        default=None, description="Files that did not load, with the reason for each."
+    )
 
     @classmethod
     def from_error(cls, exc: ConfigError) -> DefinitionProblemResponse:
@@ -150,15 +158,15 @@ class DefinitionProblemResponse(BaseModel):
 class RequestErrorDetail(BaseModel):
     """One field a request got wrong: a JSON Pointer to it and what is wrong."""
 
-    pointer: str
-    detail: str
+    pointer: str = Field(description="Field that is wrong, as a JSON Pointer such as `#/since`.")
+    detail: str = Field(description="What is wrong with it.")
 
 
 class ParameterErrorDetail(BaseModel):
     """One query parameter a request got wrong: its name and what is wrong (Y218 (58))."""
 
-    parameter: str
-    detail: str
+    parameter: str = Field(description="Name of the query parameter that is wrong.")
+    detail: str = Field(description="What is wrong with it.")
 
 
 _REQUEST_PARTS = frozenset({"body", "query", "path", "header", "cookie"})
@@ -171,11 +179,13 @@ class RequestNotValidResponse(BaseModel):
     address, is named by ``parameter`` (Y218 (58)).
     """
 
-    type: str = "request-not-valid"
-    title: str = "Request not valid"
-    status: int = 422
-    detail: str
-    errors: list[RequestErrorDetail | ParameterErrorDetail]
+    type: str = Field(default="request-not-valid", description="Kind of problem, as a short name.")
+    title: str = Field(default="Request not valid", description="Summary of the kind of problem.")
+    status: int = Field(default=422, description="HTTP status of the answer.")
+    detail: str = Field(description="What is wrong in this case.")
+    errors: list[RequestErrorDetail | ParameterErrorDetail] = Field(
+        description="Fields and parameters that are wrong, one entry for each."
+    )
 
     @classmethod
     def from_errors(

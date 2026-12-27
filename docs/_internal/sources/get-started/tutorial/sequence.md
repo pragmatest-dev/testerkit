@@ -1,5 +1,5 @@
 # get-started/tutorial/sequence
-Checked: 644d438b
+Checked: d23454b9
 Code:
 - src/testerkit/models/sequence.py
 - src/testerkit/execution/sequence.py

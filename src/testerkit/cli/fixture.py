@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from testerkit.api.config_lists import list_fixtures_response
 from testerkit.cli._check import check_roles, select_fixture, select_station
-from testerkit.cli._common import load_or_exit, stop_if_changed, with_base_suffix
+from testerkit.cli._common import argument, load_or_exit, stop_if_changed, with_base_suffix
 from testerkit.cli._setup import confirm_plan, plan_instrument_setup, scan
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
@@ -65,7 +65,7 @@ def fixture_list(as_json: bool):
 
 
 @fixture.command("show")
-@click.argument("name")
+@argument("name", help="Name of the file in fixtures/ without .yaml.")
 def fixture_show(name: str):
     """Show a resolved fixture definition as YAML.
 
@@ -90,7 +90,7 @@ def fixture_show(name: str):
 
 
 @fixture.command("setup")
-@click.argument("name")
+@argument("name", help="Name of the file in fixtures/ without .yaml.")
 @click.option(
     "--protocol",
     "protocols",
@@ -174,7 +174,7 @@ def fixture_setup(name: str, protocols: tuple[str, ...], assume_yes: bool):
 
 
 @fixture.command("check")
-@click.argument("name")
+@argument("name", help="Name of the file in fixtures/ without .yaml.")
 @click.option("--station", "station_id", default=None, help="Station whose roles to check against.")
 @click.option("--part", "part_id", default=None, help="Part whose pins to check against.")
 @click.option("--fixture-serial", default=None, help="Check the fixture copy with this serial.")

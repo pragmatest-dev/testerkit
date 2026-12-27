@@ -29,6 +29,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- Every key, option, parameter, field and value has a description. The reference pages, `--help` (also for arguments), the MCP tools, `/api/docs` and the schemas from `testerkit schema export` show it ([#298](https://github.com/pragmatest-dev/testerkit/issues/298)).
 - `testerkit docs show`, MCP `testerkit_project(action="read", path="docs:<page>")` and the `/docs` pages of the operator UI accept the old address of a page that has moved and show the new page.
 - The operator UI opens a sequence. `/sequences/{id}/edit` shows every step with a line for each measurement, its limits and its number of vectors, and sets each step's and the whole sequence's properties (needs, on fail, on error, retry, timeout, connections or roles, skip, description), with undo and **Save** as in the part editor. A **Params** tab has a line for each argument of a step's test or called sequence, with its default, and edits the sequence's own params; a list typed as `[1, 2]` is sent as one value, a number with a leading zero such as `007` as text, and a field offers the sequence's params and the answers of earlier prompts. A prompt has a **Prompt** tab for its text, kind of answer, choices and what is right. A **Sweep** tab, on a step and on the whole sequence, adds, orders and removes loops, changes names together or separately, and gives values as a list, a linear or log range or a repeated value, with the values and the number of vectors shown. Limits are typed in the list (with paste from a spreadsheet as one undo step) or on a **Limits** tab, from the part, as low and high, as a nominal with a tolerance, or as record only; an unknown measurement name gets a note with a near one. Steps are added from the project's tests, functions and sequences, or as a prompt; moved by dragging or with arrows; renamed, given another test, duplicated, skipped and deleted. A rename or delete follows through to `requires:`, `{output:}`, `auto_answers:` and the `steps:` of profiles. A row of the sequence list opens it, and **New** makes one.
 - The sequence editor has a tab for each profile that names the sequence, with the number of its
@@ -101,6 +102,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- A run that waits for an answer without a terminal prints the whole command that answers it, for example `testerkit dialogs answer <id> --confirm`.
 - The operator UI no longer runs a project's test files to check an edit: it reads them. `testerkit validate` still imports them.
 - The operator UI no longer imports a project's driver files to check a station: it reads them. A driver from an installed package is not checked there. `testerkit validate` still imports them.
 - `testerkit validate` checks a sequence's steps against their tests as `pytest` does: a `sweeps:` name the test has no argument for is an error, and a test argument that gets no value is a `warning:` line.
@@ -257,13 +259,14 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- The operator UI shows a prompt's line breaks, so a list of things to do reads as a list and needs one Confirm.
+- The `testerkit-parts` and `testerkit-datasheets` skills say that limits come from a characteristic's `bands:` and that stations are compared by its `signals:`. The datasheets skill named `specs`, a key that no longer exists, in some places. The skills say "UUT" throughout ([#167](https://github.com/pragmatest-dev/testerkit/issues/167)).
 - `testerkit validate` no longer stops at the first asset that fails a check against other files (a missing station or definition, a serial or hostname used twice). The error is reported on the asset's file and every other file is still checked.
 - MCP `testerkit_project(action="validate")` on a project other than the current folder no longer reads the current folder's `testerkit.yaml`, assets or instrument definitions.
 - `testerkit validate .` checks the project, the same as `testerkit validate` without a path. It checked every YAML file below the project folder, such as those in `.venv`. MCP `testerkit_project(action="validate")` and `GET /api/validate` no longer require `path`, and check the project without one ([#174](https://github.com/pragmatest-dev/testerkit/issues/174)).
 - A test whose `prompt` fixture has no auto answer under auto-confirm fails with the prompt and how to fix it, without a traceback through TesterKit's own files. The step is recorded as errored ([#187](https://github.com/pragmatest-dev/testerkit/issues/187)).
 - An unknown key inside `retry:`, a limit, a band or a prompt of a sequence step lists the keys of that entry and suggests the nearest one. Before, the message listed the keys of the step (#206).
 - `testerkit setup cline` writes `~/.cline/data/settings/cline_mcp_settings.json`, the file Cline reads. Before, it wrote to VS Code's own settings folder, so Cline never got the tools.
-- TesterKit no longer stops a program that is not its own. A background service that died left its process number behind; once the system gave that number to another program, opening the project or `testerkit daemon stop` stopped that program. TesterKit now checks that the process is its own service for that folder. A service also stops counting a finished client whose number was reused, which kept it running. `psutil` is now a dependency, so `testerkit benchmark` always reports CPU and memory ([#276](https://github.com/pragmatest-dev/testerkit/issues/276)).
 - **Breaking:** `on_fail: null`, `on_error: null` and `timeout_seconds: null` cancel an inherited setting, at a profile's top, in its `steps:` entry and on a sequence step. They were read as left out, so the sequence's time limit still stopped a step whose profile cancelled it. The calculated profile views show such a setting as removed, and a saved or inline sequence or profile keeps the `null`. A key with nothing after it (`timeout_seconds:`) is a `null` too: in an existing file it now cancels the inherited setting.
 - A sequence or profile read as JSON (HTTP, MCP) leaves out an `on_fail`, `on_error` or `timeout_seconds` that the file does not write, instead of giving it as `null`, so what is read can be saved back without cancelling anything.
 - A save of a sequence or profile over HTTP or MCP keeps the `null`s that cancel an inherited `on_fail`, `on_error` or `timeout_seconds`. Any save removed the ones it did not mention. A `null` sent for one of these keys is now written; it no longer removes the key, and a save cannot take such a key out of the file.
@@ -407,6 +410,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - The instructions the MCP server gives an agent show their part and station examples again, also in an installed copy. They said "example file not found".
 - Recording a measurement name twice in one vector no longer advises `allow_repeat=True`, which `measure` and `verify` do not take. It names the `vectors` fixture, separate names and `stream`.
 - `testerkit validate` counts a step's vectors pass by pass, as the run does, when its sweep uses a param that the sequence loops over or that a calling sequence passes, and reports a value that is wrong only in a later pass ([#92](https://github.com/pragmatest-dev/testerkit/issues/92)).
+
+## [0.7.4] - 2026-12-26
+
+### Fixed
+
+- TesterKit no longer stops a program that is not its own. A background service that died left its process number behind; once the system gave that number to another program, opening the project or `testerkit daemon stop` stopped that program. TesterKit now checks that the process is its own service for that folder. A service also stops counting a finished client whose number was reused, which kept it running. `psutil` is now a dependency, so `testerkit benchmark` always reports CPU and memory ([#276](https://github.com/pragmatest-dev/testerkit/issues/276)).
 
 ## [0.7.2] - 2026-12-19
 
@@ -2090,7 +2099,8 @@ Initial public release on PyPI as `testerkit`.
   transports (`s3`, `gcs`, `azure`, `sftp`), and integrations (`pymeasure`,
   `ni`, `lxi`, `grafana`, `pdf`, `sbom`)
 
-[Unreleased]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.4...HEAD
+[0.7.4]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.3...v0.7.4
 [0.7.2]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/pragmatest-dev/testerkit/compare/v0.6.0...v0.7.0

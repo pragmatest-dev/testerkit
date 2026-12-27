@@ -1,5 +1,5 @@
 # runs/run-lifecycle
-Checked: 434a1310
+Checked: d23454b9
 Code:
 - src/testerkit/pytest_plugin/__init__.py
 - src/testerkit/pytest_plugin/hooks.py

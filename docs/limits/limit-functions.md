@@ -83,7 +83,7 @@ A function is the better choice when the formula needs more than one line, stand
 ## Use cases
 
 - **A limit calculated from a condition,** as above.
-- **A limit that depends on an earlier value.** If the test measures the input voltage and records it with `context.configure("vin_actual", ...)`, the function can use it. A band can't.
+- **A limit that depends on an earlier value.** If the test measures the input voltage and records it with `observe("vin_actual", ...)`, the function reads it with `context.get_observation("vin_actual")`. A band can't. A measured value is an [output](../tests/inputs-and-outputs.md), not an input: it differs a little in every run.
 
 For a percentage around a fixed value, a [tolerance](tolerances.md) needs no code.
 

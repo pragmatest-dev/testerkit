@@ -51,7 +51,7 @@ Routing is automatic and never your test's concern: the run publishes the
 question on the event log; the operator UI, `testerkit dialogs answer`, the
 `testerkit_dialogs` tool and the run's own terminal can all answer, and the
 first valid answer wins. A run with no terminal prints one line naming the
-question (`testerkit dialogs answer <id> ...`) and waits. Under `CI`, a prompt
+question and the command that answers it, and waits. Under `CI`, a prompt
 with no `timeout_seconds` and no auto-confirm stand-in stops the whole run (like a
 timeout), with a message naming `TESTERKIT_AUTO_CONFIRM`.
 **Pass `--auto-confirm` (or set `TESTERKIT_AUTO_CONFIRM=1`) for CI**: nobody is
@@ -209,8 +209,8 @@ notebook) that's fine as-is; inside a page, marshal first exactly as in §2.
 
 Worked example, runnable end to end: `examples/interactive_station.py`
 (station monitor + control: instrument cards, a scope waveform card, an
-instrument-activity log, a session table). Run it, then run `pytest` in the
-same directory in another terminal to watch its events and channel data
+instrument-activity log, a session table). Run it in the folder of an example
+with a station file, then run `pytest` in the same folder in another terminal to watch its events and channel data
 appear live.
 
 ## Best-practice defaults

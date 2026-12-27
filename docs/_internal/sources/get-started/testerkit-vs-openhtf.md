@@ -1,5 +1,5 @@
 # get-started/testerkit-vs-openhtf
-Checked: d3a8a21b
+Checked: d23454b9
 Code:
 - src/testerkit/client.py
 - src/testerkit/models/sequence.py

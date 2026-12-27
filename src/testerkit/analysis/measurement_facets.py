@@ -63,9 +63,14 @@ class FieldRef(BaseModel):
     required when a (role, name) pair has mixed value_types in scope.
     """
 
-    role: FieldRole
-    name: str
-    value_type: str | None = None
+    role: FieldRole = Field(
+        description="What the value is: an `input`, an `output` or a `measurement`."
+    )
+    name: str = Field(description="Name of the value.")
+    value_type: str | None = Field(
+        default=None,
+        description="Type of the value, needed only when one name has values of several types.",
+    )
 
     @classmethod
     def input(cls, name: str, value_type: str | None = None) -> FieldRef:
@@ -88,23 +93,27 @@ class FieldRef(BaseModel):
 class FixedColumnDescriptor(BaseModel):
     """One plottable fixed column from the measurements view."""
 
-    name: str
-    column_type: str
+    name: str = Field(description="Name of the column.")
+    column_type: str = Field(description="Type of the column.")
 
 
 class DynamicFieldDescriptor(BaseModel):
     """One role-keyed field discovered in the catalog."""
 
-    role: FieldRole
-    name: str
-    value_types: list[str]
+    role: FieldRole = Field(
+        description="What the value is: an `input`, an `output` or a `measurement`."
+    )
+    name: str = Field(description="Name of the value.")
+    value_types: list[str] = Field(description="Types that the value has in the runs.")
 
 
 class ColumnSchema(BaseModel):
     """Return type of ``MeasurementsQuery.describe_columns()``."""
 
-    fixed: list[FixedColumnDescriptor]
-    fields: list[DynamicFieldDescriptor]
+    fixed: list[FixedColumnDescriptor] = Field(description="Columns that every measurement has.")
+    fields: list[DynamicFieldDescriptor] = Field(
+        description="Inputs, outputs and measurements that the runs have."
+    )
 
 
 class FacetKind(StrEnum):

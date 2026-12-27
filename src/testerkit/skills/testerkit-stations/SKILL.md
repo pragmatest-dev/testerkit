@@ -1,6 +1,6 @@
 ---
 name: testerkit-stations
-description: Use when a user wants to set up the bench — declare a station's instruments and roles, wire in a bring-your-own driver, discover connected hardware, or route DUT pins to instrument channels with a fixture.
+description: Use when a user wants to set up the bench — work out which instruments a part needs, plan and check the connections, declare a station's instruments and roles, wire in a bring-your-own driver, discover connected hardware, or route UUT pins to instrument channels with a fixture.
 ---
 
 # Setting up a station
@@ -14,13 +14,53 @@ a vendor SDK, or a plain class with `connect()`/`disconnect()`.
 Don't scaffold a station for a request that doesn't need one — a bare
 `verify`/`observe` test needs no instrument at all (`testerkit-tests`).
 
+## 0. No bench yet: plan it with the user
+
+Skip this when the instruments and the wiring are already given. Otherwise do it before
+any YAML. Choosing instruments is your own engineering judgment; TesterKit needs nothing
+for it.
+
+1. **List what has to be sourced and measured,** from the limits: quantity, range, and the
+   accuracy the tightest limit needs. Give the few hardest ones first.
+2. **Scan first, then ask about the rest.** `testerkit discover` lists the instruments that
+   answer, and `testerkit instrument list` what earlier work in this project described. Show
+   what was found and which measurement each could serve, and have the user confirm it is
+   theirs to use. A scan sees only what the installed drivers reach, so an empty one does not
+   mean an empty bench. Then ask by measurement: "I need to read ground current from 1 µA to
+   1 mA. What do you have for that?"
+3. **Answer with a choice per measurement:** the instrument, why it is good enough (its
+   accuracy against the limit), and what it cannot do. For a gap, say which limits stay
+   untested and what kind of instrument would close it. Check a model's accuracy in its
+   datasheet when a limit is close; do not quote it from memory.
+4. **Propose the connections** as a table (instrument terminal, pin, why) with a small
+   drawing. Include the return leads, remote sense, where a current meter breaks the
+   circuit, and the capacitors the part's datasheet asks for. Give each supply a voltage and
+   current limit that a wrong lead cannot turn into damage. Wait for the user's agreement.
+5. **Add each instrument to the project's library,** `instruments/<id>.yaml`, with what it
+   can do, not only its make and model: `testerkit-datasheets`, quick entry for a well-known
+   model. The next bench starts from it. Then write the station and the fixture (§2, §4)
+   from the agreed table.
+6. **Let the run guide the wiring with one prompt,** outputs off (`testerkit-interactive`):
+   the whole connection list, one per line, and a single Confirm. Not a prompt per lead: a
+   click proves nothing, the check in step 7 does. Ask again only where the work has to stop,
+   such as a change of wiring between two tests. Keep it in a bring-up sequence, not in every
+   run.
+7. **Check the wiring before the first real test,** as an ordinary test: low voltage, low
+   current limit, one lead's effect at a time. A confirm only says that somebody clicked.
+   When a reading is wrong, name the leads whose exchange explains all the readings, then
+   have the user move them and run the check again. Never correct for it in code.
+
+`testerkit match` compares a part with written station and instrument definitions, the same
+way every time. Use it once those files exist; it is not needed to plan, and it finds nothing
+in a definition that lists no capabilities.
+
 ## 1. Pick the shape (the decision that matters)
 
 | The user wants to… | write |
 |---|---|
 | declare what's on the bench (a PSU, a DMM, at these addresses) | `stations/<id>.yaml` — this skill |
-| map a specific DUT pin to a specific instrument channel | `fixtures/<name>.yaml` — §4 below |
-| spec what the DUT itself measures/tolerates | `testerkit-parts` |
+| map a specific UUT pin to a specific instrument channel | `fixtures/<name>.yaml` — §4 below |
+| spec what the UUT itself measures/tolerates | `testerkit-parts` |
 | swap real instruments for canned returns at run time | `--mock-instruments` / `testerkit-mocks` |
 
 ## 2. Write the station YAML
@@ -104,9 +144,9 @@ the same design; `--station-serial S` names it. A bench instrument belongs in th
 station's `instruments:`; one that leaves with a fixture belongs in the fixture's
 (roles share one namespace; a duplicate is a load error).
 
-## 4. Wire pins to instruments — a fixture (only past one bench/one DUT)
+## 4. Wire pins to instruments — a fixture (only past one bench/one UUT)
 
-Skip this for a single DUT on a single bench remembered by hand — the
+Skip this for a single UUT on a single bench remembered by hand — the
 per-role `psu`/`dmm` fixtures from §2 are enough. Reach for a fixture once a
 part runs on more than one bench, or a bench runs more than one part:
 
@@ -240,6 +280,6 @@ testerkit docs show stations/bring-a-driver
 testerkit docs show stations/stations
 testerkit docs show fixtures/fixtures
 ```
-Sibling skills: `testerkit-tests` (verbs, right-sizing), `testerkit-parts` (DUT pins +
+Sibling skills: `testerkit-tests` (verbs, right-sizing), `testerkit-parts` (UUT pins +
 characteristics), `testerkit-mocks` (per-test mock overrides), `testerkit-sites`
 (multi-UUT fixtures, `--site`).

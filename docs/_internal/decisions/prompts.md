@@ -28,9 +28,8 @@ profile and in a launch, and `TESTERKIT_USE_AUTO_ANSWERS`. The saved source of s
 stays as in Y112. *Why:* one word to learn, and "confirm" says less than the switch does. *Renames the
 switch of Y112.* Not built yet: #227.
 
-**Y218 (83), Y218 (86) – An AI assistant's own answer is marked as the agent's** and accepted only in
-`development` or with mocks. An answer it passes on is saved as
-`agent_relayed` (Y280).
+**Y218 (83), Y218 (86) – An AI assistant's own answer is marked as the agent's.** Whether it is
+accepted is a policy of the phase (Y285). An answer it passes on is saved as `agent_relayed` (Y280).
 
 **Y276 – The button that ends a run from a prompt is "Stop run", and it asks once before it does.** The
 second window says that cleanup runs and the result is saved as terminated. The command line has

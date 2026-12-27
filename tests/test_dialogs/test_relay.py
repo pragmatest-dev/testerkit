@@ -273,7 +273,7 @@ def test_a_run_started_by_hand_with_no_terminal_publishes_its_question_and_waits
     assert ask(PromptConfig(message="Go?")) is True
     (opened,) = _emitted(relay.scope, DialogOpened)
     printed = capsys.readouterr().out
-    assert "Go?" in printed and f"testerkit dialogs answer {opened.dialog_id}" in printed
+    assert "Go?" in printed and f"answer {opened.dialog_id} --confirm, or" in printed
     assert printed.strip().count("\n") == 0, "one line names the question and how to answer"
 
 

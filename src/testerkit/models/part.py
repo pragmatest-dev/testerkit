@@ -71,10 +71,19 @@ class Pin(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    designator: str  # Pin designator: "J1.1", "TP5", "U3.14"
-    net: str | None = None  # Schematic net name
-    type: PinRole = PinRole.SIGNAL  # Pin type for routing
-    description: str | None = None
+    designator: str = Field(
+        description=(
+            "Marking of the pin on the board or in the schematic, such as `J1.1` or `TP5`."
+        )
+    )
+    net: str | None = Field(
+        default=None,
+        description=(
+            "Net of the pin in the schematic; pins with the same net are one electrical point."
+        ),
+    )
+    type: PinRole = Field(default=PinRole.SIGNAL, description="What the pin carries.")
+    description: str | None = Field(default=None, description="What the pin is, as free text.")
 
     @model_validator(mode="before")
     @classmethod
@@ -103,9 +112,11 @@ class BusSignal(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    pin: str  # Reference to Pin key
-    role: str  # "clock", "data", "chip_select", "strobe", etc.
-    index: int | None = None  # For multi-bit: DATA[0], DATA[1]
+    pin: str = Field(description="Pin that carries the signal, by its name under `pins`.")
+    role: str = Field(description="What the signal does on the bus, such as `clock` or `data`.")
+    index: int | None = Field(
+        default=None, description="Number of the bit, for a signal with several pins."
+    )
 
 
 class SignalGroup(BaseModel):
@@ -129,10 +140,15 @@ class SignalGroup(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    protocol: str  # "i2c", "spi", "uart", "parallel", "custom"
-    signals: list[BusSignal] = Field(default_factory=list)
-    parameters: dict[str, Any] = Field(default_factory=dict)
-    description: str | None = None
+    protocol: str = Field(description="Protocol of the bus, such as `i2c` or `spi`, as free text.")
+    signals: list[BusSignal] = Field(
+        default_factory=list, description="Pins of the bus, with what each one does."
+    )
+    parameters: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Settings of the bus, such as its speed, as a note; nothing checks them.",
+    )
+    description: str | None = Field(default=None, description="What the bus is for, as free text.")
 
 
 class PartCharacteristic(Capability):
@@ -167,13 +183,32 @@ class PartCharacteristic(Capability):
     """
 
     # Physical interface - AT LEAST ONE REQUIRED
-    pin: str | None = None  # Single pin reference (Part.pins key)
-    pins: str | list[str] = Field(default_factory=list)  # Multiple pins (range: "GPIO[0:7]")
-    net: str | None = None  # Schematic net name (matches fixture routing)
-    signal_group: str | None = None  # Reference to Part.signal_groups key
+    pin: str | None = Field(
+        default=None,
+        description="Pin where the characteristic is measured, by its name under `pins`.",
+    )
+    pins: str | list[str] = Field(
+        default_factory=list,
+        description=(
+            "Several pins with the same characteristic, as a list or a range such as `GPIO[0:7]`."
+        ),
+    )
+    net: str | None = Field(
+        default=None, description="Net where the characteristic is measured, in place of a pin."
+    )
+    signal_group: str | None = Field(
+        default=None,
+        description="Bus that the characteristic belongs to, by its name under `signal_groups`.",
+    )
 
     # Traceability
-    datasheet_ref: str | None = None
+    datasheet_ref: str | None = Field(
+        default=None,
+        description=(
+            "Where the value stands in the datasheet; saved with each measurement of the "
+            "characteristic."
+        ),
+    )
 
     @computed_field
     @property
@@ -275,22 +310,59 @@ class PartDefinition(BaseModel):
     model_config = {"extra": "forbid"}
 
     id: SkipJsonSchema[str] = Field(exclude=True)
-    # A readable label; defaults to the id (the file name).
-    name: str | None = None
-    part_number: str | None = None
-    base: str | None = None
-    description: str | None = None
-    revision: str | None = None
-    datasheet: str | None = None
-    schematic: str | None = None
-    driver: str | None = None  # Dotted import path (e.g., "drivers.my_board.MyBoard")
+    name: str | None = Field(
+        default=None, description="Name shown to people; left out, the file name."
+    )
+    part_number: str | None = Field(
+        default=None,
+        description="Part number that is saved with each run; left out, the file name.",
+    )
+    base: str | None = Field(
+        default=None,
+        description=(
+            "Part definition that this one builds on: it takes over everything that this "
+            "file doesn't change."
+        ),
+    )
+    description: str | None = Field(default=None, description="What the part is, as free text.")
+    revision: str | None = Field(
+        default=None,
+        description=(
+            "Revision that this file is for; a file without one is used for all revisions "
+            "that have no file of their own."
+        ),
+    )
+    datasheet: str | None = Field(
+        default=None, description="Path or web address of the datasheet, as a note."
+    )
+    schematic: str | None = Field(
+        default=None, description="Path or web address of the schematic, as a note."
+    )
+    driver: str | None = Field(
+        default=None,
+        description=(
+            "Driver that tests use to talk to the unit, as a Python import path such as "
+            "`drivers.my_board.MyBoard`."
+        ),
+    )
 
     # Physical interface (ATML: UUT Ports)
-    pins: dict[str, Pin] = Field(default_factory=dict)
-    signal_groups: dict[str, SignalGroup] = Field(default_factory=dict)
+    pins: dict[str, Pin] = Field(
+        default_factory=dict,
+        description="Pins of the part, by the name that fixtures and tests use.",
+    )
+    signal_groups: dict[str, SignalGroup] = Field(
+        default_factory=dict, description="Buses of the part, by name."
+    )
 
     # Electrical characteristics
-    characteristics: dict[str, PartCharacteristic] = Field(default_factory=dict)
+    characteristics: dict[str, PartCharacteristic] = Field(
+        default_factory=dict,
+        description=(
+            "What the part must do, by name: each one gives values with their limits and "
+            "conditions."
+        ),
+    )
 
     @model_validator(mode="after")
     def _default_part_number(self) -> Self:

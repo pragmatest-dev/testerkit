@@ -1,5 +1,5 @@
 # reference/pytest-options
-Checked: f1fa48c8
+Checked: 41a08a06
 Code:
 - scripts/generate_reference_docs.py
 - src/testerkit/pytest_plugin/hooks.py

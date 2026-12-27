@@ -32,17 +32,17 @@ See [Parts](../parts/parts.md).
 
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="base"></a>`base` | text |  |  |  |
-| <a id="characteristics"></a>`characteristics` | map of name to [characteristics](#characteristics) | `{}` |  |  |
-| <a id="datasheet"></a>`datasheet` | text |  |  |  |
-| <a id="description"></a>`description` | text |  |  |  |
-| <a id="driver"></a>`driver` | text |  |  |  |
-| <a id="name"></a>`name` | text | the file name |  |  |
-| <a id="part_number"></a>`part_number` | text | the file name |  |  |
-| <a id="pins"></a>`pins` | map of name to [pins](#pins) | `{}` |  |  |
-| <a id="revision"></a>`revision` | text |  |  |  |
-| <a id="schematic"></a>`schematic` | text |  |  |  |
-| <a id="signal_groups"></a>`signal_groups` | map of name to [group keys](#group-keys) | `{}` |  |  |
+| <a id="base"></a>`base` | text |  |  | Part definition that this one builds on: it takes over everything that this file doesn't change. |
+| <a id="characteristics"></a>`characteristics` | map of name to [characteristics](#characteristics) | `{}` |  | What the part must do, by name: each one gives values with their limits and conditions. |
+| <a id="datasheet"></a>`datasheet` | text |  |  | Path or web address of the datasheet, as a note. |
+| <a id="description"></a>`description` | text |  |  | What the part is, as free text. |
+| <a id="driver"></a>`driver` | text |  |  | Driver that tests use to talk to the unit, as a Python import path such as `drivers.my_board.MyBoard`. |
+| <a id="name"></a>`name` | text | the file name |  | Name shown to people; left out, the file name. |
+| <a id="part_number"></a>`part_number` | text | the file name |  | Part number that is saved with each run; left out, the file name. |
+| <a id="pins"></a>`pins` | map of name to [pins](#pins) | `{}` |  | Pins of the part, by the name that fixtures and tests use. |
+| <a id="revision"></a>`revision` | text |  |  | Revision that this file is for; a file without one is used for all revisions that have no file of their own. |
+| <a id="schematic"></a>`schematic` | text |  |  | Path or web address of the schematic, as a note. |
+| <a id="signal_groups"></a>`signal_groups` | map of name to [group keys](#group-keys) | `{}` |  | Buses of the part, by name. |
 
 ## Pins
 
@@ -50,10 +50,10 @@ See [Pins](../parts/pins.md).
 
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="pins-description"></a>`description` | text |  |  |  |
-| <a id="designator"></a>`designator` | text | required |  |  |
-| <a id="net"></a>`net` | text |  |  |  |
-| <a id="type"></a>`type` | text | `signal` | `signal`, `ground`, `power`, `reference` |  |
+| <a id="pins-description"></a>`description` | text |  |  | What the pin is, as free text. |
+| <a id="designator"></a>`designator` | text | required |  | Marking of the pin on the board or in the schematic, such as `J1.1` or `TP5`. |
+| <a id="net"></a>`net` | text |  |  | Net of the pin in the schematic; pins with the same net are one electrical point. |
+| <a id="type"></a>`type` | text | `signal` | `signal`, `ground`, `power`, `reference` | What the pin carries. |
 
 ## Signal groups
 
@@ -63,10 +63,10 @@ See [Signal groups](../parts/signal-groups.md).
 
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="group-keys-description"></a>`description` | text |  |  |  |
-| <a id="parameters"></a>`parameters` | map of name to any value | `{}` |  |  |
-| <a id="protocol"></a>`protocol` | text | required |  |  |
-| <a id="signals"></a>`signals` | list of [signal keys](#signal-keys) | `[]` |  |  |
+| <a id="group-keys-description"></a>`description` | text |  |  | What the bus is for, as free text. |
+| <a id="parameters"></a>`parameters` | map of name to any value | `{}` |  | Settings of the bus, such as its speed, as a note; nothing checks them. |
+| <a id="protocol"></a>`protocol` | text | required |  | Protocol of the bus, such as `i2c` or `spi`, as free text. |
+| <a id="signals"></a>`signals` | list of [signal keys](#signal-keys) | `[]` |  | Pins of the bus, with what each one does. |
 
 ### Signal keys
 
@@ -74,9 +74,9 @@ See [Signal groups](../parts/signal-groups.md).
 
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="index"></a>`index` | whole number |  |  |  |
-| <a id="pin"></a>`pin` | text | required |  |  |
-| <a id="role"></a>`role` | text | required |  |  |
+| <a id="index"></a>`index` | whole number |  |  | Number of the bit, for a signal with several pins. |
+| <a id="pin"></a>`pin` | text | required |  | Pin that carries the signal, by its name under `pins`. |
+| <a id="role"></a>`role` | text | required |  | What the signal does on the bus, such as `clock` or `data`. |
 
 ## Characteristics
 
@@ -86,19 +86,19 @@ An entry names at least one of `pin`, `pins`, `net` and `signal_group`.
 
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="attributes"></a>`attributes` | map of name to [attribute keys](instrument-file.md#attribute-keys) | `{}` |  |  |
-| <a id="bands"></a>`bands` | list of [band keys](#band-keys) | `[]` |  |  |
-| <a id="conditions"></a>`conditions` | map of name to [condition keys](instrument-file.md#condition-keys) | `{}` |  |  |
-| <a id="controls"></a>`controls` | map of name to [control keys](instrument-file.md#control-keys) | `{}` |  |  |
-| <a id="datasheet_ref"></a>`datasheet_ref` | text |  |  |  |
-| <a id="direction"></a>`direction` | text | required | `input`, `output`, `bidir`, `transform` |  |
-| <a id="function"></a>`function` | text | required | [functions](value-lists.md#functions) |  |
-| <a id="characteristics-net"></a>`net` | text |  |  |  |
-| <a id="characteristics-pin"></a>`pin` | text |  |  |  |
-| <a id="characteristics-pins"></a>`pins` | text or list of text | `[]` |  |  |
-| <a id="signal_group"></a>`signal_group` | text |  |  |  |
-| <a id="characteristics-signals"></a>`signals` | map of name to [signal keys](instrument-file.md#signal-keys) | `{}` |  |  |
-| <a id="unit"></a>`unit` | [unit symbol](units.md) |  |  |  |
+| <a id="attributes"></a>`attributes` | map of name to [attribute keys](instrument-file.md#attribute-keys) | `{}` |  | Fixed properties of the function, by name; nothing compares them. |
+| <a id="bands"></a>`bands` | list of [band keys](#band-keys) | `[]` |  | Values, ranges and accuracy, each for its conditions; a part's limits come from here. |
+| <a id="conditions"></a>`conditions` | map of name to [condition keys](instrument-file.md#condition-keys) | `{}` |  | Conditions under which the values hold, by name, such as `temperature`. |
+| <a id="controls"></a>`controls` | map of name to [control keys](instrument-file.md#control-keys) | `{}` |  | Settings that belong to the function, by name, such as `bandwidth`. |
+| <a id="datasheet_ref"></a>`datasheet_ref` | text |  |  | Where the value stands in the datasheet; saved with each measurement of the characteristic. |
+| <a id="direction"></a>`direction` | text | required | `input`, `output`, `bidir`, `transform` | Direction of the signal, seen from the part or instrument that the file describes. |
+| <a id="function"></a>`function` | text | required | [functions](value-lists.md#functions) | What is measured or supplied, such as `dc_voltage`. |
+| <a id="characteristics-net"></a>`net` | text |  |  | Net where the characteristic is measured, in place of a pin. |
+| <a id="characteristics-pin"></a>`pin` | text |  |  | Pin where the characteristic is measured, by its name under `pins`. |
+| <a id="characteristics-pins"></a>`pins` | text or list of text | `[]` |  | Several pins with the same characteristic, as a list or a range such as `GPIO[0:7]`. |
+| <a id="signal_group"></a>`signal_group` | text |  |  | Bus that the characteristic belongs to, by its name under `signal_groups`. |
+| <a id="characteristics-signals"></a>`signals` | map of name to [signal keys](instrument-file.md#signal-keys) | `{}` |  | Signals of the function, by name, with the range and accuracy that are compared to find a fitting instrument. |
+| <a id="unit"></a>`unit` | [unit symbol](units.md) |  |  | Unit of the values in `bands`. |
 
 ## Bands
 
@@ -110,13 +110,13 @@ A `when` entry is a value, a list of values, or a mapping of range, single value
 
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="accuracy"></a>`accuracy` | [accuracy keys](instrument-file.md#accuracy-keys) |  |  |  |
-| <a id="qualifier"></a>`qualifier` | text |  | `guaranteed`, `typical`, `nominal`, `supplemental` |  |
-| <a id="range"></a>`range` | [range keys](instrument-file.md#range-keys) |  |  |  |
-| <a id="resolution"></a>`resolution` | [resolution keys](instrument-file.md#resolution-keys) |  |  |  |
-| <a id="band-keys-unit"></a>`unit` | [unit symbol](units.md) |  |  |  |
-| <a id="value"></a>`value` | number or text |  |  |  |
-| <a id="when"></a>`when` | map of name to [range keys](instrument-file.md#range-keys) or [single value keys](#single-value-keys) or [value list keys](#value-list-keys) or text or number or true or false or list of text or number or true or false | `{}` |  |  |
+| <a id="accuracy"></a>`accuracy` | [accuracy keys](instrument-file.md#accuracy-keys) |  |  | Accuracy that applies under these conditions. |
+| <a id="qualifier"></a>`qualifier` | text |  | `guaranteed`, `typical`, `nominal`, `supplemental` | How binding the datasheet value is, as a note. |
+| <a id="range"></a>`range` | [range keys](instrument-file.md#range-keys) |  |  | Range that applies under these conditions. |
+| <a id="resolution"></a>`resolution` | [resolution keys](instrument-file.md#resolution-keys) |  |  | Resolution that applies under these conditions. |
+| <a id="band-keys-unit"></a>`unit` | [unit symbol](units.md) |  |  | Unit of the band's values; left out, the unit of the entry that holds the band. |
+| <a id="value"></a>`value` | number or text |  |  | Expected value under these conditions. |
+| <a id="when"></a>`when` | map of name to [range keys](instrument-file.md#range-keys) or [single value keys](#single-value-keys) or [value list keys](#value-list-keys) or text or number or true or false or list of text or number or true or false | `{}` |  | Conditions under which the band applies: a value, a list or a range for each condition. |
 
 ### Single value keys
 
@@ -124,8 +124,8 @@ See [Bands](../limits/bands.md).
 
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="single-value-keys-unit"></a>`unit` | [unit symbol](units.md) |  |  |  |
-| <a id="single-value-keys-value"></a>`value` | number | required |  |  |
+| <a id="single-value-keys-unit"></a>`unit` | [unit symbol](units.md) |  |  | Unit of `value`. |
+| <a id="single-value-keys-value"></a>`value` | number | required |  | The one value that is meant. |
 
 ### Value list keys
 
@@ -133,6 +133,6 @@ See [Bands](../limits/bands.md).
 
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="value-list-keys-unit"></a>`unit` | [unit symbol](units.md) |  |  |  |
-| <a id="values"></a>`values` | list of text or number or true or false | required |  |  |
+| <a id="value-list-keys-unit"></a>`unit` | [unit symbol](units.md) |  |  | Unit of the values. |
+| <a id="values"></a>`values` | list of text or number or true or false | required |  | The values that are meant; one of them is enough. |
 <!-- GENERATED:part-file:end -->

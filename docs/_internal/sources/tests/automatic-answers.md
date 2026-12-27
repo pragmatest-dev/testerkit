@@ -1,5 +1,5 @@
 # tests/automatic-answers
-Checked: 67b1c66c
+Checked: d23454b9
 Code:
 - examples/04-sequence/testerkit.yaml
 - examples/04-sequence/tests/test_rail.py

@@ -1,5 +1,5 @@
 # configuration/setting-precedence
-Checked: 7ae39de0
+Checked: d23454b9
 Code:
 - examples/03-inline-limits (tests/test_rail.py, conftest.py)
 - src/testerkit/execution/sequence.py
