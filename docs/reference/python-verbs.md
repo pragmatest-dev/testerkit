@@ -83,7 +83,7 @@ Returns the saved measurement. Text that is not a number raises `ValueError`, an
 
 ## observe
 
-`observe(key: str, value: Any, *, namespace: str | None = None, unit: str | None = None) → None`
+`observe(key: str, value: Any, *, namespace: str | None = None, unit: str | None = None, level: str | None = None) → None`
 
 Saves a value as an [output](../tests/inputs-and-outputs.md). What the value is decides where it goes:
 
@@ -94,7 +94,7 @@ Saves a value as an [output](../tests/inputs-and-outputs.md). What the value is 
 | `XYData`, bytes, `Path` of a file, image, Pydantic model | a [file](../data/files.md) |
 | an open `channels.stream` or `files.stream` | nothing new; the step refers to it |
 
-`unit` is the unit and `namespace` a prefix, as in `verify`. Returns `None`.
+`unit` is the unit and `namespace` a prefix, as in `verify`. `level="run"` saves the value on the run in place of the step. Returns `None`.
 
 The `t0` of a `Waveform` is saved as the time of the sample, and its `attributes` with the channel. The first waveform under a name in a session sets the attributes.
 

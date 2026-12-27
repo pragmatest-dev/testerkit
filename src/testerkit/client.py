@@ -61,6 +61,7 @@ from testerkit.data.models import (
 )
 from testerkit.data.run_store import announce_run_file
 from testerkit.execution.phase_policy import DEVELOPMENT, check_phase_name
+from testerkit.execution.verify import exception_outcome, stated_reason
 from testerkit.store import load_project_config
 from testerkit.utils.renamed_keywords import renamed_keywords
 
@@ -109,6 +110,18 @@ def _build_measurement(
     elif m.value is not None:
         m.outcome = Outcome.DONE
     return m
+
+
+def _record_exception(record: TestStep | TestVector, error: BaseException) -> None:
+    """Put the exception that left a step or vector on it, as a pytest run does. A
+    ``SystemExit`` terminates it like Ctrl-C, as in a ``connect`` block."""
+    if isinstance(error, GeneratorExit):  # a generator being closed is no result
+        return
+    stopped = isinstance(error, KeyboardInterrupt | SystemExit)
+    outcome = Outcome.TERMINATED if stopped else exception_outcome(error)
+    record.outcome = escalate_outcome(record.outcome, outcome)
+    if not stopped and record.message is None:  # a reason given before stays
+        record.message = stated_reason(error)
 
 
 class VectorBuilder:
@@ -213,6 +226,9 @@ class StepBuilder:
         self._open_vectors.append(builder)
         try:
             yield builder
+        except BaseException as error:
+            _record_exception(builder._vector, error)
+            raise
         finally:
             if builder in self._open_vectors:  # else abort() already recorded it
                 self._close_vector(builder)
@@ -220,6 +236,8 @@ class StepBuilder:
     def _close_vector(self, builder: VectorBuilder) -> None:
         """Record an open vector on the step."""
         self._open_vectors.remove(builder)
+        if builder._vector.outcome is None:  # nothing was judged
+            builder._vector.outcome = Outcome.DONE
         self._test_step.vectors.append(builder._finish())
         self._test_step.outcome = escalate_outcome(self._test_step.outcome, builder._vector.outcome)
 
@@ -347,6 +365,9 @@ class RunBuilder:
         self._open_steps.append(builder)
         try:
             yield builder
+        except BaseException as error:
+            _record_exception(builder._test_step, error)
+            raise
         finally:
             if builder in self._open_steps:  # else abort() already recorded it
                 self._close_step(builder)
@@ -354,6 +375,8 @@ class RunBuilder:
     def _close_step(self, builder: StepBuilder) -> None:
         """Record an open step on the run."""
         self._open_steps.remove(builder)
+        if builder._test_step.outcome is None:  # nothing was judged
+            builder._test_step.outcome = Outcome.DONE
         self._test_run.steps.append(builder._finish())
         # External-client API: run outcome stamps eagerly via the
         # canonical severity ladder. The pytest plugin path uses
@@ -368,13 +391,27 @@ class RunBuilder:
     def finish(self) -> TestRun:
         """Finalize and save the test run.
 
+        A step or vector still open is recorded with what it has so far.
+
         Returns:
             The completed TestRun object.
         """
+        self._close_open()
         self._test_run.ended_at = datetime.now(UTC)
+        if self._test_run.outcome is None:  # a run without steps
+            self._test_run.outcome = Outcome.DONE
         backend = self._client._backend
         announce_run_file(backend.data_dir, backend.save_test_run(self._test_run))
         return self._test_run
+
+    def _close_open(self, outcome: Outcome | None = None) -> None:
+        """Record every open step and vector, as *outcome* when given."""
+        for step in reversed(self._open_steps.copy()):
+            for vector in step._open_vectors.copy():
+                vector._vector.outcome = outcome or vector._vector.outcome
+                step._close_vector(vector)
+            step._test_step.outcome = outcome or step._test_step.outcome
+            self._close_step(step)
 
     def abort(self, message: str | None = None) -> TestRun:
         """Save the test run as aborted, with what it recorded so far.
@@ -387,12 +424,7 @@ class RunBuilder:
         Returns:
             The saved TestRun object.
         """
-        for step in reversed(self._open_steps.copy()):
-            for vector in step._open_vectors.copy():
-                vector._vector.outcome = Outcome.ABORTED
-                step._close_vector(vector)
-            step._test_step.outcome = Outcome.ABORTED
-            self._close_step(step)
+        self._close_open(Outcome.ABORTED)
         self._test_run.outcome = Outcome.ABORTED
         self._test_run.message = message
         return self.finish()

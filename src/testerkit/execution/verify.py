@@ -27,6 +27,8 @@ from collections.abc import Mapping
 from types import TracebackType
 from typing import Any, Protocol
 
+import pytest
+
 from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure, did_you_mean
 from testerkit.data.models import Measurement, Outcome
 from testerkit.execution._state import get_active_limits, get_removed_limits
@@ -172,6 +174,25 @@ def exception_message(exc: BaseException) -> str | None:
     text = str(exc)
     name = type(exc).__name__
     return f"{name}: {text}" if text else name
+
+
+def stated_reason(exc: BaseException) -> str | None:
+    """The message a step keeps for the exception that ended it: a skip's reason as
+    written, otherwise :func:`exception_message`."""
+    if isinstance(exc, pytest.skip.Exception):
+        return str(exc) or None
+    return exception_message(exc)
+
+
+def exception_outcome(exc: BaseException) -> Outcome:
+    """The outcome of a step that *exc* ended."""
+    if isinstance(exc, pytest.skip.Exception):
+        return Outcome.SKIPPED
+    if isinstance(exc, AssertionError):
+        return Outcome.FAILED
+    if isinstance(exc, PromptStoppedError | KeyboardInterrupt):
+        return Outcome.TERMINATED
+    return Outcome.ERRORED
 
 
 _NO_LIMIT_FIX = (

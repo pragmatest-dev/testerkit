@@ -554,7 +554,6 @@ class RunScope:
         # ended (resetting via the child's token leaves the parent's
         # contextvar pointing at the wrong step), so we keep a full stack.
         self._step_tokens: list[Token[TestStep | None]] = []
-        self._step_closers: dict[UUID, Callable[[], None]] = {}
         self._ended_steps: dict[UUID, StepEnded] = {}
         self._vector_tokens: list[Token[TestVector | None]] = []
         self._outer_vector_tokens: list[Token[TestVector | None]] = []
@@ -1034,14 +1033,6 @@ class RunScope:
             vector.outcome = escalate_outcome(vector.outcome, measurement.outcome)
         step.outcome = escalate_outcome(step.outcome, measurement.outcome)
 
-        # A measurement carrying limits is structurally equivalent
-        # to a passing assert — the test code declared an intent to
-        # judge. Flag the step so a clean exit lands as PASSED
-        # rather than DONE. (See pytest_plugin.hooks.pytest_assertion_pass
-        # for the assert-side counterpart.)
-        if measurement.limit_low is not None or measurement.limit_high is not None:
-            mark_judged(str(step.id))
-
         # Emit event if event log is wired. Inputs are resolved from the LIVE
         # context the test code holds at this point — the flattened param chain
         # (outer sweep → inner iteration → in-body configure()) — so the logged
@@ -1123,18 +1114,11 @@ class RunScope:
         self._ended_steps[step.id] = amended
         self._event_log.emit(amended)
 
-    def before_step_ends(self, step: TestStep, action: Callable[[], None]) -> None:
-        """Run *action* when ``end_step`` closes *step*, before its end is recorded."""
-        self._step_closers[step.id] = action
-
     def end_step(self):
         """Finalize current step."""
         step = get_current_step()
         if step is not None:
             step.ended_at = _utcnow()
-            closer = self._step_closers.pop(step.id, None)
-            if closer is not None:
-                closer()
         vector = get_current_vector()
         if vector is not None:
             vector.ended_at = _utcnow()

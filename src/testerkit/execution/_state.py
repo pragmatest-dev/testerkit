@@ -80,7 +80,7 @@ _active_part_context_var: ContextVar[Any] = ContextVar("_active_part_context")
 _active_station_config_var: ContextVar[Any] = ContextVar("_active_station_config")
 _test_node_aliases_var: ContextVar[dict[str, dict[str, str]]] = ContextVar("_test_node_aliases")
 _test_node_configs_var: ContextVar[dict[str, dict[str, Any]]] = ContextVar("_test_node_configs")
-_channel_store_var: ContextVar[Any] = ContextVar("_channel_store")
+_channel_store_var: ContextVar[tuple[Any, ...]] = ContextVar("_channel_store")
 _collected_items_var: ContextVar[list[CollectedItem]] = ContextVar("_collected_items")
 _current_code_identity_var: ContextVar[dict[str, str | None]] = ContextVar("_current_code_identity")
 _event_store_var: ContextVar[Any] = ContextVar("_event_store")
@@ -302,12 +302,22 @@ def set_test_node_configs(value: dict[str, dict[str, Any]]) -> None:
     _test_node_configs_var.set(value)
 
 
-def get_channel_store() -> Any:
-    """Return None if not set."""
+def _open_channel_stores() -> tuple[Any, ...]:
+    """The bound stores that are still open, the newest last."""
     try:
-        return _channel_store_var.get()
+        bound = _channel_store_var.get()
     except LookupError:
-        return None
+        return ()
+    return tuple(s for s in bound if getattr(s, "closed", False) is not True)
+
+
+def get_channel_store() -> Any:
+    """Return the newest bound store that is still open, or None.
+
+    A closed one is passed over, so sessions may end in any order.
+    """
+    stores = _open_channel_stores()
+    return stores[-1] if stores else None
 
 
 def set_channel_store(value: Any) -> None:
@@ -317,7 +327,7 @@ def set_channel_store(value: Any) -> None:
     and benchmarks. Producers use :func:`push_channel_store` /
     :func:`reset_channel_store` so a nested session restores the outer binding.
     """
-    _channel_store_var.set(value)
+    _channel_store_var.set((value,))
 
 
 def push_channel_store(value: Any) -> Token[Any]:
@@ -326,7 +336,7 @@ def push_channel_store(value: Any) -> Token[Any]:
     Token discipline (not blanket ``set``) so a nested session's close restores
     the outer session's store instead of clobbering it to ``None``.
     """
-    return _channel_store_var.set(value)
+    return _channel_store_var.set((*_open_channel_stores(), value))
 
 
 def reset_channel_store(token: Token[Any]) -> None:
@@ -744,7 +754,8 @@ def resolve_session_id(
     4. ``parent._session_id`` (a parent Context inherited from)
     5. *(only when ``fallback_to_active=True``)*
        ``get_current_context()._session_id`` (the active ContextVar
-       set by pytest's ``context`` fixture or ``connect()``)
+       set by pytest's ``context`` fixture), else the active channel
+       store's (set by ``connect()``, which pushes no context)
     6. ``None`` (no session available — caller decides whether that's
        an error)
 
@@ -765,9 +776,10 @@ def resolve_session_id(
             if sid is not None:
                 return sid
     if fallback_to_active:
-        ctx = get_current_context()
-        if ctx is not None:
-            return getattr(ctx, "_session_id", None)
+        for source in (get_current_context(), get_channel_store()):
+            sid = getattr(source, "_session_id", None)
+            if sid is not None:
+                return sid
     return None
 
 

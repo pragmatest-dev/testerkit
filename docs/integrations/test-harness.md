@@ -76,7 +76,7 @@ Each entry under `vectors` is one set of conditions. For every combination of se
 CONFIG = {"vectors": {"expand": "product", "vin": [4.5, 5.5], "load_a": [0.1, 0.5]}}
 ```
 
-To repeat a vector that didn't pass, add `"retry": {"max_retries": 1}` to `CONFIG`. Every attempt is saved. After an error, a good second attempt makes the vector `passed`. **After a reading outside its limit, the run stays `failed`, also when the retry passes.**
+To repeat a vector that didn't pass, add `"retry": {"max_retries": 1}` to `CONFIG`. Every attempt is saved, and the last one decides: a good second attempt makes the vector, the step and the run `passed`, after an error or a reading outside its limit.
 
 **An error in your function doesn't stop the loop.** The vector is saved as `errored`, and the next one starts, with the supply still on.
 

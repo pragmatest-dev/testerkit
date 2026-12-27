@@ -62,7 +62,6 @@ from testerkit.execution._state import (
     get_active_profile,
     get_active_profile_name,
     get_active_site_runner,
-    get_channel_store,
     get_current_code_identity,
     get_current_context,
     get_current_run_scope,
@@ -182,7 +181,12 @@ from testerkit.execution.step_timeout import (
     stop_step_timeout,
 )
 from testerkit.execution.vectors import Vector
-from testerkit.execution.verify import LimitFailure, exception_message
+from testerkit.execution.verify import (
+    LimitFailure,
+    exception_message,
+    exception_outcome,
+    stated_reason,
+)
 from testerkit.instruments.loader import check_identical_models_are_pinned
 from testerkit.instruments.locks import ReservationError, ResourceInUse
 from testerkit.instruments.pool import Held
@@ -391,10 +395,9 @@ def _also_failed(step: Any) -> bool:
 def mark_step_judgment_intent(step_id: str) -> None:
     """Record that a step has shown verdict intent.
 
-    Public so the measurement layer can call us when
-    ``logger.measure(..., limit=...)`` records a limited value —
-    that's structurally equivalent to a passing assert (the test
-    code declared an intent to judge).
+    Public so a judged operator prompt can call us: that's
+    structurally equivalent to a passing assert. A judged measurement
+    needs no mark, as its own outcome is on the step.
     """
     _STEP_JUDGMENT_INTENT.add(step_id)
 
@@ -1171,9 +1174,8 @@ def _close_session_after_failed_start(session) -> None:
     scope = session.stash.get(SESSION_SCOPE_KEY, None)
     if scope is not None:
         set_session_scope(None)
-        cs = get_channel_store()
-        if cs is not None:
-            cs.close()
+        if scope.channel_store is not None:
+            scope.channel_store.close()
         scope.emit_ended()
         scope.close_stores()
     runs_dir = session.stash.get(_RUNS_DIR_KEY, None)
@@ -2548,14 +2550,13 @@ def _end_session(session: pytest.Session, *, disconnect: bool = True) -> None:
 
     # Close the producer session: channel store flushes first (subscribers see
     # the final frames), then SessionEnded (orchestrator-only) + store teardown.
-    # close_stores() resets the EventStore/ChannelStore ContextVar tokens
-    # (restoring any outer binding) — this replaces the blunt set_*(None) clears.
+    # close_stores() restores any outer binding (the closed channel store is passed
+    # over) — this replaces the blunt set_*(None) clears.
     scope = session.stash.get(SESSION_SCOPE_KEY, None)
     if scope is not None:
         set_session_scope(None)
-        cs = get_channel_store()
-        if cs is not None:
-            cs.close()
+        if scope.channel_store is not None:
+            scope.channel_store.close()
         scope.emit_ended()
         if not scope.emit_lifecycle:
             # An attached process (a site, an xdist worker) does not end the session. Its last
@@ -3902,14 +3903,6 @@ def _prompt_stop_reason(exc: BaseException) -> str:
     )
 
 
-def _stated_reason(exc: BaseException) -> str | None:
-    """The message a step keeps for the exception that ended it: a skip's reason as
-    written, otherwise :func:`exception_message`."""
-    if isinstance(exc, pytest.skip.Exception):
-        return str(exc) or None
-    return exception_message(exc)
-
-
 def _keep_message(step: Any, message: str | None) -> None:
     """Keep *message* on *step* unless an earlier stated reason is already there."""
     if message and step is not None and step.message is None:
@@ -4118,8 +4111,8 @@ def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
     * No exception:
         - if the step recorded any verdict intent at runtime — a
           rewritten assert that passed (via
-          :func:`pytest_assertion_pass`) or a measurement with
-          limits — → ``PASSED``
+          :func:`pytest_assertion_pass`) or a judged prompt
+          — → ``PASSED``
         - otherwise → ``DONE`` (the step ran code, recorded no
           judgment; "recorded but unjudged" is the right semantic)
     * ``Skipped`` (``pytest.skip``, ``@pytest.mark.skip``, skipif) → SKIPPED
@@ -4154,20 +4147,13 @@ def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
     step = get_current_step()
     if step is None:
         return
-    if isinstance(exc, pytest.skip.Exception):
-        new_outcome = Outcome.SKIPPED
-    elif isinstance(exc, AssertionError):
-        new_outcome = Outcome.FAILED
+    # A stop interrupted the step (the run's message and outcome were set when it came).
+    new_outcome = Outcome.TERMINATED if isinstance(exc, StopRequested) else exception_outcome(exc)
+    if isinstance(exc, AssertionError):
         _STEP_ASSERT_FAILED.add(str(step.id))
     elif isinstance(exc, PromptStoppedError):
-        new_outcome = Outcome.TERMINATED
         logger_inst.record_run_message(exception_message(exc))
-    elif isinstance(exc, StopRequested | KeyboardInterrupt):
-        # A stop interrupted the step (the run's message and outcome were set when it came).
-        new_outcome = Outcome.TERMINATED
-    else:
-        new_outcome = Outcome.ERRORED
-    message = _stated_reason(exc)
+    message = stated_reason(exc)
     _keep_message(step, message)
     # The vector the test body was running when it raised fails with it, even one a
     # passing measurement had already marked passed.
@@ -4254,7 +4240,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
         other = step._item_id != item.nodeid and not issubclass(exc_type, pytest.skip.Exception)
         if step.retry != _item_retry(item) or other:
             step = None
-    message = _stated_reason(call.excinfo.value)
+    message = stated_reason(call.excinfo.value)
     # A prompt stopped in a fixture (an operator Stop, a timeout, an unanswerable CI prompt)
     # stops the whole run exactly as it does in the test body (Y218 (121)).
     stopped = issubclass(exc_type, PromptStoppedError)

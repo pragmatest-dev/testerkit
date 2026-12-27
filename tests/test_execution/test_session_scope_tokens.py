@@ -13,6 +13,8 @@ import contextvars
 from unittest.mock import Mock
 from uuid import uuid4
 
+import pytest
+
 from testerkit.execution._state import (
     get_channel_store,
     get_event_store,
@@ -22,6 +24,8 @@ from testerkit.execution._state import (
     reset_event_store,
 )
 from testerkit.execution.session_scope import SessionScope
+from testerkit.pytest_plugin.helpers import SESSION_SCOPE_KEY
+from testerkit.pytest_plugin.hooks import _close_session_after_failed_start
 
 
 def test_nested_push_reset_restores_outer_event_store():
@@ -72,3 +76,22 @@ def test_a_scope_opened_in_another_context_still_closes_its_stores() -> None:
     log.close.assert_called_once()
     store.close.assert_called_once()
     assert (get_event_store(), get_channel_store()) == here
+
+
+def test_a_failed_start_closes_the_sessions_own_channel_store() -> None:
+    """Not the newest one bound, which a ``connect()`` may have added since."""
+
+    def check() -> None:
+        own, later = Mock(), Mock()
+        scope = SessionScope(uuid4(), Mock(), Mock(), owns_event_store=False, emit_lifecycle=False)
+        scope.attach_channel_store(own)
+        push_channel_store(later)
+        session = Mock(stash=pytest.Stash())
+        session.stash[SESSION_SCOPE_KEY] = scope
+
+        _close_session_after_failed_start(session)
+
+        own.close.assert_called_once()
+        later.close.assert_not_called()
+
+    contextvars.copy_context().run(check)

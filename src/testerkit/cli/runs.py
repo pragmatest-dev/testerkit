@@ -18,6 +18,7 @@ from testerkit.data.measurement_text import (
     limit_text,
     number_text,
     observed_lines,
+    values_text,
 )
 from testerkit.data.models import Outcome
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
@@ -287,7 +288,8 @@ def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
         uut = run.uut_serial_number or ""
         project = run.project_name or ""
         station = run.station_definition or ""
-        outcome = run.outcome or "RUNNING"
+        # A run that ended without an outcome had nothing checked.
+        outcome = run.outcome or ("done" if run.ended_at else "RUNNING")
         click.echo(
             f"{run_id:<14} {started:<26} {uut:<15} {project:<20} {station:<20} {outcome:<10} "
             f"{run.test_phase or '':<16}"
@@ -348,6 +350,7 @@ def show(
     """
     data_dir = _get_data_dir(data_dir)
 
+    from testerkit.data.backends.parquet import ParquetBackend
     from testerkit.execution.run_config import read_rehearsal
     from testerkit.reports.core import load_run_data
 
@@ -388,6 +391,10 @@ def show(
     click.echo(f"  Ended:   {format_ts(data.ended_at, utc=utc_mode)}")
     click.echo(f"  Steps: {len(data.step_names)}")
     click.echo(f"  Measurements: {data.total_measurements} ({data.failed_measurements} failed)")
+    inputs, outputs = ParquetBackend(data_dir=data_dir).get_run_values(data.run_id)
+    for label, values in (("Inputs", inputs), ("Outputs", outputs)):
+        if values:
+            click.echo(f"  {label}: {values_text(values)}")
 
     # Step results from the daemon's steps view — the same per-step source
     # the UI and API use (StepsQuery). Resolving the run already goes through
@@ -440,7 +447,9 @@ def show(
                 m.get("limit_comparator"),
             )
             if limit:
-                line += f"  limit {limit}"
+                # ``measure`` keeps a limit for reference and judges nothing (Y124).
+                unjudged = " (not judged)" if outcome == Outcome.DONE else ""
+                line += f"  limit {limit}{unjudged}"
             if conditions := conditions_text(m.get("inputs") or {}):
                 line += f"  at {conditions}"
             click.echo(line)

@@ -13,6 +13,7 @@ spawn daemons.
 """
 
 import json
+from contextvars import Context
 from pathlib import Path
 from uuid import UUID
 
@@ -20,6 +21,7 @@ import pyarrow as pa
 import pyarrow.ipc as ipc
 import pytest
 
+from testerkit import files
 from testerkit.connect import StationConnection
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.instruments.lifecycle import IdentityMismatch
@@ -446,3 +448,32 @@ class TestReservationLocking:
             assert conn.instrument_server_address is None
         finally:
             conn.stop()
+
+
+def test_a_file_written_in_a_connect_block_belongs_to_its_session():
+    def check():
+        with StationConnection(_make_station(), data_dir=_CANONICAL_DATA, mock=True) as conn:
+            written = files.write("note", b"x")
+            with files.stream("log", format="raw") as sink:
+                sink.write(b"x")
+            assert str(conn.session_id) in written
+            assert str(conn.session_id) in sink.uri
+        with pytest.raises(RuntimeError, match="connect(.|\n)*session_id"):
+            files.write("note", b"x")
+
+    Context().run(check)  # this suite's own session must not be current
+
+
+def test_stations_stopped_in_the_order_they_started_leave_no_session_behind():
+    def check():
+        a = StationConnection(_make_station(), data_dir=_CANONICAL_DATA, mock=True)
+        b = StationConnection(_make_station(), data_dir=_CANONICAL_DATA, mock=True)
+        a.start()
+        b.start()
+        a.stop()
+        assert str(b.session_id) in files.write("between", b"x")
+        b.stop()
+        with pytest.raises(RuntimeError, match="No active session_id"):
+            files.write("after", b"x")
+
+    Context().run(check)

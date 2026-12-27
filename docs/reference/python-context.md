@@ -42,7 +42,7 @@ Calls `configure` for each entry, without units.
 
 `context.observe(key: str, value: Any, *, namespace: str | None = None, unit: str | None = None, level: str | None = None) → None`
 
-As [`observe`](python-verbs.md#observe), with `level="run"` to save the output on the run.
+As [`observe`](python-verbs.md#observe).
 
 ### `context.observe_all`
 

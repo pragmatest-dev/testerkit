@@ -126,6 +126,56 @@ def test_show_and_export_of_a_run(pytester: pytest.Pytester, tmp_path) -> None:
     assert [row["retry"] for row in rows] == ["0", "1"]
 
 
+def test_a_limit_given_to_measure_judges_nothing(pytester: pytest.Pytester) -> None:
+    session_id = str(uuid4())
+    test_file = pytester.path / "test_measured.py"
+    test_file.write_text(
+        "def test_width(measure):\n    measure('width', 99, limit={'low': 1, 'high': 2})\n"
+    )
+    run_file(pytester, test_file, session_id=session_id)
+    with RunsQuery() as q:
+        deadline = time.monotonic() + 15.0
+        while not (runs := q.list_for_session(session_id)) and time.monotonic() < deadline:
+            time.sleep(0.2)
+
+    shown = CliRunner().invoke(main, ["show", str(runs[0].run_id)]).output
+
+    assert runs[0].outcome == "done"
+    assert "test_width: done" in shown, shown
+    assert "width: 99 [done]  limit 1 to 2 (not judged)" in shown, shown
+
+
+_RUN_LEVEL = """
+import pytest
+
+import testerkit
+
+def test_room(observe, context):
+    observe("room", 23, level="run")
+    testerkit.observe("humidity", 40, level="run")
+    context.configure("supply", 5, level="run")
+    with pytest.raises(pytest.UsageError, match='use level="run"'):
+        observe("room", 23, level="step")
+"""
+
+
+def test_show_gives_the_values_saved_on_the_run(pytester: pytest.Pytester) -> None:
+    session_id = str(uuid4())
+    test_file = pytester.path / "test_room.py"
+    test_file.write_text(_RUN_LEVEL)
+    run_file(pytester, test_file, session_id=session_id)
+    with RunsQuery() as q:
+        deadline = time.monotonic() + 15.0
+        while not (runs := q.list_for_session(session_id)) and time.monotonic() < deadline:
+            time.sleep(0.2)
+
+    shown = CliRunner().invoke(main, ["show", str(runs[0].run_id)]).output
+
+    assert "\n  Inputs: supply=5\n" in shown, shown
+    assert "\n  Outputs: room=23, humidity=40\n" in shown, shown
+    assert "observed" not in shown, shown  # on the run, not on the step
+
+
 def test_an_unknown_run_exits_1() -> None:
     result = CliRunner().invoke(show, ["00000000-no-such-run"])
     assert result.exit_code == 1

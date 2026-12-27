@@ -84,7 +84,7 @@ pytest itself shows a `done` step as passed and an `errored` one as FAILED, or a
 
 A `done` step doesn't make a run pass or fail. If all steps are `done`, so is the run: nothing was judged.
 
-**Don't rely on `passed` for an action that uses `measure`.** If the sequence has a limit of that name, the step is `passed` even when the value is outside it. Use `verify` in a test to judge.
+**`measure` judges nothing,** also when the sequence has a limit of that name: the step is `done`. Use `verify` in a test to judge.
 
 **A `done` step can leave the output off.** The supply can accept the command and still deliver nothing. To be sure, measure the rail in a test step with a limit.
 

@@ -93,9 +93,16 @@ def bench_conditions(context) -> None:
     context.observe("room_temp", 23.5, unit="degC")
 ```
 
-With `autouse=True`, no test has to ask for it. Inside a test, add `level="run"` to `context.configure` or `context.observe`. The short form `observe` doesn't take it.
+With `autouse=True`, no test has to ask for it. Inside a test, add `level="run"` to `context.configure`, `context.observe` or `observe`.
 
-`show` leaves these values out. TesterKit's [`export`](../analysis/exports.md) command writes them as JSON:
+`testerkit show` lists them above the steps:
+
+```text
+  Inputs: cooling=fan on
+  Outputs: room_temp=23.5
+```
+
+TesterKit's [`export`](../analysis/exports.md) command writes them as JSON:
 
 ```text
   "run_inputs": {
