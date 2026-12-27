@@ -4,8 +4,8 @@ The pattern to teach in the docs, the starter project, the examples and the skil
 the least setup to the most, always with the same check: is VOUT between 3.2 V and 3.4 V? VOUT is wired
 to channel 2 of the meter.
 
-**Not built yet (#101):** a connection with an `instrument`, `pins[...]` that gives a connection, and
-`connections[...]` without listing the name in a step. The part file's `low`, `nominal` and `high` come
+**Not built yet (#101):** a connection with an `instrument`, `pins[...]` that gives a connection, `connections[...]` without
+listing the name in a step, and `connection=` (Y295). The part file's `low`, `nominal` and `high` come
 with #89. Until then, user pages describe what the code does today.
 
 Forms 1 to 4 use this limit:
@@ -64,7 +64,8 @@ connections:
 ```python
 def test_output(pins, verify):
     vout = pins["VOUT"]
-    verify("v_out", vout.instrument.measure_dc_voltage(vout.instrument_channel), limit=LIMIT)
+    reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
+    verify("v_out", reading, limit=LIMIT, connection=vout)
 ```
 
 ## 4. A wire by name
@@ -74,7 +75,8 @@ Adds nothing. For a pin with two instruments, such as a load and a meter.
 ```python
 def test_output(connections, verify):
     vout = connections["vout_measure"]
-    verify("v_out", vout.instrument.measure_dc_voltage(vout.instrument_channel), limit=LIMIT)
+    reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
+    verify("v_out", reading, limit=LIMIT, connection=vout)
 ```
 
 ## 5. A spec of the part
@@ -118,8 +120,8 @@ def test_rail(connections, verify):
 |---|---|---|
 | 1 | nothing | no |
 | 2 | address, instrument | no |
-| 3, 4 | also the channel and the wiring | not yet |
-| 5 | also the pin and the limit | yes |
+| 3, 4 | also the channel and the wiring | yes, with `connection=` |
+| 5 | also the pin and the limit | yes, from the loop |
 
 ## Mixing
 

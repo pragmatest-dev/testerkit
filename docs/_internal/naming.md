@@ -78,6 +78,7 @@ checks them (Y279).
 | answer | The reply to a prompt | respond | Y274, #228 |
 | auto answer | An answer that TesterKit gives by itself | auto-confirm, stand-in | Y275, #227 |
 | stop | To end a run before it is finished | cancel, unless it closes a form without saving | Y276, #241 |
+| rehearsal | A run that meets a phase's full policy but does not count | dry run, trial run, validation run | Y292, #313 |
 
 The words for how a step or a run ended (Y75, Y218, Y238):
 
@@ -102,3 +103,5 @@ The words for how a step or a run ended (Y75, Y218, Y238):
 | `spec_ref` | Reference | None recorded | Y80 |
 | `main:` and `steps:` in a sequence | One word for each thing | `setup:` and `cleanup:` hold steps too, so `steps:` is odd beside them | Y259, #220 |
 | Addresses of the pages in the browser | Name of the column | People read and share them, so they may be short | Y208 |
+| `setup:`, `main:`, `cleanup:` | Key | Each names a group of steps, not the steps it holds | Y75, Y259 |
+| `when:` | Key | It names a condition, a clause, not a collection | Y75 |
