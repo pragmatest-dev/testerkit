@@ -143,8 +143,15 @@ class TestChannelsWrite:
 
     def test_channels_write_without_store_raises(self) -> None:
         """No active store → clear runtime error pointing at session setup."""
-        with pytest.raises(RuntimeError, match="No active ChannelStore"):
-            channels.write("voltage", 3.31)
+        from testerkit.execution._state import _channel_store_var  # noqa: PLC0415
+
+        # A store the pytest session bound on this worker would otherwise be found.
+        stores = _channel_store_var.set(())
+        try:
+            with pytest.raises(RuntimeError, match="No active ChannelStore"):
+                channels.write("voltage", 3.31)
+        finally:
+            _channel_store_var.reset(stores)
 
 
 class TestChannelsWriteWiring:
@@ -258,13 +265,19 @@ class TestFilesWrite:
         ContextVar — so to exercise the "no context" error path we
         explicitly clear the var for the duration of the assertion.
         """
-        from testerkit.execution._state import _current_context_var  # noqa: PLC0415
+        from testerkit.execution._state import (  # noqa: PLC0415
+            _channel_store_var,
+            _current_context_var,
+        )
 
+        # Without a context, files.write takes the session of an open channel store.
         token = _current_context_var.set(None)
+        stores = _channel_store_var.set(())
         try:
             with pytest.raises(RuntimeError, match="No active session_id"):
                 files.write("artifact", b"hello")
         finally:
+            _channel_store_var.reset(stores)
             _current_context_var.reset(token)
 
 

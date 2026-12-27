@@ -257,10 +257,8 @@ class TestSubscriptions:
         store.write("scope.waveform", waveform, source="get_waveform")
 
         assert len(received) == 1
-        # Normalized to dict
-        # Post-C3a-pre: normalize folds the array payload into ``value``
-        # (uniform with the scalar row's ``value``).
-        assert received[0].value == {"value": [1.0, 2.0, 3.0], "sample_interval": 1e-5}
+        # The list and its spacing apart, as a query reads them back.
+        assert (received[0].value, received[0].sample_interval) == ([1.0, 2.0, 3.0], 1e-5)
         store.close()
 
 

@@ -107,7 +107,7 @@ Returns saved samples as an [Arrow table](https://arrow.apache.org/docs/python/g
 
 `channels.latest(name: str, callback: Callable[[ChannelSample], None], *, namespace: str | None = None, instrument_role: str | None = None, instrument_channel: str | None = None, uut_pin: str | None = None, site: str | None = None, kind: str | None = None) → Callable[[], None]`
 
-Calls `callback` with the newest sample each time one arrives, and skips older ones if your code is slower. The sample has `channel_id`, `value`, `unit`, `received_at` and `session_id`. Returns a function that ends the subscription.
+Calls `callback` with the newest sample each time one arrives, and skips older ones if your code is slower. The sample has `channel_id`, `value`, `unit`, `received_at` and `session_id`. For a list channel, `value` is the list and `sample_interval` the seconds between its values, as `channels.query` gives them. Returns a function that ends the subscription.
 
 ### `channels.live`
 

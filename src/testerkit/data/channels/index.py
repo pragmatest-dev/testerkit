@@ -790,36 +790,16 @@ class ChannelIndex:
             )
             self._index_db.unregister("_incoming")
 
-    @staticmethod
-    def _payload_and_interval(sample: ChannelSample) -> tuple[Any, float | None]:
-        """Split an array sample's ``{value, sample_interval}`` envelope.
-
-        ``_normalize_value`` folds arrays into ``{"value": [...],
-        "sample_interval": dt}``, which is what rides on the live sample.
-        Segments store the array in the ``value`` column with
-        ``sample_interval`` alongside, so the index must too — otherwise a
-        live-ingested array would encode differently from a disk-scanned one.
-        """
-        v = sample.value
-        if (
-            isinstance(v, dict)
-            and set(v.keys()) == {"value", "sample_interval"}
-            and isinstance(v.get("value"), list)
-        ):
-            return v["value"], v["sample_interval"]
-        return v, sample.sample_interval
-
     def index_row(self, channel_id: str, sample: ChannelSample, wiring: str) -> dict[str, Any]:
         """Build one index row from a sample (``value`` JSON-encoded)."""
-        payload, interval = self._payload_and_interval(sample)
         return {
             "channel_id": channel_id,
             "session_id": sample.session_id,
             "received_at": sample.received_at,
             "sampled_at": sample.sampled_at,
             "source_method": sample.source_method or "",
-            "sample_interval": interval,
-            "value": encode_value(payload),
+            "sample_interval": sample.sample_interval,
+            "value": encode_value(sample.value),
             "sample_offset": sample.sample_offset,
             SAMPLE_WIRING_COL: wiring,
         }

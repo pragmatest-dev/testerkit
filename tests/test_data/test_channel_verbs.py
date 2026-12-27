@@ -65,6 +65,31 @@ def test_live_receives_batches() -> None:
         store.close()
 
 
+def test_live_window_latest_and_query_give_a_list_channel_the_same_value() -> None:
+    ch = f"verbtest.list_{uuid4().hex[:8]}"
+    store = _producer()
+    lived: list = []
+    windowed: list = []
+    latest: list = []
+    unsubs = [
+        channels.live(ch, lived.append),
+        channels.window(ch, windowed.append, duration=60.0),
+        channels.latest(ch, latest.append),
+    ]
+    try:
+        time.sleep(0.3)  # let the subscriptions attach
+        store.write(ch, [1.0, 2.0, 3.0], sample_interval=0.5)
+        assert _wait(lambda: lived and windowed and latest and channels.query(ch).num_rows)
+        for batch in (lived[0], windowed[0], channels.query(ch)):
+            assert batch.column("value").to_pylist() == [[1.0, 2.0, 3.0]]
+            assert batch.column("sample_interval").to_pylist() == [0.5]
+        assert (latest[0].value, latest[0].sample_interval) == ([1.0, 2.0, 3.0], 0.5)
+    finally:
+        for unsub in unsubs:
+            unsub()
+        store.close()
+
+
 def test_a_rate_limit_delays_samples_and_loses_none() -> None:
     ch = f"verbtest.hz_{uuid4().hex[:8]}"
     store = _producer()
