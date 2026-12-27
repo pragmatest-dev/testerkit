@@ -8,7 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytz
-from nicegui import context
+from nicegui import app, context, ui
 
 from testerkit.data.models import ensure_utc
 
@@ -21,9 +21,26 @@ def browser_zone() -> tzinfo | None:
     there is no page or it has not said yet."""
     try:
         name = context.client.request.cookies.get(TIME_ZONE_COOKIE)
+        name = name or app.storage.client.get(TIME_ZONE_COOKIE)
         return _zone_named(name) if name else None
     except (RuntimeError, AttributeError, ValueError, ZoneInfoNotFoundError):
         return None
+
+
+async def ask_browser_zone() -> None:
+    """Make ``browser_zone`` right on a browser's first page, whose request has no cookie yet.
+
+    Raises:
+        ClientConnectionTimeout: nothing connected (a link preview); NiceGUI then drops the page.
+    """
+    await context.client.connected(timeout=30)
+    try:
+        name = await ui.run_javascript(
+            "return Intl.DateTimeFormat().resolvedOptions().timeZone", timeout=5
+        )
+    except TimeoutError:  # no answer: the zone stays unknown
+        return
+    app.storage.client[TIME_ZONE_COOKIE] = name
 
 
 def _zone_named(name: str) -> ZoneInfo:

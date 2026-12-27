@@ -27,6 +27,7 @@ from testerkit.data.measurement_text import (
     limit_text,
     never_ran_vectors,
     observed_lines,
+    step_status,
 )
 from testerkit.data.models import Outcome
 from testerkit.data.outcome_colors import outcome_css
@@ -140,7 +141,9 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
             measurements.append(flat)
 
     instruments = _load_instruments(run_view.run_id, data_dir)
-    step_notes = _load_step_notes(run_view.run_id, data_dir)
+    step_notes = _load_step_notes(
+        run_view.run_id, data_dir, run_ended=run_view.ended_at is not None
+    )
 
     # Extras not on RunView — sniff from the first measurement parquet
     # row when available. Empty defaults are fine for measurement-less runs.
@@ -199,7 +202,7 @@ def _load_instruments(run_id: str, data_dir: str) -> list[dict[str, Any]]:
     return [view.model_dump(mode="json") for view in views]
 
 
-def _load_step_notes(run_id: str, data_dir: str) -> list[dict[str, str]]:
+def _load_step_notes(run_id: str, data_dir: str, *, run_ended: bool) -> list[dict[str, str]]:
     """Every step in the order run, each followed by its vectors that never ran."""
     with StepsQuery(_data_dir=Path(data_dir)) as query:
         steps = query.list_for_run(run_id, include_incomplete=True)
@@ -216,7 +219,7 @@ def _load_step_notes(run_id: str, data_dir: str) -> list[dict[str, str]]:
         notes.append(
             {
                 "step_name": name,
-                "outcome": step.outcome or ("running" if step.started_at else "never_ran"),
+                "outcome": step_status(step, run_ended=run_ended),
                 "message": step.message or "",
                 "observed": "\n".join(observed_lines(step, steps, vectors)),
             }

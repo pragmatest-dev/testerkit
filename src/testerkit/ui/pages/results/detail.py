@@ -274,7 +274,9 @@ async def result_detail_page(
             exist by the time this is first called).
             """
             stats = aggregate_run_stats(
-                all_steps(), [m for d in state["data"] for m in d.measurements]
+                all_steps(),
+                [m for d in state["data"] for m in d.measurements],
+                [str(d.run.test_run_id) for d in state["data"] if d.run.ended_at],
             )
             _render_overview_tab(
                 stats["total_steps"],

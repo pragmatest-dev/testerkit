@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import time
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -14,7 +15,14 @@ from click.testing import CliRunner
 from testerkit.analysis.runs_query import RunRow, RunsQuery
 from testerkit.cli import main
 from testerkit.cli.runs import show
-from testerkit.data.measurement_text import conditions_text, limit_text, number_text
+from testerkit.data.measurement_text import (
+    conditions_text,
+    limit_text,
+    number_text,
+    step_status,
+)
+from testerkit.ui.shared.components import display_status
+from testerkit.ui.shared.services import step_counts
 from tests.test_execution.inner_run import run_file
 
 pytest_plugins = ["pytester"]
@@ -37,6 +45,28 @@ pytest_plugins = ["pytester"]
 def test_the_limit_reads_as_its_comparator_judges(limit: dict[str, Any], text: str) -> None:
     bounds = {key.removeprefix("limit_"): value for key, value in limit.items()}
     assert limit_text(**bounds) == text
+
+
+@pytest.mark.parametrize(
+    ("started", "ended", "outcome", "status", "over"),
+    [
+        (True, False, None, "running", "aborted"),  # 0.7 saved a step that was cut off like this
+        (True, False, "failed", "running", "failed"),  # a reading failed, and the step goes on
+        (True, False, "aborted", "aborted", "aborted"),
+        (True, True, "passed", "passed", "passed"),
+        (False, False, None, "never_ran", "never_ran"),
+        (False, False, "skipped", "skipped", "skipped"),
+    ],
+)
+def test_a_step_is_running_until_it_or_its_run_ends(
+    started: bool, ended: bool, outcome: str | None, status: str, over: str
+) -> None:
+    step = SimpleNamespace(started_at=started, ended_at=ended, outcome=outcome)
+    assert step_status(step, run_ended=False) == status
+    assert step_status(step, run_ended=True) == over
+    if started:  # the run page's word
+        times = {"started_at": 1, "ended_at": 1 if ended else None}
+        assert display_status(**times, outcome=outcome, parent_ended_at=1) == over.title()
 
 
 def test_conditions_leave_out_stored_recordings() -> None:
@@ -110,6 +140,7 @@ def test_show_and_export_of_a_run(pytester: pytest.Pytester, tmp_path) -> None:
     assert "\n      no load board" in shown
     # test_rail's retry is one step: test_rail, test_skipped, TestChamber, test_load at each temp.
     assert "  Steps: 5\n" in shown, shown
+    assert step_counts([run_id, "no-such-run"]) == {run_id: 5}  # the Results screen's number
     assert "observed chamber_temp=24.5" in shown
     # Each pass of the class lists its own values, once each.
     for reading, load in ((251, 1), (252, 2)):

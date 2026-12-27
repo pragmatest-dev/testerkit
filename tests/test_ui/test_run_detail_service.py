@@ -89,6 +89,8 @@ def test_aggregate_run_stats_counts_each_kind_of_step_once() -> None:
         "running": 1,
         "aborted": 1,
     }
+    over = aggregate_run_stats(steps, [], ["r"])["steps_by_outcome"]
+    assert over["running"] == 0 and over["aborted"] == 2
 
 
 def _run_row(*, run_id: str, session_id: str, uut_serial: str, site_index: int) -> dict:

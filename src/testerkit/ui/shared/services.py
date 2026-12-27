@@ -5,7 +5,7 @@ NO direct YAML parsing or Path I/O here — all persistence goes through testerk
 
 import os
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -30,7 +30,7 @@ from testerkit.data.channels.models import (
 )
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
-from testerkit.data.measurement_text import last_attempts
+from testerkit.data.measurement_text import last_attempts, step_status
 from testerkit.data.models import RunSummary
 from testerkit.data.ref import LinkNotice
 from testerkit.data.refused_runs import TryAddingAgainResult, try_adding_refused_runs_again
@@ -1649,6 +1649,21 @@ def resolve_launch_id(any_id: str) -> str:
     return run.session_id if run is not None and run.session_id else any_id
 
 
+def step_counts(run_ids: list[str]) -> dict[str, int]:
+    """The number of steps of each run, a retried step once, as the run's page counts them.
+    ``num_steps`` of a run counts every attempt."""
+    if not run_ids:
+        return {}
+    ids = ", ".join(f"'{sql_escape(r)}'" for r in run_ids)
+    sql = f"""
+        SELECT run_id, COUNT(DISTINCT (step_path, vector_outer_index)) AS steps
+        FROM steps WHERE run_id IN ({ids}) GROUP BY run_id
+    """
+    with StepsQuery() as q:
+        rows = q._query_dicts(sql)  # noqa: SLF001 — documented escape hatch
+    return {str(r["run_id"]): r["steps"] for r in rows}
+
+
 def get_session_steps(session_id: str):
     """Return every step row across the session's sibling runs (typed)."""
 
@@ -1737,13 +1752,16 @@ def usage_stats_by(field: str) -> dict[str, dict[str, Any]]:
     }
 
 
-def aggregate_run_stats(steps: list, measurements: list[dict]) -> dict[str, Any]:
+def aggregate_run_stats(
+    steps: list, measurements: list[dict], ended_runs: Collection[str] = ()
+) -> dict[str, Any]:
     """Compute run-level stats from typed steps + flat measurement rows.
 
     ``steps`` is the typed ``list[StepRow]`` from the daemon's
     ``steps`` table — the step counts come straight
     from there so measurement-less runs render correct counts.
     Measurement counts come from the flat measurement parquet rows.
+    ``ended_runs`` are the ids of the runs that are over: no step of theirs is running.
 
     Returned keys: total_measurements, passed_measurements,
     failed_measurements, total_steps, steps_by_outcome
@@ -1757,11 +1775,8 @@ def aggregate_run_stats(steps: list, measurements: list[dict]) -> dict[str, Any]
     passed_measurements = sum(1 for m in measurements if m.get("measurement_outcome") == "passed")
 
     last = last_attempts(steps)
-    # An aborted run cut its step off: that one has no end time and isn't running.
     steps_by_outcome = Counter(
-        "running"
-        if s.started_at and not s.ended_at and s.outcome != "aborted"
-        else s.outcome or "not_run"
+        step_status(s, run_ended=str(s.run_id) in ended_runs).replace("never_ran", "not_run")
         for s in last
     )
 
