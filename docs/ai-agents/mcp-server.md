@@ -32,7 +32,7 @@ Most tools take `project`, the path of the project folder. The tools that read r
 
 - `testerkit_run` starts a run. See [Agent runs](agent-runs.md).
 - `testerkit_run_status` says how far a run is and how it ended.
-- `testerkit_dialogs` lists and answers the questions a run asks.
+- `testerkit_prompts` lists and answers the questions a run asks.
 
 **Data and metrics**
 

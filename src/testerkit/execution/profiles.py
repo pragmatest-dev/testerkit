@@ -194,7 +194,7 @@ def resolve_required_inputs(
     2. Env var ``TESTERKIT_<KEY>``.
     3. Operator prompt via *asker* (default :func:`testerkit.prompts.ask`; called as
        ``asker(prompt, field=<key>)``), using the declared :class:`PromptConfig` (handler /
-       auto-confirm / tty fall-through, then ``PromptUnavailableError``). The last values
+       auto answers / tty fall-through, then ``PromptUnavailableError``). The last values
        answered for the key are offered.
 
     A value not given by flag or environment is asked only when the run's phase requires

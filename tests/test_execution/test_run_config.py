@@ -145,7 +145,7 @@ class TestRunWritesItsManifest:
         run_id = str(uuid.uuid4())
         monkeypatch.setenv("_TESTERKIT_RUN_ID", run_id)
         monkeypatch.setenv("_TESTERKIT_SESSION_ID", run_id)
-        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
         proc = run_pytest(
             pytester,
             "--test-phase=production",

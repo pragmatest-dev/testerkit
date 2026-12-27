@@ -58,13 +58,13 @@ def test_an_operator_stop_inside_a_subtest_ends_the_run(pytester: pytest.Pyteste
     result, recorded = run_inner(
         pytester,
         """
-        from testerkit.prompts.core import PromptCancelledError
+        from testerkit.prompts.core import PromptStoppedError
 
         def test_stop(subtests):
             for i in range(2):
                 with subtests.test(i=i):
                     print("BLOCK", i)
-                    raise PromptCancelledError("the operator stopped the run")
+                    raise PromptStoppedError("the operator stopped the run")
 
         def test_after():
             print("AFTER")

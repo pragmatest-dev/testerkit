@@ -120,12 +120,12 @@ def check_profile_file(
 
 
 def stand_in_notes(profile: ProfileConfig, project: ProjectConfig) -> list[str]:
-    """The mocks and automatic answers that the profile's phase does not run with."""
+    """The mocks and auto answers that the profile's phase does not run with."""
     phase = profile.test_phase
     if phase is None or allows_stand_ins(phase):
         return []
     on = ["mock instruments"] if mock_instruments_default(profile, project) else []
-    on += ["auto-confirm"] if profile.auto_confirm else []
+    on += ["auto answers"] if profile.use_auto_answers else []
     on += [f"`steps.{key}.mocks`" for key, entry in profile.steps.items() if entry.mocks]
     if not on:
         return []

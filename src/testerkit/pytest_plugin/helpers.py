@@ -56,12 +56,12 @@ from testerkit.models.project import DEVELOPMENT, ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.prompts import (
-    PromptCancelledError,
+    PromptStoppedError,
     PromptUnavailableError,
     UnansweredInCIError,
     ask,
 )
-from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM
+from testerkit.prompts.core import TESTERKIT_USE_AUTO_ANSWERS
 from testerkit.pytest_plugin.markers import field_markers
 from testerkit.store import (
     check_fixture_fit,
@@ -397,7 +397,7 @@ def select_part(config) -> tuple[Path, str] | None:
 def resolve_part_choice(config) -> tuple[Path, str] | None:
     """:func:`select_part`, asking the operator for the part number and then the revision
     when they are still open and a prompt is allowed (session start, after the session has
-    opened so the questions are recorded as dialogs)."""
+    opened so the questions are recorded as prompts)."""
     stash = getattr(config, "stash", None)
     if stash is not None and _PART_CHOICE_KEY in stash:
         return stash[_PART_CHOICE_KEY]
@@ -1049,9 +1049,12 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
             ),
             fix=(
                 "pass --fixture <id>, or set default_fixture in testerkit.yaml "
-                f"({TESTERKIT_AUTO_CONFIRM} never answers this)"
+                f"({TESTERKIT_USE_AUTO_ANSWERS} never answers this)"
             ),
         ) from exc
+    except PromptStoppedError as exc:
+        # No run has begun: the launch ends with what stopped it.
+        raise pytest.UsageError(str(exc)) from exc
     except (PromptUnavailableError, ConfigError) as exc:
         raise error from exc
     chosen = next((path for path in fitting if path.stem == answer), None)
@@ -1336,8 +1339,8 @@ def ask_identity(
 ) -> str | None:
     """Ask the operator for one identity value; ``None`` when nobody can be asked.
 
-    Goes through :func:`testerkit.prompts.ask` (terminal or the operator UI's dialog), with
-    pytest's output capture suspended so a terminal prompt is seen. Auto-confirm never
+    Goes through :func:`testerkit.prompts.ask` (terminal or the operator UI's prompt), with
+    pytest's output capture suspended so a terminal prompt is seen. Auto answers never
     supplies an identity value: with no operator to ask, the answer is ``None``. *field*
     names a non-serial input (part number, revision) so its recent answers come first.
 
@@ -1356,9 +1359,9 @@ def ask_identity(
         raise UnansweredInCIError(
             field="prompt",
             problem=f"{message!r} is asked{why}: CI is set, so nothing would answer it",
-            fix=f"pass {given_by} ({TESTERKIT_AUTO_CONFIRM} never answers this)",
+            fix=f"pass {given_by} ({TESTERKIT_USE_AUTO_ANSWERS} never answers this)",
         ) from exc
-    except PromptCancelledError:
+    except PromptStoppedError:
         raise
     except PromptUnavailableError:
         return None

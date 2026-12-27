@@ -17,7 +17,7 @@ import pytest
 
 from testerkit.analysis import measured_names
 from testerkit.data.event_store import EventStore
-from testerkit.prompts.relay import OpenDialogs
+from testerkit.prompts.relay import OpenPrompts
 from testerkit.ui.editor import readings as editor_readings
 from testerkit.ui.pages.sequences import readings
 from testerkit.ui.shared import dialogs as dialogs_module
@@ -65,14 +65,14 @@ def _no_past_readings(monkeypatch: pytest.MonkeyPatch) -> None:
 def _open_dialogs(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[None]:
-    dialogs_module.reset_open_dialogs()
+    dialogs_module.reset_open_prompts()
     if request.node.get_closest_marker("real_event_log") is not None:
         # A test that chdirs into a tmp project must not start an event daemon for it.
         monkeypatch.setattr(dialogs_module, "served_project_root", lambda: REPO_ROOT)
     else:
-        monkeypatch.setattr(dialogs_module, "_watched", OpenDialogs())
+        monkeypatch.setattr(dialogs_module, "_watched", OpenPrompts())
         # the log it reads: a stand-in with EventStore's methods (an offer or emit on it does
         # nothing and succeeds; a test that needs the log to answer uses real_event_log)
         monkeypatch.setattr(dialogs_module, "_store", create_autospec(EventStore, instance=True))
     yield
-    dialogs_module.reset_open_dialogs()
+    dialogs_module.reset_open_prompts()

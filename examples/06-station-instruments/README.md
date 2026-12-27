@@ -35,13 +35,13 @@ limits from stage 5 still apply.
 
 ```bash
 cd examples/06-station-instruments
-TESTERKIT_AUTO_CONFIRM=1 uv run pytest -v
+TESTERKIT_USE_AUTO_ANSWERS=1 uv run pytest -v
 ```
 
-The ``TESTERKIT_AUTO_CONFIRM=1`` env var lets the
+The ``TESTERKIT_USE_AUTO_ANSWERS=1`` env var lets the
 operator-prompt demo run without a tty (confirms are pressed
 Continue; the choice prompt is answered by the step's
-``auto_answers`` stand-in). Drop it for an interactive bench run.
+auto answer in ``auto_answers``). Drop it for an interactive bench run.
 
 ## Why station + catalog + fixture together
 
@@ -111,7 +111,7 @@ fields (sequence step) or ``@pytest.mark.testerkit_prompts`` decorators
 )
 def test_operator_choice_inline(measure, prompt, psu, dmm):
     chosen = prompt("pick_fixture")
-    assert chosen == "bench_01"          # CI answers with the sequence form's stand-in below
+    assert chosen == "bench_01"          # CI answers with the sequence form's auto answer below
     psu.set_voltage(5.0)
     measure("v_rail", dmm.measure_dc_voltage())  # no limit → DONE
 ```
@@ -129,13 +129,13 @@ Sequence form (same effect; the ``operator_choice`` step):
     auto_answers: {pick_fixture: bench_01}
 ```
 
-``auto_answers`` is the stand-in CI answers with under
-``--auto-confirm`` (or ``TESTERKIT_AUTO_CONFIRM=1``); an operator is
+``auto_answers`` holds the auto answer CI runs with under
+``--use-auto-answers`` (or ``TESTERKIT_USE_AUTO_ANSWERS=1``); an operator is
 asked instead when the switch is off.
 
 Each entry is a ``PromptConfig``: ``message``, optional
 ``prompt_type`` (``confirm`` / ``choice`` / ``text`` / ``number``), ``choices``,
-``timeout_seconds``, ``unit`` and ``limit``. CI runs use ``TESTERKIT_AUTO_CONFIRM=1``;
+``timeout_seconds``, ``unit`` and ``limit``. CI runs use ``TESTERKIT_USE_AUTO_ANSWERS=1``;
 bench operators see a tty prompt; UI runners install their own
 handler.
 

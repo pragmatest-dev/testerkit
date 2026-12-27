@@ -33,6 +33,13 @@ class LaunchRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _renamed(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "auto_confirm" in data:
+            raise ValueError("`auto_confirm` is now `use_auto_answers`")
+        return data
+
     uut_part_number: str | None = Field(default=None, description="Part number of the unit.")
     uut_revision: str | None = Field(default=None, description="Revision of the unit.")
     uut_serial_number: str | None = Field(default=None, description="Serial number of the unit.")
@@ -116,10 +123,11 @@ class LaunchRequest(BaseModel):
             "left out, the profile or the project decides."
         ),
     )
-    auto_confirm: bool = Field(
+    use_auto_answers: bool = Field(
         default=False,
         description=(
-            "`true` answers the prompts automatically; an AI agent may use it only with mocks."
+            "`true` gives the auto answers, so nothing is asked; an AI agent may use it only "
+            "with mocks."
         ),
     )
     started_by: Literal["operator", "agent"] = Field(
@@ -196,17 +204,24 @@ class ActiveRun(RunStatus):
     station_definition: str | None = None
 
 
-class DialogRespondRequest(BaseModel):
-    """Request body for responding to a dialog."""
+class PromptAnswerRequest(BaseModel):
+    """Request body for answering a prompt."""
 
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _renamed(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "cancelled" in data:
+            raise ValueError("`cancelled` is now `stopped`")
+        return data
 
     confirmed: bool = Field(default=False, description="`true` to continue, for a confirm prompt.")
     choice: int | None = Field(
         default=None, description="Position of the chosen answer in `choices`, counted from 0."
     )
     value: str | None = Field(default=None, description="Text or number that was entered.")
-    cancelled: bool = Field(default=False, description="`true` stops the run.")
+    stopped: bool = Field(default=False, description="`true` stops the run.")
     answered_by: Literal["operator", "agent"] = Field(
         default="operator",
         description=(

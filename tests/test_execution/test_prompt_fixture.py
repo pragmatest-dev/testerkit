@@ -4,7 +4,7 @@ The fixture is purely marker-driven: ``testerkit_prompts`` markers in scope
 populate a name-keyed dict; ``prompt(name)`` resolves an entry, and
 ``prompt()`` works as a shortcut when exactly one entry is in scope.
 Routing of the prompt itself goes through :mod:`testerkit.prompts` —
-explicit handler → ``TESTERKIT_AUTO_CONFIRM=1`` → tty fallback →
+explicit handler → ``TESTERKIT_USE_AUTO_ANSWERS=1`` → tty fallback →
 ``PromptUnavailableError``.
 """
 
@@ -59,33 +59,33 @@ def test_ask_uses_explicit_handler() -> None:
     assert captured[0].message == "go"
 
 
-def test_ask_auto_confirm_via_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "1")
+def test_ask_use_auto_answers_via_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "1")
     set_prompt_handler(None)
 
     assert ask(PromptConfig(message="m", prompt_type="confirm")) is True
     choice = PromptConfig(message="m", prompt_type="choice", choices=["a", "b"])
-    assert ask(choice, stand_in="b") == "b"
-    assert ask(PromptConfig(message="m", prompt_type="text"), stand_in="x") == "x"
-    assert ask(PromptConfig(message="m", prompt_type="number"), stand_in=3) == 3.0
+    assert ask(choice, auto_answer="b") == "b"
+    assert ask(PromptConfig(message="m", prompt_type="text"), auto_answer="x") == "x"
+    assert ask(PromptConfig(message="m", prompt_type="number"), auto_answer=3) == 3.0
 
 
-def test_ask_auto_confirm_without_a_stand_in_is_a_config_error(
+def test_ask_use_auto_answers_without_a_stand_in_is_a_config_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The first choice and the empty string are never supplied."""
-    monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "1")
+    monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "1")
     set_prompt_handler(None)
-    with pytest.raises(ConfigError, match="no stand-in answer"):
+    with pytest.raises(ConfigError, match="no auto answer"):
         ask(PromptConfig(message="m", prompt_type="choice", choices=["a", "b"]))
-    with pytest.raises(ConfigError, match="no stand-in answer"):
+    with pytest.raises(ConfigError, match="no auto answer"):
         ask(PromptConfig(message="m", prompt_type="text"))
     with pytest.raises(ConfigError, match="not one of the prompt's choices"):
-        ask(PromptConfig(message="m", prompt_type="choice", choices=["a"]), stand_in="z")
+        ask(PromptConfig(message="m", prompt_type="choice", choices=["a"]), auto_answer="z")
 
 
 def test_ask_raises_when_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
     set_prompt_handler(None)
     # Subprocess pytester ensures stdin is not a tty in this run; in this
     # in-process test we force the same condition by stubbing isatty.
@@ -111,8 +111,8 @@ def test_prompt_fixture_single_entry_implicit_key(pytester: pytest.Pytester) -> 
             import pytest
 
             @pytest.fixture(autouse=True)
-            def _auto_confirm(monkeypatch):
-                monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "1")
+            def _use_auto_answers(monkeypatch):
+                monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "1")
 
             @pytest.mark.testerkit_prompts(only={"message": "go", "prompt_type": "confirm"})
             def test_one(prompt):
@@ -236,8 +236,8 @@ def test_prompt_fixture_profile_yaml(pytester: pytest.Pytester) -> None:
             import pytest
 
             @pytest.fixture(autouse=True)
-            def _auto_confirm(monkeypatch):
-                monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "1")
+            def _use_auto_answers(monkeypatch):
+                monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "1")
 
             def test_sidecar(prompt):
                 assert prompt("setup") is True
@@ -262,7 +262,7 @@ def test_prompt_fixture_profile_yaml(pytester: pytest.Pytester) -> None:
 def test_prompt_fixture_uses_the_profile_steps_prompt(
     pytester: pytest.Pytester,
 ) -> None:
-    """A profile ``steps:`` entry's ``prompts:`` supplies the ``prompt`` fixture's dialog."""
+    """A profile ``steps:`` entry's ``prompts:`` supplies the ``prompt`` fixture's prompt."""
     pytester.makeini(_INI)
     pytester.makepyfile(
         test_seq=textwrap.dedent(
@@ -319,10 +319,10 @@ def test_missing_auto_answer_reports_config_error_without_traceback(
             prompt("which")
         """
     )
-    result = pytester.runpytest("-q", "--auto-confirm")
+    result = pytester.runpytest("-q", "--use-auto-answers")
     result.assert_outcomes(failed=1)
     output = result.stdout.str()
-    assert "prompt 'Which?' has no stand-in answer for auto-confirm" in output
+    assert "prompt 'Which?' has no auto answer" in output
     assert "auto_answers:" in output
     assert "prompts/core.py" not in output
     assert "Traceback" not in output

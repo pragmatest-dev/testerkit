@@ -58,7 +58,7 @@ See [Steps](../sequences/steps.md).
 | Kind | Meaning |
 |---|---|
 | <a id="action"></a>`action` | A step of code that does something and is not meant to judge. |
-| <a id="prompt"></a>`prompt` | A step that asks the operator: one dialog, optionally judged. |
+| <a id="prompt"></a>`prompt` | A step that asks the operator: one prompt, optionally judged. |
 | <a id="sequence"></a>`sequence` | A step that runs another sequence; it sets only what the callee declares. |
 | <a id="test"></a>`test` | One test step of a sequence. |
 
@@ -68,8 +68,8 @@ See [Steps](../sequences/steps.md).
 
 | Key | Type | Default | Allowed | Step kinds | Meaning |
 |---|---|---|---|---|---|
-| <a id="auto_answer"></a>`auto_answer` | any value |  |  | `prompt` | Answer that TesterKit gives by itself when a run answers prompts automatically. |
-| <a id="step-keys-auto_answers"></a>`auto_answers` | map of name to any value | `{}` |  | `test`, `action` | Answers that TesterKit gives by itself, by the name of the prompt, when a run answers prompts automatically. |
+| <a id="auto_answer"></a>`auto_answer` | any value |  |  | `prompt` | Answer that TesterKit gives by itself when a run uses auto answers. |
+| <a id="step-keys-auto_answers"></a>`auto_answers` | map of name to any value | `{}` |  | `test`, `action` | Answers that TesterKit gives by itself, by the name of the prompt, when a run uses auto answers. |
 | <a id="characteristics"></a>`characteristics` | list of text | `[]` |  | `test`, `action` | Characteristics of the part that the step tests, by name; the step uses the connections at their pins. |
 | <a id="connections"></a>`connections` | list of text or map of name to any value |  |  | `test`, `action` | Connections that the step uses: a list of names from the fixture, or the channels of each instrument role. |
 | <a id="step-keys-description"></a>`description` | text |  |  | all | What the step does, as free text. |

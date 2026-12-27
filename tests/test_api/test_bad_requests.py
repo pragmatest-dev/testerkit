@@ -43,7 +43,7 @@ def _refused(tool: str, **arguments: Any) -> dict[str, Any]:
         ("/events?since=yesterday", "since"),
         ("/events?since=20260101", "since"),
         ("/channels/x?until=yesterday", "until"),
-        ("/dialogs?run_id=nope", "run_id"),
+        ("/prompts?run_id=nope", "run_id"),
         ("/files?uri=x", "uri"),
         ("/metrics/trend?since=2026-W01", "since"),
         ("/metrics/trend?since=2026-01-01T14", "since"),
@@ -61,7 +61,7 @@ def test_http_names_the_parameter_it_cannot_use(client: TestClient, path: str, n
 
 
 def test_a_bad_id_in_the_path_is_named_too(client: TestClient) -> None:
-    for path, name in (("/sessions/nope", "session_id"), ("/dialogs/nope", "dialog_id")):
+    for path, name in (("/sessions/nope", "session_id"), ("/prompts/nope", "prompt_id")):
         answer = client.get(f"/api{path}")
         assert answer.status_code == 422, answer.text
         assert answer.json()["detail"] == f"{name}: Not a full UUID"
@@ -96,7 +96,7 @@ def test_mcp_gives_the_problem_object_http_gives(client: TestClient) -> None:
     for tool, arguments, path in (
         ("testerkit_events", {"session_id": "nope"}, "/events?session_id=nope"),
         ("testerkit_events", {"since": "yesterday"}, "/events?since=yesterday"),
-        ("testerkit_dialogs", {"action": "list", "run_id": "nope"}, "/dialogs?run_id=nope"),
+        ("testerkit_prompts", {"action": "list", "run_id": "nope"}, "/prompts?run_id=nope"),
         ("testerkit_metrics", {"action": "trend", "period": "year"}, "/metrics/trend?period=year"),
     ):
         assert _refused(tool, **arguments) == client.get(f"/api{path}").json()

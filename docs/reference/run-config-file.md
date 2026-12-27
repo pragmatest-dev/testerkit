@@ -53,7 +53,7 @@ A definition with a [base](../configuration/base-definitions.md) is `committed` 
 
 `env_launch` lists the [environment variables](environment-variables.md) that were set and choose or change the configuration, each with `name` and `value`:
 
-- `TESTERKIT_AUTO_CONFIRM`
+- `TESTERKIT_USE_AUTO_ANSWERS`
 - `TESTERKIT_FIXTURE_SERIAL`
 - `TESTERKIT_MOCK_INSTRUMENTS`
 - `TESTERKIT_TEST_PHASE`
@@ -73,7 +73,7 @@ A definition with a [base](../configuration/base-definitions.md) is `committed` 
 | sequence | `--sequence`, `--no-sequence` |
 | profile and phase | `--test-profile`, `--no-test-profile`, `--test-phase` |
 | mock instruments | `--mock-instruments`, `--no-mock-instruments` |
-| prompts | `--auto-confirm` |
+| prompts | `--use-auto-answers` |
 
 **With `--mock-instruments`, both mock options are listed,** as in the file above, although only one was given. `mock_instruments: true` in `testerkit.yaml` isn't listed here.
 

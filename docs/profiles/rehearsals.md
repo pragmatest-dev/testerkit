@@ -17,7 +17,7 @@ pytest -v --test-profile line --uut-serial PB-0001 --rehearse
 |---|---|---|---|
 | Limits, steps and settings | the profile's | the profile's | the profile's |
 | Production's policies | enforced | enforced | not used |
-| [Mocks and auto-confirm](policies.md#mocks-and-auto-confirm) | refused | refused | allowed |
+| [Mocks and auto answers](policies.md#mocks-and-auto-answers) | refused | refused | allowed |
 | Saved as | `production` | `development` | `development` |
 | Use it to | test the unit | check that everything is ready | work on the tests, or run without a bench |
 

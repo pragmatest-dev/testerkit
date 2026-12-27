@@ -60,9 +60,9 @@ from testerkit.models.run_config import RunConfigManifest
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.parts.context import PartContext
-from testerkit.prompts import NO_STAND_IN, record_answer
+from testerkit.prompts import NO_AUTO_ANSWER, record_answer
 from testerkit.prompts import ask as ask_prompt
-from testerkit.prompts.core import resolve_stand_in
+from testerkit.prompts.core import resolve_auto_answer
 from testerkit.pytest_plugin.autouse import (
     _reseat_current_run_scope,  # noqa: F401
     _route_cleanup,  # noqa: F401
@@ -1252,7 +1252,7 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
     ``prompt(key)`` looks the entry up by key. ``prompt()`` (no args)
     works when exactly one entry is in scope. Routing of the prompt
     itself goes through :func:`testerkit.prompts.ask` — explicit handler
-    (UI runner) → ``TESTERKIT_AUTO_CONFIRM=1`` → tty fallback.
+    (UI runner) → ``TESTERKIT_USE_AUTO_ANSWERS=1`` → tty fallback.
     """
     # Walk listchain root-to-leaf so more-specific markers win on key
     # conflict via ``update``. Within a node, ``own_markers`` preserves
@@ -1270,11 +1270,11 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
                     entry if isinstance(entry, PromptConfig) else PromptConfig.model_validate(entry)
                 )
 
-    # CI stand-in answers (``testerkit_auto_answers``); a later marker wins: the module's,
+    # Auto answers (``testerkit_auto_answers``); a later marker wins: the module's,
     # the class's, the test's, then a sequence step's own ``auto_answers:``.
-    stand_ins: dict[str, Any] = {}
+    auto_answers: dict[str, Any] = {}
     for marker in markers_by_precedence(request.node, "testerkit_auto_answers"):
-        stand_ins.update(marker.kwargs)
+        auto_answers.update(marker.kwargs)
 
     def _ask(key: str | None = None) -> Any:
         if key is None:
@@ -1299,13 +1299,13 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
                 )
             entry = merged[key]
         name = key or next(iter(merged))
-        stand_in = NO_STAND_IN
-        if name in stand_ins:
+        auto_answer = NO_AUTO_ANSWER
+        if name in auto_answers:
             values = {**request.node.stash.get(STEP_PARAMS, {}), **item_vector_params(request.node)}
-            stand_in = resolve_stand_in(stand_ins[name], values)
+            auto_answer = resolve_auto_answer(auto_answers[name], values)
         answer = unanswerable = None
         try:
-            answer = ask_prompt(entry, stand_in)
+            answer = ask_prompt(entry, auto_answer)
         except ConfigError as exc:
             unanswerable = str(exc)
         if unanswerable is not None:  # failed outside the except: pytest prints it once

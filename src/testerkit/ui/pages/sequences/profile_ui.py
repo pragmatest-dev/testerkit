@@ -507,7 +507,7 @@ class ProfileView(HistoryPage):
         yes_no = {"true": "yes", "false": "no"}
         for label, key, unset in (
             ("Mock instruments", "mock_instruments", f"as the project ({_yes(mocks)})"),
-            ("Auto answers", "auto_confirm", "not set"),
+            ("Auto answers", "use_auto_answers", "not set"),
         ):
             with el("div", "tk-wasat"):
                 segmented(

@@ -28,7 +28,7 @@ from tests.test_execution.test_sequence_run import wait_for_file_path
 _BODY = """\
 import pytest
 
-from testerkit.prompts import PromptCancelledError
+from testerkit.prompts import PromptStoppedError
 
 pytest_plugins = ["pytester"]
 
@@ -64,7 +64,7 @@ def test_swept(v):
 
 _STOP = """\
 def test_stopped():
-    raise PromptCancelledError("operator pressed Stop")
+    raise PromptStoppedError("operator pressed Stop")
 """
 
 

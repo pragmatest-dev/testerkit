@@ -19,7 +19,7 @@ Below are the tabs:
 
 ## Actions
 
-- A question opens by itself. **Answer** in the row opens it again. **Cancel** in the question stops the run, with several units only that unit's run.
+- A question opens by itself. **Answer** in the row opens it again. **Stop run** in the question stops the run, with several units only that unit's run. It asks once before it does.
 - With no question open, no button stops the run. See [Stop a run](../runs/stop-a-run.md#stopped-server).
 - **Results** opens the unit's [run page](run-page.md). **View Full Results →** appears at the end, with several units one link for each site.
 - In **Events**, a click on a kind, such as **Channel**, hides or shows it.

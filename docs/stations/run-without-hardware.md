@@ -9,7 +9,7 @@ The commands run in the folder of the [`06-station-instruments` example](https:/
 Start `pytest` in the project folder, with mocks on:
 
 ```bash
-pytest -v --mock-instruments --auto-confirm
+pytest -v --mock-instruments --use-auto-answers
 ```
 
 ```text
@@ -22,7 +22,7 @@ testerkit: phase 'development'
 9 passed in 1.84s
 ```
 
-`--auto-confirm` gives [automatic answers](../tests/automatic-answers.md), because one step asks the operator a question. **Don't use `--auto-confirm` with real instruments:** it answers the operator's questions, including those about safety.
+`--use-auto-answers` gives [auto answers](../tests/automatic-answers.md), because one step asks the operator a question. **Don't use `--use-auto-answers` with real instruments:** it answers the operator's questions, including those about safety.
 
 To leave out the option, write `mock_instruments: true` in `testerkit.yaml`, as the example does. Start `pytest` in the project folder: from `tests/`, this setting isn't read, and without another mock option the real instruments are contacted. On the bench, `--no-mock-instruments` connects to them.
 
@@ -138,5 +138,5 @@ tests/test_meter_driver.py::test_reading_is_volts PASSED                 [100%]
 ## Related pages
 
 - [CI](../deployment/ci.md): run the tests automatically after each change.
-- [Automatic answers](../tests/automatic-answers.md): answer the operator's questions without an operator.
+- [Auto answers](../tests/automatic-answers.md): answer the operator's questions without an operator.
 - [Drivers](drivers.md): the classes a mock replaces.

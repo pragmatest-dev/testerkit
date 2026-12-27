@@ -530,7 +530,7 @@ concepts:
     category: primitive
     summary: >
       Operator prompt — message + type (confirm/choice/input) + optional
-      timeout. Used for required_inputs and per-step dialogs.
+      timeout. Used for required_inputs and per-step prompts.
     model: testerkit.models.test_config.PromptConfig
 
   - id: measurement_limit_config
@@ -1160,36 +1160,36 @@ concepts:
       - { kind: stored_in,     target: event_store }
       - { kind: inherits_from, target: event_base }
 
-  # ---- Dialog events ----
+  # ---- Prompt events ----
 
-  - id: dialog_opened
+  - id: prompt_opened
     category: event
-    event_type: dialog.opened
-    summary: An operator dialog opened, pausing test execution.
-    model: testerkit.data.events.DialogOpened
+    event_type: prompt.opened
+    summary: An operator prompt opened, pausing test execution.
+    model: testerkit.data.events.PromptOpened
     relationships:
       - { kind: stored_in,     target: event_store }
       - { kind: inherits_from, target: event_base }
-      - { kind: paired_with,   target: dialog_responded }
+      - { kind: paired_with,   target: prompt_answered }
 
-  - id: dialog_answer_offered
+  - id: prompt_answer_offered
     category: event
-    event_type: dialog.answer_offered
+    event_type: prompt.answer_offered
     summary: >
-      A process offered an answer to an open dialog (operator UI, agent, CLI); the asking
+      A process offered an answer to an open prompt (operator UI, agent, CLI); the asking
       run takes the first valid offer and records the response.
-    model: testerkit.data.events.DialogAnswerOffered
+    model: testerkit.data.events.PromptAnswerOffered
     relationships:
       - { kind: stored_in,     target: event_store }
       - { kind: inherits_from, target: event_base }
 
-  - id: dialog_responded
+  - id: prompt_answered
     category: event
-    event_type: dialog.responded
+    event_type: prompt.answered
     summary: >
-      Operator responded — answered / cancelled / timed_out — with
+      The prompt ended — answered / stopped / timed_out — with
       duration_seconds.
-    model: testerkit.data.events.DialogResponded
+    model: testerkit.data.events.PromptAnswered
     relationships:
       - { kind: stored_in,     target: event_store }
       - { kind: inherits_from, target: event_base }
@@ -1408,8 +1408,8 @@ slices:
 # =============================================================================
 
 ontology_ignored:
-  - model: testerkit.data.events.DialogAnswer
-    reason: "Value shape: the answer a DialogAnswerOffered event carries, in the terms the dialog asks in."
+  - model: testerkit.data.events.PromptAnswer
+    reason: "Value shape: the answer a PromptAnswerOffered event carries, in the terms the prompt asks in."
   - model: testerkit.data.channels.models.WiringFilter
     reason: "Query value: which of a name's streams a read selects, by instrument_role / instrument_channel / uut_pin."
   - model: testerkit.data.channels.models.ChannelQueryResult
@@ -1447,7 +1447,7 @@ ontology_ignored:
   - model: testerkit.models.sequence.SequenceLimit
     reason: "A limit entry as written in a sequence file; its bounds may be {param: name}. Resolves to a MeasurementLimitConfig."
   - model: testerkit.models.sequence.PromptStep
-    reason: "A sequence step that asks the operator; one dialog (PromptConfig)."
+    reason: "A sequence step that asks the operator; one prompt (PromptConfig)."
   - model: testerkit.models.sequence._Name
     reason: "Private base: the name every step has."
   - model: testerkit.models.sequence._StepFields

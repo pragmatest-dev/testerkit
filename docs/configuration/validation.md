@@ -105,7 +105,7 @@ For a profile without a `sequence:`, the command reads the project's test files 
 
 The command reads the tests without pytest. A name that matches no test, or two tests, is a mistake when the pytest configuration leaves no doubt about the tests of the project, as in a new project from `testerkit init`. It is a `note:` when pytest can find other tests than the command reads: `testpaths` doesn't name the folders of all the test files, `python_files`, `python_functions` or `python_classes` hold other values than pytest's own or those of `testerkit init`, or `addopts` names one of these settings, a path, `-c`, `--rootdir`, `--ignore`, `--deselect`, `-p` or `--import-mode`. The command doesn't check a sweep of a test with `parametrize` `ids`.
 
-A profile with a `test_phase:` other than `development` gets a `note:` when it turns on mock instruments or `auto_confirm`, or gives a step `mocks:`. A run in that [phase](../profiles/phases.md) doesn't start with them. The command doesn't check the `mocks:` of a sequence or `mock: true` in a station.
+A profile with a `test_phase:` other than `development` gets a `note:` when it turns on mock instruments or `use_auto_answers`, or gives a step `mocks:`. A run in that [phase](../profiles/phases.md) doesn't start with them. The command doesn't check the `mocks:` of a sequence or `mock: true` in a station.
 
 ## Refused values
 

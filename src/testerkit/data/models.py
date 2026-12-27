@@ -326,7 +326,7 @@ class TestVector(BaseModel):
     param_units: dict[str, str] = Field(default_factory=dict)
     observation_units: dict[str, str] = Field(default_factory=dict)
     observation_pins: dict[str, str] = Field(default_factory=dict)
-    # How each param / observation was captured (``operator`` / ``stand_in``); a name not
+    # How each param / observation was captured (``operator`` / ``auto_answer``); a name not
     # listed was written by code.
     param_source_methods: dict[str, str] = Field(default_factory=dict)
     observation_source_methods: dict[str, str] = Field(default_factory=dict)

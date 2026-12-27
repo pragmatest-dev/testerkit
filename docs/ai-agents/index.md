@@ -51,7 +51,7 @@ Keep the project in Git. `git diff` then shows what the assistant changed, and y
 
 For a run that the assistant starts with its tool `testerkit_run`:
 
-- [Automatic answers](../tests/automatic-answers.md) are refused on real instruments.
+- [Auto answers](../tests/automatic-answers.md) are refused on real instruments.
 - An answer that the assistant declares as its own is accepted only with mock instruments. It can always pass on yours.
 - The run stops when the assistant that started it closes.
 

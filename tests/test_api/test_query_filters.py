@@ -94,7 +94,7 @@ def test_filtered_profile_list_still_reports_files_that_did_not_load(profiles: P
         "/api/instruments",
         "/api/assets",
         "/api/events",
-        "/api/dialogs",
+        "/api/prompts",
     ],
 )
 def test_every_route_rejects_an_unknown_query_parameter(path: str, client: TestClient) -> None:

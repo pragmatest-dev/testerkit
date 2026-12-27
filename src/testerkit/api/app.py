@@ -38,7 +38,6 @@ from testerkit.api.config_lists import (
     list_stations_response,
     profile_detail,
 )
-from testerkit.api.dialogs.routes import dialog_router
 from testerkit.api.models import (
     LaunchRequest,
     NewRequest,
@@ -90,6 +89,7 @@ from testerkit.api.params import (
     TopN,
     UuidText,
 )
+from testerkit.api.prompts.routes import prompt_router
 from testerkit.api.responses import (
     ActiveRunsResponse,
     AssetRow,
@@ -536,7 +536,7 @@ def create_api_router() -> APIRouter:
                 title="TesterKit HTTP API",
                 version=_testerkit_version_str,
                 description=(
-                    "JSON API for runs, steps, measurements, sessions, dialogs, "
+                    "JSON API for runs, steps, measurements, sessions, prompts, "
                     "channels, parts, stations, instruments, metrics, and the "
                     "MCP-parity tool surface."
                 ),
@@ -898,10 +898,10 @@ def create_api_router() -> APIRouter:
         return ActiveRunsResponse(active_runs=active, count=len(active))
 
     # -------------------------------------------------------------------------
-    # Dialogs
+    # Prompts
     # -------------------------------------------------------------------------
 
-    router.include_router(dialog_router(_DefinitionAwareRoute))
+    router.include_router(prompt_router(_DefinitionAwareRoute))
 
     # -------------------------------------------------------------------------
     # Events & Sessions

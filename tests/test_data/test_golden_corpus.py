@@ -66,6 +66,7 @@ from testerkit.data.schemas import RUN_ROW_SCHEMA
 GOLDEN_ROOT = Path(__file__).parent / "golden"
 GOLDEN = GOLDEN_ROOT / "schema_v0_2"
 GOLDEN_V01 = GOLDEN_ROOT / "schema_v0_1"
+GOLDEN_EVENTS = GOLDEN_ROOT / "schema_v0_3" / "events.arrow"  # events are at 0.3
 
 _CHANNEL_SEGMENT = "golden_abcd1234.arrow"  # the 0.1 segment
 _CHANNEL_SEGMENT_V02 = "dmm.dc_voltage_bd3f7188.arrow"
@@ -91,6 +92,18 @@ def _gen_channel_v0_1(path: Path) -> None:
     )
     table = pa.table({"session_id": ["GOLDEN-SESSION"], "value": [1.0]}, schema=schema)
     with pa.OSFile(str(path), "wb") as sink, ipc.new_stream(sink, schema) as writer:
+        writer.write_table(table)
+
+
+def _gen_events_v0_3(path: Path) -> None:
+    """How ``schema_v0_3/events.arrow`` was written: the frozen 0.2 run, under the 0.3
+    column names. It holds no prompt, so only the names and the stamps differ. Kept as the
+    record of that file's provenance; the test suite never calls it."""
+    table = ipc.open_stream(pa.OSFile(str(GOLDEN / "events.arrow"), "rb")).read_all()
+    table = table.rename_columns([field.name for field in _IPC_SCHEMA])
+    table = table.replace_schema_metadata(_IPC_SCHEMA.metadata)
+    path.parent.mkdir(exist_ok=True)
+    with pa.OSFile(str(path), "wb") as sink, ipc.new_stream(sink, table.schema) as writer:
         writer.write_table(table)
 
 
@@ -148,13 +161,13 @@ def _event_models() -> dict[str, type]:
     return {cls.model_fields["event_type"].default: cls for cls in ALL_EVENTS}
 
 
-def test_events_golden_carries_the_0_2_stamps() -> None:
-    reader = ipc.open_stream(pa.OSFile(str(GOLDEN / "events.arrow"), "rb"))
+def test_events_golden_carries_the_0_3_stamps() -> None:
+    reader = ipc.open_stream(pa.OSFile(str(GOLDEN_EVENTS), "rb"))
     meta = reader.schema.metadata
     envelope = stamp_from_arrow_metadata(meta)
     catalog = stamp_from_arrow_metadata(meta, key=EVENT_CATALOG_VERSION_KEY)
-    assert envelope == "0.2"
-    assert catalog == "0.2"
+    assert envelope == "0.3"
+    assert catalog == "0.3"
     dispatch(SchemaStore.EVENTS_ENVELOPE, envelope)
     dispatch(SchemaStore.EVENT_CATALOG, catalog)
     # The envelope's column names and types are the live ones.
@@ -162,7 +175,7 @@ def test_events_golden_carries_the_0_2_stamps() -> None:
 
 
 def test_events_golden_payload_keys_exist_on_the_live_event_models() -> None:
-    table = ipc.open_stream(pa.OSFile(str(GOLDEN / "events.arrow"), "rb")).read_all()
+    table = ipc.open_stream(pa.OSFile(str(GOLDEN_EVENTS), "rb")).read_all()
     models = _event_models()
     seen: set[str] = set()
     for row in table.to_pylist():
@@ -226,6 +239,18 @@ def test_runs_golden_0_1_is_refused() -> None:
         assert _scalar(conn, "SELECT count(*) FROM runs_materialized") == 0
         rows = conn.execute("SELECT status FROM _ingested WHERE path = ?", [str(path)]).fetchall()
         assert rows == [("quarantined",)]
+    finally:
+        conn.close()
+
+
+def test_events_golden_0_2_is_read_under_the_current_names() -> None:
+    path = GOLDEN / "events.arrow"
+    conn = duckdb.connect()
+    try:
+        _ensure_events_schema(conn)
+        _ingest_events_file(conn, path, os.stat(path))
+        assert _scalar(conn, "SELECT count(*) FROM events") == 93
+        assert _scalar(conn, "SELECT count(prompt_id) FROM events") == 0
     finally:
         conn.close()
 

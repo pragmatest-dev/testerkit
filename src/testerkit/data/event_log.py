@@ -39,6 +39,7 @@ from testerkit.data.events import (
     TYPED_PAYLOAD_COLUMNS,
     EventBase,
 )
+from testerkit.data.old_names import check_event_type, upgrade_event_table
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
 # Event WAL IPC storage-ENVELOPE version — the first of events' two coordinates
@@ -112,11 +113,14 @@ def read_event_file(path: Path) -> tuple[pa.Table | None, bool]:
     column no version writes or giving one another type, reads as no rows, not complete.
 
     A file may hold fewer columns than are written now, or retired ones (an older writer's).
+    One written under earlier names is returned under the current ones
+    (:func:`upgrade_event_table`), so what is read can be sent on beside newer files.
     """
     table, complete = read_ipc_salvaging(path)
     if table is None:
         return None, complete
     try:
+        table = upgrade_event_table(table)
         names = set(table.schema.names)
         sound = (
             "id" in names
@@ -124,7 +128,7 @@ def read_event_file(path: Path) -> tuple[pa.Table | None, bool]:
             and len(_ORDER_COLUMNS & names) != 1
             and all(_is_event_column(f) for f in table.schema)
         )
-    except ValueError:  # a header that is not text
+    except (ValueError, KeyError, TypeError):  # a header that is not text, or damaged old rows
         sound = False
     return (table, complete) if sound else (None, False)
 
@@ -407,7 +411,11 @@ class EventLog:
 
         Returns:
             List of event dicts, oldest first.
+
+        Raises:
+            ConfigError: *event_type* is an old name.
         """
+        check_event_type(event_type)
         events: list[dict] = []
 
         # Read all closed segments (each has a valid Arrow EOS) plus the
@@ -418,6 +426,7 @@ class EventLog:
             table = read_ipc_batches(seg_path)
             if table is None:
                 continue
+            table = upgrade_event_table(table)
             json_col = table.column("json")
             type_col = table.column("event_type")
             id_col = table.column("id")
