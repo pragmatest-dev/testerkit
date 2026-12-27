@@ -85,6 +85,13 @@ connection is used unless the call names another. *Why:* the call gets only a nu
 connection looked up last would save the wrong pin as soon as a test looks up two. *Completes Y293.
 Not built yet: #101.*
 
+**Y296 – A listed connection that the test never uses gives a warning; the outcome is unchanged.** It
+counts for `connections:` and `characteristics:` on a step or a marker. A loop, a lookup by pin or name,
+and `connection=` count as using it. A limit linked to the part asks for no connection (Y139). *Why:* the
+error came after the readings were taken and judged, adding a fixture file broke working tests, and
+people wrote empty loops to avoid it. Same rule as an unused limit (Y288). Accepted: a test that reads
+one of a characteristic's eight pins with the instrument itself gets no message. *Not built yet: #155.*
+
 **Y123 – A wiring check is an ordinary step.** *Why (owner):* "anyone can write a step and not rely on
 magic".
 
