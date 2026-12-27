@@ -684,10 +684,14 @@ IO_TABLE_COLUMNS: tuple[tuple[str, str], ...] = (
 )
 
 # The IO entry's own typed fields, unaliased, read off the UNNESTed struct
-# alias ``u`` — the tail of `io_table_select`'s SELECT list.
+# alias ``u`` — the tail of `io_table_select`'s SELECT list. Run files saved by 0.7.0 or
+# newer call an auto answer ``stand_in`` (Y272); it is read as ``auto_answer`` here, for the
+# local index and the cloud alike, and the files stay as they were written.
 _IO_TABLE_SELECT = (
     "u.name, u.value_type, u.value_int, u.value_double, u.value_bool, "
-    "u.value_text, u.value_timestamp, u.value_json, u.unit, u.uut_pin, u.source_method"
+    "u.value_text, u.value_timestamp, u.value_json, u.unit, u.uut_pin, "
+    "CASE u.source_method WHEN 'stand_in' THEN 'auto_answer' ELSE u.source_method END "
+    "AS source_method"
 )
 
 

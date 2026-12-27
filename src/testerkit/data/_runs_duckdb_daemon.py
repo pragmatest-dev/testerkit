@@ -3063,15 +3063,9 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
     # rows to splice in — a not-yet-ingested run simply has none yet). Kept as
     # views (not plain re-exports) so a future in-flight overlay for any of
     # these is a body-only change; every caller already reads the view name.
-    # Runs saved by 0.7.0 or newer call an auto answer ``stand_in`` (Y272): the two views
-    # that show a value's source read it as ``auto_answer``.
-    for view_name in ("inputs", "outputs"):
-        conn.execute(
-            f"CREATE OR REPLACE VIEW {view_name} AS SELECT * REPLACE ("
-            "CASE source_method WHEN 'stand_in' THEN 'auto_answer' ELSE source_method END "
-            f"AS source_method) FROM {view_name}_materialized"
-        )
     for view_name in (
+        "inputs",
+        "outputs",
         "measurement_stats",
         "measurement_io_schema",
         "measurement_refs",
