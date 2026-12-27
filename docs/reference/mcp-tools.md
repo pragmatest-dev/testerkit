@@ -244,11 +244,11 @@ Query manufacturing-test analytics.
 | <a id="period"></a>`period` | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
 | <a id="profile_id"></a>`profile_id` | string |  |  | Only runs with this test profile. |
 | <a id="testerkit_metrics-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
-| <a id="testerkit_metrics-since"></a>`since` | string |  |  | First day or time of the period, as an ISO 8601 date or time in UTC. |
+| <a id="testerkit_metrics-since"></a>`since` | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="testerkit_metrics-station_hostname"></a>`station_hostname` | string |  |  | Only runs on the station with this computer name. |
 | <a id="testerkit_metrics-test_phase"></a>`test_phase` | string |  |  | Only runs of this phase, or `all` for every phase. |
 | <a id="top_n"></a>`top_n` | integer | `10` |  | How many of the most frequent failures are listed. |
-| <a id="until"></a>`until` | string |  |  | Last day or time of the period, itself included, as an ISO 8601 date or time in UTC. |
+| <a id="until"></a>`until` | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="testerkit_metrics-uut_lot_number"></a>`uut_lot_number` | string |  |  | Only runs of this lot. |
 | <a id="testerkit_metrics-uut_part_number"></a>`uut_part_number` | string |  |  | Only runs of this part number. |
 

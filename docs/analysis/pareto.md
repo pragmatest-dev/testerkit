@@ -20,7 +20,7 @@ You choose what the failures are grouped by:
 
 By part and by step, all runs that have ended count, also those [without a reading](metrics.md#counted-runs). By measurement, all readings count, also those of a run that hasn't ended.
 
-A stopped run is in the total, but isn't a failure. So is a skipped step. By part, runs without a part number are left out. Each attempt of a [retried](../tests/retries.md) step counts, so a step can be in the list although every run passed.
+A stopped run is in the total, but isn't a failure. So is a skipped step. By part, runs without a part number are one row, `(no part number)`. Each attempt of a [retried](../tests/retries.md) step counts, so a step can be in the list although every run passed.
 
 ## Example
 

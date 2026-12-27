@@ -11,10 +11,10 @@ Start `testerkit serve` and open [**Metrics**](../operator-ui/metrics.md). Choos
 In the terminal, give the same phase and day:
 
 ```bash
-testerkit metrics summary --test-phase production --since 2026-12-25 --utc
+testerkit metrics summary --test-phase production --since 2026-12-25
 ```
 
-`--utc` makes the command use [the date as you typed it](metrics.md#filters). Use the same options with the `metrics` commands below, where they are left out.
+The command starts at [midnight in your time zone](metrics.md#filters). Use the same options with the `metrics` commands below, where they are left out.
 
 ## Yield
 
@@ -47,8 +47,6 @@ This is the **Pareto** tab, grouped by **Step**. Look at `ripple` first. Errors 
 testerkit runs --test-phase production --outcome failed --since 2026-12-25
 testerkit runs --test-phase production --outcome errored --since 2026-12-25
 ```
-
-Without `--utc`, `runs` starts the list at midnight in your time zone.
 
 A failed run is about the board, or how it was measured: go on with [Failed units](failed-units.md). An errored run is about the bench or the test. `testerkit show` with its ID prints the error.
 

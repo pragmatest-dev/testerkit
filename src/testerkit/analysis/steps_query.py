@@ -19,7 +19,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, Field
 
 from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescriptor
-from testerkit.analysis.measurements_query import other_phase_in_view
+from testerkit.analysis.measurements_query import other_phase_in_view, window_clauses
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._json_numbers import SPELLED, Number
@@ -392,8 +392,9 @@ class StepsQuery:
         window — same shape the rest of the metrics tabs use. With no
         ``phase``, ``development`` runs are hidden only when the other
         filters leave measurements from another phase (``"all"`` = no
-        phase filter), like :meth:`MeasurementsQuery.pareto`. ``until``
-        is the inclusive day.
+        phase filter), like :meth:`MeasurementsQuery.pareto`. A date in
+        ``since`` / ``until`` is a station day, itself included; a time is
+        compared with when the run started.
 
         Note: filters apply to the runs context (joined via
         ``run_id``), not to the steps directly, so a "production
@@ -414,13 +415,11 @@ class StepsQuery:
                 }
             )
         )
-        # ``since`` / ``until`` are station days (the stations' local dates), inclusive — like
-        # the measurement tabs.
+        # ``since`` / ``until`` select the same runs as on the measurement tabs.
         station_day = station_day_expr("runs.started_at", "runs.station_utc_offset_minutes")
-        if since:
-            run_filters.append(f"{station_day} >= '{sql_escape(since)}'")
-        if until:
-            run_filters.append(f"{station_day} <= '{sql_escape(until)}'")
+        run_filters.extend(
+            window_clauses(since, until, day_expr=station_day, started_expr="runs.started_at")
+        )
 
         def other_phase_exists() -> bool:
             return other_phase_in_view(
@@ -439,7 +438,7 @@ class StepsQuery:
         where = " AND ".join(run_filters)
         return self._query_dicts(f"""
             SELECT
-                steps.step_path AS bucket,
+                COALESCE(NULLIF(steps.step_path, ''), '(no step)') AS bucket,
                 COUNT(*) FILTER (WHERE steps.outcome IN ('failed', 'errored')) AS failed_count,
                 COUNT(*) AS total,
                 CAST(
@@ -449,8 +448,8 @@ class StepsQuery:
                 ) AS fail_rate_pct
             FROM steps
             JOIN runs USING (run_id)
-            WHERE {where} AND steps.step_path IS NOT NULL
-            GROUP BY steps.step_path
+            WHERE {where}
+            GROUP BY bucket
             HAVING failed_count > 0
             ORDER BY failed_count DESC, total DESC
             LIMIT {int(top_n)}

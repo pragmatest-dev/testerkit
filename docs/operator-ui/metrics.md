@@ -20,11 +20,11 @@ The Metrics screen shows how a product or a line is doing over many runs. Open i
 ## Actions
 
 - **Group by** on the Pareto tab switches between part, step and measurement.
-- To see new runs, reload the page. Neither **Refresh** nor the end of a run updates a tab that is already open with the same filters.
+- **Refresh** reads the open tab again. A run that ends updates it too.
 
 ## Filters
 
-**Phase**, **Part**, **Station**, **Profile**, **Lot**, **Since** and **Until** apply to every tab except **Assets**, which uses only the dates, in UTC. The screen opens with the last 30 days.
+**Phase**, **Part**, **Station**, **Profile**, **Lot**, **Since** and **Until** apply to every tab except **Assets**, which uses only the dates, as days in the time zone of the computer that runs `testerkit serve`. Both days are included. The screen opens with the last 30 days.
 
 **Development runs are left out when the data has runs of another phase.** A note, **development hidden**, says so, and a click on it includes them. If all runs are development, they are shown.
 

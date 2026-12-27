@@ -19,7 +19,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescriptor
-from testerkit.analysis.measurements_query import other_phase_in_view
+from testerkit.analysis.measurements_query import other_phase_in_view, window_clauses
 from testerkit.data import _index_epoch, runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._run_refusals import LIST_REFUSED_COMMAND, TRY_AGAIN_COMMAND, RefusalReason
@@ -31,15 +31,14 @@ from testerkit.data.run_ids import in_run
 # Operator-facing group-by dimensions only — internal IDs like
 # ``station_definition`` / ``part_definition`` are not exposed.
 # See feedback_operator_facing_identifiers.md.
-_VALID_PARETO_GROUP_BY = frozenset(
-    {
-        "uut_part_number",
-        "station_hostname",
-        "operator_id",
-        "test_phase",
-        "fixture_definition",
-    }
-)
+# Each column with the name of its row for the runs that hold no value in it.
+_VALID_PARETO_GROUP_BY = {
+    "uut_part_number": "(no part number)",
+    "station_hostname": "(no hostname)",
+    "operator_id": "(no operator)",
+    "test_phase": "(no test phase)",
+    "fixture_definition": "(no fixture)",
+}
 
 # Group-by dimensions for usage_stats — broader than the pareto set:
 # asset/utilization reporting also allows the internal ``station_definition`` and
@@ -533,7 +532,8 @@ class RunsQuery:
             group_by: Column to group by — ``uut_part_number``
                 (part), ``station_hostname``, ``operator_id``,
                 ``test_phase``, ``fixture_definition``. Validated against an
-                allowlist; bad values raise ``ValueError``.
+                allowlist; bad values raise ``ValueError``. Runs without a
+                value are one row, such as ``(no part number)``.
             top_n: Max rows.
             phase / part / station / lot / profile / since / until: Filter the
                 run set before grouping. Same semantics as the
@@ -541,13 +541,16 @@ class RunsQuery:
                 development rule: with no ``phase``, ``development``
                 runs are hidden only when the other filters leave
                 measurements from another phase (``"all"`` = no phase
-                filter). ``until`` is the inclusive day.
+                filter). A date in ``since`` / ``until`` is a station day,
+                itself included; a time is compared with when the run started.
         """
         if group_by not in _VALID_PARETO_GROUP_BY:
             raise ValueError(
                 f"Invalid group_by={group_by!r}; must be one of {sorted(_VALID_PARETO_GROUP_BY)}"
             )
-        clauses = ["ended_at IS NOT NULL", f"{group_by} IS NOT NULL"]
+        clauses = ["ended_at IS NOT NULL"]
+        # A run with no value for the column is its own row, never left out (Y229).
+        bucket = f"COALESCE(NULLIF({group_by}, ''), '{_VALID_PARETO_GROUP_BY[group_by]}')"
         # Operator-facing filters match against ``station_hostname``
         # (the machine name the operator knows), not internal IDs.
         # See feedback_operator_facing_identifiers.md.
@@ -561,13 +564,11 @@ class RunsQuery:
                 }
             )
         )
-        # ``since`` / ``until`` are station days (the stations' local dates), inclusive — like
-        # the measurement tabs.
+        # ``since`` / ``until`` select the same runs as on the measurement tabs.
         station_day = station_day_expr("started_at", "station_utc_offset_minutes")
-        if since:
-            clauses.append(f"{station_day} >= '{sql_escape(since)}'")
-        if until:
-            clauses.append(f"{station_day} <= '{sql_escape(until)}'")
+        clauses.extend(
+            window_clauses(since, until, day_expr=station_day, started_expr="started_at")
+        )
 
         def other_phase_exists() -> bool:
             return other_phase_in_view(
@@ -584,7 +585,7 @@ class RunsQuery:
         where = " AND ".join(clauses)
         return self._query_dicts(f"""
             SELECT
-                {group_by} AS bucket,
+                {bucket} AS bucket,
                 COUNT(*) FILTER (WHERE outcome IN ('failed', 'errored')) AS failed_count,
                 COUNT(*) AS total,
                 CAST(
@@ -594,7 +595,7 @@ class RunsQuery:
                 ) AS fail_rate_pct
             FROM runs
             WHERE {where}
-            GROUP BY {group_by}
+            GROUP BY {bucket}
             HAVING failed_count > 0
             ORDER BY failed_count DESC, total DESC
             LIMIT {int(top_n)}

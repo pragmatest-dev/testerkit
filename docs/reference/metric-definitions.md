@@ -44,7 +44,7 @@ Concept page: [Pareto](../analysis/pareto.md)
 | `measurement` | `failed` readings | readings | each part, station, step and measurement name |
 
 - **Rate:** failed / total. By step, skipped attempts are in the total.
-- **Left out:** by part, runs without a part number.
+- **Without a value:** by part, runs without a part number are one row, `(no part number)`.
 - **Order:** most failures first; rows without a failure are left out. Follows the [Pareto chart](https://en.wikipedia.org/wiki/Pareto_chart).
 - **Number of rows:** 10, or `--top`. The Metrics screen shows 15.
 
@@ -88,5 +88,5 @@ Concept pages: [Time loss](../analysis/time-loss.md), [Asset utilization](../ana
 | Connected time | sum of (disconnected − connected) over the connections of an instrument |
 | Share | connected time / connected time of all instruments in the table |
 
-- **Counts:** for run times, runs that have ended. For connected time, all connections since the chosen day, UTC, and an instrument connected when a run starts a second time from that start; one without an end counts until now or until the **Until** day.
+- **Counts:** for run times, runs that have ended. For connected time, each connection once, from those made between the start of the **Since** day and the end of the **Until** day, both in the time zone of the computer that runs `testerkit serve`; one without an end, or with an end after the **Until** day, counts until now or the end of that day, whichever is first.
 - **One row for:** each part, station, phase and period. For connected time, each role and address.

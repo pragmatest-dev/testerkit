@@ -785,7 +785,7 @@ Top failures (Pareto).
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
-| `--until` | `text` | Include runs started at or before this time. |
+| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
@@ -804,7 +804,7 @@ Process performance (Ppk/Pp) per measurement.
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
-| `--until` | `text` | Include runs started at or before this time. |
+| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
@@ -822,7 +822,7 @@ Retest rates: how often UUTs are retried.
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
-| `--until` | `text` | Include runs started at or before this time. |
+| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
@@ -840,7 +840,7 @@ Yield summary: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats.
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
-| `--until` | `text` | Include runs started at or before this time. |
+| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
@@ -858,7 +858,7 @@ Time lost to failures and errors.
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
-| `--until` | `text` | Include runs started at or before this time. |
+| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
@@ -876,7 +876,7 @@ Yield trend over time.
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
-| `--until` | `text` | Include runs started at or before this time. |
+| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |

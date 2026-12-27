@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +48,7 @@ from testerkit.data._sql_helpers import (
     sql_escape,
 )
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.models import ensure_utc
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetCellsRequest,
@@ -399,11 +400,46 @@ def _build_filter_clauses(
     profile_values = _coerce_filter_values(profile)
     if profile_values:
         clauses.append(_in_or_eq(profile_expr, profile_values))
-    if since:
-        clauses.append(f"{date_expr} >= '{sql_escape(since)}'")
-    if until:
-        clauses.append(f"{date_expr} <= '{sql_escape(until)}'")
+    clauses.extend(window_clauses(since, until, day_expr=date_expr))
     return clauses
+
+
+def _instant(value: str) -> datetime | None:
+    """``value`` as a UTC instant when it names a time of day (no offset means UTC);
+    ``None`` when it names a day, or is not an ISO 8601 time."""
+    try:
+        date.fromisoformat(value)
+        return None
+    except ValueError:
+        pass
+    try:
+        return ensure_utc(datetime.fromisoformat(value))
+    except ValueError:
+        return None
+
+
+def window_clauses(
+    since: str | None,
+    until: str | None,
+    *,
+    day_expr: str,
+    started_expr: str = "run_started_at",
+) -> list[str]:
+    """The ``since`` / ``until`` filter, both ends included, on each run's own start.
+
+    A date is compared with ``day_expr`` (the station's local day); a time is compared
+    with ``started_expr`` (the instant the run started), as ``testerkit runs`` does.
+    """
+    out: list[str] = []
+    for op, value in ((">=", since), ("<=", until)):
+        if not value:
+            continue
+        instant = _instant(value)
+        if instant is None:
+            out.append(f"{day_expr} {op} '{sql_escape(value)}'")
+        else:
+            out.append(f"{started_expr} {op} '{instant.isoformat()}'")
+    return out
 
 
 def _coerce_filter_values(value: str | list[str] | None) -> list[str]:
@@ -544,38 +580,43 @@ _STATION_DAY = station_day_expr("run_started_at", "station_utc_offset_minutes")
 _STATION_LOCAL = station_local_expr("run_started_at", "station_utc_offset_minutes")
 
 
-_UNTIL_MARGIN_DAYS = {"day": 2, "week": 9, "month": 33}
-
-
-def _run_window_clauses(since: str | None, until: str | None, period: str = "day") -> list[str]:
+def _run_window_clauses(since: str | None, until: str | None) -> list[str]:
     """Coarse UTC bounds on ``run_started_at`` that every run inside ``since`` .. ``until``
-    (station-local days, or the weeks / months holding them) satisfies.
+    satisfies.
 
-    Pure pruning for the scan of the measurement views: the exact station-day filter still
-    applies after it, so the result never changes. The margins cover a station's UTC offset
-    (up to one day either side) and, for week and month periods, the rest of the period. A bound
-    that is not a ``YYYY-MM-DD`` date adds no clause.
+    Pure pruning for the scan of the measurement views: the exact filter of
+    :func:`window_clauses` still applies, so the result never changes. The margins cover a
+    station's UTC offset (up to one day either side). A bound that is not an ISO 8601 date or
+    time adds no clause.
     """
     out: list[str] = []
     try:
         if since:
-            out.append(f"run_started_at >= '{date.fromisoformat(since) - timedelta(days=1)}'")
+            first = (_instant(since) or datetime.fromisoformat(since)).date()
+            out.append(f"run_started_at >= '{first - timedelta(days=1)}'")
         if until:
-            margin = _UNTIL_MARGIN_DAYS.get(period, 33)
-            out.append(f"run_started_at < '{date.fromisoformat(until) + timedelta(days=margin)}'")
+            last = (_instant(until) or datetime.fromisoformat(until)).date()
+            out.append(f"run_started_at < '{last + timedelta(days=2)}'")
     except ValueError:
         return []
     return out
 
 
-def _prune_runs_scan(sql: str, since: str | None, until: str | None, period: str = "day") -> str:
-    """``sql`` with the coarse ``run_started_at`` bounds added to its scan of
-    ``measurement_facts``, ahead of the per-run ``DISTINCT ON`` that would otherwise read every
-    measurement ever recorded. The shared SQL templates stay as the cloud server uses them."""
-    clauses = _run_window_clauses(since, until, period)
-    head, marker, tail = sql.partition("FROM measurement_facts\n")
-    if not clauses or not marker:
+def _filter_runs_scan(sql: str, since: str | None, until: str | None) -> str:
+    """``sql`` with the ``since`` / ``until`` filter added to its scan of ``measurement_facts``,
+    ahead of the per-run ``DISTINCT ON``.
+
+    The filter is on each run's own start, not on the period column, so a week or month that
+    begins before the window keeps the runs inside it. The coarse bounds let the scan skip
+    everything else. The shared SQL templates stay as the cloud server uses them.
+    """
+    exact = window_clauses(since, until, day_expr=_STATION_DAY)
+    if not exact:
         return sql
+    head, marker, tail = sql.partition("FROM measurement_facts\n")
+    if not marker:
+        raise ValueError("the query has no scan of measurement_facts to filter")
+    clauses = [*_run_window_clauses(since, until), *exact]
     cond = " AND ".join(clauses)
     if tail.lstrip().startswith("WHERE "):
         tail = tail.replace("WHERE ", f"WHERE {cond} AND ", 1)
@@ -1162,19 +1203,16 @@ class MeasurementsQuery:
             part=part,
             station=station,
             phase=self._effective_phase(part, station, phase, since, until, lot, profile),
-            since=since,
-            until=until,
             lot=lot,
             profile=profile,
         )
-        sql = _prune_runs_scan(
+        sql = _filter_runs_scan(
             _YIELD_SQL.format(
                 period_expr=_period_col(period),
                 where=where,
             ),
             since,
             until,
-            period,
         )
         return [YieldRow(**r) for r in self._query_dicts(sql)]
 
@@ -1206,12 +1244,10 @@ class MeasurementsQuery:
             part=part,
             station=station,
             phase=self._effective_phase(part, station, phase, since, until, lot, profile),
-            since=since,
-            until=until,
             lot=lot,
             profile=profile,
         )
-        sql = _prune_runs_scan(
+        sql = _filter_runs_scan(
             _YIELD_OVERALL_SQL.format(where=where, day_expr=_period_col("day")), since, until
         )
         rows = self._query_dicts(sql)
@@ -1323,19 +1359,16 @@ class MeasurementsQuery:
             part=part,
             station=station,
             phase=self._effective_phase(part, station, phase, since, until, lot, profile),
-            since=since,
-            until=until,
             lot=lot,
             profile=profile,
         )
-        sql = _prune_runs_scan(
+        sql = _filter_runs_scan(
             _TREND_SQL.format(
                 period_expr=_period_col(period),
                 where=where,
             ),
             since,
             until,
-            period,
         )
         return [TrendRow(**r) for r in self._query_dicts(sql)]
 
@@ -1360,15 +1393,13 @@ class MeasurementsQuery:
             part=part,
             station=station,
             phase=self._effective_phase(part, station, phase, since, until, lot, profile),
-            since=since,
-            until=until,
         )
         lot_values = _coerce_filter_values(lot)
         lot_and = f"AND {_in_or_eq('uut_lot_number', lot_values)}" if lot_values else ""
         profile_values = _coerce_filter_values(profile)
         if profile_values:
             lot_and += f" AND {_in_or_eq('profile_id', profile_values)}"
-        sql = _prune_runs_scan(
+        sql = _filter_runs_scan(
             _RETEST_SQL.format(
                 period_expr=_period_col(period),
                 where=where,
@@ -1376,7 +1407,6 @@ class MeasurementsQuery:
             ),
             since,
             until,
-            period,
         )
         return [RetestRow(**r) for r in self._query_dicts(sql)]
 
@@ -1400,19 +1430,16 @@ class MeasurementsQuery:
             part=part,
             station=station,
             phase=self._effective_phase(part, station, phase, since, until, lot, profile),
-            since=since,
-            until=until,
             lot=lot,
             profile=profile,
         )
-        sql = _prune_runs_scan(
+        sql = _filter_runs_scan(
             _TIME_LOSS_SQL.format(
                 period_expr=_period_col(period),
                 where=where,
             ),
             since,
             until,
-            period,
         )
         return [TimeLossRow(**r) for r in self._query_dicts(sql)]
 
