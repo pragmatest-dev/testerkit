@@ -76,5 +76,9 @@ values: `rail/v_rail vin=5`. The number only identifies; it has no order. Two di
 same number give a warning that names both. The git commit of the run goes into the revision of the
 program (`JOB_REV`). *Why:* analysis programs match a test across units by its number, and the standard
 keeps summaries, default limits and units per number. A number from the position shifts when a step is
-added. It is stable but not promised across versions; a change on purpose goes into the upgrade guide. A
+added. *Owner:* "make sure the formula is likely to stay consistent over
+time". So both halves are published standards: the text is canonical JSON (RFC 8785), the number the first
+32 bits of its SHA-256. One function builds the text for this purpose only, and a test holds fixed numbers.
+When TesterKit later changes how it names, saves or shows a step, the text keeps its old form. A change
+that can't be avoided goes into the upgrade guide. A
 number written by the user can be added when someone needs fixed ones. *Not built yet: #109.*
