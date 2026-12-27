@@ -96,7 +96,7 @@ _SAID = {
     "timeout_seconds": "timeout",
     "skip": "skip reason",
     "test_phase": "phase",
-    "auto_confirm": "auto answers",
+    "use_auto_answers": "auto answers",
 }
 TEST_CODE = "test code"
 """The source of a value that a marker of the test gives."""

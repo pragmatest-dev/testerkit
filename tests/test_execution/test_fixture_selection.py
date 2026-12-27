@@ -120,14 +120,14 @@ def test_two_fitting_fixtures_stop_in_development_and_list_them(
     assert "Traceback" not in output
 
 
-def test_two_fitting_fixtures_in_ci_fail_at_once_naming_auto_confirm(
+def test_two_fitting_fixtures_in_ci_fail_at_once_naming_use_auto_answers(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Y218 (120): in CI the fixture choice has no timeout and nobody to answer it, so the run
-    ends before any test, naming the flag that answers it and TESTERKIT_AUTO_CONFIRM, which
+    ends before any test, naming the flag that answers it and TESTERKIT_USE_AUTO_ANSWERS, which
     is not suggested."""
     monkeypatch.setenv("CI", "true")
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
     _project(pytester, _PINS, "bench", "bench_hv")
     # A phase other than development needs a clean working tree.
     (pytester.path / "conftest.py").write_text(
@@ -138,10 +138,32 @@ def test_two_fitting_fixtures_in_ci_fail_at_once_naming_auto_confirm(
 
     output = _output(result)
     assert result.ret == pytest.ExitCode.USAGE_ERROR, output
-    assert "--fixture <id>" in output and "TESTERKIT_AUTO_CONFIRM" in output
-    assert "TESTERKIT_AUTO_CONFIRM=1" not in output
+    assert "--fixture <id>" in output and "TESTERKIT_USE_AUTO_ANSWERS" in output
+    assert "TESTERKIT_USE_AUTO_ANSWERS=1" not in output
     assert "Traceback" not in output
     assert "test_wired" not in output.replace("test_probe.py", ""), "no test ran"
+
+
+def test_a_stop_at_the_fixture_question_is_reported_as_a_stop(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(pytester, _PINS, "bench", "bench_hv")
+    # A phase other than development needs a clean working tree; the operator stops the run.
+    (pytester.path / "conftest.py").write_text(
+        "import testerkit.execution._git as git\ngit.commit_problems = lambda *a, **k: []\n"
+        "import testerkit.pytest_plugin.helpers as helpers\n"
+        "from testerkit.prompts.core import PromptStoppedError\n\n"
+        "def _stop(*args, **kwargs):\n"
+        "    raise PromptStoppedError('The run was stopped at prompt Which fixture')\n\n"
+        "helpers.ask = _stop\n"
+    )
+
+    result = run_pytest(pytester, "--test-phase=production", "--uut-serial=S1")
+
+    output = _output(result)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR, output
+    assert "The run was stopped at prompt Which fixture" in output
+    assert "more than one fixture fits" not in output
 
 
 def test_no_step_needs_a_fixture_so_none_is_chosen(pytester: pytest.Pytester) -> None:

@@ -553,7 +553,7 @@ pytest tests/test_your_feature.py -v
 cd examples/05-part-spec
 pytest --mock-instruments --uut-serial=test -q
 ```
-The test sets `TESTERKIT_AUTO_CONFIRM=auto-confirm` so prompts do not block. Chapters `09-instrument-streaming` and `11-querying-data` are script examples, covered by `tests/test_e2e/test_example_scripts.py`. Run both with `uv run pytest tests/test_e2e/test_examples.py tests/test_e2e/test_example_scripts.py -o addopts="" -q`.
+The test sets `TESTERKIT_USE_AUTO_ANSWERS=1` so prompts do not block. Chapters `09-instrument-streaming` and `11-querying-data` are script examples, covered by `tests/test_e2e/test_example_scripts.py`. Run both with `uv run pytest tests/test_e2e/test_examples.py tests/test_e2e/test_example_scripts.py -o addopts="" -q`.
 
 **Integration testing**:
 ```bash

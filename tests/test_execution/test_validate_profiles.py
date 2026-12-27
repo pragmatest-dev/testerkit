@@ -520,7 +520,7 @@ def _notes(root: Path, profile: str, project: str = "name: demo\n") -> list[str]
     ("body", "named"),
     [
         ("mock_instruments: true\n", "mock instruments"),
-        ("auto_confirm: true\n", "auto-confirm"),
+        ("use_auto_answers: true\n", "auto answers"),
         ("steps:\n  rail: {mocks: [{target: a.b, return_value: 1}]}\n", "steps.rail.mocks"),
     ],
 )
@@ -532,7 +532,7 @@ def test_a_stand_in_the_phase_refuses_is_a_note(tmp_path: Path, body: str, named
 @pytest.mark.parametrize(
     "profile",
     [
-        "sequence: buck\nmock_instruments: true\nauto_confirm: true\n",
+        "sequence: buck\nmock_instruments: true\nuse_auto_answers: true\n",
         "sequence: buck\ntest_phase: development\nmock_instruments: true\n",
         "sequence: buck\ntest_phase: production\nmock_instruments: false\n",
     ],

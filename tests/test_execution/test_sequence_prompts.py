@@ -25,7 +25,7 @@ CONFTEST = textwrap.dedent(
     """
     import json
     import pytest
-    from testerkit.prompts import PromptCancelledError, set_prompt_handler
+    from testerkit.prompts import PromptStoppedError, set_prompt_handler
 
     def _handler(config):
         with open("asked.log", "a") as log:
@@ -33,7 +33,7 @@ CONFTEST = textwrap.dedent(
         asked = len(open("asked.log").read().splitlines())
         answer = json.load(open("answers.json"))[asked - 1]
         if answer == "CANCEL":
-            raise PromptCancelledError("the operator cancelled")
+            raise PromptStoppedError("the operator cancelled")
         return float(answer) if config.prompt_type == "number" else answer
 
     @pytest.fixture(autouse=True, scope="session")
@@ -66,7 +66,7 @@ TESTS = textwrap.dedent(
 @pytest.fixture(autouse=True)
 def _the_operator_answers(monkeypatch: pytest.MonkeyPatch) -> None:
     """These runs have a handler answering for the operator; the auto-confirm switch is off."""
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
 
 
 def write(pytester: pytest.Pytester, steps: str, answers: list[Any], *, top: str = "") -> None:

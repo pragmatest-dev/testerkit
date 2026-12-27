@@ -64,7 +64,7 @@ def _detect_client() -> str:
 #
 # Three groups, by reason:
 #
-# * **Pairing IDs** — an open-event ``file_id`` / ``dialog_id`` /
+# * **Pairing IDs** — an open-event ``file_id`` / ``prompt_id`` /
 #   ``channel_id`` has a matching close-event with the same value.
 #   The pushdown answers "did this open ever close?"
 # * **Operator-facing identifiers** — ``uut_serial_number`` /
@@ -72,7 +72,7 @@ def _detect_client() -> str:
 #   ("everything that happened to SN001 on bench-3").
 # * **Names + roles + enums** — recognition fields and the small set
 #   of kind/state enums that drive routine filters (``outcome``,
-#   ``reason``, ``format``, ``dialog_type``, ``response_type``).
+#   ``reason``, ``format``, ``prompt_type``, ``response_type``).
 #
 # Adding a column is two edits — extend this tuple and the parallel
 # ``_EVENTS_COLUMNS`` in ``_duckdb_daemon.py``. The daemon's
@@ -80,7 +80,7 @@ def _detect_client() -> str:
 TYPED_PAYLOAD_COLUMNS: tuple[str, ...] = (
     # Pairing IDs
     "file_id",
-    "dialog_id",
+    "prompt_id",
     "channel_id",
     # Operator-facing identifiers
     "uut_serial_number",
@@ -105,7 +105,7 @@ TYPED_PAYLOAD_COLUMNS: tuple[str, ...] = (
     "outcome",
     "reason",
     "format",
-    "dialog_type",
+    "prompt_type",
     "response_type",
 )
 
@@ -527,14 +527,14 @@ class RunEnded(EventBase):
     input_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each input was recorded, by name: `operator` for an answer, `stand_in` "
+            "How each input was recorded, by name: `operator` for an answer, `auto_answer` "
             "for one that TesterKit gave; code wrote those that are not listed."
         ),
     )
     output_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each output was recorded, by name: `operator` for an answer, `stand_in` "
+            "How each output was recorded, by name: `operator` for an answer, `auto_answer` "
             "for one that TesterKit gave; code wrote those that are not listed."
         ),
     )
@@ -921,7 +921,7 @@ class Observation(EventBase):
     source_method: str | None = Field(
         default=None,
         description=(
-            "How the value was recorded: `operator` for an answer, `stand_in` for one "
+            "How the value was recorded: `operator` for an answer, `auto_answer` for one "
             "that TesterKit gave; empty when code wrote it."
         ),
     )
@@ -992,14 +992,14 @@ class StepEnded(EventBase):
     input_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each input was recorded, by name: `operator` for an answer, `stand_in` "
+            "How each input was recorded, by name: `operator` for an answer, `auto_answer` "
             "for one that TesterKit gave; code wrote those that are not listed."
         ),
     )
     output_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each output was recorded, by name: `operator` for an answer, `stand_in` "
+            "How each output was recorded, by name: `operator` for an answer, `auto_answer` "
             "for one that TesterKit gave; code wrote those that are not listed."
         ),
     )
@@ -1124,14 +1124,14 @@ class VectorEnded(EventBase):
     input_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each input was recorded, by name: `operator` for an answer, `stand_in` "
+            "How each input was recorded, by name: `operator` for an answer, `auto_answer` "
             "for one that TesterKit gave; code wrote those that are not listed."
         ),
     )
     output_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each output was recorded, by name: `operator` for an answer, `stand_in` "
+            "How each output was recorded, by name: `operator` for an answer, `auto_answer` "
             "for one that TesterKit gave; code wrote those that are not listed."
         ),
     )
@@ -1434,16 +1434,21 @@ class FileCheckpoint(EventBase):
 
 
 # ---------------------------------------------------------------------------
-# Dialog events
+# Prompt events
 # ---------------------------------------------------------------------------
 
 
-class DialogOpened(EventBase):
-    """Emitted when an operator dialog is shown, pausing test execution."""
+class PromptOpened(EventBase):
+    """Emitted when an operator prompt is shown, pausing test execution."""
 
-    event_type: Literal["dialog.opened"] = "dialog.opened"
-    dialog_id: UUID = Field(description="Id of the prompt.")
-    dialog_type: str = Field(description="Kind of prompt: `confirm`, `choice` or `input`.")
+    event_type: Literal["prompt.opened"] = "prompt.opened"
+    prompt_id: UUID = Field(description="Id of the prompt.")
+    prompt_type: str | None = Field(
+        description=(
+            "Kind of prompt: `confirm`, `choice`, `text` or `number`; empty where an event "
+            "saved by an earlier release does not say whether it asked for text or a number."
+        )
+    )
     title: str = Field(description="Title of the prompt.")
     message: str = Field(description="Text that the operator reads.")
     step_name: str | None = Field(default=None, description="Name of the step that asks.")
@@ -1458,40 +1463,52 @@ class DialogOpened(EventBase):
     )
 
 
-class DialogAnswer(BaseModel):
-    """An answer to an operator dialog, in the terms the dialog asks in."""
+class PromptAnswer(BaseModel):
+    """An answer to an operator prompt, in the terms the prompt asks in."""
 
     confirmed: bool = Field(default=False, description="True to continue, for a confirm prompt.")
     choice: int | None = Field(
         default=None, description="Position of the chosen answer in `choices`, counted from 0."
     )
     value: str | None = Field(default=None, description="Text or number that was entered.")
-    cancelled: bool = Field(default=False, description="True to stop the run.")
+    stopped: bool = Field(default=False, description="True to stop the run.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _renamed(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "cancelled" in data:
+            raise ValueError("`cancelled` is now `stopped`")
+        return data
 
 
-class DialogAnswerOffered(EventBase):
-    """Emitted by any process that answers an open dialog. The asking run is the sole judge:
-    it takes the first valid offer and records ``DialogResponded``; an offer it does not take
+class PromptAnswerOffered(EventBase):
+    """Emitted by any process that answers an open prompt. The asking run is the sole judge:
+    it takes the first valid offer and records ``PromptAnswered``; an offer it does not take
     stays in the log as an unmatched offer."""
 
-    event_type: Literal["dialog.answer_offered"] = "dialog.answer_offered"
-    dialog_id: UUID = Field(description="Id of the prompt.")
-    answer: DialogAnswer = Field(description="Answer that was given.")
+    event_type: Literal["prompt.answer_offered"] = "prompt.answer_offered"
+    prompt_id: UUID = Field(description="Id of the prompt.")
+    answer: PromptAnswer = Field(description="Answer that was given.")
     answered_by: Literal["operator", "agent"] = Field(
         default="operator", description="Who chose the answer: `operator` or `agent`."
     )
 
 
-class DialogResponded(EventBase):
-    """Emitted when an operator dialog receives a response."""
+class PromptAnswered(EventBase):
+    """Emitted when an operator prompt receives a response."""
 
-    event_type: Literal["dialog.responded"] = "dialog.responded"
-    dialog_id: UUID = Field(description="Id of the prompt.")
-    dialog_type: str = Field(description="Kind of prompt: `confirm`, `choice` or `input`.")
+    event_type: Literal["prompt.answered"] = "prompt.answered"
+    prompt_id: UUID = Field(description="Id of the prompt.")
+    prompt_type: str | None = Field(
+        description=(
+            "Kind of prompt: `confirm`, `choice`, `text` or `number`; empty where an event "
+            "saved by an earlier release does not say whether it asked for text or a number."
+        )
+    )
     response_type: str = Field(
         description=(
             "How the prompt ended: `answered`, `auto_answered`, `agent_answered`, "
-            "`cancelled` or `timed_out`."
+            "`stopped` or `timed_out`."
         )
     )
     duration_seconds: float = Field(description="Seconds that the prompt was open.")
@@ -1529,7 +1546,7 @@ INSTRUMENT_EVENTS = {InstrumentSet, InstrumentConfigure, InstrumentReserved, Ins
 CHANNEL_EVENTS = {ChannelStarted, ChannelEnded, ChannelCheckpoint}
 DIAGNOSTIC_EVENTS = {DiagnosticWarning, DiagnosticError}
 FILE_EVENTS = {FileStarted, FileEnded, FileCheckpoint}
-DIALOG_EVENTS = {DialogOpened, DialogAnswerOffered, DialogResponded}
+PROMPT_EVENTS = {PromptOpened, PromptAnswerOffered, PromptAnswered}
 ALL_EVENTS = (
     SESSION_EVENTS
     | RUN_EVENTS
@@ -1541,7 +1558,7 @@ ALL_EVENTS = (
     | CHANNEL_EVENTS
     | DIAGNOSTIC_EVENTS
     | FILE_EVENTS
-    | DIALOG_EVENTS
+    | PROMPT_EVENTS
 )
 
 # Discriminated union type for deserialization
@@ -1581,8 +1598,8 @@ Event = Annotated[
     | FileStarted
     | FileEnded
     | FileCheckpoint
-    | DialogOpened
-    | DialogAnswerOffered
-    | DialogResponded,
+    | PromptOpened
+    | PromptAnswerOffered
+    | PromptAnswered,
     Field(discriminator="event_type"),
 ]

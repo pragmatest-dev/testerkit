@@ -12,7 +12,7 @@ from testerkit.ui.shared import layout
 async def test_a_page_dropped_before_it_connected_raises_nothing() -> None:
     async def page() -> None:
         with ui.row():  # as in the header: nothing else keeps this slot
-            layout._create_dialogs_bell()
+            layout._create_prompts_bell()
 
     async with user_simulation(root=lambda: None) as user:
         ui.page("/shell")(page)

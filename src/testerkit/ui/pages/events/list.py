@@ -10,6 +10,8 @@ from nicegui import ui
 
 # Local ``json`` is used by the per-event detail dialog; ``push_url_state``
 # imports its own json on demand.
+from testerkit.config_errors import ConfigError
+from testerkit.data.old_names import check_event_type
 from testerkit.ui.shared.components import (
     data_table,
     format_datetime,
@@ -43,9 +45,9 @@ _EVENT_TYPE_OPTIONS: list[str] = [
     "instrument.set",
     "fixture.instrument_connected",
     "fixture.instrument_disconnected",
-    "dialog.opened",
-    "dialog.answer_offered",
-    "dialog.responded",
+    "prompt.opened",
+    "prompt.answer_offered",
+    "prompt.answered",
     "diagnostic.warning",
     "diagnostic.error",
 ]
@@ -69,12 +71,16 @@ def events_page(
     create_layout("Events")
 
     initial_event_type = event_type if event_type in _EVENT_TYPE_OPTIONS else "(any)"
+    try:
+        check_event_type(event_type)
+    except ConfigError as exc:
+        ui.notify(str(exc), type="warning")
 
     with page_layout():
         page_header("Event Log", icon="event_note")
         ui.label(
             "Browse every event the platform recorded — session lifecycle, "
-            "instrument reads, test measurements, dialogs."
+            "instrument reads, test measurements, prompts."
         ).classes("text-sm text-slate-500")
 
         # Session scoping is URL-only — no widget. The param is set

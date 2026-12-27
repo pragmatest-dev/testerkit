@@ -330,7 +330,10 @@ def _capture_live(project: Path) -> None:
                 content=".q-layout{visibility:hidden}.q-dialog__backdrop{background:#fff!important}"
             )
             _shoot(page, ".q-dialog .q-card", "operator-guide.png")
-            dialog.get_by_role("button", name="Cancel").click()  # ends the run as terminated
+            dialog.get_by_role("button", name="Stop run").click()
+            # The window that asks once; its button ends the run as terminated.
+            page.get_by_text("Stop this run?").wait_for()
+            page.get_by_role("button", name="Stop run").last.click()
             page.get_by_text("TERMINATED", exact=True).wait_for(state="attached", timeout=60_000)
             both = _launch(uut_serial_numbers=PAGE_LIVE_UNITS, test_profile="two_boards")
             page.goto(f"{SERVE_URL}/live/{both}")

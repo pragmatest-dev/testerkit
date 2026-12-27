@@ -134,7 +134,7 @@ def test_every_launch_field_becomes_its_flag(
         test_phase="production",
         operator_id="ann",
         mock_instruments=True,
-        auto_confirm=True,
+        use_auto_answers=True,
     )
     # Exactly these arguments follow the pytest target, in this order.
     assert cmd[cmd.index("--tb=short") + 1 :] == [
@@ -154,7 +154,7 @@ def test_every_launch_field_becomes_its_flag(
         "--operator=ann",
         "--no-sequence",
         "--no-test-profile",
-        "--auto-confirm",
+        "--use-auto-answers",
         "--mock-instruments",
     ]
     assert "tests/test_x.py" in cmd[: cmd.index("--tb=short")]
@@ -390,7 +390,7 @@ def test_the_mcp_run_tool_takes_the_launch_fields_and_runs_in_the_project(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.delenv(
-        "TESTERKIT_AUTO_CONFIRM", raising=False
+        "TESTERKIT_USE_AUTO_ANSWERS", raising=False
     )  # the suite's switch; an agent launch is refused it
     (tmp_path / "testerkit.yaml").write_text("name: demo\n")
     answer, argv, env, kwargs = _mcp_launch(
@@ -454,7 +454,7 @@ def test_the_mcp_run_tool_answers_at_once_and_status_reports_the_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.delenv(
-        "TESTERKIT_AUTO_CONFIRM", raising=False
+        "TESTERKIT_USE_AUTO_ANSWERS", raising=False
     )  # the suite's switch; an agent launch is refused it
     (tmp_path / "testerkit.yaml").write_text("name: demo\n")
     runner = TestRunner()

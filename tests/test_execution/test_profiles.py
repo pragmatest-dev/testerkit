@@ -34,7 +34,7 @@ class TestProfileShape:
                 "fixture": "f",
                 "stations": ["bench"],
                 "mock_instruments": True,
-                "auto_confirm": False,
+                "use_auto_answers": False,
                 "on_fail": "stop",
             }
         )

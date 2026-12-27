@@ -30,8 +30,8 @@ from testerkit.ui.shared.components import (
 )
 from testerkit.ui.shared.dialogs import (
     PromptsUnavailableError,
-    create_dialog_container,
-    get_open_dialogs,
+    create_prompt_container,
+    get_open_prompts,
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import LaunchSite, get_launch_sites, resolve_launch_id
@@ -53,7 +53,7 @@ _SITE_COLUMNS: list[dict[str, Any]] = [
 _QUESTION_CELL = (
     '<q-td :props="props">'
     '<span v-if="props.row.question" class="text-amber-700">{{ props.row.question }}</span>'
-    '<q-btn v-if="props.row.dialog_id" dense flat color="primary" label="Answer" '
+    '<q-btn v-if="props.row.prompt_id" dense flat color="primary" label="Answer" '
     'class="ml-2" @click="() => $parent.$emit(\'answer\', props.row)" />'
     "</q-td>"
 )
@@ -71,11 +71,11 @@ def pending_by_run(launch_id: str) -> dict[str | None, Any]:
     asked before its run exists is under ``None``."""
     by_run: dict[str | None, Any] = {}
     try:
-        dialogs = get_open_dialogs(session_id=launch_id)
+        prompts = get_open_prompts(session_id=launch_id)
     except PromptsUnavailableError:
         return by_run  # the header bell says why
-    for dialog in dialogs:
-        by_run.setdefault(dialog.run_id, dialog)
+    for prompt in prompts:
+        by_run.setdefault(prompt.run_id, prompt)
     return by_run
 
 
@@ -85,7 +85,7 @@ def site_rows(sites: list[LaunchSite], launch_id: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for s in sites:
         status = display_status(started_at=s.started_at, ended_at=s.ended_at, outcome=s.outcome)
-        dialog = pending.get(s.run_id)
+        prompt = pending.get(s.run_id)
         if s.steps_total:
             progress = f"{s.current_step or '—'} ({s.steps_done}/{s.steps_total})"
         else:
@@ -98,9 +98,9 @@ def site_rows(sites: list[LaunchSite], launch_id: str) -> list[dict[str, Any]]:
                 "status": status,
                 "status_class": status_chip_classes(status),
                 "progress": progress,
-                "question": dialog.message if dialog else "",
-                "dialog_id": str(dialog.id) if dialog else "",
-                "dialog_count": 1 if dialog else 0,
+                "question": prompt.message if prompt else "",
+                "prompt_id": str(prompt.id) if prompt else "",
+                "prompt_count": 1 if prompt else 0,
             }
         )
     return rows
@@ -133,7 +133,7 @@ async def live_page(launch_id: str, site: str = ""):
 
     # Operator prompts of every site of the launch (found by the launch's session, so a
     # prompt asked before its run exists shows); the Answer button opens one again.
-    reopen = create_dialog_container(launch_id)
+    reopen = create_prompt_container(launch_id)
 
     with page_layout():
         page_header("Live Run", icon="play_circle")
@@ -240,10 +240,10 @@ async def live_page(launch_id: str, site: str = ""):
                         rows=rows,
                         row_key="full_run_id",
                     )
-                    attach_status_chip(table, "status", with_dialog_badge=True)
+                    attach_status_chip(table, "status", with_prompt_badge=True)
                     table.add_slot("body-cell-question", _QUESTION_CELL)
                     table.add_slot("body-cell-run", _RUN_CELL)
-                    table.on("answer", lambda e: reopen(e.args["dialog_id"]))
+                    table.on("answer", lambda e: reopen(e.args["prompt_id"]))
                     state["table"] = table
             else:
                 state["table"].update_rows(rows)

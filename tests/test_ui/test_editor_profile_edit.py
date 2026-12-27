@@ -95,7 +95,7 @@ roles: {dmm: meter}
 stations: [bench]
 fixture: fix
 mock_instruments: true
-auto_confirm: true
+use_auto_answers: true
 on_fail: stop
 on_error: continue
 timeout_seconds: 30
@@ -246,7 +246,7 @@ def test_all_takes_back_the_steps_and_the_settings_of_the_sequence(tmp_path: Pat
         "stations",
         "fixture",
         "mock_instruments",
-        "auto_confirm",
+        "use_auto_answers",
     }
     assert "# every field" in _text(ws)
     assert ws.undo() and not ws.can_undo

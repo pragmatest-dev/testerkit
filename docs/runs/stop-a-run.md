@@ -62,7 +62,7 @@ On Linux, closing the terminal does the same as Ctrl-C, because an output could 
 
 ## Stopped server
 
-A run started in the browser belongs to the TesterKit server, the `testerkit serve` command. Closing the browser tab doesn't stop the run. The only button that does is **Cancel** in a [question the run asks](answer-a-prompt.md).
+A run started in the browser belongs to the TesterKit server, the `testerkit serve` command. Closing the browser tab doesn't stop the run. The only button that does is **Stop run** in a [question the run asks](answer-a-prompt.md).
 
 Ctrl-C in the server's terminal stops all runs it started. It waits for their cleanup, and names each run and one of its steps:
 
@@ -92,7 +92,7 @@ Then switch the outputs off at the instruments. Windows has no such key: end the
 
 | What happened | Your cleanup | Output afterwards | [Outcome](outcomes.md) |
 |---|---|---|---|
-| Ctrl-C, closed terminal, stopped server, `kill` without `-9`, [canceled prompt](answer-a-prompt.md) | Runs | Off if your cleanup switched it off | `terminated` |
+| Ctrl-C, closed terminal, stopped server, `kill` without `-9`, [Stop run at a prompt](answer-a-prompt.md) | Runs | Off if your cleanup switched it off | `terminated` |
 | Ctrl-\\, `pytest.exit()`, `--stepwise` | Cut off or skipped | Can be on | `aborted` |
 | `kill -9`, process ended in the Windows Task Manager | Doesn't run | Can be on | `aborted` |
 

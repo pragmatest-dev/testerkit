@@ -374,37 +374,6 @@ Show a resolved station definition as YAML.
 
 ## Runs
 
-### `testerkit dialogs` (group)
-
-Operator questions that runs are waiting on.
-
-See [Answer a prompt](../runs/answer-a-prompt.md).
-
-#### `testerkit dialogs answer`
-
-Offer an answer to an open question (an id, or the start of one).
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `DIALOG_ID` | `text` | Id of the prompt, as `testerkit dialogs list` shows it. |
-| `--confirm` | `flag` | Answer a confirm question: continue |
-| `--choice` | `integer` | Answer a choice question: its index |
-| `--value` | `text` | Answer an input question: the text or number |
-| `--cancel` | `flag` | Cancel the question (ends the run) |
-| `--as-agent` | `flag` | This is an agent's own answer (accepted only with mock instruments) |
-| `--data-dir` | `text` | Results directory |
-
-#### `testerkit dialogs list`
-
-List the questions runs are waiting on.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `--run` | `text` | Only this run's questions (full run id) |
-| `--session` | `text` | Only this session's questions |
-| `--data-dir` | `text` | Results directory |
-| `--json` | `flag` | Output as JSON |
-
 ### `testerkit history`
 
 The evidence for why a reading failed.
@@ -417,6 +386,37 @@ The evidence for why a reading failed.
 | `--json` | `flag` | Output as JSON |
 
 See [Diagnosis](../analysis/diagnosis.md).
+
+### `testerkit prompts` (group)
+
+Prompts that runs are waiting on.
+
+See [Answer a prompt](../runs/answer-a-prompt.md).
+
+#### `testerkit prompts answer`
+
+Offer an answer to an open prompt (an id, or the start of one).
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `PROMPT_ID` | `text` | Id of the prompt, as `testerkit prompts list` shows it. |
+| `--confirm` | `flag` | Answer a confirm prompt: continue |
+| `--choice` | `integer` | Answer a choice prompt: its index |
+| `--value` | `text` | Answer a text or number prompt: what you enter |
+| `--stop` | `flag` | Stop the run that asks |
+| `--as-agent` | `flag` | This is an agent's own answer (accepted only with mock instruments) |
+| `--data-dir` | `text` | Results directory |
+
+#### `testerkit prompts list`
+
+List the prompts runs are waiting on.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--run` | `text` | Only this run's prompts (full run id) |
+| `--session` | `text` | Only this session's prompts |
+| `--data-dir` | `text` | Results directory |
+| `--json` | `flag` | Output as JSON |
 
 ### `testerkit run-status`
 

@@ -1100,19 +1100,19 @@ def _turns_ci_off(node: ast.AST) -> bool:
 
 def _answers_or_bounds(node: ast.AST) -> bool:
     """Whether *node* answers a prompt (a handler, typed text, an offer through the event
-    log, ``testerkit dialogs answer``) or gives one a timeout."""
+    log, ``testerkit prompts answer``) or gives one a timeout."""
     if isinstance(node, ast.Constant):
         return isinstance(node.value, str) and (
             "timeout_seconds" in node.value or "answer_in_background(" in node.value
         )
     if isinstance(node, ast.List):
         words = [getattr(e, "value", None) for e in node.elts]
-        return words[:2] == ["dialogs", "answer"]
+        return words[:2] == ["prompts", "answer"]
     if not isinstance(node, ast.Call):
         return False
     name = getattr(node.func, "attr", None) or getattr(node.func, "id", None)
-    if name == "dialogs_tool":  # the MCP tool; "respond" is its answering action
-        return any(getattr(a, "value", None) == "respond" for a in node.args)
+    if name == "prompts_tool":  # the MCP tool; "answer" is its answering action
+        return any(getattr(a, "value", None) == "answer" for a in node.args)
     if name == "set_prompt_handler":
         return any(getattr(a, "value", a) is not None for a in node.args)
     if any(k.arg in ("input", "timeout_seconds") for k in node.keywords):

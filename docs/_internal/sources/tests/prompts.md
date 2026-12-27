@@ -10,14 +10,14 @@ Code:
 - src/testerkit/pytest_plugin/__init__.py
 - src/testerkit/pytest_plugin/hooks.py
 - src/testerkit/execution/step_timeout.py
-- src/testerkit/api/dialogs/service.py
-- src/testerkit/cli/dialogs_cmd.py
+- src/testerkit/api/prompts/service.py
+- src/testerkit/cli/prompts_cmd.py
 - src/testerkit/ui/shared/dialogs.py
 - src/testerkit/ui/pages/live.py
 Decisions: Y75, Y159, Y218 (83, 86, 107, 112, 120, 121), Y227
 Claims:
 - "waits for the answer and saves it": src/testerkit/prompts/core.py, ask, record_answer
-- "can be answered in the terminal, in the browser or by command": Y218 (107, 112), "terminal is not the only way to start a run"; src/testerkit/cli/dialogs_cmd.py
+- "can be answered in the terminal, in the browser or by command": Y218 (107, 112), "terminal is not the only way to start a run"; src/testerkit/cli/prompts_cmd.py
 - "presses Enter in the terminal or Confirm in the browser", "There is no no": src/testerkit/prompts/core.py, _tty_handler; src/testerkit/ui/shared/dialogs.py; src/testerkit/prompts/relay.py, answer_problem
 - "By default, later steps still run": Y75 (5), Y20; run below (a number after a failed number)
 - "It is the default", the four types, "A confirm takes no limit", "compared with the text in nominal": src/testerkit/models/test_config.py, PromptConfig
@@ -29,7 +29,7 @@ Claims:
 - "pauses meanwhile": src/testerkit/execution/step_timeout.py, paused_step_timeout
 - "the run stops and ends as terminated", "the same happens when the operator cancels": src/testerkit/prompts/core.py, PromptCancelledError; src/testerkit/pytest_plugin/hooks.py, request_stop
 - "The first valid answer counts": src/testerkit/prompts/relay.py, OfferWatch; Y218 (107)
-- "a choice opens with nothing selected": src/testerkit/ui/shared/dialogs.py, create_dialog_container; Y227
+- "a choice opens with nothing selected": src/testerkit/ui/shared/dialogs.py, create_prompt_container; Y227
 - "accepted only when the run uses simulated instruments", "saved as the agent's": src/testerkit/pytest_plugin/hooks.py, _agent_answers_allowed; src/testerkit/prompts/core.py, _take_offer, record_answer
 - "When the environment variable CI is set": src/testerkit/prompts/core.py, _in_ci, _ask_interactively; Y218 (120, 121)
 Runs (copy of examples/04-sequence):

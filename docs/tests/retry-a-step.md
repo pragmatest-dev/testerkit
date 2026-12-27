@@ -90,7 +90,7 @@ Run it with `pytest --test-profile old_meter`. In a profile without a sequence, 
 - **A mistake in the test's code is errored too,** such as a misspelled name. It uses up the retries, then the test ends errored.
 - **`on_fail` and `on_error` wait for the retries.** They can stop the run only after the last attempt. In a sequence, a step that is still errored then stops the run by default.
 - **A step's [time limit](../sequences/timeouts.md) applies to each attempt.** An attempt that runs too long is errored, so it is retried.
-- **A run that you stop is not retried,** with Ctrl-C or by cancelling a [prompt](prompts.md), a question to the operator.
+- **A run that you stop is not retried,** with Ctrl-C or with **Stop run** at a [prompt](prompts.md), a question to the operator.
 - **An attempt starts with the instruments as the last one left them,** unless a fixture made for each test resets them, such as `powered_psu`.
 
 ## Related pages

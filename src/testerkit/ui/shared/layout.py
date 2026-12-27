@@ -4,11 +4,11 @@ from nicegui import ui
 
 from testerkit.api.runner import get_runner
 from testerkit.data.run_ids import short_run_id
-from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_dialogs, prompts_ready
+from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_prompts, prompts_ready
 
 
-def _get_pending_dialogs() -> list[dict]:
-    """Get all open dialogs across all test runs."""
+def _get_pending_prompts() -> list[dict]:
+    """Get all open prompts across all test runs."""
     return [
         {
             "id": str(d.id),
@@ -18,23 +18,23 @@ def _get_pending_dialogs() -> list[dict]:
             "type": d.type,
             "step_name": d.step_name,
         }
-        for d in get_open_dialogs()
+        for d in get_open_prompts()
     ]
 
 
-def get_dialog_counts_by_run() -> dict[str, int]:
-    """Map ``run_id`` → number of pending dialogs.
+def get_prompt_counts_by_run() -> dict[str, int]:
+    """Map ``run_id`` → number of pending prompts.
 
     Shared by the sidebar's Active Tests indicator, the header bell,
     and per-row badges on ``/results`` + ``/dashboard``. Single source
     of truth so the counts can't drift between surfaces. Cheap — reads
-    the open-dialog state this process keeps from the event log.
+    the open-prompt state this process keeps from the event log.
     """
     counts: dict[str, int] = {}
     try:
-        pending = _get_pending_dialogs()
+        pending = _get_pending_prompts()
     except PromptsUnavailableError:
-        return counts  # no counts: the bell says why the questions cannot be read
+        return counts  # no counts: the bell says why the prompts cannot be read
     for d in pending:
         rid = d.get("run_id")
         if rid:
@@ -43,32 +43,32 @@ def get_dialog_counts_by_run() -> dict[str, int]:
 
 
 def _get_active_runs() -> list[dict]:
-    """Get active test runs (running or with pending dialogs)."""
+    """Get active test runs (running or with pending prompts)."""
     runner = get_runner()
     active = []
     seen_run_ids = set()
 
-    dialog_count_by_run = get_dialog_counts_by_run()
+    prompt_count_by_run = get_prompt_counts_by_run()
 
     for run_id, run_info in list(runner.runs.items()):
         if run_info.status in ("pending", "running"):
-            dialog_count = dialog_count_by_run.get(run_id, 0)
+            prompt_count = prompt_count_by_run.get(run_id, 0)
             active.append(
                 {
                     "run_id": run_id,
-                    "status": "dialog" if dialog_count > 0 else "running",
-                    "dialog_count": dialog_count,
+                    "status": "prompt" if prompt_count > 0 else "running",
+                    "prompt_count": prompt_count,
                 }
             )
             seen_run_ids.add(run_id)
 
-    for run_id, dialog_count in dialog_count_by_run.items():
+    for run_id, prompt_count in prompt_count_by_run.items():
         if run_id not in seen_run_ids:
             active.append(
                 {
                     "run_id": run_id,
-                    "status": "dialog",
-                    "dialog_count": dialog_count,
+                    "status": "prompt",
+                    "prompt_count": prompt_count,
                 }
             )
             seen_run_ids.add(run_id)
@@ -127,19 +127,19 @@ def create_sidebar(*, fold_below: int | None = None) -> ui.left_drawer:
                                 "w-full px-3 py-2 rounded hover:bg-slate-800 "
                                 "items-center gap-3 cursor-pointer"
                             )
-                            if run["status"] == "dialog":
+                            if run["status"] == "prompt":
                                 row_classes += " bg-amber-900/30 border border-amber-600/50"
                             with ui.row().classes(row_classes):
-                                if run["status"] == "dialog":
+                                if run["status"] == "prompt":
                                     ui.icon("notification_important").classes("text-amber-400")
                                 else:
                                     ui.icon("autorenew").classes("text-blue-400 animate-spin")
                                 with ui.column().classes("gap-0 flex-1"):
                                     label = f"Run {run_id_short}"
                                     ui.label(label).classes("text-sm text-slate-200")
-                                    if run["status"] == "dialog":
-                                        count = run["dialog_count"]
-                                        ui.label(f"{count} dialog(s) waiting").classes(
+                                    if run["status"] == "prompt":
+                                        count = run["prompt_count"]
+                                        ui.label(f"{count} prompt(s) waiting").classes(
                                             "text-xs text-amber-400"
                                         )
                                     else:
@@ -306,7 +306,7 @@ def create_layout(
 
     drawer = create_sidebar(fold_below=fold_sidebar_below)
 
-    # Top header — stable branding on the left, dialogs bell on the
+    # Top header — stable branding on the left, prompts bell on the
     # right. Each page renders its own ``page_header(title, icon=...,
     # actions=...)`` inside the content area; the chrome bar stays
     # universal.
@@ -319,20 +319,20 @@ def create_layout(
             )
             ui.label("TesterKit").classes("text-lg font-semibold text-slate-800")
             ui.element("div").classes("flex-1")  # spacer pushes the bell right
-            _create_dialogs_bell()
+            _create_prompts_bell()
     return drawer
 
 
-def _create_dialogs_bell() -> None:
-    """Render the global "pending operator dialogs" indicator in the header.
+def _create_prompts_bell() -> None:
+    """Render the global "pending operator prompts" indicator in the header.
 
     Two states for the icon:
 
-    * No pending dialogs → ``notifications`` icon, slate-400, no badge.
+    * No pending prompts → ``notifications`` icon, slate-400, no badge.
     * 1+ pending → ``notifications_active``, amber-600, count badge.
 
-    Clicking opens a NiceGUI ``ui.menu()`` listing each pending dialog
-    with the dialog title, the operator-readable run identifier
+    Clicking opens a NiceGUI ``ui.menu()`` listing each pending prompt
+    with the prompt title, the operator-readable run identifier
     (``<uut_serial_number> · <YYYY-MM-DD HH:MM:SS>`` via
     :func:`lookup_run_label`), and a ``Go →`` link straight to
     ``/live/{run_id}`` — bypasses the run detail page so the operator
@@ -358,14 +358,14 @@ def _create_dialogs_bell() -> None:
 
     def update_bell() -> None:
         try:
-            dialogs = _get_pending_dialogs()
+            prompts = _get_pending_prompts()
         except PromptsUnavailableError as exc:
             set_bell("notifications_off", "text-red-600")
             panel.clear()
             with panel:
                 ui.label(f"Prompts unavailable: {exc}").classes("text-red-600 text-sm px-2 py-3")
             return
-        count = len(dialogs)
+        count = len(prompts)
         if count > 0:
             set_bell("notifications_active", "text-amber-600")
         else:
@@ -373,35 +373,35 @@ def _create_dialogs_bell() -> None:
 
         panel.clear()
         with panel:
-            if not dialogs:
+            if not prompts:
                 if not prompts_ready():
                     ui.label("Connecting to prompts...").classes(
                         "text-slate-500 italic text-sm px-2 py-3"
                     )
                     return
-                ui.label("No dialogs waiting").classes("text-slate-500 italic text-sm px-2 py-3")
+                ui.label("No prompts waiting").classes("text-slate-500 italic text-sm px-2 py-3")
                 return
-            ui.label("Pending operator dialogs").classes(
+            ui.label("Pending operator prompts").classes(
                 "text-xs text-slate-500 uppercase font-medium px-2 pb-1"
             )
-            for d in dialogs:
+            for d in prompts:
                 _render_bell_row(d, lookup_run_label)
 
     _Timer(1.0, update_bell)
     update_bell()
 
 
-def _render_bell_row(dialog: dict, lookup_run_label) -> None:
-    """Render one entry in the header bell's pending-dialog list.
+def _render_bell_row(prompt: dict, lookup_run_label) -> None:
+    """Render one entry in the header bell's pending-prompt list.
 
     Layout: amber bell glyph, title (top), step + UUT (mid),
     operator-readable run label (bottom), right-aligned ``Go →`` link
     that navigates straight to ``/live/{run_id}``.
     """
-    run_id = dialog.get("run_id") or ""
+    run_id = prompt.get("run_id") or ""
     run_label, _found = lookup_run_label(run_id) if run_id else ("(no run)", False)
-    step_name = dialog.get("step_name") or ""
-    title = dialog.get("title") or "Dialog"
+    step_name = prompt.get("step_name") or ""
+    title = prompt.get("title") or "Prompt"
 
     with ui.row().classes("w-full items-start gap-2 px-2 py-2 rounded hover:bg-slate-100"):
         ui.icon("notification_important").classes("text-amber-600 mt-1")

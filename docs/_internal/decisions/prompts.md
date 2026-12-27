@@ -3,7 +3,7 @@
 **Y274 – A question to the operator is a "prompt", and replying is "answer", everywhere a user sees it:**
 files, commands, AI tools, HTTP, events, saved data and texts. Never "dialog" or "respond". Events saved
 by 0.7.0 or newer stay readable (Y272); the old command names are gone. *Why:* people type
-`prompt:`, and had to know to look for "dialogs" to answer it. Not built yet: #228.
+`prompt:`, and had to know to look for "dialogs" to answer it.
 
 **Y75 – One form of question everywhere:** a `prompt:` step, or `prompts:` on a test. It is
 `confirm`, `choice`, `text` or `number`, and may have a `limit:`, judged like any other limit.
@@ -26,7 +26,7 @@ which is judged like a real one. Never outside `development` ([phases](phases.md
 profile and in a launch, and `TESTERKIT_USE_AUTO_ANSWERS`. The saved source of such a value is
 `auto_answer`; `stand_in` in runs saved by 0.7.0 or newer is read as that (Y272). What the switch does
 stays as in Y112. *Why:* one word to learn, and "confirm" says less than the switch does. *Renames the
-switch of Y112.* Not built yet: #227.
+switch of Y112.*
 
 **Y218 (83), Y218 (86) – An AI assistant's own answer is marked as the agent's.** Whether it is
 accepted is a policy of the phase (Y285). An answer it passes on is saved as `agent_relayed` (Y280).
@@ -37,7 +37,7 @@ second window says that cleanup runs and the result is saved as terminated. The 
 and `cancelled` in events saved by 0.7.0 or newer is read as that (Y272). "Cancel" is never a word for
 ending a run. No third button on a prompt: closing the window (Esc) leaves the prompt open, and an
 author who expects "can't do this" offers it as a choice. *Why (owner):* with more modes "every dialog
-gets longer". And Cancel looked like closing the window, but lost the run. Not built yet: #241.
+gets longer". And Cancel looked like closing the window, but lost the run.
 
 **Y227 – A choice opens with nothing selected.** *Why:* an operator in a hurry would confirm an answer
 nobody chose.

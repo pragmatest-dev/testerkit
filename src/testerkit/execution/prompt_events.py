@@ -1,4 +1,4 @@
-"""Dialog events for every prompt, wherever it is asked.
+"""Prompt events for every prompt, wherever it is asked.
 
 A prompt inside a run emits into the run's event log with the run's id. A prompt asked at
 session start (identity, ``required_inputs``, serials) comes before any run exists: it emits
@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from testerkit.data.events import DialogOpened, DialogResponded
+from testerkit.data.events import PromptAnswered, PromptOpened
 from testerkit.execution._state import get_event_store, get_session_scope
 from testerkit.execution.run_scope import launched_run_id
 
@@ -47,7 +47,7 @@ def relay_target(run_scope: Any) -> tuple[Any, UUID] | None:
 
 
 def flush_events(run_scope: Any) -> None:
-    """Make every event emitted so far visible to other processes (a dialog's question must
+    """Make every event emitted so far visible to other processes (a prompt's question must
     not wait in the write buffer)."""
     store = event_store_for(run_scope)
     if store is not None:
@@ -58,11 +58,11 @@ def flush_events(run_scope: Any) -> None:
         target[0].flush()
 
 
-def emit_dialog_opened(
+def emit_prompt_opened(
     run_scope: Any,
     *,
-    dialog_id: UUID,
-    dialog_type: str,
+    prompt_id: UUID,
+    prompt_type: str,
     title: str,
     message: str,
     step_name: str | None = None,
@@ -73,7 +73,7 @@ def emit_dialog_opened(
     suggestions: list[str] | None = None,
     flush: bool = False,
 ) -> None:
-    """Emit ``DialogOpened`` into the run's event log, else the session's.
+    """Emit ``PromptOpened`` into the run's event log, else the session's.
 
     *flush* makes it visible to other processes at once (a question another process may
     answer, Y218 (107))."""
@@ -82,11 +82,11 @@ def emit_dialog_opened(
         return
     event_log, session_id, run_id = target
     event_log.emit(
-        DialogOpened(
+        PromptOpened(
             session_id=session_id,
             run_id=run_id,
-            dialog_id=dialog_id,
-            dialog_type=dialog_type,
+            prompt_id=prompt_id,
+            prompt_type=prompt_type,
             title=title,
             message=message,
             step_name=step_name,
@@ -101,18 +101,18 @@ def emit_dialog_opened(
         flush_events(run_scope)
 
 
-def emit_dialog_responded(
+def emit_prompt_answered(
     run_scope: Any,
     *,
-    dialog_id: UUID,
-    dialog_type: str,
+    prompt_id: UUID,
+    prompt_type: str,
     response_type: str,
     duration_seconds: float,
     value: str | None = None,
     choice: int | None = None,
     flush: bool = False,
 ) -> None:
-    """Emit ``DialogResponded`` into the run's event log, else the session's.
+    """Emit ``PromptAnswered`` into the run's event log, else the session's.
 
     *flush* makes it visible to other processes at once, so an answered question closes for
     every answerer without waiting for the run's next flush (Y218 (107))."""
@@ -121,11 +121,11 @@ def emit_dialog_responded(
         return
     event_log, session_id, run_id = target
     event_log.emit(
-        DialogResponded(
+        PromptAnswered(
             session_id=session_id,
             run_id=run_id,
-            dialog_id=dialog_id,
-            dialog_type=dialog_type,
+            prompt_id=prompt_id,
+            prompt_type=prompt_type,
             response_type=response_type,
             duration_seconds=duration_seconds,
             value=value,

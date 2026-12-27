@@ -24,7 +24,7 @@ from testerkit.ui.shared.components import (
     status_chip_classes,
     subscribe_with_refresh,
 )
-from testerkit.ui.shared.layout import create_layout, get_dialog_counts_by_run
+from testerkit.ui.shared.layout import create_layout, get_prompt_counts_by_run
 from testerkit.ui.shared.services import (
     count_recent_runs,
     get_recent_runs,
@@ -98,7 +98,7 @@ async def results_page() -> None:
             offset = (page - 1) * per_page
             rows = get_recent_runs(limit=per_page, offset=offset, include_incomplete=True)
             total = count_recent_runs(include_incomplete=True)
-            counts = get_dialog_counts_by_run()
+            counts = get_prompt_counts_by_run()
             return [_row_for_run(r, counts) for r in rows], total
 
         async def refresh() -> None:
@@ -175,30 +175,30 @@ async def results_page() -> None:
         except (ConfigError, FlightQueryError, OSError, RuntimeError) as exc:
             logger.warning("Live updates unavailable: %s", exc)
 
-        def _patch_dialog_counts() -> None:
-            """Update each row's ``dialog_count`` in place every 1 s.
+        def _patch_prompt_counts() -> None:
+            """Update each row's ``prompt_count`` in place every 1 s.
 
             Matches the sidebar Active Tests refresh cadence so the
             row-level bell badge stays in sync with the global tray
             without re-running the parquet query. Cheap — only the
-            ``dialog_count`` field changes; q-table re-renders only
+            ``prompt_count`` field changes; q-table re-renders only
             the Outcome cell's bell span.
             """
             table = state.get("table")
             if table is None:
                 return
-            counts = get_dialog_counts_by_run()
+            counts = get_prompt_counts_by_run()
             changed = False
             for row in table.rows:
                 rid = row.get("full_run_id") or ""
                 new_count = counts.get(rid, 0)
-                if row.get("dialog_count") != new_count:
-                    row["dialog_count"] = new_count
+                if row.get("prompt_count") != new_count:
+                    row["prompt_count"] = new_count
                     changed = True
             if changed:
                 table.update()
 
-        ui.timer(1.0, _patch_dialog_counts)
+        ui.timer(1.0, _patch_prompt_counts)
 
 
 def _old_data_banner_lines(refused: RefusedRunFiles, where: str) -> list[str]:
@@ -308,7 +308,7 @@ def _render_stats(slot: ui.column, runs: list, total: int) -> None:
                 stat_card(last_started, "Latest")
 
 
-def _row_for_run(r: Any, dialog_count_by_run: dict[str, int]) -> dict[str, Any]:
+def _row_for_run(r: Any, prompt_count_by_run: dict[str, int]) -> dict[str, Any]:
     status = display_status(
         started_at=r.started_at,
         ended_at=r.ended_at,
@@ -329,9 +329,9 @@ def _row_for_run(r: Any, dialog_count_by_run: dict[str, int]) -> dict[str, Any]:
         "steps": r.total_steps,
         "measurements": r.total_measurements,
         # Bell + amber count badge render in the Outcome cell when
-        # this run has 1+ pending operator dialogs. ``with_dialog_
+        # this run has 1+ pending operator prompts. ``with_prompt_
         # badge=True`` on attach_status_chip(...) below reads this.
-        "dialog_count": dialog_count_by_run.get(run_id, 0),
+        "prompt_count": prompt_count_by_run.get(run_id, 0),
     }
 
 
@@ -374,5 +374,5 @@ def _build_table(
         total_rows=total,
         fetch_page=fetch_page,
     )
-    attach_status_chip(table, "outcome", with_dialog_badge=True)
+    attach_status_chip(table, "outcome", with_prompt_badge=True)
     return table

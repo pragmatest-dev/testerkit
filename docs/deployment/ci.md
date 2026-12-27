@@ -22,7 +22,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: testerkit validate
-      - run: pytest -v --mock-instruments --auto-confirm --test-phase development
+      - run: pytest -v --mock-instruments --use-auto-answers --test-phase development
 ```
 
 On another CI server, use the last three commands.
@@ -49,16 +49,16 @@ A [prompt](../tests/prompts.md) is a question to the operator. CI servers such a
 prompt: the prompt 'Pick a fixture variant' has no timeout_seconds and CI is set, so nothing would answer it
 ```
 
-`--auto-confirm` confirms plain messages. Any other prompt needs a [written answer](../tests/automatic-answers.md#written-answers) in the sequence.
+`--use-auto-answers` confirms plain messages. Any other prompt needs an [auto answer](../tests/automatic-answers.md#an-auto-answer-for-each-prompt) in the sequence.
 
 ## Phase
 
-A [phase](../profiles/phases.md) is the stage of testing the product is in. Mocks and automatic answers are allowed only in `development`. If your default profile has another phase, such as `production`, the run doesn't start. The message has a line for each problem, such as:
+A [phase](../profiles/phases.md) is the stage of testing the product is in. Mocks and auto answers are allowed only in `development`. If your default profile has another phase, such as `production`, the run doesn't start. The message has a line for each problem, such as:
 
 ```text
 ERROR: phase 'production': the run does not start:
   - mock instruments are on (--mock-instruments, on the command line or in addopts). Fix: turn them off for this run
-  - auto-confirm is on. Fix: drop --auto-confirm / TESTERKIT_AUTO_CONFIRM / the profile's auto_confirm
+  - auto answers are on. Fix: drop --use-auto-answers / TESTERKIT_USE_AUTO_ANSWERS / the profile's use_auto_answers
 ```
 
 `--test-phase development` keeps the profile's limits and saves the run as `development`.
