@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
-from nicegui import ui
+from nicegui import Client, ui
 from nicegui.testing.user_simulation import user_simulation
 
+from testerkit.ui.editor import page as editor_page
 from testerkit.ui.editor.page import open_page
 from testerkit.ui.pages.stations import editor
 from testerkit.ui.shared.layout import create_layout
@@ -54,3 +56,26 @@ async def test_kind_and_menu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         assert _marked(user) == []
         await user.open("/resultsx")  # the same first letters, another page
         assert _marked(user) == []
+
+
+@pytest.mark.asyncio
+async def test_a_page_nobody_opens_does_not_wait_forever(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A link preview or curl fetches the page and never connects."""
+    (tmp_path / "stations").mkdir()
+    (tmp_path / "stations/bench.yaml").write_text("name: Bench\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(editor_page, "_CONNECTS_WITHIN", 0.05, raising=False)
+
+    async def station() -> None:
+        await open_page(editor.StationEditorPage("bench", tmp_path, "", ""))
+
+    async with user_simulation(root=lambda: None) as user:
+        ui.page("/edit")(station)
+        before = set(Client.instances)
+        response = await user.http_client.get("/edit")
+        assert response.status_code == 200
+        assert set(Client.instances) - before
+        await asyncio.sleep(0.5)
+        assert not set(Client.instances) - before

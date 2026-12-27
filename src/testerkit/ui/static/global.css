@@ -148,7 +148,7 @@ body {
 }
 .testerkit-reading-line {
   display: grid; grid-template-columns: 16px minmax(0, 1fr) 60px minmax(82px, auto); gap: 6px;
-  align-items: center; height: 36px; padding: 0 8px; cursor: pointer; color: #15803d;
+  align-items: center; height: 36px; padding: 0 8px; cursor: pointer;
 }
 .testerkit-reading-under { padding-left: 18px; }
 .testerkit-reading-line > span { color: var(--color-text); }

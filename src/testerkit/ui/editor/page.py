@@ -37,6 +37,8 @@ from testerkit.ui.editor.references import unsaved_users, wire_key
 from testerkit.ui.editor.values import Refused, some
 from testerkit.ui.shared.components import config_error_card, push_url_state
 
+# Seconds; a link preview or curl fetches a page and never connects.
+_CONNECTS_WITHIN = 30
 _WAIT = "Saving. Nothing can be changed until it is done."
 _ICONS = ("part", "fixture", "station", "instrument", "asset", "sequence")
 # Enter goes to the same cell of the next row, and stays where there is none.
@@ -933,7 +935,7 @@ async def open_page(page: EditorPage, *, created: bool = False) -> None:
     """
     page.on_disk = page.disk_ids()
     page.build(sorted({*page.on_disk, page.id} - {""}))
-    await ui.context.client.connected()
+    await ui.context.client.connected(timeout=_CONNECTS_WITHIN)
     page.ws = workspace = session.workspace(page.root)
     read = [str(path.resolve()) for path in workspace.reread()]
     fresh = not workspace.changed()

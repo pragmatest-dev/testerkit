@@ -85,7 +85,7 @@ The **Measurements** tab lists the readings and limits without the conditions.
 
 ## Unfinished runs
 
-A run that hasn't ended is listed as `RUNNING`. `testerkit show` already prints its finished steps, and `never_ran` for the one that is running and those still to come.
+A run that hasn't ended is listed as `RUNNING`. `testerkit show` already prints its finished steps, `running` for the one that is running, and `never_ran` for those still to come.
 
 A run whose process was killed also stays `RUNNING` until TesterKit [saves it as `aborted`](../runs/runs.md#run-end).
 

@@ -522,7 +522,7 @@ def test_a_running_run_and_step_say_running(tmp_path, monkeypatch):
     ]
     monkeypatch.setattr(StepsQuery, "list_for_run", lambda *_a, **_k: rows)
     monkeypatch.setattr(StepsQuery, "list_vectors_for_run", lambda *_a, **_k: [])
-    notes = core._load_step_notes("r", str(resolve_data_dir()))
+    notes = core._load_step_notes("r", str(resolve_data_dir()), run_ended=False)
     assert [n["outcome"] for n in notes] == ["running", "never_ran"]
 
     data = ReportData(run_id="r", started_at=started.isoformat(), step_notes=notes)
