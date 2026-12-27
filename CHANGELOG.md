@@ -58,7 +58,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 - `last_n` (`testerkit channels --last-n`, HTTP and MCP too) gives the newest samples when a group of samples shares one time, and as many as asked for when that many exist ([#277](https://github.com/pragmatest-dev/testerkit/issues/277)).
 - With `max_hz`, `channels.live` and `channels.window` also deliver the last samples of a recording ([#136](https://github.com/pragmatest-dev/testerkit/issues/136)).
-- With `files.backend` elsewhere, a second file of the same name gets `_2` and no longer replaces the first; no empty folders are left under `files/` ([#193](https://github.com/pragmatest-dev/testerkit/issues/193)).
+- **Breaking:** with `files.backend` elsewhere, a second file of the same name gets `_2` and no longer replaces the first; no empty folders are left under `files/` ([#193](https://github.com/pragmatest-dev/testerkit/issues/193)).
 - `pytest` uses the `channels:` settings of `testerkit.yaml` ([#266](https://github.com/pragmatest-dev/testerkit/issues/266)).
 - A running run's measurements show their inputs and outputs, as after the run. A step that a crash cut off now also keeps in the saved results what it had recorded ([#210](https://github.com/pragmatest-dev/testerkit/issues/210)).
 - The table on a channel's page follows new samples ([#209](https://github.com/pragmatest-dev/testerkit/issues/209)).
