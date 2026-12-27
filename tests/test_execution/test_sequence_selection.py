@@ -569,3 +569,65 @@ def test_a_step_id_that_cannot_be_run_says_why(
     monkeypatch.setenv(INLINE_SEQUENCE_ENV, str(pytester.path / "sequences" / "callee.yaml"))
     result = pytester.runpytest(other, "--collect-only")
     assert f"an inline sequence cannot be combined with {other}" in result.stderr.str()
+
+
+@pytest.mark.parametrize("other", ["assert True", "assert False"])
+def test_last_failed_runs_the_failed_vector_of_a_swept_step(
+    pytester: pytest.Pytester, other: str
+) -> None:
+    write_project(
+        pytester,
+        """
+steps:
+  - name: swept
+    test: tests/test_rail.py::test_swept
+    sweeps:
+      - {load: [1, 2]}
+  - name: plain
+    test: tests/test_rail.py::test_plain
+""",
+        test_src=(
+            f"def test_swept(load):\n    assert load != 2\n\n\ndef test_plain():\n    {other}\n"
+        ),
+    )
+    run_pytest(pytester, "--sequence", "buck", "-p", "cacheprovider")
+    again = run_pytest(pytester, "--sequence", "buck", "-p", "cacheprovider", "--lf", "-v")
+    out = again.stdout.str()
+    assert "swept[load=2] FAILED" in out, out
+    assert "swept[load=1] PASSED" not in out, out
+    failures = 1 + (other == "assert False")
+    again.assert_outcomes(failed=failures, deselected=3 - failures)
+
+
+def test_k_finds_a_step_by_the_name_of_its_test(pytester: pytest.Pytester) -> None:
+    write_narrowable(pytester)
+    result = run_pytest(pytester, "--sequence", "buck", "-k", "test_other", "-v")
+    result.assert_outcomes(passed=1, deselected=2)
+    result.stdout.fnmatch_lines(["*sequences/buck.yaml::other PASSED*"])
+
+
+@pytest.mark.parametrize(
+    ("args", "chosen"),
+    [(["-k", "nothing"], "-k nothing"), (["tests/test_extra.py"], "tests/test_extra.py")],
+)
+def test_a_choice_that_leaves_no_step_says_which_steps_exist(
+    pytester: pytest.Pytester, args: list[str], chosen: str
+) -> None:
+    write_narrowable(pytester)
+    (pytester.path / "tests" / "test_extra.py").write_text(TEST_OTHER)
+    result = run_pytest(pytester, "--sequence", "buck", *args)
+    result.assert_outcomes(deselected=3)
+    result.stdout.fnmatch_lines(
+        [f"sequence 'buck': `{chosen}` leaves none of its steps, which are rail_a, rail_b, other.*"]
+    )
+
+
+def test_a_named_test_outside_the_sequence_is_pointed_to_no_sequence(
+    pytester: pytest.Pytester,
+) -> None:
+    write_narrowable(pytester)
+    (pytester.path / "tests" / "test_extra.py").write_text(TEST_OTHER)
+    unused = run_pytest(pytester, "--sequence", "buck", "tests/test_extra.py")
+    assert "--no-sequence" in unused.stdout.str(), unused.stdout.str()
+    by_name = run_pytest(pytester, "--sequence", "buck", "-k", "nothing")
+    assert "--no-sequence" not in by_name.stdout.str(), by_name.stdout.str()

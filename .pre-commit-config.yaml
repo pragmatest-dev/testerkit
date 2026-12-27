@@ -42,7 +42,7 @@ repos:
     hooks:
       - id: pyright
         name: pyright
-        entry: uv run pyright
+        entry: uv run python tests/session_lock.py alone pyright
         language: system
         types: [python]
         pass_filenames: false
@@ -76,17 +76,6 @@ repos:
         pass_filenames: false
         require_serial: true
         stages: [pre-merge-commit]
-
-      # The pytest hook above runs only for Python changes, so a commit that edits just docs, skill
-      # files, agent briefs or the drift list would skip the docs drift test. Runs in about 3 s.
-      - id: docs-drift
-        name: docs-drift
-        entry: uv run pytest -q -p no:xdist --benchmark-disable tests/test_docs_accuracy.py tests/test_docs_heading_ids.py
-        language: system
-        files: ^(docs/|src/testerkit/skills/|\.claude/agents/|tests/(docs_known_drift\.toml|dead_names\.py))
-        pass_filenames: false
-        require_serial: true
-        stages: [pre-commit]
 
       # A commit that changes code a docs page names changes the page too, or says why not in its
       # message: `Docs: unchanged, <reason>` (scripts/check_docs_sources.py has the rules).

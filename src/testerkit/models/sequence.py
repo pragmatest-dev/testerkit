@@ -810,22 +810,49 @@ def _model_at(annotation: Any, path: list[str]) -> type[BaseModel] | None:
     return next((model for arg in args if (model := _model_at(arg, path))), None)
 
 
-def _unknown_key_fix(kind: str, path: list[str]) -> str:
-    """The fix for the unknown key at *path* in a *kind* step: the nearest key and every key
-    its own entry (the step, or ``retry:``, a limit, a prompt in it) takes."""
+def _unknown_key_fix(root: type[BaseModel], what: str, path: list[str]) -> str:
+    """The fix for the unknown key at *path* under *root*, which is *what* (``a test step``):
+    the nearest key and every key its own entry (*what*, or ``retry:``, a limit, a prompt
+    in it) takes."""
     *parent, key = path
     fix = f"remove `{key}:` (or fix its spelling)"
-    model = _model_at(_STEP_CLASSES[kind], parent)
+    model = _model_at(root, parent)
     if model is None:
         return fix
-    allowed = [name for name, field in model.model_fields.items() if not field.exclude]
-    article = "an" if kind[0] in "aeiou" else "a"
-    owner = f"`{'.'.join(parent)}:`" if parent else f"{article} {kind} step"
+    allowed = [
+        word
+        for name, field in model.model_fields.items()
+        if not field.exclude
+        for word in (
+            field.validation_alias.choices
+            if isinstance(field.validation_alias, AliasChoices)
+            else [name]
+        )
+        if isinstance(word, str)
+    ]
+    owner = f"`{'.'.join(parent)}:`" if parent else what
     hint = did_you_mean(key, allowed)
     return (
         (f"did you mean {hint!r}? " if hint else "")
         + f"{fix}; {owner} takes: "
         + ", ".join(f"`{name}`" for name in allowed)
+    )
+
+
+def unknown_key_error(exc: ValidationError, root: type[BaseModel], what: str) -> ConfigError | None:
+    """The error for an unknown key in a file's own entries, with the keys that are allowed
+    there; ``None`` when *exc* opens with something else, or a validator says more."""
+    errors = exc.errors()
+    if errors[0]["type"] != "extra_forbidden" or any(
+        isinstance(e.get("ctx", {}).get("error"), ConfigError) for e in errors
+    ):
+        return None
+    loc = [str(part) for part in errors[0]["loc"]]
+    more = len(errors) - 1
+    return ConfigError(
+        problem=errors[0]["msg"] + (f" (and {more} more)" if more else ""),
+        field=".".join(loc),
+        fix=_unknown_key_fix(root, what, loc),
     )
 
 
@@ -859,7 +886,8 @@ def _step_error(exc: ValidationError, steps: Any) -> ConfigError:
     problem = error["msg"].removeprefix("Value error, ")
     fix = "correct the value"
     if error["type"] == "extra_forbidden" and kind is not None:
-        fix = _unknown_key_fix(kind, loc[1:])
+        article = "an" if kind[0] in "aeiou" else "a"
+        fix = _unknown_key_fix(_STEP_CLASSES[kind], f"{article} {kind} step", loc[1:])
     elif error["type"] == "missing":
         fix = f"add `{loc[-1]}:`"
     return ConfigError(problem=problem, field=".".join(loc), fix=fix)
@@ -1059,6 +1087,11 @@ class SequenceConfig(Clearable):
         token = _LIST_WORD.set(given or "steps")
         try:
             sequence = handler(data)
+        except ValidationError as exc:
+            error = unknown_key_error(exc, cls, "a sequence")
+            if error is None:
+                raise
+            raise error from exc
         finally:
             _LIST_WORD.reset(token)
         if given:

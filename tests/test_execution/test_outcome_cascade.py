@@ -28,7 +28,7 @@ import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
-from tests.test_execution.inner_run import run_file
+from tests.test_execution.inner_run import run_file, run_inner
 
 pytest_plugins = ["pytester"]
 
@@ -155,3 +155,69 @@ class TestOutcomeCascade:
             ("test_fails", "failed", "failed"),
             ("test_passes", "passed", "failed"),
         ], outcomes
+
+
+def test_a_unittest_testcase_is_recorded_as_pytest_reports_it(pytester: pytest.Pytester) -> None:
+    """A ``TestCase`` keeps its failure from the call; the step and the run still get it."""
+    result, recorded = run_inner(
+        pytester,
+        textwrap.dedent(
+            """
+            import unittest
+
+            class TestBoard(unittest.TestCase):
+                def test_failed(self):
+                    self.assertEqual(1, 2)
+
+                def test_errored(self):
+                    raise RuntimeError("supply did not answer")
+
+                def test_skipped(self):
+                    self.skipTest("no supply fitted")
+
+                @unittest.expectedFailure
+                def test_expected(self):
+                    self.assertEqual(1, 2)
+
+                def test_ok(self):
+                    pass
+            """
+        ),
+    )
+    result.assert_outcomes(failed=2, skipped=1, passed=1, xfailed=1)
+    steps = dict(recorded.steps)
+    assert steps["test_failed"] == "failed"
+    assert steps["test_errored"] == "errored"
+    assert steps["test_skipped"] == "skipped"
+    assert steps["test_expected"] == "passed"
+    assert steps["test_ok"] == "done"
+    assert recorded.run_outcome == "errored"
+    messages = {step.name: step.message for step in recorded._run.steps}
+    assert "1 != 2" in messages["test_failed"]
+    assert "supply did not answer" in messages["test_errored"]
+    assert messages["test_skipped"] == "no supply fitted"
+
+
+def test_a_stop_at_a_prompt_inside_a_testcase_stops_the_run(pytester: pytest.Pytester) -> None:
+    result, recorded = run_inner(
+        pytester,
+        textwrap.dedent(
+            """
+            import unittest
+
+            from testerkit.prompts.core import PromptStoppedError
+
+            class TestBoard(unittest.TestCase):
+                def test_a_stopped(self):
+                    raise PromptStoppedError("operator pressed Stop")
+
+                def test_b_after(self):
+                    pass
+            """
+        ),
+    )
+    result.stdout.fnmatch_lines(["*stopped at a prompt: operator pressed Stop*"])
+    steps = dict(recorded.steps)
+    assert steps["test_a_stopped"] == "terminated"
+    assert steps.get("test_b_after") != "done", steps
+    assert recorded.run_outcome == "terminated"

@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 _spec = importlib.util.spec_from_file_location(
     "commit_tests", Path(__file__).parents[1] / "scripts" / "commit_tests.py"
 )
@@ -19,9 +21,111 @@ _TESTS = {
 }
 
 
-def test_a_changed_module_runs_the_tests_that_name_it_either_way() -> None:
-    chosen = commit_tests.chosen_tests(["src/testerkit/data/run_store.py"], _TESTS)
-    assert chosen == ["tests/test_pkg.py", "tests/test_store.py"]
+_MODULE: str = '''"""Runs."""
+
+LIMIT = 3
+
+
+def save(run):
+    return _write(run)
+
+
+def load(run):
+    return run
+
+
+def _write(run):
+    return _path(run)
+
+
+def _path(run):
+    return run
+
+
+class RunStore:
+    """All runs."""
+
+    root: str
+
+    def __init__(self):
+        self.root = "x"
+
+    def close(self):
+        return None
+'''
+
+
+def _line(text: str) -> int:
+    return _MODULE.splitlines().index(text) + 1
+
+
+@pytest.mark.parametrize(
+    ("line", "names"),
+    [
+        ("LIMIT = 3", {"LIMIT"}),
+        ("def load(run):", {"load"}),
+        ("    return _path(run)", {"_write", "save"}),  # private: also what uses it
+        ("def _path(run):", {"_path", "_write", "save"}),
+        ("        return None", {"close"}),
+        ("    root: str", {"root"}),
+        ('        self.root = "x"', {"RunStore"}),
+        ('    """All runs."""', {"RunStore"}),
+        ('"""Runs."""', set()),
+    ],
+)
+def test_changed_names_are_the_code_the_lines_belong_to(line: str, names: set[str]) -> None:
+    assert commit_tests.changed_names(_MODULE, {_line(line)}) == names
+
+
+def _chosen(changed: list[str], tests: dict[str, str], names: set[str]) -> list[str]:
+    return commit_tests.chosen_tests(changed, tests, lambda _path: names)
+
+
+def test_changed_code_runs_the_tests_that_name_it() -> None:
+    tests = {
+        "tests/test_a.py": "from testerkit.data.run_store import RunStore\nRunStore().close()\n",
+        "tests/test_b.py": "from testerkit.data.run_store import RunStore\nRunStore().load()\n",
+        "tests/test_c.py": "def close(): ...\n",
+    }
+    path = "src/testerkit/data/run_store.py"
+    assert _chosen([path], tests, {"close"}) == ["tests/test_a.py"]
+
+
+def test_code_no_test_names_runs_the_tests_named_after_the_module() -> None:
+    named = "from testerkit.data.run_store import RunStore\n"
+    tests = {"tests/test_run_store_close.py": named, "tests/test_other.py": named}
+    path = "src/testerkit/data/run_store.py"
+    assert _chosen([path], tests, {"_hidden"}) == ["tests/test_run_store_close.py"]
+
+
+def test_code_no_test_names_in_a_module_without_its_own_tests_runs_all_that_name_the_module() -> (
+    None
+):
+    assert _chosen(["src/testerkit/data/run_store.py"], _TESTS, set()) == [
+        "tests/test_pkg.py",
+        "tests/test_store.py",
+    ]
+
+
+def test_the_changed_names_come_from_the_staged_change(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A deleted function counts as well as a new one."""
+    path = "src/testerkit/runs.py"
+    answers = {
+        ("show", f"HEAD:{path}"): "def gone():\n    return 1\n\n\ndef kept():\n    return 3\n",
+        ("show", f":{path}"): "def kept():\n    return 3\n\n\ndef added():\n    return 2\n",
+        ("diff", "--cached", "-U0", "HEAD", "--", path): (
+            "--- a/src/testerkit/runs.py\n+++ b/src/testerkit/runs.py\n"
+            "@@ -1,4 +0,0 @@\n-def gone():\n-    return 1\n-\n-\n"
+            "@@ -6,0 +3,4 @@ def kept():\n+\n+\n+def added():\n+    return 2\n"
+        ),
+    }
+    monkeypatch.setattr(commit_tests, "_git", lambda *args: answers[args])
+    tests = {
+        f"tests/test_{name}.py": f"from testerkit.runs import {name}\n"
+        for name in ("gone", "kept", "added")
+    }
+    chosen = commit_tests.chosen_tests([path], tests)
+    assert chosen == ["tests/test_added.py", "tests/test_gone.py"]
 
 
 def test_a_changed_test_file_runs_itself() -> None:
@@ -51,13 +155,14 @@ def test_a_changed_script_runs_the_tests_that_name_its_file() -> None:
 
 
 def test_a_changed_page_skill_or_agent_brief_runs_the_docs_test() -> None:
-    tests = {**_TESTS, commit_tests.DOCS_TEST: "the docs test\n"}
+    tests = {**_TESTS, **dict.fromkeys(commit_tests.DOCS_TESTS, "a docs test\n")}
     for path in (
         "docs/limits/limits.md",
         "src/testerkit/skills/testerkit-profiles/SKILL.md",
         ".claude/agents/docs-writer.md",
+        "tests/dead_names.py",
     ):
-        assert commit_tests.chosen_tests([path], tests) == [commit_tests.DOCS_TEST]
+        assert commit_tests.chosen_tests([path], tests) == sorted(commit_tests.DOCS_TESTS)
 
 
 def test_a_change_no_test_names_runs_nothing() -> None:

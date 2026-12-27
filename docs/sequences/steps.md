@@ -82,7 +82,14 @@ sequences/power_board.yaml: steps.rail_3v3.test: step 'rail_3v3' runs 'tests/tes
   Fix: use `path/to/file.py::function` or `package.module::function`
 ```
 
-**Name a method, not only its class.** A step with `TestIdle` alone runs none of its tests, and pytest still shows it as passed. The saved outcome is `done`, which means that nothing was judged.
+**Name a method, not only its class.** A step with `TestIdle` alone is refused before the first step, and `testerkit validate` reports it too. A step can't name a method of a class inside another class: move the inner class to the top of the file.
+
+**For now, don't name a method of a `unittest.TestCase` class in a step.** In a sequence its `setUp` doesn't run, and `skipTest` and `@unittest.skip` are saved as `errored`. Write the test as a function, or as a method of a plain class.
+
+```text
+sequences/power_board.yaml: steps.idle.test: step 'idle' runs 'tests/test_power_board.py::TestIdle', which does not resolve (tests/test_power_board.py::TestIdle is a class, not a test)
+  Fix: name one test of the class, as in `tests/test_power_board.py::TestIdle::test_idle_current`
+```
 
 ## Step settings
 

@@ -76,7 +76,8 @@ def test_k_matches_the_step_name_not_the_test_file_or_its_folder(
 ) -> None:
     """The module and folder nodes add no ``-k`` names: narrowing reads as before."""
     write_project(pytester, SEQUENCE)
-    result = run_pytest(pytester, "--sequence", "buck", "-k", "tests or test_rail")
+    # The test's own name is a ``-k`` name (#157); its file and folder are not.
+    result = run_pytest(pytester, "--sequence", "buck", "-k", "tests or test_rail.py")
     result.assert_outcomes(deselected=1)
 
 

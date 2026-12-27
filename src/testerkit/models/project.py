@@ -7,7 +7,15 @@ from __future__ import annotations
 
 from typing import Any, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.models.data_options import ChannelOptions, FileOptions, SessionOptions, StreamTuning
@@ -25,6 +33,7 @@ from testerkit.models.sequence import (
     check_marks,
     reject_propagate,
     reject_timeout_key,
+    unknown_key_error,
 )
 from testerkit.models.test_config import (
     MockEntry,
@@ -295,6 +304,19 @@ class ProfileConfig(Clearable):
             for key, entry in steps.items():
                 _check_step_fields(entry, str(key))
         return data
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _say_which_keys(
+        cls, data: Any, handler: ModelWrapValidatorHandler[ProfileConfig]
+    ) -> ProfileConfig:
+        try:
+            return handler(data)
+        except ValidationError as exc:
+            error = unknown_key_error(exc, cls, "a profile")
+            if error is None:
+                raise
+            raise error from exc
 
     @model_validator(mode="after")
     def _check_needs_sequence(self) -> ProfileConfig:

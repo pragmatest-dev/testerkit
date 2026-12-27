@@ -960,7 +960,7 @@ def plan_step(
             else check_when_names(
                 step.name,
                 effective.entry.limits,
-                [{**values, **row} for row in rows],
+                [{**values, **params, **row} for row in rows],
                 file,
                 params,
                 parts=parts,
@@ -1001,7 +1001,7 @@ def plan_prompt_step(
             check_when_names(
                 step.name,
                 {step.name: step.prompt.limit},
-                [{**values, **row} for row in rows],
+                [{**values, **params, **row} for row in rows],
                 file,
                 params,
                 parts=parts,
@@ -1395,7 +1395,11 @@ def check_sequence(
                         problem=(
                             f"step {step.name!r} runs {step.test!r}, which does not resolve ({exc})"
                         ),
-                        fix="use `path/to/file.py::function` or `package.module::function`",
+                        fix=getattr(
+                            exc,
+                            "fix",
+                            "use `path/to/file.py::function` or `package.module::function`",
+                        ),
                     ) from exc
             all_read = all_read and not code.partial
             vectors = []
