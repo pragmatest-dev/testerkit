@@ -67,4 +67,4 @@ session. It never goes back. Once promoted, every number is saved as a float. A 
 hold exactly is refused, never rounded. For single values and arrays; files already written keep their
 type. Another type still gives an error, also inside a record. *Why:* refusing the float lost every later
 reading of an instrument whose first one happened to be whole, with a single warning. *Completes Y237,
-which left this open.* Not built yet: #301.
+which left this open.*

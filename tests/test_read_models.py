@@ -749,14 +749,14 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
     "steps": "2e6333132f9c8fd48c1445e509de608811562b3a6c014a65c63f649a5c8a114d",
     "vectors": "00cf91160fd8b65591abb6807892f5ab5cfdfb8e3dc8e4e42039bf8f086898a0",
     "measurements": "8bd4a8912b135ef1437e12422e9f72ded196eb3ca5b2bdadc9f082d73b4a7974",
-    "inputs": "d0559d3ee7d9b58c764fbfebec0273c9ae8185766673c3178513a3f65788dde1",
-    "outputs": "fb03a4d556be5270eb6c355c2b0303159f67be36b22edd6e84180808f55f4ab2",
-    "measurements_slim": "666910b369ea17ae6aed7991d1600143faae30fde43915e4c7d8a4c5134ddfbb",
+    "inputs": "66e2168b86b1a00e6e4b29f0156e3cd85d84e08c8c78eccca19eb166ccf64302",
+    "outputs": "a677aa05be7201a557665500a678ccebb1fb0559ba78fba06e299a46f6f8dc80",
+    "measurements_slim": "3eb42ba63836ecc28345b79e85e8fd6ab9a55879c9b9b54e42f019bbbf485952",
     "runs_slim": "247c472e94b9ec6aba78e947bf9618463b0fffc30cfac97deef3fb11c0b5daa9",
     "steps_slim": "91511aca0aa3ad941c56c6748c8105fe46a18fca8e09cd9accdddf445ea57cfd",
     "steps_catalog": "5ad3715084fadac75d5f2296475d77776c8f1786f143f199f1d74a11763b2544",
-    "inputs_catalog": "18ef2d8c5042729e0c205791d71b4aee025eefdab207195de549538b5cfe362a",
-    "outputs_catalog": "dc76fc27c65380325c583e0f2acf387201bdab42cb125a91143d9fb942f5f96e",
+    "inputs_catalog": "e39ae65fda0784f3f63263d817d2affe42fbf8881347ff1177bc6ce783d5c2d8",
+    "outputs_catalog": "9c5d54ae3b336236a663001c00a087db26ffc0a42775dca1064b4fe4c84ac8e0",
     "runs_catalog": "90c51e8cf642126320027bb82ab7146ecf6c4d5410b68622ee62ef0e1406ae59",
 }
 # D28 P1b: the two run fields `station_utc_offset_minutes` and `station_timezone` joined the
@@ -800,6 +800,13 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 # input_sets_catalog 23819abb..., measurements_run_summary 7fbe4cd4...). Each forks its server
 # store (`X__{fp8}`).
 
+# The shared SELECT of the input / output entries reads the source `stand_in` of older run files as
+# `auto_answer` (Y272), so every model that selects those entries moved on purpose; the pins above
+# and below were updated with it (before: inputs d0559d3e..., outputs fb03a4d5...,
+# measurements_slim 666910b3..., inputs_catalog 18ef2d8c..., outputs_catalog dc76fc27...,
+# input_sets_catalog de642649..., measurements_run_summary a7407c09...). Each forks its server
+# store (`X__{fp8}`). Only `inputs` and `outputs` can hold other rows than before.
+
 # Phase D (data epoch): the run columns were renamed and nine added (`*_definition`,
 # `*_serial_number`, ...), so every model that reads run context moved on purpose; the pins
 # above and below were updated with it. Each forks its server store (`X__{fp8}`). The epoch
@@ -831,9 +838,9 @@ _MOVED_FINGERPRINTS: dict[str, str] = {
 # their `input_set_code`, is unchanged.
 # D28 P1's new models, pinned in full.
 _D28_MODELS: dict[str, str] = {
-    "measurements_run_summary": "a7407c09053cd94eb2b7690c90bedc035117aaa1107405d06582f52091045e4b",
+    "measurements_run_summary": "e264baf0850fb50316518b500944e3570d21429912426a4757ae044598d335d3",
     "measurements_day_summary": "8062d40b29937b748f150dbb4f808aefc402977e938ae061b1bd02ed5b712e01",
-    "input_sets_catalog": "de642649693d3484f96e119bf3d0eb44e0a2fa52a4eb048b985ed5d8d19620c7",
+    "input_sets_catalog": "f9b87a4415dcb29d043a94995ee2fb46e8367e3de21184535420946d93f485fe",
     "measurement_combinations_catalog": (
         "1008563710a239e1534e436a53d531bab6ca10c01ef5b8cd6e06d1c060e39e68"
     ),
