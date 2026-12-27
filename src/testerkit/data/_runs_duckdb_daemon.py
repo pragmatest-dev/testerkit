@@ -3592,7 +3592,7 @@ def daemon_run(runs_dir: Path) -> None:
         from testerkit.data.event_store import EventStore
 
         try:
-            es = EventStore(_data_dir=runs_dir.parent)
+            es = EventStore(_data_dir=runs_dir.parent, _start_daemon=False)
         except Exception as exc:  # noqa: BLE001
             logger.debug("EventStore open failed (will retry): %s", exc)
             return False

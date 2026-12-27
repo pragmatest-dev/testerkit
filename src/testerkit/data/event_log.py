@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+import psutil
 import pyarrow as pa
 
 from testerkit.data._daemon_lifecycle import _pid_alive
@@ -145,10 +146,17 @@ def _is_event_column(column: pa.Field) -> bool:
 
 def event_file_may_be_written(path: Path) -> bool:
     """Whether the writer of the event file ``path`` may still add to it: the process its
-    name carries is running and it has not started a later segment."""
+    name carries is running, is not a later one given the same id, and has not started a
+    later segment."""
     match = _EVENT_FILE_STEM.fullmatch(path.stem)
     if match is None or not _pid_alive(int(match["pid"])):
         return False
+    try:
+        # A writer starts before it writes: a process younger than the file is another one.
+        if psutil.Process(int(match["pid"])).create_time() > path.stat().st_mtime:
+            return False
+    except (psutil.Error, OSError):
+        pass  # not known: take the process for the writer
     later = int(match["segment"] or 0) + 1
     return not path.with_name(f"{match['stem']}_{later:04d}.arrow").exists()
 

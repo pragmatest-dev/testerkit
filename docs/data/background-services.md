@@ -17,9 +17,10 @@ After a test run, `testerkit daemon status` shows:
 ```text
 daemon     pid      alive  refs  location
 --------------------------------------------------------------------------------
-events     1632845  yes    1     grpc://127.0.0.1:34883
 runs       1633653  yes    0     grpc://127.0.0.1:38885
+events     1632845  yes    1     grpc://127.0.0.1:34883
 channels   1635378  yes    0     grpc://127.0.0.1:39061
+files      1635401  yes    0     grpc://127.0.0.1:41517
 ```
 
 - `pid` is the number of the process in the operating system.
@@ -29,24 +30,23 @@ channels   1635378  yes    0     grpc://127.0.0.1:39061
 
 `-` or `no` under `alive` means that the service is not running. That is not a fault: it starts when something needs it.
 
-The files service is not in this list, and the commands below don't stop or restart it. It ends by itself, like the others.
-
 ## Start and stop
 
 A service starts when a program first needs it: `pytest`, a `testerkit` command or a script. `testerkit serve` starts all of them and keeps them running while it runs.
 
 A service ends by itself about five minutes after the last program that used it has ended. After an [upgrade](../deployment/upgrades.md), the first command of the new version replaces a service of the old one.
 
-To end the runs, events and channels services at once:
+To end all of them at once:
 
 ```bash
 testerkit daemon stop
 ```
 
 ```text
+[runs] stopped (pid 1633653)
 [events] stopped (pid 1632845)
-[runs] stopped (pid 1671829)
 [channels] stopped (pid 1635378)
+[files] stopped (pid 1635401)
 ```
 
 To stop one, name it: `testerkit daemon stop runs`. Your data stays on disk, and the next command starts the services it needs.

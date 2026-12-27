@@ -72,6 +72,12 @@ def acquire(events_dir: Path) -> str:
     )
 
 
+def acquire_running(events_dir: Path) -> str:
+    """:func:`acquire` for a service that reads events: it never starts the daemon, so that
+    stopping the events daemon leaves it stopped."""
+    return DuckDBDaemonManager(events_dir).acquire_running("events")
+
+
 def release(events_dir: Path) -> None:
     """Release our reference to the DuckDB daemon."""
     DuckDBDaemonManager(events_dir).release()

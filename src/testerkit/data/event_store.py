@@ -194,13 +194,16 @@ class EventStore:
             cls._shared[key] = cls(_data_dir=key)
         return cls._shared[key]
 
-    def __init__(self, *, _data_dir: Path | str | None = None) -> None:
+    def __init__(self, *, _data_dir: Path | str | None = None, _start_daemon: bool = True) -> None:
         self._data_dir = resolve_data_dir(_data_dir)
         self._events_dir = self._data_dir / "events"
         self._events_dir.mkdir(parents=True, exist_ok=True)
 
-        # Start daemon and get gRPC location for Flight queries
-        self._location = duckdb_manager.acquire(self._events_dir)
+        # Start daemon and get gRPC location for Flight queries. The runs daemon passes
+        # ``_start_daemon=False``: it only uses a daemon that is running, now and on reconnect.
+        acquire = duckdb_manager.acquire if _start_daemon else duckdb_manager.acquire_running
+        self._acquire = acquire
+        self._location = acquire(self._events_dir)
 
         # Capture as a local so the reacquire lambdas close over a Path, not
         # self — breaking the reference cycle that would prevent GC from
@@ -211,7 +214,7 @@ class EventStore:
         self._flight = FlightQueryClient(
             self._location,
             "events",
-            reacquire=lambda: duckdb_manager.acquire(_events_dir),
+            reacquire=lambda: acquire(_events_dir),
             label="EventStore",
         )
 
@@ -223,7 +226,7 @@ class EventStore:
             self._location,
             "events",
             "events",
-            reacquire=lambda: duckdb_manager.acquire(_events_dir),
+            reacquire=lambda: acquire(_events_dir),
         )
 
         # One writer per session this store has written to. ``_held`` are the sessions
@@ -851,7 +854,7 @@ class EventStore:
                     break
                 logger.debug("Event subscription dropped (will reconnect): %s", exc)
                 try:
-                    location = duckdb_manager.acquire(self._events_dir)
+                    location = self._acquire(self._events_dir)
                 except Exception as racq:  # noqa: BLE001 — keep old location, retry
                     logger.debug("Re-acquire events daemon failed: %s", racq)
                 self._watcher_stop.wait(timeout=backoff)

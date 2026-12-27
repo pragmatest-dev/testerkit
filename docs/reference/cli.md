@@ -910,7 +910,7 @@ Enroll this machine with a TesterKit cloud server.
 
 ### `testerkit daemon` (group)
 
-Manage TesterKit background daemons (events / runs / channels).
+Manage TesterKit background daemons (runs / events / channels / files).
 
 See [Background services](../data/background-services.md).
 
@@ -920,7 +920,7 @@ Restart selected daemons (SIGTERM the running process; respawn on next access).
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `TARGETS`... | `text` | Daemons to restart, such as runs, events or channels. |
+| `TARGETS`... | `text` | Daemons to restart, such as runs, events, channels or files. |
 | `--all` | `flag` | Restart every daemon under the project |
 
 #### `testerkit daemon status`
@@ -935,7 +935,7 @@ Stop selected daemons without respawning.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `TARGETS`... | `text` | Daemons to stop, such as runs, events or channels. |
+| `TARGETS`... | `text` | Daemons to stop, such as runs, events, channels or files. |
 | `--all` | `flag` | Stop every daemon under the project |
 
 ### `testerkit forward`
