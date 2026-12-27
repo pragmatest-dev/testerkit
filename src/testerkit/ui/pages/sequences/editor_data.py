@@ -825,6 +825,14 @@ def layer_chips(was: Row, now: Row) -> list[Chip]:
     return found
 
 
+def retry_entry(below: Sequence, step: str | None, value: str) -> dict[str, Any]:
+    """A ``retry:`` to write where none is stated yet. It replaces the whole of what holds
+    beneath, the test code's included, so the delay and the condition of that come along."""
+    held = below.retry_of(below.steps[step])[0] if step else as_map(below.all.get("retry"))
+    kept = {k: v for k, v in held.items() if k in ("delay", "when")}
+    return {"max_retries": int(value), **kept}
+
+
 def count_chip(
     count: StepVectors | None, *, loops: bool, pending: bool, broken: bool
 ) -> tuple[str, str] | None:
@@ -937,11 +945,19 @@ class Editor(SequenceSweepEdits, LimitEdits):
         path, own = self._at(step)
         said = _SAID.get(key, key.replace("_", " "))
         label = f"{step}: {said} changed" if step else f"{said.capitalize()} changed"
-        if value is None or value == "" or value == []:
+        stated = value == [] and step and key == "connections" and not self._same_without(step, key)
+        if not stated and (value is None or value == "" or value == []):
             if key in own:
                 self.commit(label, [self._remove((*path, key))])
         elif value != "null" and (key not in own or own[key] != value):
             self.commit(label, [self._set((*path, key), value)])
+
+    def _same_without(self, step: str, key: str) -> bool:
+        """Whether a run does the same with the step's ``key`` left out as with it empty: the
+        question a profile's tab asks of an entry, asked of the sequence over the test's code."""
+        below = profile_layer.Below(self.sequence.all, self.sequence.layers)
+        below.steps[step] = {k: v for k, v in self.sequence.steps[step].items() if k != key}
+        return profile_layer.is_same(below, {}, step, key, "", [])
 
     def retry(self, step: str | None, value: str) -> None:
         path, own = self._at(step)
@@ -949,7 +965,7 @@ class Editor(SequenceSweepEdits, LimitEdits):
         if not value:
             self.set(step, "retry", None)
         elif not isinstance(written, dict):
-            self.set(step, "retry", {"max_retries": int(value)})
+            self.set(step, "retry", retry_entry(self.sequence, step, value))
         elif written.get("max_retries", 0) != int(value):
             label = f"{step}: retry changed" if step else "Retry changed"
             self.commit(label, [self._set((*path, "retry", "max_retries"), int(value))])
@@ -1411,7 +1427,7 @@ class Editor(SequenceSweepEdits, LimitEdits):
             elif isinstance(written, dict):
                 edits.append(self._set((*path, "retry", "max_retries"), int(value)))
             else:
-                edits.append(self._set((*path, "retry"), {"max_retries": int(value)}))
+                edits.append(self._set((*path, "retry"), retry_entry(self.sequence, name, value)))
         said = f"Retry {'none' if value == '0' else value} on {count_text(len(code), 'step')}"
         if others := len(names) - len(code):
             said += f", {others} cannot be retried"

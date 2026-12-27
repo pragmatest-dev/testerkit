@@ -64,10 +64,10 @@ Besides the settings, it checks what the files refer to. For example:
 - a step's test exists, and has an argument for each name under the step's `params` and `sweeps` (a test that takes `vectors` walks its own sweeps)
 - a sweep has values: `[]` is an error
 - every argument of a step's test gets a value or has a fixture; if not, you get a `warning:` line and the file still passes
+- a role under a step's `roles` that the test doesn't take, when no Python file of the project writes its name, is a `warning:` too, since a fixture of an installed plugin can take it
 - a station's drivers can be loaded, which imports their Python modules
 - the pins and roles in a fixture exist in its parts and stations
 - `default_profile` in `testerkit.yaml` names a file in `profiles/`
-- a role under a step's `roles` that the test doesn't take, when no Python file of the project writes its name
 - a name under a step's `connections` that no fixture has
 
 A profile is checked as a run of it applies it, see [Profile checks](#profile-checks).

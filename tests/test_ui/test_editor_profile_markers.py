@@ -213,6 +213,7 @@ async def test_a_default_profile_that_cannot_be_read(
             await user.open(f"/sequences/seq/edit{tab}")
             await user.should_see(said, retries=50)
             await user.should_see("gone", retries=50)
+            await user.should_see(marker="file-note")  # the strip, not a line over the rows
             await user.should_see("testerkit.yaml", retries=50)
             await user.should_see("skipped with skipped", retries=50)
 
@@ -251,3 +252,37 @@ def test_a_skip_of_the_code_is_shown(tmp_path: Path) -> None:
     base = data.Sequence(ws, "seq", data.Project(ws, "seq"))
     assert base.rows["off"].skipped
     assert not _laid(ws).rows["off"].skipped
+
+
+def _sequence_edit(ws: Workspace) -> data.Editor:
+    return data.Editor(data.Sequence(ws, "seq", data.Project(ws, "seq")))
+
+
+def _step(ws: Workspace, name: str) -> dict:
+    return next(s for s in ws.content("sequence", "seq")["steps"] if s["name"] == name)
+
+
+def test_no_connections_over_a_marker_is_written_on_the_sequence_tab(tmp_path: Path) -> None:
+    ws = _ws(tmp_path)
+    _sequence_edit(ws).listed("marked", "connections", ["a"])
+    _sequence_edit(ws).listed("marked", "connections", [])
+    assert _step(ws, "marked")["connections"] == []
+
+
+def test_no_connections_over_nothing_takes_the_key_out(tmp_path: Path) -> None:
+    ws = _ws(tmp_path)
+    _sequence_edit(ws).listed("plain", "connections", ["a"])
+    _sequence_edit(ws).listed("plain", "connections", [])
+    assert "connections" not in _step(ws, "plain")
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+def test_a_retry_on_the_sequence_tab_keeps_the_delay_of_the_marker(
+    tmp_path: Path, bulk: bool
+) -> None:
+    ws = _ws(tmp_path)
+    if bulk:
+        _sequence_edit(ws).retry_all(["marked"], "5")
+    else:
+        _sequence_edit(ws).retry("marked", "5")
+    assert _step(ws, "marked")["retry"] == {"max_retries": 5, "delay": 0.5}

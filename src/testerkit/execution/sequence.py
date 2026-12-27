@@ -1116,22 +1116,22 @@ def _check_test_arguments(
     ]
 
 
-def _check_roles_taken(step: CodeStep, func: Callable[..., Any] | None, file: Path) -> None:
-    """A role under the step's ``roles:`` that the test cannot ask for, where that is certain."""
+def _roles_not_taken(step: CodeStep, func: Callable[..., Any] | None) -> list[StepWarning]:
+    """The roles under the step's ``roles:`` that nothing of the project can ask for. A warning:
+    a fixture of an installed plugin can still take one."""
     if func is None:
-        return
+        return []
     parameters = inspect.signature(func).parameters
-    for role in step.roles:
-        if role not in parameters and _named_nowhere(role):
-            raise ConfigError(
-                file=file,
-                field=f"{step.where}.roles.{role}",
-                problem=f"`{step.test}` does not request the role `{role}`",
-                fix=(
-                    "name a role the test, or a fixture it uses, takes as an argument, "
-                    "or that it passes to `instrument(...)`"
-                ),
-            )
+    return [
+        StepWarning(
+            step=step.name,
+            problem=f"`{step.test}` may not request the role `{role}`: no Python file of the "
+            "project writes it",
+            fix="The run stops unless a fixture of an installed plugin takes it",
+        )
+        for role in step.roles
+        if role not in parameters and _named_nowhere(role)
+    ]
 
 
 def _named_nowhere(role: str) -> bool:
@@ -1404,7 +1404,9 @@ def check_sequence(
                     unfilled.extend(found)
                     notes.extend(w.line() for w in found)
                 check_roles(sequence, step, effective.roles, station_roles, file)
-                _check_roles_taken(step, func, file)  # after the station's, as a run does
+                found = _roles_not_taken(step, func)
+                unfilled.extend(found)
+                notes.extend(w.line() for w in found)
                 _check_connections(step, effective, connections, file)
                 if parts and func is not None and not code.partial:
                     set_by_profile = (profiled_limits or {}).get(step.name) or ()
@@ -1605,7 +1607,7 @@ def _call_previews(
                         check_roles(
                             p.sequence, step, effective_child.roles, station_roles, run_file
                         )
-                    _check_roles_taken(step, func, run_file)
+                    unfilled += _roles_not_taken(step, func)
                     _check_connections(step, effective_child, connections, run_file)
                     own_written = effective_child.written_sweep_layers
                     vectors.append(_Vectors(p.above, effective_child.entry.sweeps))

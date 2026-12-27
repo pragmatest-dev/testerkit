@@ -239,9 +239,7 @@ class ProfileEditor(data.Editor):
             return
         base = self.sequence.base
         assert base is not None
-        held = base.retry_of(base.steps[step])[0] if step else as_map(base.all.get("retry"))
-        kept = {k: v for k, v in held.items() if k in ("delay", "when")}
-        self.set(step, "retry", {"max_retries": int(value), **kept})
+        self.set(step, "retry", data.retry_entry(base, step, value))
 
     def param(self, step: str | None, name: str, text: str) -> None:
         """Set what was typed for an argument of a step, or for a param of the whole run."""

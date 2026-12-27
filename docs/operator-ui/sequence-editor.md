@@ -63,7 +63,7 @@ A prompt with no text, a choice prompt with no choices, and a judged prompt with
 | A step | Needs (earlier steps only), on fail, on error, retry, timeout per vector, connections, skip reason, description. A step offers only what its kind takes. |
 | Whole sequence | Name, description, on fail, on error, retry and timeout for every step that doesn't set its own, instrument roles, and the roles reserved for the whole sequence. |
 
-Choosing **default** takes the setting out of the file and names the value then in force. Connections come from the project's fixtures, and roles from its stations. What the file states and the panel has no field for is listed under **Also in the file**. A text under **Skip reason** skips the step and records the text.
+Choosing **default** takes the setting out of the file and names the value then in force. Connections come from the project's fixtures, and roles from its stations. Where a marker of the test gives a step a delay or condition of retry, a number chosen under **Retry** keeps them, and removing every connection writes `connections: []` over the marker's. What the file states and the panel has no field for is listed under **Also in the file**. A text under **Skip reason** skips the step and records the text.
 
 ## Vectors and notes
 
@@ -71,7 +71,7 @@ The counts and notes are those of [`testerkit validate`](../configuration/valida
 
 ## Profiles
 
-A [profile](../profiles/profiles.md) is a second file that changes a sequence for one situation, such as `production`. When a profile names the sequence with `sequence:`, a row of tabs appears above the list: **Sequence**, then one tab for each such profile, with the number of its changes. **default** marks the `default_profile` of `testerkit.yaml`. When that profile doesn't exist or doesn't load, a line above the list says so. The address holds the open profile (`?profile=production`), and changing tabs keeps the picked step. **Compare**, at the right end of the row, [shows every profile side by side](profile-editor.md#compare-the-profiles).
+A [profile](../profiles/profiles.md) is a second file that changes a sequence for one situation, such as `production`. When a profile names the sequence with `sequence:`, a row of tabs appears above the list: **Sequence**, then one tab for each such profile, with the number of its changes. **default** marks the `default_profile` of `testerkit.yaml`. When that profile doesn't exist or doesn't load, a line at the bottom of the page says so. The address holds the open profile (`?profile=production`), and changing tabs keeps the picked step. **Compare**, at the right end of the row, [shows every profile side by side](profile-editor.md#compare-the-profiles).
 
 The **Sequence** tab shows the values of the sequence file, and is where you change them. Where the default profile changes a step, the step's row and panel say so, such as **Own limit: production ›** or **Own sweep: production ›**. A run with no `--test-profile` uses the profile's value. Selecting the line opens the profile's tab.
 

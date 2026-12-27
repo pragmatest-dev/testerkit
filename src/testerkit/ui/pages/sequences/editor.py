@@ -102,6 +102,10 @@ class SequenceEditorPage(CompareView):
 
     # -- what every editor states ----------------------------------------------
 
+    def file_notes(self) -> list[str]:
+        problem = (self.sequence.base or self.sequence).default_problem
+        return [problem] if problem else []
+
     def disk_ids(self) -> set[str]:
         scan = scan_sequences(project_root=self.root)
         return {s.id for s in scan.items if s.id} | {p.id for p in scan.problems if p.id}
@@ -223,9 +227,6 @@ class SequenceEditorPage(CompareView):
     # -- the list --------------------------------------------------------------
 
     def draw_list(self) -> None:
-        if said := (self.sequence.base or self.sequence).default_problem:
-            with el("div", "px-4 py-2"):
-                why(said)
         if self.comparing:
             self.draw_compare()
             return

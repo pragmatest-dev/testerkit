@@ -530,17 +530,35 @@ def test_a_fixture_for_another_station_is_not_checked_against_this_one(tmp_path,
 
 
 @pytest.mark.parametrize(
+    ("test", "file"),
+    [
+        ("def test_rail():\n    pass\n", "profiles/p.yaml"),
+        # a fixture of an installed plugin can take the role, and a run then passes
+        ("def test_rail(powered):\n    pass\n", "sequences/rail.yaml"),
+    ],
+)
+def test_validate_warns_of_a_role_no_file_of_the_project_writes(tmp_path, monkeypatch, test, file):
+    step = "  - name: rail\n    test: t.py::test_rail\n"
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "t.py", test)
+    roles = "    roles: {zz: dmm}\n" if file.startswith("sequences") else ""
+    _write(tmp_path, "sequences/rail.yaml", f"steps:\n{step}{roles}")
+    if not roles:
+        _write(tmp_path, file, "sequence: rail\nsteps:\n  rail: {roles: {zz: dmm}}\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+    assert "warning:" in output and "role `zz`" in output, output
+
+
+@pytest.mark.parametrize(
     ("files", "failing", "said"),
     [
         (
             {"testerkit.yaml": "name: demo\ndefault_profile: nothere\n"},
             "testerkit.yaml",
             "Unknown --test-profile='nothere'",
-        ),
-        (
-            {"profiles/p.yaml": "sequence: rail\nsteps:\n  rail: {roles: {zz: dmm}}\n"},
-            "profiles/p.yaml",
-            "does not request the role `zz`",
         ),
         (
             {"profiles/p.yaml": "sequence: rail\nsteps:\n  rail: {connections: [nowhere]}\n"},
