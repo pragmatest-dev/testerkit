@@ -853,9 +853,9 @@ See [Launch requests](../runs/launch-requests.md).
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | <a id="answered_by"></a>`answered_by` | `operator` or `agent` | `operator` | Who chose the answer: `operator`, also when an AI agent passes on a person's answer, or `agent` for an agent's own answer, which is accepted only with mocks. |
-| <a id="cancelled"></a>`cancelled` | bool | `false` | `true` stops the run. |
 | <a id="choice"></a>`choice` | int or None |  | Position of the chosen answer in `choices`, counted from 0. |
 | <a id="confirmed"></a>`confirmed` | bool | `false` | `true` to continue, for a confirm prompt. |
+| <a id="stopped"></a>`stopped` | bool | `false` | `true` stops the run. |
 | <a id="value"></a>`value` | str or None |  | Text or number that was entered. |
 
 ### `SaveRequest`

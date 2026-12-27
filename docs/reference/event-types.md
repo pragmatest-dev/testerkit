@@ -543,7 +543,7 @@ Emitted when an operator prompt receives a response.
 | <a id="duration_seconds"></a>`duration_seconds` | float | required | Seconds that the prompt was open. |
 | <a id="promptanswered-prompt_id"></a>`prompt_id` | UUID | required | Id of the prompt. |
 | <a id="prompt_type"></a>`prompt_type` | str or None | required | Kind of prompt: `confirm`, `choice`, `text` or `number`; empty where an event saved by an earlier release does not say whether it asked for text or a number. |
-| <a id="response_type"></a>`response_type` | str | required | How the prompt ended: `answered`, `auto_answered`, `agent_answered`, `cancelled` or `timed_out`. |
+| <a id="response_type"></a>`response_type` | str | required | How the prompt ended: `answered`, `auto_answered`, `agent_answered`, `stopped` or `timed_out`. |
 | <a id="promptanswered-value"></a>`value` | str or None |  | Text or number that was entered. |
 
 ### `prompt.opened`

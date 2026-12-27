@@ -513,7 +513,8 @@ REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
     "mock_instruments": ("--mock-instruments", "TESTERKIT_MOCK_INSTRUMENTS"),
     "no_mock_instruments": ("--no-mock-instruments", None),
     "use_auto_answers": ("--use-auto-answers", "TESTERKIT_USE_AUTO_ANSWERS"),
-    "auto_confirm": ("--auto-confirm", None),  # renamed, kept only to say so
+    # The old name, kept only to say what replaces it.
+    "auto_confirm": ("--use-auto-answers", "TESTERKIT_USE_AUTO_ANSWERS"),
     "rehearse": ("--rehearse", None),
     "fixture": ("--fixture", None),
     "fixture_serial": ("--fixture-serial", "TESTERKIT_FIXTURE_SERIAL"),

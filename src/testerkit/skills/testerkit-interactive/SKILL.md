@@ -33,7 +33,7 @@ def test_setup(prompt):
 
 `prompt_type` is `confirm` (default), `choice` (needs `choices`), `text` or
 `number` (`input` is gone: a load error that says to use `text`).
-`timeout_seconds` caps the wait; on expiry, like an operator Stop or Cancel,
+`timeout_seconds` caps the wait; on expiry, like an operator's Stop run,
 the run is terminated (outcome `TERMINATED`) — it does not auto-answer.
 `prompt()` with no key works only when
 exactly one `testerkit_prompts` entry is in scope for that test; pass the key
@@ -59,7 +59,7 @@ asked, a confirm is pressed Continue, and every other prompt answers with its
 **auto answer** — `auto_answer:` on a prompt step, `auto_answers: {<prompt>: v}`
 on a test step (or the top of the sequence, for every step including prompt steps), or
 `@pytest.mark.testerkit_auto_answers(<prompt>=v)` on a test. A prompt with no
-stand-in is a `ConfigError`; the first choice or the limit's nominal is never
+auto answer is a `ConfigError`; the first choice or the limit's nominal is never
 supplied. Auto answers are for `development` only: a run in
 any other phase does not start with it.
 

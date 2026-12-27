@@ -34,7 +34,7 @@ Python's own `input()` works only at the keyboard and leaves no record. A prompt
 
 `prompt_type` sets what the operator can answer:
 
-- **`confirm`** shows an instruction, such as "Seat the board". The operator presses Enter in the terminal or Confirm in the browser. There is no "no": [cancelling](#waiting) stops the run. This type is the default, so `prompt: "Seat the board."` is enough. For several things to do at once, such as connecting a set of leads, write one message with a line for each (`prompt: |`), so that the operator confirms once.
+- **`confirm`** shows an instruction, such as "Seat the board". The operator presses Enter in the terminal or Confirm in the browser. There is no "no": [**Stop run**](#waiting) stops the run. This type is the default, so `prompt: "Seat the board."` is enough. For several things to do at once, such as connecting a set of leads, write one message with a line for each (`prompt: |`), so that the operator confirms once.
 - **`choice`** offers the options in `choices`.
 - **`text`** takes typed or scanned text, such as a label.
 - **`number`** takes a number, such as a thermometer reading. `unit` sets its unit.
@@ -81,7 +81,7 @@ Without a limit, the answer is saved and a prompt step ends as [done](tests.md#t
 
 A prompt waits without a time limit unless you set one. The time limit of a test step that asks, [`timeout_seconds`](../sequences/timeouts.md), pauses meanwhile.
 
-To limit the wait, write `timeout_seconds` beside the prompt's `message`. When that time is over, the [run](../runs/runs.md), the results of testing one unit once, stops and ends as terminated. Steps that haven't started are left out, but the sequence's [cleanup steps](../sequences/setup-and-cleanup.md) still run. The same happens when the operator cancels the prompt.
+To limit the wait, write `timeout_seconds` beside the prompt's `message`. When that time is over, the [run](../runs/runs.md), the results of testing one unit once, stops and ends as terminated. Steps that haven't started are left out, but the sequence's [cleanup steps](../sequences/setup-and-cleanup.md) still run. The same happens when the operator presses **Stop run** at the prompt and confirms it.
 
 ## Answer sources
 

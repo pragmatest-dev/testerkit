@@ -204,7 +204,7 @@ from testerkit.models.test_config import (
 )
 from testerkit.prompts import (
     NO_AUTO_ANSWER,
-    PromptCancelledError,
+    PromptStoppedError,
     PromptUnavailableError,
     UnansweredInCIError,
     auto_answers_active,
@@ -213,6 +213,7 @@ from testerkit.prompts import (
 from testerkit.prompts import ask as ask_prompt
 from testerkit.prompts.core import (
     TESTERKIT_USE_AUTO_ANSWERS,
+    auto_answers_is_set,
     auto_answers_mode,
     auto_answers_mode_of,
     hold_auto_answers,
@@ -727,6 +728,10 @@ def pytest_configure(config):
         raise pytest.UsageError("--part is now --uut-part-number (the run column name)")
     if config.getoption("--auto-confirm"):
         raise pytest.UsageError("--auto-confirm is now --use-auto-answers")
+    with _config_errors_as_usage():
+        # A word the variable does not know ends the launch here, before anything connects,
+        # also when the option below replaces it.
+        auto_answers_mode_of(inherited_auto_answers)
     if config.getoption("use_auto_answers", default=False):
         # The flag is the same switch as the env var and wins over it; site workers inherit it.
         # The run puts the variable back as it found it, so a later in-process run is not
@@ -921,7 +926,9 @@ def _install_profile_checks(config) -> None:
         get_active_profile_name() or "",
         "--test-profile" if config.getoption("--test-profile", default=None) else "default_profile",
     )
-    if profile.use_auto_answers and not os.environ.get(TESTERKIT_USE_AUTO_ANSWERS):
+    if profile.use_auto_answers and not auto_answers_is_set(
+        os.environ.get(TESTERKIT_USE_AUTO_ANSWERS)
+    ):
         # The profile's switch comes after the flag and the env var, which win when set.
         before = os.environ.get(TESTERKIT_USE_AUTO_ANSWERS)
         os.environ[TESTERKIT_USE_AUTO_ANSWERS] = "1"
@@ -3828,7 +3835,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
                 if outcome_obj is not None:
                     _stamp_step_from_report(item, logger_inst, outcome_obj, report)
                     if outcome_obj.excinfo is not None and issubclass(
-                        outcome_obj.excinfo[0], PromptCancelledError
+                        outcome_obj.excinfo[0], PromptStoppedError
                     ):
                         # The operator stopped the run at a prompt: finish this step, run
                         # teardown, start nothing else.
@@ -3986,7 +3993,7 @@ _XFAIL_NOT_RUN: pytest.StashKey[bool] = pytest.StashKey()
 _UNRECORDED: pytest.StashKey[list[tuple[pytest.Item, Outcome, str]]] = pytest.StashKey()
 
 # What a stop raises: it is never an expected failure.
-_STOPS = (PromptCancelledError, StopRequested, KeyboardInterrupt)
+_STOPS = (PromptStoppedError, StopRequested, KeyboardInterrupt)
 
 
 def _expected_failure(report: pytest.TestReport) -> tuple[Outcome, str] | None:
@@ -4079,7 +4086,7 @@ def _stamp_step_from_subtest(item: pytest.Item, exc: BaseException) -> None:
     if logger_inst is None or isinstance(exc, pytest.skip.Exception | pytest.xfail.Exception):
         return
     _stamp_step_from_exception(logger_inst, exc)
-    if isinstance(exc, PromptCancelledError):
+    if isinstance(exc, PromptStoppedError):
         # The operator stopped the run at a prompt: pytest leaves the body at once (it does
         # not swallow the exception once the session is to fail).
         request_stop(item.session, _prompt_stop_reason(exc), fail=True)
@@ -4161,7 +4168,7 @@ def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
     elif isinstance(exc, AssertionError):
         new_outcome = Outcome.FAILED
         _STEP_ASSERT_FAILED.add(str(step.id))
-    elif isinstance(exc, PromptCancelledError):
+    elif isinstance(exc, PromptStoppedError):
         new_outcome = Outcome.TERMINATED
         logger_inst.record_run_message(exception_message(exc))
     elif isinstance(exc, StopRequested | KeyboardInterrupt):
@@ -4259,7 +4266,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     message = _stated_reason(call.excinfo.value)
     # A prompt stopped in a fixture (an operator Stop, a timeout, an unanswerable CI prompt)
     # stops the whole run exactly as it does in the test body (Y218 (121)).
-    stopped = issubclass(exc_type, PromptCancelledError)
+    stopped = issubclass(exc_type, PromptStoppedError)
     interrupted = issubclass(exc_type, StopRequested | KeyboardInterrupt)
     if step is not None:
         _keep_message(step, message)
@@ -4864,10 +4871,10 @@ def _prompt_step_callable(planned: _PlannedItem, values: Mapping[str, Any]) -> C
     """The body of a prompt step at one vector: ask, then record and judge the answer.
 
     The message's ``{name}`` placeholders fill from the step's params and sweep values; the
-    filled message is what the operator sees and what the prompt event records. An operator
-    Stop / cancel / timeout raises ``PromptCancelledError``, which terminates the run. A
-    ``{param: name}`` auto answer reads the sequence's params, the step's and its vector's, and
-    is resolved only when the auto-answers switch is on.
+    filled message is what the operator sees and what the prompt event records. A stop or a
+    timeout raises ``PromptStoppedError``, which terminates the run. A ``{param: name}`` auto
+    answer reads the sequence's params, the step's and its vector's, and is resolved only when
+    the auto-answers switch is on.
     """
     step, key, instance = planned.step, planned.key, planned.instance
     config = step.prompt.model_copy(update={"message": step.prompt.message.format(**values)})

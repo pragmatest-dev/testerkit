@@ -179,7 +179,7 @@ class TestAskUnderTheSwitch:
 
     @pytest.fixture(autouse=True)
     def _switch(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "confirm")
+        monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "1")
         yield
 
     def test_a_stand_in_comes_back_through_the_handler(self) -> None:

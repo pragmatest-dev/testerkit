@@ -76,6 +76,16 @@ def test_no_command_tool_route_or_event_uses_an_old_word() -> None:
     )
 
 
+def test_nothing_about_a_prompt_says_cancel() -> None:
+    """Ending a run is "stop" (Y276). "Cancel" still closes a form without saving."""
+    wrong = [
+        where
+        for where, text in _surfaces()
+        if "prompt" in where.lower() and re.search("cancel", text, re.IGNORECASE)
+    ]
+    assert not wrong, f"Say 'stop' (docs/_internal/naming.md): {wrong}"
+
+
 # A sentence shown to a person: it has a space, and the word stands on its own (the CSS classes
 # and element names of the window toolkit, such as q-dialog and ui.dialog, don't count).
 _IN_A_SENTENCE = re.compile(

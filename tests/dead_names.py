@@ -44,6 +44,10 @@ DEAD_NAMES: dict[str, re.Pattern[str]] = {
     "renamed switch of auto answers (now '--use-auto-answers')": re.compile(
         r"--auto-confirm\b|\bTESTERKIT_AUTO_CONFIRM\b|\bauto_confirm\b|\b[Aa]uto-confirm\b"
     ),
+    "ending a run from a prompt is 'stop', not 'cancel'": re.compile(
+        r"--cancel\b|\bPromptCancelledError\b|"
+        r"\b[Cc]ancel(?:s|ed|led|ing|ling)? (?:a |the )?(?:question|prompt)"
+    ),
     "renamed events and fields (now 'prompt.*')": re.compile(
         r"\bdialog\.(?:opened|responded|answer_offered)\b|\bdialog_(?:id|type)\b"
     ),

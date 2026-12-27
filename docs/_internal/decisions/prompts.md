@@ -37,7 +37,7 @@ second window says that cleanup runs and the result is saved as terminated. The 
 and `cancelled` in events saved by 0.7.0 or newer is read as that (Y272). "Cancel" is never a word for
 ending a run. No third button on a prompt: closing the window (Esc) leaves the prompt open, and an
 author who expects "can't do this" offers it as a choice. *Why (owner):* with more modes "every dialog
-gets longer". And Cancel looked like closing the window, but lost the run. Not built yet: #241.
+gets longer". And Cancel looked like closing the window, but lost the run.
 
 **Y227 – A choice opens with nothing selected.** *Why:* an operator in a hurry would confirm an answer
 nobody chose.

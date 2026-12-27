@@ -36,7 +36,7 @@ from testerkit.instruments.lifecycle import IdentityMismatch
 from testerkit.models.bounds import describe_bound
 from testerkit.models.names_and_units import project_names_and_units, resolve_unit
 from testerkit.models.test_config import Limit, coerce_limit
-from testerkit.prompts.core import PromptCancelledError
+from testerkit.prompts.core import PromptStoppedError
 
 
 class VerifyFn(Protocol):
@@ -158,7 +158,7 @@ def exception_message(exc: BaseException) -> str | None:
     """The message a record keeps when *exc* ended it, or ``None`` when it keeps none.
 
     A failure judged by limits keeps none (its measurements explain it). An assertion's
-    or a cancelled prompt's own text is kept as written, as is an instrument identity mismatch
+    or a stopped prompt's own text is kept as written, as is an instrument identity mismatch
     or a failed instrument connect (the run message is the same text), as is a step's time-out
     text; any other exception reads
     ``ExcType: message`` (never the traceback).
@@ -166,7 +166,7 @@ def exception_message(exc: BaseException) -> str | None:
     if isinstance(exc, LimitFailure):
         return None
     if isinstance(
-        exc, (AssertionError, PromptCancelledError, IdentityMismatch, ConnectFailure, StepTimeout)
+        exc, (AssertionError, PromptStoppedError, IdentityMismatch, ConnectFailure, StepTimeout)
     ):
         return str(exc) or None
     text = str(exc)

@@ -821,7 +821,7 @@ def create_mcp_server() -> FastMCP:
             Field(description="Position of the chosen answer in `choices`, counted from 0."),
         ] = None,
         value: Annotated[str | None, Field(description="Text or number that was entered.")] = None,
-        cancelled: Annotated[bool, Field(description="`true` stops the run.")] = False,
+        stopped: Annotated[bool, Field(description="`true` stops the run.")] = False,
         answered_by: Annotated[
             Literal["operator", "agent"],
             Field(
@@ -843,14 +843,14 @@ def create_mcp_server() -> FastMCP:
 
         Actions:
             list: `{"prompts": [...]}`, the open prompts (`run_id` or `session_id` narrows).
-                Each has `id`, `type` (confirm, choice, input), `title`, `message`,
-                `step_name`, `choices` (choice), `input_type` (input: text or number),
-                `suggestions` (input: the recent values for this prompt, newest first, which
-                you can offer the user), `agent_answers_allowed`.
+                Each has `id`, `type` (confirm, choice, text, number), `title`, `message`,
+                `step_name`, `choices` (choice), `input_type` (text and number: as `type`),
+                `suggestions` (text and number: the recent values for this prompt, newest
+                first, which you can offer the user), `agent_answers_allowed`.
             get: One open prompt (`prompt_id`).
             answer: Offer an answer (`prompt_id`): `confirmed=true` for a confirm; `choice`
-                (the index into `choices`) for a choice; `value` (a string) for an input;
-                `cancelled=true` to cancel, which ends the run. The reply `{"status":
+                (the index into `choices`) for a choice; `value` (a string) for a text or
+                number prompt; `stopped=true` to stop the run. The reply `{"status":
                 "offered"}` means the offer was made, not taken: list again to see whether
                 the prompt closed.
 
@@ -864,7 +864,7 @@ def create_mcp_server() -> FastMCP:
             confirmed=confirmed,
             choice=choice,
             value=value,
-            cancelled=cancelled,
+            stopped=stopped,
             answered_by=answered_by,
         )
         result = prompts_tool(action, prompt_id, run_id, session_id, answer, project)

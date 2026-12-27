@@ -57,9 +57,9 @@ def answer_problem(
     """Why *answer* does not answer a question of this kind, or ``None`` when it does.
 
     The one rule the run (to judge an offer) and every answerer (HTTP, MCP, CLI, to refuse an
-    offer up front) share. A cancel answers any question.
+    offer up front) share. A stop answers any question.
     """
-    if answer.cancelled:
+    if answer.stopped:
         return None
     if prompt_type == "confirm":
         return None if answer.confirmed else "This is a confirm prompt: answer with confirm."

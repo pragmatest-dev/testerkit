@@ -35,6 +35,9 @@ _RETRY_SECONDS = 5.0
 # a moment later, and a question the run did not take (an invalid answer) shows again.
 _OFFERED_HIDE_SECONDS = 10.0
 
+# Said when the operator is about to stop a run at a prompt that somebody else answered.
+_NOT_STOPPED = "The prompt has already ended, so this did not stop the run."
+
 
 class PromptsUnavailableError(RuntimeError):
     """The project's event log cannot be opened, so its questions cannot be shown."""
@@ -163,6 +166,7 @@ def create_prompt_container(session_id: str | None = None) -> Callable[[str], No
         "wanted_id": None,
         "choice": None,
         "input": "",
+        "gone": lambda: None,  # closes the windows of a prompt that ended elsewhere
     }
     offered: dict[str, float] = {}
 
@@ -197,6 +201,9 @@ def create_prompt_container(session_id: str | None = None) -> Callable[[str], No
         prompt = next((d for d in prompts if str(d.id) == state["wanted_id"]), None) or (
             prompts[0] if prompts else None
         )
+        current = state["current_prompt_id"]
+        if current and not any(str(d.id) == current for d in prompts):
+            state["gone"]()
         if prompt is None or str(prompt.id) != state["wanted_id"]:
             state["wanted_id"] = None
 
@@ -259,13 +266,36 @@ def create_prompt_container(session_id: str | None = None) -> Callable[[str], No
                             captured_prompt = prompt
 
                             def close() -> None:
+                                confirm_stop.close()
                                 modal.close()
                                 state["current_prompt_id"] = None
                                 prompt_container.classes(add="hidden")
 
-                            def respond_cancel():
-                                offer(captured_prompt, PromptAnswer(cancelled=True))
+                            def gone() -> None:
+                                if confirm_stop.value:  # the operator was about to stop the run
+                                    ui.notify(_NOT_STOPPED, type="warning")
                                 close()
+
+                            state["gone"] = gone
+
+                            def stop_run():
+                                if any(d.id == captured_prompt.id for d in pending()):
+                                    offer(captured_prompt, PromptAnswer(stopped=True))
+                                else:
+                                    ui.notify(_NOT_STOPPED, type="warning")
+                                close()
+
+                            # Asked once: stopping ends the run.
+                            with ui.dialog() as confirm_stop, ui.card().classes("w-96"):
+                                ui.label(
+                                    "Stop this run? The cleanup steps run, and the result is "
+                                    "saved as terminated."
+                                )
+                                with ui.row().classes("w-full justify-end gap-2"):
+                                    ui.button("Keep testing", on_click=confirm_stop.close).props(
+                                        "flat"
+                                    )
+                                    ui.button("Stop run", on_click=stop_run).props("color=negative")
 
                             def respond_confirm():
                                 answer = PromptAnswer(confirmed=True)
@@ -284,15 +314,11 @@ def create_prompt_container(session_id: str | None = None) -> Callable[[str], No
                                 offer(captured_prompt, answer)
                                 close()
 
-                            ui.button("Cancel", on_click=respond_cancel).props("flat")
+                            ui.button("Stop run", on_click=confirm_stop.open).props("flat")
                             ui.button(
                                 "Confirm" if prompt.type == "confirm" else "OK",
                                 on_click=respond_confirm,
                             ).props("color=primary")
-
-        elif not prompt and state["current_prompt_id"]:
-            state["current_prompt_id"] = None
-            prompt_container.classes(add="hidden")
 
     ui.timer(0.5, check_prompts)
     return reopen

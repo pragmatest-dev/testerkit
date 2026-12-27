@@ -14,8 +14,9 @@ from typing import Any
 import pyarrow as pa
 
 from testerkit.config_errors import ConfigError
+from testerkit.data.events import EVENT_CATALOG_VERSION, EVENT_CATALOG_VERSION_KEY
 from testerkit.data.schema_dispatch import register_adapter
-from testerkit.data.schema_versions import SchemaStore
+from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
 # Old event type to the current one (Y274).
 EVENT_TYPES: dict[str, str] = {
@@ -51,6 +52,11 @@ def upgrade_event(data: dict[str, Any]) -> dict[str, Any]:
             input_type = data.get("input_type")
             kind = input_type if input_type in ("text", "number") else None
         data["prompt_type"] = kind
+    # A run ended from a prompt was "cancelled" (Y276).
+    if data.get("response_type") == "cancelled":
+        data["response_type"] = "stopped"
+    if isinstance(answer := data.get("answer"), dict) and "cancelled" in answer:
+        answer["stopped"] = answer.pop("cancelled")
     return data
 
 
@@ -75,6 +81,7 @@ def upgrade_event_table(table: pa.Table) -> pa.Table:
     types = table.column("event_type").to_pylist()
     payloads = table.column("json").to_pylist()
     prompt_types: list[str | None] = [None] * table.num_rows
+    response_types: list[str | None] = [None] * table.num_rows
     for row, event_type in enumerate(types):
         if event_type not in EVENT_TYPES and f'"{_OLD_SOURCE}"' not in payloads[row]:
             continue
@@ -82,12 +89,24 @@ def upgrade_event_table(table: pa.Table) -> pa.Table:
         types[row] = data["event_type"]
         payloads[row] = json.dumps(data, separators=(",", ":"))
         prompt_types[row] = data.get("prompt_type")
+        response_types[row] = data.get("response_type")
     for name, values in (("event_type", types), ("json", payloads)):
         index = table.column_names.index(name)
         table = table.set_column(index, name, pa.array(values, table.schema.field(name).type))
     table = table.rename_columns([_OLD_COLUMNS.get(name, name) for name in table.column_names])
-    index = table.column_names.index("prompt_type")
-    return table.set_column(index, "prompt_type", pa.array(prompt_types, pa.string()))
+    for name, values in (("prompt_type", prompt_types), ("response_type", response_types)):
+        if name not in table.column_names:
+            continue
+        index = table.column_names.index(name)
+        table = table.set_column(index, name, pa.array(values, pa.string()))
+    # Stamped as what it is now: a server that does not know these names refuses the rows, and
+    # they are sent again once it does.
+    return table.replace_schema_metadata(
+        {
+            b"schema_version": CURRENT_SCHEMA_VERSION[SchemaStore.EVENTS_ENVELOPE].encode(),
+            EVENT_CATALOG_VERSION_KEY: EVENT_CATALOG_VERSION.encode(),
+        }
+    )
 
 
 def _as_saved(table: pa.Table) -> pa.Table:

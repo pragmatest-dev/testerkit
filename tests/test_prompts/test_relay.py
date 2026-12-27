@@ -41,7 +41,7 @@ from testerkit.mcp.tools import prompts_tool
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import ask
 from testerkit.prompts.core import (
-    PromptCancelledError,
+    PromptStoppedError,
     UnansweredInCIError,
     _Keyboard,
     _keyboard_for,
@@ -225,15 +225,15 @@ def test_an_agents_own_offer_is_taken_where_the_run_allows_it(relay: Any) -> Non
 
 @pytest.mark.usefixtures("prompts_may_wait")
 def test_a_cancel_offer_ends_the_prompt(relay: Any) -> None:
-    _offer_when_asked(relay, (PromptAnswer(cancelled=True), "operator"))
-    with pytest.raises(PromptCancelledError):
+    _offer_when_asked(relay, (PromptAnswer(stopped=True), "operator"))
+    with pytest.raises(PromptStoppedError):
         ask(PromptConfig(message="Go?", prompt_type="confirm"))
     (responded,) = _emitted(relay.scope, PromptAnswered)
-    assert responded.response_type == "cancelled"
+    assert responded.response_type == "stopped"
 
 
 def test_a_prompt_timeout_ends_it(relay: Any) -> None:
-    with pytest.raises(PromptCancelledError, match="timed out"):
+    with pytest.raises(PromptStoppedError, match="timed out"):
         ask(PromptConfig(message="Go?", prompt_type="confirm", timeout_seconds=1))
     (responded,) = _emitted(relay.scope, PromptAnswered)
     assert responded.response_type == "timed_out"
@@ -375,7 +375,7 @@ def test_two_lines_typed_at_once_answer_two_prompts(relay: Any, terminal: Any) -
 
 
 def test_a_timeout_ends_a_terminal_prompt(relay: Any, terminal: Any) -> None:
-    with pytest.raises(PromptCancelledError, match="timed out"):
+    with pytest.raises(PromptStoppedError, match="timed out"):
         ask(PromptConfig(message="Go?", timeout_seconds=1))
     (responded,) = _emitted(relay.scope, PromptAnswered)
     assert responded.response_type == "timed_out"
@@ -385,7 +385,7 @@ def test_a_confirm_discards_lines_typed_before_it_appeared(relay: Any, terminal:
     """A stray Enter must not confirm a prompt nobody saw (Y218 (119)); the same keyboard still
     confirms a prompt whose Enter is typed after it appeared."""
     terminal.type("\n")
-    with pytest.raises(PromptCancelledError, match="timed out"):
+    with pytest.raises(PromptStoppedError, match="timed out"):
         ask(PromptConfig(message="Cover closed?", timeout_seconds=1))
     _type_when_asked(relay, terminal, "\n")
     assert ask(PromptConfig(message="Cover closed again?", timeout_seconds=10)) is True
@@ -469,7 +469,7 @@ def test_lines_typed_after_a_taken_question_never_answer_the_next_prompt(
     assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "from-ui"
     assert "answered elsewhere" in capsys.readouterr().out.lower()
     terminal.type("for-the-first-question\n")  # typed after the take, before the next prompt
-    with pytest.raises(PromptCancelledError, match="timed out"):
+    with pytest.raises(PromptStoppedError, match="timed out"):
         ask(PromptConfig(message="Lot?", prompt_type="text", timeout_seconds=1))
     _type_when_asked(relay, terminal, "for-the-next-question\n")
     assert ask(PromptConfig(message="Lot?", prompt_type="text", timeout_seconds=10)) == (
@@ -761,7 +761,7 @@ def test_an_invalid_offer_is_refused_by_the_shared_check_and_by_the_run() -> Non
     assert answer_problem("number", PromptAnswer(value="x")) is not None
     assert answer_problem("number", PromptAnswer(value="4")) is None
     assert answer_problem("text", nothing) is not None
-    assert answer_problem("choice", PromptAnswer(cancelled=True), choices=[]) is None
+    assert answer_problem("choice", PromptAnswer(stopped=True), choices=[]) is None
 
 
 def test_a_run_end_that_arrives_first_still_closes_the_question() -> None:
@@ -972,7 +972,7 @@ def test_under_ci_use_auto_answers_still_answers(
     relay: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CI", "true")
-    monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "confirm")
+    monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "1")
     assert ask(PromptConfig(message="Go?")) is True
 
 

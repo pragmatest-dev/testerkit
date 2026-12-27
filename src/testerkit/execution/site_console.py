@@ -186,8 +186,8 @@ class ProgressBoard:
 
 
 def _answer_text(prompt: OpenPrompt, answer: PromptAnswer) -> str:
-    if answer.cancelled:
-        return "Cancelled"
+    if answer.stopped:
+        return "Stopped"
     if prompt.type == "choice" and answer.choice is not None:
         return (prompt.choices or [])[answer.choice]
     if prompt.type in ("text", "number"):

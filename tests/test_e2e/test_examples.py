@@ -34,7 +34,7 @@ CHAPTERS: tuple[str, ...] = (
 
 def _run_pytest(cwd: Path, *extra_args: str) -> subprocess.CompletedProcess:
     """Run the chapter's tests under ``--mock-instruments`` with auto-confirm prompts."""
-    env = {**os.environ, "TESTERKIT_USE_AUTO_ANSWERS": "auto-confirm"}
+    env = {**os.environ, "TESTERKIT_USE_AUTO_ANSWERS": "1"}
     cmd = [
         sys.executable,
         "-m",

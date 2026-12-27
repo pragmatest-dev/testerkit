@@ -114,7 +114,7 @@ def test_the_terminal_choice_records_the_index(
 def test_the_auto_answer_path_records_both_events(
     session_log: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "confirm")
+    monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "1")
     assert ask(PromptConfig(message="Ready?", prompt_type="confirm")) is True
     opened, responded = _emitted(session_log)
     assert opened.prompt_type == "confirm"

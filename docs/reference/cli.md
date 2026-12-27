@@ -403,7 +403,7 @@ Offer an answer to an open prompt (an id, or the start of one).
 | `--confirm` | `flag` | Answer a confirm prompt: continue |
 | `--choice` | `integer` | Answer a choice prompt: its index |
 | `--value` | `text` | Answer a text or number prompt: what you enter |
-| `--cancel` | `flag` | Cancel the prompt (ends the run) |
+| `--stop` | `flag` | Stop the run that asks |
 | `--as-agent` | `flag` | This is an agent's own answer (accepted only with mock instruments) |
 | `--data-dir` | `text` | Results directory |
 

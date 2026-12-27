@@ -2,8 +2,8 @@
 
 from testerkit.prompts.core import (
     NO_AUTO_ANSWER,
-    PromptCancelledError,
     PromptHandler,
+    PromptStoppedError,
     PromptUnavailableError,
     UnansweredInCIError,
     ask,
@@ -17,7 +17,7 @@ from testerkit.prompts.core import (
 
 __all__ = [
     "NO_AUTO_ANSWER",
-    "PromptCancelledError",
+    "PromptStoppedError",
     "PromptHandler",
     "PromptUnavailableError",
     "UnansweredInCIError",

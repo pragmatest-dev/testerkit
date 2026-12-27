@@ -34,7 +34,7 @@ testerkit serve
 2. Click **Go →** beside your run. The [Live Run page](../operator-ui/live.md) opens and shows the question.
 3. Pick an answer and click **OK**. For a confirm prompt the button is **Confirm**.
 
-**Cancel** stops the run. Its cleanup steps run, and it is saved as `terminated`. If you close the question with Esc, it stays open: click **Answer** in the unit's row to see it again.
+**Stop run** stops the run, after it asks once. Its cleanup steps run, and it is saved as `terminated`. **Keep testing** goes back to the question. If you close the question with Esc, it stays open: click **Answer** in the unit's row to see it again.
 
 ## Command line
 
@@ -63,7 +63,7 @@ testerkit prompts answer ec83 --choice 0
 | `confirm` | `--confirm` |
 | `choice` | `--choice 0` |
 | `text`, `number` | `--value 23.5` |
-| any, to stop the run | `--cancel` |
+| any, to stop the run | `--stop` |
 
 An answer that doesn't fit is refused:
 
@@ -99,5 +99,5 @@ The run's terminal shows that the answer came from another place:
 
 - [Prompts](../tests/prompts.md): prompt types, judged answers and time limits.
 - [Auto answers](../tests/automatic-answers.md): run without an operator.
-- [Stop a run](stop-a-run.md): what happens after a cancel.
+- [Stop a run](stop-a-run.md): what happens to a stopped run.
 - [Command line](../reference/cli.md): every option of `testerkit prompts`.

@@ -113,11 +113,14 @@ def read_event_file(path: Path) -> tuple[pa.Table | None, bool]:
     column no version writes or giving one another type, reads as no rows, not complete.
 
     A file may hold fewer columns than are written now, or retired ones (an older writer's).
+    One written under earlier names is returned under the current ones
+    (:func:`upgrade_event_table`), so what is read can be sent on beside newer files.
     """
     table, complete = read_ipc_salvaging(path)
     if table is None:
         return None, complete
     try:
+        table = upgrade_event_table(table)
         names = set(table.schema.names)
         sound = (
             "id" in names
@@ -125,7 +128,7 @@ def read_event_file(path: Path) -> tuple[pa.Table | None, bool]:
             and len(_ORDER_COLUMNS & names) != 1
             and all(_is_event_column(f) for f in table.schema)
         )
-    except ValueError:  # a header that is not text
+    except (ValueError, KeyError, TypeError):  # a header that is not text, or damaged old rows
         sound = False
     return (table, complete) if sound else (None, False)
 

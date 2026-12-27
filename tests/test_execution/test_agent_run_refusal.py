@@ -89,7 +89,7 @@ def test_the_inherited_env_is_refused_and_named(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _project(pytester)
-    _refused(_run(pytester, monkeypatch, env_confirm="confirm"), "TESTERKIT_USE_AUTO_ANSWERS")
+    _refused(_run(pytester, monkeypatch, env_confirm="1"), "TESTERKIT_USE_AUTO_ANSWERS")
 
 
 def test_a_profile_chosen_by_ini_addopts_is_refused(

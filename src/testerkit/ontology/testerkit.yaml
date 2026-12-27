@@ -1187,7 +1187,7 @@ concepts:
     category: event
     event_type: prompt.answered
     summary: >
-      The prompt ended — answered / cancelled / timed_out — with
+      The prompt ended — answered / stopped / timed_out — with
       duration_seconds.
     model: testerkit.data.events.PromptAnswered
     relationships:

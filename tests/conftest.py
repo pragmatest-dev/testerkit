@@ -43,7 +43,7 @@ from testerkit.prompts.core import set_terminal_scope
 pytest_plugins = ["pytester", "tests.event_loop_guard"]
 
 # Auto-confirm any interactive prompts so tests don't block.
-os.environ.setdefault("TESTERKIT_USE_AUTO_ANSWERS", "confirm")
+os.environ.setdefault("TESTERKIT_USE_AUTO_ANSWERS", "1")
 # Off AWS, the S3 client probes the EC2 instance-metadata endpoint for credentials and waits
 # for its timeouts (~14 s per S3 backend construction, measured). Tests never use it.
 os.environ.setdefault("AWS_EC2_METADATA_DISABLED", "true")

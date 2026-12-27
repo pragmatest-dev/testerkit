@@ -55,7 +55,7 @@ from testerkit.models.project import DEVELOPMENT, ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.prompts import (
-    PromptCancelledError,
+    PromptStoppedError,
     PromptUnavailableError,
     UnansweredInCIError,
     ask,
@@ -1059,6 +1059,9 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
                 f"({TESTERKIT_USE_AUTO_ANSWERS} never answers this)"
             ),
         ) from exc
+    except PromptStoppedError as exc:
+        # No run has begun: the launch ends with what stopped it.
+        raise pytest.UsageError(str(exc)) from exc
     except (PromptUnavailableError, ConfigError) as exc:
         raise error from exc
     chosen = next((path for path in fitting if path.stem == answer), None)
@@ -1365,7 +1368,7 @@ def ask_identity(
             problem=f"{message!r} is asked{why}: CI is set, so nothing would answer it",
             fix=f"pass {given_by} ({TESTERKIT_USE_AUTO_ANSWERS} never answers this)",
         ) from exc
-    except PromptCancelledError:
+    except PromptStoppedError:
         raise
     except PromptUnavailableError:
         return None

@@ -33,7 +33,7 @@ import pytest
 from testerkit.data.models import Outcome
 from testerkit.execution._state import get_current_run_scope
 from testerkit.execution.site_runner import is_orchestrator_mode
-from testerkit.prompts import PromptCancelledError
+from testerkit.prompts import PromptStoppedError
 from testerkit.pytest_plugin.sequence_levels import levels_of
 from testerkit.pytest_plugin.stop_signals import STOP_SIGNALS_KEY, stop_reason
 
@@ -346,7 +346,7 @@ class SequenceCleanup:
             return None
         if issubclass(call.excinfo.type, pytest.skip.Exception | KeyboardInterrupt | StopRequested):
             return None
-        if issubclass(call.excinfo.type, PromptCancelledError):
+        if issubclass(call.excinfo.type, PromptStoppedError):
             return None
         is_check = call.when == "call" and issubclass(call.excinfo.type, AssertionError)
         return "failed" if is_check else "errored"

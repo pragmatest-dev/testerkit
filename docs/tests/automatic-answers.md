@@ -50,7 +50,7 @@ Step Results:
 The switch for auto answers is off by default and works only in the `development` [phase](#allowed-phases). The first of these that is set counts:
 
 1. the option `--use-auto-answers`
-2. the environment variable `TESTERKIT_USE_AUTO_ANSWERS`: `1` is on, `0` is off
+2. the environment variable `TESTERKIT_USE_AUTO_ANSWERS`: `1`, `true`, `yes` or `on` is on, `0`, `false`, `no` or `off` is off, and `stop` stops the run at every prompt. Case doesn't count. Any other value stops the launch with an error
 3. `use_auto_answers: true` in a [profile](../profiles/profiles.md), a file of settings for one kind of run
 
 While it is off, auto answers are ignored and the prompt waits for an answer or, in CI without its own time limit, stops the run.

@@ -83,7 +83,7 @@ def test_an_agent_cannot_use_auto_answers_by_the_request(
 def test_an_agent_cannot_use_auto_answers_by_the_inherited_env(
     tmp_path: Path, launched: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "confirm")
+    monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "1")
     with pytest.raises(ConfigError, match="TESTERKIT_USE_AUTO_ANSWERS"):
         _start(_project(tmp_path), started_by="agent", mock_instruments=False)
     assert launched == []
@@ -107,7 +107,7 @@ def test_what_the_launch_cannot_see_is_left_to_the_run(
 ) -> None:
     """Whether the instruments are mocked, and the profile, may come from pytest's ini
     ``addopts``, which the launch does not read: it launches, and the run decides."""
-    monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "confirm")
+    monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "1")
     _start(
         _project(tmp_path, profile_use_auto_answers=True), started_by="agent", use_auto_answers=True
     )
@@ -149,7 +149,7 @@ def test_an_agent_launch_without_use_auto_answers_is_not_refused(
 def test_an_operator_keeps_use_auto_answers_on_real_hardware(
     tmp_path: Path, launched: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "confirm")
+    monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "1")
     _start(_project(tmp_path, profile_use_auto_answers=True), use_auto_answers=True)
     assert launched and "--use-auto-answers" in launched[0]
 

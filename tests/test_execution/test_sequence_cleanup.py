@@ -78,7 +78,7 @@ def pytest_runtest_logreport(report):
             time.sleep(0.02)
 from pathlib import Path
 import pytest
-from testerkit.prompts import PromptCancelledError, set_prompt_handler
+from testerkit.prompts import PromptStoppedError, set_prompt_handler
 
 SITE = os.environ.get("_TESTERKIT_SITE_INDEX", "0")
 
@@ -96,7 +96,7 @@ def pytest_runtestloop():
 
 def _operator(config):
     log(f"asked {config.message}")
-    raise PromptCancelledError("the operator pressed Stop")
+    raise PromptStoppedError("the operator pressed Stop")
 
 @pytest.fixture(scope="session", autouse=True)
 def operator():

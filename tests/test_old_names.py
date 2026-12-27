@@ -7,8 +7,10 @@ keys and values.
 from __future__ import annotations
 
 import json
+import shutil
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
@@ -19,10 +21,10 @@ import yaml
 from click.testing import CliRunner
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from testerkit.api.app import create_api_router
-from testerkit.api.models import LaunchRequest
+from testerkit.api.models import LaunchRequest, PromptAnswerRequest
 from testerkit.cli import main
 from testerkit.config_errors import ConfigError
 from testerkit.data import runs_duckdb_manager
@@ -30,15 +32,17 @@ from testerkit.data._event_reader import EventReader
 from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data.backends._row_helpers import encode_io_structs
 from testerkit.data.data_dir import resolve_data_dir
-from testerkit.data.event_log import _IPC_SCHEMA
+from testerkit.data.event_log import _IPC_SCHEMA, read_event_file
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import EVENT_CATALOG_VERSION_KEY
+from testerkit.data.events import EVENT_CATALOG_VERSION_KEY, PromptAnswer
+from testerkit.data.retention import KEPT_EVENTS_WAITING, _why_events_kept
 from testerkit.data.run_store import RunStore
 from testerkit.data.schemas import RUN_ROW_SCHEMA
 from testerkit.models.project import ProfileConfig
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts.core import ask
 from testerkit.prompts.relay import open_prompts
+from testerkit.replication import read_segments
 
 _OLD_COLUMNS = {"prompt_id": "dialog_id", "prompt_type": "dialog_type"}
 
@@ -248,3 +252,70 @@ def test_the_old_launch_field_gives_the_new_one() -> None:
 def test_the_old_argument_of_ask_gives_the_new_one() -> None:
     with pytest.raises(TypeError, match="use 'auto_answer'"):
         ask(PromptConfig(message="m", prompt_type="text"), stand_in="x")  # type: ignore[call-arg]
+
+
+def test_a_saved_event_file_is_read_forwarded_and_pruned_under_the_new_names(
+    tmp_path: Path,
+) -> None:
+    golden = Path(__file__).parent / "test_data" / "golden" / "schema_v0_2" / "events.arrow"
+    date_dir = tmp_path / "2026-01-01"
+    date_dir.mkdir()
+    path = Path(shutil.copy(golden, date_dir))
+
+    table, complete = read_event_file(path)
+    assert complete and table is not None and table.num_rows
+    assert "prompt_id" in table.column_names and "dialog_id" not in table.column_names
+
+    # What is forwarded.
+    sent = read_segments(tmp_path, cursor={})
+    assert sent is not None and sent.num_rows == table.num_rows
+    assert "prompt_type" in sent.column_names and "dialog_type" not in sent.column_names
+    # Stamped with the version of these names, so an older server refuses the rows.
+    for key in (b"schema_version", EVENT_CATALOG_VERSION_KEY):
+        assert sent.schema.metadata[key] == _IPC_SCHEMA.metadata[key]
+
+    # Retention: the folder waits for the upload, and is free once everything was sent.
+    assert _why_events_kept(date_dir, {}, set()) == (KEPT_EVENTS_WAITING, path)
+    cursor: dict[str, int] = {}
+    for key, offset in zip(
+        sent.column("writer_key").to_pylist(),
+        sent.column("event_offset").to_pylist(),
+        strict=True,
+    ):
+        cursor[key] = max(offset, cursor.get(key, -1))
+    assert _why_events_kept(date_dir, cursor, set()) is None
+
+
+def test_saved_cancelled_prompt_events_are_read_as_stopped() -> None:
+    session = str(uuid.uuid4())
+    path = _write_old_file(
+        session,
+        _old_prompt("confirm", response_type="cancelled")
+        + [
+            {
+                "event_type": "dialog.answer_offered",
+                "dialog_id": str(uuid.uuid4()),
+                "answer": {"confirmed": False, "choice": None, "value": None, "cancelled": True},
+                "answered_by": "operator",
+            }
+        ],
+    )
+    store = EventStore.get_shared()
+    assert store.ingest_files([path])
+    events = store.events(session_id=uuid.UUID(session))
+    (answered,) = [e for e in events if e["event_type"] == "prompt.answered"]
+    assert answered["response_type"] == "stopped"
+    offered = [e["answer"] for e in events if e["event_type"] == "prompt.answer_offered"]
+    assert [a["stopped"] for a in offered] == [False, True]
+    assert not any("cancelled" in a for a in offered)
+
+
+@pytest.mark.parametrize("model", [PromptAnswer, PromptAnswerRequest])
+def test_the_old_answer_field_gives_the_new_one(model: type[BaseModel]) -> None:
+    with pytest.raises(ValidationError, match="is now .stopped"):
+        model.model_validate({"cancelled": True})
+
+
+def test_the_old_answer_option_gives_the_new_one() -> None:
+    shown = CliRunner().invoke(main, ["prompts", "answer", "abc", "--cancel"])
+    assert shown.exit_code != 0 and "--cancel is now --stop" in shown.output

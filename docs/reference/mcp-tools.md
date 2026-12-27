@@ -86,13 +86,13 @@ The operator prompts waiting in the project: read them, answer them.
 |---|---|---|---|---|
 | <a id="testerkit_prompts-action"></a>`action` | string | required | `list`, `get`, `answer` | What to do: `list` the open prompts, `get` one or `answer` one. |
 | <a id="answered_by"></a>`answered_by` | string | `operator` | `operator`, `agent` | Who chose the answer: `operator`, also when an AI agent passes on a person's answer, or `agent` for an agent's own answer, which is accepted only with mocks. |
-| <a id="cancelled"></a>`cancelled` | boolean | `false` |  | `true` stops the run. |
 | <a id="choice"></a>`choice` | integer |  |  | Position of the chosen answer in `choices`, counted from 0. |
 | <a id="confirmed"></a>`confirmed` | boolean | `false` |  | `true` to continue, for a confirm prompt. |
 | <a id="testerkit_prompts-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="prompt_id"></a>`prompt_id` | string |  |  | Id of the prompt; required for `get` and `answer`. |
 | <a id="run_id"></a>`run_id` | string |  |  | Only prompts of this run, by its full id. |
 | <a id="session_id"></a>`session_id` | string |  |  | Only prompts of this session, by its full id. |
+| <a id="stopped"></a>`stopped` | boolean | `false` |  | `true` stops the run. |
 | <a id="value"></a>`value` | string |  |  | Text or number that was entered. |
 
 ### `testerkit_run`

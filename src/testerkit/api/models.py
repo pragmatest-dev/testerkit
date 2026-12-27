@@ -209,12 +209,19 @@ class PromptAnswerRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _renamed(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "cancelled" in data:
+            raise ValueError("`cancelled` is now `stopped`")
+        return data
+
     confirmed: bool = Field(default=False, description="`true` to continue, for a confirm prompt.")
     choice: int | None = Field(
         default=None, description="Position of the chosen answer in `choices`, counted from 0."
     )
     value: str | None = Field(default=None, description="Text or number that was entered.")
-    cancelled: bool = Field(default=False, description="`true` stops the run.")
+    stopped: bool = Field(default=False, description="`true` stops the run.")
     answered_by: Literal["operator", "agent"] = Field(
         default="operator",
         description=(

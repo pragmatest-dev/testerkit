@@ -90,7 +90,7 @@ An assistant can name a [phase](../profiles/phases.md), the stage of testing the
 
 The assistant has no tool that stops a run at any moment. These ways do:
 
-- **Cancel a question that waits:** tell the assistant to cancel it, or [cancel it yourself](../runs/answer-a-prompt.md).
+- **Stop a run that waits for an answer:** tell the assistant to stop it, or [stop it yourself](../runs/answer-a-prompt.md).
 - **Close the assistant.** This stops every run it started, so keep it open until a run has ended.
 - **On Linux,** [end the run's process](../runs/stop-a-run.md#stopped-server).
 

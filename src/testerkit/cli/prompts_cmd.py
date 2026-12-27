@@ -69,7 +69,8 @@ def prompts_list(run_id: str | None, session_id: str | None, data_dir: str | Non
 @click.option("--confirm", "confirmed", is_flag=True, help="Answer a confirm prompt: continue")
 @click.option("--choice", type=int, default=None, help="Answer a choice prompt: its index")
 @click.option("--value", default=None, help="Answer a text or number prompt: what you enter")
-@click.option("--cancel", "cancelled", is_flag=True, help="Cancel the prompt (ends the run)")
+@click.option("--stop", "stopped", is_flag=True, help="Stop the run that asks")
+@click.option("--cancel", "old_cancel", is_flag=True, hidden=True)
 @click.option(
     "--as-agent",
     "as_agent",
@@ -82,7 +83,8 @@ def prompts_answer(
     confirmed: bool,
     choice: int | None,
     value: str | None,
-    cancelled: bool,
+    stopped: bool,
+    old_cancel: bool,
     as_agent: bool,
     data_dir: str | None,
 ):
@@ -94,6 +96,8 @@ def prompts_answer(
     Example:
         testerkit prompts answer 3f2a --confirm
     """
+    if old_cancel:
+        raise click.UsageError("--cancel is now --stop")
     folder = resolve_data_dir(data_dir)
     matches = [d for d in list_prompts(data_dir=folder).prompts if str(d.id).startswith(prompt_id)]
     if not matches:
@@ -104,7 +108,7 @@ def prompts_answer(
         confirmed=confirmed,
         choice=choice,
         value=value,
-        cancelled=cancelled,
+        stopped=stopped,
         answered_by="agent" if as_agent else "operator",
     )
     try:

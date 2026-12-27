@@ -83,7 +83,7 @@ def answer_prompt(
         confirmed=request.confirmed,
         choice=request.choice,
         value=request.value,
-        cancelled=request.cancelled,
+        stopped=request.stopped,
     )
     problem = answer_problem(prompt.type, answer, choices=prompt.choices)
     if problem is not None:

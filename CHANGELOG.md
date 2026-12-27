@@ -12,6 +12,18 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** the button that ends a run from a prompt is **Stop run**, and it asks once before it does ([#241](https://github.com/pragmatest-dev/testerkit/issues/241), Y276). Closing the window with Esc leaves the prompt open, as before. "Cancel" is no longer a word for ending a run, and the old names are not kept:
+
+  | Old | New |
+  |---|---|
+  | `testerkit prompts answer <id> --cancel` | `--stop` |
+  | `cancelled` in an answer over HTTP or MCP | `stopped` |
+  | `TESTERKIT_USE_AUTO_ANSWERS=cancel` | `stop` |
+  | saved `response_type` `cancelled` | `stopped` |
+  | `testerkit.prompts.PromptCancelledError` | `PromptStoppedError` |
+
+  The variable now takes only these words, in any case: `1`, `true`, `yes`, `on` (on); `0`, `false`, `no`, `off` (off); `stop`. Empty is not set. Any other word, `cancel` included, ends the launch with an error before anything connects (before, it turned auto answers on). Events saved by 0.7.0 or newer that say `cancelled` are read as `stopped`.
+
 - **Breaking:** an answer that TesterKit gives by itself is an "auto answer" everywhere ([#227](https://github.com/pragmatest-dev/testerkit/issues/227), Y275). The `auto_answer:` and `auto_answers:` keys stay. The old names of the switch are not kept, and using the option, the profile key, the launch field or the Python argument says the new one:
 
   | Old | New |

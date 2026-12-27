@@ -144,6 +144,28 @@ def test_two_fitting_fixtures_in_ci_fail_at_once_naming_use_auto_answers(
     assert "test_wired" not in output.replace("test_probe.py", ""), "no test ran"
 
 
+def test_a_stop_at_the_fixture_question_is_reported_as_a_stop(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(pytester, _PINS, "bench", "bench_hv")
+    # A phase other than development needs a clean working tree; the operator stops the run.
+    (pytester.path / "conftest.py").write_text(
+        "import testerkit.execution._git as git\ngit.commit_problems = lambda *a, **k: []\n"
+        "import testerkit.pytest_plugin.helpers as helpers\n"
+        "from testerkit.prompts.core import PromptStoppedError\n\n"
+        "def _stop(*args, **kwargs):\n"
+        "    raise PromptStoppedError('The run was stopped at prompt Which fixture')\n\n"
+        "helpers.ask = _stop\n"
+    )
+
+    result = run_pytest(pytester, "--test-phase=production", "--uut-serial=S1")
+
+    output = _output(result)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR, output
+    assert "The run was stopped at prompt Which fixture" in output
+    assert "more than one fixture fits" not in output
+
+
 def test_no_step_needs_a_fixture_so_none_is_chosen(pytester: pytest.Pytester) -> None:
     _project(pytester, _NO_WIRING, "bench", "bench_hv")
 

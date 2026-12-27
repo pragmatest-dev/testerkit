@@ -74,11 +74,11 @@ class PromptUnavailableError(RuntimeError):
     """No way to ask the operator: no session to publish through, no tty, no auto answers."""
 
 
-class PromptCancelledError(PromptUnavailableError):
-    """The operator stopped, cancelled or timed out a prompt: the run is terminated."""
+class PromptStoppedError(PromptUnavailableError):
+    """The operator stopped the run at a prompt, or a prompt timed out: the run is terminated."""
 
 
-class UnansweredInCIError(PromptCancelledError):
+class UnansweredInCIError(PromptStoppedError):
     """``CI`` is set and a prompt has no timeout and no auto answer: nothing would
     answer it. It stops the whole run the way a prompt timeout does, wherever it is asked
     (Y218 (120), (121)): no further test runs, nothing is retried, and the run's message names
@@ -88,7 +88,7 @@ class UnansweredInCIError(PromptCancelledError):
     :class:`~testerkit.config_errors.ConfigError` renders one. At session start (no run yet) it
     ends pytest as a usage error; inside a test or fixture the run records ``terminated``
     with this text as its message. It is not a ``ConfigError`` (the family a prompt stop
-    belongs to is :class:`PromptCancelledError`), so a handler for one never swallows the
+    belongs to is :class:`PromptStoppedError`), so a handler for one never swallows the
     other: catch it before ``PromptUnavailableError`` where both are handled.
     """
 
@@ -152,12 +152,14 @@ NO_AUTO_ANSWER = _NoAutoAnswer()
 
 
 def auto_answers_mode() -> str | None:
-    """The auto-answers switch: ``"on"``, ``"cancel"``, or ``None`` when off.
+    """The auto-answers switch: ``"on"``, ``"stop"``, or ``None`` when off.
 
-    The one place the env var is read. ``--use-auto-answers`` sets it to ``1``; ``cancel``
-    answers every prompt with Cancel. Empty, ``0`` and ``false`` (any case) are off; any
-    other value is on. During a run it is what it was at launch
+    The one place the env var is read. ``--use-auto-answers`` sets it to ``1``; the values
+    are those of :func:`auto_answers_mode_of`. During a run it is what it was at launch
     (:func:`hold_auto_answers`).
+
+    Raises:
+        ConfigError: the env var holds another word.
     """
     if _held_auto_answers:
         return _held_auto_answers[-1]
@@ -177,12 +179,40 @@ def release_auto_answers() -> None:
     _held_auto_answers.pop()
 
 
+def auto_answers_is_set(value: str | None) -> bool:
+    """Whether a value of the env var says anything: empty, or only spaces, is not set."""
+    return bool((value or "").strip())
+
+
 def auto_answers_mode_of(value: str | None) -> str | None:
-    """:func:`auto_answers_mode` for a value of the env var read earlier (``None``: not set)."""
-    value = (value or "").strip().lower()
-    if value in ("", "0", "false"):
+    """:func:`auto_answers_mode` for a value of the env var read earlier (``None``: not set).
+
+    ``1``, ``true``, ``yes`` and ``on`` are on; ``0``, ``false``, ``no`` and ``off`` are off;
+    ``stop`` stops the run at every prompt; empty is not set. Case does not count.
+
+    Raises:
+        ConfigError: any other word.
+    """
+    if value is None or not auto_answers_is_set(value):
         return None
-    return "cancel" if value == "cancel" else "on"
+    word = value.strip().lower()
+    if word in ("0", "false", "no", "off"):
+        return None
+    if word in ("1", "true", "yes", "on"):
+        return "on"
+    if word == "stop":
+        return "stop"
+    if word == "cancel":
+        raise ConfigError(
+            field=TESTERKIT_USE_AUTO_ANSWERS,
+            problem=f"{value!r} is now 'stop'",
+            fix=f"set {TESTERKIT_USE_AUTO_ANSWERS}=stop",
+        )
+    raise ConfigError(
+        field=TESTERKIT_USE_AUTO_ANSWERS,
+        problem=f"{value!r} is not one of its values",
+        fix="use 1, true, yes or on; 0, false, no or off; or stop",
+    )
 
 
 _answered_by_var: ContextVar[str] = ContextVar("_answered_by_var", default="operator")
@@ -339,10 +369,10 @@ def _ask(config: PromptConfig, written: Any, recent: list[str]) -> Any:
 
     mode = auto_answers_mode()
     if mode is not None:
-        if mode == "cancel":
+        if mode == "stop":
             with _recorded(config, automatic=True) as record:
-                record.cancelled = True
-                raise PromptCancelledError(f"Prompt {config.message!r} cancelled (auto answers).")
+                record.stopped = True
+                raise PromptStoppedError(f"Prompt {config.message!r} stopped (auto answers).")
         with _recorded(config, automatic=True) as record:
             answer = auto_answer(config, written)
             mark_auto_answer()
@@ -831,7 +861,7 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
                     answer = _take_offer(config, record, taken.watch)
                 except _TimedOut:
                     record.timed_out = True
-                    raise PromptCancelledError(f"Prompt {config.message!r} timed out.") from None
+                    raise PromptStoppedError(f"Prompt {config.message!r} timed out.") from None
             record.answer = answer
             return answer
     finally:
@@ -899,15 +929,15 @@ class _ClosedWatch:
 
 
 def _take_offer(config: PromptConfig, record: _Exchange, watch: OfferWatch) -> Any:
-    """The value the accepted offer gives; a cancel ends the prompt as an operator's Stop."""
+    """The value the accepted offer gives; a stop ends the run."""
     offer = watch.offer
     assert offer is not None
     if offer.answered_by == "agent":
         mark_agent_answer()
         record.answered_by = "agent"
-    if offer.answer.cancelled:
-        record.cancelled = True
-        raise PromptCancelledError(f"Prompt {config.message!r} was cancelled.")
+    if offer.answer.stopped:
+        record.stopped = True
+        raise PromptStoppedError(f"The run was stopped at prompt {config.message!r}.")
     return select_value(
         config,
         confirmed=offer.answer.confirmed,
@@ -917,7 +947,7 @@ def _take_offer(config: PromptConfig, record: _Exchange, watch: OfferWatch) -> A
 
 
 def _is_valid_answer(config: PromptConfig, answer: PromptAnswer) -> bool:
-    """Whether an offered answer answers this prompt (a cancel always does)."""
+    """Whether an offered answer answers this prompt (a stop always does)."""
     return answer_problem(config.prompt_type, answer, choices=config.choices) is None
 
 
@@ -932,7 +962,7 @@ class _Exchange:
     """What a prompt answered (or how it ended), for its prompt events."""
 
     answer: Any = None
-    cancelled: bool = False
+    stopped: bool = False
     timed_out: bool = False
     answered_by: str = "operator"
     prompt_id: UUID
@@ -981,7 +1011,7 @@ def _recorded(
         yield exchange
     except BaseException:
         if not exchange.timed_out:
-            exchange.cancelled = True  # an interrupt or end of input is no answer
+            exchange.stopped = True  # an interrupt or end of input is no answer
         raise
     finally:
         value: str | None = None
@@ -989,8 +1019,8 @@ def _recorded(
         answer = exchange.answer
         if exchange.timed_out:
             response_type = "timed_out"
-        elif exchange.cancelled:
-            response_type = "cancelled"
+        elif exchange.stopped:
+            response_type = "stopped"
         else:
             if automatic:
                 response_type = "auto_answered"

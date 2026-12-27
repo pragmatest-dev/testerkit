@@ -76,7 +76,7 @@ _ELSEWHERE: dict[str, dict[str, list[tuple[str, str | None]]] | None] = {
         "confirmed": [("prompts answer", "confirmed")],
         "choice": [("prompts answer", "choice")],
         "value": [("prompts answer", "value")],
-        "cancelled": [("prompts answer", "cancelled")],
+        "stopped": [("prompts answer", "stopped")],
         "answered_by": [("prompts answer", "as_agent")],
         "project": [("prompts list", "data_dir"), ("prompts answer", "data_dir")],
     },

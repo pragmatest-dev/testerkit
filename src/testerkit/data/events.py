@@ -1471,7 +1471,14 @@ class PromptAnswer(BaseModel):
         default=None, description="Position of the chosen answer in `choices`, counted from 0."
     )
     value: str | None = Field(default=None, description="Text or number that was entered.")
-    cancelled: bool = Field(default=False, description="True to stop the run.")
+    stopped: bool = Field(default=False, description="True to stop the run.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _renamed(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "cancelled" in data:
+            raise ValueError("`cancelled` is now `stopped`")
+        return data
 
 
 class PromptAnswerOffered(EventBase):
@@ -1501,7 +1508,7 @@ class PromptAnswered(EventBase):
     response_type: str = Field(
         description=(
             "How the prompt ended: `answered`, `auto_answered`, `agent_answered`, "
-            "`cancelled` or `timed_out`."
+            "`stopped` or `timed_out`."
         )
     )
     duration_seconds: float = Field(description="Seconds that the prompt was open.")
