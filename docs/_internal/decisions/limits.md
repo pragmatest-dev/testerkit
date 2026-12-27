@@ -20,8 +20,9 @@ which a huge number would be wrong gets a `high` too. *Why (owner):* a built-in 
 an upper end. *Completes Y242 (#97).*
 
 **Y288 – A step's own limit that no measurement used gives a warning, in every phase, and never changes
-the outcome.** It states what is known: the limit was not used, and what the step measured. What the
-author meant is unknown, so only a very similar name is suggested. A shared limit at the top of the
+the outcome.** It states what is known: for which measurement the limit is, that it was not used, and
+what the step measured. It suggests no other name, because what the author meant is unknown. A limit has
+no name of its own; the name is the measurement's. A shared limit at the top of the
 sequence, and a step that was skipped or stopped early, give none. *Why (owner):* "we aren't preventing
 all mistakes... we're giving tools to get testing done"; a test may take a measurement only sometimes.
 A policy that a step's limits must be used is left for later, because steps that run a sequence make it
