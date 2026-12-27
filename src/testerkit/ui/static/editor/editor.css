@@ -30,8 +30,7 @@ body.body--dark.tk-editor{
 }
 /* The page is exactly the window: the frame fills what the app's header and sidebar leave. */
 body.tk-editor .q-page-container{box-sizing:border-box;height:100dvh}
-/* global.css pads .q-page for the sidebar; the page container already makes that room here */
-body.tk-editor .q-page{height:100%;min-height:0!important;padding-left:0!important;background:var(--page)}
+body.tk-editor .q-page{height:100%;min-height:0!important;background:var(--page)}
 body.tk-editor .nicegui-content{height:100%;padding:0;gap:0}
 body.tk-editor :is(.tk-frame,.tk-card) svg{display:block;overflow:visible}
 body.tk-editor svg.tk-ic{flex:none}
@@ -154,7 +153,7 @@ body.tk-editor .q-btn.tk-ico.tk-sm{width:27px;min-width:27px}
   body.tk-editor .q-btn.tk-btn:focus-visible{outline:2px solid var(--act)!important;outline-offset:1px}
 }
 body.tk-editor .q-btn.tk-off{opacity:.4;cursor:default}
-body.tk-editor .q-btn.tk-phone,body.tk-editor .q-btn.tk-navbtn{display:none}
+body.tk-editor .q-btn.tk-phone{display:none}
 body.tk-editor .q-btn.tk-left .q-btn__content{gap:4px}
 
 /* chips */
@@ -433,13 +432,6 @@ body.tk-editor .tk-empty h3{margin:0;font:700 16px var(--disp);letter-spacing:0}
   body.tk-editor .tk-ranges :is(.tk-kh,.tk-kr){grid-template-columns:minmax(110px,1fr) minmax(70px,1fr) 66px 66px 30px}
   body.tk-editor .tk-ranges .tk-acc{display:none}
   body.tk-editor .tk-channels :is(.tk-kh,.tk-kr){grid-template-columns:minmax(60px,.6fr) minmax(90px,1fr) 164px 88px}
-}
-
-/* the app's own navigation folds away: nothing keeps room for it */
-@media (max-width:1180px){
-  body.tk-editor .q-header{left:0!important;width:100%!important}
-  body.tk-editor .q-page-container{padding-left:0!important}
-  body.tk-editor .q-btn.tk-navbtn{display:inline-flex}
 }
 
 /* phone */

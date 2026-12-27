@@ -87,18 +87,18 @@ class _Timer(ui.timer):
         return await super()._can_start() and not self.is_deleted
 
 
-def create_sidebar(*, fold_below: int | None = None) -> ui.left_drawer:
+# A window this wide (px) or narrower folds the sidebar away; global.css says the same.
+_SIDEBAR_FOLDS_AT = 1180
+
+
+def create_sidebar() -> ui.left_drawer:
     """Create the left-hand navigation sidebar.
 
-    It always shows, unless ``fold_below`` is given: on a page that wide or narrower it
-    folds away, and ``toggle()`` on the returned drawer opens it.
+    On a narrow window it folds away, and :func:`sidebar_button` opens it over the page.
     """
-    value = True if fold_below is None else None
-    with ui.left_drawer(value=value).classes("bg-slate-900 text-white") as drawer:
-        if fold_below is None:
-            drawer.props("width=240 behavior=desktop overlay=false bordered")
-        else:
-            drawer.props(f"width=240 breakpoint={fold_below} bordered")
+    # The browser decides (show-if-above); with value=None the server would ask it on every load.
+    with ui.left_drawer(value=False).classes("bg-slate-900 text-white") as drawer:
+        drawer.props(f"width=240 breakpoint={_SIDEBAR_FOLDS_AT} show-if-above bordered")
 
         # Logo — the primary wordmark (cream text + green accent, transparent)
         # is the variant meant for a dark ground, which the drawer already is.
@@ -194,6 +194,13 @@ def create_sidebar(*, fold_below: int | None = None) -> ui.left_drawer:
     return drawer
 
 
+def sidebar_button(drawer: ui.left_drawer) -> None:
+    """The header's button that opens the sidebar. Shown only while the sidebar is folded away."""
+    ui.button(icon="menu", on_click=drawer.toggle).props(
+        'flat dense round color=grey-8 aria-label="Menu"'
+    ).classes("testerkit-menu-button")
+
+
 def _nav_item(target: str, icon: str, label: str, *, experimental: bool = False):
     """Create a navigation item, marked when the page shown is it or below it.
 
@@ -271,10 +278,8 @@ _UNSAVED_WARNING = """<script>
 </script>"""
 
 
-def create_layout(
-    title: str = "TesterKit", *, fold_sidebar_below: int | None = None
-) -> ui.left_drawer:
-    """Create the standard page layout with sidebar, and return the sidebar's drawer."""
+def create_layout(title: str = "TesterKit") -> None:
+    """Create the standard page layout: the sidebar and the header bar."""
     # Cache-bust the design-system stylesheet against the file's
     # mtime so edits land in the browser without a hard reload.
     # Cheap (one stat per page render) and only relevant in
@@ -310,7 +315,7 @@ def create_layout(
     ui.add_body_html(_HOLD_UNTIL_HANDSHAKE)
     ui.query("body").classes("bg-slate-50")
 
-    drawer = create_sidebar(fold_below=fold_sidebar_below)
+    drawer = create_sidebar()
 
     # Top header — stable branding on the left, prompts bell on the
     # right. Each page renders its own ``page_header(title, icon=...,
@@ -318,7 +323,8 @@ def create_layout(
     # universal.
     _ = title  # used by ``ui.run`` / page metadata; not rendered here
     with ui.header().classes("bg-white border-b border-slate-200 shadow-sm"):
-        with ui.row().classes("items-center gap-2 w-full"):
+        with ui.row().classes("items-center gap-2 w-full flex-nowrap"):
+            sidebar_button(drawer)
             # Bare mark (green on transparent) — the header ground is light.
             ui.image("/static/branding/testerkit-mark.svg").classes("w-6 h-6").props(
                 'fit=contain no-spinner alt="TesterKit"'
@@ -326,7 +332,6 @@ def create_layout(
             ui.label("TesterKit").classes("text-lg font-semibold text-slate-800")
             ui.element("div").classes("flex-1")  # spacer pushes the bell right
             _create_prompts_bell()
-    return drawer
 
 
 def _create_prompts_bell() -> None:

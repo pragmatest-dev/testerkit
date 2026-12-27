@@ -28,7 +28,7 @@ Claims:
 - "The remaining parts name the instrument, its channel and the pin", "observe leaves them empty": src/testerkit/data/ref.py, make_channel_uri; src/testerkit/execution/harness.py, Context.observe; src/testerkit/instruments/observer.py, InstrumentEventBuilder._store_value
 - "traces and curves that a saved run refers to are kept": src/testerkit/data/retention.py, prune_all, _prune_channels_ref_aware
 - "belongs to the measurements that the same test makes under the same condition": src/testerkit/ui/components/artifact_grid.py, SavedBy; src/testerkit/ui/pages/results/detail.py, _build_meas_rows
-- "1 capture", the Saved column, a curve counts as a file: src/testerkit/ui/pages/results/detail.py, _MEAS_COLUMNS, _SAVED_CELL; src/testerkit/ui/components/artifact_grid.py, captures_by_step, files_by_step (read in the code, not opened in a browser)
+- "1 capture", the Saved column, a curve counts as a file: src/testerkit/ui/pages/results/detail.py, _MEAS_COLUMNS, _SAVED_LINKS; src/testerkit/ui/components/artifact_grid.py, captures_by_step, files_by_step (read in the code, not opened in a browser)
 - "more than 20,000 samples", "lowest and highest sample": src/testerkit/models/data_options.py, ChannelOptions.display_max_points; src/testerkit/ui/components/artifact_viewer.py, _render_plot; src/testerkit/data/channels/window.py, m4_table
 - "Traces saved under one name in one start of pytest share the attributes of the first": src/testerkit/data/channels/store.py, ChannelStore._register; run by the reviewer
 Runs:
