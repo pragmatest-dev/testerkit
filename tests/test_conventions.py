@@ -33,9 +33,9 @@ _REPO_ROOT = _TESTS_DIR.parent
 # Files that legitimately need their own data_dir-shaped path
 # (writing parquets to disk, testing the writer itself, etc.) but
 # DO NOT spawn daemons. ``ParquetBackend(data_dir=tmp_path)`` is
-# fine in conftest because ``TESTERKIT_SKIP_DAEMON_NOTIFY=1`` blocks
-# the daemon-notify hop. Tests that LEGITIMATELY need a daemon
-# should use the canonical singleton via ``resolve_data_dir()``.
+# fine for writing: ``save_test_run`` only writes the files and starts no
+# daemon. Tests that LEGITIMATELY need a daemon should use the canonical
+# singleton via ``resolve_data_dir()``.
 _DAEMON_SPAWNERS = (
     re.compile(r"\bRunStore\(_data_dir\s*=\s*tmp_path"),
     re.compile(r"\bEventStore\(_data_dir\s*=\s*tmp_path"),

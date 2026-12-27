@@ -167,3 +167,17 @@ def test_every_fanned_out_batch_names_its_stream(tmp_path: Path) -> None:
     assert seen == [[wired.tag], [""]]
     assert wired.tag
     index.close()
+
+
+def test_live_samples_can_be_read_after_a_trim_that_found_none(tmp_path: Path) -> None:
+    """The trim must not leave its query open: the next insert would be refused."""
+    index = ChannelStore(tmp_path, uuid4(), index=True)
+    index.open()
+    assert index._index is not None
+    _live(index, str(uuid4()), range(3))
+    with index._index._pending_lock:
+        waiting, index._index._pending = index._index._pending, []
+    index._index.trim_live()  # the overlay is empty
+    index._index.extend_pending(waiting)
+    assert _values(index) == [0.0, 1.0, 2.0]
+    index.close()

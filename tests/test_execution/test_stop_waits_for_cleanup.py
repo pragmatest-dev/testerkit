@@ -354,6 +354,37 @@ def _slow(project: Project, seconds: int = 8) -> Launched:
     return _launch(project, _SLOW_TEARDOWN.format(seconds=seconds))
 
 
+def _signal_self_when(said: threading.Semaphore, sig: int, times: int = 1) -> threading.Thread:
+    """Send this process *sig*, once each time a site has spoken (a release of *said*). The
+    runner's handlers are in place before it starts a site, so what a site says shows they are;
+    a signal sent sooner would end the test worker."""
+
+    def send() -> None:
+        for _ in range(times):
+            if not said.acquire(timeout=60):
+                return  # no site: nothing here would take the signal
+            os.kill(os.getpid(), sig)
+
+    thread = threading.Thread(target=send, daemon=True)
+    thread.start()
+    return thread
+
+
+def test_no_stop_is_sent_before_a_site_has_spoken() -> None:
+    got: list[int] = []
+    previous = signal.signal(signal.SIGTERM, lambda signum, frame: got.append(signum))
+    try:
+        said = threading.Semaphore(0)
+        sender = _signal_self_when(said, signal.SIGTERM)
+        sender.join(timeout=0.2)
+        assert sender.is_alive() and not got
+        said.release()
+        sender.join(timeout=10)
+        assert got == [signal.SIGTERM]
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 def _assert_terminated(run: Launched) -> None:
     assert set(run.outcomes().values()) == {"terminated"}, run.text
     assert len(run.outcomes()) == 2, run.text
@@ -1467,21 +1498,34 @@ class TestTheOrchestratorForwardsBeforeItPrints:
             gate.wait()
 
         seen: list[float] = []
-        started = time.monotonic()
+        spoke = threading.Event()  # the clock starts here, however long the site took to start
 
         def watch() -> None:
+            if not spoke.wait(60):
+                return
+            started = time.monotonic()
             while not marker.exists() and time.monotonic() - started < 15:
                 time.sleep(0.05)
             seen.append(time.monotonic() - started)
             gate.set()
 
         threading.Thread(target=watch, daemon=True).start()
-        threading.Timer(1.5, os.kill, args=(os.getpid(), signal.SIGQUIT)).start()
+        up = threading.Semaphore(0)  # the site says so once its own handler is set
+        _signal_self_when(up, signal.SIGQUIT)
+
+        def said(site_index: int, line: str) -> None:
+            spoke.set()
+            up.release()
+
         runner = SiteRunner(
             [ResolvedSite(site_index=0)], {0: UUT(serial="A")}, child_grace_seconds=3
         )
         with pytest.raises(KeyboardInterrupt):
-            runner.run([sys.executable, "-c", script], on_status=blocked)
+            runner.run(
+                [sys.executable, "-c", script],
+                on_output=said,
+                on_status=blocked,
+            )
         deadline = time.monotonic() + 5
         while not seen and time.monotonic() < deadline:
             time.sleep(0.05)  # the watcher polls; the run may end first
@@ -1567,13 +1611,18 @@ print('up', flush=True)
 for n in range(3):  # each stop is a line down the site's pipe
     assert sys.stdin.readline() == 'stop stopped by the system (SIGTERM)\\n'
     open(seen, 'a').write('x')
+    print('got', flush=True)
 os._exit(0)
 """
-        for delay in (1.5, 2.0, 2.5):
-            threading.Timer(delay, os.kill, args=(os.getpid(), signal.SIGTERM)).start()
+        said = threading.Semaphore(0)  # up, then each stop it got: the next one waits for that
+        _signal_self_when(said, signal.SIGTERM, times=3)
         runner = SiteRunner([ResolvedSite(site_index=0)], {0: UUT(serial="A")})
         with pytest.raises(KeyboardInterrupt):
-            runner.run([sys.executable, "-c", script], on_status=lambda text: None)
+            runner.run(
+                [sys.executable, "-c", script],
+                on_output=lambda site_index, line: said.release(),
+                on_status=lambda text: None,
+            )
         assert seen.read_text() == "xxx"
 
 
@@ -1587,19 +1636,24 @@ class TestPausedOutput:
         )
         gate = threading.Event()
 
+        up = threading.Semaphore(0)
+        spoke: list[float] = []  # the clocks start here, however long the site took to start
+
         def blocked(site_index: int, line: str) -> None:
+            if not spoke:
+                spoke.append(time.monotonic())
+                threading.Timer(25, gate.set).start()  # lets the test end either way
+            up.release()
             gate.wait()  # a paused terminal
 
-        threading.Timer(1.5, os.kill, args=(os.getpid(), signal.SIGQUIT)).start()
-        threading.Timer(25, gate.set).start()  # lets the test end either way
+        _signal_self_when(up, signal.SIGQUIT)
         runner = SiteRunner(
             [ResolvedSite(site_index=0)], {0: UUT(serial="A")}, child_grace_seconds=3
         )
-        started = time.monotonic()
         try:
             with pytest.raises(KeyboardInterrupt):
                 runner.run([sys.executable, "-c", script], on_output=blocked)
-            took = time.monotonic() - started
+            took = time.monotonic() - spoke[0]
         finally:
             gate.set()
         assert took < 15, f"the wait went on for {took:.0f} s with the sites gone"

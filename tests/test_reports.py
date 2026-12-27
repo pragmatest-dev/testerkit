@@ -99,10 +99,9 @@ def data_dir(sample_run):
     """Save sample run to the canonical data_dir.
 
     Per-test isolation is via the ``sample_run.id`` (uuid4) which
-    is the parquet filename's run_id segment. Notifying the
-    canonical daemon directly (bypassing
-    ``TESTERKIT_SKIP_DAEMON_NOTIFY``) so ``load_run_data`` can find
-    the run via the daemon's index.
+    is the parquet filename's run_id segment. Saving only writes the
+    file, so the canonical daemon is told about it here and
+    ``load_run_data`` can find the run via the daemon's index.
     """
     rd = resolve_data_dir()
     backend = ParquetBackend(data_dir=rd)

@@ -493,16 +493,18 @@ class ChannelIndex:
             return
         self._flush_pending()  # buffered live rows count as overlay rows
         with self._index_lock:
-            low = self._index_db.execute(
+            # fetchall: after fetchone the query is still open, and DuckDB refuses the
+            # next register() on this connection.
+            [(low,)] = self._index_db.execute(
                 "SELECT min(received_at) FROM live.channel_live"
-            ).fetchone()
-            if low is None or low[0] is None:
+            ).fetchall()
+            if low is None:
                 return
             same_sample = " AND ".join(f"i.{c} = live.channel_live.{c}" for c in CHANNEL_SAMPLE_KEY)
             self._index_db.execute(
                 "DELETE FROM live.channel_live WHERE EXISTS ("
                 f"SELECT 1 FROM channel_index i WHERE {same_sample} AND i.received_at >= ?)",
-                [low[0]],
+                [low],
             )
 
     def _scan_disk(self) -> None:

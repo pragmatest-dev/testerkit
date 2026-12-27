@@ -69,7 +69,9 @@ def _ended_by_members(
     if not read_session(session_id):
         return False
     still_open = "SELECT 1 FROM open_sessions WHERE session_id = ?"
-    return conn.execute(still_open, [session_id]).fetchone() is not None
+    # fetchall: after fetchone the query is still open, and reading the next session's
+    # files could not register its table.
+    return bool(conn.execute(still_open, [session_id]).fetchall())
 
 
 def find_to_reap(
@@ -100,7 +102,7 @@ def find_to_reap(
             reap.append((str(sid), str(reason)))
     for sid, paths in members.items():  # not open: ended, or its start has not landed yet
         sealed = "SELECT 1 FROM sealed_sessions WHERE session_id = ?"
-        if conn.execute(sealed, [sid]).fetchone() is not None:
+        if conn.execute(sealed, [sid]).fetchall():
             forget_members(paths)
     return reap
 

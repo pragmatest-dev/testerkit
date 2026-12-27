@@ -493,16 +493,8 @@ class Context:
             # route directly. Y → value; dt → sample_interval; t0 →
             # sampled_at; attributes → channel descriptor attributes.
             if isinstance(value, Waveform):
-                fields = waveform_channel_fields(value)
-                attr_unit = fields["unit"]
-                if unit is not None and attr_unit is not None and unit != attr_unit:
-                    raise ValueError(
-                        f"observe({full_key!r}, unit={unit!r}): conflicts with the "
-                        f"Waveform's attributes['unit']={attr_unit!r} — pass only one."
-                    )
+                fields = waveform_channel_fields(value, observe_key=full_key, unit=unit)
                 if self._channel_store is not None:
-                    if unit is not None:
-                        fields["unit"] = unit
                     uri = self._channel_store.write(
                         full_key,
                         source="observe",

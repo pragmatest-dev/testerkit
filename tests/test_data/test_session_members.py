@@ -12,6 +12,7 @@ from datetime import timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
+import pyarrow as pa
 import pytest
 
 from testerkit.data import _session_members
@@ -74,6 +75,23 @@ def test_dead_members_end_the_session_once_its_files_are_read(tmp_path):
     assert _reap(conn, tmp_path, _OVERDUE, read=False) == []
     # Judged again on the next pass: a probe leaves the member on record. No time rule.
     assert _reap(conn, tmp_path, _SOON) == [str(dead)]
+
+
+@pytest.mark.usefixtures("own_home")
+def test_two_dead_sessions_are_ended_in_one_pass(tmp_path):
+    """Reading a session's files registers a table, which an open query refuses."""
+    dead = [uuid4(), uuid4()]
+    for sid in dead:
+        _dead_member(tmp_path, sid)
+    conn = _open(*dead)
+
+    def read(_session_id: str) -> bool:
+        conn.register("_named_ids", pa.table({"id": ["x"]}))
+        conn.unregister("_named_ids")
+        return True
+
+    reaped = find_to_reap(conn, tmp_path, now=_SOON, read_session=read)
+    assert {sid for sid, _ in reaped} == {str(sid) for sid in dead}
 
 
 @pytest.mark.usefixtures("own_home")

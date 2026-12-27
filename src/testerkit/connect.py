@@ -29,10 +29,12 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+from testerkit.data.channels.models import waveform_channel_fields
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import EventLog
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import InstrumentConfigure
+from testerkit.data.models import Waveform
 from testerkit.execution._state import get_current_run_scope, get_current_step
 from testerkit.execution.session_scope import SessionScope, build_session_started, open_session
 from testerkit.instruments.loader import check_identical_models_are_pinned
@@ -491,7 +493,8 @@ class StationConnection:
 
         Args:
             key: Channel name (e.g. "scope.ch1_waveform", "temp_reading").
-            value: Scalar or numeric array.
+            value: Scalar, numeric array or ``Waveform``. A waveform is saved with its
+                sample interval, start time, unit and attributes.
             unit: Optional unit string.
             sample_interval: For array data, seconds between samples.
 
@@ -505,6 +508,14 @@ class StationConnection:
             self.start()
         if self._channel_store is None:
             raise RuntimeError("ChannelStore not available")
+        if isinstance(value, Waveform):
+            if sample_interval is not None:
+                raise ValueError(
+                    f"observe({key!r}): the Waveform carries its own dt, "
+                    "so leave sample_interval out."
+                )
+            fields = waveform_channel_fields(value, observe_key=key, unit=unit)
+            return self._channel_store.write(key, **fields)
         return self._channel_store.write(
             key,
             value,

@@ -27,14 +27,6 @@ runs that form so source / docs drift fails the commit.
 
 from __future__ import annotations
 
-# Keep the daemon-notify hop from firing when this script imports
-# testerkit.api.app (ParquetBackend) or testerkit.mcp.server — the script
-# just walks routes / tools, it does not run a session. Must run
-# BEFORE any testerkit import.
-import os as _os
-
-_os.environ.setdefault("TESTERKIT_SKIP_DAEMON_NOTIFY", "1")
-
 import argparse
 import ast
 import functools

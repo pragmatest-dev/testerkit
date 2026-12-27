@@ -242,7 +242,7 @@ class ParquetBackend:
         table = table_from_rows(rows, schema)
         batch = table.combine_chunks().to_batches()[0]
 
-        # Single unified parquet — write triggers daemon notify.
+        # Single unified parquet. Writing it notifies no daemon.
         metadata = self._build_file_metadata(test_run)
         self._writer.write_batch(batch, parquet_path, file_metadata=metadata)
 

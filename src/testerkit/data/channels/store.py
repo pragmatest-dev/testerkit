@@ -60,6 +60,7 @@ from testerkit.data.channels.models import (
 )
 from testerkit.data.channels.window import m4_table
 from testerkit.data.events import ChannelCheckpoint, ChannelEnded, ChannelStarted
+from testerkit.data.models import Waveform
 from testerkit.data.ref import classify_value, stream_uri
 from testerkit.execution.step_timeout import held_step_timeout
 from testerkit.models.data_options import ChannelOptions
@@ -68,6 +69,22 @@ from testerkit.utils.renamed_keywords import renamed_keywords
 _WRITE_ERRORS = (OSError, pa.ArrowException)  # type: ignore[attr-defined]
 # Columns every segment row has; the others carry the written value.
 _ENVELOPE = {"received_at", "sampled_at", "source_method", "session_id", "sample_offset"}
+
+
+def _instead_of_a_channel(value: Any) -> str:
+    """What to do with a value no channel holds. The calls it prints run as written."""
+    if isinstance(value, Waveform):
+        return (
+            "Record it with observe, which puts it in a channel: in a test, "
+            "from testerkit import observe; observe(name, value); "
+            "in a connect() block, station.observe(name, value)"
+        )
+    # Lazy: the FileStore package is not needed to write a channel.
+    from testerkit.data.files.serializers import _is_pil_image
+
+    if isinstance(value, (bytes, Path)) or _is_pil_image(value):
+        return "Save it as a file: from testerkit import files; files.write(name, value)"
+    return "Use file:// refs for non-numeric data."
 
 
 class _ChannelWriter(BufferedIPCWriter):
@@ -856,7 +873,7 @@ class ChannelStore:
         if classify_value(first) == "blob":
             raise ValueError(
                 f"Channel {channel_id}: value type {type(first).__name__} is not numeric. "
-                "Use file:// refs for non-numeric data."
+                + _instead_of_a_channel(first)
             )
 
         # Lazy daemon spin: the first real append opens the store (Flight serve +
