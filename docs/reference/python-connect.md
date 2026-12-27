@@ -169,7 +169,7 @@ The [events](../data/events.md) of this session, oldest first, as dictionaries. 
 
 `station.on_event(callback: Callable[[dict], None], *, event_type: str | None = None, role: str | None = None, since: datetime | None = None) → Callable[[], None]`
 
-Calls `callback` with the session's past events and with each new one. New events can arrive before the past ones, so sort by time if the order matters. `since` leaves out older ones. Returns a function that ends the subscription. Events saved in the moment before the call can be missing. Before `start` or after `stop` it raises `RuntimeError`: `Station not started`.
+Calls `callback` with the session's past events and with each new one. New events can arrive before the past ones, so sort by time if the order matters. `since` leaves out older ones. Returns a function that ends the subscription. Two calls can run at the same time, in different threads. Events saved in the moment before the call can be missing. Before `start` or after `stop` it raises `RuntimeError`: `Station not started`.
 
 ### Stores
 

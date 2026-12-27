@@ -80,9 +80,7 @@ _BROKE_KEY: pytest.StashKey[bool] = pytest.StashKey()
 def note_break(
     item: pytest.Item, exc_type: type[BaseException] | None, outcome: Outcome | None = None
 ) -> None:
-    """Keep that the item's attempt broke (see ``attempt_broke``); a skip does not break it."""
-    if exc_type is not None and issubclass(exc_type, pytest.skip.Exception):
-        exc_type = None
+    """Keep that the item's attempt broke (see ``attempt_broke``)."""
     if attempt_broke(outcome, exc_type):
         item.stash[_BROKE_KEY] = True
 

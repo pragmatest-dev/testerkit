@@ -59,7 +59,7 @@ A timeout is an error like any other, so by default the run stops. With [`on_err
 
 `except Exception` doesn't catch a timeout. If a bare `except:` does, the step is still `errored`.
 
-**TesterKit can interrupt only Python code.** If a call is stuck inside a vendor's library, the step ends when that call returns. On Windows, this includes any call that blocks, such as `time.sleep` or a read. Set a timeout in the driver too, so that the call returns.
+**TesterKit can interrupt only Python code.** If a call is stuck inside a vendor's library, the step ends when that call returns. On Windows, this includes any call that blocks, such as `time.sleep` or a read. Set a timeout in the driver too, so that the call returns. If the limit ends while a result is being saved, the step is interrupted right after the save.
 
 ## Timeout cleanup
 

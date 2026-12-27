@@ -67,6 +67,47 @@ def test_a_broken_hook_partway_ends_the_run_errored(pytester: pytest.Pytester) -
     assert outcomes["test_c"] is None  # listed, never run
 
 
+def test_a_crash_is_recorded_although_the_reporter_cannot_write_it(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(INI)
+    pytester.makeconftest(
+        """
+        def pytest_sessionstart(session):
+            global reporter
+            reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+
+        def pytest_runtest_logfinish(nodeid):
+            if nodeid.endswith("::test_a"):
+                def write_line(*args, **markup):
+                    raise BrokenPipeError(32, "Broken pipe")
+
+                reporter.write_line = write_line
+                raise RuntimeError("boom between tests")
+        """
+    )
+    pytester.makepyfile(
+        """
+        def test_a():
+            pass
+
+        def test_b():
+            pass
+        """
+    )
+    serial = uuid.uuid4().hex
+    run_pytest(pytester, f"--uut-serial={serial}", crashes=True)
+
+    def ended():
+        with RunsQuery() as runs:
+            found = runs.list_recent(limit=1, serial=serial)
+        return found[0] if found and found[0].outcome else None
+
+    run = wait_until(ended, timeout=30, what=f"the run of {serial}")
+    assert run.outcome == "errored"
+    assert run.message == "pytest crashed: RuntimeError: boom between tests"
+
+
 def test_losing_the_output_pipe_lets_the_run_finish(pytester: pytest.Pytester) -> None:
     """Output that is gone (`| tee` ended, a closed terminal) is not a crash: the run goes on
     and ends with its own result."""

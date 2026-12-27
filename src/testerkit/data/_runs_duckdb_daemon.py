@@ -3508,10 +3508,8 @@ def daemon_run(runs_dir: Path) -> None:
         runs on a separate worker thread (see ``_materialize_worker``)
         so the dispatch loop doesn't serialize on the slow
         parquet-write + DuckDB ingest sequence. Without this split, the
-        watcher's per-event ``_dispatch_to_subscribers`` call holds
-        ``event_store._lock`` for the duration of materialize (~tens
-        of ms), and the events backlog grows faster than it drains
-        under burst load — operator UI live-runs would lag by seconds.
+        events backlog grows faster than it drains under burst load —
+        operator UI live-runs would lag by seconds.
         """
         et = evt.get("event_type")
         # Per-writer sequence-gap check on the row columns (writer_key /

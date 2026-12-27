@@ -1,8 +1,9 @@
-"""Module-level SIGTERM + atexit cleanup callback registry.
+"""``kill`` and the atexit cleanup callback registry.
 
-One signal handler dispatches to all registered callbacks. This avoids
-conflicts when multiple StationConnections or StationConnection + pytest
-coexist in a single process.
+``kill`` (SIGTERM) interrupts the code where it is, as Ctrl-C does: its ``finally`` blocks run
+while the instruments are still connected, and ``with`` blocks and the atexit callbacks close them
+on the way out. A handler that was there before (pytest's, a server's, the script's own) stays in
+charge instead.
 
 Callbacks are keyed by a string (typically ``session_id``) so they can
 be deregistered when a session ends cleanly.
@@ -41,24 +42,25 @@ def _install_handlers() -> None:
 
     atexit.register(_run_all)
 
-    prev_handler = signal.getsignal(signal.SIGTERM)
+    previous = signal.getsignal(signal.SIGTERM)
 
     def _sigterm(signum: int, frame: Any) -> None:
-        _run_all()
-        # Chain to previous handler if callable
-        if callable(prev_handler) and prev_handler not in (signal.SIG_DFL, signal.SIG_IGN):
-            prev_handler(signum, frame)
+        if callable(previous):
+            previous(signum, frame)
+        else:
+            raise KeyboardInterrupt
 
-    try:
-        signal.signal(signal.SIGTERM, _sigterm)
-    except (OSError, ValueError):
-        pass  # Can't set signal handler (e.g. not main thread)
+    if previous != signal.SIG_IGN:  # a process told to ignore ``kill`` goes on ignoring it
+        try:
+            signal.signal(signal.SIGTERM, _sigterm)
+        except (OSError, ValueError):
+            pass  # Can't set signal handler (e.g. not main thread)
 
     _installed = True
 
 
 def register_cleanup(key: str, callback: Callable[[], None]) -> None:
-    """Register a cleanup callback (called on SIGTERM/atexit)."""
+    """Register a cleanup callback (called at exit)."""
     _install_handlers()
     _callbacks[key] = callback
 

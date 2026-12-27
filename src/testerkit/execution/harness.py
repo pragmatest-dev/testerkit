@@ -144,7 +144,7 @@ class LimitsView(Mapping[str, MeasurementLimitConfig]):
 
 def attempt_broke(outcome: Outcome | None, exc_type: type[BaseException] | None = None) -> bool:
     """Whether an attempt, or a vector, broke: it is recorded errored (an empty reading too), or
-    an error or a failed ``assert`` left it. A missed limit does not break it.
+    an error, a skip or a failed ``assert`` left it. A missed limit does not break it.
 
     ``context.changed``, retries and the recorded outcome all go by this.
     """
@@ -156,9 +156,9 @@ def attempt_broke(outcome: Outcome | None, exc_type: type[BaseException] | None 
 class ChangeMemory:
     """What ``context.changed`` compares against, kept across the vectors of one test.
 
-    A value is remembered only when the test asked about it. When a vector breaks (an error or
-    a failed ``assert``; a missed limit does not count) every value it saw change is forgotten,
-    so the setup it guards runs again.
+    A value is remembered only when the test asked about it. When a vector breaks (an error, a
+    skip or a failed ``assert``; a missed limit does not count) every value it saw change is
+    forgotten, so the setup it guards runs again.
     """
 
     def __init__(self) -> None:
@@ -1023,8 +1023,8 @@ class Context:
     def changed(self, key: str) -> bool:
         """Check whether an input differs from the last value this test asked about.
 
-        A vector that breaks (an error or a failed ``assert``; a missed limit does not count)
-        right after the value changed forgets it, so a retry or the next vector sees it as
+        A vector that breaks (an error, a skip or a failed ``assert``; a missed limit does not
+        count) right after the value changed forgets it, so a retry or the next vector sees it as
         changed again. Ask the instrument when it can answer; this is for settings that cannot
         be read back.
 
@@ -2021,6 +2021,9 @@ class TestHarness:
             left_by = type(e)
             test_vector.outcome = Outcome.ERRORED
             test_vector.message = exception_message(e)
+            raise
+        except pytest.skip.Exception as e:
+            left_by = type(e)
             raise
         finally:
             # Snapshot context into TestVector before clearing. Units mirror

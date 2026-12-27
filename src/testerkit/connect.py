@@ -152,7 +152,7 @@ class StationConnection:
             station_definition=self._config.id,
         )
 
-        # Register cleanup callback for SIGTERM/atexit
+        # Closes a session the script never stopped, at exit; ``kill`` gets there as Ctrl-C does.
         cleanup_key = str(self._session_id)
         register_cleanup(cleanup_key, self._emergency_stop)
 
@@ -540,7 +540,7 @@ class StationConnection:
         return self._channel_store
 
     def _emergency_stop(self) -> None:
-        """Best-effort cleanup on SIGTERM/atexit.
+        """Best-effort cleanup at exit.
 
         ``stop()`` runs the full cleanup chain (instruments to safe
         state, channel/event store close, parquet finalize) — the

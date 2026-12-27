@@ -117,7 +117,7 @@ Reading 1 at 5.5 V
 Reading 2 at 5.5 V
 ```
 
-`changed` is true the first time, and when the value differs from the last one the test asked about. If it was true and the test then stops with an error or a failed `assert`, Python's own check, it is true again in the next execution, a [retry](retries.md) included, so the setup is repeated. A reading outside its limit or a skip doesn't cause that.
+`changed` is true the first time, and when the value differs from the last one the test asked about. If it was true and the test then stops with an error, a skip or a failed `assert`, Python's own check, it is true again in the next execution, a [retry](retries.md) included, so the setup is repeated. The skip may come before the setting was made. A reading outside its limit doesn't cause that.
 
 `context.last("vin")` gives the value of `vin` in the execution before, so 5.0 at the first reading at 5.5 V, and `None` at the start.
 

@@ -141,4 +141,4 @@ the vector breaks right after the change.
 **Y303 – A skipped vector makes `context.changed` forget the change too,** so the next vector sets the
 value again. *Why:* the skip can come before the setting was made, and the next vectors were then
 measured at the old temperature and saved with the new one. Setting once more than needed is harmless.
-*Completes Y228. Not built yet: #107.*
+*Completes Y228.*

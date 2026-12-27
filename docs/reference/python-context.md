@@ -170,7 +170,7 @@ A new context that starts with these values. A value set on it is not returned b
 
 `context.changed(key: str) → bool`
 
-`True` when the value of `key` differs from the one in the last vector that asked about it, and the first time. A name that doesn't exist is not an error. [Change detection](../tests/context.md#change-detection) has the details and an example.
+`True` when the value of `key` differs from the one in the last vector that asked about it, and the first time. A vector that was told `True` and then stops with an error, a skip or a failed `assert` is forgotten, so the next one is told `True` again. A name that doesn't exist is not an error. [Change detection](../tests/context.md#change-detection) has the details and an example.
 
 ### `context.last`
 
