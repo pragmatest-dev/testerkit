@@ -99,6 +99,11 @@ def _nothing(value: Any) -> Any:
     return None if value in ("", [], {}) else value
 
 
+def _retried(retry: Any) -> Any:
+    """``retry``, or nothing when it tries no step again."""
+    return retry if as_map(retry).get("max_retries") else None
+
+
 def is_same(
     content: dict[str, Any],
     written: dict[str, Any],
@@ -124,7 +129,7 @@ def is_same(
     if field in _CASCADE:
         return stated == content.get(field, DEFAULTS.get(field))
     if step and field == "retry":
-        return _nothing(stated) == _nothing(held.get(field, content.get(field)))
+        return _retried(stated) == _retried(held.get(field, content.get(field)))
     if field == "skip":
         return (stated or None) == (held.get(field) or None)
     return _nothing(stated) == _nothing(held.get(field))

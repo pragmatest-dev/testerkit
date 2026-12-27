@@ -1,5 +1,5 @@
 """A profile's tab of the sequence editor: its rows, its panel and the list of what the
-profile changes. Its values are shown, not edited."""
+profile changes."""
 
 from __future__ import annotations
 
@@ -9,16 +9,26 @@ from typing import Any
 from nicegui import ui
 
 from testerkit import store
-from testerkit.cli.validate_profiles import NOT_COUNTED
+from testerkit.cli.validate_profiles import NOT_COUNTED, stand_in_notes
 from testerkit.config_errors import ConfigError
 from testerkit.editing import CheckResult
-from testerkit.execution.sequence import StepVectors, cascade
+from testerkit.execution.sequence import StepVectors
+from testerkit.models.project import DEVELOPMENT, ProjectConfig
+from testerkit.ui.editor.controls import (
+    button,
+    choice,
+    number_field,
+    picker,
+    segmented,
+    text_field,
+)
 from testerkit.ui.editor.dialogs import yaml_html
 from testerkit.ui.editor.elements import el, hit, why
 from testerkit.ui.editor.frame import Tab
-from testerkit.ui.editor.values import count_text
+from testerkit.ui.editor.keeping import redrawn
+from testerkit.ui.editor.values import Refused, count_text
 from testerkit.ui.pages.sequences import editor_data as data
-from testerkit.ui.pages.sequences import params, profile_layer, question
+from testerkit.ui.pages.sequences import params, profile_edit, profile_layer
 from testerkit.ui.pages.sequences.history_ui import HistoryPage, _limit_words
 from testerkit.ui.shared.components import config_error_card_for, push_url_state
 
@@ -26,19 +36,7 @@ _PREFIX = "p:"
 _HINT = "Only what differs from the sequence is saved in {}."
 # the panel tab where a change of a field is seen
 _PANEL_TAB = {"limits": "lim", "params": "in", "prompts": "in", "sweeps": "swp"}
-_RUN_FIELDS = (
-    ("Name", "name"),
-    ("Phase", "test_phase"),
-    ("Description", "description"),
-    ("Step timeout", "timeout_seconds"),
-    ("Stations", "stations"),
-    ("Fixture", "fixture"),
-    ("Mock instruments", "mock_instruments"),
-    ("Auto answers", "auto_confirm"),
-    ("On fail", "on_fail"),
-    ("On error", "on_error"),
-)
-_DEFAULTS = {"on_fail": "continue", "on_error": "stop"}
+_NEW = "new"
 
 
 class ProfileView(HistoryPage):
@@ -80,7 +78,7 @@ class ProfileView(HistoryPage):
         found = {t.name: t for t in profile_layer.profile_tabs(self.ws, self.id, files, content)}
         for name in self._seen - set(found):
             path, _ = store.definition_path("profile", name, self.root)
-            if path.exists():
+            if path.exists() and self.ws.current_id("profile", name) == name:
                 found[name] = profile_layer.ProfileTab(name=name)
         self._seen |= set(found)
         self.found_tabs = [found[name] for name in sorted(found)]
@@ -98,11 +96,15 @@ class ProfileView(HistoryPage):
             )
             for at, t in enumerate(self.found_tabs)
         ]
-        return [Tab(key="steps", label="Sequence"), *found] if found else []
+        add = Tab(key=_NEW, label="+ Profile", action=True)
+        return [Tab(key="steps", label="Sequence"), *found, add]
 
     def _tab(self, key: str) -> None:
         """Another tab, at the same step and the same tab of the panel."""
         if not self.opened:
+            return
+        if key == _NEW:
+            self.new_profile()
             return
         with self.frame.element:
             self.tab = key
@@ -118,6 +120,71 @@ class ProfileView(HistoryPage):
     def open_layer(self, name: str) -> None:
         self.frame.set_tabs(self.tabs(), f"{_PREFIX}{name}")
         self._tab(f"{_PREFIX}{name}")
+
+    # -- new, copy, another name, delete ------------------------------------------
+
+    def new_profile(self) -> None:
+        self._made_profile(lambda: profile_edit.new_profile(self.ws, self.id), "New profile")
+
+    def duplicate_profile(self) -> None:
+        layer = self.layer
+        self._made_profile(
+            lambda: profile_edit.duplicate_profile(self.ws, layer), f"Copied {layer}"
+        )
+
+    def _made_profile(self, make: Callable[[], str], said: str) -> None:
+        with self.frame.element:
+            name = make()
+            self._seen.add(name)
+            self.selected = "settings"
+            self._show_profile(name)
+            self.frame.panel.select("prop")
+            self.frame.panel.open()
+            self.frame.note.changed(f"{said}: {name}")
+
+    def _show_profile(self, name: str) -> None:
+        """Open the tab of ``name``, or the sequence's when it is empty, after the files
+        changed."""
+        self.tab = f"{_PREFIX}{name}" if name else "steps"
+        push_url_state(self.url(self.id), {"profile": name})
+        self._changed()
+        self.set_hint()
+
+    def rename_profile(self, text: str) -> None:
+        with self.frame.element:
+            old = self.layer
+            saved = store.definition_path("profile", old, self.root)[0].exists()
+            try:
+                new = profile_edit.rename_profile(self.ws, old, text)
+            except Refused as refused:
+                self.frame.note.refused(str(refused))
+                self.redraw_panel()  # put the old name back in the field
+                return
+            if new == old:
+                self.redraw_panel()
+                return
+            self._seen = self._seen - {old} | {new}
+            self._show_profile(new)
+            said = f"Renamed {old} to {new}"
+            self.frame.note.changed(f"{said}. Past results keep {old}." if saved else said)
+
+    def delete_profile(self) -> None:
+        with self.frame.element:
+            old = self.layer
+            try:
+                profile_edit.delete_profile(self.ws, old)
+            except Refused as refused:
+                self.frame.note.refused(str(refused))
+                return
+            self._seen.discard(old)
+            self.frame.panel.close()
+            self._show_profile("")
+            self.frame.note.changed(f"Deleted {old}")
+
+    def take_back(self, step: str, field: str = "", name: str = "") -> None:
+        """The arrow: back to what the sequence has."""
+        self.apply(lambda e: e.take_back(step, field, name))
+        self.redraw_panel()
 
     def set_hint(self) -> None:
         layer = self.layer
@@ -182,17 +249,22 @@ class ProfileView(HistoryPage):
             ]
             self._value_cell(classes, f"{step} {m.name} {column}", shown[0], shown[1])
 
+    def settings(self) -> ProjectConfig | None:
+        """``testerkit.yaml``; None when it does not load."""
+        with self.ws.reading():
+            try:
+                return store.load_project_config(self.root)
+            except ConfigError:
+                return None
+
     def whole_said(self) -> str:
         """What the row of the whole run says beside its name."""
         profile = self.sequence.laid.profile
-        fixture = self._run_values().get("fixture", ("", ""))[0] if profile else ""
-        return ", ".join(x for x in (self.layer, "" if fixture == "none" else fixture) if x)
-
-    def calls_said(self, step: str) -> None:
-        """What the profile changes inside the sequence a step calls."""
-        for change in self.sequence.changes:
-            if change.step == step and "/" not in step and ":" in change.label:
-                why(f"{change.label} {change.now}").classes("tk-one")
+        if profile is None:
+            return self.layer
+        settings = self.settings()
+        fixture = profile.fixture or (settings.default_fixture if settings else None)
+        return ", ".join(x for x in (self.layer, fixture) if x)
 
     def count_of(self, name: str, row: data.Row) -> data.Chip | None:
         """The vector count of a step on a profile's tab, and what it was."""
@@ -228,15 +300,59 @@ class ProfileView(HistoryPage):
             for step in dict.fromkeys(c.step for c in found):
                 el("h3", "tk-chg-h", step or "Whole run")
                 for change in (c for c in found if c.step == step):
-                    with hit("tk-chg", lambda c=change: self._go(c, then)) as line:
-                        el("span", "tk-one", change.label)
-                        with el("span", "tk-one"):
-                            if change.was and not change.note:
-                                el("s", "tk-mute", change.was)
-                            el("b", "", change.now)
-                        if change.note:
-                            el("span", "tk-mute tk-chg-note", change.note)
-                    line.props["aria-label"] = f"{step or 'Whole run'}: {change.label}"
+                    said = f"{step or 'Whole run'}: {change.label}"
+                    with el("div", "tk-chg-line"):
+                        with hit("tk-chg", lambda c=change: self._go(c, then)) as line:
+                            el("span", "tk-one", change.label)
+                            with el("span", "tk-one"):
+                                if change.was and not change.note:
+                                    el("s", "tk-mute", change.was)
+                                el("b", "", change.now)
+                            if change.note:
+                                el("span", "tk-mute tk-chg-note", change.note)
+                        line.props["aria-label"] = said
+                        self._arrow(change, f"Back to the sequence: {said}", then)
+
+    def _arrow(self, change: data.Change, said: str, then: Callable[[], Any] | None = None) -> None:
+        def taken() -> None:
+            with self.frame.element:
+                if then is not None:
+                    then()
+                self.take_back(change.key, change.field, change.name)
+
+        with hit("tk-lk tk-back", taken) as arrow:
+            ui.label("↺")
+        arrow.props["aria-label"] = said
+        arrow.props["title"] = "Back to the sequence"
+
+    def was_line(self, step: str, field: str, name: str = "") -> None:
+        """Under a field the profile states: what the sequence has, and the arrow back."""
+        box = el("div", "tk-wasline")
+        drawn: list[object] = []
+
+        def sync() -> None:
+            found = next(
+                (
+                    c
+                    for c in self.sequence.changes
+                    if (c.key, c.field, c.name) == (step, field, name)
+                ),
+                None,
+            )
+            if drawn == [found]:
+                return
+            drawn[:] = [found]
+            with redrawn(box):
+                if found is None:
+                    return
+                if found.note:
+                    el("span", "tk-mute", found.note)
+                elif found.was and found.was != found.now:
+                    el("span", "tk-mute", "sequence")
+                    el("s", "tk-mute", found.was or "none")
+                self._arrow(found, f"{name or profile_edit.said(field)} back to the sequence")
+
+        self.on_panel(sync)
 
     def _go(self, change: data.Change, then: Callable[[], Any] | None) -> None:
         with self.frame.element:
@@ -271,64 +387,10 @@ class ProfileView(HistoryPage):
                 else:
                     el("span", "", now or "none")
 
-    def draw_layer_panel(self, key: str) -> None:
-        name = key.partition("|")[2]
-        if self.sequence.error:
-            bodies = self.show(self.layer, [], "sequence", None)
-            with bodies["yaml"]:
-                self._entry_yaml("")
-        elif name:
-            self._draw_step(name)
-        else:
-            self._draw_run()
-
-    def _draw_step(self, name: str) -> None:
-        row = self.sequence.rows[name]
-        tabs = [("in", "Prompt" if row.kind == "prompt" else "Params")]
-        if row.kind != "prompt" and (row.loops or (self.base_row(name) or row).loops):
-            tabs.append(("swp", "Sweep"))
-        if row.kind == "test":
-            tabs += [("lim", "Limits"), ("hist", "History")]
-        bodies = self.show(name, [*tabs, ("prop", "Properties")], row.kind, None)
-        with bodies["in"]:
-            self._params_shown(name)
-        if "swp" in bodies:
-            with bodies["swp"]:
-                self._sweeps_shown(name)
-        if "lim" in bodies:
-            with bodies["lim"]:
-                self._limits_shown(row)
-        if "hist" in bodies:
-            with bodies["hist"]:
-                self._history_panel(row)
-        with bodies["prop"]:
-            self._properties_shown(name)
+    def broken_panel(self) -> None:
+        bodies = self.show(self.layer, [], "sequence", None)
         with bodies["yaml"]:
-            self._entry_yaml(name)
-
-    def _params_shown(self, name: str) -> None:
-        assert self.sequence.base is not None
-        if self.sequence.rows[name].kind == "prompt":
-            was, now = (
-                question.written(s.steps[name]) for s in (self.sequence.base, self.sequence)
-            )
-            for field in dict.fromkeys([*was, *now]):
-                self._line(field, data.flow(now.get(field, "")), data.flow(was.get(field, "")))
-            return
-        before = {
-            p.name: p.said or p.text or p.default
-            for p in params.step_params(self.sequence.base, name).lines
-        }
-        found = params.step_params(self.sequence, name)
-        if found.note:
-            why(found.note)
-        for p in found.lines:
-            now = "swept" if p.swept else p.said or p.text or p.default
-            self._line(p.name, now, before.get(p.name))
-        for change in self.sequence.changes:
-            if change.step == name and change.field == "params" and change.note:
-                why(f"{change.label} {change.now}: {change.note}")
-        self.calls_said(name)
+            self._entry_yaml("")
 
     def _sweeps_shown(self, step: str | None) -> None:
         assert self.sequence.base is not None
@@ -336,12 +398,14 @@ class ProfileView(HistoryPage):
         if step is not None and (chip := self.count_of(step, self.sequence.rows[step])):
             self._line("Vectors", chip.text, chip.was or None)
         self._line("Loops", now, was)
+        why(f"Sweeps are not edited here yet. Change them in profiles/{self.layer}.yaml.")
 
     def _limits_shown(self, row: data.Row) -> None:
         self._notes(row.name)
         before = self.base_row(row.name)
         profile = self.sequence.laid.profile
         entry = profile.steps.get(row.name) if profile else None
+        why(f"Limits are not edited here yet. Change them in profiles/{self.layer}.yaml.")
         if not row.measures:
             why("The test names no measurement.")
         for m in row.measures:
@@ -364,96 +428,147 @@ class ProfileView(HistoryPage):
                 for note in m.notes:
                     why(note)
 
-    def _properties_shown(self, name: str) -> None:
-        base = self.sequence.base
-        assert base is not None
-        changes = {c.field: c for c in self.sequence.changes if c.step == name and not c.note}
-        for label, key in (
-            ("On fail", "on_fail"),
-            ("On error", "on_error"),
-            ("Retry", "retry"),
-            ("Skip reason", "skip"),
-            ("Timeout, s", "timeout_seconds"),
-            ("Needs", "requires"),
-            ("Description", "description"),
-        ):
-            now, was = (s.value(name, key, "") for s in (self.sequence, base))
-            self._line(label, now, was if key in changes or now != was else None)
-        for line in self.sequence.also(name):
-            why(line).classes("tk-mono")
-        if knock := self.sequence.laid.knock_on.get(name):
-            why(f"Skipped: {knock}.")
-        for change in self.sequence.changes:
-            if change.step == name and change.note:
-                why(f"{change.label} {change.now}: {change.note}")
+    def _param(self, step: str | None, name: str, text: str) -> bool:
+        raise NotImplementedError  # the page's, for a sequence and a profile alike
 
-    def _run_values(self) -> dict[str, tuple[str, str | None]]:
-        """The settings of a whole run: what the profile's run has, and, where the sequence
-        states one, what it has."""
-        laid = self.sequence.laid
-        profile, sequence = laid.profile, laid.sequence
-        if profile is None or sequence is None:
-            return {}
-        with self.ws.reading():
-            try:
-                project = store.load_project_config(self.root)
-            except ConfigError:
-                project = None
-
-        def said(value: Any) -> str:
-            if isinstance(value, bool):
-                return "yes" if value else "no"
-            if isinstance(value, list):
-                return ", ".join(value)
-            return "" if value is None else str(value)
-
-        mocks = profile.mock_instruments
-        if mocks is None and project is not None:
-            mocks = project.mock_instruments
-        found: dict[str, tuple[str, str | None]] = {
-            "name": (sequence.id or "", None),
-            "test_phase": (said(profile.test_phase), None),
-            "description": (said(profile.description), None),
-            "stations": (said(profile.stations) or "any", None),
-            "fixture": (
-                said(profile.fixture or (project.default_fixture if project else None)) or "none",
-                None,
-            ),
-            "mock_instruments": (said(bool(mocks)), None),
-            "auto_confirm": (said(bool(profile.auto_confirm)), None),
-        }
-        for key in ("on_fail", "on_error", "timeout_seconds"):
-            default = _DEFAULTS.get(key)
-            now = said(cascade(key, None, profile, sequence, default))
-            was = said(cascade(key, None, None, sequence, default))
-            found[key] = (now or "none", was or "none")
-        return found
-
-    def _draw_run(self) -> None:
+    def draw_run(self) -> None:
         assert self.sequence.base is not None
-        bodies = self.show(
-            "Whole run", [("in", "Params"), ("swp", "Sweep"), ("prop", "Properties")],
-            "sequence", None,
-        )  # fmt: skip
+        lines = params.sequence_params(self.sequence)
+        tabs = [("prop", "Profile"), ("in", "Params"), ("swp", "Sweep")]
+        bodies = self.show("Whole run", tabs, "sequence", None)
+        with bodies["prop"]:
+            self._run_fields()
         with bodies["in"]:
-            before = {p.name: p.text for p in params.sequence_params(self.sequence.base)}
-            lines = params.sequence_params(self.sequence)
             if not lines:
                 why("The sequence declares no param.")
             for p in lines:
-                self._line(p.name, "swept" if p.swept else p.text, before.get(p.name))
+                with el("div", "tk-arg"):
+                    with el("span", "tk-argname"):
+                        el("b", "", p.name)
+                    if p.swept:
+                        el("span", "tk-mute", "swept")
+                    else:
+                        text_field(
+                            p.name,
+                            p.text,
+                            lambda text, n=p.name: self._param(None, n, text),
+                            bare=True,
+                        )
+                self.was_line("", "params", p.name)
         with bodies["swp"]:
             self._sweeps_shown(None)
-        with bodies["prop"]:
-            values = self._run_values()
-            for label, key in _RUN_FIELDS:
-                now, was = values.get(key, ("", None))
-                self._line(label, now, was)
-            profile = self.sequence.laid.profile
-            for role, station_role in (profile.roles if profile else {}).items():
-                self._line(f"Role {role}", station_role)
         with bodies["yaml"]:
             self._entry_yaml("")
+
+    def _set_run(self, field: str, value: Any) -> None:
+        self.apply(lambda e: e.set("", field, value))
+
+    def _run_fields(self) -> None:
+        written = self.ws.content("profile", self.layer)
+        base = self.sequence.base
+        assert base is not None
+        project = self.sequence.project
+        settings = self.settings()
+        mocks = settings.mock_instruments if settings else False
+        fixture = settings.default_fixture if settings else None
+
+        def said(key: str) -> str:
+            value = written.get(key)
+            if isinstance(value, bool):
+                return "true" if value else "false"
+            return "" if value is None else str(value)
+
+        def pick(label: str, key: str, options: dict[str, str]) -> None:
+            choice(label, said(key), options, lambda value, k=key: self._set_run(k, value))
+            self.was_line("", key)
+
+        with el("div", "tk-row2"):
+            with el("div"):
+                text_field("Name", self.layer, self.rename_profile)
+            with el("div"):
+                phases = [DEVELOPMENT, *(settings.phases if settings else {})]
+                pick("Phase", "test_phase", {"": "chosen at the run", **{p: p for p in phases}})
+        with el("div", "tk-row2"):
+            with el("div"):
+                text_field(
+                    "Description",
+                    said("description"),
+                    lambda text: self._set_run("description", text.strip()),
+                    placeholder="optional",
+                )
+                self.was_line("", "description")
+            with el("div"):
+                timeout = written.get("timeout_seconds")
+                stated = base.all.get("timeout_seconds")
+                number_field(
+                    "Step timeout, s",
+                    timeout if isinstance(timeout, int | float) else None,
+                    lambda number: self._set_run("timeout_seconds", _whole(number)),
+                    self.frame.note.refused,
+                    placeholder=f"{stated} (sequence)" if stated else "none",
+                )
+                self.was_line("", "timeout_seconds")
+        with el("div", "tk-row2"):
+            with el("div"):
+                chosen = [str(s) for s in written.get("stations") or []]
+                picker(
+                    "Stations",
+                    chosen,
+                    project.stations,
+                    lambda names: self._set_run("stations", names or None),
+                    none="any station",
+                    unknown=[s for s in chosen if s not in project.stations],
+                )
+                self.was_line("", "stations")
+            with el("div"):
+                unset = f"the project's default: {fixture}" if fixture else "the one that fits"
+                pick("Fixture", "fixture", {"": unset, **{f: f for f in project.fixtures}})
+        yes_no = {"true": "yes", "false": "no"}
+        for label, key, unset in (
+            ("Mock instruments", "mock_instruments", f"as the project ({_yes(mocks)})"),
+            ("Auto answers", "auto_confirm", "not set"),
+        ):
+            segmented(
+                label,
+                said(key),
+                {"": unset, **yes_no},
+                lambda value, k=key: self._set_run(k, None if not value else value == "true"),
+            )
+            self.was_line("", key)
+        profile = self.sequence.laid.profile
+        if profile is not None and settings is not None:
+            for note in stand_in_notes(profile, settings):
+                why(note).classes("tk-warn")
+        with el("div", "tk-row2"):
+            for label, key in (("On fail", "on_fail"), ("On error", "on_error")):
+                in_force = base.all.get(key) or profile_layer.DEFAULTS[key]
+                offered = {"": f"{in_force} (default)", "continue": "continue", "stop": "stop"}
+                if key in written and written[key] is None:
+                    offered["null"] = "none"
+                value = "null" if key in written and written[key] is None else said(key)
+                with el("div"):
+                    choice(label, value, offered, lambda v, k=key: self._set_run(k, v))
+                    self.was_line("", key)
+        self.also_of_profile("")
+        with el("div", "tk-row2"):
+            button("Duplicate", self.duplicate_profile, small=True)
+            button("Delete profile", self.delete_profile, ghost=True, small=True)
+
+    def also_of_profile(self, step: str) -> None:
+        """What the profile states that the panel has no field for, each with its arrow."""
+        found = [
+            c
+            for c in self.sequence.changes
+            if c.step == step and (c.key != step or _no_field(c, self.sequence))
+        ]
+        if not found:
+            return
+        ui.label("Also in the file").classes("tk-h3")
+        for change in found:
+            label = change.label if change.key == step else f"{change.label} "
+            with el("div", "tk-alsoline"):
+                why(f"{label.strip()} {change.now}").classes("tk-mono")
+                self._arrow(change, f"{change.label} back to the sequence")
 
     def _entry_yaml(self, step: str) -> None:
         """The profile's file, of a step only its entry."""
@@ -473,4 +588,30 @@ class ProfileView(HistoryPage):
 
 
 def _whole_tab(field: str) -> str:
-    return "in" if field == "params" else "prop"
+    return {"params": "in", "sweeps": "swp"}.get(field, "prop")
+
+
+def _yes(value: object) -> str:
+    return "yes" if value else "no"
+
+
+def _whole(number: float | None) -> float | int | None:
+    return int(number) if number is not None and number.is_integer() else number
+
+
+def _no_field(change: data.Change, sequence: data.Sequence) -> bool:
+    """Whether the panel has no field for what a change states."""
+    if not change.step:
+        return change.field == "roles"
+    if change.field in ("mocks", "marks", "prompts", "characteristics", "auto_answers"):
+        return True
+    if change.field in ("roles", "auto_answer"):
+        return True
+    if change.field == "connections":
+        return isinstance(sequence.steps[change.step].get("connections"), dict)
+    if change.field == "limits":
+        profile = sequence.laid.profile
+        entry = profile.steps.get(change.step) if profile else None
+        limit = entry.limits.get(change.name) if entry else None
+        return bool(getattr(limit, "bands", None))
+    return False

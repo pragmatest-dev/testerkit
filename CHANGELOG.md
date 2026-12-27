@@ -33,8 +33,14 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   struck through, skipped steps, the whole run's settings, vector counts and past readings judged
   by its limits. An entry that is the same as the sequence is listed in grey and not counted.
   Where the window has no room for the list of changes, the line under the list opens it.
-  Profiles are not edited there yet. The **Sequence** tab shows the file's own
+ The **Sequence** tab shows the file's own
   values, and says where the default profile changes a step, such as **Own limit: production ›**.
+- A profile is changed on its tab: the params, properties and prompts of a step, and for the whole run
+  the phase, description, stations, fixture, mock instruments, auto answers, on fail, on error and
+  step timeout. Only what differs from the sequence is written to the profile, one undo step each,
+  and **↺** takes a value or a step's changes back. **+ Profile** makes one; **Duplicate**, **Name**
+  and **Delete profile** copy, rename and delete it, the last two not while it is the
+  `default_profile`. A profile's page has **Edit**. Limits and sweeps are not edited there yet.
 - Where a test's markers cannot be read without running it, the sequence editor says that a
   measurement's limit may be **in the test**, not that it has none.
 - The sequence editor shows past readings under each limit and on a **History** tab: how many of the last units would fail the limit being typed, and which, each linking to its run.

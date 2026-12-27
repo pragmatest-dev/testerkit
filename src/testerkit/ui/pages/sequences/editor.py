@@ -35,7 +35,14 @@ from testerkit.ui.editor.keeping import redrawn
 from testerkit.ui.editor.page import open_page
 from testerkit.ui.editor.values import UNITS, as_map, count_text, fitted_name, unit_text
 from testerkit.ui.pages.sequences import editor_data as data
-from testerkit.ui.pages.sequences import library, params, profile_layer, question, sweeps
+from testerkit.ui.pages.sequences import (
+    library,
+    params,
+    profile_edit,
+    profile_layer,
+    question,
+    sweeps,
+)
 from testerkit.ui.pages.sequences.kept import Kept
 from testerkit.ui.pages.sequences.profile_ui import ProfileView
 
@@ -169,11 +176,18 @@ class SequenceEditorPage(ProfileView):
         return next((f"s|{name}" for name in self.sequence.rows), "settings")
 
     def list_key(self) -> Any:
-        if not self.editable:  # its cells are drawn as they are, not kept up to date
-            found = tuple(row.model_dump_json() for row in self.sequence.rows.values())
+        if not self.editable:  # its cells are drawn as they are; the marks are kept current
+            found = tuple(_drawn(row) for row in self.sequence.rows.values())
             base = self.sequence.base
-            was = tuple(row.model_dump_json() for row in base.rows.values()) if base else ()
-            return self.layer, self.sequence.error, found, was, tuple(sorted(self.folded))
+            was = tuple(_drawn(row) for row in base.rows.values()) if base else ()
+            said = self.whole_said() if not self.sequence.error else ""
+            changed = tuple(sorted(self.changed_steps()))
+            return (
+                (self.layer, self.sequence.error, said, changed),
+                found,
+                was,
+                tuple(sorted(self.folded)),
+            )
         rows = tuple(_shape(row) for row in self.sequence.rows.values())
         order = tuple((key, tuple(names)) for key, names in self.sequence.names.items())
         return rows, order, tuple(sorted(self.folded)), tuple(sorted(self.ticked))
@@ -187,8 +201,10 @@ class SequenceEditorPage(ProfileView):
         self._want_recorded()
 
     def editor(self) -> data.Editor:
-        # what is shown on a profile's tab is never written into the sequence file
-        return data.Editor(self.sequence.base or self.sequence)
+        # what is changed on a profile's tab is written into the profile's file
+        if self.layer:
+            return profile_edit.ProfileEditor(self.sequence)
+        return data.Editor(self.sequence)
 
     def named_by(self, id: str) -> list[str]:
         return self.sequence.project.named_by(id)
@@ -628,7 +644,7 @@ class SequenceEditorPage(ProfileView):
         name = key.partition("|")[2] or None
         sequence = self.sequence
         if name is None and not self.editable:
-            return (self.layer, str(sequence.all), self.answer is None)
+            return (self.layer, self._profile_text(), str(sequence.all), self.answer is None)
         if name is None:
             found = sequence.all
             return (
@@ -644,9 +660,12 @@ class SequenceEditorPage(ProfileView):
             )
         step = sequence.steps[name]
         asked = sequence.rows[name].kind == "prompt"
+        layer = ()
         if not self.editable:
-            return (self.layer, name, sequence.rows[name].model_dump_json(), self.answer is None)
+            entry = self.sequence.laid.written.get("steps", {})
+            layer = (self.layer, str(entry.get(name)), self.answer is None)
         return (
+            layer,
             sequence.rows[name].model_dump_json(),
             tuple(sorted(self.recorded.get(name, set()))),
             tuple(sequence.project.specs),
@@ -663,6 +682,9 @@ class SequenceEditorPage(ProfileView):
             tuple(sequence.project.connections),
         )
 
+    def _profile_text(self) -> str:
+        return self.ws.text("profile", self.layer) if not self.sequence.error else ""
+
     def _sweeps_of(self, row: data.Row) -> bool:
         """Whether a step has a Sweep tab: it has a param to sweep, or sweeps one."""
         if row.kind == "prompt":
@@ -671,14 +693,19 @@ class SequenceEditorPage(ProfileView):
         return any(not line.said for line in lines) or bool(sweeps.loops(self.sequence, row.name))
 
     def draw_panel(self, key: str) -> None:
-        if not self.editable:
-            self.draw_layer_panel(key)
+        layer = self.layer
+        if layer and self.sequence.error:
+            self.broken_panel()
             return
         name = key.partition("|")[2]
+        if layer and not name:
+            self.draw_run()
+            return
         if name:
             row = self.sequence.rows[name]
             tabs = [("in", "Prompt" if row.kind == "prompt" else "Params")]
-            if self._sweeps_of(row):
+            before = self.base_row(name)
+            if self._sweeps_of(row) or (layer and before is not None and before.loops):
                 tabs.append(("swp", "Sweep"))
             if row.kind == "test":
                 tabs += [("lim", "Limits"), ("hist", "History")]
@@ -686,9 +713,12 @@ class SequenceEditorPage(ProfileView):
                 name,
                 [*tabs, ("prop", "Properties")],
                 row.kind,
-                lambda text: self._rename(name, text),
+                None if layer else lambda text: self._rename(name, text),
             )
-            self._panel_buttons(name)
+            if layer:
+                self._reset_button(name)
+            else:
+                self._panel_buttons(name)
             with bodies["in"]:
                 if row.kind == "prompt":
                     self._question_panel(row)
@@ -696,10 +726,16 @@ class SequenceEditorPage(ProfileView):
                     self._params_panel(row)
             if "swp" in bodies:
                 with bodies["swp"]:
-                    self._sweep_panel(name)
+                    if layer:
+                        self._sweeps_shown(name)
+                    else:
+                        self._sweep_panel(name)
             if "lim" in bodies:
                 with bodies["lim"]:
-                    self._limits_panel(row)
+                    if layer:
+                        self._limits_shown(row)
+                    else:
+                        self._limits_panel(row)
             if "hist" in bodies:
                 with bodies["hist"]:
                     self._history_panel(row)
@@ -714,6 +750,10 @@ class SequenceEditorPage(ProfileView):
                 self._sweep_panel(None)
             with bodies["prop"]:
                 self._sequence_panel()
+        if layer:
+            with bodies["yaml"]:
+                self._entry_yaml(name)
+            return
         self.yaml_view(
             bodies["yaml"],
             lambda text: sweeps.step_lines(text, name) if name else range(0),
@@ -740,6 +780,15 @@ class SequenceEditorPage(ProfileView):
                 arrow.set_enabled(not off)
         self.delete_button("Delete", lambda: self._delete([name]))
 
+    def _reset_button(self, name: str) -> None:
+        """Everything the profile states of a step, taken back."""
+        if name not in self.sequence.laid.written.get("steps", {}):
+            return
+        assert self.frame.panel.actions is not None
+        with self.frame.panel.actions:
+            back = button("↺ All", lambda: self.take_back(name), ghost=True, small=True)
+        back.props["title"] = "Everything in this step back to the sequence"
+
     def _runs(self, row: data.Row) -> None:
         """What the step runs, to pick another."""
         kind = row.kind
@@ -757,7 +806,8 @@ class SequenceEditorPage(ProfileView):
             suffix = {"test": "", "action": " (action)", "call": " (sequence)"}[o.kind]
             options[f"{o.kind}|{o.ref}"] = name + suffix
         options.setdefault(token, row.runs)
-        choice(_RUNS[kind], token, options, lambda value: self._swap(row.name, value))
+        if not self.layer:  # a profile cannot replace what a step runs
+            choice(_RUNS[kind], token, options, lambda value: self._swap(row.name, value))
         why(ref).classes("tk-mono")
 
     def _notes(self, name: str, *, at_fields: bool = True) -> None:
@@ -775,6 +825,34 @@ class SequenceEditorPage(ProfileView):
                         why(text).classes("tk-warn")
 
         self.on_panel(sync)
+        if self.layer and name:
+            if knock := self.sequence.laid.knock_on.get(name):
+                why(f"Skipped: {knock}.")
+
+    def _was(self, name: str | None, key: str, entry: str = "") -> None:
+        """On a profile's tab, the arrow back under a field the profile states."""
+        if self.layer:
+            self.was_line(name or "", key, entry)
+
+    def _options(self, name: str | None, key: str) -> tuple[str, dict[str, str]]:
+        """What a dropdown holds. In a profile it holds the value in force: picking the
+        sequence's takes the profile's back."""
+        if not self.layer or name is None:
+            return data.options(self.sequence, name, key)
+        base = self.sequence.base
+        assert base is not None
+        written = self.sequence.laid.written
+        step = self.sequence.steps[name]
+        if key == "retry":
+            times = str(as_map(step.get("retry")).get("max_retries") or 0)
+            offered = {"0": "no", "1": "1", "2": "2", "3": "3"}
+            offered.setdefault(times, times)
+            return times, offered
+        offered = {"continue": "continue", "stop": "stop"}
+        if key in step and step[key] is None:
+            return "null", {**offered, "null": "none"}
+        above = written.get(key) or base.all.get(key) or profile_layer.DEFAULTS[key]
+        return str(step.get(key) or above), offered
 
     def _choice(self, label: str, name: str | None, key: str) -> None:
         def changed(value: str) -> None:
@@ -783,11 +861,11 @@ class SequenceEditorPage(ProfileView):
             else:
                 self.apply(lambda e: e.set(name, key, value))
 
-        value, offered = data.options(self.sequence, name, key)
+        value, offered = self._options(name, key)
         select = choice(label, value, offered, changed)
 
         def sync() -> None:
-            now, options = data.options(self.sequence, name, key)
+            now, options = self._options(name, key)
             if select.options != options or select.value != now:
                 select.options = options
                 select.value = now
@@ -812,6 +890,7 @@ class SequenceEditorPage(ProfileView):
             placeholder=placeholder,
         )
         self.on_panel(lambda: field.set_value(text()))
+        self._was(name, key)
 
     def _timeout(self, name: str | None) -> None:
         def value() -> float | None:
@@ -831,11 +910,14 @@ class SequenceEditorPage(ProfileView):
             placeholder=f"{inherited} (default)" if inherited else "none",
         )
         self.on_panel(lambda: field.set_value(value()))
+        self._was(name, "timeout_seconds")
 
     def _settings_of(self, name: str | None) -> None:
         with el("div", "tk-row2"):
-            self._choice("On fail", name, "on_fail")
-            self._choice("On error", name, "on_error")
+            for label, key in (("On fail", "on_fail"), ("On error", "on_error")):
+                with el("div"):
+                    self._choice(label, name, key)
+                    self._was(name, key)
 
     def _step_panel(self, row: data.Row) -> None:
         name, step = row.name, self.sequence.steps[row.name]
@@ -853,11 +935,15 @@ class SequenceEditorPage(ProfileView):
                     lambda names: self.apply(lambda e: e.listed(name, "requires", names)),
                     none="nothing",
                 )
+                self._was(name, "requires")
             self._settings_of(name)
         if code:
             with el("div", "tk-row2"):
-                self._choice("Retry", name, "retry")
-                self._timeout(name)
+                with el("div"):
+                    self._choice("Retry", name, "retry")
+                    self._was(name, "retry")
+                with el("div"):
+                    self._timeout(name)
             connections = step.get("connections")
             if not isinstance(connections, dict):
                 chosen = [str(c) for c in connections or []]
@@ -870,10 +956,25 @@ class SequenceEditorPage(ProfileView):
                     none="chosen by the test",
                     unknown=[c for c in chosen if c not in known],
                 )
+                self._was(name, "connections")
         with el("div", "tk-row2"):
-            self._text("Skip reason", name, "skip", "not skipped")
-            self._text("Description", name, "description", "optional")
+            with el("div"):
+                self._text("Skip reason", name, "skip", "not skipped")
+            with el("div"):
+                self._text("Description", name, "description", "optional")
+        self._run_anyway(name)
         self._also(name)
+
+    def _run_anyway(self, name: str) -> None:
+        """For a step the sequence skips and this profile does not yet run."""
+        base = self.sequence.base
+        if self.layer and base is not None and base.steps[name].get("skip"):
+            if self.sequence.steps[name].get("skip"):
+                button(
+                    "Run it in this profile",
+                    lambda: self.apply(lambda e: e.set(name, "skip", False)),
+                    small=True,
+                )
 
     # -- questions -------------------------------------------------------------
 
@@ -923,6 +1024,7 @@ class SequenceEditorPage(ProfileView):
         if asked.kind in ("confirm", "text"):
             why(asked.judged_text or "Recorded, not judged.")
             field_of("limit", None, False)
+            self._was(name, "prompt")
             return
         with el("div", "tk-row2"):
             if asked.kind == "number":
@@ -964,6 +1066,7 @@ class SequenceEditorPage(ProfileView):
                     )
         empty = asked.low is None and asked.high is None
         field_of("limit", None, False)
+        self._was(name, "prompt")
 
         def mark() -> None:
             for field in bounds:
@@ -992,19 +1095,24 @@ class SequenceEditorPage(ProfileView):
     def _sweep_link(self, step: str | None, name: str, swept: bool) -> None:
         """The way from a param to its sweep."""
         said = "swept ›" if swept else "sweep ›"
-        with hit(
-            "tk-lk tk-swl",
-            lambda: (self._sweep_open if swept else self._sweep_add)(step, name),
-        ) as link:
+
+        def go() -> None:
+            if self.layer:  # shown there, not edited
+                self.frame.panel.select("swp")
+            else:
+                (self._sweep_open if swept else self._sweep_add)(step, name)
+
+        with hit("tk-lk tk-swl", go) as link:
             ui.label(said)
         link.props["aria-label"] = f"{name} is swept. Open the sweep" if swept else f"Sweep {name}"
 
     def _param_line(self, step: str, line: params.ParamLine) -> None:
-        sweepable = not line.said
+        layer = self.layer
+        sweepable = not line.said and (not layer or line.swept)
         with el("div", "tk-arg tk-swable" if sweepable else "tk-arg"):
             with el("span", "tk-argname"):
                 el("b", "", line.name)
-                if line.reset:
+                if line.reset and not layer:
                     remove = bool(line.note)
                     said = "remove" if remove else "set back"
                     with hit("tk-lk", lambda: self._param(step, line.name, "")) as back:
@@ -1030,6 +1138,7 @@ class SequenceEditorPage(ProfileView):
                 self._sweep_link(step, line.name, line.swept)
         if line.note:
             why(line.note).classes("tk-warn")
+        self._was(step, "params", line.name)
 
     def _param(self, step: str | None, name: str, text: str) -> bool:
         """Set a param; ``False`` when what was typed is refused."""
@@ -1038,7 +1147,11 @@ class SequenceEditorPage(ProfileView):
             editing.param(step, name, text)
             return True
 
-        return bool(self.apply(change))
+        before = self._profile_text() if self.layer else ""
+        done = bool(self.apply(change))
+        if self.layer and done and before == self._profile_text():
+            self.redraw_panel()  # nothing was written: put the value in force back
+        return done
 
     def _shared_panel(self) -> None:
         """The params of the whole sequence."""
@@ -1140,11 +1253,19 @@ class SequenceEditorPage(ProfileView):
         self._also(None)
 
     def _also(self, name: str | None) -> None:
+        if self.layer:
+            self.also_of_profile(name or "")
+            return
         lines = self.sequence.also(name)
         if lines:
             ui.label("Also in the file").classes("tk-h3")
             for line in lines:
                 why(line).classes("tk-mono")
+
+
+def _drawn(row: data.Row) -> str:
+    """What of a row stands in cells that are not kept up to date."""
+    return row.model_dump_json(exclude={"chips"})
 
 
 def _shape(row: data.Row) -> tuple[Any, ...]:

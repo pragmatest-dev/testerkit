@@ -20,6 +20,7 @@ The steps table has no sweeps. When a profile changes one, you see it in **Profi
 ## Actions
 
 - Click a profile to open its page.
+- Click **Edit** there to change the profile in the [profile editor](profile-editor.md). It is shown for a profile that names a sequence.
 - Click **Launch Test** there to open the [Launch](launch.md) screen with this profile chosen. Nothing runs until you start it.
 
 ## Empty state
@@ -28,6 +29,7 @@ The steps table has no sweeps. When a profile changes one, you see it in **Profi
 
 ## Related pages
 
+- [Profile editor](profile-editor.md): make and change a profile.
 - [Profiles](../profiles/profiles.md): what a profile is.
 - [Setting precedence](../configuration/setting-precedence.md): which layer wins when several set the same value.
 - `testerkit profile show <profile>` prints one profile as written.

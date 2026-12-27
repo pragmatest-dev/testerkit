@@ -83,12 +83,13 @@ A profile's tab shows each step as a run of that profile has it, with your unsav
 - **Whole run** takes the place of the first line, and shows what the profile sets for the whole run.
 - Past readings are judged by the limit of the open tab.
 
-The tab shows values only. To change the profile, edit `profiles/<name>.yaml`; the **YAML** tab of the panel shows what it states. You can't add, move, rename or delete steps on it.
+The list shows values only. You change the profile in the panel: see [Profile editor](profile-editor.md).
 
 A profile that doesn't load keeps its tab and shows the problem. While the sequence has a problem, a count of vectors says **not counted: the sequence has a problem**. On a window too narrow for that list, the line under the list says how many changes the profile has, and selecting it lists them.
 
 ## Related pages
 
+- [Profile editor](profile-editor.md): change a profile.
 - [Limits in the sequence editor](sequence-editor-limits.md): limits and past readings.
 - [Profiles](../profiles/profiles.md): the profile file.
 - [Write a sequence](../sequences/write-a-sequence.md): the file and how to check it.

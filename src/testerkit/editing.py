@@ -331,6 +331,25 @@ class Workspace:
         self._commit(f"New {kind} {id}", {key: text})
         return self._state(key)
 
+    def duplicate(self, kind: FileType, id: str, new_id: str) -> None:
+        """A new file with the text of another, its comments with it; one undo step.
+
+        Raises:
+            ConfigError: *new_id* is taken, or cannot name a file.
+        """
+        _, text = self._present(kind, id)
+        key = (kind, new_id)
+        doc = self._docs.get(key)
+        if doc is None:
+            path, there = store.definition_path(kind, new_id, self.root)
+            if there:
+                raise ConfigError(file=path, problem=f"{kind} {new_id!r} already exists")
+            doc = _Doc(path, None, None)
+        elif doc.text is not None:
+            raise ConfigError(file=doc.path, problem=f"{kind} {new_id!r} already exists")
+        self._docs[key] = doc
+        self._commit(f"Copy {kind} {id} to {new_id}", {key: text})
+
     def delete(self, kind: FileType, id: str) -> None:
         """Mark the file to be deleted by the next save; one undo step."""
         self._present(kind, id)

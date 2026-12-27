@@ -99,6 +99,8 @@ class Tab(BaseModel):
     """A word after the count, such as ``default``."""
     lead: str = ""
     """A word before this tab, for the group it starts."""
+    action: bool = False
+    """It does something and is never the open one."""
 
 
 class PanelTab(BaseModel):
@@ -426,8 +428,11 @@ class EditorFrame:
                     ui.label(tab.lead).classes("tk-tabs-note tk-mute tk-desk")
                 element = ui.element("button").classes("tk-tab")
                 element.props["type"] = "button"
-                element.props["role"] = "tab"
-                element.props["aria-selected"] = "true" if tab.key == self.tab else "false"
+                if tab.action:
+                    element.classes("tk-tabadd")
+                else:
+                    element.props["role"] = "tab"
+                    element.props["aria-selected"] = "true" if tab.key == self.tab else "false"
                 element.on("click", lambda _, key=tab.key: self._pick_tab(key))
                 with element:
                     ui.label(tab.label).classes("inline")

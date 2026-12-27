@@ -108,11 +108,11 @@ def check_profile_file(
     elif profile.steps:
         check_discovered(root, path, profile, found, on_file)
     if project is not None:
-        found.previews += _stand_in_notes(profile, project)
+        found.previews += stand_in_notes(profile, project)
     return found
 
 
-def _stand_in_notes(profile: ProfileConfig, project: ProjectConfig) -> list[str]:
+def stand_in_notes(profile: ProfileConfig, project: ProjectConfig) -> list[str]:
     """The mocks and automatic answers that the profile's phase does not run with."""
     phase = profile.test_phase
     if phase is None or allows_stand_ins(phase):

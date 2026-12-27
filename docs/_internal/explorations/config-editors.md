@@ -235,6 +235,13 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   and 0.64 s (0.50 s and 0.61 s without the profile tabs, same project). Goal 0.35 s, missed for the
   first and the last: the server parses the sequence file with each read, and the Sequence tab
   lays the default profile over it for its "Own limit" lines. No cache was added.
+- 2026-12-26: profile plan, corrections of Q3 and package Q4: a profile is changed on its tab
+  (`pages/sequences/profile_edit.py`, the sequence's `Editor` writing into the profile). An entry
+  equal to the sequence is not counted. Median and worst of 10 with 50 steps and 3 profiles: opening a
+  profile tab 0.34 s and 0.42 s, a typed limit on the Sequence tab on screen in 0.26 s and 0.30 s; in a
+  profile a typed param 0.22 s and 0.26 s, a changed property 0.22 s and 0.25 s. No cache was added.
+  Not built: **New** on the Profiles page and one arrow for all changes of a profile (both open
+  questions), limits and sweeps (Q5).
 
 ## Log
 

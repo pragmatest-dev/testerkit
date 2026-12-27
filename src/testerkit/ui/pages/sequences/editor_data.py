@@ -144,6 +144,8 @@ class Change(BaseModel):
 
     step: str = ""
     """The row it is in; empty for the whole run."""
+    key: str = ""
+    """The key of the profile's entry under ``steps:``, such as ``call/step``."""
     field: str
     name: str = ""
     """The entry of the field, for one that is changed name by name."""
@@ -183,6 +185,8 @@ class Project:
             )
             fixtures = store.scan_fixtures(project_root=self.root).items
             stations = store.scan_stations(project_root=self.root).items
+        self.fixtures = sorted(f.id for f in fixtures if f.id)
+        self.stations = sorted(s.id for s in stations if s.id)
         self.specs: dict[str, str] = {}
         """The specs of the project's parts, each with its unit."""
         for part in self.parts:
@@ -451,13 +455,17 @@ class Sequence:
         for key, field, name, stated in profile_layer.entries(self.laid.written):
             step, _, inner = key.partition("/")
             same = profile_layer.is_same(
-                base.all, self.laid.written, base._by_name, key, field, name, stated
+                base.all, self.laid.written, base.by_name, key, field, name, stated
             )
             if not key:
                 found.append(self._top_change(field, name, stated, same))
             elif inner:  # a step inside a called sequence, which has no row here
                 label = f"{inner}: {name or _said(field)}"
-                found.append(Change(step=step, field=field, label=label, now=flow(stated)))
+                found.append(
+                    Change(
+                        step=step, key=key, field=field, name=name, label=label, now=flow(stated)
+                    )
+                )
             elif step in base.steps:
                 found.append(self._step_change(step, field, name, same))
         return found
@@ -490,7 +498,9 @@ class Sequence:
         elif same:
             note = _SAME
         label = name or _said(field)
-        return Change(step=step, field=field, name=name, label=label, was=was, now=now, note=note)
+        return Change(
+            step=step, key=step, field=field, name=name, label=label, was=was, now=now, note=note
+        )
 
     def _swept(self, step: str) -> set[str]:
         held = self.steps[step]
@@ -544,7 +554,7 @@ class Sequence:
             elif where not in (step, ""):
                 continue
             elif profile_layer.is_same(
-                self.all, written, self._by_name, where, field, entry, stated
+                self.all, written, self.by_name, where, field, entry, stated
             ):
                 continue
             elif where:
@@ -561,7 +571,7 @@ class Sequence:
         return f"Own {words}: {name}"
 
     @cached_property
-    def _by_name(self) -> dict[str, dict[str, Any]]:
+    def by_name(self) -> dict[str, dict[str, Any]]:
         return profile_layer.steps_by_name(self.all)
 
     @cached_property
@@ -638,6 +648,18 @@ class Sequence:
 def _same(one: Any, other: Any) -> bool:
     """Equal and written alike: ``1``, ``1.0`` and ``true`` are three values."""
     return repr(one) == repr(other)
+
+
+def param_value(sequence: Sequence, step: str | None, text: str) -> Any:
+    """What typed text gives a param. In a step, a bare name of a sequence param links to it,
+    and the words of an earlier answer take that answer."""
+    if step is not None:
+        if text in as_map(sequence.all.get("params")):
+            return {"param": text}
+        for asked in params.questions(sequence, step):
+            if text == params.answer_text(asked):
+                return {"output": asked}
+    return typed(text)
 
 
 def unique_name(name: str, taken: Collection[str]) -> str:
@@ -823,15 +845,7 @@ class Editor(SequenceSweepEdits, LimitEdits):
                 raise Refused(f"{name} needs a value. Remove the param to take it away.")
             self._drop_param(step, name)
             return
-        if step is not None and text in as_map(self.own.get("params")):
-            self._put_param(step, name, {"param": text})
-            return
-        if step is not None:
-            for question in params.questions(self.sequence, step):
-                if text == params.answer_text(question):
-                    self.answer(step, name, question)
-                    return
-        self._put_param(step, name, typed(text))
+        self._put_param(step, name, param_value(self.sequence, step, text))
 
     def answer(self, step: str, name: str, question: str) -> None:
         """Hand the answer of an earlier question to an argument of a step."""
