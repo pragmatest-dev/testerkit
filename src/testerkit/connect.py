@@ -42,6 +42,7 @@ from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.names_and_units import find_project_root
 from testerkit.models.project import ProjectConfig
 from testerkit.models.station import StationDefinition
+from testerkit.models.test_config import is_switch
 from testerkit.signals import deregister_cleanup, register_cleanup
 from testerkit.store import load_project_file
 
@@ -216,7 +217,7 @@ class StationConnection:
             if cfg:
                 if cfg.resource_name:
                     resources[role] = cfg.resource_name
-                if cfg.type == "switch":
+                if is_switch(role, cfg):
                     concurrent_roles.add(role)
 
         server = InstrumentServer(

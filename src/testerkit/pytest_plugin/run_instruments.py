@@ -56,7 +56,7 @@ from testerkit.pytest_plugin.helpers import (
     select_station,
 )
 from testerkit.pytest_plugin.markers import field_markers, mock_entries
-from testerkit.pytest_plugin.pytest_internals import user_asks_for
+from testerkit.pytest_plugin.pytest_internals import testerkit_fixtures, user_asks_for
 from testerkit.pytest_plugin.sequence_cleanup import request_stop
 from testerkit.store import declaring_file
 
@@ -161,7 +161,7 @@ def item_connections(
     the resolver at the step), or, for a test that takes ``context``, the ones its step's
     characteristics lead to."""
     taken: dict[str, FixtureConnection] = {}
-    if WIRING_FIXTURES & set(fixturenames(item)):
+    if testerkit_fixtures(item, WIRING_FIXTURES):
         taken.update(connections)
     marker = next(iter(field_markers(item, "testerkit_connections")), None)
     if marker is not None and fixture is not None:
@@ -210,7 +210,7 @@ def run_roles(
     roles: set[str] = set()
     for item in session.items:
         roles |= item_roles(item)
-        if "instruments" in fixturenames(item):
+        if testerkit_fixtures(item, ["instruments"]):
             roles |= set(station_roles)
         roles |= mock_roles(item)
         for mark in field_markers(item, "testerkit_connections"):
@@ -359,6 +359,7 @@ def connect_before_step_one(session: pytest.Session) -> None:
             channel_store=get_channel_store(),
             mock_all=mocks_active(config),
             station_definition=station.id or "",
+            fixture=load_chosen_fixture(config),
             run_id=None,
             defer_reservation_events=True,
         )

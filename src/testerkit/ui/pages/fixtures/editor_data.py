@@ -26,7 +26,7 @@ from testerkit.matching.service import (
 from testerkit.models.enums import InstrumentType
 from testerkit.models.part import PartCharacteristic, PartDefinition, Pin
 from testerkit.models.station import StationDefinition
-from testerkit.models.test_config import FixtureDefinition
+from testerkit.models.test_config import FixtureDefinition, is_switch
 from testerkit.ui.editor.changes import FileEditor, checkable, in_view
 from testerkit.ui.editor.project import folder_contents
 from testerkit.ui.editor.references import (
@@ -277,6 +277,7 @@ class Project(References):
         driver = fixture.id if loaded is not None and loaded.driver else ""
         if driver:
             entries[driver] = own[driver].model_dump(mode="json", exclude_none=True)
+        chosen = self.fixtures.get(fixture.id)
         found = []
         for name, config in entries.items():
             definition = str(config.get("definition") or "")
@@ -292,6 +293,7 @@ class Project(References):
                     name=name,
                     what=what or kind,
                     switch=kind == InstrumentType.SWITCH.value,
+                    routed=is_switch(name, None, chosen),
                     channels=channels,
                     driver=name == driver,
                 )

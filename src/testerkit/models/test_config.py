@@ -27,7 +27,7 @@ from pydantic.json_schema import SkipJsonSchema
 from testerkit.config_errors import ConfigError, EmptyRoute, ImpossibleValue
 from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides
 from testerkit.models.capability import check_band_list, parse_when_value
-from testerkit.models.enums import Comparator, MeasurementFunction
+from testerkit.models.enums import Comparator, InstrumentType, MeasurementFunction
 from testerkit.models.names_and_units import UnitSymbol, check_when_keys
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.utils.generators import (
@@ -1591,3 +1591,21 @@ def check_prompt_limits(
 # schema once every referenced class is in scope.
 TestEntry.model_rebuild()
 PromptConfig.model_rebuild()
+
+
+def is_switch(
+    role: str, config: StationInstrumentConfig | None, fixture: FixtureDefinition | None = None
+) -> bool:
+    """True when the station role is a switch: it is declared ``type: switch``, or *fixture*,
+    the run's chosen one, routes through it at any site (Y316)."""
+    if config is not None and config.type == InstrumentType.SWITCH:
+        return True
+    if fixture is None:
+        return False
+    sites = range(len(fixture.sites))
+    connection_sets = [fixture.site_connections(i) for i in sites] or [fixture.connections]
+    return any(
+        connection.route is not None and connection.route.switch_role == role
+        for connections in connection_sets
+        for connection in connections.values()
+    )

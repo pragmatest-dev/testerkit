@@ -309,6 +309,7 @@ from testerkit.pytest_plugin.phase_check import check_launch
 from testerkit.pytest_plugin.pytest_internals import (
     conftest_definition,
     fixture_is_defined,
+    is_projects_own,
     make_output_tolerant,
     merge_suspended_finalizers,
     restore_suspended_finalizers,
@@ -323,6 +324,8 @@ from testerkit.pytest_plugin.reservation import (
     guard_role_requests,
     item_take,
     release_role_requests,
+    site_wiring,
+    whole_from_the_start,
     wired_as_site,
 )
 from testerkit.pytest_plugin.retry import (
@@ -2976,12 +2979,9 @@ def _pending_container_takes(logger_inst: Any, item: pytest.Item) -> list[Take]:
     return takes
 
 
-def _nesting_paths(
-    session: pytest.Session, site: int
-) -> tuple[list[nesting.Path], dict[str, set[str]]]:
+def _nesting_paths(session: pytest.Session, site: int) -> list[nesting.Path]:
     """Every selected test's levels, as fixture site *site* reads them: the launched
-    sequence's ``reserve:``, each class and called sequence around it, and its step. Also the
-    channels of each switch the run takes, so a whole switch holds all of them."""
+    sequence's ``reserve:``, each class and called sequence around it, and its step."""
     config = session.config
     station = load_run_station(config)
     instruments = station.instruments if station is not None else {}
@@ -2993,18 +2993,19 @@ def _nesting_paths(
             return f"mock:{role}"
         return (inst.resource_name if inst is not None else None) or role
 
-    channels: dict[str, set[str]] = {}
+    switches = site_wiring(config, site).switch_roles
 
     def level(place: str, take: Take) -> nesting.Level:
-        for switch, channel in take.channels:
-            channels.setdefault(resource(switch), set()).add(channel)
         return nesting.Level(
             place=place,
             resources=frozenset(
                 [resource(role) for role in take.roles]
                 + [nesting.channel_node(resource(s), c) for s, c in take.channels]
             ),
-            whole_switches=frozenset(resource(role) for role in take.switches),
+            # A `reserve:` names a switch as any other role; the pool takes it whole.
+            whole_switches=frozenset(
+                resource(role) for role in take.switches | (take.roles & switches)
+            ),
         )
 
     launched = config.stash.get(_SEQUENCE_RESERVE, ())
@@ -3037,7 +3038,7 @@ def _nesting_paths(
                 take = steps[key]
             levels.append(level(f"the test `{item.nodeid}`", take))
             paths[nesting.Path(levels=tuple(levels))] = None
-    return list(paths), channels
+    return list(paths)
 
 
 def _refuse_opposite_nesting(session: pytest.Session) -> None:
@@ -3049,13 +3050,9 @@ def _refuse_opposite_nesting(session: pytest.Session) -> None:
     fixture = load_chosen_fixture(config)
     sites = range(len(fixture.sites)) if fixture is not None and fixture.sites else range(1)
     paths: list[nesting.Path] = []
-    channels: dict[str, frozenset[str]] = {}
     for site in sites:
-        site_paths, site_channels = _nesting_paths(session, site)
-        paths += site_paths
-        for switch, found in site_channels.items():
-            channels[switch] = channels.get(switch, frozenset()) | found
-    order = nesting.Nesting.of(paths, channels)
+        paths += _nesting_paths(session, site)
+    order = nesting.Nesting.of(paths)
     loop = order.cycle()
     if loop is not None:
         pytest.exit(nesting.message(loop), returncode=pytest.ExitCode.USAGE_ERROR)
@@ -3559,10 +3556,14 @@ def _class_hold_take(item: pytest.Item, cls: type | None) -> Take:
         return Take()
     take = Take(roles=frozenset(_class_scoped_instrument_roles(cls)))
     outer_values = _outer_values_for(item)
-    for other in item.session.items:
-        if getattr(other, "cls", None) is cls and _outer_values_for(other) == outer_values:
-            take |= class_fixture_take(other)
-    return take
+    inside = [
+        other
+        for other in item.session.items
+        if getattr(other, "cls", None) is cls and _outer_values_for(other) == outer_values
+    ]
+    for other in inside:
+        take |= class_fixture_take(other)
+    return whole_from_the_start(take, inside)
 
 
 def _release_container_reservations(open_state: dict[str, Any]) -> None:
@@ -3838,7 +3839,8 @@ def _start_item_step(
     step = logger_inst.test_run.steps[-1]
     step._item_id = item.nodeid
     # A skip or a failed reservation trims the fixture names; the full list is kept aside.
-    if "vectors" in item.stash.get(_FULL_FIXTURES, getattr(item, "fixturenames", ())):
+    names = item.stash.get(_FULL_FIXTURES, getattr(item, "fixturenames", ()))
+    if "vectors" in names and not is_projects_own(item, "vectors"):
         step._loop_item = item.nodeid
 
 
@@ -4743,7 +4745,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     inner_calls.extend(parametrize_calls_for_entry(profile_entry))
     _stash_sweep_layers(metafunc, outer_calls, inner_calls + _parametrize_marker_calls(metafunc))
 
-    if "vectors" in metafunc.fixturenames:
+    if "vectors" in metafunc.fixturenames and not is_projects_own(metafunc.definition, "vectors"):
         # Inner sweeps + function-level @parametrize feed the matrix.
         inline_rows = _consume_parametrize_markers(metafunc)
         config_rows: list[dict[str, Any]] = [{}]
@@ -5022,8 +5024,8 @@ _STEP_PROMPT: pytest.StashKey[PromptStep] = pytest.StashKey()
 _STEP_KIND: pytest.StashKey[str] = pytest.StashKey()
 
 
-def _prompt_step_body(context: Any) -> None:
-    """The signature every prompt step's body has: the ``context`` fixture records its answer."""
+def _prompt_step_body(_testerkit_context: Any) -> None:
+    """The signature every prompt step's body has: TesterKit's context records its answer."""
 
 
 def _bound_answers(
@@ -5052,7 +5054,7 @@ def _prompt_step_callable(planned: _PlannedItem, values: Mapping[str, Any]) -> C
     step, key, instance = planned.step, planned.key, planned.instance
     config = step.prompt.model_copy(update={"message": step.prompt.message.format(**values)})
 
-    def prompt_step(context: Any) -> None:
+    def prompt_step(_testerkit_context: Any) -> None:
         auto_answer = NO_AUTO_ANSWER
         if planned.auto_answer is not NO_AUTO_ANSWER and auto_answers_active():
             auto_answer = resolve_auto_answer(planned.auto_answer, {**planned.defaults, **values})
@@ -6309,8 +6311,9 @@ class SequenceFile(pytest.File):
         )
         roles = effective.roles
         check_roles(sequence, step, roles, get_registered_instrument_roles(), self.path)
-        walks_vectors = "vectors" in arguments
-        error = unknown_sweep(step, arguments, (name for row in rows for name in row))
+        walks_vectors = "vectors" in arguments and not is_projects_own(home, "vectors")
+        known = {n: p for n, p in arguments.items() if walks_vectors or n != "vectors"}
+        error = unknown_sweep(step, known, (name for row in rows for name in row))
         if error is not None:
             raise with_file(error, self.path)
         return _PlannedItem(

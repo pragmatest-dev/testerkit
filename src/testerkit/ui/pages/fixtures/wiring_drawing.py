@@ -37,6 +37,8 @@ class Role(BaseModel):
     channels: tuple[tuple[str, tuple[str, ...]], ...]
     driver: bool = False
     """The fixture's own controller: a role that may be wired to, or switched through."""
+    routed: bool = False
+    """A connection goes through it (Y316). It may still be wired to, as a meter with relays is."""
 
 
 class Pinned(BaseModel):
