@@ -300,7 +300,8 @@ class SequenceEditorPage(ProfileView):
             self.addlist = None
             with redrawn(self._column_box):
                 if self.layer:
-                    el("h2", "", f"What {self.layer} changes")
+                    with el("div", "tk-chg-top"):
+                        self.changes_head()
                     self.draw_changes()
                 else:
                     el("h2", "", "Add to the sequence")
@@ -915,7 +916,7 @@ class SequenceEditorPage(ProfileView):
     def _settings_of(self, name: str | None) -> None:
         with el("div", "tk-row2"):
             for label, key in (("On fail", "on_fail"), ("On error", "on_error")):
-                with el("div"):
+                with el("div", "tk-wasat"):
                     self._choice(label, name, key)
                     self._was(name, key)
 
@@ -928,39 +929,41 @@ class SequenceEditorPage(ProfileView):
             needs = [str(n) for n in step.get("requires") or []]
             earlier = self.sequence.earlier(name)
             if needs or earlier:
-                picker(
-                    "Needs",
-                    needs,
-                    earlier,
-                    lambda names: self.apply(lambda e: e.listed(name, "requires", names)),
-                    none="nothing",
-                )
-                self._was(name, "requires")
+                with el("div", "tk-wasat"):
+                    picker(
+                        "Needs",
+                        needs,
+                        earlier,
+                        lambda names: self.apply(lambda e: e.listed(name, "requires", names)),
+                        none="nothing",
+                    )
+                    self._was(name, "requires")
             self._settings_of(name)
         if code:
             with el("div", "tk-row2"):
-                with el("div"):
+                with el("div", "tk-wasat"):
                     self._choice("Retry", name, "retry")
                     self._was(name, "retry")
-                with el("div"):
+                with el("div", "tk-wasat"):
                     self._timeout(name)
             connections = step.get("connections")
             if not isinstance(connections, dict):
                 chosen = [str(c) for c in connections or []]
                 known = self.sequence.project.connections
-                picker(
-                    "Connections",
-                    chosen,
-                    known,
-                    lambda names: self.apply(lambda e: e.listed(name, "connections", names)),
-                    none="chosen by the test",
-                    unknown=[c for c in chosen if c not in known],
-                )
-                self._was(name, "connections")
+                with el("div", "tk-wasat"):
+                    picker(
+                        "Connections",
+                        chosen,
+                        known,
+                        lambda names: self.apply(lambda e: e.listed(name, "connections", names)),
+                        none="chosen by the test",
+                        unknown=[c for c in chosen if c not in known],
+                    )
+                    self._was(name, "connections")
         with el("div", "tk-row2"):
-            with el("div"):
+            with el("div", "tk-wasat"):
                 self._text("Skip reason", name, "skip", "not skipped")
-            with el("div"):
+            with el("div", "tk-wasat"):
                 self._text("Description", name, "description", "optional")
         self._run_anyway(name)
         self._also(name)
@@ -1118,6 +1121,7 @@ class SequenceEditorPage(ProfileView):
                     with hit("tk-lk", lambda: self._param(step, line.name, "")) as back:
                         ui.label("× remove" if remove else "↺ default")
                     back.props["aria-label"] = f"{line.name}: {said}"
+                self._was(step, "params", line.name)
             if line.swept:
                 el("span")
             elif line.said:
@@ -1138,7 +1142,6 @@ class SequenceEditorPage(ProfileView):
                 self._sweep_link(step, line.name, line.swept)
         if line.note:
             why(line.note).classes("tk-warn")
-        self._was(step, "params", line.name)
 
     def _param(self, step: str | None, name: str, text: str) -> bool:
         """Set a param; ``False`` when what was typed is refused."""

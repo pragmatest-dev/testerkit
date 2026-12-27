@@ -22,6 +22,8 @@ _SAID = {
     "test_phase": "phase",
     "auto_confirm": "auto answers",
 }
+# what ``All`` takes back: the steps, and the settings a sequence has too
+OF_THE_SEQUENCE = ("params", "roles", "on_fail", "on_error", "timeout_seconds", "steps")
 
 
 def said(field: str) -> str:
@@ -146,6 +148,13 @@ class ProfileEditor(data.Editor):
         taken = name or (said(field) if field else "everything")
         label = f"{step or 'Whole run'}: {taken} as in the sequence"
         self.commit(label, [self._remove(path)])
+
+    def take_back_all(self) -> None:
+        """Take out what the profile states of the sequence's steps and settings. Its name,
+        phase, description and what only a profile states stay."""
+        edits: list[Edit] = [self._remove((key,)) for key in OF_THE_SEQUENCE if key in self.own]
+        if edits:
+            self.commit(f"{self.id}: steps and settings as in the sequence", edits)
 
 
 def _free(ws: Workspace, stem: str, make: Callable[[str], Any]) -> str:

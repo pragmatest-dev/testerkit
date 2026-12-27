@@ -176,3 +176,32 @@ async def test_edit_on_a_profile_leads_to_its_tab_of_the_sequence(page) -> None:
         await user.should_see("Edit", retries=50)
         await user.open("/profiles/p/edit")
         await user.should_see("What p changes", retries=100)
+
+
+async def test_the_arrow_in_the_heading_takes_back_all_of_it(page) -> None:  # noqa: F811
+    ws = page("on_fail: stop\nsteps:\n  rail: {description: x}\n")
+    async with user_simulation(root=_root) as user:
+        _open(user)
+        await user.open("/sequences/seq/edit?profile=p")
+        await user.should_see("What p changes", retries=50)
+        _press(user, "All changes of p back to the sequence")
+        assert _profile(ws) == {"sequence": "seq"}
+
+
+async def test_the_arrow_of_a_param_stands_on_the_line_of_its_name(page) -> None:  # noqa: F811
+    page("steps:\n  rail: {params: {load: 3}}\n")
+    async with user_simulation(root=_root) as user:
+        _open(user)
+        await user.open("/sequences/seq/edit?profile=p&select=s|rail")
+        await user.should_see("load", retries=50)
+        (arrow,) = [
+            e
+            for e in user.find(kind=ui.element).elements
+            if e.props.get("aria-label") == "load back to the sequence"
+        ]
+        above = []
+        element: ui.element | None = arrow
+        while element is not None:
+            above += element.classes
+            element = element.parent_slot.parent if element.parent_slot else None
+        assert "tk-argname" in above

@@ -44,7 +44,7 @@ Where the profile's phase does not run with mock instruments or auto answers, a 
 
 ## Take a change back
 
-Under a field that the profile states, **↺** takes that value out of the file. It shows the sequence's value struck through. The same arrow is on each line of **What production changes**, the list of changes. **↺ All**, in a step's title, takes back everything the profile states about the step. Typing the sequence's value takes the change out too.
+Beside the name of a field that the profile states, **↺** takes that value out of the file. The sequence's value stands struck through beside it. The same arrow is on each line of **What production changes**, the list of changes. **↺ All**, in a step's title, takes back everything the profile states about the step. **↺ All** in the heading of the list takes back every change to the sequence's steps and settings; the profile keeps its name, phase, description, stations, fixture, mock instruments and auto answers. Typing the sequence's value takes a change out too.
 
 **Also in the file** lists what the profile states and the panel has no field for, such as `mocks`, `marks` or `roles`, each with its arrow. Write new ones in the profile's file.
 

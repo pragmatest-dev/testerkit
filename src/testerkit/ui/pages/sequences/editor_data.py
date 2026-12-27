@@ -527,7 +527,10 @@ class Sequence:
             return "" if found is None else limit_words(found)
         if field == "params":
             line = next((p for p in params.step_params(self, step).lines if p.name == name), None)
-            return "" if line is None else line.said or line.text or line.default
+            if line is None:
+                return ""
+            # one that stands for a param of the sequence, as the list of steps writes it
+            return f"= {line.text}" if line.linked else line.said or line.text or line.default
         if field == "retry":
             return str(as_map(held.get("retry")).get("max_retries") or "no")
         if field in profile_layer.DEFAULTS:

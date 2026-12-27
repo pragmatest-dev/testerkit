@@ -17,6 +17,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - A profile's `name: null` under `params:` or `prompts:` removes what only the step sets. The run stopped with "the base has no" that name ([#213](https://github.com/pragmatest-dev/testerkit/issues/213)).
 - An error about a setting that a profile states names the profile's file and `steps.<step>.<field>`, inside a called sequence too. It named the sequence's file, or no file.
 - The message for a limit with `low` above `high` writes whole numbers without `.0`.
+- An error about one setting names it once. It read `steps.rail.timeout_seconds.timeout_seconds`, and the same for `skip` and `marks`.
 - `testerkit serve` no longer logs "The parent slot of the element has been deleted" for a page that was closed before it connected.
 - The operator UI no longer throws away what is clicked or typed while its connection to `testerkit serve` is down: the page holds it, also what it was sending when the connection was found dead, and sends it once the server knows the page again. **Save** is refused, naming the field, when a field shows typed text that the server never got.
 - `MeasurementsQuery.parametric` no longer fails when `group_by` names a column that is empty for a row, such as `sequence_id` for a run without a sequence: such rows are grouped under `""`.
@@ -38,7 +39,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - A profile is changed on its tab: the params, properties and prompts of a step, and for the whole run
   the phase, description, stations, fixture, mock instruments, auto answers, on fail, on error and
   step timeout. Only what differs from the sequence is written to the profile, one undo step each,
-  and **↺** takes a value or a step's changes back. **+ Profile** makes one; **Duplicate**, **Name**
+  and **↺** takes a value, a step's changes or all of the profile's changes to the sequence back. **+ Profile** makes one; **Duplicate**, **Name**
   and **Delete profile** copy, rename and delete it, the last two not while it is the
   `default_profile`. A profile's page has **Edit**. Limits and sweeps are not edited there yet.
 - Where a test's markers cannot be read without running it, the sequence editor says that a

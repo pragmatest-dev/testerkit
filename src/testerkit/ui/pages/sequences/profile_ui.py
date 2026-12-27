@@ -186,6 +186,27 @@ class ProfileView(HistoryPage):
         self.apply(lambda e: e.take_back(step, field, name))
         self.redraw_panel()
 
+    def take_back_all(self) -> None:
+        """The arrow of the list of changes: every step and setting back to the sequence."""
+        self.apply(lambda e: e.take_back_all())
+        self.redraw_panel()
+
+    def changes_head(self, then: Callable[[], Any] | None = None) -> None:
+        """The heading of the list of changes, with the arrow that takes all of them back."""
+        el("h2", "", f"What {self.layer} changes")
+        written = self.sequence.laid.written
+        if any(written.get(key) for key in profile_edit.OF_THE_SEQUENCE):
+
+            def taken() -> None:
+                with self.frame.element:
+                    if then is not None:
+                        then()
+                    self.take_back_all()
+
+            back = button("↺ All", taken, ghost=True, small=True)
+            back.props["aria-label"] = f"All changes of {self.layer} back to the sequence"
+            back.props["title"] = "Every step and setting back to the sequence"
+
     def set_hint(self) -> None:
         layer = self.layer
         if not layer:
@@ -346,10 +367,10 @@ class ProfileView(HistoryPage):
                 if found is None:
                     return
                 if found.note:
-                    el("span", "tk-mute", found.note)
+                    el("span", "tk-mute tk-one tk-wasnote", found.note).props["title"] = found.note
                 elif found.was and found.was != found.now:
-                    el("span", "tk-mute", "sequence")
-                    el("s", "tk-mute", found.was or "none")
+                    el("span", "tk-mute tk-wasword", "sequence")
+                    el("s", "tk-mute tk-one", found.was or "none").props["title"] = found.was
                 self._arrow(found, f"{name or profile_edit.said(field)} back to the sequence")
 
         self.on_panel(sync)
@@ -369,7 +390,7 @@ class ProfileView(HistoryPage):
         with self.frame.element:
             with ui.dialog().classes("tk-dialog") as dialog, ui.card().classes("tk-card"):
                 with el("div", "tk-sheet-hd"):
-                    el("h2", "", f"What {self.layer} changes")
+                    self.changes_head(dialog.close)
                     ui.button("Close", on_click=dialog.close).props("flat no-caps")
                 self.draw_changes(dialog.close)
             dialog.on("hide", dialog.delete)
@@ -445,6 +466,7 @@ class ProfileView(HistoryPage):
                 with el("div", "tk-arg"):
                     with el("span", "tk-argname"):
                         el("b", "", p.name)
+                        self.was_line("", "params", p.name)
                     if p.swept:
                         el("span", "tk-mute", "swept")
                     else:
@@ -454,7 +476,6 @@ class ProfileView(HistoryPage):
                             lambda text, n=p.name: self._param(None, n, text),
                             bare=True,
                         )
-                self.was_line("", "params", p.name)
         with bodies["swp"]:
             self._sweeps_shown(None)
         with bodies["yaml"]:
@@ -483,13 +504,13 @@ class ProfileView(HistoryPage):
             self.was_line("", key)
 
         with el("div", "tk-row2"):
-            with el("div"):
+            with el("div", "tk-wasat"):
                 text_field("Name", self.layer, self.rename_profile)
-            with el("div"):
+            with el("div", "tk-wasat"):
                 phases = [DEVELOPMENT, *(settings.phases if settings else {})]
                 pick("Phase", "test_phase", {"": "chosen at the run", **{p: p for p in phases}})
         with el("div", "tk-row2"):
-            with el("div"):
+            with el("div", "tk-wasat"):
                 text_field(
                     "Description",
                     said("description"),
@@ -497,7 +518,7 @@ class ProfileView(HistoryPage):
                     placeholder="optional",
                 )
                 self.was_line("", "description")
-            with el("div"):
+            with el("div", "tk-wasat"):
                 timeout = written.get("timeout_seconds")
                 stated = base.all.get("timeout_seconds")
                 number_field(
@@ -509,7 +530,7 @@ class ProfileView(HistoryPage):
                 )
                 self.was_line("", "timeout_seconds")
         with el("div", "tk-row2"):
-            with el("div"):
+            with el("div", "tk-wasat"):
                 chosen = [str(s) for s in written.get("stations") or []]
                 picker(
                     "Stations",
@@ -520,7 +541,7 @@ class ProfileView(HistoryPage):
                     unknown=[s for s in chosen if s not in project.stations],
                 )
                 self.was_line("", "stations")
-            with el("div"):
+            with el("div", "tk-wasat"):
                 unset = f"the project's default: {fixture}" if fixture else "the one that fits"
                 pick("Fixture", "fixture", {"": unset, **{f: f for f in project.fixtures}})
         yes_no = {"true": "yes", "false": "no"}
@@ -528,13 +549,14 @@ class ProfileView(HistoryPage):
             ("Mock instruments", "mock_instruments", f"as the project ({_yes(mocks)})"),
             ("Auto answers", "auto_confirm", "not set"),
         ):
-            segmented(
-                label,
-                said(key),
-                {"": unset, **yes_no},
-                lambda value, k=key: self._set_run(k, None if not value else value == "true"),
-            )
-            self.was_line("", key)
+            with el("div", "tk-wasat"):
+                segmented(
+                    label,
+                    said(key),
+                    {"": unset, **yes_no},
+                    lambda value, k=key: self._set_run(k, None if not value else value == "true"),
+                )
+                self.was_line("", key)
         profile = self.sequence.laid.profile
         if profile is not None and settings is not None:
             for note in stand_in_notes(profile, settings):
@@ -546,7 +568,7 @@ class ProfileView(HistoryPage):
                 if key in written and written[key] is None:
                     offered["null"] = "none"
                 value = "null" if key in written and written[key] is None else said(key)
-                with el("div"):
+                with el("div", "tk-wasat"):
                     choice(label, value, offered, lambda v, k=key: self._set_run(k, v))
                     self.was_line("", key)
         self.also_of_profile("")

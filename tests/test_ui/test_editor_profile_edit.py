@@ -219,3 +219,41 @@ def test_a_value_the_run_refuses_is_not_written(tmp_path: Path) -> None:
     with pytest.raises(Refused, match="must be a positive number"):
         _edit(ws).set("rail", "timeout_seconds", -3)
     assert _text(ws) == _EMPTY
+
+
+_LINKED = """\
+params: {load: 1}
+steps:
+  - name: rail
+    test: tests/test_board.py::test_rail
+    params: {load: {param: load}}
+"""
+
+
+def test_a_param_that_stood_for_another_says_so(tmp_path: Path) -> None:
+    ws = _board(tmp_path, "sequence: seq\nsteps:\n  rail: {params: {load: 3}}\n", _LINKED)
+    (change,) = _layer(ws).changes
+    assert (change.was, change.now) == ("= load", "3")
+
+
+def test_all_takes_back_the_steps_and_the_settings_of_the_sequence(tmp_path: Path) -> None:
+    ws = _board(tmp_path, _EVERY)
+    _edit(ws).take_back_all()
+    assert set(ws.content("profile", "p")) == {
+        "description",
+        "test_phase",
+        "sequence",
+        "stations",
+        "fixture",
+        "mock_instruments",
+        "auto_confirm",
+    }
+    assert "# every field" in _text(ws)
+    assert ws.undo() and not ws.can_undo
+    assert _text(ws) == _EVERY
+
+
+def test_all_with_nothing_to_take_back_changes_nothing(tmp_path: Path) -> None:
+    ws = _board(tmp_path, _EMPTY)
+    _edit(ws).take_back_all()
+    assert _text(ws) == _EMPTY and not ws.can_undo

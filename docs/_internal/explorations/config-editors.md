@@ -242,6 +242,9 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   profile a typed param 0.22 s and 0.26 s, a changed property 0.22 s and 0.25 s. No cache was added.
   Not built: **New** on the Profiles page and one arrow for all changes of a profile (both open
   questions), limits and sweeps (Q5).
+- 2026-12-26: corrections of Q4: the labels of a pair of fields stay on one line and the old value
+  with its arrow stands on that line; a message names its field once; the list of changes writes a
+  linked param as `= name` and has **↺ All**.
 
 ## Log
 
