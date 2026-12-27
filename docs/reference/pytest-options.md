@@ -44,7 +44,7 @@ See [Phases](../profiles/phases.md).
 
 | Option | Type | Default | Environment variable | Meaning |
 |---|---|---|---|---|
-| <a id="--rehearse"></a>`--rehearse` | switch |  |  | Run exactly as the phase asked for requires, but save the run as development, so it does not count. |
+| <a id="--rehearse"></a>`--rehearse` | switch |  |  | Run exactly as the phase asked for requires, and save the run in that phase as a rehearsal, so it does not count. |
 | <a id="--test-phase"></a>`--test-phase` | text |  | `TESTERKIT_TEST_PHASE` | The phase the run is saved in and whose rules it must meet: development (default, no rules) or a name under `phases:` in testerkit.yaml. |
 
 ## Mocks and prompts
@@ -83,7 +83,7 @@ See [Run a test](../runs/run-a-test.md).
 | `profile:  <name>   (<why>)` | TesterKit picked the profile |
 | `testerkit: WARNING: on this Python an interruption (Ctrl-C, a step timeout) can skip a `finally` / `with` …` | Python 3.13 |
 | `testerkit: phase '<phase>'` | every run that is not a rehearsal |
-| `testerkit: Rehearsal of <phase>, saved as development` | `--rehearse` |
+| `testerkit: Rehearsal of <phase>` | `--rehearse` |
 | `testerkit: requires <requirement> (<source>)` | once for each requirement in force |
 | `testerkit: <requirement> is off for '<phase>' (phases.<phase>.<requirement>)` | once for each default the project turns off |
 | `Running without a sequence. Available: <ids> — use pytest --sequence <name>` | the run has no sequence |

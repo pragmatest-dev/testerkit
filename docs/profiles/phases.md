@@ -42,6 +42,8 @@ You can name the phase when you start a run, or put it in a [profile](profiles.m
 
 If you name one phase and the profile another, the run doesn't start. The exception is `development`: you can choose it for a single run, [in place of the profile's phase](rehearsals.md#development-override).
 
+A [rehearsal](rehearsals.md) is a run that meets all of a phase's policies and doesn't count, by your choice. Use one to try a station after maintenance, a new test release before it goes live, or an operator on a live line. A `development` run doesn't count either, but it doesn't have to meet the policies. [When to rehearse](rehearsals.md#when-to-rehearse) has more cases.
+
 Every phase except `development` has to be [set up in the project](set-up-a-phase.md) first. If you name one that isn't, the run doesn't start.
 
 ## Related pages
@@ -49,4 +51,4 @@ Every phase except `development` has to be [set up in the project](set-up-a-phas
 - [Policies](policies.md): what each one checks, and why.
 - [Set up a phase](set-up-a-phase.md): declare a phase and choose its policies.
 - [Profiles](profiles.md): keep a phase, limits and other settings together under one name.
-- [Rehearsals](rehearsals.md): try a production profile without saving the run as production.
+- [Rehearsals](rehearsals.md): when to try a phase's policies with a run that doesn't count.

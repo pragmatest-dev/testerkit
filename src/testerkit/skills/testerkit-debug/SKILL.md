@@ -156,8 +156,8 @@ the prompt ends the run `TERMINATED` instead of hanging forever — see
 Every stop or failure from a phase requirement names the requirement, the
 `testerkit.yaml` line that turned it on (or `built in`), what was found, and
 the fix. The start banner lists the requirements in force. A run is held to the
-rules of the phase it asked for, also under `--rehearse`, which records it as
-`development`. Everything knowable at launch stops the run before anything
+rules of the phase it asked for, also under `--rehearse`, which saves it in that
+phase with `run_rehearsal: true`, so it does not count. Everything knowable at launch stops the run before anything
 connects, with every problem listed (mocks, auto answers, uncommitted files,
 steps left out).
 

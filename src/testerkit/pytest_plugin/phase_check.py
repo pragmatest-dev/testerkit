@@ -70,7 +70,7 @@ def check_launch(
     rules.committed = not uncommitted
 
     problems = _serial_problems(config)
-    if not allows_stand_ins(rules.rules_phase):
+    if not allows_stand_ins(rules.phase):
         problems += _mock_problems(session, running)
         if auto_answers_active():
             problems.append(
@@ -83,7 +83,7 @@ def check_launch(
         if requirement is not None:
             problems.append(
                 f"{requirement.describe()}: {problem}. Fix: {fix}, or set "
-                f"`{name}: false` under phases.{rules.rules_phase} in testerkit.yaml"
+                f"`{name}: false` under phases.{rules.phase} in testerkit.yaml"
             )
 
     if uncommitted:
@@ -107,9 +107,9 @@ def check_launch(
         problems += _band_problems(config, part[0], bands)
 
     if problems:
-        label = f"phase {rules.rules_phase!r}"
-        if rules.rehearsal:
-            label = f"rehearsal of {rules.rules_phase!r}"
+        label = f"phase {rules.phase!r}"
+        if rules.run_rehearsal:
+            label = f"rehearsal of {rules.phase!r}"
         raise ConfigError(
             field=label,
             problem="the run does not start:\n" + "\n".join(f"  - {p}" for p in problems),

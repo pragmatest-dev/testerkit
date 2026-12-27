@@ -65,7 +65,7 @@ class LaunchValue(BaseModel):
 class PhaseDecision(BaseModel):
     """The phase the launch asked for and the one the run is saved in.
 
-    The two differ for a rehearsal (``--rehearse``): ``phase`` is ``development``.
+    A rehearsal is saved in the phase it rehearsed; the run's ``run_rehearsal`` column marks it.
     ``reasons`` is filled only in files written by releases that relabelled a run.
     """
 

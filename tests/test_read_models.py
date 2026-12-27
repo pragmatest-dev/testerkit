@@ -745,16 +745,16 @@ def test_fingerprint_changes_when_columns_change(monkeypatch: pytest.MonkeyPatch
 # BigQuery tables by the slim models', so none of these may move when at-rest
 # models are added (a change forks the collection / orphans the tables).
 _PINNED_FINGERPRINTS: dict[str, str] = {
-    "runs": "e1fbef649bb5e7a87860936e87534a463c8bd33efc685160bd4b8eeda5cf1aa9",
-    "steps": "2e6333132f9c8fd48c1445e509de608811562b3a6c014a65c63f649a5c8a114d",
-    "vectors": "00cf91160fd8b65591abb6807892f5ab5cfdfb8e3dc8e4e42039bf8f086898a0",
-    "measurements": "8bd4a8912b135ef1437e12422e9f72ded196eb3ca5b2bdadc9f082d73b4a7974",
+    "runs": "49a372592d52d741277ed51c8d6c73db442351604975ee9072e632ba72e3f58f",
+    "steps": "f43ac50cfd04366e3d1c3e0bd5d1e984851b90a2da9a502b5692fedfd505882c",
+    "vectors": "78bb885c00291d37ea225a321bdb5feb7a031a399bf23b9a54055de38b3aa452",
+    "measurements": "f9e76f0b3dea81246069058671e7c82057067f484c23eff2010d1ae89aea3d56",
     "inputs": "66e2168b86b1a00e6e4b29f0156e3cd85d84e08c8c78eccca19eb166ccf64302",
     "outputs": "a677aa05be7201a557665500a678ccebb1fb0559ba78fba06e299a46f6f8dc80",
-    "measurements_slim": "3eb42ba63836ecc28345b79e85e8fd6ab9a55879c9b9b54e42f019bbbf485952",
-    "runs_slim": "247c472e94b9ec6aba78e947bf9618463b0fffc30cfac97deef3fb11c0b5daa9",
-    "steps_slim": "91511aca0aa3ad941c56c6748c8105fe46a18fca8e09cd9accdddf445ea57cfd",
-    "steps_catalog": "5ad3715084fadac75d5f2296475d77776c8f1786f143f199f1d74a11763b2544",
+    "measurements_slim": "565ea1cd696706661fdc78016cc7357a754c941d1accadb484b1df6ab6699e3d",
+    "runs_slim": "a9856f6194f142e10a241be2826b3880e17457f6c524a85652b88ccdb2475ca6",
+    "steps_slim": "b4a6c59055c0454c2a4b677daeeab2497e0682ed2ed07a76d75c7a949c50e9d7",
+    "steps_catalog": "4a583013e4cac78a4cd7c056fcd7ff76b991923903dfde5e1d1dad4c29ffb7ff",
     "inputs_catalog": "e39ae65fda0784f3f63263d817d2affe42fbf8881347ff1177bc6ce783d5c2d8",
     "outputs_catalog": "9c5d54ae3b336236a663001c00a087db26ffc0a42775dca1064b4fe4c84ac8e0",
     "runs_catalog": "90c51e8cf642126320027bb82ab7146ecf6c4d5410b68622ee62ef0e1406ae59",
@@ -812,6 +812,16 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 # above and below were updated with it. Each forks its server store (`X__{fp8}`). The epoch
 # bump (runs stamp `0.2`) moved every model again, including those that read no run column.
 
+# Rehearsals (Y292): the run column `run_rehearsal` joined every projection that carries
+# `test_phase` and the summary key, so those models moved on purpose; the pins above and below
+# were updated
+# with it (before: runs e1fbef64..., steps 2e633313..., vectors 00cf9116..., measurements
+# 8bd4a891..., measurements_slim 3eb42ba6..., runs_slim 247c472e..., steps_slim 91511aca...,
+# steps_catalog 5ad37150..., measurements_catalog b6ff988c..., measurements_run_summary
+# e264baf0..., measurements_day_summary 8062d40b..., input_sets_catalog f9b87a44...,
+# measurement_combinations_catalog 10085637..., station_days_catalog 1232c644...).
+# Each forks its server store (`X__{fp8}`).
+
 # D28 P1: these two catalogs' identity grew `characteristic` and `uut_pin` (the
 # four-field measurement identity: step + name + characteristic ID + pin), so their
 # fingerprints moved on purpose. Before: measurements_catalog
@@ -819,7 +829,7 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 # fcd721687d49fc08b379ff5cc4a649854634af5510e2a3782c39569db700e1dc. Each forks its Firestore
 # collection (`X__{fp8}`), so the server backfills and flips a pointer.
 _MOVED_FINGERPRINTS: dict[str, str] = {
-    "measurements_catalog": "b6ff988c1e4500050aa58b8cffd2f39f7d4fd29ac040c609c1f776af665bc9fd",
+    "measurements_catalog": "0c3c1af85ec0f0a3f3fd6e2998868034c864ee9cbae956fbb1b694edee2e9e40",
     "inputs_measurements_catalog": (
         "9a51b6d09606529a881dfa0c241f0f5a9cf59d5f4164bd360d437aefb2c07032"
     ),
@@ -838,14 +848,14 @@ _MOVED_FINGERPRINTS: dict[str, str] = {
 # their `input_set_code`, is unchanged.
 # D28 P1's new models, pinned in full.
 _D28_MODELS: dict[str, str] = {
-    "measurements_run_summary": "e264baf0850fb50316518b500944e3570d21429912426a4757ae044598d335d3",
-    "measurements_day_summary": "8062d40b29937b748f150dbb4f808aefc402977e938ae061b1bd02ed5b712e01",
-    "input_sets_catalog": "f9b87a4415dcb29d043a94995ee2fb46e8367e3de21184535420946d93f485fe",
+    "measurements_run_summary": "827b3aa6c006dc016e6d907cbffff77ef519b2a33a3430332fb53f30b9e66b0f",
+    "measurements_day_summary": "4c28f4976928303d884813e7eb17ff11896f07b3c831a4758e368ab6a390597b",
+    "input_sets_catalog": "f198358699d50a863cc02096af2cc092a8b0ea51df5cca2fde0b719245d18188",
     "measurement_combinations_catalog": (
-        "1008563710a239e1534e436a53d531bab6ca10c01ef5b8cd6e06d1c060e39e68"
+        "e9ca342cebed0b113d9c11121b9cc23074695b9770fbfb636d784d6e6eb9b829"
     ),
     # D28 P3a reopen (docs/48 2026-12-12): the station-day catalog behind the day-axis label.
-    "station_days_catalog": "1232c644711f1b8184b873eca1722f4533ed67ec212aee0e87667a31758c1387",
+    "station_days_catalog": "301db0211da764c6f84946461bffdc5629085e6fffee34debfc9d526c46c8a09",
 }
 
 _AT_REST_MODELS = (
@@ -1219,6 +1229,7 @@ def _synthetic_run(
     bench: str | None = None,
     observed: dict[str, Any] | None = None,
     profile: str | None = None,
+    run_rehearsal: bool | None = None,
 ) -> tuple[Path, pa.Table]:
     """One real run Parquet (event pipeline, ``ParquetBackend`` on ``tmp_path`` — no daemon)
     holding exactly `measurements`: its path and the Arrow table read back from it. `outcome`
@@ -1232,6 +1243,7 @@ def _synthetic_run(
             "uut_part_number": part,
             "station_hostname": station,
             "test_phase": phase,
+            "run_rehearsal": run_rehearsal,
             **({"uut_lot_number": lot} if lot else {}),
             **({"profile_id": profile} if profile else {}),
             **({"uut_serial_number": serial} if serial is not None else {}),
@@ -1331,6 +1343,7 @@ _ARROW_TYPES = {
     "DATE": pa.date32(),
     "FLOAT64": pa.float64(),
     "INTEGER": pa.int64(),
+    "BOOL": pa.bool_(),
 }
 
 

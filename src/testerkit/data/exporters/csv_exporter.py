@@ -47,6 +47,7 @@ _FIXED_COLUMNS = [
     "station_definition",
     "operator_id",
     "test_phase",
+    "run_rehearsal",
 ]
 
 
@@ -135,6 +136,7 @@ class CsvSubscriber(EventSubscriber):
                 "station_definition": s.station_definition,
                 "operator_id": s.operator_id or "",
                 "test_phase": s.test_phase,
+                "run_rehearsal": s.run_rehearsal,
             }
             # Dynamic columns from inputs/outputs
             for k, v in m.inputs.items():

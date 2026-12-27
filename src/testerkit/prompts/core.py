@@ -786,10 +786,10 @@ def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
             f"set {TESTERKIT_USE_AUTO_ANSWERS}=1 (--use-auto-answers) with an auto answer, "
         )
         refused = ""
-        if rules is not None and rules.rules_phase != DEVELOPMENT:
+        if rules is not None and rules.phase != DEVELOPMENT:
             use_switch = ""
             refused = (
-                f". {TESTERKIT_USE_AUTO_ANSWERS} cannot answer it: phase {rules.rules_phase!r} "
+                f". {TESTERKIT_USE_AUTO_ANSWERS} cannot answer it: phase {rules.phase!r} "
                 "refuses auto answers"
             )
         raise UnansweredInCIError(

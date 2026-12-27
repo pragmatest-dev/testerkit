@@ -694,8 +694,8 @@ def create_mcp_server() -> FastMCP:
             bool,
             Field(
                 description=(
-                    "`true` asks for all that the phase asks for, but saves the run in "
-                    "`development`."
+                    "`true` asks for all that the phase asks for, and saves the run as a "
+                    "rehearsal, which does not count."
                 )
             ),
         ] = False,

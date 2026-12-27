@@ -102,7 +102,7 @@ A [phase](../profiles/phases.md) is the stage of testing the product is in. `dev
   - auto answers are on. Fix: drop --use-auto-answers / TESTERKIT_USE_AUTO_ANSWERS / the profile's use_auto_answers
 ```
 
-A [rehearsal](../profiles/rehearsals.md), which applies another phase's rules but is saved as `development`, is refused too.
+A [rehearsal](../profiles/rehearsals.md), which applies all of another phase's policies, is refused too.
 
 ## Agent answers
 

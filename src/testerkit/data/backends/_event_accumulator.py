@@ -453,6 +453,7 @@ class EventAccumulator:
             ),
             "num_steps": len(set(self._step_starts) | set(self._step_ends)),
             "test_phase": s.test_phase,
+            "run_rehearsal": s.run_rehearsal,
             "sequence_id": s.sequence_id,
             "profile_id": s.profile_id,
             "part_definition": s.part_definition,

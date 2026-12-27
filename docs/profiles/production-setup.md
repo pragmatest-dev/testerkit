@@ -100,7 +100,7 @@ git commit -m "Production setup"
 
 If your project doesn't use git, set `files_committed: false` under `production` instead.
 
-Then [rehearse](rehearsals.md) with a real board. The rehearsal is held to production's policies and saved as `development`:
+Then [rehearse](rehearsals.md) with a real board. The rehearsal is held to production's policies and doesn't count:
 
 ```bash
 pytest -v --test-profile line --rehearse
@@ -109,7 +109,7 @@ pytest -v --test-profile line --rehearse
 The run asks for everything it wasn't given:
 
 ```text
-testerkit: Rehearsal of production, saved as development
+testerkit: Rehearsal of production
 testerkit: requires verify_limit_configured (built in)
 testerkit: requires unit_serial_recorded (built in)
 testerkit: requires required_inputs_recorded (built in)
@@ -137,7 +137,7 @@ sequences/power_board.yaml::rail[vin=5.0] PASSED                         [ 50%]
 sequences/power_board.yaml::rail[vin=5.5] PASSED                         [ 75%]
 sequences/power_board.yaml::input_current PASSED                         [100%]
 
-testerkit: Rehearsal of production, saved as development
+testerkit: Rehearsal of production
 4 passed in 1.20s
 ```
 

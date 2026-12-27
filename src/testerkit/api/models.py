@@ -110,7 +110,8 @@ class LaunchRequest(BaseModel):
     rehearse: bool = Field(
         default=False,
         description=(
-            "`true` asks for all that the phase asks for, but saves the run in `development`."
+            "`true` asks for all that the phase asks for, and saves the run as a rehearsal, "
+            "which does not count."
         ),
     )
     operator_id: str | None = Field(

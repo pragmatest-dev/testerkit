@@ -1262,6 +1262,7 @@ def reconstruct_test_run_from_file(pq_file: Path) -> TestRun:
         config_hash=first.get("config_hash"),
         fixture_definition=first.get("fixture_definition"),
         test_phase=first.get("test_phase"),
+        run_rehearsal=first.get("run_rehearsal"),
         operator_id=first.get("operator_id"),
         operator_name=first.get("operator_name"),
         git_commit=first.get("git_commit"),

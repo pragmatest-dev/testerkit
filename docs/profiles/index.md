@@ -13,5 +13,5 @@ You have a [sequence](../sequences/sequences.md) that tests your product in one 
 - [Phases](phases.md): what a phase is, and why each run has one.
   - [Set up a phase](set-up-a-phase.md): declare a phase, choose its policies and select it.
 - [Policies](policies.md): what a phase can require of every run, and what each policy prevents.
-- [Rehearsals](rehearsals.md): try a production profile without saving the run as production.
+- [Rehearsals](rehearsals.md): try a production profile with a run that doesn't count.
 - [Production setup](production-setup.md): what to set up so that runs count as production.

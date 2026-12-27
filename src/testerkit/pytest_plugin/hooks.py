@@ -993,7 +993,7 @@ def pytest_report_header(config):
         lines.append(phase_line(config))
         lines.extend(
             banner_lines(
-                phase_rules(config).rules_phase,
+                phase_rules(config).phase,
                 config.stash.get(PROJECT_KEY, None) or load_project_defaults(),
                 config.stash.get(PROJECT_FILE_KEY, None),
             )
@@ -1244,7 +1244,7 @@ def _ask_inputs(config: pytest.Config, keys: list[str], *, merge: bool = False) 
     install_session_inputs(
         config.stash[PROJECT_KEY],
         config,
-        phase=phase_rules(config).rules_phase,
+        phase=phase_rules(config).phase,
         asker=asker,
         keys=keys,
         merge=merge,
@@ -2851,8 +2851,8 @@ def pytest_addoption(parser):
         "--rehearse",
         action="store_true",
         default=False,
-        help="Run exactly as the phase asked for requires, but save the run as development, "
-        "so it does not count.",
+        help="Run exactly as the phase asked for requires, and save the run in that phase "
+        "as a rehearsal, so it does not count.",
     )
     group.addoption(
         "--test-profile",
@@ -5371,7 +5371,7 @@ def _without_the_sequence(config: pytest.Config) -> str:
     """How to run a test the sequence does not use (Y219)."""
     return (
         "--no-sequence"
-        if phase_rules(config).rules_phase == DEVELOPMENT
+        if phase_rules(config).phase == DEVELOPMENT
         else "--test-phase development: this run's phase does not allow steps left out"
     )
 

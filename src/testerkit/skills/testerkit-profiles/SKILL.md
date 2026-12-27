@@ -78,7 +78,8 @@ loosen it. Every phase but `development` is declared there, and each requirement
 is a yes/no setting (`phases.production.instruments_in_calibration: true`); one
 left out keeps its default. A run is saved in the phase it asked for, or it does
 not start. `--test-phase development` runs a profile's settings without the rules;
-`--rehearse` runs with the rules and saves the run as `development`. See
+`--rehearse` runs with the rules and saves the run in its phase with `run_rehearsal: true`,
+which does not count; a reader outside TesterKit must check `run_rehearsal`. See
 `testerkit docs show profiles/policies`.
 
 ## Inspect and validate

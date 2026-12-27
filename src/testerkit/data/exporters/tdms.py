@@ -242,6 +242,7 @@ class TdmsSubscriber(EventSubscriber):
             "station_definition": s.station_definition or "",
             "project_name": s.project_name or "",
             "test_phase": s.test_phase or "",
+            "run_rehearsal": bool(s.run_rehearsal),
             "uut_serial_number": s.uut_serial_number,
         }
         if s.uut_part_number:

@@ -301,6 +301,7 @@ def _replay_events(
             fixture_definition=test_run.fixture_definition,
             project_name=test_run.project_name,
             test_phase=test_run.test_phase,
+            run_rehearsal=test_run.run_rehearsal,
             git_commit=test_run.git_commit,
         )
     )

@@ -27,6 +27,7 @@ from testerkit.data.events import (
     RunEnded,
     RunStarted,
 )
+from testerkit.data.run_counts import run_counts
 from testerkit.data.subscribers._output_file import OutputFile
 
 
@@ -191,8 +192,8 @@ class StdfSubscriber(EventSubscriber):
         mir.set_value("SETUP_T", _dt_to_epoch(s.occurred_at))
         mir.set_value("START_T", _dt_to_epoch(s.occurred_at))
         mir.set_value("STAT_NUM", 1)
-        # STDF's test mode: "D" for development data, "P" for production.
-        mir.set_value("MODE_COD", "D" if s.test_phase == "development" else "P")
+        # STDF's test mode: "P" for a run that counts, "D" for development and rehearsals.
+        mir.set_value("MODE_COD", "P" if run_counts(s.test_phase, s.run_rehearsal) else "D")
         if s.uut_lot_number:
             mir.set_value("LOT_ID", s.uut_lot_number)
         if s.uut_part_number:

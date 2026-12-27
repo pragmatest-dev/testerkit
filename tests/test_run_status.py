@@ -440,6 +440,9 @@ def test_a_launch_rolls_up_running_while_any_site_runs(monkeypatch: pytest.Monke
             return self
 
         def __exit__(self, *_: object) -> None: ...
+        def get(self, *_: Any) -> None:
+            return None
+
         def list_for_session(self, *_: Any, **__: Any) -> list[RunRow]:
             return rows
 

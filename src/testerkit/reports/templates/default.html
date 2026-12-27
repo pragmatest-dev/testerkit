@@ -64,7 +64,7 @@
       <dt>Started</dt><dd>{{ data.started_at | fmt_dt }}</dd>
       <dt>Ended</dt><dd>{{ data.ended_at | fmt_dt }}</dd>
       {% if data.operator_id %}<dt>Operator</dt><dd>{{ data.operator_id }}</dd>{% endif %}
-      {% if data.test_phase %}<dt>Phase</dt><dd>{{ data.test_phase }}</dd>{% endif %}
+      {% if data.test_phase %}<dt>Phase</dt><dd>{% if data.run_rehearsal %}Rehearsal of {% endif %}{{ data.test_phase }}</dd>{% endif %}
       {% if data.git_commit %}<dt>Commit</dt><dd>{{ data.git_commit }}</dd>{% endif %}
       {% if data.git_branch %}<dt>Branch</dt><dd>{{ data.git_branch }}</dd>{% endif %}
       {% if data.git_remote %}<dt>Remote</dt><dd>{{ data.git_remote }}</dd>{% endif %}

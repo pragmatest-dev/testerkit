@@ -44,6 +44,7 @@ These have the same value on every row of the file. A column without a type is t
 | `fixture_definition`, `fixture_serial_number`, `fixture_manufacturer`, `fixture_model` | the [test fixture](../fixtures/fixtures.md) |
 | `operator_id`, `operator_name` | the operator |
 | `project_name`, `sequence_id`, `profile_id`, `test_phase` | the project, [sequence](../sequences/sequences.md), [profile](../profiles/profiles.md) and [phase](../profiles/phases.md) |
+| `run_rehearsal` | `true` for a [rehearsal](../profiles/rehearsals.md), empty for every other run. A rehearsal doesn't count, though its `test_phase` names the phase |
 | `config_hash` | a checksum of the [run configuration](run-config-file.md); two runs with the same one used the same configuration |
 | `git_commit`, `git_branch`, `git_remote` | the version of the project; `-dirty` after the commit means that there were changes not committed |
 | `python_version`, `testerkit_version`, `env_fingerprint` | the software |

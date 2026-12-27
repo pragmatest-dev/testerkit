@@ -69,6 +69,7 @@ from testerkit.analysis.measurement_facets import FieldRef, FieldRole
 from testerkit.data import measurement_projection as mp
 from testerkit.data import run_projection as rp
 from testerkit.data._json_numbers import SPELLED, Number
+from testerkit.data.run_counts import counts_sql
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 from testerkit.data.schemas import _SCHEMA_DICT, ADDITIVE_RUN_COLUMNS
 from testerkit.models.config_problem import RequestNotValidResponse
@@ -126,6 +127,7 @@ RUNS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("num_measurements", "INTEGER"),
     ("num_steps", "INTEGER"),
     ("test_phase", "STRING"),
+    ("run_rehearsal", "BOOL"),
     ("sequence_id", "STRING"),
     ("profile_id", "STRING"),
     ("part_definition", "STRING"),
@@ -189,6 +191,7 @@ _RUNS_SLIM_NAMES: tuple[str, ...] = (
     "started_at",
     "ended_at",
     "test_phase",
+    "run_rehearsal",
     "sequence_id",
     "uut_part_number",
     "station_hostname",
@@ -239,6 +242,7 @@ _MEASUREMENTS_SLIM_NAMES: tuple[str, ...] = (
     "station_definition",
     "fixture_definition",
     "test_phase",
+    "run_rehearsal",
     "step_path",
     "step_name",
     "step_retry",
@@ -429,6 +433,7 @@ _STEPS_SLIM_NAMES: tuple[str, ...] = (
     "run_id",
     "uut_serial_number",
     "test_phase",
+    "run_rehearsal",
     "uut_part_number",
     "station_hostname",
     "part_definition",
@@ -705,6 +710,7 @@ _SUMMARY_KEY_TAIL: tuple[str, ...] = (
     "uut_part_number",
     "station_hostname",
     "test_phase",
+    "run_rehearsal",
     "sequence_id",
     "measurement_outcome",
     "attempt",
@@ -728,6 +734,7 @@ MEASUREMENTS_RUN_SUMMARY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("uut_part_number", "STRING"),
     ("station_hostname", "STRING"),
     ("test_phase", "STRING"),
+    ("run_rehearsal", "BOOL"),
     ("sequence_id", "STRING"),
     ("measurement_outcome", "STRING"),
     ("attempt", "STRING"),
@@ -889,7 +896,7 @@ def measurements_run_summary_over(rows_sql: str, vectors_sql: str) -> str:
                 {station_day_expr("r.run_started_at", "r.station_utc_offset_minutes")} AS day,
                 r.step_path, r.measurement_name, r.characteristic, r.uut_pin,
                 r.input_set_code,
-                r.uut_part_number, r.station_hostname, r.test_phase, r.sequence_id,
+                r.uut_part_number, r.station_hostname, r.test_phase, r.run_rehearsal, r.sequence_id,
                 r.measurement_outcome,
                 CASE WHEN b.best IS NOT NULL AND {_attempt_rank("r.")} < b.best
                     THEN 'retried' ELSE 'final' END AS attempt,
@@ -1407,6 +1414,7 @@ def _cells_source(
         value = getattr(request, column)
         if value is not None:
             where.append(f"{column} = {_string_literal(value, dialect)}")
+    where.append(counts_sql(None))
     if request.test_phase:
         where.append(_phase_in("test_phase", request.test_phase, dialect))
     if request.sequence_id is not None:
@@ -1593,7 +1601,7 @@ _MEASUREMENT_ROW_COLUMNS = """
             r.station_utc_offset_minutes, r.station_timezone,
             r.station_location,
             r.fixture_definition, r.fixture_serial_number, r.fixture_manufacturer, r.fixture_model,
-            r.test_phase, r.sequence_id, r.profile_id,
+            r.test_phase, r.run_rehearsal, r.sequence_id, r.profile_id,
             r.project_name, r.operator_id, r.operator_name,
             r.git_commit, r.git_branch, r.git_remote,
             r.python_version, r.testerkit_version, r.env_fingerprint,
@@ -1610,11 +1618,12 @@ _MEASUREMENT_ROW_COLUMNS = """
             m.instrument_role, m.instrument_channel"""
 
 
-def _input_set_picked_ctes(request: InputSetValuesRequest) -> str:
+def _input_set_picked_ctes(request: InputSetValuesRequest, with_run_id: str | None = None) -> str:
     """The CTEs `best AS (...), picked AS (...)`: `picked` holds the carrier keys of the rows
     of one input set (the identity, set, window, optional day and filters of `request`, final
     attempts unless `request.include_retried`), read from the materialized tables only. `best`
-    ranks attempts over just the runs and step that hold the set, not the whole index."""
+    ranks attempts over just the runs and step that hold the set, not the whole index.
+    Rehearsals are left out, except the run `with_run_id` names."""
     key = "run_id, step_path, vector_outer_index, vector_index"
     on_point = (
         "b.run_id = mm.run_id AND b.step_path = mm.step_path "
@@ -1622,6 +1631,9 @@ def _input_set_picked_ctes(request: InputSetValuesRequest) -> str:
         "AND b.vector_index IS NOT DISTINCT FROM mm.vector_index"
     )
     day_expr = station_day_expr("r.started_at", "r.station_utc_offset_minutes")
+    counted = counts_sql(None, "r.run_rehearsal")
+    if with_run_id is not None:
+        counted = f"({counted} OR r.run_id = {_string_literal(with_run_id, 'duckdb')})"
     where = [
         f"mm.step_path = {_string_literal(request.step_path, 'duckdb')}",
         f"mm.measurement_name = {_string_literal(request.measurement_name, 'duckdb')}",
@@ -1630,6 +1642,7 @@ def _input_set_picked_ctes(request: InputSetValuesRequest) -> str:
         f"mm.uut_pin IS NOT DISTINCT FROM {_nullable_literal(request.uut_pin, 'duckdb')}",
         f"mm.input_set_code = {_string_literal(request.input_set_code, 'duckdb')}",
         f"{day_expr} >= {_date_literal(request.since)}",
+        counted,
     ]
     if request.until is not None:
         where.append(f"{day_expr} <= {_date_literal(request.until)}")
@@ -1699,7 +1712,11 @@ def _input_set_picked_ctes(request: InputSetValuesRequest) -> str:
 
 
 def local_input_set_values_select(
-    request: InputSetValuesRequest, *, extra_select: str = "", extra_joins: str = ""
+    request: InputSetValuesRequest,
+    *,
+    extra_select: str = "",
+    extra_joins: str = "",
+    with_run_id: str | None = None,
 ) -> str:
     """The raw rows of one input set: the local `measurements` view's rows (the
     `MeasurementRow` shape) for the measurement identity, input set, window and optional day,
@@ -1707,12 +1724,13 @@ def local_input_set_values_select(
     the summaries use (an attempt is superseded by a higher `(vector_retry, step_retry)` of the
     same point among the run's vector records). Finalized rows only, like the cells.
     `extra_select` (a leading-comma column list) and `extra_joins` (LEFT JOINs onto the view
-    alias `m`) carry the `request.include` fields, which the caller resolves."""
+    alias `m`) carry the `request.include` fields, which the caller resolves. `with_run_id` names
+    a run whose rows come back even when it is a rehearsal."""
     carrier_on = " AND ".join(
         f"p.{c} IS NOT DISTINCT FROM m.{c}" for c in _PICKED_CARRIER.split(", ")
     )
     return f"""
-        WITH {_input_set_picked_ctes(request)}
+        WITH {_input_set_picked_ctes(request, with_run_id)}
         SELECT {_MEASUREMENT_ROW_COLUMNS}, p.attempt{extra_select}
         FROM picked AS p
         JOIN measurements_materialized AS m ON {carrier_on}
@@ -1765,7 +1783,7 @@ def local_measurement_rows_select(*, measurements: str, runs: str) -> str:
     Finalized rows only (the tables are the ingested index)."""
     return f"""
         SELECT m.run_id, r.started_at AS run_started_at, r.station_utc_offset_minutes,
-            r.uut_part_number, r.station_hostname, r.test_phase, r.sequence_id,
+            r.uut_part_number, r.station_hostname, r.test_phase, r.run_rehearsal, r.sequence_id,
             m.step_path, m.step_index, m.step_retry,
             m.vector_index, m.vector_outer_index, m.vector_retry,
             m.measurement_name, m.measurement_value, m.measurement_outcome,
@@ -1830,6 +1848,7 @@ class RunRow(BaseModel):
     num_measurements: int | None = None
     num_steps: int | None = None
     test_phase: str | None = None
+    run_rehearsal: bool | None = None
     sequence_id: str | None = None
     profile_id: str | None = None
     part_definition: str | None = None
@@ -1860,6 +1879,7 @@ class RunSlimRow(BaseModel):
     started_at: datetime | None = None
     ended_at: datetime | None = None
     test_phase: str | None = None
+    run_rehearsal: bool | None = None
     sequence_id: str | None = None
     uut_part_number: str | None = None
     station_hostname: str | None = None
@@ -1896,6 +1916,7 @@ class StepRow(BaseModel):
     fixture_manufacturer: str | None = None
     fixture_model: str | None = None
     test_phase: str | None = None
+    run_rehearsal: bool | None = None
     sequence_id: str | None = None
     profile_id: str | None = None
     part_definition: str | None = None
@@ -1932,6 +1953,7 @@ class StepSlimRow(BaseModel):
     run_id: str
     uut_serial_number: str | None = None
     test_phase: str | None = None
+    run_rehearsal: bool | None = None
     uut_part_number: str | None = None
     station_hostname: str | None = None
     part_definition: str | None = None
@@ -1973,6 +1995,7 @@ class VectorRow(BaseModel):
     fixture_manufacturer: str | None = None
     fixture_model: str | None = None
     test_phase: str | None = None
+    run_rehearsal: bool | None = None
     sequence_id: str | None = None
     profile_id: str | None = None
     part_definition: str | None = None
@@ -2066,6 +2089,9 @@ class MeasurementRow(BaseModel):
     fixture_model: str | None = Field(default=None, description="Model of the fixture.")
     test_phase: str | None = Field(
         default=None, description="Phase of the run, such as `development` or `production`."
+    )
+    run_rehearsal: bool | None = Field(
+        default=None, description="True for a rehearsal; empty for every other run."
     )
     sequence_id: str | None = Field(
         default=None, description="Sequence that the run used; empty without one."
@@ -2312,6 +2338,7 @@ class MeasurementSlimRow(BaseModel):
     station_definition: str | None = None
     fixture_definition: str | None = None
     test_phase: str | None = None
+    run_rehearsal: bool | None = None
     step_path: str | None = None
     step_name: str | None = None
     step_retry: int | None = None
@@ -2369,6 +2396,7 @@ class RunAtRestRow(BaseModel):
     num_measurements: int | None = None
     num_steps: int | None = None
     test_phase: str | None = None
+    run_rehearsal: bool | None = None
     sequence_id: str | None = None
     profile_id: str | None = None
     part_definition: str | None = None
@@ -2415,6 +2443,7 @@ class StepAtRestRow(BaseModel):
     fixture_manufacturer: str | None = None
     fixture_model: str | None = None
     test_phase: str | None = None
+    run_rehearsal: bool | None = None
     sequence_id: str | None = None
     profile_id: str | None = None
     part_definition: str | None = None
@@ -2471,6 +2500,7 @@ class MeasurementAtRestRow(BaseModel):
     fixture_manufacturer: str | None = None
     fixture_model: str | None = None
     test_phase: str | None = None
+    run_rehearsal: bool | None = None
     sequence_id: str | None = None
     profile_id: str | None = None
     part_definition: str | None = None
@@ -2640,6 +2670,7 @@ class MeasurementDaySummaryRow(BaseModel):
     uut_part_number: str | None = None
     station_hostname: str | None = None
     test_phase: str | None = None
+    run_rehearsal: bool | None = None
     sequence_id: str | None = None
     measurement_outcome: str | None = None
     attempt: Literal["final", "retried"]
@@ -2670,6 +2701,7 @@ class MeasurementRunSummaryRow(BaseModel):
     uut_part_number: str | None = None
     station_hostname: str | None = None
     test_phase: str | None = None
+    run_rehearsal: bool | None = None
     sequence_id: str | None = None
     measurement_outcome: str | None = None
     attempt: Literal["final", "retried"]
@@ -2712,6 +2744,9 @@ class InputSetCell(BaseModel):
     )
     test_phase: str | None = Field(
         default=None, description="Phase of the runs, such as `production`."
+    )
+    run_rehearsal: bool | None = Field(
+        default=None, description="True for a rehearsal; empty for every other run."
     )
     sequence_id: str | None = Field(
         default=None, description="Sequence of the runs; empty for runs without one."

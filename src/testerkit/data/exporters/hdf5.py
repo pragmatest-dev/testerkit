@@ -136,6 +136,7 @@ class Hdf5Subscriber(EventSubscriber):
             f.attrs["station_definition"] = s.station_definition or ""
             f.attrs["project_name"] = s.project_name or ""
             f.attrs["test_phase"] = s.test_phase or ""
+            f.attrs["run_rehearsal"] = bool(s.run_rehearsal)
             f.attrs["uut_serial_number"] = s.uut_serial_number
             if s.uut_part_number:
                 f.attrs["uut_part_number"] = s.uut_part_number

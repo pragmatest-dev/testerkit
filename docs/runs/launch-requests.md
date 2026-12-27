@@ -56,7 +56,7 @@ A field that says what was tested, where and by whom has the name of the column 
 | `test_path`, `keyword` | the test path, `-k` |
 | `inputs` | the option of each [required input](required-inputs.md) |
 
-`site` is the unit's position, in a fixture that holds [several units](../fixtures/sites.md). `rehearse` applies the phase's rules but saves the run as `development`.
+`site` is the unit's position, in a fixture that holds [several units](../fixtures/sites.md). `rehearse` applies the phase's policies and marks the run as a rehearsal, which doesn't count.
 
 Some fields have no option. `inline_sequence` and `inline_profile` hold a whole sequence or profile, which isn't saved in the project. `started_by` says whether an `operator` or an `agent` starts the run.
 

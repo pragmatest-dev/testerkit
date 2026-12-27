@@ -67,7 +67,7 @@ _VIEW_SQL: dict[str, str] = {
         "CAST(outcome AS VARCHAR) AS outcome, uut_serial_number, "
         "uut_part_number AS part_number, uut_lot_number AS lot, "
         "station_definition, station_name, part_definition, part_name, "
-        "test_phase AS phase, num_measurements "
+        "test_phase AS phase, run_rehearsal, num_measurements "
         "FROM runs"
     ),
     "instruments": (

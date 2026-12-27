@@ -21,7 +21,7 @@ from testerkit.data.measurement_text import never_ran_vectors
 from testerkit.data.models import RunSummary
 from testerkit.data.outcome_colors import outcome_number_class
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
-from testerkit.execution.run_config import read_rehearsal
+from testerkit.execution.phase_policy import rehearsal_line
 from testerkit.execution.sites import site_label
 from testerkit.ui.components.artifact_grid import (
     SavedBy,
@@ -109,11 +109,6 @@ async def result_detail_page(
             loading.delete()
             _render_not_found(str(exc))
             return
-        # The rehearsal line is looked up by the whole id; the page's may be a start of it.
-        rehearsal = (
-            await run.io_bound(read_rehearsal, str(run_obj.test_run_id)) if run_obj else None
-        )
-
         loading.delete()
 
         if not run_obj:
@@ -313,8 +308,8 @@ async def result_detail_page(
                     ).props("flat dense")
 
             with ui.card_section().classes("py-2 px-3"):
-                if rehearsal:
-                    ui.label(rehearsal).classes("text-sm text-amber-700")
+                if run_obj.run_rehearsal and run_obj.test_phase:
+                    ui.label(rehearsal_line(run_obj.test_phase)).classes("text-sm text-amber-700")
                 with ui.row().classes("flex-wrap gap-x-10 gap-y-2 w-full"):
                     info_field("Part Number", run_obj.uut_part_number or "")
                     if not several:  # the site filter names each unit

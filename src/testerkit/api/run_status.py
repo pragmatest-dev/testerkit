@@ -19,7 +19,7 @@ from testerkit.analysis.runs_query import RunsQuery
 from testerkit.api.models import RunStatus
 from testerkit.data.event_store import EventStore
 from testerkit.data.models import Outcome, escalate_outcome, summarize_site_outcomes
-from testerkit.execution.run_config import read_rehearsal
+from testerkit.execution.phase_policy import rehearsal_line
 
 # A planned step has one entry; a step run again (under a swept class, or retried) writes a
 # StepStarted/StepEnded pair per execution, told apart by the sweep vector and the retry.
@@ -227,8 +227,13 @@ def status_of_run(
                 )
     if logged is None:
         return launched
-    rehearsal = read_rehearsal(run_id, data_dir=data_dir)
-    if rehearsal is None:
+    with RunsQuery(_data_dir=data_dir) as runs_query:
+        row = runs_query.get(run_id)
+        # A multi-site launch id is its session's id: any of its site runs says it.
+        rows = [row] if row else runs_query.list_for_session(run_id, include_incomplete=True)
+    phase = next((r.test_phase for r in rows if r.run_rehearsal and r.test_phase), None)
+    if phase is None:
         return logged
+    rehearsal = rehearsal_line(phase)
     message = f"{rehearsal}. {logged.message}" if logged.message else rehearsal
     return logged.model_copy(update={"message": message})

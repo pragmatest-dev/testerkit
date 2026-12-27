@@ -46,7 +46,8 @@ Exports:
 | address and driver of the instruments | no | no | no | yes | no | no |
 
 - **CSV:** columns that begin with `input_` are conditions and those with `output_` are [outputs](../tests/inputs-and-outputs.md). `run_input_` and `run_output_` are values of the sequence.
-- **STDF** (`PTR`, bin and `MODE_COD` are names from its standard): the test number is the position of the step times 1000, plus the number of the vector. The test text is `step/measurement`. A unit with a failed reading is in bin 0, every other unit in bin 1. **A run that errored without a failed reading is in bin 1 too;** only its part flag says failed. The field `MODE_COD` is `D` for the phase `development` and `P` for all others.
+- **Rehearsals:** an exported file holds them under their phase. A program that reads it has to check [`run_rehearsal`](../profiles/rehearsals.md#saved-phase).
+- **STDF** (`PTR`, bin and `MODE_COD` are names from its standard): the test number is the position of the step times 1000, plus the number of the vector. The test text is `step/measurement`. A unit with a failed reading is in bin 0, every other unit in bin 1. **A run that errored without a failed reading is in bin 1 too;** only its part flag says failed. The field `MODE_COD` is `D` for the phase `development` and for a [rehearsal](../profiles/rehearsals.md), and `P` for a run that counts.
 - **TDMS:** conditions are channels that begin with `in_`, and outputs begin with `out_`. Such a channel holds numbers, or text when a value can't be read as a number, so a text such as `007` becomes the number 7; a list or a group of values is written as JSON.
 - **MDF4:** the time axis is the number of the vector. The start time in the file is that of the run. The header of the file has the properties `run_id`, `started_at`, `outcome`, `uut_serial_number` and `uut_part_number`.
 

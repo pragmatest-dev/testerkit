@@ -188,6 +188,9 @@ class RunRow(BaseModel):
     test_phase: str | None = Field(
         default=None, description="Phase of the run, such as `development` or `production`."
     )
+    run_rehearsal: bool | None = Field(
+        default=None, description="True for a rehearsal; empty for every other run."
+    )
     sequence_id: str | None = Field(
         default=None, description="Sequence that the run used; empty without one."
     )

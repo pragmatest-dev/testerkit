@@ -211,7 +211,7 @@ def _require_limit(run_scope: Any, name: str) -> None:
     if requirement is None:
         return
     rules = run_scope.phase_rules
-    phase = rules.rules_phase if rules else run_scope.test_run.test_phase or "development"
+    phase = rules.phase if rules else run_scope.test_run.test_phase or "development"
     raise ConfigError(
         field=name,
         problem=(

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from testerkit.data._json_numbers import plain_json_sql
+from testerkit.data.run_counts import counts_sql
 
 _ESCAPE = "\\"
 _WILDCARD_CHARS = frozenset({"*", "?"})
@@ -117,19 +118,22 @@ def phase_clauses(
     phase: str | list[str] | None,
     *,
     other_phase_exists: Callable[[], bool],
+    run_rehearsal_column: str = "run_rehearsal",
 ) -> list[str]:
     """The phase ``WHERE`` clauses of a run-level query, with the development rule.
 
     A given phase filters to it; ``"all"`` is no filter. With none given, ``development`` is
     hidden only when ``other_phase_exists()`` (the data in view, under the query's other
     filters, holds another phase); a view that holds only ``development`` shows it.
+    Rehearsals are always left out.
     """
+    always = [counts_sql(None, run_rehearsal_column)]
     values = [phase] if isinstance(phase, str) else list(phase or [])
     values = [v for v in values if v]
     if "all" in values:
-        return []
+        return always
     if values:
-        return multi_filter_clauses({column: values})
+        return always + multi_filter_clauses({column: values})
     if other_phase_exists():
-        return [f"COALESCE({column}, 'unknown') != 'development'"]
-    return []
+        return [counts_sql(f"COALESCE({column}, 'unknown')", run_rehearsal_column)]
+    return always

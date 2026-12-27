@@ -24,6 +24,7 @@ from testerkit.data.measurement_text import (
 )
 from testerkit.data.models import Outcome
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
+from testerkit.execution.phase_policy import phase_label, rehearsal_line
 
 if TYPE_CHECKING:
     from testerkit.analysis.runs_query import RunRow, RunsQuery
@@ -294,7 +295,7 @@ def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
         outcome = run.outcome or ("done" if run.ended_at else "RUNNING")
         click.echo(
             f"{run_id:<14} {started:<26} {uut:<15} {project:<20} {station:<20} {outcome:<10} "
-            f"{run.test_phase or '':<16}"
+            f"{phase_label(run.test_phase, run.run_rehearsal):<16}"
         )
 
 
@@ -353,7 +354,6 @@ def show(
     data_dir = _get_data_dir(data_dir)
 
     from testerkit.data.backends.parquet import ParquetBackend
-    from testerkit.execution.run_config import read_rehearsal
     from testerkit.reports.core import load_run_data
 
     run_id = _whole_run_id(run_id, data_dir)
@@ -399,9 +399,8 @@ def show(
     click.echo(f"  Station: {data.station_definition}")
     click.echo(f"  Outcome: {data.outcome}")
     click.echo(f"  Phase: {data.test_phase or ''}")
-    rehearsal = read_rehearsal(data.run_id, data_dir=data_dir)
-    if rehearsal:
-        click.echo(f"  {rehearsal}")
+    if data.run_rehearsal and data.test_phase:
+        click.echo(f"  {rehearsal_line(data.test_phase)}")
     click.echo(f"  Started: {format_ts(data.started_at, utc=utc_mode)}")
     click.echo(f"  Ended:   {format_ts(data.ended_at, utc=utc_mode)}")
     click.echo(f"  Steps: {len(last_attempts(steps))}")

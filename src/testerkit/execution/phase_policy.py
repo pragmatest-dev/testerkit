@@ -69,28 +69,31 @@ def policy_for(phase: str, project: ProjectConfig) -> PhasePolicy:
     return project.phases.get(phase) or PhasePolicy()
 
 
-def rehearsal_line(requested: str) -> str:
-    """What a rehearsal of *requested* is called wherever its run is shown."""
-    return f"Rehearsal of {requested}, saved as {DEVELOPMENT}"
+def rehearsal_line(phase: str) -> str:
+    """What a rehearsal of *phase* is called wherever its run is shown."""
+    return f"Rehearsal of {phase}"
+
+
+def phase_label(test_phase: str | None, run_rehearsal: bool | None) -> str:
+    """A run's phase as a list of runs shows it, a rehearsal marked."""
+    if run_rehearsal and test_phase:
+        return rehearsal_line(test_phase)
+    return test_phase or ""
 
 
 class PhaseRules(BaseModel):
     """The phase decision of one launch, made once and held for the whole run.
 
-    ``phase`` is where the run is saved; ``rules_phase`` is whose requirements apply. They
-    differ only for a rehearsal. ``requested`` is the phase asked for, ``None`` when nobody
-    asked.
+    ``phase`` is the run's phase: where it is saved and whose requirements apply. A
+    ``run_rehearsal`` meets all of them and does not count. ``requested`` is the phase asked
+    for, ``None`` when nobody asked.
     """
 
     requested: str | None = None
-    rules_phase: str = DEVELOPMENT
     phase: str = DEVELOPMENT
+    run_rehearsal: bool = False
     requirements: list[RequirementInForce] = []
     committed: bool = True
-
-    @property
-    def rehearsal(self) -> bool:
-        return self.phase != self.rules_phase
 
     def requirement(self, name: Requirement) -> RequirementInForce | None:
         """The in-force entry for *name*, or ``None`` when the rules do not require it."""
