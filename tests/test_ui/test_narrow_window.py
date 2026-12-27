@@ -14,6 +14,7 @@ from nicegui.testing.user_simulation import user_simulation
 from testerkit import ui as testerkit_ui
 from testerkit.analysis.steps_query import StepRow
 from testerkit.data.models import RunSummary
+from testerkit.data.outcome_colors import outcome_number_class
 from testerkit.ui.editor.marks import reading_places
 from testerkit.ui.pages.results import detail
 from testerkit.ui.shared import layout
@@ -109,3 +110,17 @@ def test_a_reading_has_its_place_between_its_limits() -> None:
         assert (reading_places(low, high, -inf) or ())[2:] == (0.0,)
     places = [r["places"] for r in _rows(("a", "a", True, 0, 2), ("b", "b", 1.0, None, None))]
     assert places == [None, None]  # nothing to draw for a yes or no, or without limits
+
+
+def test_a_reading_that_nothing_judged_does_not_look_passed() -> None:
+    measured = [
+        {"measurement_name": o, "measurement_value": 9.9, "measurement_outcome": o}
+        for o in ("passed", "done", "failed", "errored")
+    ]
+    saved = detail._Saved(files={}, captures={}, labels={})
+    colors = {r["name"]: r["outcome_color"] for r in detail._build_meas_rows(measured, saved)}
+    assert len(set(colors.values())) == 4
+    assert colors["done"] == outcome_number_class("done")
+    # The icon too: a check only for a pass, and no green by default.
+    assert "passed: 'check', done: 'circle'" in detail._MEAS_LINE
+    assert "#15803d" not in _CSS
