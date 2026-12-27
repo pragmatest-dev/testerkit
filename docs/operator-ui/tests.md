@@ -12,7 +12,7 @@ The list has every `test_*.py` file under `tests/`, by folder. A row has the num
 
 A file's own page lists its tests with their markers, runs and last run, above the **Code**.
 
-**Runs counts only tests that ran without a sequence.** A sequence saves its steps under the step names, so their runs aren't counted for the file. They are in the table **Observed in history (no matching source)**, for example as `within_spec` instead of `test_rail_within_spec`. That table also has tests that were renamed or deleted since they ran.
+**Runs** counts the runs that ran the test, also under the step names of a [sequence](sequences.md). **Observed in history (no matching source)** lists the tests with runs that are no longer in a file, such as renamed or deleted ones.
 
 ## Actions
 

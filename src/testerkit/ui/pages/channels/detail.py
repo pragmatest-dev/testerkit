@@ -46,7 +46,7 @@ from testerkit.ui.shared.event_binding import (
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import list_channels, list_stream_kinds, query_channel
-from testerkit.ui.shared.timestamps import format_time_short
+from testerkit.ui.shared.timestamps import local_time_text
 
 logger = logging.getLogger(__name__)
 
@@ -979,7 +979,7 @@ def _append_live_samples(
             data_list.append(value)
             primary["data"] = data_list
             x_list = list((opts.get("xAxis") or {}).get("data") or [])
-            x_list.append(format_time_short(sample.received_at.isoformat()))
+            x_list.append(_axis_tick(sample.received_at.isoformat()))
             opts["xAxis"]["data"] = x_list
             touched = True
     if touched:
@@ -1423,16 +1423,10 @@ def _recent_gradient_series(recent: list[list[float]]) -> list[dict[str, Any]]:
 
 
 def _axis_tick(ts: Any) -> str:
-    """Compact ``YYYY-MM-DD HH:MM:SS`` for ECharts categorical axis labels.
+    """Compact ``YYYY-MM-DD HH:MM:SS`` for ECharts categorical axis labels, in the browser's
+    time zone.
 
     ECharts renders axis ticks as plain text, so the HTML-wrapped
     output of :func:`format_datetime` doesn't apply here.
     """
-    if not ts:
-        return ""
-    s = str(ts)
-    if "T" in s:
-        date, _, rest = s.partition("T")
-        time = rest.split(".", 1)[0].split("+", 1)[0].split("-", 1)[0]
-        return f"{date} {time}"
-    return s
+    return local_time_text(ts)

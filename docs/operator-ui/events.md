@@ -8,12 +8,12 @@ The Events screen lists what happened during runs, in the order it was recorded.
 
 The title on the screen is **Event Log**. Each row is an [event](../data/events.md):
 
-- **Timestamp**, in the time zone of your browser.
+- **Timestamp**, to the millisecond, in the time zone of your browser.
 - **Type**, such as `run.started`, or `test.measurement` for one saved value.
 - **Role**, the instrument's name in the station file, such as `dmm`.
 - **Summary**, for example the value of a measurement or the unit's serial number. Many types have none.
 
-The list has the latest 100 events that match, oldest first. The newest are on the last page.
+The list has the latest 100 events that match, newest first.
 
 ## Actions
 
@@ -24,9 +24,10 @@ To follow a run while it goes on, use its [live page](live.md).
 
 ## Filters
 
+- **Session** lists the latest 100 [sessions](../data/sessions.md), each by its start time and the program that started it, such as `2026-12-25 20:28:39 • pytest`. Choose one or several. A link to an older session shows it too.
 - **Event type** offers the common types. For another type, use the command below.
 - **Role** takes the exact name.
-- **Since (ISO)** takes a date and time such as `2026-12-26T06:00`. **It is read as UTC,** not as your local time.
+- **Since (ISO)** takes a date and time such as `2026-12-26T06:00`, in the time zone of your browser, or with an offset such as `2026-12-26T06:00+00:00`. The address keeps the offset, so a shared link means the same time everywhere. Text that isn't a date and time is marked at the field and not used. The HTTP API and AI tools read a time without an offset as UTC.
 - **Limit** is the number of events, up to 10,000.
 
 The address keeps them. For the events of one run, open the **Events** tab of its [page](run-page.md).

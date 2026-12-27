@@ -1633,20 +1633,20 @@ def events_query(
     try:
         since_dt = _parse_utc_timestamp(since) if since else None
         sid = UUID(session_id) if session_id else None
-        # ``role`` filtering happens client-side (it inspects event
-        # fields not directly indexed in SQL). Over-fetch a bit so
-        # role filters still produce ``limit`` final rows on
-        # average — a 4× headroom is cheap and avoids surprising
-        # under-fills on common role-filter queries.
-        sql_limit = limit * 4 if role else limit
-        events = store.events(
-            session_id=sid,
-            event_type=event_type,
-            role=role,
-            since=since_dt,
-            limit=sql_limit,
+        # The latest ``limit`` that match, every filter applied by the store. It reads a
+        # limit of 0 as no limit; here it asks for nothing.
+        events = (
+            store.events(
+                session_id=sid,
+                event_type=event_type,
+                role=role,
+                since=since_dt,
+                limit=limit,
+            )
+            if limit > 0
+            else []
         )
-        return {"events": events[:limit], "count": len(events[:limit])}
+        return {"events": events, "count": len(events)}
     finally:
         store.close()
 

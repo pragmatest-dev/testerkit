@@ -17,6 +17,7 @@ from testerkit.analysis.runs_query import RefusedRun, RefusedRunFiles, RunsQuery
 from testerkit.analysis.steps_query import StepRow, StepsQuery
 from testerkit.config_errors import ConfigError
 from testerkit.copies import StationChoiceRule, choose_station
+from testerkit.data._sql_helpers import sql_escape
 from testerkit.data.backends.parquet import ParquetBackend, link_notice
 from testerkit.data.channels.client import channel_query_client
 from testerkit.data.channels.models import (
@@ -951,11 +952,11 @@ def walk_test_files(project_root: Path | None = None) -> list[TestModuleRow]:
 
 
 class TestRunStats(BaseModel):
-    """Aggregated step-level run history for one ``step_path``."""
+    """Run history of one test: the step records that ran it."""
 
     model_config = {"extra": "forbid"}
 
-    step_path: str
+    test: str
     runs: int = 0
     passed: int = 0
     failed: int = 0
@@ -963,21 +964,64 @@ class TestRunStats(BaseModel):
 
 
 def step_path_stats() -> dict[str, TestRunStats]:
-    """Aggregate the ``steps`` table by ``step_path`` — counts and recency
-    per distinct step path across all of run history.
+    """Counts and recency of the ``steps`` table per test, over all of run history.
 
-    Returns ``{step_path: TestRunStats}``. Skips blank step paths.
+    Returns ``{key: TestRunStats}``. The key is ``file.py::Class::function`` of the test a step
+    ran, under whatever name a sequence gave the step; a record that names no test (from a
+    source other than pytest) is keyed by its step path. Calls and prompts run no test.
+
+    pytest names a file from its root, which can be above the project: a recorded file that
+    ends in ``/`` plus one file of the project's ``tests/``, and no other, is that file.
     """
 
-    sql = """
-        SELECT step_path,
+    paths = [p.relative_to(Path.cwd()).as_posix() for p in Path.cwd().glob("tests/**/test_*.py")]
+    files = " UNION ALL ".join(f"SELECT '{sql_escape(p)}' AS file" for p in paths)
+    files = files or "SELECT NULL::VARCHAR AS file WHERE false"
+
+    # The test a step ran, in the form of its node id: a sequence's ``test:`` value may
+    # give the module's dotted name. One query groups them, so a run counts once.
+    named = r"""
+        WITH named AS (
+            SELECT *, split_part(step_target, '::', 1) AS module
+            FROM steps
+            WHERE step_path IS NOT NULL AND step_path <> ''
+        ), tested AS (
+            SELECT *, CASE
+                       WHEN step_type = 'prompt' THEN NULL
+                       WHEN step_target LIKE '%::%' THEN
+                           CASE WHEN contains(module, '/') OR suffix(module, '.py')
+                                THEN regexp_replace(module, '^\./', '')
+                                ELSE replace(module, '.', '/') || '.py'
+                           END
+                           || regexp_replace(substr(step_target, length(module) + 1), '\[.*$', '')
+                       WHEN step_type = 'sequence' THEN NULL
+                       ELSE step_path
+                   END AS test
+            FROM named
+        )
+    """
+    # One query maps and groups them, so a run counts once under either name of its file.
+    sql = f"""{named}, files AS ({files}), recorded AS (
+            SELECT DISTINCT split_part(test, '::', 1) AS module FROM tested
+        ), fitted AS (
+            SELECT module, MIN(file) AS file
+            FROM recorded JOIN files ON suffix(module, '/' || file)
+            WHERE module NOT IN (SELECT file FROM files WHERE file IS NOT NULL)
+            GROUP BY module
+            HAVING COUNT(*) = 1
+        ), placed AS (
+            SELECT tested.*,
+                   COALESCE(fitted.file || substr(test, length(fitted.module) + 1), test) AS key
+            FROM tested LEFT JOIN fitted ON fitted.module = split_part(tested.test, '::', 1)
+            WHERE test IS NOT NULL
+        )
+        SELECT key,
                COUNT(DISTINCT run_id) AS runs,
                COUNT(*) FILTER (WHERE outcome = 'passed') AS passed,
                COUNT(*) FILTER (WHERE outcome = 'failed') AS failed,
                MAX(started_at) AS last_run
-        FROM steps
-        WHERE step_path IS NOT NULL AND step_path <> ''
-        GROUP BY step_path
+        FROM placed
+        GROUP BY key
     """
     try:
         with StepsQuery() as q:
@@ -986,8 +1030,8 @@ def step_path_stats() -> dict[str, TestRunStats]:
         return {}
 
     return {
-        r["step_path"]: TestRunStats(
-            step_path=r["step_path"],
+        r["key"]: TestRunStats(
+            test=r["key"],
             runs=r.get("runs", 0),
             passed=r.get("passed", 0),
             failed=r.get("failed", 0),
@@ -997,34 +1041,34 @@ def step_path_stats() -> dict[str, TestRunStats]:
     }
 
 
-def _expected_step_paths(modules: list[TestModuleRow]) -> set[str]:
-    """Set of step_paths the AST walk says SHOULD exist in history.
+def module_test_key(module: TestModuleRow, test: TestFunctionRow) -> str:
+    """The key of one test of a file in :func:`step_path_stats`."""
+    name = f"{test.class_name}::{test.name}" if test.class_name else test.name
+    return f"{Path(module.path).as_posix()}::{name}"
 
-    Both bare class names and ``Class/method`` qualifiers — the runtime
-    emits step rows for class nodes themselves (parent steps) as well as
-    their leaf methods, and either form is legitimately ``in_code``.
-    """
+
+def _expected_test_keys(modules: list[TestModuleRow]) -> set[str]:
+    """The keys of history that the source accounts for: each test, and each class, which has a
+    step of its own."""
     expected: set[str] = set()
     for m in modules:
         for t in m.tests:
+            expected.add(module_test_key(m, t))
             if t.class_name:
-                expected.add(t.class_name)  # class-as-step parent row
-                expected.add(f"{t.class_name}/{t.name}")  # method leaf
-            else:
-                expected.add(t.name)
+                expected.add(f"{Path(m.path).as_posix()}::{t.class_name}")
     return expected
 
 
 def observed_only_step_paths(modules: list[TestModuleRow]) -> list[TestRunStats]:
-    """Step paths in history with no matching test function in current source.
+    """Tests in history with no matching test function in current source.
 
     Surfaces tests that have been renamed, deleted, or run from a branch
     whose code isn't currently checked out. Sorted by last_run desc so
     the most-recently-orphaned paths come first.
     """
     all_stats = step_path_stats()
-    expected = _expected_step_paths(modules)
-    orphans = [stats for sp, stats in all_stats.items() if sp not in expected]
+    expected = _expected_test_keys(modules)
+    orphans = [stats for key, stats in all_stats.items() if key not in expected]
     orphans.sort(key=lambda s: s.last_run or datetime.min.replace(tzinfo=UTC), reverse=True)
     return orphans
 
@@ -1564,6 +1608,8 @@ def list_all_runs(
     outcome: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
+    serial: str | list[str] | None = None,
+    without_part: bool = False,
 ) -> list[RunSummary]:
     """List a page of runs for cross-run views (UUT history etc.).
 
@@ -1574,7 +1620,7 @@ def list_all_runs(
     ``offset`` skips that many rows before returning ``limit``;
     used by Quasar's server-side pagination. Filter args
     (``phase`` / ``part`` / ``station`` / ``lot`` / ``outcome`` /
-    ``since`` / ``until``) pass through to :meth:`RunsQuery.list_recent`.
+    ``since`` / ``until`` / ``serial``) pass through to :meth:`RunsQuery.list_recent`.
     """
 
     with RunsQuery() as q:
@@ -1590,6 +1636,8 @@ def list_all_runs(
             outcome=outcome,
             since=since,
             until=until,
+            serial=serial,
+            without_part=without_part,
         )
     return [_run_row_to_summary(r) for r in rows]
 
@@ -1697,6 +1745,16 @@ def query_events(
         limit,
         data_dir=resolve_data_dir(),
     )
+
+
+def get_session(session_id: str) -> dict[str, Any] | None:
+    """The ``SessionStarted`` event of one session, however old; ``None`` when there is none."""
+    try:
+        wanted = UUID(session_id)
+    except ValueError:
+        return None
+    found = EventStore.get_shared(resolve_data_dir()).sessions(session_id=wanted)
+    return found[0] if found else None
 
 
 def query_sessions() -> dict[str, Any]:

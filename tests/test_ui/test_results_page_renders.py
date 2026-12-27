@@ -25,10 +25,10 @@ async def test_results_page_renders_with_runs_present() -> None:
 
 def test_observed_only_step_paths_sorts_none_and_aware_last_run() -> None:
     stats = {
-        "a": services.TestRunStats(step_path="a", last_run=None),
-        "b": services.TestRunStats(step_path="b", last_run=datetime(2026, 1, 2, tzinfo=UTC)),
-        "c": services.TestRunStats(step_path="c", last_run=datetime(2026, 1, 3, tzinfo=UTC)),
+        "a": services.TestRunStats(test="a", last_run=None),
+        "b": services.TestRunStats(test="b", last_run=datetime(2026, 1, 2, tzinfo=UTC)),
+        "c": services.TestRunStats(test="c", last_run=datetime(2026, 1, 3, tzinfo=UTC)),
     }
     with patch.object(services, "step_path_stats", return_value=stats):
         result = observed_only_step_paths([])
-    assert [s.step_path for s in result] == ["c", "b", "a"]
+    assert [s.test for s in result] == ["c", "b", "a"]

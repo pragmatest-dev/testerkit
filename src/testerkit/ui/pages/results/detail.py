@@ -436,8 +436,8 @@ async def result_detail_page(
             if history_loaded["done"] or history_container is None:
                 return
             history_loaded["done"] = True
-            all_runs = await run.io_bound(list_all_runs, 100)
-            _render_history_tab(history_container, chosen, all_runs)
+            history = await run.io_bound(_load_unit_history, chosen)
+            _render_history_tab(history_container, chosen, history)
 
         # Read when first opened, then again as a live run goes on.
         opened: dict[str, ui.table | None] = {}
@@ -1238,19 +1238,43 @@ def _render_overview_tab(
 # ── Secondary tabs ────────────────────────────────────────────────────────────
 
 
-def _render_history_tab(container: Any, shown: list[RunSummary], all_runs: list) -> None:
-    """The other runs of the units on the page: the newest ten of each."""
-    container.clear()
+# The most runs the UUT History tab lists for one unit.
+_HISTORY_LIMIT = 100
+
+
+class _UnitHistory(NamedTuple):
+    """The other runs of the units on the page, and the serials of units that have more."""
+
+    runs: list[RunSummary]
+    more: list[str]
+
+
+def _load_unit_history(shown: list[RunSummary], limit: int = _HISTORY_LIMIT) -> _UnitHistory:
+    """The newest *limit* other runs of each unit on the page: the same serial number and the
+    same part number, or none as the run has none. A run with no serial is not known to be any
+    unit."""
     on_page = {r.test_run_id for r in shown}
+    found = _UnitHistory([], [])
+    for serial, part in dict.fromkeys(
+        (r.uut_serial_number, r.uut_part_number) for r in shown if r.uut_serial_number
+    ):
+        # The runs on the page are among them, and one more tells that there are more.
+        rows = list_all_runs(
+            limit + len(on_page) + 1, serial=serial, part=part or None, without_part=not part
+        )
+        others = [r for r in rows if r.test_run_id not in on_page]
+        found.runs.extend(others[:limit])
+        if len(others) > limit:
+            found.more.append(serial)
+    return found
+
+
+def _render_history_tab(container: Any, shown: list[RunSummary], history: _UnitHistory) -> None:
+    """The other runs of the units on the page."""
+    container.clear()
+    uut_runs = history.runs
     # Runs with no serial are not known to be the same unit.
-    serials = [s for r in shown if (s := r.uut_serial_number)]
-    uut_runs = [
-        r
-        for serial in serials
-        for r in [
-            r for r in all_runs if r.uut_serial_number == serial and r.test_run_id not in on_page
-        ][:10]
-    ]
+    serials = list(dict.fromkeys(s for r in shown if (s := r.uut_serial_number)))
     units = ", ".join(serials)
 
     with container:
@@ -1263,6 +1287,9 @@ def _render_history_tab(container: Any, shown: list[RunSummary], all_runs: list)
             ui.label(nothing).classes("text-slate-500 italic")
             return
         ui.label(f"Other runs for UUT: {units}").classes("text-sm text-slate-500 mb-2")
+        for serial in history.more:
+            more = f"Only the newest {_HISTORY_LIMIT} other runs of {serial} are shown."
+            ui.label(more).classes("text-sm text-amber-700 mb-2")
         columns = [
             {"name": "project", "label": "Project", "field": "project", "align": "left"},
             {"name": "started", "label": "Started", "field": "started", "align": "left"},

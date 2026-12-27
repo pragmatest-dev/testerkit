@@ -11,7 +11,7 @@ Code:
 Decisions: as data/traceability
 Claims:
 - "It can't filter by serial number": src/testerkit/cli/runs.py, runs (options)
-- the UUTs screen: src/testerkit/ui/pages/uuts/list.py, uuts_page; "the newest ten": src/testerkit/ui/pages/results/detail.py, _render_history_tab
+- the UUTs screen: src/testerkit/ui/pages/uuts/list.py, uuts_page; "the newest 100 other runs": src/testerkit/ui/pages/results/detail.py, _load_unit_history
 - "installed when you run this command": src/testerkit/sbom.py, generate_cyclonedx, _installed_packages
 - "at the time of the run": src/testerkit/environment.py, _read_top_level_deps; src/testerkit/sbom.py, environment_from_parquet
 - "the latest 50 runs": src/testerkit/analysis/runs_query.py, RunsQuery.list_recent

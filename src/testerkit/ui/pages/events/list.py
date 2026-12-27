@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import html
 import json
+from datetime import UTC, datetime
 from typing import Any
 
+from fastapi import Request
 from nicegui import ui
 
 # Local ``json`` is used by the per-event detail dialog; ``push_url_state``
@@ -15,14 +17,16 @@ from testerkit.data.old_names import check_event_type
 from testerkit.ui.shared.components import (
     data_table,
     format_datetime,
+    format_session_label,
+    multi_select_filter,
     page_header,
     page_layout,
     push_url_state,
     render_no_data_card,
-    session_filter_banner,
 )
 from testerkit.ui.shared.layout import create_layout
-from testerkit.ui.shared.services import query_events
+from testerkit.ui.shared.services import get_session, query_events, query_sessions
+from testerkit.ui.shared.timestamps import browser_zone, in_zone, parse_iso_timestamp
 
 MAX_EVENTS = 10_000  # the most one table reads
 
@@ -55,7 +59,7 @@ _EVENT_TYPE_OPTIONS: list[str] = [
 
 @ui.page("/events")
 def events_page(
-    session_id: str = "",
+    request: Request,
     event_type: str = "",
     role: str = "",
     since: str = "",
@@ -69,6 +73,7 @@ def events_page(
     filtered state. Same pattern as ``/metrics`` and ``/explore``.
     """
     create_layout("Events")
+    chosen = [s for s in request.query_params.getlist("session_id") if s]
 
     initial_event_type = event_type if event_type in _EVENT_TYPE_OPTIONS else "(any)"
     try:
@@ -83,37 +88,35 @@ def events_page(
             "instrument reads, test measurements, prompts."
         ).classes("text-sm text-slate-500")
 
-        # Session scoping is URL-only — no widget. The param is set
-        # by deep-links from pages that already know the session
-        # (e.g. /results/{run_id} → /events?session_id=...). The
-        # banner is the only affordance to clear the scoping; there
-        # is no add/change picker. UUIDs never appear in the UI.
-        session_filter_banner(session_id, clear_path="/events")
-
         filters = _Filters()
+
+        def reload() -> None:
+            """Read the list of sessions again, then the events."""
+            chosen = filters.sessions()
+            filters.session_select.set_options(_session_options(chosen), value=chosen)
+            refresh()
 
         def refresh() -> None:
             current_limit = filters.limit()
+            sessions = filters.sessions()
+            since_at = _read_since(filters.since()) if filters.since_input.validate() else None
             push_url_state(
                 "/events",
                 {
-                    # session_id is URL-only — preserved across refresh
-                    # via the page-level param, not the filter widgets.
-                    "session_id": session_id,
+                    "session_id": sessions,
                     "event_type": filters.event_type(),
                     "role": filters.role(),
-                    "since": filters.since(),
+                    "since": since_at.isoformat() if since_at else "",
                     "limit": current_limit if current_limit != 100 else "",
                 },
             )
-            payload = query_events(
-                session_id=session_id or None,
+            events = _events_of(
+                sessions,
                 event_type=filters.event_type() or None,
                 role=filters.role() or None,
-                since=filters.since() or None,
+                since=since_at.astimezone(UTC).isoformat() if since_at else None,
                 limit=current_limit,
             )
-            events = payload.get("events") or []
             count_label.text = f"{len(events)} event(s)"
             render_events_table(table_slot, events)
 
@@ -125,6 +128,13 @@ def events_page(
         # natural top-down order. The table slot is reserved second.
         with ui.card().classes("w-full").props('data-testid="events-filters"'):
             with ui.row().classes("items-end gap-3 flex-wrap p-2"):
+                filters.session_select = multi_select_filter(
+                    "Session",
+                    _session_options(chosen),
+                    chosen,
+                    lambda _: refresh(),
+                    classes="w-64 sm:w-80",
+                )
                 filters.event_type_select = ui.select(
                     _EVENT_TYPE_OPTIONS,
                     value=initial_event_type,
@@ -135,7 +145,10 @@ def events_page(
                     "Role", value=role, on_change=lambda _: refresh()
                 ).classes("w-40")
                 filters.since_input = ui.input(
-                    "Since (ISO)", value=since, on_change=lambda _: refresh()
+                    "Since (ISO)",
+                    value=since,
+                    on_change=lambda _: refresh(),
+                    validation=_since_problem,
                 ).classes("w-56")
                 filters.limit_input = ui.number(
                     "Limit",
@@ -145,30 +158,98 @@ def events_page(
                     step=50,
                     on_change=lambda _: refresh(),
                 ).classes("w-28")
-                ui.button("Refresh", icon="refresh", on_click=lambda: refresh()).props(
+                ui.button("Refresh", icon="refresh", on_click=lambda: reload()).props(
                     "color=primary"
                 )
 
         count_label = ui.label().classes("text-sm text-slate-600 px-2 py-1")
         table_slot = (
-            ui.column().classes("w-full flex-1 min-h-0 gap-0").props('data-testid="events-table"')
+            ui.column().classes("w-full flex-1 min-h-96 gap-0").props('data-testid="events-table"')
         )
 
         refresh()
 
 
-class _Filters:
-    """Tiny container so callbacks read filter values lazily.
+def _session_options(chosen: list[str]) -> dict[str, str]:
+    """The sessions the filter offers, latest first, each by its start and the program that
+    opened it. A chosen session older than the list is added to it."""
+    listed = {str(s.get("session_id")): s for s in query_sessions().get("sessions") or []}
+    options = {sid: format_session_label(s) for sid, s in reversed(listed.items())}
+    for sid in chosen:
+        if sid not in options:
+            older = get_session(sid)
+            options[sid] = format_session_label(older) if older else "Session not found"
+    return options
 
-    ``session_id`` is intentionally NOT here — it's URL-only and
-    flows through the page-level parameter, never via a filter
-    widget (see :func:`session_filter_banner`).
+
+def _read_since(text: str) -> datetime | None:
+    """The Since field: a time without an offset is in the browser's zone. ``None`` when empty.
+
+    Raises:
+        ValueError: *text* is not a date and time.
     """
+    if not text:
+        return None
+    moment = datetime.fromisoformat(text)
+    if moment.tzinfo is None:
+        moment = in_zone(moment, browser_zone())
+    try:
+        moment.astimezone(UTC)
+    except OverflowError as exc:  # the first and last day of the calendar
+        raise ValueError(text) from exc
+    return moment
 
+
+def _since_problem(text: str | None) -> str | None:
+    """What the Since field shows under a text that is not a date and time."""
+    try:
+        _read_since((text or "").strip())
+    except ValueError:
+        return "Not a date and time, such as 2026-12-26T06:00"
+    return None
+
+
+def _events_of(
+    sessions: list[str],
+    *,
+    event_type: str | None,
+    role: str | None,
+    since: str | None,
+    limit: int,
+) -> list[dict[str, Any]]:
+    """The newest ``limit`` events that match, of the chosen sessions or of all, latest first."""
+    events: list[dict[str, Any]] = []
+    for sid in sessions or [None]:
+        if sid is not None and get_session(sid) is None:
+            continue  # an address naming no session matches nothing
+        payload = query_events(
+            session_id=sid, event_type=event_type, role=role, since=since, limit=limit
+        )
+        events += payload.get("events") or []
+    return _newest_first(events)[:limit]
+
+
+def _newest_first(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The events by their time, the latest one first."""
+    # The store gives the later one of two equal times last; the sort keeps the order given.
+    return sorted(
+        reversed(events),
+        key=lambda e: parse_iso_timestamp(str(e.get("occurred_at"))),
+        reverse=True,
+    )
+
+
+class _Filters:
+    """Tiny container so callbacks read filter values lazily."""
+
+    session_select: ui.select
     event_type_select: ui.select
     role_input: ui.input
     since_input: ui.input
     limit_input: ui.number
+
+    def sessions(self) -> list[str]:
+        return list(self.session_select.value or [])
 
     def event_type(self) -> str:
         v = (self.event_type_select.value or "").strip()
@@ -233,7 +314,7 @@ def event_rows(
     return [
         {
             "id": str(idx),
-            "occurred_at": format_datetime(evt.get("occurred_at")),
+            "occurred_at": format_datetime(evt.get("occurred_at"), milliseconds=True),
             "event_type": evt.get("event_type") or "",
             "role": evt.get("instrument_role") or evt.get("role") or "",
             "summary": _summarize(evt),
