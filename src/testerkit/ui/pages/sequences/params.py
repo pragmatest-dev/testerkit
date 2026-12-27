@@ -289,7 +289,7 @@ def _code(sequence: Sequence, step: str, held: dict[str, Any]) -> Params:
             continue
         default = argument.default_text or ""
         # a marker that cannot be read may give the value, or sweep the argument
-        unread = [code.unread.get("params")]
+        unread = [code.unread.get("params"), code.unread.get("parametrize")]
         if "sweeps" not in held:
             unread.append(code.unread.get("sweeps"))
         if name not in written and any(where is not None for where in unread):

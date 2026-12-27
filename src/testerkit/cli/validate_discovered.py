@@ -61,6 +61,7 @@ def check_discovered(
     profile: ProfileConfig,
     found: ProfileCheck,
     on_file: Callable[[Path | None], None],
+    roles: set[str],
 ) -> None:
     """Put what *profile* (of the file *path*) says of the project's tests into *found*."""
     name = path.stem
@@ -106,7 +107,13 @@ def check_discovered(
         else:
             found.errors.append(with_file(error, path))
 
-    load = source_loader(root, on_file)
+    source = source_loader(root, on_file, of_a_step=False)
+
+    def load(step: CodeStep) -> tuple[Callable[..., object] | None, CodeLayers]:
+        func, code = source(step)
+        code.fixtures = code.fixtures | roles  # a station role is a fixture of the run
+        return func, code
+
     for cls_name, func_name, node_id in tests:
         keys = discovered_keys(profile, cls_name, func_name, node_id)
         if keys and not ambiguous.keys() & set(keys):

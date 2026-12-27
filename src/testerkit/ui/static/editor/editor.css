@@ -737,7 +737,7 @@ body.tk-editor .tk-alsoline{display:flex;gap:8px;align-items:center;justify-cont
 body.tk-editor .tk-row2>div{min-width:0}
 /* on a profile's tab the labels of a pair stay on one line, and what the sequence has, with its
    arrow, stands at the end of the label's line, so that nothing moves when a change adds it */
-body.tk-editor .tk-row2:has(.tk-wasline){align-items:start}
+body.tk-editor .tk-row2:has(.tk-wasline),body.tk-editor .tk-row2:has(.tk-wasat){align-items:start}
 body.tk-editor .tk-wasat{position:relative;width:100%;min-width:0}
 body.tk-editor .tk-wasat>.tk-wasline{position:absolute;top:0;right:0;width:auto;max-width:65%;height:16px;line-height:16px}
 body.tk-editor .tk-wasat>.tk-wasline>s{min-width:0;margin:0}
@@ -746,7 +746,7 @@ body.tk-editor .tk-argname>.tk-wasline{width:auto;justify-content:flex-start;min
 body.tk-editor .tk-argname>.tk-wasline .tk-wasword{display:none}
 body.tk-editor .tk-chg-top{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}
 body.tk-editor .tk-chg-h{font:600 12.5px var(--ui);margin:6px 0 0}
-body.tk-editor .tk-chg{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:2px 8px;width:100%;text-align:left;border:0;background:none;padding:3px 0;font:400 12.5px var(--ui);color:var(--ink);cursor:pointer}
+body.tk-editor .tk-chg{display:grid;grid-template-columns:minmax(80px,2fr) minmax(0,3fr);gap:2px 8px;width:100%;text-align:left;border:0;background:none;padding:3px 0;font:400 12.5px var(--ui);color:var(--ink);cursor:pointer}
 body.tk-editor .tk-chg:hover{background:var(--sunk)}
 body.tk-editor .tk-chg-note{grid-column:2}
 body.tk-editor .tk-chg>span{white-space:normal;overflow-wrap:anywhere}

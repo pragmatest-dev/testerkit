@@ -21,6 +21,7 @@ from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution.sequence import CODE_FIELDS, UNREAD_MARK, CodeLayers
+from testerkit.execution.test_source import for_a_step
 from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.test_config import (
     MeasurementLimitConfig,
@@ -270,4 +271,4 @@ def import_step_test(ref: str, root: Path) -> tuple[Callable[..., Any], list[pyt
     if not callable(func):
         raise LookupError(f"{target} has no function {rest!r}")
     own = marks_of(func)
-    return func, [*marks, *own]
+    return func, [*for_a_step(marks), *own]

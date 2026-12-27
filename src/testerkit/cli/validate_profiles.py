@@ -107,7 +107,13 @@ def check_profile_file(
         found.previews, found.vectors = of_sequence.previews, of_sequence.vectors
         found.warnings = of_sequence.warnings
     elif profile.steps:
-        check_discovered(root, path, profile, found, on_file)
+        roles = {
+            role
+            for station in _stations_of(profile, stations)
+            if station is not None
+            for role in station.instruments
+        }
+        check_discovered(root, path, profile, found, on_file, roles)
     if project is not None:
         found.previews += stand_in_notes(profile, project)
     return found

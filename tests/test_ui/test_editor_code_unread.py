@@ -6,9 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from testerkit.cli.validate import validate_project
 from testerkit.editing import Workspace
 from testerkit.ui.pages.sequences import editor_data as data
-from testerkit.ui.pages.sequences import profile_edit, sweeps
+from testerkit.ui.pages.sequences import params, profile_edit, sweeps
 from tests.test_cli.test_validate_project import _validate, _write
 
 _WHERE = "tests/test_board.py:"
@@ -176,6 +177,78 @@ def test_a_parametrize_of_the_module_is_not_shown_as_a_sweep(tmp_path, mark):
     step = "  - {name: mod, test: tests/test_mod.py::test_mod}\n"
     _write(tmp_path, "sequences/seq.yaml", _SEQUENCE + step)
     assert _shown(ws).value("mod", "sweeps", "") == "none"
+
+
+def test_a_param_that_a_computed_parametrize_sweeps_is_in_the_test(tmp_path):
+    lines = params.step_params(_shown(_ws(tmp_path)), "computed").lines
+    assert [(p.name, p.default) for p in lines] == [("vin", "in the test")]
+
+
+@pytest.mark.parametrize("profile", [False, True])
+def test_a_retry_over_an_unread_marker_says_what_it_drops(tmp_path, profile):
+    ws = _ws(tmp_path)
+    assert data.retry_note(_shown(ws, profile), "constant") == ""
+    _editor(ws, profile).retry("constant", "1")
+    assert "delay" in data.retry_note(_shown(ws, profile), "constant")
+    assert data.retry_note(_shown(ws, profile), "marked") == ""
+    _editor(ws, profile).retry("marked", "1")
+    assert data.retry_note(_shown(ws, profile), "marked") == ""
+    _editor(ws, profile).retry("constant", "0")
+    assert data.retry_note(_shown(ws, profile), "constant") == ""
+
+
+@pytest.mark.parametrize(("step", "field"), [("constant", "connections"), ("limited", "sweeps")])
+def test_the_list_of_changes_says_none_for_what_is_taken_out(tmp_path, step, field):
+    ws = _ws(tmp_path)
+    if field == "sweeps":
+        _editor(ws, True).sweeps_none(step)
+    else:
+        _editor(ws, True).listed(step, field, [])
+    assert [c.now for c in _shown(ws, True).changes] == ["none"]
+
+
+def test_the_list_of_changes_says_none_for_a_step_inside_a_call(tmp_path):
+    ws = _ws(tmp_path)
+    called = "steps:\n  - {name: a, test: tests/test_board.py::test_marked}\n"
+    _write(tmp_path, "sequences/inner.yaml", called)
+    _write(tmp_path, "sequences/seq.yaml", _SEQUENCE + "  - {name: call, sequence: inner}\n")
+    step = "sequence: seq\nsteps:\n  call/a: {connections: [], sweeps: []}\n"
+    _write(tmp_path, "profiles/p.yaml", step)
+    assert [c.now for c in _shown(ws, True).changes] == ["none", "none"]
+
+
+@pytest.mark.parametrize("level", ["module", "class"])
+def test_validate_counts_a_parametrize_as_a_run_does(tmp_path, monkeypatch, level):
+    mark = 'pytest.mark.parametrize("vin", [5, 12])'
+    test = "def test_a(self, verify, vin=1):\n        pass\n"
+    body = (
+        f"pytestmark = {mark}\n\n\nclass TestA:\n    {test}"
+        if level == "module"
+        else f"@{mark}\nclass TestA:\n    {test}"
+    )
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, f"tests/test_{level}_marked.py", f"import pytest\n\n{body}")
+    ref = f"tests/test_{level}_marked.py::TestA::test_a"
+    _write(tmp_path, "sequences/seq.yaml", f"steps:\n  - {{name: a, test: '{ref}'}}\n")
+    _write(
+        tmp_path, "profiles/alone.yaml", "steps:\n  TestA/test_a:\n    retry: {max_retries: 1}\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    report = validate_project(tmp_path, [])
+    found = {f.file: [v.total for v in f.vectors] for f in report.files}
+    # a run of a sequence takes no parametrize of a module or class; a plain run does
+    assert found["sequences/seq.yaml"] in ([], [1]), found
+    assert found["profiles/alone.yaml"] == [2], found
+
+
+def test_validate_knows_the_station_roles_without_a_sequence(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "tests/test_role.py", "def test_role(dmm):\n    pass\n")
+    station = "name: bench\ninstruments:\n  dmm: {type: dmm, driver: drivers.Dmm}\n"
+    _write(tmp_path, "stations/bench.yaml", station)
+    _write(tmp_path, "profiles/alone.yaml", "steps:\n  test_role:\n    retry: {max_retries: 1}\n")
+    _, output = _validate(tmp_path, monkeypatch, "profiles")
+    assert "OK" in output and "gets no value" not in output, output
 
 
 def test_validate_of_the_project_file_alone_finds_the_default_profile(tmp_path, monkeypatch):

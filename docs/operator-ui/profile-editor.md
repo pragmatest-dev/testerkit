@@ -16,7 +16,7 @@ Select a step. The panel has:
 
 - **Params:** the value each argument gets in this profile. Type a value, or a param of the sequence.
 - **Prompt**, on a prompt step: its text, kind of answer, choices and what is right. A profile states the whole prompt.
-- **Properties:** needs, on fail, on error, retry, timeout, connections, skip reason and description, as far as the kind of step takes them. When you change **Retry**, the step's delay and condition come along.
+- **Properties:** needs, on fail, on error, retry, timeout, connections, skip reason and description, as far as the kind of step takes them. When you change **Retry**, the step's delay and condition come along, except from a marker that [the page can't read](sequence-editor.md#a-marker-the-page-cant-read).
 - **Limits:** the step's [limits](sequence-editor-limits.md#limits-of-a-profile), with the same fields and forms as on the **Sequence** tab. They can also be typed and pasted in the list.
 - **Sweep:** the step's [loops](sequence-editor-values.md#sweeps-of-a-profile), with the same controls as on the **Sequence** tab.
 

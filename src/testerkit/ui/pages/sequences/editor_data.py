@@ -563,7 +563,7 @@ class Sequence:
     def _stated_words(self, field: str, name: str, stated: Any) -> str:
         """What the profile writes for a step inside a call, which has no row to read."""
         if field != "limits":
-            return flow(stated)
+            return _emptied(field, stated) or flow(stated)
         return limit_words(entry_measure(self, name, stated))
 
     def _top_change(self, field: str, name: str, stated: Any, same: bool) -> Change:
@@ -650,7 +650,8 @@ class Sequence:
         if field in fields and self.unread(held, field) is not None:
             return IN_TEST
         if field == "connections":
-            return _words(self.connections_of(held)[0])
+            connections = self.connections_of(held)[0]
+            return _emptied(field, connections) or _words(connections)
         if field == "params" and name not in as_map(held.get("params")):
             # a sweep of the code gives it, which no line of the params shows
             if self.unread(held, "sweeps") is not None:
@@ -973,6 +974,20 @@ def options(sequence: Sequence, name: str | None, key: str) -> tuple[str, dict[s
 
 def _said(field: str) -> str:
     return _SAID.get(field, field.replace("_", " "))
+
+
+def _emptied(field: str, value: Any) -> str:
+    """``none`` for connections or sweeps of which nothing is left."""
+    return "none" if value == [] and field in ("connections", "sweeps") else ""
+
+
+def retry_note(sequence: Sequence, step: str) -> str:
+    """What a chosen retry does not keep of a marker that cannot be read."""
+    held = sequence.steps[step]
+    retry, from_code = sequence.retry_of(held)
+    if from_code or not retry.get("max_retries") or "retry" not in sequence.layers(held).unread:
+        return ""
+    return "The marker’s delay and condition are not kept."
 
 
 def _words(value: Any) -> str:

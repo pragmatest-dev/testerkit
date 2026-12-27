@@ -970,6 +970,8 @@ class SequenceEditorPage(CompareView):
                     self._choice("Retry", name, "retry")
                     if at := self.sequence.unread(step, "retry"):
                         why(at)
+                    elif note := data.retry_note(self.sequence, name):
+                        why(note)
                     self._was(name, "retry")
                 with el("div", "tk-wasat"):
                     self._timeout(name)

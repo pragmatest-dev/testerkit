@@ -92,6 +92,8 @@ class TestFunction(BaseModel):
     """``False``: ``markers`` may not be all of them."""
     module_markers: int = 0
     """How many of ``markers``, the first ones, are the module's."""
+    node_markers: int = 0
+    """How many of ``markers``, the first ones, are the module's or the class's."""
     signature: inspect.Signature
     signature_read: bool = True
     """``False``: a decorator may give the test other arguments."""
@@ -291,8 +293,8 @@ def _unread_last(marks: list[pytest.Mark]) -> list[pytest.Mark]:
     return sorted(marks, key=lambda m: m.args[:1] == (UNREAD_MARK,))
 
 
-def _for_a_step(marks: list[pytest.Mark]) -> list[pytest.Mark]:
-    """The markers of a module or class a step's test gets: a run of a sequence takes no
+def for_a_step(marks: list[pytest.Mark]) -> list[pytest.Mark]:
+    """The markers of a module or class that a step's test gets: a run of a sequence takes no
     ``parametrize`` from them."""
     return [
         m
@@ -394,17 +396,17 @@ class TestSource:
         self, node: FunctionNode, owner: ast.ClassDef | None, conditional: bool
     ) -> TestFunction:
         marks, read = self._module_marks
-        marks = _for_a_step(marks)
         plain = True
         if owner is not None:
             body_marks, body_read = self._marks.pytestmark(_Scope(owner.body))
             class_marks, class_read, plain = self._marks.decorators(owner.decorator_list)
             # A base class can bring markers of its own.
             inherits = any(self._marks.dotted(base) != "object" for base in owner.bases)
-            marks = [*marks, *_for_a_step([*body_marks, *class_marks])]
+            marks = [*marks, *body_marks, *class_marks]
             if inherits:  # pytest puts a base class's markers before the class's own
                 marks.append(self._marks.unread(owner))
             read = read and body_read and class_read and not inherits
+        node_markers = len(marks)
         own, own_read, own_plain = self._marks.decorators(node.decorator_list)
         static = any(self._marks.dotted(d) == "staticmethod" for d in node.decorator_list)
         signature = _signature(node, bound=owner is not None and not static)
@@ -417,6 +419,7 @@ class TestSource:
             arguments=_arguments(node, signature),
             markers=[*marks, *own],
             module_markers=len(self._module_marks[0]),
+            node_markers=node_markers,
             markers_read=read and own_read,
             signature=signature,
             signature_read=plain and own_plain,
@@ -758,8 +761,10 @@ def source_loader(
     on_file: _Read = lambda _: None,
     *,
     read: Callable[[Path], TestSource] = TestSource,
+    of_a_step: bool = True,
 ) -> Callable[[CodeStep], tuple[Callable[..., Any] | None, CodeLayers]]:
     """A ``load_test`` for ``check_sequence`` that reads each step's test and runs nothing.
+    ``of_a_step=False`` reads a test as a run without a sequence takes it.
 
     What it cannot read is ``CodeLayers.partial``, and no function when the arguments are not
     known. Each file is read once. *on_file* is told what the answers depend on.
@@ -797,7 +802,10 @@ def source_loader(
         function, certain = source.find(target, rest)
         if function is None or not certain:
             return None, _nothing_read()
-        code = code_layers(function.markers, step.test)
+        markers, shared = function.markers, function.node_markers
+        if of_a_step:
+            markers = [*for_a_step(markers[:shared]), *markers[shared:]]
+        code = code_layers(markers, step.test)
         code.unread = {name: _from_root(at, root) for name, at in code.unread.items()}
         code.partial = not (function.markers_read and function.signature_read)
         code.fixtures = visible_fixtures(source, function.class_name, root, on_file, read=read)
