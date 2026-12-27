@@ -199,7 +199,7 @@ def measures(
             test_char,
             in_code.get(name),
             runs,
-            unread=code.partial,
+            unread=code.unread.get("limits"),
         )
         for name in names
     ]
@@ -269,7 +269,7 @@ def _measure(
     code: CodeName | None,
     runs: str,
     *,
-    unread: bool = False,
+    unread: str | None = None,
 ) -> Measure:
     """One measurement as the run judges it. A limit the test's own call gives wins over
     every entry, and what only ``measure`` records is never judged."""
@@ -285,11 +285,11 @@ def _measure(
             f"{code.line} of `{runs.partition('::')[0]}`. It wins over every other; "
             "change it there."
         )
+    elif not layers and unread is not None and judged:
+        found = {"text": IN_TEST, "source": "test"}
+        notes.append(f"{UNREAD[:-1]}, at {unread}." if unread else UNREAD)
     elif not layers and in_part:
         found = _describe(sequence, MeasurementLimitConfig(characteristic=name), test_char, name)
-    elif not layers and unread and judged:
-        found = {"text": IN_TEST, "source": "test"}
-        notes.append(UNREAD)
     elif not layers:
         found = {"typed": True}
         if judged:

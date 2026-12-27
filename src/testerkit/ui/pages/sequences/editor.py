@@ -868,6 +868,8 @@ class SequenceEditorPage(CompareView):
         written = self.sequence.laid.written
         step = self.sequence.steps[name]
         if key == "retry":
+            if self.sequence.unread(step, "retry") is not None:
+                return "", {"": data.unread_words(""), "0": "no", "1": "1", "2": "2", "3": "3"}
             times = str(self.sequence.retry_of(step)[0].get("max_retries") or 0)
             offered = {"0": "no", "1": "1", "2": "2", "3": "3"}
             offered.setdefault(times, times)
@@ -966,22 +968,33 @@ class SequenceEditorPage(CompareView):
             with el("div", "tk-row2"):
                 with el("div", "tk-wasat"):
                     self._choice("Retry", name, "retry")
+                    if at := self.sequence.unread(step, "retry"):
+                        why(at)
                     self._was(name, "retry")
                 with el("div", "tk-wasat"):
                     self._timeout(name)
             connections, from_code = self.sequence.connections_of(step)
+            where = self.sequence.unread(step, "connections")
             if not isinstance(connections, dict):
                 chosen = [str(c) for c in connections or []]
                 known = self.sequence.project.connections
                 with el("div", "tk-wasat"):
                     picker(
-                        f"Connections ({data.TEST_CODE})" if from_code else "Connections",
+                        f"Connections ({data.TEST_CODE})"
+                        if from_code and where is None
+                        else "Connections",
                         chosen,
                         known,
                         lambda names: self.apply(lambda e: e.listed(name, "connections", names)),
-                        none="chosen by the test",
+                        none="chosen by the test" if where is None else data.unread_words(where),
                         unknown=[c for c in chosen if c not in known],
                     )
+                    if where is not None:
+                        button(
+                            "No connections",
+                            lambda: self.apply(lambda e: e.listed(name, "connections", [])),
+                            small=True,
+                        )
                     self._was(name, "connections")
         with el("div", "tk-row2"):
             with el("div", "tk-wasat"):

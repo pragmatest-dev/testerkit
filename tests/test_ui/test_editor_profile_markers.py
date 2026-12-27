@@ -219,10 +219,10 @@ async def test_a_default_profile_that_cannot_be_read(
 
 
 def test_the_default_profile_is_not_listed_as_its_own_old_value(tmp_path: Path) -> None:
-    ws = _ws(tmp_path, "steps:\n  marked:\n    params: {vin: 4}\n")
+    ws = _ws(tmp_path, "steps:\n  plain:\n    params: {vin: 4}\n")
     (tmp_path / "testerkit.yaml").write_text("name: demo\ndefault_profile: p\n", "utf-8")
     (change,) = _laid(ws).changes
-    assert change.was == ""
+    assert change.was == "12"
 
 
 @pytest.mark.parametrize(("units", "said"), [(1, "in the last unit."), (2, "in the last 2 units.")])

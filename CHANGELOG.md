@@ -54,8 +54,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   call, or for a value that is only recorded, says that the profile's has no effect; past readings
   are compared with the sequence's limit; and the **Sweep** tab shows what the sequence has, with
   **↺**.
-- Where a test's markers cannot be read without running it, the sequence editor says that a
-  measurement's limit may be **in the test**, not that it has none.
+- Where a test's markers cannot be read without running it, the sequence editor says **in the
+  test** for a limit, a retry, connections or a sweep that they may set, not that there is none,
+  and shows no weaker marker's value in its place.
 - The sequence editor shows past readings under each limit and on a **History** tab: how many of the last units would fail the limit being typed, and which, each linking to its run.
 - The editor pages read a file again that changed outside them and has no unsaved changes, and
   say so. A file with unsaved changes keeps them: **Save** is refused, and **Read it again** drops

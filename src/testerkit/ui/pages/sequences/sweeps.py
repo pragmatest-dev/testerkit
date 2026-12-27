@@ -78,8 +78,10 @@ def place(sequence: Sequence, step: str | None) -> SweepPlace:
     held = sequence.steps[step]
     code = sequence.layers(held) if "sequence" not in held else None
     given = {n for n, v in as_map(held.get("params")).items() if v is not None}
-    fallback = [dict(e.root) for e in without_names(code.sweeps, given)] if code else []
-    return SweepPlace(sequence.paths[step], held, fallback)
+    unread = code is not None and "sweeps" in code.unread  # testerkit_sweeps, not parametrize
+    # loops read from some of the markers are not shown as all of them
+    read = without_names(code.sweeps, given) if code and not unread else []
+    return SweepPlace(sequence.paths[step], held, [dict(e.root) for e in read], unread=unread)
 
 
 def loops(sequence: Sequence, step: str | None) -> list[list[Swept]]:

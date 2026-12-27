@@ -24,7 +24,7 @@ from typing import Any, Literal, NamedTuple
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
-from testerkit.execution.sequence import UNREAD_MARK, CodeLayers
+from testerkit.execution.sequence import CODE_FIELDS, UNREAD_MARK, CodeLayers
 from testerkit.models.sequence import CodeStep
 
 __all__ = [
@@ -172,10 +172,18 @@ def _root_name(node: ast.expr) -> str | None:
     return node.id if isinstance(node, ast.Name) else None
 
 
+# The field of CODE_FIELDS each marker sets.
+_FIELD_OF = {f"testerkit_{name}": name for name in CODE_FIELDS} | {
+    "parametrize": "parametrize",
+    "flaky": "retry",
+}
+
+
 class _Marks:
     """Reads the pytest markers a module writes, under the names it imports pytest as."""
 
-    def __init__(self, tree: ast.Module) -> None:
+    def __init__(self, tree: ast.Module, path: Path) -> None:
+        self.path = path
         self.aliases = {"pytest": "pytest"}
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -199,7 +207,9 @@ class _Marks:
         call = node if isinstance(node, ast.Call) else None
         head, _, name = self.dotted(call.func if call else node).rpartition(".")
         if head != "pytest.mark":
-            return [], False
+            return [self.unread(node)], False  # it may set anything
+        if name == "flaky":
+            return [self.unread(node, "retry", sticky=True)], True
         if name not in _CONFIG_MARKS:
             return [], True
         try:
@@ -207,14 +217,23 @@ class _Marks:
             kwargs = {}
             for keyword in call.keywords if call else []:
                 if keyword.arg is None:
-                    return [], False
+                    return [self.unread(node, _FIELD_OF.get(name))], False
                 kwargs[keyword.arg] = self.value(keyword.value)
         except (ValueError, TypeError, SyntaxError):
-            if name in _ITEM_MARKS:
-                return [getattr(pytest.mark, name).with_args(UNREAD_MARK).mark], True
+            if name == "skip":
+                return [pytest.mark.skip.mark], True  # it skips, whatever the reason says
             # Characteristics built in code change no check: the rest of the test still reads.
-            return [], name == "testerkit_characteristics"
+            if name == "testerkit_characteristics":
+                return [], True
+            return [self.unread(node, _FIELD_OF[name])], name in _ITEM_MARKS
         return [getattr(pytest.mark, name).with_args(*args, **kwargs).mark], True
+
+    def unread(
+        self, node: ast.AST, name: str | None = None, *, sticky: bool = False
+    ) -> pytest.Mark:
+        """Stands for a marker at ``node`` that may set ``name``, or any field."""
+        where = f"{self.path}:{getattr(node, 'lineno', 0)}"
+        return pytest.mark.testerkit_retry.with_args(UNREAD_MARK, name, where, sticky).mark
 
     def value(self, node: ast.expr) -> Any:
         """A literal, ``pytest.param(...)`` included; raises ``ValueError`` for a computed one."""
@@ -246,7 +265,7 @@ class _Marks:
             read &= ok
             target = node.func if isinstance(node, ast.Call) else node
             plain &= self.dotted(target).startswith("pytest.mark.")
-        return marks, read, plain
+        return _unread_last(marks), read, plain
 
     def pytestmark(self, scope: _Scope) -> tuple[list[pytest.Mark], bool]:
         bindings = scope.names.get("pytestmark", [])
@@ -254,7 +273,7 @@ class _Marks:
             return [], True
         node = bindings[-1].node
         if any(b.conditional for b in bindings) or not isinstance(node, ast.Assign | ast.AnnAssign):
-            return [], False
+            return [self.unread(node)], False
         value = node.value
         items = value.elts if isinstance(value, ast.List | ast.Tuple) else [value]
         marks: list[pytest.Mark] = []
@@ -263,7 +282,23 @@ class _Marks:
             found, ok = self.read(item) if item is not None else ([], False)
             marks += found
             read &= ok
-        return marks, read
+        return _unread_last(marks), read
+
+
+def _unread_last(marks: list[pytest.Mark]) -> list[pytest.Mark]:
+    """Of the markers of one place, those not read count as the strongest: which of them wins
+    over the others is not known."""
+    return sorted(marks, key=lambda m: m.args[:1] == (UNREAD_MARK,))
+
+
+def _for_a_step(marks: list[pytest.Mark]) -> list[pytest.Mark]:
+    """The markers of a module or class a step's test gets: a run of a sequence takes no
+    ``parametrize`` from them."""
+    return [
+        m
+        for m in marks
+        if not (m.name == "parametrize" or m.args[:2] == (UNREAD_MARK, "parametrize"))
+    ]
 
 
 def _signature(node: FunctionNode, bound: bool) -> inspect.Signature:
@@ -337,7 +372,7 @@ class TestSource:
         self.path = path
         self.tree = parse_file(path)
         self.scope = _Scope(self.tree.body)
-        self._marks = _Marks(self.tree)
+        self._marks = _Marks(self.tree, path)
         self._module_marks = self._marks.pytestmark(self.scope)
         self.classes: list[ast.ClassDef] = [
             n for n in self.tree.body if isinstance(n, ast.ClassDef)
@@ -359,13 +394,16 @@ class TestSource:
         self, node: FunctionNode, owner: ast.ClassDef | None, conditional: bool
     ) -> TestFunction:
         marks, read = self._module_marks
+        marks = _for_a_step(marks)
         plain = True
         if owner is not None:
             body_marks, body_read = self._marks.pytestmark(_Scope(owner.body))
             class_marks, class_read, plain = self._marks.decorators(owner.decorator_list)
             # A base class can bring markers of its own.
             inherits = any(self._marks.dotted(base) != "object" for base in owner.bases)
-            marks = [*marks, *body_marks, *class_marks]
+            marks = [*marks, *_for_a_step([*body_marks, *class_marks])]
+            if inherits:  # pytest puts a base class's markers before the class's own
+                marks.append(self._marks.unread(owner))
             read = read and body_read and class_read and not inherits
         own, own_read, own_plain = self._marks.decorators(node.decorator_list)
         static = any(self._marks.dotted(d) == "staticmethod" for d in node.decorator_list)
@@ -702,6 +740,19 @@ def _stand_in(function: TestFunction) -> Callable[..., None]:
     return test
 
 
+def _nothing_read() -> CodeLayers:
+    """The layers of a test whose markers were not looked at."""
+    return CodeLayers(partial=True, unread=dict.fromkeys(CODE_FIELDS, ""))
+
+
+def _from_root(where: str, root: Path) -> str:
+    """A marker's ``file:line`` with the file named from the project's folder."""
+    path, _, line = where.rpartition(":")
+    if path and Path(path).resolve().is_relative_to(root.resolve()):
+        return f"{Path(path).resolve().relative_to(root.resolve()).as_posix()}:{line}"
+    return where
+
+
 def source_loader(
     root: Path,
     on_file: _Read = lambda _: None,
@@ -731,7 +782,7 @@ def source_loader(
             raise
         if file is None:
             on_file(None)
-            return None, CodeLayers(partial=True)
+            return None, _nothing_read()
         on_file(file)
         source = sources.get(file)
         if source is None:
@@ -745,8 +796,9 @@ def source_loader(
                 raise LookupError(f"{problem}: {exc}") from exc
         function, certain = source.find(target, rest)
         if function is None or not certain:
-            return None, CodeLayers(partial=True)
+            return None, _nothing_read()
         code = code_layers(function.markers, step.test)
+        code.unread = {name: _from_root(at, root) for name, at in code.unread.items()}
         code.partial = not (function.markers_read and function.signature_read)
         code.fixtures = visible_fixtures(source, function.class_name, root, on_file, read=read)
         return _stand_in(function) if function.signature_read else None, code

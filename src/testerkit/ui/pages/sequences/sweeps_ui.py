@@ -6,6 +6,7 @@ from typing import Any
 
 from nicegui import ui
 
+from testerkit.ui.editor.controls import button
 from testerkit.ui.editor.elements import el, hit, unmarked, why
 from testerkit.ui.editor.keeping import redrawn
 from testerkit.ui.editor.sweep_view import SweepShown, SweepTab
@@ -60,7 +61,10 @@ class SweepPage(LimitsPage):
 
     def _sweep_key(self, step: str | None) -> str:
         """What the Sweep tab holds, to draw it anew when that changes."""
-        return self._sweep_shown(step).model_dump_json()
+        shown = self._sweep_shown(step).model_dump_json()
+        if step is None:
+            return shown
+        return f"{shown}{self.sequence.unread(self.sequence.steps[step], 'sweeps')}"
 
     def _sweep_add(self, step: str | None, name: str) -> None:
         self.sweep_picked[step or ""] = name
@@ -94,6 +98,8 @@ class SweepPage(LimitsPage):
 
     def _sweep_panel(self, step: str | None) -> None:
         shown = self._sweep_shown(step)
+        if step is not None:
+            self._sweeps_unread(step)
         if step is not None and shown.loops and "sweeps" not in self.sequence.steps[step]:
             why("These loops are the test’s own. A change here replaces them for this step.")
         tab = SweepTab(
@@ -119,6 +125,25 @@ class SweepPage(LimitsPage):
                         why(line).classes("tk-warn")
 
             self.on_panel(sync)
+
+    def _sweeps_unread(self, step: str) -> None:
+        """Say that the loops of a step are the code's, which cannot be read."""
+        held = self.sequence.steps[step]
+        code = self.sequence.layers(held)
+        where = self.sequence.unread(held, "sweeps")
+        if where is None:
+            if code.parametrize or "parametrize" in code.unread:
+                said = self.sequence.loops_said(step)
+                why(f"Sweep, the test’s parametrize included: {said}")
+            return
+        why(f"Sweep: {data.unread_words(where)}")
+        if "sweeps" not in code.unread:  # only a parametrize, which no entry removes
+            return
+
+        def none(editing: data.Editor) -> None:
+            editing.sweeps_none(step)
+
+        button("No sweep", lambda: self._change(none), small=True)
 
     def _sweep_was(self, step: str) -> None:
         """What the sequence sweeps, where the profile of the tab changes it, and the way

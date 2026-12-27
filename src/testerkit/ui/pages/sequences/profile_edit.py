@@ -116,8 +116,10 @@ class ProfileEditor(data.Editor):
         assert base is not None
         entry = self._entry_of(item)
         given = as_map(entry.get("params"))
-        below = _without(sweeps.place(base, item).layers, given)
-        return SweepPlace(("steps", item), entry, below)
+        place = sweeps.place(base, item)
+        below = _without(place.layers, given)
+        unread = place.unread and "sweeps" not in base.steps[item]
+        return SweepPlace(("steps", item), entry, below, unread=unread)
 
     def sweep_comments(self, item: str | None) -> list[str]:
         lines = self.ws.text(self.kind, self.id).splitlines()
@@ -142,8 +144,8 @@ class ProfileEditor(data.Editor):
         label: str,
         more: Sequence[Edit],
     ) -> None:
-        if layers != place.fallback:
-            if not layers and place.stated:  # or the sequence's loops would come back
+        if layers != place.fallback or place.unread:
+            if not layers and (place.stated or place.unread):  # or other loops would come back
                 fine = [self._set((*place.path, "sweeps"), [])]
             super()._sweep_write(place, layers, fine, label, more)
             return

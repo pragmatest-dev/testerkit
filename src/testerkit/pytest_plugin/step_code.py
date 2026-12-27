@@ -20,7 +20,7 @@ import pytest
 from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
-from testerkit.execution.sequence import UNREAD_MARK, CodeLayers
+from testerkit.execution.sequence import CODE_FIELDS, UNREAD_MARK, CodeLayers
 from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.test_config import (
     MeasurementLimitConfig,
@@ -131,8 +131,19 @@ def code_layers(marks: Iterable[pytest.Mark], test: str) -> CodeLayers:
     """Read *marks* (module, class, then function; later wins) into one :class:`CodeLayers`."""
     layers = CodeLayers()
     sweep_marks: list[pytest.Mark] = []
+    flaky = False
     for mark in marks:
-        if mark.name == "testerkit_limits":
+        if mark.name == "flaky" or mark.args[:1] == (UNREAD_MARK,):
+            # A ``flaky`` can win over a testerkit_retry of the code, so it stays.
+            names, where = ("retry",), ""
+            if mark.args[:1] == (UNREAD_MARK,):
+                _, name, where, sticky = mark.args
+                names, flaky = (name,) if name else CODE_FIELDS, flaky or sticky
+            else:
+                flaky = True
+            for name in names:
+                _unread(layers, name, where)
+        elif mark.name == "testerkit_limits":
             for name, spec in mark.kwargs.items():
                 layers.limits[name] = (
                     spec
@@ -160,6 +171,9 @@ def code_layers(marks: Iterable[pytest.Mark], test: str) -> CodeLayers:
             layers.skipped = True
         elif mark.name in ("testerkit_retry", "testerkit_mocks", "testerkit_connections"):
             _read_field(layers, mark)
+            name = mark.name.removeprefix("testerkit_")
+            if name == "connections" or name == "retry" and not flaky:
+                layers.unread.pop(name, None)  # a stronger marker settles it
     layers.sweeps = entries_from_marks(sweep_marks)
     return layers
 
@@ -168,9 +182,7 @@ def _read_field(layers: CodeLayers, mark: pytest.Mark) -> None:
     """Note what a marker that the run reads off the test's item gives. It is not checked
     here: the run does that."""
     name = mark.name.removeprefix("testerkit_")
-    if mark.args[:1] == (UNREAD_MARK,):
-        layers.unread.add(name)
-    elif name == "retry":
+    if name == "retry":
         layers.stated[name] = dict(mark.kwargs)
     elif name == "connections":
         layers.stated[name] = mark.args[0] if mark.args else dict(mark.kwargs)
@@ -178,9 +190,18 @@ def _read_field(layers: CodeLayers, mark: pytest.Mark) -> None:
         try:
             found = normalize_inline_list_payload(mark.name, mark.args, dict(mark.kwargs))
         except ValueError:
-            layers.unread.add(name)
+            _unread(layers, name, "")
             return
         layers.stated[name] = [*layers.stated.get(name, []), *found]
+
+
+def _unread(layers: CodeLayers, name: str, where: str) -> None:
+    """A marker that was not read may set ``name``: what weaker ones give is not to be shown."""
+    layers.unread[name] = where
+    if name == "limits":
+        layers.limits.clear()
+    else:
+        layers.stated.pop(name, None)
 
 
 def marks_of(obj: Any) -> list[pytest.Mark]:

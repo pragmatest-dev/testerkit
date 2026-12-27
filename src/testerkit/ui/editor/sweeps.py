@@ -174,9 +174,15 @@ class SweepPlace:
     states, and the loops that hold while it states none (those of the test's code)."""
 
     def __init__(
-        self, path: tuple[str | int, ...], own: dict[str, Any], fallback: Layers | None = None
+        self,
+        path: tuple[str | int, ...],
+        own: dict[str, Any],
+        fallback: Layers | None = None,
+        *,
+        unread: bool = False,
     ) -> None:
         self.path, self.own, self.fallback = path, own, fallback or []
+        self.unread = unread  # whether code that cannot be read may give loops
         self.stated = "sweeps" in own
         held = own.get("sweeps") if self.stated else self.fallback
         self.layers: Layers = copy.deepcopy([as_map(layer) for layer in held or []])
@@ -213,7 +219,7 @@ class SweepEdits(FileEditor):
         path = (*place.path, "sweeps")
         if layers:
             edits = list(fine) if place.stated else [self._set(path, layers)]
-        elif place.fallback:
+        elif place.fallback or place.unread:
             edits = [self._set(path, [])]  # or the loops of the code would come back
         else:
             edits = [self._remove(path)] if place.stated else []
@@ -230,6 +236,11 @@ class SweepEdits(FileEditor):
         fine = [self._set((*place.path, "sweeps", len(place.layers)), layer)]
         label = f"Every step repeats over {name}" if item is None else f"{name} is swept"
         self._sweep_write(place, [*place.layers, layer], fine, label + said, more)
+
+    def sweeps_none(self, item: str) -> None:
+        """No loop at all, over whatever the code gives."""
+        path = (*self.sweep_place(item).path, "sweeps")
+        self.commit(f"{item}: no sweep", [self._set(path, [])])
 
     def sweep_remove(self, item: str | None, name: str) -> None:
         place = self.sweep_place(item)

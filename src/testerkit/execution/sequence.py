@@ -77,7 +77,9 @@ if TYPE_CHECKING:
     from testerkit.execution.profile_steps import Layer
 
 __all__ = [
+    "CODE_FIELDS",
     "CodeLayers",
+    "InCode",
     "UNREAD_MARK",
     "in_force",
     "LevelValues",
@@ -178,11 +180,45 @@ class CodeLayers:
     # The fixtures the test can ask for, as far as the files show; a run asks pytest.
     fixtures: frozenset[str] = frozenset()
     # What the markers give for the fields a run reads off the test's item: retry, mocks,
-    # connections. ``unread`` names those whose marker is computed.
+    # connections.
     stated: dict[str, Any] = field(default_factory=dict)
-    unread: set[str] = field(default_factory=set)
+    # The fields of CODE_FIELDS that the code may set in a way that cannot be read, each with
+    # the ``file:line`` of the marker, empty where that is not known.
+    unread: dict[str, str] = field(default_factory=dict)
     # Whether the test carries ``@pytest.mark.skip``.
     skipped: bool = False
+
+    def in_code(self, name: str) -> InCode:
+        """What the markers give for one of CODE_FIELDS: known, not set, or not readable."""
+        for held in (name, "parametrize") if name == "sweeps" else (name,):
+            if held in self.unread:
+                return InCode(unread=self.unread[held])
+        if name in ("retry", "connections", "mocks"):
+            found = self.stated.get(name)
+        elif name == "sweeps":
+            found = self.sweeps or self.parametrize
+        else:
+            found = getattr(self, name)
+        return InCode(value=found or None)
+
+
+CODE_FIELDS = (
+    "retry",
+    "connections",
+    "sweeps",
+    "parametrize",  # sweeps too, but a step's stated sweeps do not replace them
+    "limits",
+    "mocks",
+    "prompts",
+    "params",
+)
+
+
+class InCode(NamedTuple):
+    """What a test's markers give for a field. Both ``None``: they give nothing."""
+
+    value: Any = None
+    unread: str | None = None  # where the marker that cannot be read is
 
 
 UNREAD_MARK = "testerkit:unread"

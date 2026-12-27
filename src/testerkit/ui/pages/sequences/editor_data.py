@@ -25,10 +25,12 @@ from testerkit.editing import Edit, RenameKey, Workspace
 from testerkit.execution.profile_steps import skip_effects
 from testerkit.execution.sequence import (
     CodeLayers,
+    InCode,
     StepVectors,
     StepWarning,
     is_output_ref,
     load_called,
+    without_names,
 )
 from testerkit.execution.test_source import (
     TestFunction,
@@ -55,6 +57,7 @@ from testerkit.ui.editor.values import (
 from testerkit.ui.pages.sequences import params, profile_layer, question, sweeps
 from testerkit.ui.pages.sequences.library import Offer
 from testerkit.ui.pages.sequences.limits import (
+    IN_TEST,
     UNJUDGED,
     LimitEdits,
     Measure,
@@ -434,16 +437,26 @@ class Sequence:
         for place in (step, self.all):
             if "retry" in place:
                 return as_map(place["retry"]), False
-        found = as_map(self.layers(step).stated.get("retry"))
-        return found, bool(found)
+        found = self.layers(step).in_code("retry")
+        return as_map(found.value), found != InCode()
 
     def connections_of(self, step: dict[str, Any]) -> tuple[Any, bool]:
         """The connections a run gives the step, and whether the test's code is where they are
         from."""
         if "connections" in step:
             return step["connections"], False
-        found = self.layers(step).stated.get("connections")
-        return found, bool(found)
+        found = self.layers(step).in_code("connections")
+        return found.value, found != InCode()
+
+    def unread(self, step: dict[str, Any], field: str) -> str | None:
+        """Where the test's code sets the field of the step in a way that cannot be read, empty
+        where that is not known; ``None`` when what a run has of it is known."""
+        # mocks, prompts and params are added to name by name, so a stated one leaves the rest
+        if field in ("retry", "connections", "sweeps") and field in step:
+            return None
+        if field == "retry" and field in self.all:
+            return None
+        return self.layers(step).in_code(field).unread
 
     def function(self, ref: str) -> TestFunction | None:
         """The function a step's ``test:`` or ``action:`` names, when its file shows it."""
@@ -505,7 +518,9 @@ class Sequence:
         else:
             found += [Chip(key="params", text=text) for text in given]
         retry, from_code = self.retry_of(step)
-        if retries := retry.get("max_retries"):
+        if (where := self.unread(step, "retry")) is not None:
+            found.append(Chip(key="retry", text=f"retry {IN_TEST}", title=where))
+        elif retries := retry.get("max_retries"):
             title = TEST_CODE if from_code else ""
             found.append(Chip(key="retry", text=f"retry {retries}×", title=title))
         if step.get("on_fail") == "stop":
@@ -598,17 +613,52 @@ class Sequence:
 
     def loops_said(self, step: str | None) -> str:
         """The swept names of a step, or of the whole sequence, with their values."""
-        return "; ".join(
+        held = None if step is None else self.steps[step]
+        if held is not None and self.unread(held, "sweeps") is not None:
+            return IN_TEST
+        said = [
             " with ".join(
                 f"{s.name}: {s.text if s.values is None else ', '.join(map(value_text, s.values))}"
                 for s in loop
             )
             for loop in sweeps.loops(self, step)
-        )
+        ]
+        if held is not None and "sequence" not in held:
+            # the test's parametrize sweeps too, whatever sweeps the step states
+            said += self._parametrized(held)
+        return "; ".join(said)
+
+    def _parametrized(self, held: dict[str, Any]) -> list[str]:
+        """The loops a ``parametrize`` of the test adds to a step's, in words."""
+        code = self.layers(held)
+        if "parametrize" in code.unread:
+            return [IN_TEST]
+        taken = {n for n, v in as_map(held.get("params")).items() if v is not None}
+        taken |= params.swept_keys(held.get("sweeps"))
+        return [
+            " with ".join(
+                f"{name}: {', '.join(map(value_text, values))}"
+                for name, values in layer.root.items()
+            )
+            for layer in without_names(code.parametrize, taken)
+        ]
 
     def value(self, step: str, field: str, name: str) -> str:
         """What a step has for one field, or for one name of a field, in words."""
         held = self.steps[step]
+        fields = ("retry", "connections", "sweeps", "mocks", "prompts")
+        if field in fields and self.unread(held, field) is not None:
+            return IN_TEST
+        if field == "connections":
+            return _words(self.connections_of(held)[0])
+        if field == "params" and name not in as_map(held.get("params")):
+            # a sweep of the code gives it, which no line of the params shows
+            if self.unread(held, "sweeps") is not None:
+                return IN_TEST
+            for loop in sweeps.loops(self, step):
+                for swept in loop:
+                    if swept.name == name and swept.values is not None:
+                        return ", ".join(map(value_text, swept.values))
         if field == "sweeps":
             return self.loops_said(step) or "none"
         if field == "limits":
@@ -880,6 +930,11 @@ def layer_count(
     )
 
 
+def unread_words(where: str) -> str:
+    """What stands where a field's value would, when the code's cannot be read."""
+    return f"{IN_TEST}, {where}" if where else IN_TEST
+
+
 def options(sequence: Sequence, name: str | None, key: str) -> tuple[str, dict[str, str]]:
     """What a dropdown of the panel holds and offers; ``""`` leaves the key out and names
     the value then in force. ``name`` is ``None`` for the whole sequence."""
@@ -901,7 +956,12 @@ def options(sequence: Sequence, name: str | None, key: str) -> tuple[str, dict[s
         if value and value not in offered:
             offered[value] = value
         said = TEST_CODE if from_code else "default"
-        return value, {"": f"{offered.get(default, default)} ({said})", **offered}
+        absent = f"{offered.get(default, default)} ({said})"
+        if name is not None:
+            without = {k: v for k, v in own.items() if k != "retry"}
+            if sequence.unread(without, "retry") is not None:
+                absent = IN_TEST
+        return value, {"": absent, **offered}
     in_force = above.get(key) or profile_layer.DEFAULTS[key]
     offered = {"": f"{in_force} (default)", "continue": "continue", "stop": "stop"}
     if key not in own:
@@ -1420,7 +1480,8 @@ class Editor(SequenceSweepEdits, LimitEdits):
         for name in code:
             path, own = self._at(name)
             written = own.get("retry")
-            coded = as_map(self.sequence.layers(own).stated.get("retry")).get("max_retries")
+            found = self.sequence.layers(own).in_code("retry")
+            coded = found.unread is not None or as_map(found.value).get("max_retries")
             if value == "0" and not (inherited or coded):
                 if "retry" in own:
                     edits.append(self._remove((*path, "retry")))

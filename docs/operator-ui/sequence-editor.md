@@ -65,6 +65,12 @@ A prompt with no text, a choice prompt with no choices, and a judged prompt with
 
 Choosing **default** takes the setting out of the file and names the value then in force. Connections come from the project's fixtures, and roles from its stations. Where a marker of the test gives a step a delay or condition of retry, a number chosen under **Retry** keeps them, and removing every connection writes `connections: []` over the marker's. What the file states and the panel has no field for is listed under **Also in the file**. A text under **Skip reason** skips the step and records the text.
 
+## A marker the page can't read
+
+The page reads a test's markers without running the test, so it reads only values written in the marker. A marker can get its value elsewhere, such as from a constant, a function, a base class or another file. A `flaky` marker is also not read. **Retry**, **Connections**, **Sweep** and a limit then say **in the test**, and the panel names the file and line.
+
+A value you set there is saved like any other. **no** under **Retry**, **No connections** and **No sweep** are saved too. A run of a sequence uses no `parametrize` of a module or class, so the page shows none.
+
 ## Vectors and notes
 
 The counts and notes are those of [`testerkit validate`](../configuration/validation.md) over your unsaved changes. A count is greyed while it is worked out. A swept step is counted once a problem in the file is corrected, and a step whose code can't be read in full says **not counted**. A warning is a note on its step and doesn't stop **Save**; a problem does.

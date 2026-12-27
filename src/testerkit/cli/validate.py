@@ -254,7 +254,8 @@ def _validate_project(
             blamed = (exc.file or project_yaml).resolve()
             project_errors.setdefault(blamed, []).append(exc)
 
-    if scanning:
+    # its own file alone too: what it names is looked for, without reading the other files
+    if scanning or project_yaml.resolve() in [p.resolve() for p in paths]:
         _check_default_sequence(root, project_errors)
         _check_default_profile(root, project_errors)
     stations = _selectable_stations(root)

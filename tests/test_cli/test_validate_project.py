@@ -23,9 +23,9 @@ def _write(root: Path, rel: str, text: str) -> Path:
     return path
 
 
-def _validate(root: Path, monkeypatch) -> tuple[int, str]:
+def _validate(root: Path, monkeypatch, *paths: str) -> tuple[int, str]:
     monkeypatch.chdir(root)
-    result = CliRunner().invoke(validate, [])
+    result = CliRunner().invoke(validate, list(paths))
     return result.exit_code, result.output
 
 

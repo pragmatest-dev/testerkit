@@ -22,7 +22,7 @@ Select a step. The panel has:
 
 A step that the sequence skips has **Run it in this profile**. You can't add, move, rename, replace or delete a step on a profile's tab.
 
-A field shows what a run does where the profile states nothing, also where the test's code gives it: a `testerkit_retry` marker reads **2 (test code)** under **Retry**. A value is written whenever the run would otherwise do something else, so **no** under **Retry** is written over the marker's retry.
+A field shows what a run does where the profile states nothing, also where the test's code gives it: a `testerkit_retry` marker reads **2 (test code)** under **Retry**. A marker that [the page can't read](sequence-editor.md#a-marker-the-page-cant-read) reads **in the test**. A value is written whenever the run would otherwise do something else, so **no** under **Retry** is written over the marker's retry.
 
 A value that a run would refuse is not taken, and the line under the list shows the run's message.
 
