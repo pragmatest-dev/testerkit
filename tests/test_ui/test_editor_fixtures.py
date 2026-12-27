@@ -129,6 +129,15 @@ def test_wiring_a_pin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert wiring.shorts(wires, project.pins(ed.fixture)) == [("rail", "vaux")]
 
 
+def test_a_meter_with_relays_is_wired_to_and_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jig = _FILES["fixtures/jig.yaml"].replace("switch_role: mux", "switch_role: dmm")
+    project, ed = _open(_project(tmp_path, monkeypatch, **{"fixtures/jig.yaml": jig}))
+    roles = {r.name: (r.switch, r.routed) for r in project.roles(ed.fixture)}
+    assert roles == {"dmm": (False, True), "mux": (True, False)}
+
+
 def test_drawing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ws = _project(tmp_path, monkeypatch)
     project, ed = _open(ws)

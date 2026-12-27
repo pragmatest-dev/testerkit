@@ -28,7 +28,7 @@ connections:
       settling_ms: 20
 ```
 
-- `switch_role` is the name of the switch in the station file, where its `type` is `switch`.
+- `switch_role` is the name of the switch in the station file. In a run that uses this fixture, TesterKit treats that instrument as a switch, also when its `type` there says something else. With `type: switch`, it does so in every run, also one whose tests need no fixture.
 - `channels` are the channels to close, written as the switch's driver expects them. A route can close several.
 - `settling_ms` is the [settling time](#settling-time).
 
@@ -75,7 +75,9 @@ RouteConflictError: Cannot activate route for 'vin': instrument channel (dmm, No
 
 A test that takes `routes`, `pins` or `connections` [reserves](../stations/reservation.md) the instruments and switch channels of all its site's connections before it starts. Another run that needs one of them waits until the test has finished. Sites with their own channels can use the switch at the same time, but they still take turns with a shared multimeter.
 
-This works between runs of one user on one computer, if the switch has a `resource_name` in the station file. In any other case, two runs can operate the switch at the same time. Don't start them together.
+This works between runs of one user on one computer, if the switch has a `resource_name` in the station file. In any other case, two runs can operate the switch at the same time. Don't start them together. For a run whose fixture doesn't route through the switch, this protection, and opening what a killed run left closed, also need `type: switch` in the station file.
+
+A class-scoped fixture keeps its channels of a switch for all tests of the class. If one of those tests takes the whole switch, the class keeps the whole switch from its first test, so other runs may wait longer.
 
 A route is opened when its `with` block ends or, for a route that a connection's `instrument` closed, at the end of the test, also after a failure. **If the program is killed, the relays stay as they are.** Switch off the supplies by hand before you touch the unit. If the switch has a `resource_name`, the next run that uses it opens the channels that were left closed before its first test. Without one, they stay closed.
 

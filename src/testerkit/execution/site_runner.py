@@ -68,6 +68,7 @@ from testerkit.models.instrument import (
     InstrumentRecord,
     ServedIdentity,
 )
+from testerkit.models.test_config import FixtureDefinition, is_switch
 from testerkit.prompts.core import terminal_scope
 from testerkit.signals import STOP_SIGNALS
 from testerkit.utils.waiting import readable
@@ -881,7 +882,11 @@ def _open_shared_driver(role: str, inst_cfg: Any) -> tuple[InstrumentRecord, Any
 
 
 def _connector_for(
-    role: str, inst_cfg: Any, session_id: UUID, station_definition: str
+    role: str,
+    inst_cfg: Any,
+    session_id: UUID,
+    station_definition: str,
+    fixture: FixtureDefinition | None = None,
 ) -> Callable[[], tuple[Any, ServedIdentity]]:
     """What the server runs the first time a site asks for *role*: connect and check identity.
 
@@ -898,7 +903,9 @@ def _connector_for(
             raise
         if not identity.mismatches:
             try:
-                _recover_switch_orphans(role, inst_cfg, driver, session_id, station_definition)
+                _recover_switch_orphans(
+                    role, inst_cfg, driver, session_id, station_definition, fixture
+                )
             except BaseException:
                 disconnect(driver, role, record.resource_name)
                 raise
@@ -908,14 +915,19 @@ def _connector_for(
 
 
 def _recover_switch_orphans(
-    role: str, inst_cfg: Any, driver: Any, session_id: UUID, station_definition: str
+    role: str,
+    inst_cfg: Any,
+    driver: Any,
+    session_id: UUID,
+    station_definition: str,
+    fixture: FixtureDefinition | None = None,
 ) -> None:
     """Open a dead process's orphaned channels on one shared switch before it is served.
 
     Does nothing for a role that is not a switch with a resource name. A failure raises (a
     ``ConfigError`` as it is); the driver stays connected for the caller to close.
     """
-    if inst_cfg is None or inst_cfg.type != "switch" or not inst_cfg.resource_name:
+    if inst_cfg is None or not inst_cfg.resource_name or not is_switch(role, inst_cfg, fixture):
         return
     try:
         recover_switch_orphans(
@@ -946,12 +958,18 @@ def _recover_served_switch_orphans(
     station_instruments: dict[str, Any],
     session_id: UUID,
     station_definition: str,
+    fixture: FixtureDefinition | None = None,
 ) -> None:
     """Open orphaned channels on each shared switch connected up front; a failure closes all."""
     for role in sorted(drivers):
         try:
             _recover_switch_orphans(
-                role, station_instruments.get(role), drivers[role], session_id, station_definition
+                role,
+                station_instruments.get(role),
+                drivers[role],
+                session_id,
+                station_definition,
+                fixture,
             )
         except Exception:
             for cleanup_role, cleanup_driver in drivers.items():
@@ -990,6 +1008,7 @@ def _run_subprocess_mode(
     child_grace_seconds: float = 5.0,
     up_front_roles: set[str] | None = None,
     station_definition: str = "",
+    fixture: FixtureDefinition | None = None,
 ) -> None:
     """Run multi-site tests using subprocess-per-site.
 
@@ -1041,7 +1060,7 @@ def _run_subprocess_mode(
             if mock_all or inst_cfg.mock:
                 turn_stand_ins[role] = Mock()  # never called: a site uses its own stand-in
                 served_roles.add(role)
-                if inst_cfg.type == "switch":
+                if is_switch(role, inst_cfg, fixture):
                     concurrent_roles.add(role)
                 continue
 
@@ -1053,12 +1072,12 @@ def _run_subprocess_mode(
                     shared_records[role] = record
                 else:
                     connectors[role] = _connector_for(
-                        role, inst_cfg, session_id, station_definition
+                        role, inst_cfg, session_id, station_definition, fixture
                     )
                 served_roles.add(role)
                 if inst_cfg.resource_name:
                     resources[role] = inst_cfg.resource_name
-                if inst_cfg.type == "switch":
+                if is_switch(role, inst_cfg, fixture):
                     concurrent_roles.add(role)
             except Exception as exc:
                 for cleanup_role, cleanup_driver in shared_drivers.items():
@@ -1075,7 +1094,7 @@ def _run_subprocess_mode(
         if not any(identity.mismatches for identity in identities.values()):
             _gate_shared_calibration(session.config, shared_records, shared_drivers)
             _recover_served_switch_orphans(
-                shared_drivers, station_instruments, session_id, station_definition
+                shared_drivers, station_instruments, session_id, station_definition, fixture
             )
 
         if shared_drivers or connectors or turn_stand_ins:
@@ -1313,6 +1332,7 @@ def run_multi_site_session(
         child_grace_seconds=project_config.multi_site.child_grace_seconds,
         up_front_roles=up_front_roles,
         station_definition=(station_config.id or "") if station_config else "",
+        fixture=fixture_config,
     )
 
     return True

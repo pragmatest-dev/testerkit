@@ -61,7 +61,6 @@ from testerkit.instruments.switch import (
     whole_switch_key,
 )
 from testerkit.models.catalog import InstrumentDefinition
-from testerkit.models.enums import InstrumentType
 from testerkit.models.instrument import (
     SERVED_IDENTITIES,
     InstrumentInfo,
@@ -69,7 +68,11 @@ from testerkit.models.instrument import (
     ServedIdentity,
 )
 from testerkit.models.station import StationInstrumentConfig
+from testerkit.models.test_config import FixtureDefinition, is_switch
 from testerkit.store import resolve_catalog_ref
+
+# Between two tries for a switch that another run uses.
+_RETRY_SECONDS = 0.05
 
 # How the multi-site orchestrator tells its site processes which roles an instrument server
 # serves: the server's address, the served role names, and each role's identity check.
@@ -113,7 +116,9 @@ class InstrumentPool:
         station_definition: str = "",
         run_id: UUID | None = None,
         defer_reservation_events: bool = False,
+        fixture: FixtureDefinition | None = None,
     ) -> None:
+        self._fixture = fixture  # the run's chosen one: what it routes through is a switch
         self._session_id = session_id or UUID(int=0)
         # A test reserves before its setup, which for the first test is before the run opens:
         # its reservation events wait here for the run id (the pytest plugin's pool).
@@ -264,7 +269,7 @@ class InstrumentPool:
             disconnect(driver, role, record.resource_name)
             raise
 
-        if not use_mock and record.resource_name and _is_switch_role(inst_config):
+        if not use_mock and record.resource_name and is_switch(role, inst_config, self._fixture):
             inst = SwitchGuard(
                 inst,
                 record.resource_name,
@@ -303,7 +308,7 @@ class InstrumentPool:
             raise
         self._remote_proxies[role] = proxy
         self._turn_roles.add(role)
-        if _is_switch_role(inst_config):
+        if is_switch(role, inst_config, self._fixture):
             return TurnSwitchGuard(stand_in, proxy)
         return stand_in
 
@@ -652,15 +657,48 @@ class InstrumentPool:
         takes the switch's whole-switch key, which fails with ``RouteConflictError``
         while another process owns a channel and makes other processes' routes wait.
         """
-        self._lock_role(role, timeout, step_index=step_index, step_retry=step_retry)
-        if role in self._switch_roles:
-            try:
-                self._take_whole_switch(role, timeout)
-            except BaseException:
-                self._unlock_role(role, step_index=step_index, step_retry=step_retry)
-                raise
+        if role in self._switch_roles and timeout < 0:
+            self._wait_for_switch(role, step_index=step_index, step_retry=step_retry)
+        else:
+            self._lock_role(role, timeout, step_index=step_index, step_retry=step_retry)
+            if role in self._switch_roles:
+                try:
+                    self._take_whole_switch(role, timeout)
+                except BaseException:
+                    self._unlock_role(role, step_index=step_index, step_retry=step_retry)
+                    raise
         if role in self._records:
             self._reservation_counts[role] = self._reservation_counts.get(role, 0) + 1
+
+    def _wait_for_switch(
+        self, role: str, *, step_index: int | None, step_retry: int | None
+    ) -> None:
+        """Take a switch's address and the whole switch, waiting without limit but holding neither.
+
+        Another role can name the same address (a meter with relays). A run that kept the
+        address while it waited for the whole switch, and one that kept a channel while it
+        waited for the address, would wait for each other for ever. The reservation event goes
+        out once, with the whole wait.
+        """
+        started = time.monotonic()
+        outer = self._captured
+        try:
+            while True:
+                self._captured = events = []
+                self._lock_role(role, -1, step_index=step_index, step_retry=step_retry)
+                try:
+                    self._take_whole_switch(role, 0)
+                    break
+                except BaseException as exc:
+                    self._unlock_role(role, step_index=step_index, step_retry=step_retry)
+                    if not isinstance(exc, RouteConflictError):
+                        raise
+                time.sleep(_RETRY_SECONDS)
+        finally:
+            self._captured = outer
+        waited_ms = (time.monotonic() - started) * 1000.0
+        for event in events:
+            self._emit_reservation(event.model_copy(update={"waited_ms": waited_ms}))
 
     def _take_whole_switch(self, role: str, timeout: float) -> None:
         resource = self._switch_roles[role]
@@ -1077,11 +1115,6 @@ class InstrumentPool:
                 connected=True,
             )
         )
-
-
-def _is_switch_role(inst_config: StationInstrumentConfig | None) -> bool:
-    """True when the station role is declared ``type: switch``."""
-    return inst_config is not None and inst_config.type == InstrumentType.SWITCH
 
 
 def _resolve_definition(record: InstrumentRecord) -> InstrumentDefinition | None:

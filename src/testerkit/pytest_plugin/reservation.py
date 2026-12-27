@@ -8,7 +8,7 @@ finished. Nothing is waited for inside a test.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
@@ -23,15 +23,19 @@ from testerkit.execution.sites import (
     roles_sharing_resources,
 )
 from testerkit.instruments.pool import InstrumentPool
-from testerkit.models.enums import InstrumentType
 from testerkit.models.station import StationInstrumentConfig
-from testerkit.models.test_config import FixtureConnection, FixtureDefinition
+from testerkit.models.test_config import FixtureConnection, FixtureDefinition, is_switch
 from testerkit.pytest_plugin.helpers import (
     STEP_ROLES_KEY,
     load_chosen_fixture,
     load_run_station,
 )
-from testerkit.pytest_plugin.pytest_internals import long_lived_fixtures_taking
+from testerkit.pytest_plugin.pytest_internals import (
+    is_projects_own,
+    long_lived_fixtures_taking,
+    request_gets_testerkits,
+    testerkit_fixtures,
+)
 from testerkit.pytest_plugin.run_instruments import (
     WIRING_FIXTURES,
     fixturenames,
@@ -121,12 +125,12 @@ def _wiring(config: pytest.Config) -> _Wiring:
 def site_wiring(config: pytest.Config, site: int) -> _Wiring:
     """The wiring of fixture site *site* (the whole fixture when it has no sites)."""
     station = load_run_station(config)
+    fixture = load_chosen_fixture(config)
     switch_roles = frozenset(
         role
         for role, inst in (station.instruments if station is not None else {}).items()
-        if inst.type == InstrumentType.SWITCH
+        if is_switch(role, inst, fixture)
     )
-    fixture = load_chosen_fixture(config)
     connections: dict[str, FixtureConnection] = {}
     shared: frozenset[str] = frozenset()
     if fixture is not None:
@@ -206,6 +210,25 @@ def class_fixture_take(item: pytest.Item) -> Take:
     return Take(frozenset(roles - switches), frozenset(switches), frozenset(channels))
 
 
+def whole_from_the_start(take: Take, inside: Sequence[pytest.Item]) -> Take:
+    """*take*, held over the tests *inside*, with each switch whole that it keeps channels of
+    and one of those tests takes whole.
+
+    A hold that kept only its channels while a test in it waited for the whole switch would let
+    two runs that each keep one channel wait for each other for ever.
+    """
+    if not take.channels:
+        return take
+    wiring = _wiring(inside[0].config)
+
+    def resource(role: str) -> str:
+        return wiring.resources.get(role, role)
+
+    kept = {resource(switch) for switch, _ in take.channels}
+    whole = {s for item in inside for s in item_take(item).switches if resource(s) in kept}
+    return take | Take(switches=frozenset(whole))
+
+
 def unnamed_access_message(shared: Iterable[str], tests: Iterable[tuple[str, str]]) -> str:
     """The refusal of a run whose sites share instruments while a test takes ``instrument`` or
     ``instruments``: every such test, the shared roles and the fix."""
@@ -225,7 +248,7 @@ def unnamed_access(items: Iterable[pytest.Item]) -> list[tuple[str, str]]:
     """The selected tests that take ``instrument`` or ``instruments``, as (node id, fixture)."""
     found: list[tuple[str, str]] = []
     for item in items:
-        names = set(fixturenames(item))
+        names = testerkit_fixtures(item, UNNAMED_ACCESS)
         for name in UNNAMED_ACCESS:
             if name in names:
                 found.append((item.nodeid, name))
@@ -247,7 +270,8 @@ def long_lived_takes(
     if not isinstance(item, pytest.Function):
         return []
     roles = get_registered_instrument_roles() if roles is None else roles
-    return long_lived_fixtures_taking(item, set(roles) | WIRING_FIXTURES, scopes)
+    wiring = {name for name in WIRING_FIXTURES if not is_projects_own(item, name)}
+    return long_lived_fixtures_taking(item, set(roles) | wiring, scopes)
 
 
 def _shared_taken(
@@ -352,6 +376,9 @@ class _Guard:
     connections: dict[str, FixtureConnection]
     test: str
     resources: Mapping[str, str]
+    item: pytest.Item | None = None
+    # The names of TesterKit's that the test's own fixtures hide, so it reserved nothing for them.
+    hidden: frozenset[str] = frozenset()
 
 
 # The guard of the test running now, by the pytest session it belongs to.
@@ -387,11 +414,25 @@ def _unreserved_by(guard: _Guard, connection: FixtureConnection) -> list[str]:
     return missing
 
 
-def _check_request(guard: _Guard, argname: str) -> None:
+def _check_request(guard: _Guard, argname: str, request: Any = None) -> None:
     """Fail at once when a request would reach a shared instrument or route the test did not
-    reserve before it started."""
+    reserve before it started, or TesterKit's fixture from inside one of the project's own
+    that hid it."""
+    if argname in guard.hidden and guard.item is not None:
+        if request_gets_testerkits(request, guard.item, argname):
+            pytest.fail(
+                f"Your fixture `{argname}` asks for TesterKit's `{argname}` in a way that cannot "
+                "be seen before the test starts, so what the test uses is not reserved.\n"
+                f"Fix: take it as an argument: `def {argname}({argname}):`.",
+                pytrace=False,
+            )
+    if not guard.shared:
+        return
     if argname in guard.visible:
         return  # in the test's own closure: reserved before it started
+    named = argname in (*UNNAMED_ACCESS, *WIRING_FIXTURES)
+    if named and guard.item is not None and is_projects_own(guard.item, argname):
+        return
     if argname in UNNAMED_ACCESS:
         pytest.fail(
             f"`{argname}` cannot be requested while the test runs: the sites share "
@@ -421,7 +462,7 @@ def _check_request(guard: _Guard, argname: str) -> None:
 def _guarded_getfixturevalue(self: pytest.FixtureRequest, argname: str) -> Any:
     guard = _active.get(self.config)
     if guard is not None:
-        _check_request(guard, argname)
+        _check_request(guard, argname, self)
     return _original_getfixturevalue(self, argname)
 
 
@@ -433,25 +474,31 @@ def _uninstall() -> None:
 
 def guard_role_requests(item: pytest.Item, pool: InstrumentPool) -> None:
     """Make a request for a shared instrument or route the test did not reserve fail at once,
-    until :func:`release_role_requests`.
+    until :func:`release_role_requests`. So does one for a wiring fixture of TesterKit's from
+    inside the project's own of that name, when the test was counted as not using TesterKit's.
 
     Every fixture request of the test's own session is checked, the test's, a fixture's and a
     late ``request.getfixturevalue``. Only what could not be seen in advance is refused: not the
     test's own fixture closure (a re-pointed role is judged by its target).
-    What the test holds is compared by resource and channel. Only a site of a run whose sites
-    share instruments is guarded. ``instrument`` and ``instruments`` fail too: they reach any
-    instrument by name, so they cannot be reserved in advance.
+    What the test holds is compared by resource and channel. Those refusals are for a site of a
+    run whose sites share instruments; there ``instrument`` and ``instruments`` fail too: they
+    reach any instrument by name, so they cannot be reserved in advance.
     """
     global _installed_by  # noqa: PLW0603
     wiring = _wiring(item.config)
-    if not wiring.shared:
+    visible = set(fixturenames(item))
+    hidden = frozenset(
+        name
+        for name in visible.intersection((*UNNAMED_ACCESS, *WIRING_FIXTURES))
+        if is_projects_own(item, name)
+    )
+    if not wiring.shared and not hidden:
         return
     if _installed_by is None:
         pytest.FixtureRequest.getfixturevalue = _guarded_getfixturevalue  # type: ignore[method-assign]
         _installed_by = item.config
         item.config.add_cleanup(_uninstall)
     repointed = dict(item.stash.get(STEP_ROLES_KEY, {}))
-    visible = set(fixturenames(item))
     _active[item.config] = _Guard(
         pool=pool,
         shared=wiring.shared,
@@ -459,7 +506,9 @@ def guard_role_requests(item: pytest.Item, pool: InstrumentPool) -> None:
         repointed=repointed,
         connections=wiring.connections,
         test=item.name,
+        item=item,
         resources=wiring.resources,
+        hidden=hidden,
     )
 
 

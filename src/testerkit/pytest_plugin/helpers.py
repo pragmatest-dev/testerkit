@@ -63,6 +63,7 @@ from testerkit.prompts import (
 )
 from testerkit.prompts.core import TESTERKIT_USE_AUTO_ANSWERS
 from testerkit.pytest_plugin.markers import field_markers
+from testerkit.pytest_plugin.pytest_internals import testerkit_fixtures
 from testerkit.store import (
     check_fixture_fit,
     find_definition_file,
@@ -916,7 +917,7 @@ def item_needs_fixture(item: pytest.Item) -> bool:
     wiring = {"pins", "fixture_manager"}
     if not marks:
         wiring.add("connections")
-    return bool(wiring & set(getattr(item, "fixturenames", ())))
+    return bool(testerkit_fixtures(item, wiring))
 
 
 def decide_implicit_fixture(config, items: list[pytest.Item]) -> tuple[Path, str] | None:

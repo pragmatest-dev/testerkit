@@ -374,7 +374,8 @@ def _run_scope(request) -> Generator[RunScope, None, None]:
     run_scope = request.session.stash.get(_RUN_SCOPE_KEY, None)
     if run_scope is None:
         run_scope = _open_run(
-            request.session, lambda name: _safe_get_session_fixture(request, name)
+            request.session,
+            lambda name: _safe_get_session_fixture(request, f"_testerkit_{name}"),
         )
     record_unrecorded_steps(request.session, run_scope)
     try:
@@ -560,8 +561,12 @@ def run_context() -> None:
     )
 
 
+# A project may name a fixture of its own after any of these public ones, and pytest then gives
+# tests the project's. So TesterKit's own fixtures and lookups use only the ``_testerkit_`` ones.
+
+
 @pytest.fixture(scope="session")
-def part(request) -> PartDefinition | None:
+def part(_testerkit_part) -> PartDefinition | None:
     """The active :class:`PartDefinition` definition for spec-driven testing.
 
     The part is chosen once per session at startup (the session header shows
@@ -585,7 +590,12 @@ def part(request) -> PartDefinition | None:
     Returns:
         :class:`PartDefinition`, or ``None`` if no part YAML is loaded.
     """
-    return _part_for(request.config, request.getfixturevalue("fixture_config"))
+    return _testerkit_part
+
+
+@pytest.fixture(scope="session")
+def _testerkit_part(request, _testerkit_fixture_config) -> PartDefinition | None:
+    return _part_for(request.config, _testerkit_fixture_config)
 
 
 def _part_for(
@@ -603,17 +613,22 @@ def _part_for(
 
 
 @pytest.fixture(scope="session")
-def mock_instruments(request) -> bool:
+def mock_instruments(_testerkit_mock_instruments) -> bool:
     """Return whether to use mock instruments instead of real hardware.
 
     A run with mocks on starts only in ``development``; ``--test-phase development`` runs a
     profile of another phase with them.
     """
+    return _testerkit_mock_instruments
+
+
+@pytest.fixture(scope="session")
+def _testerkit_mock_instruments(request) -> bool:
     return _mocks_active(request.config)
 
 
 @pytest.fixture(scope="session")
-def station_config(request) -> StationDefinition | None:
+def station_config(_testerkit_station_config) -> StationDefinition | None:
     """Load station configuration resolved from ``--station``.
 
     Also publishes the result to the active-station ContextVar so
@@ -623,6 +638,11 @@ def station_config(request) -> StationDefinition | None:
     Returns:
         StationDefinition model, or None if not specified.
     """
+    return _testerkit_station_config
+
+
+@pytest.fixture(scope="session")
+def _testerkit_station_config(request) -> StationDefinition | None:
     return _station_config_for(request.config)
 
 
@@ -636,7 +656,7 @@ def _station_config_for(pytest_config: pytest.Config) -> StationDefinition | Non
 
 
 @pytest.fixture(scope="session")
-def fixture_config(request) -> FixtureDefinition | None:
+def fixture_config(_testerkit_fixture_config) -> FixtureDefinition | None:
     """Load fixture configuration resolved from ``--fixture``.
 
     Flattens ``sites[site_index]`` into a flat ``connections`` dict
@@ -652,6 +672,11 @@ def fixture_config(request) -> FixtureDefinition | None:
     Returns:
         FixtureDefinition instance, or None if not specified.
     """
+    return _testerkit_fixture_config
+
+
+@pytest.fixture(scope="session")
+def _testerkit_fixture_config(request) -> FixtureDefinition | None:
     return _fixture_config_for(request.config)
 
 
@@ -685,7 +710,7 @@ class StationError(Exception):
 
 
 @pytest.fixture(scope="session")
-def instrument_records(request, station_config, mock_instruments) -> dict[str, InstrumentRecord]:
+def instrument_records(_testerkit_instrument_records) -> dict[str, InstrumentRecord]:
     """Load and resolve instrument records from configuration.
 
     This fixture loads instrument files and station config, resolving
@@ -695,7 +720,16 @@ def instrument_records(request, station_config, mock_instruments) -> dict[str, I
     Returns:
         Dict mapping role name to InstrumentRecord
     """
-    return _instrument_records_for(request.config, station_config, mock_instruments)
+    return _testerkit_instrument_records
+
+
+@pytest.fixture(scope="session")
+def _testerkit_instrument_records(
+    request, _testerkit_station_config, _testerkit_mock_instruments
+) -> dict[str, InstrumentRecord]:
+    return _instrument_records_for(
+        request.config, _testerkit_station_config, _testerkit_mock_instruments
+    )
 
 
 def _instrument_records_for(
@@ -709,7 +743,7 @@ def _instrument_records_for(
 
 
 @pytest.fixture(scope="session")
-def instruments(request, station_config, _run_instruments) -> dict[str, Any]:
+def instruments(request, _testerkit_station_config, _run_instruments) -> dict[str, Any]:
     """The instruments this run uses, by role.
 
     Every role the selected tests take as arguments, or their sequence steps name, is connected
@@ -726,7 +760,7 @@ def instruments(request, station_config, _run_instruments) -> dict[str, Any]:
 
 
 @pytest.fixture
-def instrument(request, instrument_records) -> InstrumentAccessor:
+def instrument(request, _testerkit_instrument_records) -> InstrumentAccessor:
     """Accessor for instruments by role with grouping support.
 
     Usage:
@@ -736,7 +770,7 @@ def instrument(request, instrument_records) -> InstrumentAccessor:
         def test_all_dmms(instrument):
             dmms = instrument.by_type("pymeasure.instruments.keithley.Keithley2000")
     """
-    return InstrumentAccessor(RunRoles(request.config), instrument_records)
+    return InstrumentAccessor(RunRoles(request.config), _testerkit_instrument_records)
 
 
 @pytest.fixture(scope="session")
@@ -760,7 +794,7 @@ def uut(request) -> Any:
 @pytest.fixture(scope="session")
 def _route_manager(
     request,
-    fixture_config,
+    _testerkit_fixture_config,
     _run_scope,
 ) -> Generator[RouteManager | None, None, None]:
     """Session-scoped route manager for switched signal routing.
@@ -769,6 +803,7 @@ def _route_manager(
     session duration. Yields None if no routes are configured. A switch the site reaches
     through the instrument server takes no file keys; the server protects it.
     """
+    fixture_config = _testerkit_fixture_config
     pool = get_instrument_pool()
     if not fixture_config or pool is None:
         yield None
@@ -832,7 +867,7 @@ def routes(request) -> Generator[RouteManager | None, None, None]:
 
 
 @pytest.fixture(scope="session")
-def pins(request, fixture_config, _route_manager) -> PinAccessor:
+def pins(request, _testerkit_fixture_config, _route_manager) -> PinAccessor:
     """The connections of UUT pins.
 
     ``pins["VOUT"]`` is the connection at that pin, with its ``instrument`` and
@@ -847,14 +882,14 @@ def pins(request, fixture_config, _route_manager) -> PinAccessor:
         pytest.UsageError: If no fixture config or instruments available.
     """
     roles = RunRoles(request.config)
-    _require_fixture_and_instruments(fixture_config, roles, "pins")
+    _require_fixture_and_instruments(_testerkit_fixture_config, roles, "pins")
 
-    manager = FixtureManager(fixture_config, roles, route_manager=_route_manager)
+    manager = FixtureManager(_testerkit_fixture_config, roles, route_manager=_route_manager)
     return PinAccessor(manager)
 
 
 @pytest.fixture(scope="session")
-def fixture_manager(request, fixture_config, _route_manager) -> FixtureManager:
+def fixture_manager(request, _testerkit_fixture_config, _route_manager) -> FixtureManager:
     """Fixture manager for advanced pin/net routing.
 
     Provides direct access to the FixtureManager for tests that need
@@ -868,8 +903,8 @@ def fixture_manager(request, fixture_config, _route_manager) -> FixtureManager:
         pytest.UsageError: If no fixture config or instruments available.
     """
     roles = RunRoles(request.config)
-    _require_fixture_and_instruments(fixture_config, roles, "fixture_manager")
-    return FixtureManager(fixture_config, roles, route_manager=_route_manager)
+    _require_fixture_and_instruments(_testerkit_fixture_config, roles, "fixture_manager")
+    return FixtureManager(_testerkit_fixture_config, roles, route_manager=_route_manager)
 
 
 # Late import — Vector is used by the ``vectors`` fixture below.
@@ -877,7 +912,7 @@ from testerkit.execution.vectors import Vector  # noqa: E402
 
 
 @pytest.fixture(scope="session")
-def context(_run_scope: RunScope | None) -> Context:
+def context(_testerkit_context: Context) -> Context:
     """The one context, usable at every level: a session fixture, a conftest or a test.
 
     ``context.configure`` / ``context.observe`` write the record you are in: the run record
@@ -885,6 +920,11 @@ def context(_run_scope: RunScope | None) -> Context:
     record from anywhere. This is a view onto whichever context is current when it is used
     (see ``_test_context`` for the per-test one).
     """
+    return _testerkit_context
+
+
+@pytest.fixture(scope="session")
+def _testerkit_context(_run_scope: RunScope | None) -> Context:
     if _run_scope is None:
         return _ScopedContext(Context())
     return _ScopedContext(
@@ -935,7 +975,7 @@ def _test_context(_run_scope: RunScope | None) -> Generator[Context, None, None]
 
 
 @pytest.fixture
-def stream(context: Context) -> Callable[..., str]:
+def stream(_testerkit_context: Context) -> Callable[..., str]:
     """Callable fixture: ``stream(name, sample[, namespace=, unit=])`` — append a sample.
 
     The third sibling test-author intent verb (alongside ``observe`` /
@@ -958,11 +998,11 @@ def stream(context: Context) -> Callable[..., str]:
                 stream("iv_curve.i", dmm.read_current())
     """
 
-    return context.stream
+    return _testerkit_context.stream
 
 
 @pytest.fixture
-def observe(context: Context) -> Callable[..., None]:
+def observe(_testerkit_context: Context) -> Callable[..., None]:
     """Callable fixture: ``observe(name, value[, namespace=, unit=, level=])`` — stash in vector.
 
     Per §3 of the design doc, ``observe`` is one of three sibling
@@ -997,7 +1037,7 @@ def observe(context: Context) -> Callable[..., None]:
         unit: str | None = None,
         level: str | None = None,
     ) -> None:
-        context.observe(name, value, namespace=namespace, unit=unit, level=level)
+        _testerkit_context.observe(name, value, namespace=namespace, unit=unit, level=level)
 
     return _observe
 
@@ -1005,7 +1045,7 @@ def observe(context: Context) -> Callable[..., None]:
 @pytest.fixture
 def connections(
     _testerkit_resolve_connections: None,  # noqa: F811  # pytest fixture-ordering dep
-    context: Context,
+    _testerkit_context: Context,
 ) -> _CurrentConnections:
     """The test's fixture connections, those of ``context.connections``.
 
@@ -1018,7 +1058,7 @@ def connections(
                 reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
                 verify("v_out", reading)
     """
-    return _CurrentConnections(context)
+    return _CurrentConnections(_testerkit_context)
 
 
 class _CurrentConnections:

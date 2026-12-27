@@ -307,7 +307,7 @@ def _testerkit_push_params(request: pytest.FixtureRequest) -> Iterator[None]:
     ``originalname`` on the parent node's stash, so two classes (or
     modules) that share a method name do not cross-contaminate.
     """
-    ctx: Context = request.getfixturevalue("context")
+    ctx: Context = request.getfixturevalue("_testerkit_context")
 
     conditions = item_conditions(request.node)
     extras = {k: v for k, v in conditions.items() if not k.startswith("_")}
@@ -426,7 +426,7 @@ def _testerkit_resolve_connections(
     conn_to_chars: dict[str, list[str]] = {}
     no_fixture_for: list[str] = []
     if test_chars or conn_marker is not None:
-        fixture_cfg = safe_get_session_fixture(request, "fixture_config")
+        fixture_cfg = safe_get_session_fixture(request, "_testerkit_fixture_config")
         try:
             connections, conn_to_chars = resolve_test_connections(
                 test_chars, conn_marker, get_active_part_context(), fixture_cfg
@@ -444,14 +444,14 @@ def _testerkit_resolve_connections(
         reserve_looked_up(request.node, connection, route_manager)
         return connection_instrument(connection, roles, route_manager)
 
-    ctx: Context = request.getfixturevalue("context")
+    ctx: Context = request.getfixturevalue("_testerkit_context")
     iterator = ConnectionIterator(
         connections,
         conn_to_chars,
         no_fixture_for=no_fixture_for,
         characteristics=test_chars,
         resolve=resolve,
-        fixture=lambda: safe_get_session_fixture(request, "fixture_config"),
+        fixture=lambda: safe_get_session_fixture(request, "_testerkit_fixture_config"),
     )
     ctx.connections = iterator
 
