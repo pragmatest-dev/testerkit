@@ -13,6 +13,12 @@ inside by default. `min`/`max` and `lower`/`upper` are errors that name the righ
 result", such as the rise time of a rail that never rose; an empty reading is usually a mistake in
 the code.
 
+**Y287 – TesterKit judges the number it gets; the limit says what is plausible.** No number an instrument
+sends has a special meaning, `9.91E37` ("not a number" on some oscilloscopes) included. A measurement for
+which a huge number would be wrong gets a `high` too. *Why (owner):* a built-in list of such numbers is
+"ultra-specific and magic", we don't control the drivers, and a number that large fails every limit with
+an upper end. *Completes Y242 (#97).*
+
 **Y124 – A `verify` without a limit: the phase decides.** Required: the step errors. Not required:
 recorded, with one warning. A limit written as `null` always means "record, do not judge".
 *Why:* test code must not change for a phase that has no limits yet.
