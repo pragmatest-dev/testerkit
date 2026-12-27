@@ -19,6 +19,7 @@ from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.measurement_text import never_ran_vectors
 from testerkit.data.models import RunSummary
+from testerkit.data.outcome_colors import outcome_number_class
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
 from testerkit.execution.run_config import read_rehearsal
 from testerkit.execution.sites import site_label
@@ -1169,17 +1170,17 @@ def _render_saved(
 
 # ── Overview tab ──────────────────────────────────────────────────────────────
 
-# The step counts beside "Steps": by outcome, with its label and color.
+# The step counts beside "Steps": by outcome, with its label.
 _STEP_COUNTS = (
-    ("passed", "Passed", "text-emerald-600"),
-    ("failed", "Failed", "text-red-600"),
-    ("errored", "Errored", "text-amber-600"),
-    ("not_run", "Not Run", "text-slate-500"),
-    ("skipped", "Skipped", "text-slate-500"),
-    ("done", "Done", "text-slate-700"),
-    ("running", "Running", "text-blue-600"),
-    ("terminated", "Terminated", "text-amber-600"),
-    ("aborted", "Aborted", "text-red-600"),
+    ("passed", "Passed"),
+    ("failed", "Failed"),
+    ("errored", "Errored"),
+    ("not_run", "Not Run"),
+    ("skipped", "Skipped"),
+    ("done", "Done"),
+    ("running", "Running"),
+    ("terminated", "Terminated"),
+    ("aborted", "Aborted"),
 )
 # Shown also when zero.
 _ALWAYS_COUNTED = frozenset({"passed", "failed", "errored", "not_run"})
@@ -1207,10 +1208,10 @@ def _render_overview_tab(
             with ui.card_section():
                 with ui.row().classes("flex-wrap gap-x-8 gap-y-2"):
                     stat_card(str(total_steps), "Steps", "text-slate-700")
-                    for outcome, label, color in _STEP_COUNTS:
+                    for outcome, label in _STEP_COUNTS:
                         count = steps_by_outcome.get(outcome, 0)
                         if count or outcome in _ALWAYS_COUNTED:
-                            stat_card(str(count), label, color)
+                            stat_card(str(count), label, outcome_number_class(outcome))
                     # Only a passed or failed step has a verdict.
                     passed = steps_by_outcome.get("passed", 0)
                     if judged := passed + steps_by_outcome.get("failed", 0):

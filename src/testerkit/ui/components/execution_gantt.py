@@ -16,17 +16,7 @@ from typing import Any
 from nicegui import ui
 
 from testerkit.analysis.steps_query import StepRow
-
-_OUTCOME_COLORS = {
-    "passed": "#10b981",  # emerald-500
-    "done": "#10b981",  # emerald-500
-    "failed": "#ef4444",  # red-500
-    "errored": "#f59e0b",  # amber-500
-    "terminated": "#f59e0b",  # amber-500
-    "aborted": "#ef4444",  # red-500
-    "skipped": "#94a3b8",  # slate-400
-}
-_DEFAULT_COLOR = "#94a3b8"  # slate-400
+from testerkit.data.outcome_colors import outcome_bar
 
 
 def render_execution_gantt(
@@ -110,7 +100,7 @@ def render_execution_gantt(
             start_sec = (info["started"] - t0).total_seconds()
             dur = (info["ended"] - info["started"]).total_seconds()
             sequential_total += dur
-            color = _OUTCOME_COLORS.get(info["outcome"] or "", _DEFAULT_COLOR)
+            bar, label_color = outcome_bar(info["outcome"])
             # Dim non-current sites when a current site is specified
             is_current = current_site_index is None or idx == current_site_index
             opacity = 1.0 if is_current else 0.35
@@ -124,7 +114,16 @@ def render_execution_gantt(
             dur_data: list[Any] = [0] * n_sites
             dur_data[site_idx] = {
                 "value": round(dur, 4),
-                "itemStyle": {"color": color, "opacity": opacity},
+                "itemStyle": {**bar, "opacity": opacity},
+                # On this bar only: a label of the series would also show at the other sites.
+                "label": {
+                    "show": True,
+                    "position": "inside",
+                    "fontSize": 10,
+                    "color": label_color,
+                    "formatter": info["step_name"],
+                    "overflow": "truncate",
+                },
             }
 
             # Transparent offset bar
@@ -148,14 +147,6 @@ def render_execution_gantt(
                     "stack": stack_name,
                     "barMaxWidth": 30,
                     "data": dur_data,
-                    "label": {
-                        "show": True,
-                        "position": "inside",
-                        "fontSize": 10,
-                        "color": "#fff",
-                        "formatter": info["step_name"],
-                        "overflow": "truncate",
-                    },
                 }
             )
 

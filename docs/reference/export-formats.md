@@ -66,7 +66,7 @@ A report template gets the run as `data`:
 | `git_commit`, `git_branch`, `git_remote` | the version of the project |
 | `measurements` | a list of the measurements |
 | `instruments` | a list of the instruments, with the fields in [Run file](run-file.md#nested-values) |
-| `step_notes` | a list of the steps with a message or outputs, and of the vectors that never ran, each with its values in the message: `step_name`, `outcome`, `message`, `observed` |
+| `step_notes` | a list of every step, and after a step its vectors that never ran, each with its values in the message: `step_name`, `outcome`, `message`, `observed`. The name of a step has its section and its retry behind it, such as `power_on [setup]` or `test_x, retry 1`; the outcome is `never_ran` or `running` for a step without one |
 | `total_measurements`, `passed_measurements`, `failed_measurements`, `skipped_measurements`, `error_measurements`, `pass_rate` | the summary |
 
 Each entry of `measurements` has `measurement_name`, `value`, `unit`, `outcome`, `limit_low`, `limit_high`, `limit_nominal`, `limit_comparator`, `inputs`, `outputs`, `step_name`, `step_path`, `retry`, `characteristic`, `spec_ref`, `uut_pin`, `fixture_connection`, `instrument_role` and `instrument_channel`.
@@ -83,7 +83,6 @@ Some values differ from the saved run:
 - **Repeated reading in HDF5,** such as that of a retried test, or of a test without its own sweep in a swept class: the export stops with an error and writes no file. Export as CSV.
 - **Repeated reading in MDF4,** in the same two cases: the last one is kept, without a warning.
 - **Output of a step without conditions:** it is missing from every export.
-- **HTML and PDF report:** the column `Units` is empty.
 - **Report of a run without measurements:** the revision, the lot, the part's name, the location, the test fixture, the operator, the project, the part's revision and the git fields are empty.
 
 ## Extras
