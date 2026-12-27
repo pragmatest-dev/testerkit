@@ -32,7 +32,7 @@ Runs (copies of examples/07-profiles, without its profiles for the output of the
 - a broken unused station, part, asset, profile: pytest stops; a broken unused sequence, instrument definition, fixture: 6 passed
 - a repeated setting, three unknown settings, wrong YAML, a retired fixture key: the messages described
 - testerkit.yaml with an unknown setting: only that file is reported, exit code 1
-- an asset without a serial number: only its message, no other file
+- an asset without a serial number, an asset, a station and a sequence that are not valid YAML: that file fails, the others are still checked, also with --json
 - validate in tests/: "No YAML files found.", exit code 0
 - default_station: bench_99, and a limit with an unknown characteristic: validate OK; pytest stops, or the step errors
 - a print in the drivers module appears during validate
