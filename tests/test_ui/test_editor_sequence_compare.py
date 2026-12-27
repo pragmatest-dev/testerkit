@@ -153,9 +153,9 @@ async def test_compare_says_what_a_skip_a_sweep_a_param_bands_and_a_call_change(
         assert _cell(user, "banded", "sequence") == "2 bands, 2 vectors"
         assert _cell(user, "banded", "b") == "3.2 to 3.3 V"
         assert _cell(user, "warm", "a") == "soak: i ≤ 0.055 A"
-        # a limit the call overrides changes nothing
-        assert _cell(user, "ref", "a") == "·"
-        assert "tk-same" in _marked(user, "cmp-row-ref").classes
+        # a profile's limit replaces the one in the call
+        assert _cell(user, "ref", "a") == "0 to 9"
+        assert "tk-same" not in _marked(user, "cmp-row-ref").classes
 
 
 async def test_compare_says_that_a_profile_does_not_load(page) -> None:
@@ -177,13 +177,13 @@ async def test_the_panel_lists_the_layers_of_the_picked_step(page) -> None:
         await user.should_see("Edit")
 
 
-async def test_the_panel_strikes_a_limit_without_effect(page) -> None:
+async def test_the_panel_strikes_the_call_under_a_profile_limit(page) -> None:
     page()
     async with user_simulation(root=_root) as user:
         await _compare(user, "&select=s|ref")
         line = _marked(user, "layer-ref-a")
-        assert _struck(line) == ["0 to 9"]
-        assert "no effect: set in the call" in _texts(line)
+        assert _struck(line) == []
+        assert "0 to 9" in _texts(line)
 
 
 async def test_the_panel_has_a_tab_for_loops_and_one_for_other_settings(page) -> None:

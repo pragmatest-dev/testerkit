@@ -96,7 +96,10 @@ from testerkit.utils.paths import (
 )
 from testerkit.utils.pending import pending_texts
 from testerkit.yaml_save import (
+    EXPONENT_NUMBER,
     NEW_FILE,
+    NumberDumper,
+    NumberLoader,
     StaleVersionError,
     UnwritableChangeError,
     YamlText,
@@ -286,8 +289,8 @@ __all__ = [
 # =============================================================================
 
 
-class _StrictLoader(yaml.SafeLoader):
-    """``SafeLoader`` that rejects a map key repeated at one level."""
+class _StrictLoader(NumberLoader):
+    """The loader of definition files: it rejects a map key repeated at one level."""
 
     config_file: Path | None = None
 
@@ -763,6 +766,13 @@ def load_project_file(project_root: Path) -> ProjectConfig:
     return _validate_yaml_file(ProjectConfig, path)
 
 
+def profile_file(project_root: Path, name: str) -> Path:
+    """The file that states the profile *name*: its own under ``profiles/``, else
+    ``testerkit.yaml``."""
+    own = (path for path in _profile_files(project_root) if path.stem == name)
+    return next(own, project_root / "testerkit.yaml")
+
+
 def load_profile(path: Path) -> ProfileConfig:
     """Load and validate one ``profiles/<name>.yaml`` file."""
     return _validate_yaml_file(ProfileConfig, path)
@@ -1235,7 +1245,7 @@ def _sparse_definition_data(
 
 def _parses_as(snippet: str, data: Any) -> bool:
     try:
-        return yaml.safe_load(snippet) == data
+        return yaml.load(snippet, Loader=NumberLoader) == data
     except yaml.YAMLError:
         return False
 
@@ -3530,8 +3540,8 @@ _NOTE_COLUMN = 40
 class _Representer(RoundTripRepresenter):
     """How a written file spells values our own loader must read back.
 
-    A number is spelled as PyYAML spells it (``5.0e-06``): the loader reads ``5e-06``
-    as text. ``None`` is ``null``, not a key with nothing after it.
+    A number is spelled as PyYAML spells it (``5.0e-06``), which every YAML reader
+    takes as a number. ``None`` is ``null``, not a key with nothing after it.
     """
 
 
@@ -3544,6 +3554,15 @@ _Representer.add_representer(
 _Representer.add_representer(
     type(None), lambda self, _: self.represent_scalar("tag:yaml.org,2002:null", "null")
 )
+
+
+def _represent_text(self: RoundTripRepresenter, value: str) -> Any:
+    """A text that our loader would read as a number is written in quotes."""
+    style = '"' if EXPONENT_NUMBER.match(value) else None
+    return self.represent_scalar("tag:yaml.org,2002:str", value, style=style)
+
+
+_Representer.add_representer(str, _represent_text)
 
 
 def dump_yaml(
@@ -3582,7 +3601,7 @@ _YAML_TEXT = YamlText(
     load=_load_yaml_text,
     parses_as=_parses_as,
     dump_scalar=lambda value: (
-        yaml.safe_dump([value], default_flow_style=True, width=10**6).strip()[1:-1]
+        yaml.dump([value], Dumper=NumberDumper, default_flow_style=True, width=10**6).strip()[1:-1]
     ),
     block_keys=frozenset(_FMT_BLOCK_KEYS),
     dump_document=lambda data: dump_yaml(data),

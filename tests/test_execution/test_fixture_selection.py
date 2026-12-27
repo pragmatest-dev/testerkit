@@ -39,7 +39,7 @@ def _project(pytester: pytest.Pytester, test_source: str, *fixtures: str, yaml: 
     (pytester.path / "parts" / "buck.yaml").write_text(
         "pins:\n  TP_VOUT: {designator: J1}\ncharacteristics:\n"
         "  vout: {function: dc_voltage, direction: output, unit: V, pin: TP_VOUT,"
-        " bands: [{value: 3.3}]}\n"
+        " bands: [{nominal: 3.3}]}\n"
     )
     (pytester.path / "fixtures").mkdir()
     for name in fixtures:

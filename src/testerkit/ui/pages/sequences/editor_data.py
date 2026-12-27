@@ -11,7 +11,7 @@ import inspect
 from collections import Counter
 from collections.abc import Callable, Collection
 from collections.abc import Sequence as Listed
-from functools import cached_property
+from functools import cached_property, partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -109,7 +109,15 @@ _CALL_KEYS = frozenset(
 )  # fmt: skip
 # the fields of a step with no control of their own
 _ALSO = ("mocks", "marks", "prompts", "characteristics", "auto_answers", "roles")
-_ALSO_LIMIT = ("bands", "callable", "guardband_pct", "comparator", "spec_ref", "tolerance_abs")
+_ALSO_LIMIT = (
+    "bands",
+    "callable",
+    "guardband_pct",
+    "guardband_abs",
+    "comparator",
+    "spec_ref",
+    "tolerance_abs",
+)
 _ALSO_SEQUENCE = ("limits", "mocks", "marks", "prompts", "auto_answers")
 
 
@@ -480,7 +488,8 @@ class Sequence:
     @cached_property
     def below(self) -> profile_layer.Below:
         """What a profile lies on, when this is the sequence itself."""
-        return profile_layer.Below(self.all, self.layers)
+        calls = partial(names_in_code, self.ws.root, read=self.project.source)
+        return profile_layer.Below(self.all, self.layers, calls)
 
     def _skipped_in_code(self, name: str, step: dict[str, Any], code: CodeLayers) -> bool:
         """Whether the test's code skips the step: a stated ``skip`` replaces it, also ``false``."""
@@ -1030,7 +1039,8 @@ class Editor(SequenceSweepEdits, LimitEdits):
     def _same_without(self, step: str, key: str) -> bool:
         """Whether a run does the same with the step's ``key`` left out as with it empty: the
         question a profile's tab asks of an entry, asked of the sequence over the test's code."""
-        below = profile_layer.Below(self.sequence.all, self.sequence.layers)
+        calls = partial(names_in_code, self.ws.root, read=self.sequence.project.source)
+        below = profile_layer.Below(self.sequence.all, self.sequence.layers, calls)
         below.steps[step] = {k: v for k, v in self.sequence.steps[step].items() if k != key}
         return profile_layer.is_same(below, {}, step, key, "", [])
 

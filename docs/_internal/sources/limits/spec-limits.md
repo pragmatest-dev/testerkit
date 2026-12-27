@@ -8,10 +8,10 @@ Code:
 - src/testerkit/execution/run_scope.py
 - src/testerkit/execution/connections.py
 - src/testerkit/pytest_plugin/autouse.py
-Decisions: Y164, Y67, Y139, Y233
+Decisions: Y164, Y67, Y139, Y233, Y291
 Claims:
 - which value the limit uses, and the unit: src/testerkit/execution/sidecar.py, _resolve_single, _tolerance_limit, _window_limit
-- characteristic alone, value and accuracy: src/testerkit/execution/limits.py, derive_limit, _calculate_bounds
+- characteristic alone: low and high, or nominal and accuracy: src/testerkit/execution/limits.py, derive_limit, _calculate_bounds
 - characteristic in a verify call is only a label: src/testerkit/execution/run_scope.py, _resolve_measurement_limit (related to issue 85)
 - a reading named like a characteristic: src/testerkit/execution/sidecar.py, resolve_characteristic_limit
 - spec_ref: src/testerkit/execution/sidecar.py, _tolerance_limit (the characteristic's name replaces the written text, no issue yet); src/testerkit/execution/limits.py, _build_spec_ref

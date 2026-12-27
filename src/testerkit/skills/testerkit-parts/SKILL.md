@@ -46,10 +46,10 @@ characteristics:
     pin: TP_VOUT
     bands:
       - when: {temperature: {low: 0, high: 50, comparator: GELT}}   # 50 belongs to the next row
-        value: 3.3
+        nominal: 3.3
         accuracy: {pct_reading: 3.0}
       - when: {temperature: {low: 50, high: 85}}
-        value: 3.3
+        nominal: 3.3
         accuracy: {pct_reading: 5.0}   # wider tolerance at high temp
 ```
 
@@ -62,6 +62,11 @@ one wholly inside the others) wins. Bands that overlap must be nested, so two
 rows meeting at an edge need `comparator: GELT` on one of them (as above). A
 band with no `when:` holds everywhere. A vector that falls in no band errors the
 step.
+
+A band takes `low`, `high`, `nominal` and `typical`, each copied from the datasheet's column
+of that name. `low` and `high` are the limit; one alone is a limit with one end. `nominal` judges
+only with an `accuracy` or a limit's tolerance. `typical` never judges. A band states `low` /
+`high` or `accuracy`, not both.
 
 **Limits come from `bands:`, stations are compared by `signals:`.**
 `testerkit_match` reads no value from `bands:`: without `signals:` only
@@ -102,7 +107,7 @@ characteristics:
     unit: V
     pin: TP_VOUT
     bands:
-      - value: 3.3
+      - nominal: 3.3
         accuracy: {pct_reading: 1.0}   # tighter accuracy on this SKU
 ```
 

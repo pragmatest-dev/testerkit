@@ -54,7 +54,7 @@ connections:
     "parts/board.yaml": """\
 pins: {VIN: {designator: J1}}
 characteristics:
-  rail: {function: dc_voltage, direction: input, unit: V, pin: VIN, bands: [{value: 40}]}
+  rail: {function: dc_voltage, direction: input, unit: V, pin: VIN, bands: [{nominal: 40}]}
 """,
 }
 
@@ -155,10 +155,10 @@ characteristics:
     direction: input
     unit: V
     bands:
-      - {value: 5, when: {temperature: {low: 0, high: 50, unit: degC}}}
-      - {value: 5, when: {temperature: {low: 51, high: 60, unit: degC}}}
-      - {value: 2000, when: {temperature: {low: 61, high: 80, unit: degC}}}
-  out: {function: dc_voltage, direction: output, unit: V, pin: VIN, bands: [{value: 7}]}
+      - {nominal: 5, when: {temperature: {low: 0, high: 50, unit: degC}}}
+      - {nominal: 5, when: {temperature: {low: 51, high: 60, unit: degC}}}
+      - {nominal: 2000, when: {temperature: {low: 61, high: 80, unit: degC}}}
+  out: {function: dc_voltage, direction: output, unit: V, pin: VIN, bands: [{nominal: 7}]}
 """,
         encoding="utf-8",
     )

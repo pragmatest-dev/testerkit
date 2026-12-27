@@ -13,9 +13,9 @@ from testerkit.matching.service import (
 from testerkit.models.capability import (
     AccuracySpec,
     InstrumentCapability,
+    PartBand,
     RangeSpec,
     Signal,
-    SpecBand,
 )
 from testerkit.models.enums import Direction, MeasurementFunction
 from testerkit.models.part import PartCharacteristic, PartDefinition
@@ -416,8 +416,8 @@ class TestGetRequiredCapabilities:
                     unit="V",
                     pin="VOUT",
                     bands=[
-                        SpecBand(
-                            value=3.3,
+                        PartBand(
+                            nominal=3.3,
                             accuracy=AccuracySpec(pct_reading=3.0),
                         )
                     ],

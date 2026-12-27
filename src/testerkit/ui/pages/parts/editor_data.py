@@ -16,6 +16,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.editing import Edit, RenameKey, Workspace
 from testerkit.execution.limits import tolerance_window
 from testerkit.models.capability import AccuracySpec, SpecBand, check_band_list, select_band
+from testerkit.models.names_and_units import converted, project_names_and_units, resolve_unit
 from testerkit.ui.editor.changes import FileEditor
 from testerkit.ui.editor.project import file_content, folder_contents
 from testerkit.ui.editor.values import (
@@ -49,7 +50,9 @@ class SpecRow(BaseModel):
     when: str
     conditional: bool
     low: float | None
-    middle: float | str | None
+    nominal: float | str | None
+    typical: float | str | None
+    """The row's note from the datasheet; the editor keeps it and has no field for it."""
     high: float | None
     tolerance: str
     unit: str
@@ -89,14 +92,36 @@ def number_of(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float)) and value is not True else None
 
 
-def window(band: dict[str, Any]) -> tuple[float | None, float | None]:
-    """Low and high as a run judges them, in the spec's unit; none without a tolerance."""
-    value = number_of(band.get("value"))
+def window(band: dict[str, Any], unit: str = "") -> tuple[float | None, float | None]:
+    """Low and high as a run judges them, in the spec's ``unit``: the row's own, else the
+    nominal value with its tolerance; none without either, or with a unit that does not
+    convert."""
+    own = str(band.get("unit") or unit)
+    low, high = _window(band, own)
+    if not unit or own == unit:
+        return low, high
+    names = project_names_and_units()
+    try:
+        return tuple(
+            None if end is None else converted(end, own, unit, names) for end in (low, high)
+        )  # pyright: ignore[reportReturnType]
+    except ConfigError:
+        return None, None
+
+
+def _window(band: dict[str, Any], unit: str) -> tuple[float | None, float | None]:
+    """:func:`window` in the row's own ``unit``."""
+    if band.get("low") is not None or band.get("high") is not None:
+        return number_of(band.get("low")), number_of(band.get("high"))
+    value = number_of(band.get("nominal"))
     accuracy = band.get("accuracy")
     if value is None or not accuracy:
         return None, None
     try:
         spec = AccuracySpec.model_validate(accuracy)
+        if spec.unit and unit and spec.unit != unit and spec.absolute is not None:
+            size = converted(spec.absolute, spec.unit, unit, project_names_and_units())
+            spec = spec.model_copy(update={"absolute": size})
     except (ValidationError, ConfigError):
         return None, None
     low, high = tolerance_window(value, spec)
@@ -212,13 +237,13 @@ class Part:
         for name, spec in self.entries("characteristics").items():
             found = bands(spec)
             unit = str(spec.get("unit") or "")
-            first_low, first_high = window(found[0])
+            first_low, first_high = window(found[0], unit)
             pin = spec.get("pin") or spec.get("net") or spec.get("signal_group") or ""
             if not pin and spec.get("pins"):
                 pin = plain(spec["pins"]) if isinstance(spec["pins"], str) else "pins"
             for index, band in enumerate(found):
-                low, high = window(band)
-                value = band.get("value")
+                low, high = window(band, unit)
+                value = band.get("nominal")
                 rows.append(
                     SpecRow(
                         name=name,
@@ -227,7 +252,8 @@ class Part:
                         when=when_text(band.get("when")),
                         conditional=bool(found[0].get("when")),
                         low=low,
-                        middle=value if isinstance(value, str) else number_of(value),
+                        nominal=value if isinstance(value, str) else number_of(value),
+                        typical=band.get("typical"),
                         high=high,
                         tolerance=tolerance_text(band.get("accuracy")),
                         unit=unit,
@@ -465,42 +491,169 @@ def parse_tolerance(text: str) -> dict[str, float] | None:
 
 _NUMBER_LIKE = re.compile(r"[+\-−]?\.?\d[\d.,]*([eE][+\-]?\d+)?")
 _HEADER_WORDS = re.compile(
-    r"\b(min|typ|max|nom|low|mid|middle|high|unit|parameter|symbol|value)", re.IGNORECASE
+    r"\b(min|typ|max|nom|low|mid|middle|high|unit|parameter|symbol|value|tol|accuracy)",
+    re.IGNORECASE,
 )
+# A heading of a column that changes the limits and that paste cannot take.
+_UNTAKEN_WORDS = re.compile(r"\b(tol|accuracy|acc\b)|±|\+/-", re.IGNORECASE)
 _EMPTY_CELLS = ("", "-", "–", "—")
+# What a heading may say beside its column word and its unit: a number (of a condition or a
+# note, as in "(25 °C)") and these words.
+_HEADING_NUMBER = re.compile(r"[-+−]?\d[\d.]*(\s*(°\s*[CF]|deg[CF])\b)?")
+_HEADING_APART = re.compile(r"[\s,;:()\[\]/|=@*†‡¹²³]+")
+_HEADING_FILLER = re.compile(
+    r"(min(imum)?|max(imum)?|typ(ical)?|nom(inal)?|mid(dle)?|low(er)?|high(er)?|"
+    r"value|limit|note|at|ta|tj)?\.?",
+    re.IGNORECASE,
+)
+_IN_BRACKETS = re.compile(r"[(\[]([^()\[\]]*)[)\]]")
 
 
-def _take(band: dict[str, Any], cells: list[str]) -> None:
-    """Put one pasted line into a condition row; refuse what a row cannot hold whole."""
+_TWO_LIMITS = (
+    "A row is judged by its low and high, or by its nominal value with a tolerance, not both."
+)
+
+
+_ROW_VALUES = ("low", "nominal", "high", "typical")
+_NEEDS_VALUE = "A row needs a low, nominal or high value. To remove it, use its delete button."
+_NEEDS_NOMINAL = "A tolerance needs a nominal value. Clear the tolerance first."
+# A datasheet's column heading, by the value it goes to.
+_COLUMN_WORDS = (
+    ("low", re.compile(r"\b(min|low)", re.IGNORECASE)),
+    ("typical", re.compile(r"\btyp", re.IGNORECASE)),
+    ("nominal", re.compile(r"\b(nom|mid)", re.IGNORECASE)),
+    ("high", re.compile(r"\b(max|high)", re.IGNORECASE)),
+    ("unit", re.compile(r"\bunit", re.IGNORECASE)),
+)
+
+
+def _columns(cells: list[str]) -> dict[str, int]:
+    """Where each value stands, by the headings of a pasted header line."""
+    found: dict[str, int] = {}
+    for index, cell in enumerate(cells):
+        for key, words in _COLUMN_WORDS:
+            if words.search(cell):
+                if key in found:
+                    raise Refused(
+                        f"Nothing pasted. There are two columns for {key}, "
+                        f"“{cells[found[key]]}” and “{cell}”. Copy only one of them."
+                    )
+                found[key] = index
+                break
+    return found
+
+
+def _words(text: str) -> list[str]:
+    """What a heading says that is no number, column word or note."""
+    parts = _HEADING_APART.split(_HEADING_NUMBER.sub(" ", text))
+    return [part for part in parts if not _HEADING_FILLER.fullmatch(part)]
+
+
+def _heading_units(cells: list[str], columns: dict[str, int], unit: str) -> list[str]:
+    """What the headings say that could be another unit than the spec's. Beside the column
+    word of a value, anything; in another heading, a unit in brackets."""
+    own = {unit, unit_text(unit)}
+    values = {at for key, at in columns.items() if key != "unit"}
+    found: list[str] = []
+    for at, cell in enumerate(cells):
+        if at in values:
+            found += _words(cell)
+        else:
+            for inside in _IN_BRACKETS.findall(cell):
+                found += [word for word in _words(inside) if _is_unit(word)]
+    return [word for word in found if word not in own]
+
+
+def _is_unit(word: str) -> bool:
+    try:
+        resolve_unit(word, project_names_and_units())
+    except ConfigError:
+        return False
+    return True
+
+
+def _outside(band: dict[str, Any]) -> str | None:
+    """Why the row's nominal value cannot stand beside its ends, if it cannot."""
+    nominal, low, high = (number_of(band.get(k)) for k in ("nominal", "low", "high"))
+    if nominal is None:
+        return None
+    if low is not None and nominal < low:
+        return f"The nominal value ({plain(nominal)}) is below low ({plain(low)})."
+    if high is not None and nominal > high:
+        return f"The nominal value ({plain(nominal)}) is above high ({plain(high)})."
+    return None
+
+
+def _check_unit(cell: str, unit: str) -> None:
+    """Refuse a pasted unit other than the spec's own; nothing is converted."""
+    if cell not in _EMPTY_CELLS and cell not in (unit, unit_text(unit)):
+        own = f"the spec's unit is {unit_text(unit)}" if unit else "the spec has no unit"
+        raise Refused(f"its unit is “{cell}” and {own}")
+
+
+def _check_extra(extra: list[str], unit: str, columns: str) -> None:
+    """Cells past the last column are taken only as the spec's own unit, so none is dropped."""
+    extra = [cell for cell in extra if cell]
+    if not extra:
+        return
+    if len(extra) > 1 or _NUMBER_LIKE.fullmatch(extra[0]):
+        raise Refused(f"has more cells than {columns}")
+    _check_unit(extra[0], unit)
+
+
+def _take(
+    band: dict[str, Any], cells: list[str], columns: dict[str, int], unit: str, headings: int
+) -> None:
+    """Put one pasted line into a condition row; refuse what a row cannot hold whole.
+
+    ``columns`` is what the header said, ``headings`` how many cells it had; without one the
+    columns are low, nominal, high. ``unit`` is the spec's.
+    """
     if len(cells) < 2:
-        raise Refused("needs low, middle, high in columns")
-    values: list[float | None] = []
-    for cell in cells:
+        raise Refused("needs low, nominal, high in columns")
+    if columns:
+        _check_extra(cells[headings:], unit, "the header")
+        if "unit" in columns:
+            at = columns["unit"]
+            _check_unit(cells[at] if at < len(cells) else "", unit)
+    else:
+        _check_extra(cells[3:], unit, "low, nominal, high")
+    if columns:
+        wanted = {
+            key: cells[at] if at < len(cells) else ""
+            for key, at in columns.items()
+            if key != "unit"
+        }
+    elif len(cells) > 2:
+        wanted = dict(zip(("low", "nominal", "high"), cells, strict=False))
+    else:
+        wanted = {"low": cells[0], "nominal": "", "high": cells[1]}
+    values: dict[str, float | None] = {}
+    for key, cell in wanted.items():
         try:
-            values.append(None if cell in _EMPTY_CELLS else number(cell))
+            values[key] = None if cell in _EMPTY_CELLS else number(cell)
         except Refused:
             why = "has a comma" if "," in cell else "is not a number"
             raise Refused(f"“{cell}” {why}") from None
-    low, middle, high = values[:3] if len(values) > 2 else (values[0], None, values[1])
-    if low is not None and high is not None:
-        if low >= high:
-            raise Refused("low is not below high")
-        mid = (low + high) / 2
-        if middle is not None and abs(middle - mid) > 1e-6 * abs(high - low):
-            raise Refused(
-                f"not even around its middle ({plain(low)}, {plain(middle)}, {plain(high)}), "
-                "and a part stores one tolerance"
-            )
-        band["value"] = _round(mid if middle is None else middle)
-        band["accuracy"] = {"absolute": _round((high - low) / 2)}
-    elif low is not None or high is not None:
-        end = "minimum" if low is not None else "maximum"
-        raise Refused(f"only a {end}; a part stores a middle and one tolerance")
-    elif middle is not None:
-        band["value"] = middle
-        band.pop("accuracy", None)
-    else:
+    if all(value is None for value in values.values()):
         raise Refused("no numbers")
+    new = {key: value for key, value in {**band, **values}.items() if value is not None}
+    low, high = number_of(new.get("low")), number_of(new.get("high"))
+    if low is not None and high is not None and low > high:
+        raise Refused("low is above high")
+    if values.get("low") is not None or values.get("high") is not None:
+        new.pop("accuracy", None)  # the pasted ends are the limit; a row holds one of the two
+    elif new.get("accuracy") and (low is not None or high is not None):
+        raise Refused(_TWO_LIMITS)
+    if new.get("accuracy") and number_of(new.get("nominal")) is None:
+        raise Refused(_NEEDS_NOMINAL)
+    if why := _outside(new):
+        raise Refused(why)
+    for key in (*values, "accuracy"):
+        if key in new:
+            band[key] = new[key]
+        else:
+            band.pop(key, None)
 
 
 class Editor(FileEditor):
@@ -549,71 +702,86 @@ class Editor(FileEditor):
         return rows[index]
 
     def value(self, name: str, index: int, column: str, text: str) -> str:
-        """A cell of the spec table: ``low``, ``middle``, ``high`` or ``tolerance``.
+        """A cell of the spec table: ``low``, ``nominal``, ``high`` or ``tolerance``.
         Returns what to say about it."""
         spec = self.entry("characteristics", name)
         band = self._band(spec, index)
         said = f"{name} changed"
-        if column == "middle":
-            if not text.strip():
-                raise Refused(
-                    "A spec needs a middle value. To remove the row, use its delete button."
-                )
-            band["value"] = number(text)
+        if column == "nominal":
+            if text.strip():
+                value = number(text)
+                if why := _outside({**band, "nominal": value}):
+                    raise Refused(why)
+                band["nominal"] = value
+            elif band.get("accuracy"):
+                raise Refused(_NEEDS_NOMINAL)
+            elif not any(band.get(k) is not None for k in _ROW_VALUES if k != "nominal"):
+                raise Refused(_NEEDS_VALUE)
+            else:
+                band.pop("nominal", None)
         elif column == "tolerance":
             accuracy = parse_tolerance(text)
             if accuracy is None:
                 band.pop("accuracy", None)
-                said = f"{name} has no tolerance now. The step that checks it says how it is judged"
+                said = f"{name} has no tolerance now"
             else:
+                if band.get("low") is not None or band.get("high") is not None:
+                    raise Refused(_TWO_LIMITS)
                 unit = as_map(band.get("accuracy")).get("unit")
                 band["accuracy"] = accuracy | ({"unit": unit} if unit else {})
         else:
-            said = self._end(name, band, spec, column, number(text), said)
+            self._end(band, column, text)
         self.commit(said, self.put("characteristics", {name: spec}))
         return said
 
-    def _end(
-        self,
-        name: str,
-        band: dict[str, Any],
-        spec: dict[str, Any],
-        column: str,
-        end: float | None,
-        said: str,
-    ) -> str:
-        if end is None:
-            band.pop("accuracy", None)
-            return said
-        middle = number_of(band.get("value"))
-        if middle is None:
-            raise Refused("Give the middle value first.")
-        distance = middle - end if column == "low" else end - middle
-        if distance <= 0:
-            side = "Low must be below" if column == "low" else "High must be above"
-            raise Refused(f"{side} the middle ({plain(middle)}).")
-        band["accuracy"] = {"absolute": _round(distance)}
-        low, high = window(band)
-        return (
-            f"{name} is {plain(low)} to {plain(high)}. "
-            "A part stores a middle and one tolerance, so both ends moved"
-        )
+    def _end(self, band: dict[str, Any], column: str, text: str) -> None:
+        """A typed ``low`` or ``high``, as the row's own end of the limit."""
+        if not text.strip():
+            if not any(band.get(k) is not None for k in _ROW_VALUES if k != column):
+                raise Refused(_NEEDS_VALUE)
+            band.pop(column, None)
+            return
+        if band.get("accuracy"):
+            raise Refused(f"{_TWO_LIMITS} Clear the tolerance first.")
+        end = number(text)
+        low = end if column == "low" else number_of(band.get("low"))
+        high = end if column == "high" else number_of(band.get("high"))
+        if low is not None and high is not None and low > high:
+            raise Refused(f"Low ({plain(low)}) is above high ({plain(high)}).")
+        if why := _outside({**band, column: end}):
+            raise Refused(why)
+        band[column] = end
 
     def paste(self, name: str, index: int, text: str) -> str:
-        """Rows of a datasheet (low, middle, high in columns), from the given row down.
+        """Rows of a datasheet, from the given row down. A header line says which column is
+        which; without one the columns are low, nominal, high.
 
-        A blank line and a header line take no row. Every line that is not used is named.
+        A blank line and a header line take no row. Every line that is not used is named, and
+        so is every row that loses an end or its tolerance, or no longer judges.
         """
         shown = [(r.name, r.index) for r in self.part.spec_rows()]
         at = shown.index((name, index))
         changed: dict[str, Any] = {}
-        done, left, bare, numbered = 0, [], [], False
+        done, left, numbered, middle = 0, [], False, False
+        columns: dict[str, int] = {}
+        headings = 0
+        header: list[str] = []
+        endless, bare, idle = [], [], []
         for line_number, line in enumerate(text.replace("\r", "").split("\n"), 1):
             if not line.strip():
                 continue
             cells = [cell.strip() for cell in line.split("\t")]
             numbered_line = any(_NUMBER_LIKE.fullmatch(cell) for cell in cells)
             if not numbered and not numbered_line and _HEADER_WORDS.search(line):
+                if len(cells) > 1:
+                    if untaken := next((c for c in cells if _UNTAKEN_WORDS.search(c)), None):
+                        raise Refused(
+                            f"Nothing pasted. The column “{untaken}” changes the limits and "
+                            "paste cannot take it. Copy the columns without it."
+                        )
+                    if found := _columns(cells):
+                        columns, headings = found, len(cells)
+                        header = cells
                 left.append(f"line {line_number}: a header")
                 continue
             numbered = numbered or numbered_line
@@ -625,22 +793,37 @@ class Editor(FileEditor):
             where = f"{spec_name} row {band_index + 1}" if band_index else spec_name
             spec = changed.get(spec_name) or self.entry("characteristics", spec_name)
             band = self._band(spec, band_index)
-            had_tolerance = bool(band.get("accuracy"))
+            before = dict(band)
+            unit = str(band.get("unit") or spec.get("unit") or "")
             try:
-                _take(band, cells)
+                for named in _heading_units(header, columns, unit):
+                    _check_unit(named, unit)
+                _take(band, cells, columns, unit, headings)
             except Refused as refused:
                 left.append(f"{where} (line {line_number}): {refused}")
                 continue
-            if had_tolerance and not band.get("accuracy"):
+            if any(k in before and k not in band for k in ("low", "high")):
+                endless.append(where)
+            if before.get("accuracy") and not band.get("accuracy"):
                 bare.append(where)
+            if window(before) != (None, None) and window(band) == (None, None):
+                idle.append(where)
+            middle |= not columns and len(cells) > 2 and cells[1] not in _EMPTY_CELLS
             changed[spec_name] = spec
             done += 1
         skipped = f"Left out {'; '.join(left)}" if left else ""
         if not done:
-            raise Refused(f"Nothing pasted. {skipped or 'Copy columns low, middle, high'}.")
+            raise Refused(f"Nothing pasted. {skipped or 'Copy columns low, nominal, high'}.")
         said = f"Pasted {count_text(done, 'row')}"
-        if bare:
-            said += f". No tolerance now: {', '.join(bare)}"
+        if middle:
+            said += ". No header, so the middle column was taken as nominal"
+        for note, rows in (
+            ("Low or high removed", endless),
+            ("No tolerance now", bare),
+            ("Now judges nothing", idle),
+        ):
+            if rows:
+                said += f". {note}: {', '.join(rows)}"
         said += f". {skipped}" if skipped else ""
         self.commit(said, self.put("characteristics", changed))
         if not self.said:

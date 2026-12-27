@@ -59,8 +59,7 @@ rehearsal, decided by one helper. `run_rehearsal` is set at run start, is on eve
 `test_phase`, and joins the summary keys; a rehearsal is not a yield attempt; with `development` it is
 refused. *Why:* the phase must say which policy ran, and test formats keep phase and purpose apart
 (STDF `TEST_COD`, `MODE_COD`). *Replaces "where rehearsals are saved" in Y270, "both save the run as
-`development`" in Y223, and "no new column" for this fact in phases rules 8 and 12. Not built yet:
-#313.*
+`development`" in Y223, and "no new column" for this fact in phases rules 8 and 12.*
 
 **Y251 – The launch form offers the same choices:** the profile's phase (the default), a rehearsal,
 or `development`. *Amends Y218 (37).*

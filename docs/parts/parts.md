@@ -23,7 +23,7 @@ characteristics:
     unit: V
     pin: TP_VOUT
     bands:
-      - value: 3.3
+      - nominal: 3.3
         accuracy: {pct_reading: 2}
 ```
 
@@ -106,7 +106,7 @@ characteristics:
     unit: V
     pin: TP_VOUT
     bands:
-      - value: 3.35
+      - nominal: 3.35
         accuracy: {pct_reading: 2}
 ```
 

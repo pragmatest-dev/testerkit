@@ -171,7 +171,7 @@ The fixtures a test is most likely to name:
 
 Limit resolution chain (`_resolve_measurement_limit` in `run_scope.py`):
 
-1. Explicit `limit=` (the function also has an inline `low`/`high`/`nominal` branch, but no caller reaches it)
+1. Explicit `limit=` (the function also has an inline `low`/`high`/`nominal` branch, but no caller reaches it). `verify` drops the call's limit first when a sequence or profile states one, or `null`, for the name (Y289)
 2. Merged inline-marker / sidecar / profile `limits:` entry. `resolve_limit()` (`execution/sidecar.py`) walks `bands:` in order, takes the first whose `when:` matches the active vector params, and otherwise uses the entry's own fields as the catch-all.
 3. Active part context, by measurement name (`PartContext.get_limit`)
 4. None — `measure` records unchecked; `verify` raises `MissingLimitError` unless the profile sets `verify_requires_limit: false`

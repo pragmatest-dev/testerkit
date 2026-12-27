@@ -1211,7 +1211,7 @@ def record_answer(
             measure(name, answer, unit=config.unit)
         return
     if is_number:
-        verify(name, answer, limit)
+        verify(name, answer, limit, unit=config.unit)
         return
     step = get_current_step()
     if step is not None:

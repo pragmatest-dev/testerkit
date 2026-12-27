@@ -7,7 +7,7 @@ Code:
 Decisions: none
 Claims:
 - one file in parts/ is used, else --uut-part-number: src/testerkit/pytest_plugin/helpers.py
-- exact value without tolerance and accuracy: limits/spec-limits
+- nominal without tolerance and accuracy is not judged: limits/spec-limits
 - a misspelled characteristic: src/testerkit/execution/connections.py, resolve_test_connections; testerkit validate reports OK
 - several parts and none chosen: an error before the run in development, a question first in other phases: src/testerkit/pytest_plugin/helpers.py, _choose_part, identity_prompts_allowed
 - a step without limits uses the marker: configuration/setting-precedence

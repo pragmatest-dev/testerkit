@@ -59,6 +59,15 @@ def config_error_from_validation(exc: ValidationError, path: Path | None) -> Con
             )
     first = errors[0]
     more = len(errors) - 1
+    given = first.get("input")
+    if first["type"] == "string_type" and isinstance(given, (int, float)):
+        return ConfigError(
+            problem="this is read as a number, and a text goes here"
+            + (f" (and {more} more)" if more else ""),
+            file=path,
+            field=".".join(str(part) for part in first["loc"] if part != "[key]") or None,
+            fix="put it in quotes, exactly as you wrote it",
+        )
     # Pydantic opens a validator's own message with "Value error, ", which says nothing.
     said = first["msg"].removeprefix("Value error, ")
     problem = said + (f" (and {more} more)" if more else "")

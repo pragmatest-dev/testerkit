@@ -50,14 +50,22 @@ from testerkit.execution._state import (
     get_current_site_name,
     get_current_step,
     get_current_vector,
+    get_limit_layers,
+    get_named_characteristic,
     get_removed_limits,
     names_its_connection,
+    note_measured,
     push_current_step,
     push_current_vector,
     reset_current_step,
     reset_current_vector,
 )
-from testerkit.execution.sidecar import resolve_characteristic_limit, resolve_limit
+from testerkit.execution.limits import limit_in_unit
+from testerkit.execution.sidecar import check_one_unit as check_one_unit_of
+from testerkit.execution.sidecar import (
+    resolve_characteristic_limit,
+    resolve_limit,
+)
 from testerkit.models.test_config import Limit, coerce_limit, numeric_nominal
 
 if TYPE_CHECKING:
@@ -65,6 +73,7 @@ if TYPE_CHECKING:
     from testerkit.environment import EnvironmentSnapshot
     from testerkit.execution.phase_policy import PhaseRules
     from testerkit.models.instrument import InstrumentRecord
+    from testerkit.models.test_config import FixtureConnection
 
 
 # Re-exported from the data layer — lives there to avoid importing the
@@ -271,6 +280,56 @@ def _resolve_measurement_limit(
     return resolve_characteristic_limit(get_active_part_context(), name, get_active_vector_params())
 
 
+def check_one_unit(name: str, unit: str | None, value: Any, resolved: Limit) -> None:
+    """The one-unit check of the running test's limits and part, for `verify` and `measure`.
+
+    `resolved` is the limit about to judge, which a function or the call may have built.
+    """
+    context = get_active_part_context()
+    cfg = get_active_limits().get(name)
+    check_one_unit_of(
+        name,
+        unit,
+        value,
+        (*get_limit_layers().get(name, ()), *(() if cfg is None else (cfg,)), resolved),
+        part=None if context is None else context.part,
+        params=get_active_vector_params(),
+        test_char=get_active_characteristic(),
+        named_char=_characteristic_of_the_reading(),
+    )
+
+
+def _characteristic_of_the_reading() -> str | None:
+    """The characteristic whose unit the reading is in: the named one, and with ``connection=``
+    only when the call itself names it or it is measured at that connection."""
+    named = get_named_characteristic()
+    if not names_its_connection():
+        return named
+    given = characteristic_taken_as_given()
+    return given or (None if named is None or _elsewhere(named) else named)
+
+
+def _elsewhere(characteristic: str) -> tuple[FixtureConnection, str, str] | None:
+    """When *characteristic* is not on the active connection: that connection, its place on the
+    part, and where the characteristic is. ``None`` when it is there or nothing can tell."""
+    connection, spec = get_active_connection(), get_active_part_context()
+    if connection is None or spec is None:
+        return None
+    owner, pins = spec.part.characteristics.get(characteristic), spec.part.pins
+    place = connection.uut_pin or connection.net
+    if owner is None or place is None:
+        return None
+    group = spec.part.signal_groups.get(owner.signal_group) if owner.signal_group else None
+    own = owner.resolved_pins or ([signal.pin for signal in group.signals] if group else [])
+    if place in own:
+        return None
+    # Pins on one net are one place, and a connection may name only its net.
+    here = {connection.net, pins[place].net if place in pins else None} - {None}
+    if owner.net in here or any(pin in pins and pins[pin].net in here for pin in own):
+        return None
+    return connection, place, f"pin {', '.join(own)}" if own else f"net {owner.net}"
+
+
 def _refuse_another_pin(name: str, characteristic: str | None) -> None:
     """Stop a reading whose characteristic is not on the connection the test's loop is at.
 
@@ -279,24 +338,12 @@ def _refuse_another_pin(name: str, characteristic: str | None) -> None:
     test names itself (``verify(..., characteristic=)``, ``for_characteristic``) is taken as given
     when it is the limit's own.
     """
-    if characteristic == characteristic_taken_as_given():
+    if characteristic is None or characteristic == characteristic_taken_as_given():
         return
-    connection, spec = get_active_connection(), get_active_part_context()
-    if connection is None or spec is None or characteristic is None:
+    found = _elsewhere(characteristic)
+    if found is None:
         return
-    owner, pins = spec.part.characteristics.get(characteristic), spec.part.pins
-    place = connection.uut_pin or connection.net
-    if owner is None or place is None:
-        return
-    group = spec.part.signal_groups.get(owner.signal_group) if owner.signal_group else None
-    own = owner.resolved_pins or ([signal.pin for signal in group.signals] if group else [])
-    if place in own:
-        return
-    # Pins on one net are one place, and a connection may name only its net.
-    here = {connection.net, pins[place].net if place in pins else None} - {None}
-    if owner.net in here or any(pin in pins and pins[pin].net in here for pin in own):
-        return
-    where = f"pin {', '.join(own)}" if own else f"net {owner.net}"
+    connection, place, where = found
     if names_its_connection():
         at = f"but `connection=` names {connection.name!r}, on {place}"
         fix = f"name the connection at {where}, or leave this limit's measurement off it"
@@ -1368,6 +1415,8 @@ class RunScope:
         """
         # Accept dict literals at the call site (shared with ``verify``).
         limit_obj = coerce_limit(limit)
+        if unit is None and limit_obj is not None:
+            unit = limit_obj.unit or None
         resolved_limit = None
         if refused is None:
             try:
@@ -1381,8 +1430,11 @@ class RunScope:
                     limit=limit_obj,
                     unit=None,
                 )
+                if resolved_limit is not None:
+                    check_one_unit(name, unit, value, resolved_limit)
+                    resolved_limit = limit_in_unit(resolved_limit, unit)
             except ConfigError as exc:
-                refused = exc
+                resolved_limit, refused = None, exc
         if refused is not None:
             outcome = Outcome.ERRORED
 
@@ -1396,6 +1448,7 @@ class RunScope:
 
         # Dedup check against per-step seen_names
         self._guard_duplicate(name, allow_repeat)
+        note_measured(name)
 
         # Extract limit fields for the Measurement row
         limit_low: float | None = None

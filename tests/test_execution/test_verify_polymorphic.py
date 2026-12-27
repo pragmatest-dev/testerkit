@@ -242,9 +242,9 @@ class TestVerifyMeasureUnit:
     """``unit=`` stamps the measurement's engineering unit.
 
     Rule: unit from ``unit=`` OR from ``Limit(unit=)``. If both are
-    provided and they differ, ``verify`` raises ``ValueError`` immediately
-    (fail-loud-on-unit-conflict — consistent with channels store pattern).
-    If only one is provided, that one wins. If neither, unit stays None.
+    provided and differ only in the prefix, the limit is converted to the unit of
+    ``unit=``; if they do not convert, ``verify`` raises after saving the reading
+    (Y306). If only one is provided, that one wins. If neither, unit stays None.
     """
 
     def test_verify_unit_kwarg_sets_measurement_unit(self, session: Any) -> None:
@@ -253,9 +253,13 @@ class TestVerifyMeasureUnit:
         assert m.unit == "V"
 
     def test_verify_unit_conflict_raises(self, session: Any) -> None:
-        """Both unit= and Limit(unit=) provided and they differ → ValueError."""
-        with pytest.raises(ValueError, match="conflicts"):
-            session.ctx.verify("vout", 3.3, {"low": 3.0, "high": 3.6, "unit": "mV"}, unit="V")
+        """unit= and Limit(unit=) that do not convert → ValueError."""
+        with pytest.raises(ValueError, match="does not convert"):
+            session.ctx.verify("vout", 3.3, {"low": 3.0, "high": 3.6, "unit": "A"}, unit="V")
+
+    def test_a_limit_in_another_prefix_is_converted(self, session: Any) -> None:
+        m = session.ctx.verify("vout", 3.3, {"low": 3000, "high": 3600, "unit": "mV"}, unit="V")
+        assert (m.unit, m.limit_low, m.limit_high) == ("V", 3.0, 3.6)
 
     def test_verify_unit_agrees_no_raise(self, session: Any) -> None:
         """Both unit= and Limit(unit=) provided and they agree → no raise."""
@@ -278,11 +282,11 @@ class TestVerifyMeasureUnit:
         assert m.unit == "V"
 
     def test_top_level_verify_unit_conflict_raises(self, session: Any) -> None:
-        """Top-level verify raises ValueError on unit conflict."""
+        """Top-level verify raises ValueError on units that do not convert."""
         from testerkit.execution.verify import _perform_verify
 
-        with pytest.raises(ValueError, match="conflicts"):
-            _perform_verify("rail", 5.0, Limit(low=4.75, high=5.25, unit="mV"), unit="V")
+        with pytest.raises(ValueError, match="does not convert"):
+            _perform_verify("rail", 5.0, Limit(low=4.75, high=5.25, unit="A"), unit="V")
 
     def test_top_level_measure_forwards_unit(self, session: Any) -> None:
         """Top-level testerkit.measure forwards unit= to the Context."""
@@ -334,7 +338,8 @@ class TestObserveChannelUnit:
 
 
 class TestLimitUnit:
-    """A limit's unit is optional, and an unknown unit in test code only warns."""
+    """A limit's unit is optional; an unknown unit in test code warns, and beside a limit
+    ends the step as an error."""
 
     @pytest.mark.parametrize("limit", [{"low": 0, "high": 2}, Limit(low=0, high=2)])
     def test_a_limit_without_a_unit_judges(self, session: Any, limit: Any) -> None:
@@ -353,5 +358,11 @@ class TestLimitUnit:
         self, session: Any, verb: str
     ) -> None:
         with pytest.warns(ConfigWarning, match=f"{verb}.*unknown unit 'banana'") as caught:
-            m = getattr(session.ctx, verb)("v1", 1.0, {"low": 0, "high": 2, "unit": "banana"})
-        assert (m.unit, caught[0].filename) == ("banana", __file__)
+            with pytest.raises(ValueError, match="unknown unit"):
+                getattr(session.ctx, verb)("v1", 1.0, {"low": 0, "high": 2, "unit": "banana"})
+        assert caught[0].filename == __file__
+
+    def test_an_unknown_unit_without_a_limit_is_only_recorded(self, session: Any) -> None:
+        with pytest.warns(ConfigWarning, match="measure.*unknown unit 'banana'"):
+            m = session.ctx.measure("v2", 1.0, unit="banana")
+        assert (m.unit, m.outcome) == ("banana", Outcome.DONE)

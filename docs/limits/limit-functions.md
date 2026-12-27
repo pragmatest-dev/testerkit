@@ -51,9 +51,8 @@ TesterKit calls the function for each reading, with one argument, the test's [co
 
 The function returns a `Limit`, with `low`, `high`, `nominal`, `comparator` and `unit` as in [Limits](limits.md).
 
-- **State the whole limit in the function.** A `unit` or `comparator` beside `callable` is ignored.
-- **With `low`, `high` or `nominal` beside `callable`, the function isn't called.** The stated values are the limit.
-- **A [guardband](guardbands.md) beside `callable` is applied** to the limit the function returns. If that limit has one end, as here, the function must also return `comparator="LE"` or `"GE"`; without it, the guardband is ignored.
+- **State the whole limit in the function.** `low`, `high`, `nominal`, a tolerance, `comparator` or `characteristic` beside `callable` is refused before the first test, and by `testerkit validate`. A `unit` beside `callable` is refused too. With [bands](bands.md), the values outside them may state a `comparator`, `characteristic` or tolerance for the bands that don't call a function.
+- **A [guardband](guardbands.md) beside `callable` is applied** to the limit the function returns.
 - **If the function returns `None`, there is no limit,** and the reading is [treated as unjudged](limits.md#unjudged-readings).
 
 `testerkit validate` finds a misspelled function name, if [it can tell which file the module is](../configuration/validation.md):
@@ -80,10 +79,48 @@ A function is the better choice when the formula needs more than one line, stand
 
 **The text runs as code.** Use it only in files you trust. A [launch request](../runs/launch-requests.md) that brings its own sequence or profile can't contain it, only the name of a function.
 
+## Earlier readings
+
+A limit can depend on what the test read before, such as a rail under load that may sit up to 0.1 V below its no-load voltage. The test records the first reading with `observe`:
+
+```python
+# tests/test_rail.py
+def test_load_drop(verify, observe, dmm) -> None:
+    observe("v_no_load", dmm.measure_dc_voltage())
+    # switch your load on here
+    verify("v_loaded", dmm.measure_dc_voltage())
+```
+
+The function reads it from the context:
+
+```python
+# limits.py
+from testerkit import Limit
+
+
+def load_drop_limit(context) -> Limit:
+    """Allow the loaded rail up to 0.1 V below the no-load voltage."""
+    no_load = context.get_observation("v_no_load")
+    return Limit(low=no_load - 0.1, high=no_load, unit="V")
+```
+
+```yaml
+# sequences/rail.yaml
+steps:
+  - name: load_drop
+    test: tests/test_rail.py::test_load_drop
+    limits:
+      v_loaded: {callable: "limits.load_drop_limit"}
+```
+
+With a no-load reading of 3.31 V, the saved limit is 3.21 to 3.31 V. A measured value is an [output](../tests/inputs-and-outputs.md), not an input, so it is read with `get_observation`, not `get_param`.
+
+Write it this way, not as a calculation in `limit=` of the `verify` call: a sequence or a profile can then change it like any other limit.
+
 ## Use cases
 
 - **A limit calculated from a condition,** as above.
-- **A limit that depends on an earlier value.** If the test measures the input voltage and records it with `observe("vin_actual", ...)`, the function reads it with `context.get_observation("vin_actual")`. A band can't. A measured value is an [output](../tests/inputs-and-outputs.md), not an input: it differs a little in every run.
+- **A limit that depends on an [earlier reading](#earlier-readings).** A band can't.
 
 For a percentage around a fixed value, a [tolerance](tolerances.md) needs no code.
 

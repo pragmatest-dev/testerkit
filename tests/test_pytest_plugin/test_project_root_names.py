@@ -32,7 +32,7 @@ _PART = textwrap.dedent(
         unit: rpm
         pin: SPEED
         bands:
-          - value: 3000
+          - nominal: 3000
     pins:
       SPEED:
         designator: J1.1

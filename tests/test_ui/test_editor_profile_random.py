@@ -151,7 +151,7 @@ name: Buck
 pins:
   TP: {designator: TP1, net: VOUT, type: signal}
 characteristics:
-  rail_3v3: {function: dc_voltage, direction: output, unit: V, pin: TP, bands: [{value: 3.3}]}
+  rail_3v3: {function: dc_voltage, direction: output, unit: V, pin: TP, bands: [{nominal: 3.3}]}
 """
 
 
@@ -244,7 +244,7 @@ def _same_as_layer(ws: Workspace, shown: data.Sequence, profile: str) -> None:
             if name in given:
                 assert _dumped(layers[-1][1]) == _dumped(given[name]), said
             else:
-                assert layers[-1][0] == "test", said
+                assert layers[-1][0] in ("test", "call"), said
         if "sweeps" in step.model_fields_set:
             page = [list(layer) for layer in sweeps.place(shown, step.name).layers]
             assert page == [list(layer.root) for layer in step.sweeps], ws.text("profile", profile)

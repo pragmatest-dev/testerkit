@@ -38,14 +38,14 @@ _PART = textwrap.dedent(
         unit: V
         pin: TP_VOUT
         bands:
-          - value: 3.3
+          - nominal: 3.3
       v_aux:
         function: dc_voltage
         direction: output
         unit: V
         pin: TP_AUX
         bands:
-          - value: 5.0
+          - nominal: 5.0
     pins:
       TP_VOUT:
         designator: TP1

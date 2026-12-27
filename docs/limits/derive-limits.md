@@ -21,7 +21,7 @@ characteristics:
     unit: V
     pin: TP_VOUT
     bands:
-      - value: 3.3
+      - nominal: 3.3
 ```
 
 The name to link to is `rail_3v3`.
@@ -56,13 +56,13 @@ def test_rail_within_spec(verify, powered_psu, dmm) -> None:
     verify("v_rail", dmm.measure_dc_voltage())
 ```
 
-The `verify` call must have no `limit=`, because [that one would apply](../configuration/setting-precedence.md).
+The step's limit replaces a `limit=` in the `verify` call, so the number in the test no longer applies. A limit that depends on an earlier reading comes from a [limit function](limit-functions.md#earlier-readings), not from a calculation in the call.
 
-Don't leave the tolerance out, unless the part states an `accuracy` for the value. Without either, only exactly 3.3 V passes.
+Don't leave the tolerance out here. Without one, the band itself is the limit: its `low` and `high`, or `nominal` ± `accuracy`. This band has only `nominal`, so the reading [isn't judged](limits.md#unjudged-readings).
 
 ## Marker form
 
-Without a sequence, write the same link above the test. It also applies to a step that states no limit:
+Without a sequence, write the same link above the test. It also applies to a step that states no limit. The `verify` call must have no `limit=`, because [that one applies over the marker](../configuration/setting-precedence.md):
 
 ```python
 # tests/test_rail.py

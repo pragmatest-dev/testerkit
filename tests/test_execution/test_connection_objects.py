@@ -208,7 +208,7 @@ def test_connection_objects(pytester: pytest.Pytester) -> None:
                 unit: V
                 pin: VOUT
                 bands:
-                  - {value: 3.3}
+                  - {nominal: 3.3}
         """,
         "fixtures/board.yaml": """
             connections:
@@ -419,7 +419,7 @@ def test_no_fixture_file(pytester: pytest.Pytester) -> None:
                     unit: V
                     pin: VOUT
                     bands:
-                      - {value: 3.3}
+                      - {nominal: 3.3}
             """,
         },
     )

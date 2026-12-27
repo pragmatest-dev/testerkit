@@ -42,6 +42,7 @@ from testerkit.execution._state import (
     get_current_run_scope,
     get_current_step,
     get_current_vector,
+    get_named_characteristic,
     no_active_resource_error,
     push_current_context,
     push_current_step,
@@ -53,8 +54,13 @@ from testerkit.execution._state import (
     set_current_run_scope,
 )
 from testerkit.execution.connections import Connection
+from testerkit.execution.limits import check_limit_can_judge, limit_in_unit
 from testerkit.execution.run_scope import _auto_traceability, _resolve_measurement_limit
-from testerkit.execution.sidecar import resolve_characteristic_limit, resolve_limit_config
+from testerkit.execution.sidecar import (
+    check_one_unit,
+    resolve_characteristic_limit,
+    resolve_limit_config,
+)
 from testerkit.execution.step_timeout import StepTimeout
 from testerkit.execution.vectors import Vector, expand_vectors
 from testerkit.execution.verify import (
@@ -1660,6 +1666,17 @@ class TestHarness:
             self._current_vector.params() if self._current_vector else {},
         )
 
+    def _limit_layers(self, name: str, limit: Limit | None) -> list[Limit | MeasurementLimitConfig]:
+        """What this harness states for the limit of `name`, the weakest first: its own limits,
+        the vector's and the call's."""
+        vector = self._current_vector.get("_limits", {}) if self._current_vector else {}
+        stated = (self._limits.get(name), vector.get(name), limit)
+        return [
+            MeasurementLimitConfig.model_validate(entry) if isinstance(entry, dict) else entry
+            for entry in stated
+            if entry is not None
+        ]
+
     def _resolve_limit_config(self, config: MeasurementLimitConfig, name: str) -> Limit | None:
         """Resolve a MeasurementLimitConfig to a Limit with the shared resolver."""
         return resolve_limit_config(
@@ -1700,11 +1717,25 @@ class TestHarness:
 
         # Resolve limit
         resolved_limit, refused = limit, None
-        if resolved_limit is None:
-            try:
+        try:
+            if resolved_limit is None:
                 resolved_limit = self._resolve_limit(name)
-            except ConfigError as exc:
-                refused = exc  # the reading is recorded first
+            else:
+                check_limit_can_judge(resolved_limit, f"the limit of measure({name!r}, ...)")
+            if resolved_limit is not None:
+                check_one_unit(
+                    name,
+                    unit or (limit.unit if limit else None),
+                    value,
+                    [*self._limit_layers(name, limit), resolved_limit],
+                    part=self._part_context.part if self._part_context else None,
+                    params=self._current_vector.params() if self._current_vector else {},
+                    test_char=get_active_characteristic(),
+                    named_char=get_named_characteristic(),
+                )
+                resolved_limit = limit_in_unit(resolved_limit, unit)
+        except ConfigError as exc:
+            resolved_limit, refused = None, exc  # the reading is recorded first
 
         # Resolve channel traceability from PartContext if not provided
         resolved_uut_pin = uut_pin

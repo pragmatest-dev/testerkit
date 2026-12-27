@@ -58,7 +58,7 @@ Saves a number as a [measurement](../tests/measurements.md) and compares it with
 | `limit` | a [`Limit`](python-types.md#limit) or a dictionary with the same keys. Left out, the limit is looked up by name; see [Limits](../limits/limits.md) |
 | `characteristic` | the [characteristic](../parts/characteristics.md) this reading belongs to |
 | `namespace` | a prefix: `namespace="psu"` saves `v_rail` as `psu.v_rail` |
-| `unit` | the unit, if the limit has none |
+| `unit` | the reading's unit; a limit that differs only in the prefix is converted to it. See [Units](../limits/units.md) |
 | `connection` | the [connection](pytest-fixtures.md#connection) the reading was taken at, from `pins[...]`, `connections[...]` or a loop. The reading is saved with its pin, instrument and channel. In a loop, the loop's connection is used unless this names another. A limit from the part is only taken at its own pin |
 
 Returns the saved measurement, with `name`, `value`, `unit`, `outcome` and the limit's fields.
@@ -68,7 +68,7 @@ Returns the saved measurement, with `name`, `value`, `unit`, `outcome` and the l
 | `LimitFailure` | the value is outside the limit; it is an `AssertionError` | `a = 3.5 V fails limit 3.2 ≤ a ≤ 3.4 V` |
 | `EmptyReading` | the value is `None` | `verify('b', ...) got no value (None), so nothing could be judged. ...` |
 | `TypeError` | the value is text or a list | `verify('c', ...): verify takes a number, not text ('2.1'). ...` |
-| `ValueError` | two different units | `verify('e'): unit='mV' conflicts with Limit(unit='V'). Pass unit= to only one.` |
+| `ConfigError` | two units that don't convert, or an unknown unit beside a limit | `the reading is in A and its limit is in V, which does not convert to it` |
 | `DuplicateMeasurementError` | the name is already saved in this vector | `Measurement 'a' already recorded in step 'test_errors'. ...` |
 | `ConfigError` | no limit, in a phase that [requires one](../profiles/policies.md) | `verify('v_rail', ...) has no limit, and phase ...` |
 

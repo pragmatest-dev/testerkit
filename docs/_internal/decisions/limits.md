@@ -26,12 +26,11 @@ no name of its own; the name is the measurement's. A shared limit at the top of 
 sequence, and a step that was skipped or stopped early, give none. *Why (owner):* "we aren't preventing
 all mistakes... we're giving tools to get testing done"; a test may take a measurement only sometimes.
 A policy that a step's limits must be used is left for later, because steps that run a sequence make it
-complicated. *Not built yet: #98.*
-
+complicated.
 **Y289 – A limit in the `verify` call is a default, like every other setting in the code.** A sequence
 or profile that sets a limit for the same measurement replaces it, and `null` there removes it. A limit that
 depends on an earlier reading is a function that reads the value from the context, not a limit
-calculated in the call. *Why (owner):* it "is the order for all settings" (Y79). *Not built yet: #99.*
+calculated in the call. *Why (owner):* it "is the order for all settings" (Y79).
 
 **Y124 – A `verify` without a limit: the phase decides.** Required: the step errors. Not required:
 recorded, with one warning. A limit written as `null` always means "record, do not judge".
@@ -47,7 +46,7 @@ comparator is written: `{high: 5, guardband_pct: 20}` accepts up to 4. With two 
 distance and half of it comes off each end; an amount comes off each end whole. *Why:* a dropped margin
 passes units that should fail, and conformity guides subtract the measurement uncertainty, an amount,
 from a one-sided limit (UKAS LAB 48, Sandia SAND2021-8069); a factor on the limit is in use too
-(NASA-HDBK-8739.19-4, 5.3.2). *Completes Y82. Not built yet: #87.*
+(NASA-HDBK-8739.19-4, 5.3.2). *Completes Y82.*
 
 **Y291 – A band in a part file takes `low`, `high`, `nominal` and `typical`, each copied from the
 datasheet's column of that name.** `low` and `high` become the limit. `nominal` is the target and replaces
@@ -55,8 +54,7 @@ datasheet's column of that name.** `low` and `high` become the limit. `nominal` 
 is derived from it. `qualifier` goes away in part files: the four names say it, and with it a band could
 contradict itself. In instrument files, `value` and `qualifier` stay. *Why:* only minimum and maximum are guaranteed;
 nominal (the design target) and typical (what most units show) are different things, and which one a
-datasheet prints varies by maker and table. The number was already saved as `nominal`. *Completes Y230.
-Not built yet: #89.*
+datasheet prints varies by maker and table. The number was already saved as `nominal`. *Completes Y230.*
 
 **Y164 – A one-sided check on a part's spec uses the matching edge.** `LE` on 3.3 V ±2 % checks
 ≤ 3.366 V.
@@ -67,7 +65,7 @@ unit; the reading is saved as the test gave it, also when the units don't fit. A
 the other's. The unit in the `verify` call stays the reading's unit when a file replaces the limit (Y289).
 If the call states none and the limits for it state two different units, it is an error. *Why:* comparing
 the bare numbers passes 60 mV on a limit of 50 mV, and refusing what can be calculated exactly would stop
-good tests. *Says for readings what Y25 said for conditions. Not built yet: #88, #91, #99, #265.*
+good tests. *Says for readings what Y25 said for conditions.*
 
 **Y72 – An unknown unit in a file is an error at load,** never during the run.
 
@@ -92,7 +90,7 @@ written. *Why:* a gap in the spec must not pass a unit.
 
 **Y307 – A band that states one end keeps the other from the values above it, also when that end follows
 from a nominal and a tolerance.** With 3.3 V ±1 % above, a band with only `high: 3.5` accepts 3.267 to 3.5 V.
-*Why:* a band states only what differs (Y23), and a lost end passes a dead rail. *Not built yet: #90.*
+*Why:* a band states only what differs (Y23), and a lost end passes a dead rail.
 
 **Y168, Y22 – Condition names are free and must match exactly.** No built-in list and no synonyms;
 a name that nothing supplies is an error. *Why:* TesterKit cannot know everyone's names, but a

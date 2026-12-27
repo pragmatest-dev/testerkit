@@ -40,14 +40,14 @@ def _write_part(pytester: pytest.Pytester) -> None:
                 unit: V
                 pin: TP_VOUT
                 bands:
-                  - value: 3.3
+                  - nominal: 3.3
               dropout:
                 function: dc_voltage
                 direction: output
                 unit: V
                 pins: [TP_VIN, TP_VOUT]
                 bands:
-                  - value: 1.1
+                  - nominal: 1.1
             pins:
               TP_VIN:
                 designator: TP1
@@ -324,14 +324,14 @@ def _write_two_char_part(pytester: pytest.Pytester) -> None:
                 unit: V
                 pin: TP_VOUT
                 bands:
-                  - value: 3.3
+                  - nominal: 3.3
               idle_current:
                 function: dc_current
                 direction: input
                 unit: A
                 pin: TP_VIN
                 bands:
-                  - value: 0.05
+                  - nominal: 0.05
             pins:
               TP_VIN:
                 designator: TP1
@@ -612,14 +612,14 @@ def test_per_function_matching_routes_to_correct_connection(
                 unit: V
                 pin: TP_VOUT
                 bands:
-                  - value: 3.3
+                  - nominal: 3.3
               rail_3v3_ripple:
                 function: ac_voltage
                 direction: output
                 unit: V
                 pin: TP_VOUT
                 bands:
-                  - value: 0.05
+                  - nominal: 0.05
             pins:
               TP_VOUT:
                 designator: TP1
@@ -697,7 +697,7 @@ def test_function_unset_connection_is_fallback(
                 unit: V
                 pin: TP_VOUT
                 bands:
-                  - value: 3.3
+                  - nominal: 3.3
             pins:
               TP_VOUT:
                 designator: TP1
@@ -858,8 +858,10 @@ def test_a_pin_two_characteristics_share_is_visited_for_each(pytester: pytest.Py
     _write_fixture(pytester)
     part = pytester.path / "parts" / "mini.yaml"
     more = """characteristics:
-  dropout: {function: dc_voltage, direction: output, unit: V, pin: TP_VOUT, bands: [{value: 0.18}]}
-  noise: {function: dc_voltage, direction: output, unit: V, net: VOUT_3V3, bands: [{value: 0.05}]}
+  dropout: {function: dc_voltage, direction: output, unit: V, pin: TP_VOUT,
+            bands: [{nominal: 0.18}]}
+  noise: {function: dc_voltage, direction: output, unit: V, net: VOUT_3V3,
+          bands: [{nominal: 0.05}]}
 """
     part.write_text(part.read_text().replace("characteristics:\n", more))
     pytester.makepyfile(

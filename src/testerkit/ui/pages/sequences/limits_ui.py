@@ -172,7 +172,7 @@ class LimitsPage(EditorPage):
                     field.set_value(values[column])
                     none = column != "unit" and m.side("") == "none"
                     field.set_placeholder("none" if none else "")
-                    field.set_needed(m.bad and column != "unit")
+                    field.set_needed(bool(m.unit_missing) if column == "unit" else m.bad)
                 else:
                     value = values[column]
                     holder.default_slot.children[0].set_text(  # type: ignore[attr-defined]
@@ -259,7 +259,7 @@ class LimitsPage(EditorPage):
                 if self.layer and m.own:
                     line.classes("tk-stated").mark(f"{m.name} name")
                     self._profile_was(step, m)
-                if m.form not in ("call", "text") or m.shown_form != m.form:
+                if m.form != "text" or m.shown_form != m.form:
                     self._form_choice(step, m)
             if m.shown_form == "part":
                 self._part_fields(step, m)
@@ -364,13 +364,14 @@ class LimitsPage(EditorPage):
         return field
 
     def _unit_field(self, step: str, m: data.Measure) -> None:
-        self._field(
+        field = self._field(
             "Unit",
             m,
             m.unit,
             lambda text: self._value(step, m.name, "unit", text),
             suggest=UNITS,
         )
+        field.set_needed(bool(m.unit_missing))
 
     def _range_fields(self, step: str, m: data.Measure) -> None:
         values = {"low": m.low, "high": m.high} if m.form == "range" or m.typed else {}

@@ -43,15 +43,15 @@ characteristics:
     unit: V
     pin: VOUT
     bands:
-      - value: 3.3
+      - nominal: 3.3
         accuracy: {pct_reading: 2}
         when:
           temperature: {low: 0, high: 50, unit: degC, comparator: GELT}
-      - value: 3.3
+      - nominal: 3.3
         accuracy: {pct_reading: 10}
         when:
           temperature: {low: 50, high: 100, unit: degC}
-      - value: 3.3
+      - nominal: 3.3
         accuracy: {pct_reading: 1}
         when:
           temperature: {low: -40, high: 0, unit: degC, comparator: GELT}
@@ -101,9 +101,9 @@ def test_each_reading_is_on_the_row_a_run_would_take(tmp_path: Path) -> None:
         _reading(3.0, temperature="hot"),
     ]
     assert data.readings_by_row(_spec(ws), taken) == {0: [3.31], 1: [3.5], 2: [3.35]}
-    unconditional = {"bands": [{"value": 1}]}
+    unconditional = {"bands": [{"nominal": 1}]}
     assert data.readings_by_row(unconditional, [_reading(1.0, load=2)]) == {0: [1.0]}
-    twice = {"bands": [{"value": 1}, {"value": 2}]}  # a run does not load such a part
+    twice = {"bands": [{"nominal": 1}, {"nominal": 2}]}  # a run does not load such a part
     assert data.readings_by_row(twice, [_reading(1.0)]) == {}
 
     page = editor.PartEditorPage("board", tmp_path, "", "")
@@ -178,7 +178,7 @@ def test_a_save_writes_what_there_was_when_it_started(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ws = _board(tmp_path)
-    _editor(ws).value("rail", 0, "middle", "3.4")
+    _editor(ws).value("rail", 0, "nominal", "3.4")
     validate = editing.validate_project
     meanwhile = [True]
 
@@ -205,27 +205,114 @@ def test_pasted_lines_that_are_not_used_are_named(tmp_path: Path) -> None:
     def paste(text: str) -> str:
         return _editor(ws).paste("rail", 0, text)
 
-    said = paste("Min\tTyp\tMax\n3\t3.3\t3.6\n\n\t5\t6\n1\t\t2\n7\t8\t9")
-    assert said.startswith("Pasted 2 rows. ")
+    said = paste("Min\tTyp\tMax\n3\t3.3\t3.6\n\n\t5\t6\n3\t\t4\n7\t8\t9")
+    assert said.startswith("Pasted 3 rows. No tolerance now: rail")
     assert "line 1: a header" in said
-    assert "rail row 2 (line 4): only a maximum" in said
     assert "line 6: no row is left for it" in said
     rows = _rows(ws)
     assert (rows["rail", 0].low, rows["rail", 0].high) == (3.0, 3.6)
-    assert (rows["rail", 1].low, rows["rail", 1].high) == (2.97, 3.63)  # kept
-    assert (rows["rail", 2].low, rows["rail", 2].high) == (1.0, 2.0)
+    assert (rows["rail", 1].low, rows["rail", 1].nominal, rows["rail", 1].high) == (None, 3.3, 6)
+    assert (rows["rail", 2].low, rows["rail", 2].high) == (3.0, 4.0)
 
-    with pytest.raises(data.Refused, match=r"rail \(line 1\): only a maximum"):
-        paste("\t5\t6")  # an empty minimum in the first line
     with pytest.raises(data.Refused, match=r"rail \(line 1\): “4,900” has a comma"):
         paste("4,900\t5,000\t5,100")
     assert _rows(ws)["rail", 0].low == 3.0
-    assert "No tolerance now: rail" in paste("\t3.3\t")
     for text in ("1,200", "1,5"):
         with pytest.raises(data.Refused, match="has a comma"):
-            _editor(ws).value("rail", 1, "middle", text)
+            _editor(ws).value("rail", 1, "nominal", text)
     with pytest.raises(data.Refused, match="has a comma"):
         data.parse_tolerance("1,5%")
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("Min\tTyp\tMax\tUnit\n-\t2\t5\tuA", "“uA” and the spec's unit is V"),
+        ("-\t2\t5\tuA", "“uA” and the spec's unit is V"),
+        ("1\t2\t5\t7", "more cells than low, nominal, high"),
+        ("Min\tMax\n1\t5\tmV", "“mV” and the spec's unit is V"),
+        ("Min (mV)\tMax (mV)\n1\t5", "“mV” and the spec's unit is V"),
+        ("Min\tMax [mV]\n1\t5", "“mV” and the spec's unit is V"),
+    ],
+)
+def test_a_pasted_cell_is_never_dropped(tmp_path: Path, text: str, reason: str) -> None:
+    ws = _board(tmp_path)
+    before = _rows(ws)["rail", 0]
+
+    with pytest.raises(data.Refused, match=reason):
+        _editor(ws).paste("rail", 0, text)
+
+    assert _rows(ws)["rail", 0] == before
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Min\tTyp\tMax\tUnit\n3\t3.3\t3.6\tV",
+        "3\t3.3\t3.6\tV",
+        "Min (V)\tTyp (25 °C)\tMax [V]\n3\t3.3\t3.6",
+    ],
+)
+def test_the_specs_own_unit_is_accepted(tmp_path: Path, text: str) -> None:
+    ws = _board(tmp_path)
+
+    _editor(ws).paste("rail", 0, text)
+
+    assert (_rows(ws)["rail", 0].low, _rows(ws)["rail", 0].high) == (3.0, 3.6)
+
+
+@pytest.mark.parametrize(
+    ("header", "named"),
+    [
+        ("Min mV\tMax mV", "mV"),
+        ("Min, mV\tMax, mV", "mV"),
+        ("Min (mV, 25°C)\tMax (mV, 25°C)", "mV"),
+        ("Unit (mV)\tMin\tMax", "mV"),
+        ("Parameter [mV]\tMin\tMax", "mV"),
+        ("Min in mV\tMax", "in"),
+    ],
+)
+def test_a_heading_with_another_unit_is_refused(tmp_path: Path, header: str, named: str) -> None:
+    ws = _board(tmp_path)
+    before = _rows(ws)["rail", 0]
+    cells = "\t".join(["x"] * (header.count("\t") - 1) + ["3200", "3400"])
+
+    with pytest.raises(data.Refused, match=f"“{named}”"):
+        _editor(ws).paste("rail", 0, f"{header}\n{cells}")
+
+    assert _rows(ws)["rail", 0] == before
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "Minimum V\tMaximum, V",
+        "Min. value (25°C, note 1)\tMax limit (V, 25 °C)",
+        "Min (@ 25°C)\tMax [V]",
+    ],
+)
+def test_a_heading_that_only_repeats_the_unit_is_taken(tmp_path: Path, header: str) -> None:
+    ws = _board(tmp_path)
+
+    _editor(ws).paste("rail", 0, f"{header}\n3\t3.6")
+
+    assert (_rows(ws)["rail", 0].low, _rows(ws)["rail", 0].high) == (3.0, 3.6)
+
+
+@pytest.mark.parametrize("header", ["Min\tMin\tMax", "Min\tMax\tMaximum at 85"])
+def test_two_columns_for_one_value_are_refused(tmp_path: Path, header: str) -> None:
+    ws = _board(tmp_path)
+
+    with pytest.raises(data.Refused, match="two columns"):
+        _editor(ws).paste("rail", 0, f"{header}\n3\t3.1\t3.6")
+
+
+@pytest.mark.parametrize("heading", ["Tolerance", "Accuracy", "±"])
+def test_a_column_paste_cannot_take_stops_it(tmp_path: Path, heading: str) -> None:
+    ws = _board(tmp_path)
+
+    with pytest.raises(data.Refused, match=f"column “{heading}”"):
+        _editor(ws).paste("rail", 0, f"Nom\t{heading}\n3.3\t1%")
 
 
 # -- 6: rows that touch ---------------------------------------------------------
@@ -235,9 +322,9 @@ def _two_rows(first: str, second: str) -> str:
     return (
         "name: B\npins:\n  P: {designator: J1}\ncharacteristics:\n  rail:\n"
         "    function: dc_voltage\n    direction: output\n    unit: V\n    pin: P\n    bands:\n"
-        "      - value: 1\n        when:\n"
+        "      - nominal: 1\n        when:\n"
         f"          temperature: {{low: 0, high: 50, unit: degC{first}}}\n"
-        "      - value: 2\n        when:\n"
+        "      - nominal: 2\n        when:\n"
         f"          temperature: {{low: 50, high: 100, unit: degC{second}}}\n"
     )
 
@@ -276,7 +363,7 @@ def test_a_pin_named_by_a_range_or_a_child_bus_is_in_use(tmp_path: Path) -> None
     base = (
         "name: B\npins:\n  G0: {designator: J1}\n  G1: {designator: J2}\n"
         "  D: {designator: J3}\ncharacteristics:\n  io:\n    function: dc_voltage\n"
-        '    direction: output\n    unit: V\n    pins: "G[0:1]"\n    bands:\n      - value: 1\n'
+        '    direction: output\n    unit: V\n    pins: "G[0:1]"\n    bands:\n      - nominal: 1\n'
     )
     child = (
         "name: C\nbase: board\nsignal_groups:\n  b:\n    protocol: i2c\n"
@@ -311,6 +398,7 @@ def test_the_page_judges_as_a_run_does(tmp_path: Path) -> None:
     ws = _board(tmp_path, text)
     char = load_part(ws.root / "parts/board.yaml").characteristics["rail"]
     limit = derive_limit(char, {"temperature": 25})
+    assert limit is not None
     row = _rows(ws)["rail", 0]
     assert (row.low, row.high, row.unit) == (
         pytest.approx(limit.low),
@@ -326,7 +414,7 @@ def test_the_note_says_which_comments_and_entries_go(tmp_path: Path) -> None:
     )
     ws = _board(tmp_path, text, child="name: C\nbase: board\n")
     editing_ = _editor(ws)
-    editing_.value("rail", 0, "low", "3.2")
+    editing_.value("rail", 0, "tolerance", "0.05")
     assert editing_.said.endswith("The comment “# max” is lost with it")
     assert "# table 4" in ws.text("part", "board")
     editing_ = _editor(ws, "child")
@@ -347,7 +435,7 @@ def test_a_comment_after_an_empty_map_stays_there(tmp_path: Path, head: str) -> 
 
 def test_the_lines_shown_are_the_entry_s_own() -> None:
     text = _THREE.replace("  rail:", "  load:").replace("temperature:", "load:")
-    text += "  other:\n    bands:\n      - value: 1\n        when:\n          load: {low: 1}\n"
+    text += "  other:\n    bands:\n      - nominal: 1\n        when:\n          load: {low: 1}\n"
     lines = data.entry_lines(text, "characteristics", "load")
     assert text.splitlines()[lines.start] == "  load:"
 
@@ -439,7 +527,7 @@ async def test_save_asks_again_and_new_works_everywhere(
         (tmp_path / "parts/board.yaml").write_text(_THREE, encoding="utf-8")
         await user.open("/parts/board/edit")
         await user.should_see("+ Add a spec", retries=50)
-        field = _input(user, "rail Middle")
+        field = _input(user, "rail Nominal")
         field.value = "3.4"
         _fire(user, field, "keydown.enter")
         await user.should_see("rail changed")

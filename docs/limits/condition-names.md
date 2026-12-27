@@ -39,7 +39,7 @@ params: {temperature: 50}
 
 **`context.configure` doesn't supply one.** It records an input, but no band sees it. A default value of the test's argument isn't seen either.
 
-**Write large numbers out.** YAML reads `1e6` as text, and text never equals a number. Write `1000000`.
+**Quotes make text.** `1e6`, `2.5e1` and `1000000` are numbers. `"1e6"` in quotes is text, and text never equals a number.
 
 ## Exact names
 

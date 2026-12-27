@@ -2,7 +2,7 @@
 
 A unit is the symbol that says what a number is in, such as `V` or `mV`. You write it on a limit, and it is saved with the reading.
 
-TesterKit has a list of units, so a misspelled one in a file is found before the run. In a `verify` call it only gives a warning.
+TesterKit has a list of units, so a misspelled one in a file is found before the run. In a call without a limit it only gives a warning.
 
 ## Unit
 
@@ -19,18 +19,23 @@ steps:
       ripple: {high: 50, unit: mVpp}
 ```
 
-**TesterKit doesn't convert the reading.** It compares the numbers. If the oscilloscope returns volts, 62 mV is the number 0.062, which is less than 50, so the reading passes and is saved with the wrong unit:
+The test says the reading's unit in the call, `verify("ripple", scope.measure_ripple(), unit="Vpp")`. **When the reading and the limit differ only in the prefix, the limit is converted to the reading's unit,** here to 0.05 Vpp. A reading of 0.062 Vpp fails, and is saved as 0.062 Vpp beside the limit 0.05:
 
 ```text
 Measurements:
-  ripple: 0.062 mVpp [passed]  limit <= 50  at temperature=85
+  ripple: 0.062 Vpp [failed]  limit <= 0.05  at temperature=85
 ```
 
-Convert in the test, for example with `verify("ripple", scope.measure_ripple() * 1000)`, or write the limit in volts: `{high: 0.05, unit: Vpp}`.
+The call's unit is `unit=`, or else the unit of the limit in the same call. It stays the reading's unit when a file replaces that limit. A side without a unit takes the other's. **A reading without a unit takes the limit's, so TesterKit can't notice that the instrument returned volts.** Say the unit in the call.
 
-`verify` and `measure` also take a unit, for a limit that has none: `verify("ripple", reading, unit="Vpp")`. If that unit differs from the one in a limit in the same call, `verify` stops with an error. **A different unit in a limit from a file isn't noticed:** the numbers are compared, and the unit of the call is saved.
+Every other difference is an error:
 
-A limit from the [part](../parts/parts.md) takes the unit of its characteristic. Only a limit with a tolerance can state another.
+- **Two units that don't convert,** such as `V` and `A`, `V` and `Vpp`, `degC` and `K` or `dB` and `dBm`. The reading is saved and the step is errored.
+- **A reading without a unit under limits that state two,** such as `mA` in the marker and `uA` in the sequence, or `mV` in a limit beside a part in `V`. Write `unit=` in the call. This holds for a tolerance or guardband in `mV` on a part in `V` too, and for a limit that a `callable` returns. The part's unit is that of the characteristic the limit names, else of the one the reading is named after, else of the one the test is checking, when it is the same quantity. Where a test names several characteristics without a loop, or several share a pin, TesterKit can't tell which one a reading belongs to: write `unit=` in the call.
+
+`measure` follows the same rules when it has a limit. In a [prompt](../tests/prompts.md) for a number, the prompt's `unit` is the reading's.
+
+A limit from the [part](../parts/parts.md) is in the unit of its characteristic, or of its band when the characteristic states none. A limit with its own numbers beside `characteristic` and no `unit` is in that unit too. A `unit` beside `tolerance_abs` or `guardband_abs` says what that amount is in, and it is converted. A `unit` that has no effect, beside `callable`, or beside `characteristic` alone or with only `tolerance_pct`, is refused.
 
 These are the units, exactly as written:
 
@@ -59,7 +64,7 @@ These prefixes go in front of a unit: `p`, `n`, `u` or `µ`, `m`, `k`, `M`, `G`,
 
 These units take no prefix: `V/s`, `d`, `degC`, `degF`, `K`, `deg`, `%`, `ppm`, `%RH`, `dB`, `dBm` and `one`.
 
-The condition of a [band](bands.md), a row of a limit, is an exception to the rule that nothing is converted: [a bound with a prefix](condition-names.md#condition) is.
+A [bound with a prefix](condition-names.md#condition) in the condition of a [band](bands.md), a row of a limit, is converted too.
 
 ## Project units
 
@@ -85,15 +90,15 @@ sequences/ripple.yaml: steps.ripple.limits.ripple.unit: unknown unit 'mvpp'
   Fix: add it under `units:` in testerkit.yaml
 ```
 
-Upper and lower case count, so `mvpp` isn't `mVpp`. For the marker on a test, the run stops as well, and the message is at the end of a long error output.
+Upper and lower case count, so `mvpp` isn't `mVpp`. For the marker on a test, the run stops too, and the message names the test, the measurement and the field.
 
-In a `verify` call, an unknown unit gives a warning. The reading is judged and saved with the unit as written:
+In a `verify` or `measure` call with a limit, or in a limit returned by a [limit function](limit-functions.md), TesterKit can't judge an unknown unit. The reading is saved as written and the step is errored:
 
 ```text
-ConfigWarning: verify('ripple'): unknown unit 'Vv'; did you mean 'V'? Otherwise add it under `units:` in testerkit.yaml. Recorded as written.
+unknown unit 'Vv'; did you mean 'V'? Otherwise add it under `units:` in testerkit.yaml
 ```
 
-A unit returned by a [limit function](limit-functions.md) isn't checked.
+Where a reading is only recorded, without a limit, an unknown unit gives a warning.
 
 ## Related pages
 

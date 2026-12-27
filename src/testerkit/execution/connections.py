@@ -24,6 +24,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.execution._state import (
     get_active_characteristic,
     get_active_connection,
+    get_named_characteristic,
     mark_connection_used,
     push_active_characteristic,
     push_active_connection,
@@ -206,10 +207,14 @@ class ConnectionIterator:
         self._fixture = fixture
         # What was active before the test: ``cleanup`` puts it back, however
         # loops were nested and left.
-        self._before = (get_active_connection(), get_active_characteristic())
+        self._before = (
+            get_active_connection(),
+            get_active_characteristic(),
+            get_named_characteristic(),
+        )
         self._idx = 0
         self._conn_token: Token[FixtureConnection | None] | None = None
-        self._char_token: Token[str | None] | None = None
+        self._char_token: Token[tuple[str | None, bool]] | None = None
 
     def fresh(self) -> ConnectionIterator:
         """The same connections with a loop that has not started."""
@@ -340,9 +345,9 @@ class ConnectionIterator:
         Not by its tokens: nested loops left in another order than they were entered would
         restore a value from inside the test, and the next test would run at that pin.
         """
-        connection, characteristic = self._before
+        connection, characteristic, named = self._before
         push_active_connection(connection)
-        push_active_characteristic(characteristic)
+        push_active_characteristic(characteristic, of_a_limit=named != characteristic)
 
 
 def _per_char_pins(characteristics: Sequence[str], spec_ctx: Any) -> dict[str, list[str]]:

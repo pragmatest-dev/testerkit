@@ -37,7 +37,7 @@ def _capability(function: str, direction: str, unit: str, signal: str = "voltage
 def _spec(function: str, direction: str, unit: str, pin: str) -> str:
     return (
         f"{{function: {function}, direction: {direction}, unit: {unit}, pin: {pin},"
-        " bands: [{value: 1}]}"
+        " bands: [{nominal: 1}]}"
     )
 
 

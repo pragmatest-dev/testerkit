@@ -273,6 +273,9 @@ class _Name(BaseModel):
     #: ``(map, name)`` of this step's own entries that a profile's ``null`` takes away: nothing
     #: beneath the step need set them.
     _taken: frozenset[tuple[str, str]] = PrivateAttr(default=frozenset())
+    #: The ``limits:`` maps that a profile's entry was laid over: the units they state still
+    #: count (Y306).
+    _under_limits: tuple[dict[str, Any], ...] = PrivateAttr(default=())
 
     @property
     def list_word(self) -> str:
@@ -324,7 +327,11 @@ class SequenceLimit(MeasurementLimitConfig):
         default=None, description="Highest value that passes."
     )
     nominal: float | str | ParamRef | None = Field(  # type: ignore[assignment]
-        default=None, description="Expected value; stated alone, only this value passes."
+        default=None,
+        description=(
+            "Expected value: compared with `EQ` and `NE`, or the middle of a tolerance. A "
+            "text stated alone is the only answer that passes."
+        ),
     )
     characteristic: str | ParamRef | None = Field(  # type: ignore[assignment]
         default=None,

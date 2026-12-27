@@ -308,7 +308,7 @@ def test_band_with_tolerance_pct_and_characteristic(pytester: pytest.Pytester) -
                 unit: V
                 pin: TP_VOUT
                 bands:
-                  - value: 3.3
+                  - nominal: 3.3
             pins:
               TP_VOUT:
                 designator: TP1
@@ -360,7 +360,7 @@ def test_characteristic_with_no_band_for_the_values_errors(pytester: pytest.Pyte
                 pin: TP_VOUT
                 bands:
                   - when: {temperature: {low: 0, high: 50}}
-                    value: 3.3
+                    nominal: 3.3
             pins:
               TP_VOUT:
                 designator: TP1

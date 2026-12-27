@@ -25,7 +25,7 @@ _BASE = dedent(
         unit: V
         pin: VOUT
         bands:
-        - value: 3.3
+        - nominal: 3.3
           accuracy:
             pct_reading: 5.0
       out_b:
@@ -34,7 +34,7 @@ _BASE = dedent(
         unit: V
         pin: VOUT
         bands:
-        - value: 5.0
+        - nominal: 5.0
           accuracy:
             pct_reading: 5.0
     pins:
@@ -58,7 +58,7 @@ _VARIANT = dedent(
         unit: V
         pin: VOUT
         bands:
-        - value: 3.3
+        - nominal: 3.3
           accuracy:
             pct_reading: 2.0
     """
@@ -109,7 +109,7 @@ class TestPartBaseMerge:
         part = load_part(variant, parts_dir=tmp_path)
 
         # The base's out_a had a 5.0 band; the variant's entry replaces it, not merges.
-        assert [b.value for b in part.characteristics["out_a"].bands] == [3.3]
+        assert [b.nominal for b in part.characteristics["out_a"].bands] == [3.3]
 
     def test_a_new_pin_name_adds_to_the_inherited_pins(self, tmp_path):
         _write(tmp_path, "base_part", _BASE)

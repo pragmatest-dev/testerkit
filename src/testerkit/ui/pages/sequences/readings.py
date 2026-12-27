@@ -65,8 +65,8 @@ class Judged(BaseModel):
     units: list[Unit] = []
     """One for each unit under test the limit judges, the newest first."""
     unjudged: int = 0
-    """The units under test recorded in another unit than the limit's, which a run would not
-    compare as the strip draws them."""
+    """The units under test recorded in another unit than the limit's, which the strip draws
+    converted and doesn't judge."""
     other_units: list[str] = []
     """The units those were recorded in."""
 
@@ -158,8 +158,8 @@ def judge(history: History, bound: Limit | None, unit: str) -> Judged:
     """The readings as numbers of ``unit`` (without one, of the newest reading's), those that
     do not convert left out, and what ``bound`` makes of them; without a bound nothing is judged.
 
-    A run compares the number as recorded, so a reading in another unit than the limit's is
-    drawn and not judged. Against a limit without a unit, the recorded number is the one.
+    A reading in another unit than the limit's is converted and drawn, and this page doesn't
+    judge it. Against a limit without a unit, the recorded number is the one.
     """
     if bound is not None and not unit:
         factors = {r.unit: [1.0] for r in history.readings}

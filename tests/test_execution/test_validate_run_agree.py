@@ -28,7 +28,7 @@ characteristics:
     unit: V
     pin: VOUT
     bands:
-      - {when: {temp: 25}, value: 3.3, accuracy: {pct_reading: 2}}
+      - {when: {temp: 25}, nominal: 3.3, accuracy: {pct_reading: 2}}
 """
 _STATION = "instruments:\n  dmm: {type: dmm, mock: true}\n"
 _TESTS = """\
@@ -70,6 +70,12 @@ _UNREACHED = _step(
     more="    sweeps:\n      - {temp: [25]}\n",
 )
 _NOPE = _step("{v: {callable: agree_limits.nope}}")
+_ONE_END = _step(
+    "{rail: {characteristic: rail, bands: [{when: {temp: 25}, low: 3.0},"
+    " {when: {temp: 55}, low: 3.0}]}}",
+    test="test_rail",
+    more="    sweeps:\n      - {temp: [25, 55]}\n",
+)
 
 
 def _project(root: Path, files: Mapping[str, str]) -> None:
@@ -113,6 +119,22 @@ def _validated(root: Path) -> tuple[int, str]:
             1,
             "limit callable 'agree_limits.nope': module 'agree_limits' has no function 'nope'",
             id="missing-callable",
+        ),
+        pytest.param(
+            {"sequences/s.yaml": _ONE_END},
+            1,
+            "characteristic 'rail' of part 'psu' has no spec band at temp=55",
+            id="part-band-gap-for-the-other-end",
+        ),
+        pytest.param(
+            {
+                "sequences/s.yaml": _ONE_END.replace(
+                    "{rail: {characteristic: rail,", "{rail: {callable: agree_limits.nope,"
+                )
+            },
+            1,
+            "limit callable 'agree_limits.nope': module 'agree_limits' has no function 'nope'",
+            id="missing-callable-for-the-other-end",
         ),
         pytest.param(
             {
@@ -213,12 +235,16 @@ _TWO_PARTS = {"parts/other.yaml": _PART.replace("when: {temp: 25}, ", "")}
         ),
         pytest.param({"sequences/s.yaml": _UNREACHED}, id="band-no-vector-reaches"),
         pytest.param(
-            {"sequences/s.yaml": _NOPE.replace("    limits:", "    skip: later\n    limits:")},
-            id="callable-of-a-skipped-step",
+            {
+                "sequences/s.yaml": _ONE_END.replace(
+                    "characteristic: rail,", "characteristic: rail, low: 2.5,"
+                )
+            },
+            id="band-of-an-entry-with-its-own-low",
         ),
         pytest.param(
-            {"sequences/s.yaml": _NOPE.replace("{callable", "{low: 0, callable")},
-            id="callable-never-evaluated",
+            {"sequences/s.yaml": _NOPE.replace("    limits:", "    skip: later\n    limits:")},
+            id="callable-of-a-skipped-step",
         ),
         pytest.param(
             {"sequences/s.yaml": _NOPE, "tests/agree_limits.py": "def nope(ctx):\n    return 1\n"},

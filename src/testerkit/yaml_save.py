@@ -28,6 +28,24 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._catalog_keys import is_plain_file_name
 from testerkit.models.definition_files import SaveResult
 
+# PyYAML reads YAML 1.1, where a number with an exponent needs both a dot and a signed exponent,
+# so `1e6` would be text. YAML 1.2 reads it as a number.
+EXPONENT_NUMBER = re.compile(r"^[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)[eE][-+]?[0-9]+$")
+
+
+class NumberLoader(yaml.SafeLoader):
+    """``SafeLoader`` that reads a number with an exponent as a number."""
+
+
+class NumberDumper(yaml.SafeDumper):
+    """``SafeDumper`` that quotes text which :class:`NumberLoader` would read as a number."""
+
+
+for _yaml_class in (NumberLoader, NumberDumper):
+    _yaml_class.add_implicit_resolver(
+        "tag:yaml.org,2002:float", EXPONENT_NUMBER, list("-+0123456789.")
+    )
+
 
 class StaleVersionError(ConfigError):
     """The file changed, or is gone, since the caller read it; nothing was written."""
@@ -347,7 +365,7 @@ class _YamlPatch:
         self.text = text
         self.path = path
         self.codec = codec
-        self.loader = yaml.SafeLoader(text)
+        self.loader = NumberLoader(text)
         self.root = self.loader.get_single_node()
         # Reading a value rewrites the merge keys below it, so values come from one copy of
         # the tree; the loader keeps each value it has read.
@@ -1045,8 +1063,8 @@ def rename_key(
 
     wanted = copy.deepcopy(codec.load(text, path))
     holder: Any = wanted
-    node: Any = yaml.compose(text, Loader=yaml.SafeLoader)
-    loader = yaml.SafeLoader("")
+    node: Any = yaml.compose(text, Loader=NumberLoader)
+    loader = NumberLoader("")
     key_node: yaml.Node | None = None
     for index, step in enumerate(key_path):
         last = index == len(key_path) - 1

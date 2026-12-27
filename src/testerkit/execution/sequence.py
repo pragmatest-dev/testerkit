@@ -39,6 +39,7 @@ from testerkit.execution.sidecar import (
     bare_tolerance_error,
     callable_read,
     characteristics_read,
+    check_characteristic_units,
     limit_characteristics,
     unknown_characteristic_error,
 )
@@ -342,6 +343,35 @@ class EffectiveStep(BaseModel):
     written_sweep_layers: list[dict[str, Any]] = Field(default_factory=list)
     removed_limits: list[str] = Field(default_factory=list)
     removed_prompts: list[str] = Field(default_factory=list)
+    # The names the sequence, the step or a profile states a limit (or ``null``) for.
+    file_limits: list[str] = Field(default_factory=list)
+    # The names the step (a profile's entry laid over it included) states a limit for.
+    step_limits: list[str] = Field(default_factory=list)
+    # For each name in ``file_limits``, what each file layer states, the replaced ones too.
+    limit_layers: dict[str, list[MeasurementLimitConfig | None]] = Field(default_factory=dict)
+
+
+def _layer_entries(
+    step: CodeStep,
+    name: str,
+    layers: Sequence[Mapping[str, Any]],
+    defaults: Mapping[str, Any],
+) -> list[MeasurementLimitConfig | None]:
+    """The entries that `layers`, the weakest first, state for `name`, params read; ``None``
+    for a ``null``. An entry that a stronger one replaced and whose params give no limit keeps
+    what it states as written."""
+    entries: list[MeasurementLimitConfig | None] = []
+    for layer in layers:
+        if name not in layer:
+            continue
+        entry = layer[name]
+        if entry is not None:
+            try:
+                entry = _resolve_limits(step, {name: entry}, defaults)[name]
+            except (ConfigError, KeyError):
+                pass
+        entries.append(entry)
+    return entries
 
 
 def _layer(model: BaseModel) -> dict[str, Any]:
@@ -504,7 +534,7 @@ def effective_step(
     the step.
     """
     code = code or CodeLayers()
-    merged, names = _merged(sequence, step, code)
+    merged, names, step_layer = _merged(sequence, step, code)
     defaults = {**sequence.params, **(values or {})}
     merged["limits"] = _resolve_limits(step, merged.get("limits", {}), defaults)
     _check_auto_answers(step, merged.get("prompts", {}), code.partial)
@@ -537,6 +567,14 @@ def effective_step(
         }
     )
     entry = entry.model_copy(update={"sweeps": sweeps})
+    file_limits: list[str] = sorted(
+        {*(_layer(sequence).get("limits") or {}), *step_layer.get("limits", {})}
+    )
+    layers = [
+        _layer(sequence).get("limits") or {},
+        *step._under_limits,
+        step_layer.get("limits", {}),
+    ]
     return EffectiveStep(
         entry=entry,
         params=merged.get("params", {}),
@@ -548,6 +586,9 @@ def effective_step(
         ),
         sweep_layers=sweep_layers,
         written_sweep_layers=written_sweep_layers,
+        file_limits=file_limits,
+        limit_layers={name: _layer_entries(step, name, layers, defaults) for name in file_limits},
+        step_limits=sorted(n for n, v in step_layer.get("limits", {}).items() if v is not None),
         removed_limits=sorted(
             (set(code.limits) | _nulled(sequence, step, "limits")) - set(entry.limits)
         ),
@@ -557,9 +598,11 @@ def effective_step(
     )
 
 
-def _merged(sequence: SequenceConfig, step: Step, code: CodeLayers) -> tuple[dict[str, Any], Names]:
+def _merged(
+    sequence: SequenceConfig, step: Step, code: CodeLayers
+) -> tuple[dict[str, Any], Names, dict[str, Any]]:
     """The code, the sequence's defaults and the step's fields laid over each other, the
-    values not yet read; and who won between a fixed value and a sweep."""
+    values not yet read; who won between a fixed value and a sweep; and the step's own layer."""
     code_level = NameLevel(code.params, code.sweeps or None)
     names = resolve_names([code_level, step_level(step)], code.parametrize)
     step_layer = _layer(step)
@@ -596,7 +639,7 @@ def _merged(sequence: SequenceConfig, step: Step, code: CodeLayers) -> tuple[dic
             problem=exc.problem,
             fix=exc.fix,
         ) from exc
-    return merged, names
+    return merged, names, step_layer
 
 
 def in_force(sequence: SequenceConfig, step: Step, code: CodeLayers) -> dict[str, Any]:
@@ -606,7 +649,7 @@ def in_force(sequence: SequenceConfig, step: Step, code: CodeLayers) -> dict[str
     *sequence* holds the defaults above the step; *step* has a profile's entry laid over it
     already. A ``null`` limit or prompt stays, as it records without judging.
     """
-    merged, names = _merged(sequence, step, code)
+    merged, names, _ = _merged(sequence, step, code)
     stated = stated_fields(sequence, step) if isinstance(step, CODE_STEPS) else set()
     beneath = {**code.stated, "characteristics": code.characteristics}
     for name, value in beneath.items():
@@ -895,6 +938,15 @@ def check_when_names(
     for limit_name, cfg in limits.items():
         if cfg is None:
             continue
+        for part in parts if limit_name in own else ():
+            try:
+                check_characteristic_units(limit_name, cfg, part)
+            except ConfigError as error:
+                raise ConfigError(
+                    field=f"{where}.limits.{limit_name}.{error.field}",
+                    problem=f"{error.problem} (part `{part.id}`)",
+                    fix=error.fix,
+                ) from error
         for char_id in sorted(limit_characteristics(limit_name, cfg)) if limit_name in own else ():
             declaring = [part for part in parts if char_id in part.characteristics]
             named = {row.characteristic for row in (cfg, *cfg.bands)}
@@ -1425,7 +1477,7 @@ def _check_bare_tolerance(
         arguments = inspect.signature(func).parameters
     except (OSError, TypeError, ValueError):
         return
-    if "characteristic" in source or "limit=" in source or "connections" in arguments:
+    if "characteristic" in source or "connections" in arguments:
         return
     for name in sorted({*step.limits, *sequence.limits} - set(set_by_profile)):
         limit = limits.get(name)

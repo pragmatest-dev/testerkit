@@ -32,9 +32,17 @@ import pytest
 
 from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure, did_you_mean
 from testerkit.data.models import Measurement, Outcome
-from testerkit.execution._state import get_active_limits, get_removed_limits, reading_at
+from testerkit.execution._state import (
+    get_active_limits,
+    get_file_limits,
+    get_removed_limits,
+    note_asked,
+    reading_at,
+)
 from testerkit.execution.connections import Connection
+from testerkit.execution.limits import check_limit_can_judge, limit_in_unit
 from testerkit.execution.phase_policy import run_requirement
+from testerkit.execution.sidecar import unjudging_band_note
 from testerkit.execution.step_timeout import StepTimeout
 from testerkit.instruments.lifecycle import IdentityMismatch
 from testerkit.models.bounds import describe_bound
@@ -215,8 +223,9 @@ def _require_limit(run_scope: Any, name: str) -> None:
     raise ConfigError(
         field=name,
         problem=(
-            f"verify({name!r}, ...) has no limit, and phase {phase!r} has {requirement.describe()}"
-        ),
+            f"verify({name!r}, ...) has no limit, and phase {phase!r} has "
+            f"{requirement.describe()}. {unjudging_band_note(name)}"
+        ).rstrip(". "),
         fix=_NO_LIMIT_FIX.format(name=name),
     )
 
@@ -236,6 +245,7 @@ def _record_unjudged(run_scope: Any, name: str, value: Any, unit: str | None) ->
         near = did_you_mean(name, [*limited, *removed])
         state = "is null" if near in removed else "has a limit"
         hint = f"Did you mean {near!r}, which {state} under limits:? " if near else ""
+        hint = unjudging_band_note(name) or hint
         warnings.warn(
             f"verify({name!r}, ...) has no limit, so it was recorded without judging. "
             f"{hint}{_NO_LIMIT_FIX.format(name=name)}",
@@ -296,11 +306,12 @@ class _LimitsMapping(Mapping[str, Limit]):
         return key in self._configs
 
 
-def _warn_unknown_unit(verb: str, name: str, unit: str | None) -> None:
+def _warn_unknown_unit(verb: str, name: str, unit: str | None, *, limited: bool) -> None:
     """Warn about a unit in test code that TesterKit does not know, most often a typo.
 
-    Only a warning: the reading is judged and recorded with the unit as written. A unit in a
-    config file is checked when the file loads, where it is an error."""
+    The reading is recorded with the unit as written. With a limit in the call (*limited*),
+    which can't judge it, the step then errors. A unit in a config file is checked when the
+    file loads, where it is an error."""
     if not unit:
         return
     try:
@@ -310,8 +321,9 @@ def _warn_unknown_unit(verb: str, name: str, unit: str | None) -> None:
         level, frame = 1, inspect.currentframe()
         while frame is not None and frame.f_globals.get("__name__", "").startswith("testerkit."):
             level, frame = level + 1, frame.f_back
+        after = ", and the limit can't judge it" if limited else ""
         warnings.warn(
-            f"{verb}({name!r}): {exc.problem}; {exc.fix}. Recorded as written.",
+            f"{verb}({name!r}): {exc.problem}; {exc.fix}. Recorded as written{after}.",
             ConfigWarning,
             stacklevel=level,
         )
@@ -379,6 +391,7 @@ def _perform_verify(
     # key) is "{namespace}.{name}". Pure opt-in.
     if namespace:
         name = f"{namespace}.{name}"
+    note_asked(name)
 
     from testerkit.execution._state import (
         get_active_vector_params,
@@ -386,7 +399,7 @@ def _perform_verify(
         get_limit_failures,
         pushed_active_characteristic,
     )
-    from testerkit.execution.run_scope import _resolve_measurement_limit
+    from testerkit.execution.run_scope import _resolve_measurement_limit, check_one_unit
 
     run_scope = get_current_run_scope()
     if run_scope is None:
@@ -421,16 +434,17 @@ def _perform_verify(
     # Accept dict literals at the call site (shared with ``logger.measure``).
     limit_obj = coerce_limit(limit)
 
-    # Fail loud when unit= and Limit(unit=) conflict — identical to
-    # the channels store's unit-conflict guard (fail-loud pattern).
-    if unit is not None and limit_obj is not None and limit_obj.unit and limit_obj.unit != unit:
-        raise ValueError(
-            f"verify({name!r}): unit={unit!r} conflicts with "
-            f"Limit(unit={limit_obj.unit!r}). Pass unit= to only one."
-        )
+    # The reading's unit is the call's: `unit=`, else the unit of the limit in the call, also
+    # when a file replaces that limit (Y306).
+    reading_unit = unit or (limit_obj.unit if limit_obj else None) or None
     if unit and limit_obj is not None and not limit_obj.unit:
         limit_obj = limit_obj.model_copy(update={"unit": unit})
-    _warn_unknown_unit("verify", name, unit or (limit_obj.unit if limit_obj else None))
+    _warn_unknown_unit(
+        "verify",
+        name,
+        unit or (limit_obj.unit if limit_obj else None),
+        limited=limit_obj is not None,
+    )
 
     # Resolve limit + record under the same ``characteristic`` context
     # so the limit chain and auto-traceability both see the override.
@@ -440,11 +454,18 @@ def _perform_verify(
         else nullcontext()
     )
 
+    # A limit in the call is a default: a sequence or profile that states one for this name
+    # replaces it whole, and its ``null`` removes it.
+    if name in get_file_limits():
+        limit_obj = None
+
     with char_ctx, _at_connection("verify", name, connection, characteristic):
         effective_limit = None
         removed = limit_obj is None and name in get_removed_limits()
         if not removed:
             try:
+                if limit_obj is not None:
+                    check_limit_can_judge(limit_obj, f"the limit of verify({name!r}, ...)")
                 effective_limit = _resolve_measurement_limit(
                     name,
                     inline_any=False,
@@ -455,28 +476,34 @@ def _perform_verify(
                     limit=limit_obj,
                     unit=None,
                 )
+                if effective_limit is not None:
+                    check_one_unit(name, reading_unit, value, effective_limit)
+                    effective_limit = limit_in_unit(effective_limit, reading_unit)
             except ConfigError as exc:
-                run_scope.measure(name, value, unit=unit, refused=exc)  # recorded, then raised
+                # recorded, then raised
+                run_scope.measure(name, value, unit=reading_unit, refused=exc)
         if effective_limit is not None:
             outcome = _compute_outcome(
                 float(value) if value is not None else None,
                 effective_limit,
             )
             measurement = run_scope.measure(
-                name, value, limit=limit_obj, outcome=outcome, unit=unit
+                name, value, limit=limit_obj, outcome=outcome, unit=reading_unit
             )
         elif value is None:
             # No value is an error whether or not there is a limit (Y242).
             if not removed:
                 _require_limit(run_scope, name)
             outcome = Outcome.ERRORED
-            measurement = run_scope.measure(name, None, limit=None, outcome=outcome, unit=unit)
+            measurement = run_scope.measure(
+                name, None, limit=None, outcome=outcome, unit=reading_unit
+            )
         elif removed:
             # An explicit ``null``: recorded, not judged, DONE, in any phase (Y124); it also
             # keeps the part's characteristic limit from applying.
-            return run_scope.measure(name, value, limit=None, unit=unit)
+            return run_scope.measure(name, value, limit=None, unit=reading_unit)
         else:
-            return _record_unjudged(run_scope, name, value, unit)
+            return _record_unjudged(run_scope, name, value, reading_unit)
 
     if outcome == Outcome.ERRORED:
         raise EmptyReading(name)  # an error, so it ends a vectors loop too (Y218 (201))
@@ -562,7 +589,12 @@ def _perform_measure(
 
     # Accept dict literals at the call site (shared with ``verify``).
     limit_obj = coerce_limit(limit)
-    _warn_unknown_unit("measure", name, unit or (limit_obj.unit if limit_obj else None))
+    _warn_unknown_unit(
+        "measure",
+        name,
+        unit or (limit_obj.unit if limit_obj else None),
+        limited=limit_obj is not None,
+    )
     char_ctx = (
         pushed_active_characteristic(characteristic)
         if characteristic is not None

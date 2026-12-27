@@ -29,13 +29,14 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from testerkit.data.models import CollectedItem
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.project import ProfileConfig
-from testerkit.models.test_config import FixtureConnection
+from testerkit.models.test_config import FixtureConnection, MeasurementLimitConfig
 
 if TYPE_CHECKING:
     from testerkit.execution.run_scope import RunScope
@@ -69,6 +70,38 @@ def captured_as(method: str) -> Iterator[None]:
         _capture_method_var.reset(token)
 
 
+@dataclass
+class MeasurementNames:
+    """The names a step's tests asked for with ``verify``, and those they measured, in order."""
+
+    asked: set[str] = field(default_factory=set)
+    measured: dict[str, None] = field(default_factory=dict)
+
+
+# Set by the plugin around a test whose step states limits.
+_measurement_names_var: ContextVar[MeasurementNames | None] = ContextVar(
+    "measurement_names", default=None
+)
+
+
+def set_measurement_names(value: MeasurementNames | None) -> None:
+    _measurement_names_var.set(value)
+
+
+def note_asked(name: str) -> None:
+    """A ``verify`` asked for *name*."""
+    names = _measurement_names_var.get()
+    if names is not None:
+        names.asked.add(name)
+
+
+def note_measured(name: str) -> None:
+    """A measurement *name* was recorded."""
+    names = _measurement_names_var.get()
+    if names is not None:
+        names.measured[name] = None
+
+
 # Active RunScope — session singleton, set once per test by the runner.
 _current_run_scope_var: ContextVar[RunScope | None] = ContextVar("_current_run_scope", default=None)
 
@@ -87,8 +120,15 @@ _event_store_var: ContextVar[Any] = ContextVar("_event_store")
 _session_scope_var: ContextVar[Any] = ContextVar("_session_scope")
 _active_limits_var: ContextVar[dict[str, Any]] = ContextVar("_active_limits")
 _removed_limits_var: ContextVar[frozenset[str]] = ContextVar("_removed_limits", default=frozenset())
+_file_limits_var: ContextVar[frozenset[str]] = ContextVar("_file_limits", default=frozenset())
+_limit_layers_var: ContextVar[dict[str, tuple[MeasurementLimitConfig | None, ...]]] = ContextVar(
+    "_limit_layers"
+)
 _active_test_characteristics_var: ContextVar[list[str]] = ContextVar("_active_test_characteristics")
-_active_characteristic_var: ContextVar[str | None] = ContextVar("_active_characteristic")
+# The characteristic, and whether it is only what another limit of the test names.
+_active_characteristic_var: ContextVar[tuple[str | None, bool]] = ContextVar(
+    "_active_characteristic"
+)
 _active_profile_var: ContextVar[ProfileConfig | None] = ContextVar("_active_profile")
 _active_profile_name_var: ContextVar[str | None] = ContextVar("_active_profile_name", default=None)
 _session_inputs_var: ContextVar[dict[str, str]] = ContextVar("_session_inputs")
@@ -373,6 +413,30 @@ def set_removed_limits(value: frozenset[str]) -> None:
     _removed_limits_var.set(value)
 
 
+def get_file_limits() -> frozenset[str]:
+    """Return the measurement names a sequence or profile states a limit for in this test.
+
+    For these names the file replaces a ``limit=`` in the ``verify`` call, ``null`` included.
+    """
+    return _file_limits_var.get()
+
+
+def set_file_limits(value: frozenset[str]) -> None:
+    """Set the names a sequence or profile states a limit for. Returns None."""
+    _file_limits_var.set(value)
+
+
+def get_limit_layers() -> dict[str, tuple[MeasurementLimitConfig | None, ...]]:
+    """By measurement name, every entry that the layers of this test state for its limit, the
+    weakest first and the replaced ones too; ``None`` for a ``null``."""
+    return _limit_layers_var.get(None) or {}
+
+
+def set_limit_layers(value: dict[str, tuple[MeasurementLimitConfig | None, ...]]) -> None:
+    """Set the layers of this test's limits. Returns None."""
+    _limit_layers_var.set(value)
+
+
 def get_active_test_characteristics() -> list[str]:
     """Return the chars declared in scope for the active test, or ``[]``.
 
@@ -404,18 +468,26 @@ def get_active_characteristic() -> str | None:
     is set and the explicit ``verify(characteristic=...)`` override is
     not used.
     """
-    try:
-        return _active_characteristic_var.get()
-    except LookupError:
-        return None
+    return _active_characteristic_var.get((None, False))[0]
 
 
-def push_active_characteristic(value: str | None) -> Token[str | None]:
-    """Push the active characteristic; returns a token for :func:`reset_active_characteristic`."""
-    return _active_characteristic_var.set(value)
+def get_named_characteristic() -> str | None:
+    """The active characteristic when the test, the call or the loop names it, else ``None``."""
+    value, of_a_limit = _active_characteristic_var.get((None, False))
+    return None if of_a_limit else value
 
 
-def reset_active_characteristic(token: Token[str | None]) -> None:
+def push_active_characteristic(
+    value: str | None, *, of_a_limit: bool = False
+) -> Token[tuple[str | None, bool]]:
+    """Push the active characteristic; returns a token for :func:`reset_active_characteristic`.
+
+    `of_a_limit`: only a limit of the test names it, so it says nothing about other readings.
+    """
+    return _active_characteristic_var.set((value, of_a_limit))
+
+
+def reset_active_characteristic(token: Token[tuple[str | None, bool]]) -> None:
     """Restore the prior active characteristic.
 
     Pass a token from :func:`push_active_characteristic`.

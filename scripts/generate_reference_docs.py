@@ -614,10 +614,8 @@ _MODEL_HOMES: dict[str, list[_Home]] = {
     "ResolutionSpec": [
         ("instrument-file", "Ranges and accuracy", "Resolution keys", "stations/capabilities")
     ],
-    "SpecBand": [
-        ("instrument-file", "Bands", "Band keys", "limits/bands"),
-        ("part-file", "Bands", "Band keys", "limits/bands"),
-    ],
+    "SpecBand": [("instrument-file", "Bands", "Band keys", "limits/bands")],
+    "PartBand": [("part-file", "Bands", "Band keys", "limits/bands")],
     "PointSpec": [
         ("instrument-file", "Bands", "Single value keys", "limits/bands"),
         ("part-file", "Bands", "Single value keys", "limits/bands"),
@@ -663,7 +661,10 @@ _SPLIT_KEYS: dict[str, dict[str, tuple[str, tuple[str, ...]]]] = {
     },
     "MeasurementLimitConfig": {
         "Bounds": ("limits/comparators", ("comparator", "high", "low", "nominal", "unit")),
-        "Tolerance": ("limits/tolerances", ("guardband_pct", "tolerance_abs", "tolerance_pct")),
+        "Tolerance": (
+            "limits/tolerances",
+            ("guardband_abs", "guardband_pct", "tolerance_abs", "tolerance_pct"),
+        ),
         "Bands": ("limits/bands", ("bands", "when")),
         "Spec link": ("limits/spec-limits", ("characteristic", "spec_ref")),
         "Function": ("limits/limit-functions", ("callable",)),
@@ -680,7 +681,7 @@ _FILLED_DEFAULTS: dict[tuple[str, str], str] = {
     ("PartDefinition", "name"): "the file name",
     ("PartDefinition", "part_number"): "the file name",
     ("InstrumentDefinition", "name"): "`manufacturer` and `model`",
-    ("MeasurementLimitConfig", "comparator"): "`GELE`; `EQ` for `nominal` alone",
+    ("MeasurementLimitConfig", "comparator"): "`GELE`; `EQ` for a text `nominal` alone",
     ("StreamTuning", "checkpoint_cadence"): "a third of the session's idle lease",
 }
 
@@ -694,6 +695,8 @@ _GROUP_NOTES: dict[str, str] = {
     "FixtureConnectionOverride": "A site entry with a shared connection's name states only "
     "what differs.",
     "SpecBand": "A `when` entry is a value, a list of values, or a mapping of range, single "
+    "value or value list keys.",
+    "PartBand": "A `when` entry is a value, a list of values, or a mapping of range, single "
     "value or value list keys.",
     "MeasurementLimitConfig": "In a sequence or profile, `low`, `high`, `nominal` and "
     "`characteristic` also take `{param: name}`.",

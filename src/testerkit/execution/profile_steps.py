@@ -74,6 +74,7 @@ __all__ = [
     "check_profile",
     "check_profile_steps",
     "discovered_entry",
+    "discovered_limit_layers",
     "discovered_keys",
     "discovered_removals",
     "discovered_replaced",
@@ -541,6 +542,8 @@ def override_step(step: Step, entry: ProfileStep, profile: str = "", key: str = 
         made = type(step).model_validate({**step.model_dump(exclude_unset=True), **update})
         made._list_word = step.list_word
         made._taken = frozenset(taken)
+        under = (getattr(step, "limits", {}),) if "limits" in entry.model_fields_set else ()
+        made._under_limits = step._under_limits + under
         return made
     except ValidationError as exc:
         first = exc.errors()[0]
@@ -763,6 +766,20 @@ def discovered_removals(
         sorted(n for n, v in fields.get("limits", {}).items() if v is None),
         sorted(n for n, v in fields.get("prompts", {}).items() if v is None),
     )
+
+
+def discovered_limit_layers(
+    profile: ProfileConfig | None, cls_name: str | None, func_name: str, node_id: str
+) -> dict[str, list[MeasurementLimitConfig | None]]:
+    """What each of the profile's entries for one discovered test states for a limit, in the
+    order they apply; ``None`` for a ``null``."""
+    layers: dict[str, list[MeasurementLimitConfig | None]] = {}
+    if profile is None:
+        return layers
+    for key in _discovered_keys_in_order(profile, cls_name, func_name, node_id):
+        for name, limit in (getattr(profile.steps[key], "limits", None) or {}).items():
+            layers.setdefault(name, []).append(limit)
+    return layers
 
 
 def discovered_entry(

@@ -148,7 +148,7 @@ characteristics:
     unit: V
     pin: VOUT
     bands:
-      - value: 3.3
+      - nominal: 3.3
         accuracy: {{pct_reading: {pct}}}
 """
 _PLAIN = """\
@@ -616,7 +616,7 @@ def test_given(verify, measure, context):
 """
 
 
-def test_a_limit_given_in_the_call_wins_over_every_other(tmp_path: Path) -> None:
+def test_a_limit_given_in_the_call_is_the_default(tmp_path: Path) -> None:
     ws = _project(
         tmp_path,
         {
@@ -626,10 +626,14 @@ def test_a_limit_given_in_the_call_wins_over_every_other(tmp_path: Path) -> None
         },
     )
     measures = {m.name: m for m in _rows(ws)["a"].measures}
-    rail = measures["v_rail"]
-    assert (rail.low, rail.high, rail.unit, rail.source) == ("3", "3.6", "V", "test")
-    assert rail.line == "v_rail: 3 to 3.6 V, in the test"
-    assert measures["v_dict"].line == "v_dict: -1 to 1.5 V, in the test"
+    rail = measures["v_rail"]  # the step's own limit replaces the one in the call
+    assert (rail.low, rail.high, rail.source, rail.below) == (
+        "1",
+        "2",
+        "",
+        ["test code: 3 to 3.6 V"],
+    )
+    assert measures["v_dict"].line == "v_dict: recorded, not judged"
     assert (measures["v_worked"].text, measures["v_worked"].line) == (
         "in the test",
         "v_worked: in the test",

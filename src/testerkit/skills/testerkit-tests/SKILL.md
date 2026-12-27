@@ -86,6 +86,9 @@ Climb only as far as the request needs — stop at the lowest rung that works:
 | 3 | `--test-profile` / `--test-phase` | profiles → `testerkit-profiles` |
 | 4 | `pytest --sequence <id>` | a sequence `sequences/<id>.yaml`: when an operator or a second product needs to change limits/sweeps without code |
 
+A limit in the call or in a marker is a default: a sequence or profile that sets a
+limit for the same name replaces it, and `null` there removes it.
+
 A sequence lists the tests a run executes as steps; each step carries its own
 `limits`, `sweeps`, `params`, `mocks`, `retry`, `prompts`. The tests stay plain
 pytest functions. Depth: `testerkit docs show sequences/write-a-sequence`.
@@ -150,6 +153,8 @@ limits:
 - direct `{low, high, unit}` — test-owned, unrelated to the spec.
 - `{characteristic: X, guardband_pct: N}` (or `tolerance_pct` / `tolerance_abs`) —
   derived off the spec nominal, tighter → use this for "tighter than datasheet".
+- `guardband_abs: N` in place of `guardband_pct` is a margin in the limit's unit, off each
+  end (a known measurement uncertainty); one limit takes only one of the two.
 - reference the characteristic with no band → inherits the spec band 1:1.
 - in a sequence, `low`, `high`, `nominal` and `characteristic:` can be
   `{param: name}`, reading a param declared under the sequence's `params:`

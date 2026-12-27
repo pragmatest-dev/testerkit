@@ -131,8 +131,8 @@ def _write_banded_part(project: Path) -> None:
         "characteristics:\n"
         "  vout:\n    function: dc_voltage\n    direction: output\n    unit: V\n    pin: VOUT\n"
         "    bands:\n"
-        "      - when: {temperature: {low: 0, high: 100}}\n        value: 1.0\n"
-        "      - when: {temperature: {low: 20, high: 30}}\n        value: 2.0\n"
+        "      - when: {temperature: {low: 0, high: 100}}\n        nominal: 1.0\n"
+        "      - when: {temperature: {low: 20, high: 30}}\n        nominal: 2.0\n"
     )
 
 

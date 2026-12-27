@@ -35,6 +35,8 @@ from testerkit.execution._state import (
     set_active_test_characteristics,
     set_active_vector_params,
     set_current_run_scope,
+    set_file_limits,
+    set_limit_layers,
     set_removed_limits,
     track_used_connections,
 )
@@ -61,6 +63,8 @@ from testerkit.pytest_plugin.helpers import (
     state_node,
 )
 from testerkit.pytest_plugin.markers import (
+    FILE_LAYERS,
+    FILE_LIMITS,
     REPLACED_MARKS,
     extract_characteristic_marker_ids,
     field_markers,
@@ -159,8 +163,13 @@ def _scope_characteristics(
     return limit_chars
 
 
-def limits_of(item: pytest.Item) -> tuple[dict[str, MeasurementLimitConfig], set[str]]:
-    """The limits a test runs with, every layer merged, and the names a layer removed."""
+def limits_of(
+    item: pytest.Item, layers: dict[str, list[MeasurementLimitConfig | None]] | None = None
+) -> tuple[dict[str, MeasurementLimitConfig], set[str]]:
+    """The limits a test runs with, every layer merged, and the names a layer removed.
+
+    *layers* collects, by name, what each marker states, the replaced ones too.
+    """
     # Walk listchain root-to-leaf so later (more-specific) markers win
     # via ``update``. Within a node, ``own_markers`` preserves insertion
     # order — class-level markers are added before per-test ones,
@@ -176,6 +185,9 @@ def limits_of(item: pytest.Item) -> tuple[dict[str, MeasurementLimitConfig], set
                     # A layer removed this limit (``name: null``): recorded, not judged.
                     merged.pop(name, None)
                     removed.add(name)
+                    if layers is not None:
+                        layers.setdefault(name, []).append(None)
+                    continue
                 elif isinstance(spec, MeasurementLimitConfig):
                     merged[name] = spec
                     removed.discard(name)
@@ -183,6 +195,8 @@ def limits_of(item: pytest.Item) -> tuple[dict[str, MeasurementLimitConfig], set
                     # Inline decorator passed a raw dict — Pydantic validates.
                     merged[name] = marker_limit(spec, item.nodeid, name)
                     removed.discard(name)
+                if layers is not None:
+                    layers.setdefault(name, []).append(merged[name])
     return merged, removed
 
 
@@ -359,7 +373,8 @@ def _testerkit_push_limits(
     sources, in merge order (later wins): inline
     ``@pytest.mark.testerkit_limits`` decorators → sequence → profile
     chain. So sequence and profile OVERRIDE inline, and profile wins
-    overall.
+    overall. The names a sequence or profile states are pushed too: for
+    those, its limit also replaces a ``limit=`` in the ``verify`` call.
 
     Each marker's kwargs is ``{measurement_name: <limit-spec>}``.
     Sequence/profile markers carry typed :class:`MeasurementLimitConfig`
@@ -380,16 +395,25 @@ def _testerkit_push_limits(
     must use ``ctx.connections.for_characteristic(...)`` or
     ``verify(..., characteristic=...)`` to bind a char per measurement.
     """
-    merged, removed = limits_of(request.node)
+    layers: dict[str, list[MeasurementLimitConfig | None]] = {}
+    merged, removed = limits_of(request.node, layers)
     set_active_limits(merged)
+    # A sequence step's or a profile's marker holds one entry for a name, its layers merged.
+    for name, stated in request.node.stash.get(FILE_LAYERS, {}).items():
+        layers.setdefault(name, []).extend(stated)
+    set_limit_layers({name: tuple(stated) for name, stated in layers.items()})
     set_removed_limits(frozenset(removed))
+    set_file_limits(request.node.stash.get(FILE_LIMITS, frozenset()))
     chars = _scope_characteristics(request.node, merged)
     set_active_test_characteristics(chars)
     # When scope is exactly one char, push it as the ambient active char
     # so verify() picks it up without needing an explicit iteration block.
     # Multi-char scopes leave active-char None until the iterator pushes
     # a per-connection / per-for_characteristic value.
-    ambient_token = push_active_characteristic(chars[0]) if len(chars) == 1 else None
+    ambient_token = None
+    if len(chars) == 1:
+        of_a_limit = not _extract_characteristic_marker_ids(request.node)
+        ambient_token = push_active_characteristic(chars[0], of_a_limit=of_a_limit)
     try:
         yield
     finally:
@@ -397,6 +421,8 @@ def _testerkit_push_limits(
             reset_active_characteristic(ambient_token)
         set_active_limits({})
         set_removed_limits(frozenset())
+        set_file_limits(frozenset())
+        set_limit_layers({})
         set_active_test_characteristics([])
 
 

@@ -120,6 +120,7 @@ from testerkit.execution.profile_steps import (
     check_discovered_steps,
     check_profile_steps,
     discovered_entry,
+    discovered_limit_layers,
     discovered_removals,
     discovered_replaced,
     discovered_skip,
@@ -298,6 +299,8 @@ from testerkit.pytest_plugin.helpers import (
     store_answer,
 )
 from testerkit.pytest_plugin.markers import (
+    FILE_LAYERS,
+    FILE_LIMITS,
     REPLACED_MARKS,
     TESTERKIT_MARKER_NAMES,
     StackedMarkersError,
@@ -371,6 +374,12 @@ from testerkit.pytest_plugin.sweeps import (
     parametrize_calls_for_entry,
     sweep_to_parametrize_args,
 )
+from testerkit.pytest_plugin.unused_limits import (
+    body_ended,
+    end_item,
+    start_item,
+    watch_step_limits,
+)
 from testerkit.pytest_plugin.vscode import report_final_attempts
 from testerkit.store import (
     check_definition_ids,
@@ -382,6 +391,7 @@ from testerkit.store import (
     load_sequence,
     load_strict,
     part_base_chain,
+    profile_file,
     read_yaml,
     station_base_chain,
 )
@@ -2510,9 +2520,10 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
         _enforce_no_inline_stacking(item)
         _enforce_judged_once(item)
         cls_name, func_name = node_cls_func(item)
+        entry = _entry_for_item(item)
         replace_code_markers(
             item,
-            _entry_for_item(item),
+            entry,
             discovered_replaced(
                 get_active_profile(), cls_name, func_name or item.name, item.nodeid
             ),
@@ -2523,6 +2534,19 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
         )
         if limits:
             item.add_marker(pytest.mark.testerkit_limits(**dict.fromkeys(limits)))
+        item.stash[FILE_LIMITS] = frozenset({*entry.limits, *limits})
+        item.stash[FILE_LAYERS] = discovered_limit_layers(
+            get_active_profile(), cls_name, func_name or item.name, item.nodeid
+        )
+        if entry.limits:
+            step = ".".join(filter(None, (cls_name, func_name or item.name)))
+            file = profile_file(item.config.rootpath, get_active_profile_name() or "")
+            watch_step_limits(
+                item,
+                (item.nodeid.partition("[")[0], step),
+                step,
+                ((name, file) for name in entry.limits),
+            )
         if prompts:
             item.add_marker(pytest.mark.testerkit_prompts(**dict.fromkeys(prompts)))
         if config_skip is not None:
@@ -2914,6 +2938,7 @@ def pytest_runtest_setup(item):
     """
     set_current_step_aliases(dict(item.stash.get(STEP_ROLES_KEY, {})))
     set_current_step_config({})
+    start_item(item)
 
     set_current_code_identity(_extract_code_identity(item))
 
@@ -2959,6 +2984,7 @@ def pytest_runtest_teardown(item, nextitem):
     finally:
         end_item_vector(item)
         _release_after_teardown(item)
+        end_item(item)
 
 
 def _run_pool(config: pytest.Config) -> Any:
@@ -3987,6 +4013,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         try:
             outcome_obj = yield
             item.stash[_BODY_RUNNING] = False
+            body_ended(item, outcome_obj.excinfo is not None)
             _raise_loop_limit_failures(item, outcome_obj)
             ends_session = outcome_obj.excinfo is not None and issubclass(
                 outcome_obj.excinfo[0], KeyboardInterrupt | pytest.exit.Exception
@@ -5822,6 +5849,7 @@ class SequenceFile(pytest.File):
                             planned = self._plan(
                                 sequence, step, func, module_file, home, pass_row, profile_roles
                             )
+                            planned.file = self.path
                     _place(
                         planned,
                         groups,
@@ -6015,6 +6043,7 @@ class SequenceFile(pytest.File):
             item.stash[STEP_INHERITED_MARKS] = inherited
             _apply_step_config(item, planned.effective, planned.stated)
             stamp(item)
+            _watch_step_limits(item, planned, self.path)
             node.item = item
             return node
 
@@ -6206,6 +6235,7 @@ class SequenceFile(pytest.File):
                                 role_maps,
                                 f"{path}/{child.name}",
                             )
+                            planned.file = info.path
                     _place(
                         planned,
                         groups,
@@ -6377,6 +6407,8 @@ class _PlannedItem:
     outer: dict[str, Any] = dataclass_field(default_factory=dict)
     # The sequences around the step, and which list of each it is in.
     levels: tuple[StepLevel, ...] = ()
+    # The sequence file the step is written in.
+    file: Path | None = None
     # A prompt step's auto answer as configured (``NO_AUTO_ANSWER`` when it states none), and
     # the sequence's params and loop values it may take as ``{param: name}``.
     auto_answer: Any = NO_AUTO_ANSWER
@@ -6480,6 +6512,26 @@ def _stamp_step_item(
     item.stash[STEP_VECTOR] = vector
 
 
+def _watch_step_limits(item: pytest.Item, planned: _PlannedItem, sequence_file: Path) -> None:
+    """Watch the limits a sequence step states, each against the file that states it."""
+    profile = get_active_profile()
+    entry = profile.steps.get(planned.key) if profile is not None else None
+    of_profile = entry.limits if entry is not None else {}
+    written_in = planned.file or sequence_file
+    profile_path = written_in
+    if of_profile:
+        profile_path = profile_file(item.config.rootpath, get_active_profile_name() or "")
+    watch_step_limits(
+        item,
+        (str(sequence_file), planned.key),
+        planned.key,
+        (
+            (name, profile_path if name in of_profile else written_in)
+            for name in planned.effective.step_limits
+        ),
+    )
+
+
 def _apply_step_config(item: SequenceStepItem, effective: Any, stated: set[str]) -> None:
     """Attach the step's merged layers (code, sequence defaults, step) as markers.
 
@@ -6493,6 +6545,8 @@ def _apply_step_config(item: SequenceStepItem, effective: Any, stated: set[str])
         else:
             entry = entry.model_copy(update={field: getattr(TestEntry(), field)})
     apply_entry_markers(item, entry)
+    item.stash[FILE_LIMITS] = frozenset(effective.file_limits)
+    item.stash[FILE_LAYERS] = effective.limit_layers
     if effective.removed_limits:
         removed = dict.fromkeys(effective.removed_limits)
         item.add_marker(pytest.mark.testerkit_limits(**removed))

@@ -381,7 +381,7 @@ _RAIL = {
     "direction": "output",
     "unit": "V",
     "net": "VOUT",
-    "bands": [{"value": 3.3}],
+    "bands": [{"nominal": 3.3}],
 }
 
 
