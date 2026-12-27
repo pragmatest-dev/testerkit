@@ -138,7 +138,7 @@ steps:
 """,
         test_src=TESTS,
     )
-    result, run, rows = run_sequence(pytester, "--sequence", "buck", "--auto-confirm", want=1)
+    result, run, rows = run_sequence(pytester, "--sequence", "buck", "--use-auto-answers", want=1)
     result.assert_outcomes(passed=1)
     assert TestParamsAtTheirLevel._run_row_io(rows)["outputs"] == {"badge": "EMP-1"}
 

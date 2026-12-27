@@ -94,13 +94,13 @@ async def test_a_step_is_changed_in_the_profile_and_taken_back(page) -> None:  #
 
 async def test_mocks_in_a_phase_that_allows_them_give_no_note(page) -> None:  # noqa: F811
     ws = page(
-        "test_phase: production\nmock_instruments: true\n",
+        "test_phase: production\nmock_instruments: true\nuse_auto_answers: true\n",
         **{"testerkit.yaml": "name: demo\nphases:\n  production: {}\n"},
     )
     async with user_simulation(root=_root) as user:
         _open(user)
         await user.open("/sequences/seq/edit?profile=p&select=settings")
-        await user.should_see("does not run with mock instruments", retries=50)
+        await user.should_see("does not run with mock instruments, auto answers", retries=50)
         assert _profile(ws)["mock_instruments"] is True
         _press(user, "phase back to the sequence")
         await user.should_not_see("does not run with mock instruments")

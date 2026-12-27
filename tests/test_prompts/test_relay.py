@@ -21,14 +21,14 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from testerkit.api.app import create_api_router
-from testerkit.api.models import DialogRespondRequest
+from testerkit.api.models import PromptAnswerRequest
 from testerkit.cli import main
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import (
-    DialogAnswer,
-    DialogAnswerOffered,
-    DialogOpened,
-    DialogResponded,
+    PromptAnswer,
+    PromptAnswered,
+    PromptAnswerOffered,
+    PromptOpened,
     RunEnded,
     SessionEnded,
 )
@@ -37,11 +37,11 @@ from testerkit.execution._state import (
     set_current_site_name,
     set_session_scope,
 )
-from testerkit.mcp.tools import dialogs_tool
+from testerkit.mcp.tools import prompts_tool
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import ask
 from testerkit.prompts.core import (
-    PromptCancelledError,
+    PromptStoppedError,
     UnansweredInCIError,
     _Keyboard,
     _keyboard_for,
@@ -51,7 +51,7 @@ from testerkit.prompts.core import (
     set_agent_answers_allowed,
     set_terminal_scope,
 )
-from testerkit.prompts.relay import OpenDialogs, open_dialogs, watch_open_dialogs
+from testerkit.prompts.relay import OpenPrompts, open_prompts, watch_open_prompts
 from tests.high_fds import descriptors_past_1024
 from tests.polling import wait_until
 
@@ -65,16 +65,16 @@ class FakeStore:
     def on_event(
         self, callback: Any, *, event_type: str, session_id: Any, since: Any = None
     ) -> Any:
-        assert event_type == "dialog.answer_offered"  # the subscription is narrowed by type
+        assert event_type == "prompt.answer_offered"  # the subscription is narrowed by type
         assert since is not None  # and replays only from when the question was asked
         self.callbacks.append(callback)
         return lambda: self.callbacks.remove(callback)
 
     def offer(
-        self, dialog_id: Any, answer: DialogAnswer, by: Literal["operator", "agent"] = "operator"
+        self, prompt_id: Any, answer: PromptAnswer, by: Literal["operator", "agent"] = "operator"
     ) -> None:
-        evt = DialogAnswerOffered(
-            session_id=uuid.uuid4(), dialog_id=dialog_id, answer=answer, answered_by=by
+        evt = PromptAnswerOffered(
+            session_id=uuid.uuid4(), prompt_id=prompt_id, answer=answer, answered_by=by
         ).model_dump(mode="json")
         for callback in list(self.callbacks):
             callback(evt)
@@ -83,10 +83,10 @@ class FakeStore:
 @pytest.fixture()
 def relay(monkeypatch: pytest.MonkeyPatch) -> Any:
     """A session whose event log records what is emitted, and a store that carries offers."""
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
     monkeypatch.setenv("_TESTERKIT_SESSION_ID", str(uuid.uuid4()))  # a launcher started the run
     monkeypatch.setattr("testerkit.prompts.core.get_current_run_scope", lambda: None)
-    monkeypatch.setattr("testerkit.execution.dialog_events.event_store_for", lambda _scope: None)
+    monkeypatch.setattr("testerkit.execution.prompt_events.event_store_for", lambda _scope: None)
     store = FakeStore()
     session_id = uuid.uuid4()
     monkeypatch.setattr("testerkit.prompts.core.relay_target", lambda _scope: (store, session_id))
@@ -107,13 +107,13 @@ def _emitted(scope: Any, kind: type) -> list[Any]:
     return [c.args[0] for c in scope.event_log.emit.call_args_list if isinstance(c.args[0], kind)]
 
 
-def _close_in_project_log(store: EventStore, session: uuid.UUID, dialog_id: uuid.UUID) -> None:
+def _close_in_project_log(store: EventStore, session: uuid.UUID, prompt_id: uuid.UUID) -> None:
     """Answer a question a test left in the project's real event log, so none stays open there."""
     store.emit(
-        DialogResponded(
+        PromptAnswered(
             session_id=session,
-            dialog_id=dialog_id,
-            dialog_type="confirm",
+            prompt_id=prompt_id,
+            prompt_type="confirm",
             response_type="answered",
             duration_seconds=0.0,
         )
@@ -124,12 +124,12 @@ def _close_in_project_log(store: EventStore, session: uuid.UUID, dialog_id: uuid
 def _type_when_asked(relay: Any, terminal: Any, text: str) -> threading.Thread:
     """From another thread: type *text* once the question is visible to other processes (it is
     published after the keyboard opens, so the line always counts as typed after it appeared)."""
-    already_asked = len(_emitted(relay.scope, DialogOpened))
+    already_asked = len(_emitted(relay.scope, PromptOpened))
 
     def run() -> None:
         try:
             wait_until(
-                lambda: len(_emitted(relay.scope, DialogOpened)) > already_asked or None,
+                lambda: len(_emitted(relay.scope, PromptOpened)) > already_asked or None,
                 timeout=10,
                 what="the question to be asked",
             )
@@ -142,16 +142,16 @@ def _type_when_asked(relay: Any, terminal: Any, text: str) -> threading.Thread:
     return thread
 
 
-def _offer_when_asked(relay: Any, *offers: tuple[DialogAnswer, str]) -> threading.Thread:
+def _offer_when_asked(relay: Any, *offers: tuple[PromptAnswer, str]) -> threading.Thread:
     """From another thread: wait for the question, then make each offer in order."""
 
     def run() -> None:
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            opened = _emitted(relay.scope, DialogOpened)
+            opened = _emitted(relay.scope, PromptOpened)
             if opened and relay.store.callbacks:
                 for answer, by in offers:
-                    relay.store.offer(opened[0].dialog_id, answer, by)
+                    relay.store.offer(opened[0].prompt_id, answer, by)
                 return
             time.sleep(0.01)
 
@@ -162,14 +162,14 @@ def _offer_when_asked(relay: Any, *offers: tuple[DialogAnswer, str]) -> threadin
 
 @pytest.mark.usefixtures("prompts_may_wait")
 def test_a_choice_question_carries_what_an_answerer_needs(relay: Any) -> None:
-    _offer_when_asked(relay, (DialogAnswer(choice=1), "operator"))
+    _offer_when_asked(relay, (PromptAnswer(choice=1), "operator"))
     config = PromptConfig(message="Which?", prompt_type="choice", choices=["a", "b"])
     assert ask(config) == "b"
-    (opened,) = _emitted(relay.scope, DialogOpened)
-    assert opened.choices == ["a", "b"] and opened.dialog_type == "choice"
+    (opened,) = _emitted(relay.scope, PromptOpened)
+    assert opened.choices == ["a", "b"] and opened.prompt_type == "choice"
     assert opened.agent_answers_allowed is False
     relay.scope.event_log.flush.assert_called()  # visible to other processes at once
-    (responded,) = _emitted(relay.scope, DialogResponded)
+    (responded,) = _emitted(relay.scope, PromptAnswered)
     assert (responded.response_type, responded.choice) == ("answered", 1)
 
 
@@ -177,34 +177,34 @@ def test_a_choice_question_carries_what_an_answerer_needs(relay: Any) -> None:
 def test_a_number_question_says_so_and_ignores_an_offer_that_is_not_a_number(relay: Any) -> None:
     _offer_when_asked(
         relay,
-        (DialogAnswer(value="abc"), "operator"),
-        (DialogAnswer(value="nan"), "operator"),
-        (DialogAnswer(value="inf"), "operator"),
-        (DialogAnswer(value="12.5"), "operator"),
+        (PromptAnswer(value="abc"), "operator"),
+        (PromptAnswer(value="nan"), "operator"),
+        (PromptAnswer(value="inf"), "operator"),
+        (PromptAnswer(value="12.5"), "operator"),
     )
     assert ask(PromptConfig(message="Read lux", prompt_type="number")) == 12.5
-    (opened,) = _emitted(relay.scope, DialogOpened)
-    assert (opened.dialog_type, opened.input_type) == ("input", "number")
+    (opened,) = _emitted(relay.scope, PromptOpened)
+    assert (opened.prompt_type, opened.input_type) == ("number", "number")
 
 
 @pytest.mark.usefixtures("prompts_may_wait")
 def test_the_first_valid_offer_wins(relay: Any) -> None:
     _offer_when_asked(
-        relay, (DialogAnswer(value="first"), "operator"), (DialogAnswer(value="second"), "operator")
+        relay, (PromptAnswer(value="first"), "operator"), (PromptAnswer(value="second"), "operator")
     )
     assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "first"
-    (responded,) = _emitted(relay.scope, DialogResponded)
+    (responded,) = _emitted(relay.scope, PromptAnswered)
     assert responded.value == "first"
 
 
 @pytest.mark.usefixtures("prompts_may_wait")
 def test_an_agents_own_offer_is_refused_unless_the_run_allows_it(relay: Any) -> None:
     _offer_when_asked(
-        relay, (DialogAnswer(value="agent"), "agent"), (DialogAnswer(value="person"), "operator")
+        relay, (PromptAnswer(value="agent"), "agent"), (PromptAnswer(value="person"), "operator")
     )
     assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "person"
     assert answered_by() == "operator"
-    (responded,) = _emitted(relay.scope, DialogResponded)
+    (responded,) = _emitted(relay.scope, PromptAnswered)
     assert responded.response_type == "answered"
 
 
@@ -212,30 +212,30 @@ def test_an_agents_own_offer_is_refused_unless_the_run_allows_it(relay: Any) -> 
 def test_an_agents_own_offer_is_taken_where_the_run_allows_it(relay: Any) -> None:
     token = set_agent_answers_allowed(lambda: True)
     try:
-        _offer_when_asked(relay, (DialogAnswer(value="agent"), "agent"))
+        _offer_when_asked(relay, (PromptAnswer(value="agent"), "agent"))
         assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "agent"
     finally:
         reset_agent_answers_allowed(token)
     assert answered_by() == "agent"
-    (opened,) = _emitted(relay.scope, DialogOpened)
+    (opened,) = _emitted(relay.scope, PromptOpened)
     assert opened.agent_answers_allowed is True
-    (responded,) = _emitted(relay.scope, DialogResponded)
+    (responded,) = _emitted(relay.scope, PromptAnswered)
     assert responded.response_type == "agent_answered"
 
 
 @pytest.mark.usefixtures("prompts_may_wait")
 def test_a_cancel_offer_ends_the_prompt(relay: Any) -> None:
-    _offer_when_asked(relay, (DialogAnswer(cancelled=True), "operator"))
-    with pytest.raises(PromptCancelledError):
+    _offer_when_asked(relay, (PromptAnswer(stopped=True), "operator"))
+    with pytest.raises(PromptStoppedError):
         ask(PromptConfig(message="Go?", prompt_type="confirm"))
-    (responded,) = _emitted(relay.scope, DialogResponded)
-    assert responded.response_type == "cancelled"
+    (responded,) = _emitted(relay.scope, PromptAnswered)
+    assert responded.response_type == "stopped"
 
 
 def test_a_prompt_timeout_ends_it(relay: Any) -> None:
-    with pytest.raises(PromptCancelledError, match="timed out"):
+    with pytest.raises(PromptStoppedError, match="timed out"):
         ask(PromptConfig(message="Go?", prompt_type="confirm", timeout_seconds=1))
-    (responded,) = _emitted(relay.scope, DialogResponded)
+    (responded,) = _emitted(relay.scope, PromptAnswered)
     assert responded.response_type == "timed_out"
 
 
@@ -243,11 +243,11 @@ def test_a_prompt_timeout_ends_it(relay: Any) -> None:
 def test_a_multi_site_question_is_titled_with_its_site(relay: Any) -> None:
     set_current_site_name("B")
     try:
-        _offer_when_asked(relay, (DialogAnswer(confirmed=True), "operator"))
+        _offer_when_asked(relay, (PromptAnswer(confirmed=True), "operator"))
         assert ask(PromptConfig(message="Close the lid")) is True
     finally:
         set_current_site_name(None)
-    assert _emitted(relay.scope, DialogOpened)[0].title == "Site B"
+    assert _emitted(relay.scope, PromptOpened)[0].title == "Site B"
 
 
 @pytest.mark.usefixtures("prompts_may_wait")
@@ -257,11 +257,11 @@ def test_an_unnamed_site_of_a_multi_site_launch_is_titled_with_its_index(
     monkeypatch.setenv("_TESTERKIT_SITE_COUNT", "2")
     set_current_site_index(1)
     try:
-        _offer_when_asked(relay, (DialogAnswer(confirmed=True), "operator"))
+        _offer_when_asked(relay, (PromptAnswer(confirmed=True), "operator"))
         assert ask(PromptConfig(message="Close the lid")) is True
     finally:
         set_current_site_index(0)
-    assert _emitted(relay.scope, DialogOpened)[0].title == "Site 1"
+    assert _emitted(relay.scope, PromptOpened)[0].title == "Site 1"
 
 
 @pytest.mark.usefixtures("prompts_may_wait")
@@ -269,11 +269,11 @@ def test_a_run_started_by_hand_with_no_terminal_publishes_its_question_and_waits
     relay: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.delenv("_TESTERKIT_SESSION_ID")  # no launcher started it
-    _offer_when_asked(relay, (DialogAnswer(confirmed=True), "operator"))
+    _offer_when_asked(relay, (PromptAnswer(confirmed=True), "operator"))
     assert ask(PromptConfig(message="Go?")) is True
-    (opened,) = _emitted(relay.scope, DialogOpened)
+    (opened,) = _emitted(relay.scope, PromptOpened)
     printed = capsys.readouterr().out
-    assert "Go?" in printed and f"answer {opened.dialog_id} --confirm, or" in printed
+    assert "Go?" in printed and f"answer {opened.prompt_id} --confirm, or" in printed
     assert printed.strip().count("\n") == 0, "one line names the question and how to answer"
 
 
@@ -282,7 +282,7 @@ def test_without_a_terminal_or_a_session_a_prompt_cannot_be_asked(
 ) -> None:
     from testerkit.prompts.core import PromptUnavailableError
 
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
     monkeypatch.setattr("testerkit.prompts.core.relay_target", lambda _scope: None)
     monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: False))
     with pytest.raises(PromptUnavailableError, match="no session to publish"):
@@ -294,13 +294,13 @@ def test_the_terminal_and_an_offer_race_and_the_keyboard_can_win(relay: Any, ter
     terminal.type("2\n")
     config = PromptConfig(message="Which?", prompt_type="choice", choices=["a", "b"])
     assert ask(config) == "b"
-    (responded,) = _emitted(relay.scope, DialogResponded)
+    (responded,) = _emitted(relay.scope, PromptAnswered)
     assert (responded.response_type, responded.choice) == ("answered", 1)
 
 
 @pytest.mark.usefixtures("prompts_may_wait")
 def test_the_terminal_and_an_offer_race_and_an_offer_can_win(relay: Any, terminal: Any) -> None:
-    _offer_when_asked(relay, (DialogAnswer(choice=0), "operator"))
+    _offer_when_asked(relay, (PromptAnswer(choice=0), "operator"))
     config = PromptConfig(message="Which?", prompt_type="choice", choices=["a", "b"])
     assert ask(config) == "a"
 
@@ -309,11 +309,11 @@ def _event(kind: str, **fields: Any) -> dict[str, Any]:
     return {"event_type": kind, **fields}
 
 
-def _opened(dialog_id: str, session: str, run: str | None = None) -> dict[str, Any]:
+def _opened(prompt_id: str, session: str, run: str | None = None) -> dict[str, Any]:
     return _event(
-        "dialog.opened",
-        dialog_id=dialog_id,
-        dialog_type="confirm",
+        "prompt.opened",
+        prompt_id=prompt_id,
+        prompt_type="confirm",
         title="t",
         message="m",
         session_id=session,
@@ -321,39 +321,39 @@ def _opened(dialog_id: str, session: str, run: str | None = None) -> dict[str, A
     )
 
 
-class TestOpenDialogs:
+class TestOpenPrompts:
     def test_a_question_is_open_until_it_is_answered(self) -> None:
-        state = OpenDialogs()
-        dialog, session = str(uuid.uuid4()), str(uuid.uuid4())
-        state.apply(_opened(dialog, session))
-        assert [str(d.id) for d in state.open()] == [dialog]
-        state.apply(_event("dialog.responded", dialog_id=dialog, session_id=session))
+        state = OpenPrompts()
+        prompt, session = str(uuid.uuid4()), str(uuid.uuid4())
+        state.apply(_opened(prompt, session))
+        assert [str(d.id) for d in state.open()] == [prompt]
+        state.apply(_event("prompt.answered", prompt_id=prompt, session_id=session))
         assert state.open() == []
 
     def test_the_end_of_its_run_closes_it(self) -> None:
-        state = OpenDialogs()
-        dialog, session, run = (str(uuid.uuid4()) for _ in range(3))
-        state.apply(_opened(dialog, session, run))
+        state = OpenPrompts()
+        prompt, session, run = (str(uuid.uuid4()) for _ in range(3))
+        state.apply(_opened(prompt, session, run))
         state.apply(_event("run.ended", run_id=run, session_id=session))
         assert state.open() == []
 
     def test_the_end_of_its_session_closes_it_even_before_a_run_exists(self) -> None:
-        state = OpenDialogs()
-        dialog, session = str(uuid.uuid4()), str(uuid.uuid4())
-        state.apply(_opened(dialog, session))
+        state = OpenPrompts()
+        prompt, session = str(uuid.uuid4()), str(uuid.uuid4())
+        state.apply(_opened(prompt, session))
         state.apply(_event("session.ended", session_id=session))
         assert state.open() == []
 
     def test_an_end_that_arrives_first_still_closes_it(self) -> None:
         """A replay and the live stream interleave: the order events arrive in is not fixed."""
-        state = OpenDialogs()
-        dialog, session = str(uuid.uuid4()), str(uuid.uuid4())
+        state = OpenPrompts()
+        prompt, session = str(uuid.uuid4()), str(uuid.uuid4())
         state.apply(_event("session.ended", session_id=session))
-        state.apply(_opened(dialog, session))
+        state.apply(_opened(prompt, session))
         assert state.open() == []
 
     def test_every_open_question_shows_and_can_be_narrowed(self) -> None:
-        state = OpenDialogs()
+        state = OpenPrompts()
         a, b = str(uuid.uuid4()), str(uuid.uuid4())
         sa, sb, run = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
         state.apply(_opened(a, sa, run))
@@ -375,9 +375,9 @@ def test_two_lines_typed_at_once_answer_two_prompts(relay: Any, terminal: Any) -
 
 
 def test_a_timeout_ends_a_terminal_prompt(relay: Any, terminal: Any) -> None:
-    with pytest.raises(PromptCancelledError, match="timed out"):
+    with pytest.raises(PromptStoppedError, match="timed out"):
         ask(PromptConfig(message="Go?", timeout_seconds=1))
-    (responded,) = _emitted(relay.scope, DialogResponded)
+    (responded,) = _emitted(relay.scope, PromptAnswered)
     assert responded.response_type == "timed_out"
 
 
@@ -385,7 +385,7 @@ def test_a_confirm_discards_lines_typed_before_it_appeared(relay: Any, terminal:
     """A stray Enter must not confirm a prompt nobody saw (Y218 (119)); the same keyboard still
     confirms a prompt whose Enter is typed after it appeared."""
     terminal.type("\n")
-    with pytest.raises(PromptCancelledError, match="timed out"):
+    with pytest.raises(PromptStoppedError, match="timed out"):
         ask(PromptConfig(message="Cover closed?", timeout_seconds=1))
     _type_when_asked(relay, terminal, "\n")
     assert ask(PromptConfig(message="Cover closed again?", timeout_seconds=10)) is True
@@ -465,11 +465,11 @@ def test_lines_typed_after_a_taken_question_never_answer_the_next_prompt(
 ) -> None:
     """Whether typed while the question closes or after it, the next text prompt does not take
     them; it takes what is typed once it appears. The terminal says why."""
-    _offer_when_asked(relay, (DialogAnswer(value="from-ui"), "operator"))
+    _offer_when_asked(relay, (PromptAnswer(value="from-ui"), "operator"))
     assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "from-ui"
     assert "answered elsewhere" in capsys.readouterr().out.lower()
     terminal.type("for-the-first-question\n")  # typed after the take, before the next prompt
-    with pytest.raises(PromptCancelledError, match="timed out"):
+    with pytest.raises(PromptStoppedError, match="timed out"):
         ask(PromptConfig(message="Lot?", prompt_type="text", timeout_seconds=1))
     _type_when_asked(relay, terminal, "for-the-next-question\n")
     assert ask(PromptConfig(message="Lot?", prompt_type="text", timeout_seconds=10)) == (
@@ -652,15 +652,15 @@ def test_with_two_questions_open_one_taken_elsewhere_the_other_shows_itself_agai
     threads: list[threading.Thread] = []
     first_thread = ask_in_thread("First?")
     threads.append(first_thread)
-    wait_until(lambda: len(_emitted(relay.scope, DialogOpened)) == 1 or None, what="first asked")
+    wait_until(lambda: len(_emitted(relay.scope, PromptOpened)) == 1 or None, what="first asked")
     second_thread = ask_in_thread("Second?")
     threads.append(second_thread)
-    wait_until(lambda: len(_emitted(relay.scope, DialogOpened)) == 2 or None, what="second asked")
+    wait_until(lambda: len(_emitted(relay.scope, PromptOpened)) == 2 or None, what="second asked")
     try:
         first_id = next(
-            e.dialog_id for e in _emitted(relay.scope, DialogOpened) if e.message == "First?"
+            e.prompt_id for e in _emitted(relay.scope, PromptOpened) if e.message == "First?"
         )
-        relay.store.offer(first_id, DialogAnswer(value="from-ui"))
+        relay.store.offer(first_id, PromptAnswer(value="from-ui"))
         first_thread.join(10)
         assert answers == {"First?": "from-ui"}
         output = ""
@@ -738,13 +738,13 @@ def test_where_select_cannot_wait_on_stdin_a_blocking_reader_still_answers(
 def test_a_closed_keyboard_leaves_the_prompt_open_to_an_offer(relay: Any, terminal: Any) -> None:
     os.close(terminal._fd)  # Ctrl-D: the terminal has no more to give
     terminal._fd = os.open(os.devnull, os.O_WRONLY)
-    _offer_when_asked(relay, (DialogAnswer(value="from-ui"), "operator"))
+    _offer_when_asked(relay, (PromptAnswer(value="from-ui"), "operator"))
     assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "from-ui"
 
 
 @pytest.mark.usefixtures("prompts_may_wait")
 def test_an_offer_wins_over_an_idle_keyboard_at_once(relay: Any, terminal: Any) -> None:
-    _offer_when_asked(relay, (DialogAnswer(value="from-ui"), "operator"))
+    _offer_when_asked(relay, (PromptAnswer(value="from-ui"), "operator"))
     started = time.monotonic()
     assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "from-ui"
     assert time.monotonic() - started < 5, "the wait ended on the offer, not on a poll or a key"
@@ -753,45 +753,45 @@ def test_an_offer_wins_over_an_idle_keyboard_at_once(relay: Any, terminal: Any) 
 def test_an_invalid_offer_is_refused_by_the_shared_check_and_by_the_run() -> None:
     from testerkit.prompts.relay import answer_problem
 
-    nothing = DialogAnswer()
+    nothing = PromptAnswer()
     assert answer_problem("confirm", nothing) is not None
-    assert answer_problem("confirm", DialogAnswer(confirmed=True)) is None
-    assert answer_problem("choice", DialogAnswer(choice=2), choices=["a", "b"]) is not None
-    assert answer_problem("choice", DialogAnswer(choice=1), choices=["a", "b"]) is None
-    assert answer_problem("input", DialogAnswer(value="x"), input_type="number") is not None
-    assert answer_problem("input", DialogAnswer(value="4"), input_type="number") is None
-    assert answer_problem("input", nothing, input_type="text") is not None
-    assert answer_problem("choice", DialogAnswer(cancelled=True), choices=[]) is None
+    assert answer_problem("confirm", PromptAnswer(confirmed=True)) is None
+    assert answer_problem("choice", PromptAnswer(choice=2), choices=["a", "b"]) is not None
+    assert answer_problem("choice", PromptAnswer(choice=1), choices=["a", "b"]) is None
+    assert answer_problem("number", PromptAnswer(value="x")) is not None
+    assert answer_problem("number", PromptAnswer(value="4")) is None
+    assert answer_problem("text", nothing) is not None
+    assert answer_problem("choice", PromptAnswer(stopped=True), choices=[]) is None
 
 
 def test_a_run_end_that_arrives_first_still_closes_the_question() -> None:
-    state = OpenDialogs()
-    dialog, session, run = (str(uuid.uuid4()) for _ in range(3))
+    state = OpenPrompts()
+    prompt, session, run = (str(uuid.uuid4()) for _ in range(3))
     state.apply(_event("run.ended", run_id=run, session_id=session))
-    state.apply(_opened(dialog, session, run))
+    state.apply(_opened(prompt, session, run))
     assert state.open() == []
 
 
 def _old_question(store: EventStore, *, closed_by: Literal["answer", "run", "session"]) -> None:
     """A question in the project's history that is no longer open."""
-    session, run, dialog_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    session, run, prompt_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     store.emit(
-        DialogOpened(
+        PromptOpened(
             session_id=session,
             run_id=run,
-            dialog_id=dialog_id,
-            dialog_type="confirm",
+            prompt_id=prompt_id,
+            prompt_type="confirm",
             title="Old",
             message="Old question",
         )
     )
     if closed_by == "answer":
         store.emit(
-            DialogResponded(
+            PromptAnswered(
                 session_id=session,
                 run_id=run,
-                dialog_id=dialog_id,
-                dialog_type="confirm",
+                prompt_id=prompt_id,
+                prompt_type="confirm",
                 response_type="answered",
                 duration_seconds=0.0,
             )
@@ -802,20 +802,20 @@ def _old_question(store: EventStore, *, closed_by: Literal["answer", "run", "ses
         store.emit(SessionEnded(session_id=session))
 
 
-def _remembers_what_ended(reduced: OpenDialogs) -> bool:
+def _remembers_what_ended(reduced: OpenPrompts) -> bool:
     """Whether the reducer still holds ids of ended runs, sessions and answered questions: an
     ending that arrives BEFORE its question's opening closes that question only if it does."""
     for ending in (
         {"event_type": "run.ended", "run_id": str(uuid.uuid4())},
         {"event_type": "session.ended", "session_id": str(uuid.uuid4())},
-        {"event_type": "dialog.responded", "dialog_id": str(uuid.uuid4())},
+        {"event_type": "prompt.answered", "prompt_id": str(uuid.uuid4())},
     ):
         opening = {
-            "event_type": "dialog.opened",
-            "dialog_id": ending.get("dialog_id") or str(uuid.uuid4()),
+            "event_type": "prompt.opened",
+            "prompt_id": ending.get("prompt_id") or str(uuid.uuid4()),
             "session_id": ending.get("session_id") or str(uuid.uuid4()),
             "run_id": ending.get("run_id"),
-            "dialog_type": "confirm",
+            "prompt_type": "confirm",
             "title": "Probe",
             "message": "?",
         }
@@ -839,12 +839,12 @@ def test_the_bell_starts_from_what_is_open_and_follows_only_what_comes_after(
     for kind in ("answer", "run", "session"):
         for _ in range(60):
             _old_question(store, closed_by=kind)  # type: ignore[arg-type]
-    session, dialog_id = uuid.uuid4(), uuid.uuid4()
+    session, prompt_id = uuid.uuid4(), uuid.uuid4()
     store.emit(
-        DialogOpened(
+        PromptOpened(
             session_id=session,
-            dialog_id=dialog_id,
-            dialog_type="confirm",
+            prompt_id=prompt_id,
+            prompt_type="confirm",
             title="Open",
             message="Cover closed?",
         )
@@ -863,16 +863,16 @@ def test_the_bell_starts_from_what_is_open_and_follows_only_what_comes_after(
     with monkeypatch.context() as patched:
         patched.setattr(store, "_flight_query", counted)
         patched.setattr(store, "events", forbidden)
-        reduced, stop = watch_open_dialogs(store)
+        reduced, stop = watch_open_prompts(store)
     try:
         # The event cursor, and ONE open-questions query: the count does not follow history.
         assert len(queries) == 2, queries
-        assert [d.id for d in reduced.open(session_id=str(session))] == [dialog_id]
+        assert [d.id for d in reduced.open(session_id=str(session))] == [prompt_id]
         assert not any(d.title == "Old" for d in reduced.open())
         # Nothing is kept for the history (the reducer holds only what is open).
         assert not _remembers_what_ended(reduced)
         # From then on it follows the live stream.
-        _close_in_project_log(store, session, dialog_id)
+        _close_in_project_log(store, session, prompt_id)
         wait_until(
             lambda: not reduced.open(session_id=str(session)) or None,
             timeout=30,
@@ -881,18 +881,18 @@ def test_the_bell_starts_from_what_is_open_and_follows_only_what_comes_after(
         assert not _remembers_what_ended(reduced)
     finally:
         stop()
-        _close_in_project_log(store, session, dialog_id)
+        _close_in_project_log(store, session, prompt_id)
 
 
-def test_open_dialogs_is_that_one_query_and_agrees_with_the_bell() -> None:
+def test_open_prompts_is_that_one_query_and_agrees_with_the_bell() -> None:
     store = EventStore.get_shared()
     _old_question(store, closed_by="run")
-    session, dialog_id = uuid.uuid4(), uuid.uuid4()
+    session, prompt_id = uuid.uuid4(), uuid.uuid4()
     store.emit(
-        DialogOpened(
+        PromptOpened(
             session_id=session,
-            dialog_id=dialog_id,
-            dialog_type="confirm",
+            prompt_id=prompt_id,
+            prompt_type="confirm",
             title="Open",
             message="Ready?",
         )
@@ -900,29 +900,29 @@ def test_open_dialogs_is_that_one_query_and_agrees_with_the_bell() -> None:
     store.flush()
     try:
         wait_until(
-            lambda: open_dialogs(store, session_id=str(session)) or None,
+            lambda: open_prompts(store, session_id=str(session)) or None,
             timeout=30,
             what="the question to be indexed",
         )
-        reduced, stop = watch_open_dialogs(store)
+        reduced, stop = watch_open_prompts(store)
         try:
-            assert [d.id for d in open_dialogs(store, session_id=str(session))] == [dialog_id]
-            assert [d.id for d in reduced.open(session_id=str(session))] == [dialog_id]
+            assert [d.id for d in open_prompts(store, session_id=str(session))] == [prompt_id]
+            assert [d.id for d in reduced.open(session_id=str(session))] == [prompt_id]
         finally:
             stop()
     finally:
-        _close_in_project_log(store, session, dialog_id)
+        _close_in_project_log(store, session, prompt_id)
 
 
 def test_the_http_routes_list_get_refuse_and_offer() -> None:
     """The routes against a question in the project's event log (no run needed)."""
     store = EventStore.get_shared()
-    session, dialog_id = uuid.uuid4(), uuid.uuid4()
+    session, prompt_id = uuid.uuid4(), uuid.uuid4()
     store.emit(
-        DialogOpened(
+        PromptOpened(
             session_id=session,
-            dialog_id=dialog_id,
-            dialog_type="choice",
+            prompt_id=prompt_id,
+            prompt_type="choice",
             title="Select",
             message="Which?",
             choices=["a", "b"],
@@ -933,44 +933,46 @@ def test_the_http_routes_list_get_refuse_and_offer() -> None:
         app = FastAPI()
         app.include_router(create_api_router())
         client = TestClient(app)
-        listed = client.get("/api/dialogs", params={"session_id": str(session)}).json()
-        assert [d["id"] for d in listed["dialogs"]] == [str(dialog_id)]
-        assert client.get(f"/api/dialogs/{dialog_id}").json()["choices"] == ["a", "b"]
-        assert client.get(f"/api/dialogs/{uuid.uuid4()}").status_code == 404
-        url = f"/api/dialogs/{dialog_id}/respond"
+        listed = client.get("/api/prompts", params={"session_id": str(session)}).json()
+        assert [d["id"] for d in listed["prompts"]] == [str(prompt_id)]
+        assert client.get(f"/api/prompts/{prompt_id}").json()["choices"] == ["a", "b"]
+        assert client.get(f"/api/prompts/{uuid.uuid4()}").status_code == 404
+        url = f"/api/prompts/{prompt_id}/answer"
         refused = client.post(url, json={"choice": 5})
         assert refused.status_code == 422 and "choice index" in refused.json()["detail"]
         assert client.post(url, json={"choice": 1}).json() == {"status": "offered"}
-        offers = store.events(session_id=session, event_type="dialog.answer_offered")
+        offers = store.events(session_id=session, event_type="prompt.answer_offered")
         assert [o["answer"]["choice"] for o in offers] == [1]
     finally:
-        _close_in_project_log(store, session, dialog_id)
+        _close_in_project_log(store, session, prompt_id)
 
 
 # CI: a prompt nobody can answer fails at once (Y218 (120)).
 
 
-def test_under_ci_a_prompt_with_no_timeout_fails_naming_auto_confirm(
+def test_under_ci_a_prompt_with_no_timeout_fails_naming_use_auto_answers(
     relay: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CI", "true")
-    with pytest.raises(UnansweredInCIError, match="TESTERKIT_AUTO_CONFIRM"):
+    with pytest.raises(UnansweredInCIError, match="TESTERKIT_USE_AUTO_ANSWERS"):
         ask(PromptConfig(message="Serial?", prompt_type="text"))
-    assert not _emitted(relay.scope, DialogOpened), "nothing was published, nothing waits"
+    assert not _emitted(relay.scope, PromptOpened), "nothing was published, nothing waits"
 
 
 def test_under_ci_a_prompt_with_a_timeout_still_waits_for_an_answer(
     relay: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CI", "1")
-    _offer_when_asked(relay, (DialogAnswer(value="from-an-agent-in-ci"), "operator"))
+    _offer_when_asked(relay, (PromptAnswer(value="from-an-agent-in-ci"), "operator"))
     config = PromptConfig(message="Lot?", prompt_type="text", timeout_seconds=30)
     assert ask(config) == "from-an-agent-in-ci"
 
 
-def test_under_ci_auto_confirm_still_answers(relay: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_under_ci_use_auto_answers_still_answers(
+    relay: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("CI", "true")
-    monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "confirm")
+    monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "1")
     assert ask(PromptConfig(message="Go?")) is True
 
 
@@ -980,7 +982,7 @@ def test_a_ci_variable_that_is_off_changes_nothing(
     relay: Any, monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
     monkeypatch.setenv("CI", value)
-    _offer_when_asked(relay, (DialogAnswer(confirmed=True), "operator"))
+    _offer_when_asked(relay, (PromptAnswer(confirmed=True), "operator"))
     assert ask(PromptConfig(message="Go?")) is True
 
 
@@ -988,12 +990,12 @@ def test_an_answer_that_cannot_answer_the_question_is_refused_up_front_and_never
     """A number question in the project's event log: the MCP tool and the CLI refuse an answer
     that does not fit it, with nothing offered; one that fits is offered."""
     store = EventStore.get_shared()
-    session, dialog_id = uuid.uuid4(), uuid.uuid4()
+    session, prompt_id = uuid.uuid4(), uuid.uuid4()
     store.emit(
-        DialogOpened(
+        PromptOpened(
             session_id=session,
-            dialog_id=dialog_id,
-            dialog_type="input",
+            prompt_id=prompt_id,
+            prompt_type="number",
             input_type="number",
             title="Input",
             message="Read lux",
@@ -1001,19 +1003,19 @@ def test_an_answer_that_cannot_answer_the_question_is_refused_up_front_and_never
     )
     store.flush()
     try:
-        for answer in (DialogRespondRequest(), DialogRespondRequest(value="abc")):
-            refused = dialogs_tool("respond", str(dialog_id), answer=answer)
+        for answer in (PromptAnswerRequest(), PromptAnswerRequest(value="abc")):
+            refused = prompts_tool("answer", str(prompt_id), answer=answer)
             assert refused["status"] == 422 and "number" in refused["detail"]
-        no_flags = CliRunner().invoke(main, ["dialogs", "answer", str(dialog_id)])
-        assert no_flags.exit_code != 0 and "input question" in no_flags.output
-        offers = store.events(session_id=session, event_type="dialog.answer_offered")
+        no_flags = CliRunner().invoke(main, ["prompts", "answer", str(prompt_id)])
+        assert no_flags.exit_code != 0 and "number prompt" in no_flags.output
+        offers = store.events(session_id=session, event_type="prompt.answer_offered")
         assert offers == [], "nothing was offered for an answer that does not fit"
-        ack = dialogs_tool("respond", str(dialog_id), answer=DialogRespondRequest(value="2"))
+        ack = prompts_tool("answer", str(prompt_id), answer=PromptAnswerRequest(value="2"))
         assert ack == {"status": "offered"}
-        offers = store.events(session_id=session, event_type="dialog.answer_offered")
+        offers = store.events(session_id=session, event_type="prompt.answer_offered")
         assert [o["answer"]["value"] for o in offers] == ["2"]
     finally:
-        _close_in_project_log(store, session, dialog_id)
+        _close_in_project_log(store, session, prompt_id)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows reads the keyboard with a blocked read")

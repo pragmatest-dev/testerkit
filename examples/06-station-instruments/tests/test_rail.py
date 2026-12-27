@@ -10,7 +10,7 @@ Two new step fields also land here (both in ``sequences/rail.yaml``):
   value; to exercise a fault path (OVP, undervoltage) you need a
   *different* return for one step.
 * ``prompts`` — gate the step on operator interaction (a
-  confirmation, a choice, an input). ``TESTERKIT_AUTO_CONFIRM=1``
+  confirmation, a choice, an input). ``TESTERKIT_USE_AUTO_ANSWERS=1``
   drives the demo without a tty; production runs route through a
   UI handler or terminal.
 
@@ -68,7 +68,7 @@ def test_ovp_path(verify, psu, dmm) -> None:
 
 
 def test_operator_choice(measure, prompt, psu, dmm) -> None:
-    """Under auto-confirm the step's stand-in answers; the assert proves the prompt fired.
+    """With auto answers on, the step's auto answer is given; the assert proves the prompt fired.
 
     No limit is configured for this gate — the rail value is recorded as
     DONE via ``measure``. ``verify`` is for judgment-bearing

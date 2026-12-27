@@ -14,7 +14,7 @@ Run it in the folder of an example that names a ``default_station``::
 
 Then in another terminal, run pytest to see events + channel data appear live::
 
-    cd examples/06-station-instruments && uv run pytest --auto-confirm
+    cd examples/06-station-instruments && uv run pytest --use-auto-answers
 """
 
 from __future__ import annotations

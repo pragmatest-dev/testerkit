@@ -20,7 +20,7 @@ The **Live Run** screen opens and shows the step the test is at.
 
 When the test needs you, it waits and shows a question:
 
-![A question with the text "Seat the board in the fixture and close the lid." and the buttons Cancel and Confirm](../_assets/operator-ui/operator-guide.png)
+![A question with the text "Seat the board in the fixture and close the lid." and the buttons Stop run and Confirm](../_assets/operator-ui/operator-guide.png)
 
 - For an instruction, do what it says, then press **Confirm**.
 - For a question, pick or type the answer, then press **OK**.
@@ -31,7 +31,7 @@ If you closed the question by accident, press **Answer** in the row of your unit
 
 **If something is at risk, use the emergency stop or switch the outputs off at the instruments first.** TesterKit is not a safety device.
 
-- **When a question is open,** press **Cancel**. It stops the whole test. If several units are tested at once, it stops only the unit that asked.
+- **When a question is open,** press **Stop run**, and **Stop run** again when it asks. It stops the whole test. If several units are tested at once, it stops only the unit that asked. **Keep testing** goes back to the question.
 - **When no question is open,** no button stops the test, and closing the browser doesn't either. Press Ctrl+C once in the terminal where `testerkit serve` runs, and wait until it ends. This stops all tests started from the screens. Start `testerkit serve` again before the next test.
 
 Both ways run the cleanup that belongs to the test. **An output stays on if that cleanup doesn't switch it off,** so look at the instruments before you touch the unit. [Stop a run](../runs/stop-a-run.md) has the details.
@@ -45,7 +45,7 @@ At the end, the word beside **Launch:** changes from **RUNNING** to the result:
 | **PASSED** | Every check was in its limits. |
 | **FAILED** | At least one check was out of its limits. |
 | **ERRORED** | Something went wrong in the test itself. |
-| **TERMINATED** | The test was stopped, for example with **Cancel**. |
+| **TERMINATED** | The test was stopped, for example with **Stop run**. |
 | **ABORTED** | The test was cut off, and an output can still be on. |
 
 After the last three, you don't know if the unit is good. Ask the person who set up the test before you test it again.

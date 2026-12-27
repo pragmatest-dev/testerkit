@@ -23,7 +23,11 @@ _INI = textwrap.dedent(
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     # The suite runs with the auto-confirm switch on; these tests decide it themselves.
-    for name in ("TESTERKIT_AUTO_CONFIRM", "TESTERKIT_MOCK_INSTRUMENTS", "TESTERKIT_TEST_PHASE"):
+    for name in (
+        "TESTERKIT_USE_AUTO_ANSWERS",
+        "TESTERKIT_MOCK_INSTRUMENTS",
+        "TESTERKIT_TEST_PHASE",
+    ):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -108,13 +112,13 @@ def test_the_profile_beats_testerkit_yaml_for_mocks(pytester: pytest.Pytester) -
     assert "mock instruments are on" not in _launch(pytester, "--test-profile=prod")
 
 
-def test_profile_auto_confirm_is_on_unless_the_environment_says_off(
+def test_profile_use_auto_answers_is_on_unless_the_environment_says_off(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _project(pytester, "test_phase: production\nauto_confirm: true\n")
-    assert "auto-confirm is on" in _launch(pytester, "--test-profile=prod")
-    monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "0")
-    assert "auto-confirm is on" not in _launch(pytester, "--test-profile=prod")
+    _project(pytester, "test_phase: production\nuse_auto_answers: true\n")
+    assert "auto answers are on" in _launch(pytester, "--test-profile=prod")
+    monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "0")
+    assert "auto answers are on" not in _launch(pytester, "--test-profile=prod")
 
 
 def test_profile_id_is_recorded_on_the_run(pytester: pytest.Pytester) -> None:

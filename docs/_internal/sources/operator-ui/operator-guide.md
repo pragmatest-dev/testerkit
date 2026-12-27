@@ -8,7 +8,7 @@ Code:
 Decisions: Y251
 Claims:
 - fields, "Pick a part", the only part pre-selected: src/testerkit/ui/pages/launch.py, launch_page, submit_launch
-- Confirm, OK, Cancel, Answer: src/testerkit/ui/shared/dialogs.py, create_dialog_container; src/testerkit/ui/pages/live.py, _QUESTION_CELL
+- Confirm, OK, Cancel, Answer: src/testerkit/ui/shared/dialogs.py, create_prompt_container; src/testerkit/ui/pages/live.py, _QUESTION_CELL
 - the address keeps part and profile, not the serial: src/testerkit/ui/pages/launch.py, _mirror_to_url
 - closing the browser does not stop the run: docs/runs/stop-a-run.md
 - no stop button: grep of src/testerkit/ui for stop, cancel and abort finds only the Cancel of a question

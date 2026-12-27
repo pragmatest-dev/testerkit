@@ -20,7 +20,7 @@ import pytest
 
 from testerkit.data.models import Outcome
 from testerkit.models.test_config import RetryConfig
-from testerkit.prompts import PromptCancelledError
+from testerkit.prompts import PromptStoppedError
 from testerkit.pytest_plugin.autouse import note_break
 
 
@@ -33,11 +33,11 @@ def retry_config_to_flaky_kwargs(config: RetryConfig) -> dict[str, Any]:
       executions beyond the original; the bases line up directly.
     * ``delay=S`` → ``reruns_delay=S``.
     * ``when`` has no ``flaky`` equivalent; see :func:`apply_when`.
-    * An operator Stop at a prompt (``PromptCancelledError``) is never rerun.
+    * A stop at a prompt (``PromptStoppedError``) is never rerun.
     """
     flaky_kwargs: dict[str, Any] = {
         "reruns": config.max_retries,
-        "rerun_except": [PromptCancelledError],
+        "rerun_except": [PromptStoppedError],
     }
     if config.delay:
         flaky_kwargs["reruns_delay"] = config.delay

@@ -954,7 +954,7 @@ steps:
     write_project(pytester, sequence)
     _profile(
         pytester,
-        "sequence: buck\nauto_confirm: true\nsteps:\n  reading:\n    auto_answer: 30\n"
+        "sequence: buck\nuse_auto_answers: true\nsteps:\n  reading:\n    auto_answer: 30\n"
         "  lid:\n    prompt: {message: Lid is closed, prompt_type: confirm}\n",
     )
     _, _, rows = run_sequence(pytester, "--test-profile=p", want=2)

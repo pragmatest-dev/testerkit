@@ -78,7 +78,7 @@ IO_FIELDS: tuple[str, ...] = (
     "source_method",
 )
 
-# How a value written by code was captured; the other marks (``operator``, ``stand_in``)
+# How a value written by code was captured; the other marks (``operator``, ``auto_answer``)
 # come from a prompt answer.
 DEFAULT_SOURCE_METHOD = "code"
 
@@ -440,7 +440,7 @@ class RunParquetRow(BaseModel):
     input_units: dict[str, str] = Field(default_factory=dict)
     output_units: dict[str, str] = Field(default_factory=dict)
     output_pins: dict[str, str] = Field(default_factory=dict)
-    # How each input / output was captured (name → ``operator`` / ``stand_in`` / ``code``).
+    # How each input / output was captured (name → ``operator`` / ``auto_answer`` / ``code``).
     input_source_methods: dict[str, str] = Field(default_factory=dict)
     output_source_methods: dict[str, str] = Field(default_factory=dict)
     # Nested measurements carried on the vector row (LIST<STRUCT>).

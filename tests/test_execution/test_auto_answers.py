@@ -1,4 +1,4 @@
-"""CI stand-in answers (``--auto-confirm`` / ``TESTERKIT_AUTO_CONFIRM``).
+"""CI stand-in answers (``--use-auto-answers`` / ``TESTERKIT_USE_AUTO_ANSWERS``).
 
 With the switch on, a confirm is pressed Continue and any other prompt answers with its
 stand-in: ``auto_answer`` on a prompt step, ``auto_answers`` on a test step (or the
@@ -69,7 +69,7 @@ class TestPromptStep:
         result = run_pytest(pytester, "--sequence", "buck")
         assert result.ret != 0
         output = "\n".join([*result.stdout.lines, *result.stderr.lines])
-        assert "step 'lux'" in output and "has no stand-in answer" in output
+        assert "step 'lux'" in output and "has no auto answer" in output
 
     def test_a_confirm_is_pressed_continue_without_a_stand_in(
         self, pytester: pytest.Pytester
@@ -121,7 +121,7 @@ class TestTestStep:
             f"    prompts: {{lux: {LUX_PROMPT}}}",
         )
         result, _, _ = run_sequence(pytester, "--sequence", "buck", want=1)
-        result.stdout.fnmatch_lines(["*step 'asks'*has no stand-in answer*"])
+        result.stdout.fnmatch_lines(["*step 'asks'*has no auto answer*"])
 
     def test_the_marker_is_the_code_form(self, pytester: pytest.Pytester) -> None:
         write(pytester, "  - {name: marked, test: tests/test_rail.py::test_asks_with_marker}")
@@ -155,7 +155,7 @@ class TestTheSwitch:
     def test_off_the_operator_is_asked_and_stand_ins_are_ignored(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
         prompt = LUX_PROMPT.replace(
             "prompt_type: number,", "prompt_type: number, timeout_seconds: 2,"
         )
@@ -168,27 +168,27 @@ class TestTheSwitch:
     def test_the_flag_turns_it_on(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
         write(pytester, f"  - {{name: lux, prompt: {LUX_PROMPT}, auto_answer: 100}}")
-        result, _, _ = run_sequence(pytester, "--sequence", "buck", "--auto-confirm", want=1)
+        result, _, _ = run_sequence(pytester, "--sequence", "buck", "--use-auto-answers", want=1)
         result.assert_outcomes(passed=1)
 
 
 class TestAskUnderTheSwitch:
-    """``ask`` answers a stand-in under the auto-confirm switch; no dialog is shown."""
+    """``ask`` answers a stand-in under the auto-confirm switch; no prompt is shown."""
 
     @pytest.fixture(autouse=True)
     def _switch(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "confirm")
+        monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "1")
         yield
 
     def test_a_stand_in_comes_back_through_the_handler(self) -> None:
         choice = PromptConfig(message="m", prompt_type="choice", choices=["a", "b"])
-        assert ask(choice, stand_in="b") == "b"
+        assert ask(choice, auto_answer="b") == "b"
         assert ask(PromptConfig(message="m", prompt_type="confirm")) is True
 
     def test_no_stand_in_is_an_error(self) -> None:
-        with pytest.raises(ConfigError, match="no stand-in answer"):
+        with pytest.raises(ConfigError, match="no auto answer"):
             ask(PromptConfig(message="m", prompt_type="text"))
 
 
@@ -214,23 +214,23 @@ class TestSwitchAndPhase:
     def test_the_switch_is_refused_outside_development(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
         self.project(pytester)
         result = run_pytest(
             pytester,
             "--sequence",
             "buck",
             "--test-phase=production",
-            "--auto-confirm",
+            "--use-auto-answers",
             "--uut-serial=A1",
         )
         assert result.ret == pytest.ExitCode.USAGE_ERROR
-        assert "auto-confirm is on" in "\n".join(result.errlines)
+        assert "auto answers are on" in "\n".join(result.errlines)
 
     def test_without_it_the_requested_phase_stands(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
         self.project(
             pytester,
             CLEAN_GIT
@@ -259,15 +259,15 @@ class TestSourceMethodAtRest:
     def test_an_automatic_answer_is_a_stand_in(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
         write(pytester, f"  - {{name: lux, prompt: {LUX_PROMPT}, auto_answer: 100}}")
-        _, _, rows = run_sequence(pytester, "--sequence", "buck", "--auto-confirm", want=1)
-        assert self._outputs(rows) == {"lux": "stand_in"}
+        _, _, rows = run_sequence(pytester, "--sequence", "buck", "--use-auto-answers", want=1)
+        assert self._outputs(rows) == {"lux": "auto_answer"}
 
     def test_an_operators_answer_is_operator(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
         write(pytester, f"  - {{name: lux, prompt: {LUX_PROMPT}, auto_answer: 100}}")
         (pytester.path / "conftest.py").write_text(
             "from testerkit.prompts import set_prompt_handler\n"

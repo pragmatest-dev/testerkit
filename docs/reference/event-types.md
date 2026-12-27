@@ -50,13 +50,13 @@ Emitted at the end of a test run.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | How each input was recorded, by name: `operator` for an answer, `stand_in` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | How each input was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
 | <a id="input_units"></a>`input_units` | dict[str, str] | `{}` | Units of the inputs, by name. |
 | <a id="inputs"></a>`inputs` | dict[str, Any] | `{}` | Inputs of the run as a whole, by name. |
 | <a id="runended-message"></a>`message` | str or None |  | Why the run ended early; empty for a normal end. |
 | <a id="outcome"></a>`outcome` | str or None |  | Result of the run. |
 | <a id="output_pins"></a>`output_pins` | dict[str, str] | `{}` | Pins of the unit where the outputs were read, by name. |
-| <a id="output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | How each output was recorded, by name: `operator` for an answer, `stand_in` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | How each output was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
 | <a id="output_units"></a>`output_units` | dict[str, str] | `{}` | Units of the outputs, by name. |
 | <a id="outputs"></a>`outputs` | dict[str, Any] | `{}` | Outputs of the run as a whole, by name. |
 
@@ -229,7 +229,7 @@ Emitted by `Context.observe(key, value)`.
 | <a id="level"></a>`level` | `run` or None |  | `run` for an output of the run as a whole; empty for one of the step. |
 | <a id="testobservation-name"></a>`name` | str | required | Name of the output. |
 | <a id="testobservation-retry"></a>`retry` | int | `0` | Attempt: 0 for the first one, 1 for the first retry. |
-| <a id="source_method"></a>`source_method` | str or None |  | How the value was recorded: `operator` for an answer, `stand_in` for one that TesterKit gave; empty when code wrote it. |
+| <a id="source_method"></a>`source_method` | str or None |  | How the value was recorded: `operator` for an answer, `auto_answer` for one that TesterKit gave; empty when code wrote it. |
 | <a id="testobservation-step_index"></a>`step_index` | int | `0` | Position of the step in the run, counted from 0. |
 | <a id="testobservation-step_name"></a>`step_name` | str |  | Name of the step. |
 | <a id="testobservation-step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
@@ -242,13 +242,13 @@ Emitted by `Context.observe(key, value)`.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="teststep_ended-input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | How each input was recorded, by name: `operator` for an answer, `stand_in` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="teststep_ended-input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | How each input was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
 | <a id="teststep_ended-input_units"></a>`input_units` | dict[str, str] | `{}` | Units of the inputs, by name. |
 | <a id="teststep_ended-inputs"></a>`inputs` | dict[str, Any] | `{}` | Conditions under which the step ran, by name. |
 | <a id="teststep_ended-message"></a>`message` | str or None |  | Reason for the result, such as the text of an error; empty when there is none. |
 | <a id="teststep_ended-outcome"></a>`outcome` | str or None |  | Result of the step; empty when the step recorded none. |
 | <a id="teststep_ended-output_pins"></a>`output_pins` | dict[str, str] | `{}` | Pins of the unit where the outputs were read, by name. |
-| <a id="teststep_ended-output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | How each output was recorded, by name: `operator` for an answer, `stand_in` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="teststep_ended-output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | How each output was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
 | <a id="teststep_ended-output_units"></a>`output_units` | dict[str, str] | `{}` | Units of the outputs, by name. |
 | <a id="teststep_ended-outputs"></a>`outputs` | dict[str, Any] | `{}` | Values that the test recorded without judging them, by name. |
 | <a id="teststep_ended-retry"></a>`retry` | int | `0` | Attempt of the step: 0 for the first one, 1 for the first retry. |
@@ -292,13 +292,13 @@ Completion of an in-body loop vector (Mode 2).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="testvector_ended-input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | How each input was recorded, by name: `operator` for an answer, `stand_in` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="testvector_ended-input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | How each input was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
 | <a id="testvector_ended-input_units"></a>`input_units` | dict[str, str] | `{}` | Units of the inputs, by name. |
 | <a id="testvector_ended-inputs"></a>`inputs` | dict[str, Any] | `{}` | Values of the vector, by name. |
 | <a id="testvector_ended-message"></a>`message` | str or None |  | Reason for the result, such as the text of an error; empty when there is none. |
 | <a id="testvector_ended-outcome"></a>`outcome` | str or None |  | Result of the vector. |
 | <a id="testvector_ended-output_pins"></a>`output_pins` | dict[str, str] | `{}` | Pins of the unit where the outputs were read, by name. |
-| <a id="testvector_ended-output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | How each output was recorded, by name: `operator` for an answer, `stand_in` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="testvector_ended-output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | How each output was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
 | <a id="testvector_ended-output_units"></a>`output_units` | dict[str, str] | `{}` | Units of the outputs, by name. |
 | <a id="testvector_ended-outputs"></a>`outputs` | dict[str, Any] | `{}` | Values that the test recorded without judging them, by name. |
 | <a id="testvector_ended-retry"></a>`retry` | int | `0` | Attempt of the vector: 0 for the first one, 1 for the first retry. |
@@ -523,45 +523,45 @@ Emitted when a FileStore streaming sink opens.
 
 See [Prompts](../tests/prompts.md).
 
-### `dialog.answer_offered`
+### `prompt.answer_offered`
 
-Emitted by any process that answers an open dialog.
+Emitted by any process that answers an open prompt.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | <a id="answer"></a>`answer` | object | required | Answer that was given. |
 | <a id="answered_by"></a>`answered_by` | `operator` or `agent` | `operator` | Who chose the answer: `operator` or `agent`. |
-| <a id="dialog_id"></a>`dialog_id` | UUID | required | Id of the prompt. |
+| <a id="prompt_id"></a>`prompt_id` | UUID | required | Id of the prompt. |
 
-### `dialog.opened`
+### `prompt.answered`
 
-Emitted when an operator dialog is shown, pausing test execution.
+Emitted when an operator prompt receives a response.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| <a id="choice"></a>`choice` | int or None |  | Position of the chosen answer in `choices`, counted from 0. |
+| <a id="duration_seconds"></a>`duration_seconds` | float | required | Seconds that the prompt was open. |
+| <a id="promptanswered-prompt_id"></a>`prompt_id` | UUID | required | Id of the prompt. |
+| <a id="prompt_type"></a>`prompt_type` | str or None | required | Kind of prompt: `confirm`, `choice`, `text` or `number`; empty where an event saved by an earlier release does not say whether it asked for text or a number. |
+| <a id="response_type"></a>`response_type` | str | required | How the prompt ended: `answered`, `auto_answered`, `agent_answered`, `stopped` or `timed_out`. |
+| <a id="promptanswered-value"></a>`value` | str or None |  | Text or number that was entered. |
+
+### `prompt.opened`
+
+Emitted when an operator prompt is shown, pausing test execution.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | <a id="agent_answers_allowed"></a>`agent_answers_allowed` | bool or None |  | True when an AI agent may give an answer of its own. |
 | <a id="blocking"></a>`blocking` | bool | `true` | True when the run waits for the answer. |
 | <a id="choices"></a>`choices` | list[str] or None |  | Answers to choose from, in order. |
-| <a id="dialogopened-dialog_id"></a>`dialog_id` | UUID | required | Id of the prompt. |
-| <a id="dialog_type"></a>`dialog_type` | str | required | Kind of prompt: `confirm`, `choice` or `input`. |
 | <a id="input_type"></a>`input_type` | str or None |  | What is entered: `text` or `number`. |
-| <a id="dialogopened-message"></a>`message` | str | required | Text that the operator reads. |
-| <a id="dialogopened-step_name"></a>`step_name` | str or None |  | Name of the step that asks. |
+| <a id="promptopened-message"></a>`message` | str | required | Text that the operator reads. |
+| <a id="promptopened-prompt_id"></a>`prompt_id` | UUID | required | Id of the prompt. |
+| <a id="promptopened-prompt_type"></a>`prompt_type` | str or None | required | Kind of prompt: `confirm`, `choice`, `text` or `number`; empty where an event saved by an earlier release does not say whether it asked for text or a number. |
+| <a id="promptopened-step_name"></a>`step_name` | str or None |  | Name of the step that asks. |
 | <a id="suggestions"></a>`suggestions` | list[str] or None |  | Values that were entered for this prompt before, newest first. |
 | <a id="title"></a>`title` | str | required | Title of the prompt. |
-
-### `dialog.responded`
-
-Emitted when an operator dialog receives a response.
-
-| Field | Type | Default | Meaning |
-|---|---|---|---|
-| <a id="choice"></a>`choice` | int or None |  | Position of the chosen answer in `choices`, counted from 0. |
-| <a id="dialogresponded-dialog_id"></a>`dialog_id` | UUID | required | Id of the prompt. |
-| <a id="dialogresponded-dialog_type"></a>`dialog_type` | str | required | Kind of prompt: `confirm`, `choice` or `input`. |
-| <a id="duration_seconds"></a>`duration_seconds` | float | required | Seconds that the prompt was open. |
-| <a id="response_type"></a>`response_type` | str | required | How the prompt ended: `answered`, `auto_answered`, `agent_answered`, `cancelled` or `timed_out`. |
-| <a id="dialogresponded-value"></a>`value` | str or None |  | Text or number that was entered. |
 
 ## Event file
 
@@ -573,8 +573,6 @@ An event file is an Arrow IPC stream named `{session_id}-{pid}.arrow`, with `_00
 |---|---|
 | <a id="event-file-channel_id"></a>`channel_id` | string |
 | <a id="event-file-definition"></a>`definition` | string |
-| <a id="event-file-dialog_id"></a>`dialog_id` | string |
-| <a id="event-file-dialog_type"></a>`dialog_type` | string |
 | <a id="event_offset"></a>`event_offset` | int64 |
 | <a id="event_type"></a>`event_type` | string |
 | <a id="event-file-file_id"></a>`file_id` | string |
@@ -588,6 +586,8 @@ An event file is an Arrow IPC stream named `{session_id}-{pid}.arrow`, with `_00
 | <a id="event-file-occurred_at"></a>`occurred_at` | timestamp[us, tz=UTC] |
 | <a id="event-file-operator_id"></a>`operator_id` | string |
 | <a id="event-file-outcome"></a>`outcome` | string |
+| <a id="event-file-prompt_id"></a>`prompt_id` | string |
+| <a id="event-file-prompt_type"></a>`prompt_type` | string |
 | <a id="event-file-reason"></a>`reason` | string |
 | <a id="event-file-received_at"></a>`received_at` | timestamp[us, tz=UTC] |
 | <a id="event-file-resource_name"></a>`resource_name` | string |

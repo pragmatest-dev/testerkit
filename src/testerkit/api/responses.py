@@ -47,7 +47,7 @@ from testerkit.models.project import ProfileConfig, ProfileEntry
 from testerkit.models.sequence import CLEARABLE_KEYS, SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
-from testerkit.prompts.relay import OpenDialog
+from testerkit.prompts.relay import OpenPrompt
 from testerkit.store import merged_definition_files
 
 # ---------------------------------------------------------------------------
@@ -129,18 +129,18 @@ class ActiveRunsResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Dialogs
+# Prompts
 # ---------------------------------------------------------------------------
 
 
-class DialogsListResponse(BaseModel):
-    """``GET /dialogs`` — the open operator dialogs of the project."""
+class PromptsListResponse(BaseModel):
+    """``GET /prompts`` — the open operator prompts of the project."""
 
-    dialogs: list[OpenDialog]
+    prompts: list[OpenPrompt]
 
 
-class DialogRespondAck(BaseModel):
-    """``POST /dialogs/{dialog_id}/respond`` — the answer was offered; the asking run decides."""
+class PromptAnswerAck(BaseModel):
+    """``POST /prompts/{prompt_id}/answer`` — the answer was offered; the asking run decides."""
 
     status: Literal["offered"]
 

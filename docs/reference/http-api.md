@@ -405,36 +405,36 @@ Returns: an object with `tree`.
 
 See [Answer a prompt](../runs/answer-a-prompt.md).
 
-### `GET /api/dialogs`
+### `GET /api/prompts`
 
-List the open dialogs of the project (every run's), optionally of one run or session.
+List the open prompts of the project (every run's), optionally of one run or session.
 
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
-| <a id="get-apidialogs-run_id"></a>`run_id` | query | string |  |  | Only prompts of this run, by its full id. |
+| <a id="get-apiprompts-run_id"></a>`run_id` | query | string |  |  | Only prompts of this run, by its full id. |
 | <a id="session_id"></a>`session_id` | query | string |  |  | Only prompts of this session, by its full id. |
 
-Returns: an object with `dialogs`.
+Returns: an object with `prompts`.
 
-### `GET /api/dialogs/{dialog_id}`
+### `GET /api/prompts/{prompt_id}`
 
-Get one open dialog, with its choices and input type.
+Get one open prompt, with its choices and input type.
 
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
-| <a id="dialog_id"></a>`dialog_id` | path | string | required |  | Id of the prompt. |
+| <a id="prompt_id"></a>`prompt_id` | path | string | required |  | Id of the prompt. |
 
 Returns: an object with `id`, `type`, `title`, `message`, `session_id`, `run_id`, `step_name`, `choices`, `input_type`, `agent_answers_allowed`, `suggestions`, `opened_at`.
 
-### `POST /api/dialogs/{dialog_id}/respond`
+### `POST /api/prompts/{prompt_id}/answer`
 
-Offer an answer to an open dialog; the asking run takes the first valid offer.
+Offer an answer to an open prompt; the asking run takes the first valid offer.
 
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
-| <a id="post-apidialogsdialog_idrespond-dialog_id"></a>`dialog_id` | path | string | required |  | Id of the prompt. |
+| <a id="post-apipromptsprompt_idanswer-prompt_id"></a>`prompt_id` | path | string | required |  | Id of the prompt. |
 
-Body: [DialogRespondRequest](#dialogrespondrequest).
+Body: [PromptAnswerRequest](#promptanswerrequest).
 
 Returns: an object with `status`.
 
@@ -701,18 +701,6 @@ Returns: an object with `data`.
 
 ## Request bodies
 
-### `DialogRespondRequest`
-
-See [Launch requests](../runs/launch-requests.md).
-
-| Field | Type | Default | Meaning |
-|---|---|---|---|
-| <a id="answered_by"></a>`answered_by` | `operator` or `agent` | `operator` | Who chose the answer: `operator`, also when an AI agent passes on a person's answer, or `agent` for an agent's own answer, which is accepted only with mocks. |
-| <a id="cancelled"></a>`cancelled` | bool | `false` | `true` stops the run. |
-| <a id="choice"></a>`choice` | int or None |  | Position of the chosen answer in `choices`, counted from 0. |
-| <a id="confirmed"></a>`confirmed` | bool | `false` | `true` to continue, for a confirm prompt. |
-| <a id="value"></a>`value` | str or None |  | Text or number that was entered. |
-
 ### `FieldRef`
 
 See [Launch requests](../runs/launch-requests.md).
@@ -811,7 +799,6 @@ See [Launch requests](../runs/launch-requests.md).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="auto_confirm"></a>`auto_confirm` | bool | `false` | `true` answers the prompts automatically; an AI agent may use it only with mocks. |
 | <a id="fixture_definition"></a>`fixture_definition` | str or None |  | Fixture that the run uses: its file name in `fixtures/` without `.yaml`. |
 | <a id="fixture_serial_number"></a>`fixture_serial_number` | str or None |  | Serial number of the fixture. |
 | <a id="inline_profile"></a>`inline_profile` | [profile keys](profile-file.md#profile-keys) or None |  | Whole profile that is given here in place of a file; it can't be combined with `test_profile` or `no_test_profile`. |
@@ -831,6 +818,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="test_path"></a>`test_path` | str or list[str] or None |  | What runs: a folder, a file or a test such as `tests/test_rail.py::test_rail`, or a list of them; with a sequence, only its steps that run these tests. |
 | <a id="launchrequest-test_phase"></a>`test_phase` | str or None |  | Phase of the run, such as `production`. |
 | <a id="test_profile"></a>`test_profile` | str or None |  | Profile that the run uses: its file name in `profiles/` without `.yaml`. |
+| <a id="use_auto_answers"></a>`use_auto_answers` | bool | `false` | `true` gives the auto answers, so nothing is asked; an AI agent may use it only with mocks. |
 | <a id="launchrequest-uut_lot_number"></a>`uut_lot_number` | str or None |  | Lot number of the unit. |
 | <a id="launchrequest-uut_part_number"></a>`uut_part_number` | str or None |  | Part number of the unit. |
 | <a id="uut_revision"></a>`uut_revision` | str or None |  | Revision of the unit. |
@@ -857,6 +845,18 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="newrequest-id"></a>`id` | str or None |  | File name of the new definition without `.yaml`; left out, the name of the template. |
 | <a id="newrequest-project"></a>`project` | str or None |  | Folder of the project; only the one that the server was started in is accepted, so it can be left out. |
 | <a id="template"></a>`template` | str | required | Shipped definition that is copied, such as `generic_dmm`. |
+
+### `PromptAnswerRequest`
+
+See [Launch requests](../runs/launch-requests.md).
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| <a id="answered_by"></a>`answered_by` | `operator` or `agent` | `operator` | Who chose the answer: `operator`, also when an AI agent passes on a person's answer, or `agent` for an agent's own answer, which is accepted only with mocks. |
+| <a id="choice"></a>`choice` | int or None |  | Position of the chosen answer in `choices`, counted from 0. |
+| <a id="confirmed"></a>`confirmed` | bool | `false` | `true` to continue, for a confirm prompt. |
+| <a id="stopped"></a>`stopped` | bool | `false` | `true` stops the run. |
+| <a id="value"></a>`value` | str or None |  | Text or number that was entered. |
 
 ### `SaveRequest`
 

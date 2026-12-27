@@ -51,7 +51,7 @@ These parameters mean the same in each function:
 | `namespace` | a prefix: `namespace="psu"` and `current` give `psu.current` |
 | `instrument_role`, `instrument_channel`, `uut_pin` | where the signal comes from. Samples with other values here form a separate series under the same name |
 
-The unit of a series is fixed for the session by the first write or `declare` that gives one, and the type of its values by the first write. A different one raises `ValueError`. After a whole number, a decimal number is refused, so write `1.0`.
+The unit of a series is fixed for the session by the first write or `declare` that gives one, and the type of its values by the first write. A different one raises `ValueError`. Integers and floats go together: from the first float on, all values are saved as floats, and an integer above 2^53 that could change is refused. In a record, and in a list of lists, a float after an integer is refused, so write `1.0`.
 
 ### `channels.declare`
 

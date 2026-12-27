@@ -22,7 +22,7 @@ _SAID = {
     "timeout_seconds": "timeout",
     "skip": "skip reason",
     "test_phase": "phase",
-    "auto_confirm": "auto answers",
+    "use_auto_answers": "auto answers",
 }
 # what ``All`` takes back: the steps, and the settings a sequence has too
 OF_THE_SEQUENCE = ("params", "roles", "on_fail", "on_error", "timeout_seconds", "steps")

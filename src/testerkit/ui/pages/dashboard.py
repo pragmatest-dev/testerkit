@@ -15,7 +15,7 @@ from testerkit.ui.shared.components import (
     render_skeleton,
     status_chip_classes,
 )
-from testerkit.ui.shared.layout import create_layout, get_dialog_counts_by_run
+from testerkit.ui.shared.layout import create_layout, get_prompt_counts_by_run
 from testerkit.ui.shared.services import discover_stations, get_recent_runs
 
 logger = logging.getLogger(__name__)
@@ -166,13 +166,13 @@ def _render_recent_runs(runs: list) -> None:
     """Render recent runs table.
 
     The Outcome cell carries the standard status chip and — when the
-    run has pending operator dialogs — an amber bell badge that
+    run has pending operator prompts — an amber bell badge that
     deep-links straight to ``/live/{run_id}``. Same shape as the
     main ``/results`` table so the operator sees one visual idiom
     everywhere they look at run outcomes.
     """
     if runs:
-        dialog_count_by_run = get_dialog_counts_by_run()
+        prompt_count_by_run = get_prompt_counts_by_run()
 
         # Station column shows ``station_hostname`` (the machine an
         # operator recognizes), not the internal slug. Universal
@@ -199,7 +199,7 @@ def _render_recent_runs(runs: list) -> None:
                     "started_at": format_datetime(r.started_at),
                     "outcome": status,
                     "outcome_class": status_chip_classes(status),
-                    "dialog_count": dialog_count_by_run.get(run_id, 0),
+                    "prompt_count": prompt_count_by_run.get(run_id, 0),
                 }
             )
         table = data_table(
@@ -209,27 +209,27 @@ def _render_recent_runs(runs: list) -> None:
             on_row_click=lambda r: ui.navigate.to(f"/results/{r['full_run_id']}"),
             time_columns=["started"],
         )
-        attach_status_chip(table, "outcome", with_dialog_badge=True)
+        attach_status_chip(table, "outcome", with_prompt_badge=True)
 
-        def _patch_dialog_counts() -> None:
-            """In-place dialog-count refresh on the dashboard table.
+        def _patch_prompt_counts() -> None:
+            """In-place prompt-count refresh on the dashboard table.
 
             Same 1 s cadence as ``/results`` and the sidebar so the
             bell badge picks up new prompts within a second without
             re-running the recent-runs query.
             """
-            counts = get_dialog_counts_by_run()
+            counts = get_prompt_counts_by_run()
             changed = False
             for row in table.rows:
                 rid = row.get("full_run_id") or ""
                 new_count = counts.get(rid, 0)
-                if row.get("dialog_count") != new_count:
-                    row["dialog_count"] = new_count
+                if row.get("prompt_count") != new_count:
+                    row["prompt_count"] = new_count
                     changed = True
             if changed:
                 table.update()
 
-        ui.timer(1.0, _patch_dialog_counts)
+        ui.timer(1.0, _patch_prompt_counts)
     else:
         render_no_data_card(
             ui.column().classes("w-full"),

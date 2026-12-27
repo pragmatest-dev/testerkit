@@ -62,7 +62,7 @@ progress_pct: 57
 current_step: operator_choice
 ```
 
-**The run waits for an answer.** `testerkit dialogs list`, in the project folder, shows the open question. [Answer it](../runs/answer-a-prompt.md) there or on the operator screen.
+**The run waits for an answer.** `testerkit prompts list`, in the project folder, shows the open question. [Answer it](../runs/answer-a-prompt.md) there or on the operator screen.
 
 **The run waits for an instrument.** Another run or script may be using it. The [wait](../stations/reservation.md#waiting) prints nothing and has no time limit.
 

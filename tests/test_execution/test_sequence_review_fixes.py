@@ -23,7 +23,7 @@ pytest_plugins = ["pytester"]
 @pytest.fixture
 def operator_answers(monkeypatch: pytest.MonkeyPatch) -> None:
     """A handler answers for the operator: the auto-confirm switch is off."""
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
 
 
 def error_text(pytester: pytest.Pytester, *args: str) -> str:
@@ -95,12 +95,12 @@ class TestStandInPrecedence:
 
     def test_the_sequence_route(self, pytester: pytest.Pytester) -> None:
         write_project(pytester, self.STEP, test_src=self.TEST_SRC)
-        run_sequence(pytester, "--sequence", "buck", "--auto-confirm", want=1)
+        run_sequence(pytester, "--sequence", "buck", "--use-auto-answers", want=1)
         assert (pytester.path / "answer.txt").read_text() == "from-function"
 
     def test_the_bare_route(self, pytester: pytest.Pytester) -> None:
         write_project(pytester, self.STEP, test_src=self.TEST_SRC)
-        run_pytest(pytester, "tests/test_rail.py", "--auto-confirm")
+        run_pytest(pytester, "tests/test_rail.py", "--use-auto-answers")
         assert (pytester.path / "answer.txt").read_text() == "from-function"
 
 
@@ -193,8 +193,8 @@ class TestStandInsCheckedAtLoad:
         self, pytester: pytest.Pytester
     ) -> None:
         write_calls(pytester, f"steps:\n  - name: ask\n    {self.NUMBER}\n")
-        text = error_text(pytester, "--sequence", "buck", "--auto-confirm")
-        assert "step 'ask'" in text and "no stand-in answer" in text
+        text = error_text(pytester, "--sequence", "buck", "--use-auto-answers")
+        assert "step 'ask'" in text and "no auto answer" in text
 
 
 class TestValidateCoversPromptAndCallSteps:
@@ -260,15 +260,15 @@ class TestSchemaAcceptsTheOneLinePrompt:
 
 
 class TestSwitchRestored:
-    """m1: ``--auto-confirm`` leaves ``os.environ`` as it found it."""
+    """m1: ``--use-auto-answers`` leaves ``os.environ`` as it found it."""
 
     def test_an_in_process_run_restores_the_variable(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+        monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
         write_project(pytester, "steps: []\n")
-        pytester.runpytest_inprocess("--auto-confirm", "tests/test_rail.py")
-        assert "TESTERKIT_AUTO_CONFIRM" not in os.environ
+        pytester.runpytest_inprocess("--use-auto-answers", "tests/test_rail.py")
+        assert "TESTERKIT_USE_AUTO_ANSWERS" not in os.environ
 
 
 class TestNarrowedPromptStep:

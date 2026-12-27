@@ -15,6 +15,7 @@ from pydantic import JsonValue
 
 from testerkit.data._json_numbers import WORDS, loads_numbers, wrap_numbers
 from testerkit.data.events import EventBase
+from testerkit.data.old_names import upgrade_event
 
 
 def _holds(annotation: Any, *kinds: Any) -> bool:
@@ -54,8 +55,10 @@ def write_event_json(event: EventBase) -> str:
 
 def read_event_json(text: str) -> dict[str, Any]:
     """The event dict of one stored JSON line, with every number as a number."""
-    data = loads_numbers(text)
-    if ("NaN" in text or "Infinity" in text) and (cls := _classes().get(data.get("event_type"))):
+    data = upgrade_event(loads_numbers(text))
+    if ("NaN" in text or "Infinity" in text) and (
+        cls := _classes().get(data.get("event_type", ""))
+    ):
         for name in _fields(cls)[1]:
             if data.get(name) in WORDS:
                 data[name] = float(data[name])

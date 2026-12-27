@@ -75,16 +75,17 @@ class SchemaStore(StrEnum):
 # matching entry here (do not hardcode the string at the write site).
 CURRENT_SCHEMA_VERSION: dict[SchemaStore, str] = {
     SchemaStore.RUNS: "0.2",
-    SchemaStore.EVENTS_ENVELOPE: "0.2",
-    SchemaStore.EVENT_CATALOG: "0.2",
+    SchemaStore.EVENTS_ENVELOPE: "0.3",
+    SchemaStore.EVENT_CATALOG: "0.3",
     SchemaStore.CHANNELS: "0.2",
     SchemaStore.FILES: "0.2",
 }
 
-# Older epochs a store still ships a read-time adapter for. Empty today
-# (0.1 is refused, with no adapter). Add an entry the *same commit* its ``vN -> current`` adapter
-# lands, so the whitelist reader starts accepting that version exactly when it
-# can transform it.
+# Older epochs a store still ships a read-time adapter for. Events 0.2 is read through the
+# adapter in ``data.old_names``, which registers itself; 0.1 is refused, with no adapter. Add
+# an entry here, or call ``register_adapter``, in the *same commit* its ``vN -> current``
+# adapter lands, so the whitelist reader starts accepting that version exactly when it can
+# transform it.
 _LEGACY_READABLE: dict[SchemaStore, frozenset[str]] = {store: frozenset() for store in SchemaStore}
 
 # Versions each store's reader will dispatch. Current ∪ legacy-readable, so the

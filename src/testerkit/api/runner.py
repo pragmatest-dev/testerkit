@@ -27,7 +27,7 @@ from testerkit.execution.agent_launch import (
     REFUSAL_PROBLEM,
     STARTED_BY_AGENT,
     STARTED_BY_ENV,
-    agent_auto_confirm_refusal,
+    agent_auto_answers_refusal,
 )
 from testerkit.execution.inline import (
     INLINE_NAME,
@@ -42,7 +42,7 @@ from testerkit.execution.profiles import (
 from testerkit.models.data_options import resolve_orphan_timeout
 from testerkit.models.names_and_units import find_project_root
 from testerkit.models.project import ProfileConfig, ProjectConfig
-from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM, auto_confirm_active
+from testerkit.prompts.core import TESTERKIT_USE_AUTO_ANSWERS, auto_answers_active
 from testerkit.serve_state import live_url
 from testerkit.store import get_station, load_project_config, load_station, same_hostname
 
@@ -153,18 +153,19 @@ def _addopt_value(options: list[str], flag: str) -> str | None:
 
 
 def _check_agent_launch(request: LaunchRequest, project: ProjectConfig) -> None:
-    """Refuse auto-confirm on an agent-started launch with real instruments (E5), as far as the
+    """Refuse auto answers on an agent-started launch with real instruments (E5), as far as the
     launch can see.
 
-    The rule, its sources and its fixes are :func:`agent_auto_confirm_refusal`. The launch sees
-    the request, the inherited ``TESTERKIT_AUTO_CONFIRM`` and ``PYTEST_ADDOPTS``, and the profile
+    The rule, its sources and its fixes are :func:`agent_auto_answers_refusal`. The launch sees
+    the request, the inherited ``TESTERKIT_USE_AUTO_ANSWERS`` and ``PYTEST_ADDOPTS``, and the
+    profile
     the request or ``PYTEST_ADDOPTS`` names. It does not read pytest's ini ``addopts``, which may
-    turn mock instruments on, name a profile or turn auto-confirm on, so what the request and
+    turn mock instruments on, name a profile or turn auto answers on, so what the request and
     ``PYTEST_ADDOPTS`` leave open is passed on as unknown and the run decides (it applies the
     same rule to the settings pytest resolved, before anything connects).
 
     Raises:
-        ConfigError: an agent-started launch with real instruments turns auto-confirm on.
+        ConfigError: an agent-started launch with real instruments turns auto answers on.
     """
     if request.started_by != "agent":
         return
@@ -184,13 +185,13 @@ def _check_agent_launch(request: LaunchRequest, project: ProjectConfig) -> None:
         named = request.test_profile or _addopt_value(addopts, "--test-profile")
         if named and not request.no_test_profile:
             profile_name, profile = named, project.profiles.get(named)
-    error = agent_auto_confirm_refusal(
+    error = agent_auto_answers_refusal(
         mocked=mocked,
-        request_flag=bool(request.auto_confirm),
-        env_name=TESTERKIT_AUTO_CONFIRM if auto_confirm_active() else None,
-        addopts_flag="--auto-confirm" in addopts,
+        request_flag=bool(request.use_auto_answers),
+        env_name=TESTERKIT_USE_AUTO_ANSWERS if auto_answers_active() else None,
+        addopts_flag="--use-auto-answers" in addopts,
         profile_name=profile_name,
-        profile_auto_confirm=bool(profile and profile.auto_confirm),
+        profile_use_auto_answers=bool(profile and profile.use_auto_answers),
     )
     if error is not None:
         raise error
@@ -412,7 +413,7 @@ class TestRunner:
         switches = {
             "--no-sequence": req.no_sequence,
             "--no-test-profile": req.no_test_profile,
-            "--auto-confirm": req.auto_confirm,
+            "--use-auto-answers": req.use_auto_answers,
             "--rehearse": req.rehearse,
         }
         cmd.extend(flag for flag, on in switches.items() if on)

@@ -15,7 +15,7 @@ Grading dimensions per task:
 - pytest_args     — how to run it (e.g. ``--mock-instruments`` at rung 2)
 - requires_pytest — False for tasks whose artifact isn't a runnable test (a
                      station/part scaffold, or a CLI-answer question)
-- env             — extra env vars for the pytest run (e.g. TESTERKIT_AUTO_CONFIRM=1)
+- env             — extra env vars for the pytest run (e.g. TESTERKIT_USE_AUTO_ANSWERS=1)
 - forbid_globs    — files that must NOT exist (right-sizing: no over-scaffold)
 - forbid_fixtures — fixtures the test must NOT take (e.g. psu/dmm below rung 2)
 - negative_control — (glob, find, replace): a mutated copy must FAIL, proving the
@@ -191,7 +191,7 @@ TASKS = [
         "Prompt the operator to confirm the DUT is connected before testing a rail voltage.",
         rung=2,
         skill="testerkit-interactive",
-        env={"TESTERKIT_AUTO_CONFIRM": "1"},
+        env={"TESTERKIT_USE_AUTO_ANSWERS": "1"},
     ),
     # ── testerkit-datasheets (manual — needs a real PDF fixture) ───────────────
     Task(

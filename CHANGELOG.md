@@ -10,14 +10,59 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** the button that ends a run from a prompt is **Stop run**, and it asks once before it does ([#241](https://github.com/pragmatest-dev/testerkit/issues/241), Y276). Closing the window with Esc leaves the prompt open, as before. "Cancel" is no longer a word for ending a run, and the old names are not kept:
+
+  | Old | New |
+  |---|---|
+  | `testerkit prompts answer <id> --cancel` | `--stop` |
+  | `cancelled` in an answer over HTTP or MCP | `stopped` |
+  | `TESTERKIT_USE_AUTO_ANSWERS=cancel` | `stop` |
+  | saved `response_type` `cancelled` | `stopped` |
+  | `testerkit.prompts.PromptCancelledError` | `PromptStoppedError` |
+
+  The variable now takes only these words, in any case: `1`, `true`, `yes`, `on` (on); `0`, `false`, `no`, `off` (off); `stop`. Empty is not set. Any other word, `cancel` included, ends the launch with an error before anything connects (before, it turned auto answers on). Events saved by 0.7.0 or newer that say `cancelled` are read as `stopped`.
+
+- **Breaking:** an answer that TesterKit gives by itself is an "auto answer" everywhere ([#227](https://github.com/pragmatest-dev/testerkit/issues/227), Y275). The `auto_answer:` and `auto_answers:` keys stay. The old names of the switch are not kept, and using the option, the profile key, the launch field or the Python argument says the new one:
+
+  | Old | New |
+  |---|---|
+  | `pytest --auto-confirm` | `pytest --use-auto-answers` |
+  | `TESTERKIT_AUTO_CONFIRM` | `TESTERKIT_USE_AUTO_ANSWERS` |
+  | `auto_confirm:` in a profile | `use_auto_answers:` |
+  | `auto_confirm` in a launch request and in MCP `testerkit_run` | `use_auto_answers` |
+  | saved source `stand_in` | `auto_answer` |
+  | `testerkit.prompts` `ask(stand_in=...)`, `NO_STAND_IN`, `auto_confirm_active` | `ask(auto_answer=...)`, `NO_AUTO_ANSWER`, `auto_answers_active` |
+
+  `TESTERKIT_AUTO_CONFIRM` is no longer read: rename it in CI settings. Events and runs saved by 0.7.0 or newer that say `stand_in` are read as `auto_answer`; the files are not changed.
+
+- **Breaking:** a question to the operator is a "prompt" and replying is "answer" on every surface ([#228](https://github.com/pragmatest-dev/testerkit/issues/228), Y274). The old names are not kept:
+
+  | Old | New |
+  |---|---|
+  | `testerkit dialogs list`, `testerkit dialogs answer` | `testerkit prompts list`, `testerkit prompts answer` |
+  | MCP `testerkit_dialogs`, `action="respond"`, `dialog_id` | `testerkit_prompts`, `action="answer"`, `prompt_id` |
+  | HTTP `GET /api/dialogs`, `/api/dialogs/{dialog_id}` | `GET /api/prompts`, `/api/prompts/{prompt_id}` |
+  | HTTP `POST /api/dialogs/{dialog_id}/respond` | `POST /api/prompts/{prompt_id}/answer` |
+  | the `dialogs` list of those answers | `prompts` |
+  | events `dialog.opened`, `dialog.answer_offered`, `dialog.responded` | `prompt.opened`, `prompt.answer_offered`, `prompt.answered` |
+  | event fields `dialog_id`, `dialog_type` | `prompt_id`, `prompt_type` |
+  | type `input` | `text` or `number` |
+  | `testerkit.data.events` `DialogOpened`, `DialogAnswerOffered`, `DialogResponded`, `DialogAnswer` | `PromptOpened`, `PromptAnswerOffered`, `PromptAnswered`, `PromptAnswer` |
+
+  Events saved by 0.7.0 or newer are read under the new names, and the first start after the upgrade rebuilds the events index. Event files are now schema 0.3: an earlier TesterKit that shares the data folder leaves them unread. A saved `input` prompt whose event does not say whether it asked for text or a number (the event of its answer) has no `prompt_type`. Asking for events by an old name, as in `testerkit events --event-type dialog.opened`, is an error that gives the new name.
+
 ### Fixed
 
 - **Breaking:** `testerkit validate`, MCP, HTTP and the editors' check lay each profile over its sequence, so they fail a profile that they passed and that stops a run: a sweep or param the test does not have, or of another type, a `{param:}` nobody declares, `requires:` of a later or unknown step, a band gap under the profile's sweep, a `fixture:`, `stations:` or `test_phase:` that does not exist, and, without a sequence, a `steps:` key that matches no test or two, or a sweep of an unknown name. Tests are read, not run. A mistake of the sequence is reported once, at the sequence, and its profiles say `not counted: the sequence has a problem`. Each profile shows its own numbers of vectors. A band gap that a profile's `sweeps:` or `params:` makes is reported, by the run too, at the profile's file and `steps.<step>.sweeps` or `.params`. A profile that does not load gives one line ([#153](https://github.com/pragmatest-dev/testerkit/issues/153)). Where the project's pytest settings leave a key uncertain, and where the profile's phase does not run with its mocks or auto-confirm, the answer is a note.
 - **Breaking:** a profile's `roles:` for a step changes the step's `roles:` name by name, as `limits:` does, and `name: null` removes one. It replaced the whole map, so a step that swapped two instruments could end with both names on one. A profile that relied on that to drop the step's other names writes `name: null` for each, and `roles: {}` now changes nothing ([#102](https://github.com/pragmatest-dev/testerkit/issues/102)).
 - **Breaking:** `testerkit validate` fails two things that stop a run and that it passed: a `default_profile` that has no file in `profiles/`, and a name under `connections:` that no fixture has. It warns of a role under a step's `roles:` that the test doesn't take and that no Python file of the project writes.
+- Many open pages no longer slow `testerkit serve` down. The bell in the header and the active tests in the menu were drawn again each second on every open page, and each time took longer the more pages were open. They are now drawn when they change.
 - Headers and messages count one thing as one: `1 profile`, not `1 profiles`.
 - A profile's `name: null` under `params:` or `prompts:` removes what only the step sets. The run stopped with "the base has no" that name ([#213](https://github.com/pragmatest-dev/testerkit/issues/213)).
 - An error about a setting that a profile states names the profile's file and `steps.<step>.<field>`, inside a called sequence too. It named the sequence's file, or no file.
+- A channel that starts with an integer saves the floats that follow. They were lost, with one warning. From the first float on, the channel holds floats for the rest of the session ([#301](https://github.com/pragmatest-dev/testerkit/issues/301)).
 - The message for a limit with `low` above `high` writes whole numbers without `.0`.
 - An error about one setting names it once. It read `steps.rail.timeout_seconds.timeout_seconds`, and the same for `skip` and `marks`.
 - `testerkit serve` no longer logs "The parent slot of the element has been deleted" for a page that was closed before it connected.

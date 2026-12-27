@@ -41,10 +41,10 @@ Then check the files, and run the tests with [mocks](../stations/mocks.md), obje
 
 ```bash
 testerkit validate
-pytest --mock-instruments --auto-confirm --test-phase development
+pytest --mock-instruments --use-auto-answers --test-phase development
 ```
 
-`validate` ends with `0 failed`, and pytest with the number of tests that passed. `--auto-confirm` confirms plain messages to the operator. Any other question needs a [written answer](../tests/automatic-answers.md#written-answers) in the sequence. Both options need the `development` [phase](../profiles/phases.md).
+`validate` ends with `0 failed`, and pytest with the number of tests that passed. `--use-auto-answers` confirms plain messages to the operator. Any other question needs an [auto answer](../tests/automatic-answers.md#an-auto-answer-for-each-prompt) in the sequence. Both options need the `development` [phase](../profiles/phases.md).
 
 ## Station check
 

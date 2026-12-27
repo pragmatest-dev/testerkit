@@ -50,6 +50,7 @@ from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import EventBase
 from testerkit.data.models import ensure_utc
+from testerkit.data.old_names import check_event_type
 
 logger = logging.getLogger(__name__)
 
@@ -420,7 +421,11 @@ class EventStore:
         ``limit`` is applied to the **most recent** rows (the SQL
         sorts ``received_at DESC`` under the limit, then re-sorts
         ASC for the caller). ``None`` returns all matching rows.
+
+        Raises:
+            ConfigError: *event_type* is an old name.
         """
+        check_event_type(event_type)
         # Flush any buffered events to IPC + Flight before querying
         # (on_flush callback pushes batches to Flight automatically)
         if flush:
@@ -493,12 +498,12 @@ class EventStore:
 
         return [_parse_event_row(row) for row in rows]
 
-    def open_dialog_events(
+    def open_prompt_events(
         self, *, session_id: UUID | None = None, run_id: UUID | None = None
     ) -> list[dict]:
-        """The ``dialog.opened`` events of the questions open now, from ONE query.
+        """The ``prompt.opened`` events of the questions open now, from ONE query.
 
-        A question is open while its ``dialog.opened`` has no ``dialog.responded`` and neither
+        A question is open while its ``prompt.opened`` has no ``prompt.answered`` and neither
         its run nor its session has ended. The index answers it in place, so what crosses the
         wire (and what the caller holds) is the open questions, whatever the project's age.
         Narrowed to one session and/or run when given. A pure reader: this process's buffered
@@ -512,7 +517,7 @@ class EventStore:
         rows = self._flight_query(f"""
             SELECT o.id, o.event_type, o.event_number, o.occurred_at, o.received_at,
                    o.session_id, o.run_id, o.writer_key, o.event_offset, o.json
-            FROM open_dialogs d JOIN events o ON o.id = d.id
+            FROM open_prompts d JOIN events o ON o.id = d.id
             WHERE true{narrow}
             ORDER BY o.received_at ASC, o.event_number ASC
         """)
@@ -653,6 +658,7 @@ class EventStore:
 
         Returns an unsubscribe callable.
         """
+        check_event_type(event_type)
         # Capture the watcher's cursor BEFORE running replay. The cursor
         # is a monotonic ``event_number`` (insert-order sequence stamped
         # by the events daemon's ``nextval('event_seq')`` under the

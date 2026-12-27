@@ -155,7 +155,7 @@ Correct one of the two names. The message says `testerkit_prompts markers` for p
 ## Related pages
 
 - [Answer a prompt](../runs/answer-a-prompt.md): answer in the browser or by command.
-- [Automatic answers](automatic-answers.md): run without an operator.
+- [Auto answers](automatic-answers.md): run without an operator.
 - [Required inputs](../runs/required-inputs.md): questions asked before the first step.
 - [Setup and cleanup](../sequences/setup-and-cleanup.md): switch the supply off at the end.
 - [Sequence file](../reference/sequence-file.md): every setting of a prompt.

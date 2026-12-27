@@ -32,7 +32,7 @@ _RUN_VALUES = {
     "description": ["", "a run"],
     "test_phase": ["", "development", "production"],
     "mock_instruments": [None, True, False],
-    "auto_confirm": [None, True, False],
+    "use_auto_answers": [None, True, False],
     "on_fail": ["", "stop", "continue"],
     "fixture": ["", "buck_3v3_bench"],
     "stations": [None, ["bench_01"]],

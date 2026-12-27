@@ -31,7 +31,7 @@ _CATEGORIES: dict[str, tuple[str, str, str]] = {
     "channel": ("bg-emerald-400", "bg-emerald-50 text-emerald-700", "Channel"),
     "diagnostic": ("bg-slate-400", "bg-slate-100 text-slate-600", "Diagnostic"),
     "file": ("bg-cyan-500", "bg-cyan-100 text-cyan-800", "File"),
-    "dialog": ("bg-pink-500", "bg-pink-100 text-pink-800", "Dialog"),
+    "prompt": ("bg-pink-500", "bg-pink-100 text-pink-800", "Prompt"),
 }
 
 
