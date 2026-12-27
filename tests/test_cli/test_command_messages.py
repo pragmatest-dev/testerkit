@@ -12,6 +12,7 @@ import pytest
 from click.testing import CliRunner
 
 from testerkit.cli import main, serve_cmd
+from testerkit.execution import _git
 
 
 def test_prune_without_a_project_is_refused_in_one_line(
@@ -60,16 +61,10 @@ def test_serve_leaves_out_an_address_this_computer_does_not_have(
         serve_cmd._check_port("bench", 0)
 
 
-def _git(cwd: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
-
-
 @pytest.mark.parametrize("tracked", [True, False])
 def test_asset_cal_names_a_tracked_file_to_commit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tracked: bool
 ) -> None:
-    for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"):
-        monkeypatch.delenv(name, raising=False)  # set under a git hook
     for folder, name, text in (
         (".", "testerkit.yaml", "name: demo\n"),
         ("instruments", "psu.yaml", "manufacturer: Generic\nmodel: PSU\ntype: psu\n"),
@@ -77,10 +72,14 @@ def test_asset_cal_names_a_tracked_file_to_commit(
     ):
         (tmp_path / folder).mkdir(exist_ok=True)
         (tmp_path / folder / name).write_text(text)
-    _git(tmp_path, "init", "-q")
-    if tracked:
-        _git(tmp_path, "add", "assets")
     monkeypatch.chdir(tmp_path)
+
+    def git(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+        assert args == ("ls-files", "--error-unmatch", "--", "psu_1.yaml")
+        assert cwd.resolve() == (tmp_path / "assets").resolve()
+        return subprocess.CompletedProcess(args, 0 if tracked else 1, "", "")
+
+    monkeypatch.setattr(_git, "_run_git", git)
 
     result = CliRunner().invoke(main, ["asset", "cal", "psu_1", "--due", "2030-01-01"])
 
