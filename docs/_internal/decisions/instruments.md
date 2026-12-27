@@ -99,6 +99,18 @@ error came after the readings were taken and judged, adding a fixture file broke
 people wrote empty loops to avoid it. Same rule as an unused limit (Y288). Accepted: a test that reads
 one of a characteristic's eight pins with the instrument itself gets no message. *Not built yet: #155.*
 
+**Y314 – Every loop over the connections visits every connection,** also the second one in a test, and a
+loop over one saved selection. *Why:* the second loop ran zero times, so its checks were skipped and the
+test passed. A loop that works as any list in Python needs no rule to learn. *Completes Y233. Not built
+yet: #176.*
+
+**Y313 – In matching, one meter may serve several readings, and the result says how it gets to them.**
+With a switch in the station the result names it. Without one it says that someone has to move the probe
+during the test; the station is still `compatible`. A supply channel serves one input. *Why (owner):* "To use
+a multimeter on two test points through automation you'd need a switch/mux", and "some tests might have an
+operator manually move a test probe". Counting a meter once made the usual bench look incomplete. The
+station shows that a switch exists; only the fixture shows what is wired to it. *Not built yet: #138, #162.*
+
 **Y123 – A wiring check is an ordinary step.** *Why (owner):* "anyone can write a step and not rely on
 magic".
 
