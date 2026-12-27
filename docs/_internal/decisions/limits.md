@@ -19,6 +19,12 @@ which a huge number would be wrong gets a `high` too. *Why (owner):* a built-in 
 "ultra-specific and magic", we don't control the drivers, and a number that large fails every limit with
 an upper end. *Completes Y242 (#97).*
 
+**Y288 – A step's own limit that no measurement used gives a warning, in every phase, and never changes
+the outcome.** It names the limit and what the step measured, with a suggestion when a name is close. A
+shared limit at the top of the sequence, and a step that was skipped or stopped early, give none.
+*Why (owner):* "we aren't preventing all mistakes... we're giving tools to get testing done"; a test may
+take a measurement only sometimes. *Not built yet: #98.*
+
 **Y124 – A `verify` without a limit: the phase decides.** Required: the step errors. Not required:
 recorded, with one warning. A limit written as `null` always means "record, do not judge".
 *Why:* test code must not change for a phase that has no limits yet.
