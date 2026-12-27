@@ -52,7 +52,8 @@ from a one-sided limit (UKAS LAB 48, Sandia SAND2021-8069); a factor on the limi
 **Y291 – A band in a part file takes `low`, `high`, `nominal` and `typical`, each copied from the
 datasheet's column of that name.** `low` and `high` become the limit. `nominal` is the target and replaces
 `value`; it judges only with a tolerance or an accuracy. `typical` is a note: it never judges and no limit
-is derived from it. In instrument files, `value` stays. *Why:* only minimum and maximum are guaranteed;
+is derived from it. `qualifier` goes away in part files: the four names say it, and with it a band could
+contradict itself. In instrument files, `value` and `qualifier` stay. *Why:* only minimum and maximum are guaranteed;
 nominal (the design target) and typical (what most units show) are different things, and which one a
 datasheet prints varies by maker and table. The number was already saved as `nominal`. *Completes Y230.
 Not built yet: #89.*
