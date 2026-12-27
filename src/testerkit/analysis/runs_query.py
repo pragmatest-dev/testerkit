@@ -31,14 +31,15 @@ from testerkit.data.run_ids import in_run
 # Operator-facing group-by dimensions only — internal IDs like
 # ``station_definition`` / ``part_definition`` are not exposed.
 # See feedback_operator_facing_identifiers.md.
-# Each column with the name of its row for the runs that hold no value in it.
-_VALID_PARETO_GROUP_BY = {
-    "uut_part_number": "(no part number)",
-    "station_hostname": "(no hostname)",
-    "operator_id": "(no operator)",
-    "test_phase": "(no test phase)",
-    "fixture_definition": "(no fixture)",
-}
+_VALID_PARETO_GROUP_BY = frozenset(
+    {
+        "uut_part_number",
+        "station_hostname",
+        "operator_id",
+        "test_phase",
+        "fixture_definition",
+    }
+)
 
 # Group-by dimensions for usage_stats — broader than the pareto set:
 # asset/utilization reporting also allows the internal ``station_definition`` and
@@ -539,8 +540,8 @@ class RunsQuery:
             group_by: Column to group by — ``uut_part_number``
                 (part), ``station_hostname``, ``operator_id``,
                 ``test_phase``, ``fixture_definition``. Validated against an
-                allowlist; bad values raise ``ValueError``. Runs without a
-                value are one row, such as ``(no part number)``.
+                allowlist; bad values raise ``ValueError``. Only values are
+                ranked: a run without one has no row.
             top_n: Max rows.
             phase / part / station / lot / profile / since / until: Filter the
                 run set before grouping. Same semantics as the
@@ -555,9 +556,75 @@ class RunsQuery:
             raise ValueError(
                 f"Invalid group_by={group_by!r}; must be one of {sorted(_VALID_PARETO_GROUP_BY)}"
             )
+        clauses = self._pareto_clauses(
+            phase=phase,
+            part=part,
+            station=station,
+            since=since,
+            until=until,
+            lot=lot,
+            profile=profile,
+        )
+        where = " AND ".join([*clauses, f"COALESCE({group_by}, '') != ''"])
+        return self._query_dicts(f"""
+            SELECT
+                {group_by} AS bucket,
+                COUNT(*) FILTER (WHERE outcome IN ('failed', 'errored')) AS failed_count,
+                COUNT(*) AS total,
+                CAST(
+                    100.0 * COUNT(*) FILTER (WHERE outcome IN ('failed', 'errored'))
+                    / COUNT(*)
+                    AS DOUBLE
+                ) AS fail_rate_pct
+            FROM runs
+            WHERE {where}
+            GROUP BY {group_by}
+            HAVING failed_count > 0
+            ORDER BY failed_count DESC, total DESC
+            LIMIT {int(top_n)}
+        """)
+
+    def _failures_lack_value(
+        self,
+        group_by: str,
+        *,
+        phase: str | list[str] | None = None,
+        part: str | list[str] | None = None,
+        station: str | list[str] | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        lot: str | list[str] | None = None,
+        profile: str | list[str] | None = None,
+    ) -> bool:
+        """Whether a failed run under these filters has no value for ``group_by``, so
+        :meth:`pareto` could not rank it."""
+        clauses = self._pareto_clauses(
+            phase=phase,
+            part=part,
+            station=station,
+            since=since,
+            until=until,
+            lot=lot,
+            profile=profile,
+        )
+        where = " AND ".join(
+            [*clauses, f"COALESCE({group_by}, '') = ''", "outcome IN ('failed', 'errored')"]
+        )
+        return bool(self._query_dicts(f"SELECT 1 FROM runs WHERE {where} LIMIT 1"))
+
+    def _pareto_clauses(
+        self,
+        *,
+        phase: str | list[str] | None,
+        part: str | list[str] | None,
+        station: str | list[str] | None,
+        since: str | None,
+        until: str | None,
+        lot: str | list[str] | None,
+        profile: str | list[str] | None,
+    ) -> list[str]:
+        """The ``WHERE`` clauses that pick the runs of a Pareto."""
         clauses = ["ended_at IS NOT NULL"]
-        # A run with no value for the column is its own row, never left out (Y229).
-        bucket = f"COALESCE(NULLIF({group_by}, ''), '{_VALID_PARETO_GROUP_BY[group_by]}')"
         # Operator-facing filters match against ``station_hostname``
         # (the machine name the operator knows), not internal IDs.
         # See feedback_operator_facing_identifiers.md.
@@ -589,24 +656,7 @@ class RunsQuery:
             )
 
         clauses.extend(phase_clauses("test_phase", phase, other_phase_exists=other_phase_exists))
-        where = " AND ".join(clauses)
-        return self._query_dicts(f"""
-            SELECT
-                {bucket} AS bucket,
-                COUNT(*) FILTER (WHERE outcome IN ('failed', 'errored')) AS failed_count,
-                COUNT(*) AS total,
-                CAST(
-                    100.0 * COUNT(*) FILTER (WHERE outcome IN ('failed', 'errored'))
-                    / COUNT(*)
-                    AS DOUBLE
-                ) AS fail_rate_pct
-            FROM runs
-            WHERE {where}
-            GROUP BY {bucket}
-            HAVING failed_count > 0
-            ORDER BY failed_count DESC, total DESC
-            LIMIT {int(top_n)}
-        """)
+        return clauses
 
     def count(
         self,

@@ -10,6 +10,7 @@ store the daemon already serves.
 
 import json
 from datetime import UTC, datetime
+from html.parser import HTMLParser
 from pathlib import Path
 from uuid import uuid4
 
@@ -19,7 +20,9 @@ from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import UUT, Measurement, Outcome, TestRun, TestStep, TestVector
 from testerkit.data.run_store import RunStore
+from testerkit.reports import core
 from testerkit.reports.core import (
+    ReportData,
     generate_report,
     load_run_data,
 )
@@ -401,3 +404,127 @@ class TestShowOfARetriedSweptRun:
         assert ",3.4485," in rows[1]
         report = json.loads(generate_report(shown, tmp_path / "r.json", fmt="json").read_text())
         assert "retry" not in report["measurements"][0]
+
+
+class _Tables(HTMLParser):
+    """The text of each table of a page, row by row and cell by cell."""
+
+    def __init__(self, html: str) -> None:
+        super().__init__()
+        self.tables: list[list[list[str]]] = []
+        self._cell: list[str] | None = None
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "table":
+            self.tables.append([])
+        elif tag == "tr":
+            self.tables[-1].append([])
+        elif tag in ("td", "th"):
+            self._cell = []
+
+    def handle_endtag(self, tag):
+        if tag in ("td", "th") and self._cell is not None:
+            self.tables[-1][-1].append(" ".join("".join(self._cell).split()))
+            self._cell = None
+
+    def handle_data(self, data):
+        if self._cell is not None:
+            self._cell.append(data)
+
+
+def test_html_report_of_a_run_with_a_sweep_and_a_retry(tmp_path):
+    def vector(index, load, outcome, *, retry=0):
+        reading = Measurement(
+            name="vout", value=3.3, unit="V", limit_low=3.2, limit_high=3.4, outcome=outcome
+        )
+        return TestVector(
+            index=index,
+            retry=retry,
+            params={"load": load},
+            outcome=outcome,
+            measurements=[reading],
+        )
+
+    started = datetime.now(UTC)
+
+    def step(name, outcome, *vectors, retry=0):
+        return TestStep(
+            name=name,
+            step_path=name,
+            outcome=outcome,
+            retry=retry,
+            started_at=started,
+            vectors=list(vectors),
+        )
+
+    recorded = Measurement(
+        name="i_idle", value=0.042, unit="A", limit_high=0.05, outcome=Outcome.DONE
+    )
+    run = TestRun(
+        id=uuid4(),
+        started_at=started,
+        uut=UUT(serial="SN-SWEEP"),
+        station_definition="bench",
+        outcome=Outcome.FAILED,
+        steps=[
+            step(
+                "test_load",
+                Outcome.FAILED,
+                vector(0, 0.5, Outcome.PASSED),
+                vector(1, 1.0, Outcome.FAILED),
+            ),
+            step("test_load", Outcome.PASSED, vector(1, 1.0, Outcome.PASSED, retry=1), retry=1),
+            step("test_empty", Outcome.SKIPPED),
+            step("test_idle", Outcome.DONE, TestVector(measurements=[recorded])),
+        ],
+    )
+    path = ParquetBackend(data_dir=resolve_data_dir()).save_test_run(
+        run, instrument_records=[{"role": "scope", "connected": False}]
+    )
+    with RunStore() as store:
+        store.notify_new_run(path)
+
+    data = load_run_data(str(run.id))
+    html = generate_report(data, tmp_path / "r.html", fmt="html").read_text()
+    tables = _Tables(html).tables
+
+    assert tables[0] == [
+        ["Step", "Measurement", "Value", "Units", "Conditions", "Limit", "Outcome"],
+        ["test_load", "vout", "3.300", "V", "load=0.5", "3.2 to 3.4", "passed"],
+        ["test_load", "vout", "3.300", "V", "load=1", "3.2 to 3.4", "failed"],
+        ["test_load", "vout", "3.300", "V", "load=1, retry 1", "3.2 to 3.4", "passed"],
+        ["test_idle", "i_idle", "0.042000", "A", "", "<= 0.05 (not judged)", "done"],
+    ]
+    _, steps, instruments = tables
+    assert [row[:2] for row in steps[1:]] == [
+        ["test_load", "failed"],
+        ["test_load, retry 1", "passed"],
+        ["test_empty", "skipped"],
+        ["test_idle", "done"],
+    ]
+    assert instruments[1] == ["scope", "not connected"]
+    # The word stays beside the colour.
+    assert "background:#fee2e2;color:#991b1b" in html
+    assert "background:#d1fae5;color:#065f46" in html
+    # Grey fill: ran, nothing judged. Grey outline: did not run (Y326).
+    assert "background:#e2e8f0;color:#334155;border:1px solid #e2e8f0" in html
+    assert "background:#ffffff;color:#334155;border:1px solid #64748b" in html
+
+
+def test_a_running_run_and_step_say_running(tmp_path, monkeypatch):
+    from testerkit.analysis.steps_query import StepRow, StepsQuery
+
+    started = datetime.now(UTC)
+    rows = [
+        StepRow(run_id="r", step_index=0, step_name="test_now", started_at=started),
+        StepRow(run_id="r", step_index=1, step_name="test_later"),
+    ]
+    monkeypatch.setattr(StepsQuery, "list_for_run", lambda *_a, **_k: rows)
+    monkeypatch.setattr(StepsQuery, "list_vectors_for_run", lambda *_a, **_k: [])
+    notes = core._load_step_notes("r", str(resolve_data_dir()))
+    assert [n["outcome"] for n in notes] == ["running", "never_ran"]
+
+    data = ReportData(run_id="r", started_at=started.isoformat(), step_notes=notes)
+    html = generate_report(data, tmp_path / "r.html", fmt="html").read_text()
+    assert ">running</span>" in html.split("<h2>")[0]

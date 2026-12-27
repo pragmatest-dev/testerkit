@@ -11,6 +11,7 @@ import csv
 import io
 import json
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -23,9 +24,12 @@ from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.measurement_text import (
     bound_value,
     conditions_text,
+    limit_text,
     never_ran_vectors,
     observed_lines,
 )
+from testerkit.data.models import Outcome
+from testerkit.data.outcome_colors import outcome_css
 
 
 @dataclass
@@ -69,7 +73,8 @@ class ReportData:
     # are a write boundary — model_dump(mode="json") is the correct conversion point.
     measurements: list[dict[str, Any]] = field(default_factory=list)
     instruments: list[dict[str, Any]] = field(default_factory=list)
-    # Why a step ended as it did, and the values it observed: steps with either.
+    # Every step with its outcome, why it ended that way and what it observed; after a step,
+    # its vectors that never ran.
     step_notes: list[dict[str, str]] = field(default_factory=list)
 
     # Summary stats
@@ -193,28 +198,33 @@ def _load_instruments(run_id: str, data_dir: str) -> list[dict[str, Any]]:
 
 
 def _load_step_notes(run_id: str, data_dir: str) -> list[dict[str, str]]:
-    """Each step that states a reason or observed a value, in the order run."""
+    """Every step in the order run, each followed by its vectors that never ran."""
     with StepsQuery(_data_dir=Path(data_dir)) as query:
         steps = query.list_for_run(run_id, include_incomplete=True)
         vectors = query.list_vectors_for_run(run_id, include_incomplete=True)
     notes = []
+    # Setup and cleanup are named only when the run has them, as ``testerkit show`` does.
+    with_sections = any(s.step_section in ("setup", "cleanup") for s in steps)
     for step in sorted(steps, key=lambda s: s.step_index or 0):
-        observed = observed_lines(step, steps, vectors)
-        if step.message or observed:
-            notes.append(
-                {
-                    "step_name": step.step_name or "",
-                    "outcome": step.outcome or "",
-                    "message": step.message or "",
-                    "observed": "\n".join(observed),
-                }
-            )
+        name = step.step_name or step.step_path or ""
+        if with_sections and step.step_section:
+            name += f" [{step.step_section}]"
+        if step.step_retry:
+            name += f", retry {step.step_retry}"
+        notes.append(
+            {
+                "step_name": name,
+                "outcome": step.outcome or ("running" if step.started_at else "never_ran"),
+                "message": step.message or "",
+                "observed": "\n".join(observed_lines(step, steps, vectors)),
+            }
+        )
         for vector in never_ran_vectors(step, steps, vectors):
             at = conditions_text(vector.inputs)
             notes.append(
                 {
-                    "step_name": step.step_name or "",
-                    "outcome": vector.outcome or "",
+                    "step_name": name,
+                    "outcome": "never_ran",
                     "message": f"{f'at {at}: ' if at else ''}{vector.message or ''}",
                     "observed": "",
                 }
@@ -513,6 +523,9 @@ def _render_html(
     env = Environment(autoescape=True)
     env.filters["fmt_dt"] = lambda v: _to_report_ts(v, utc=utc)
     env.filters["fmt_value"] = _filter_fmt_value
+    env.filters["fmt_conditions"] = _conditions_filter(data.measurements)
+    env.filters["fmt_limit"] = _filter_fmt_limit
+    env.filters["outcome_css"] = lambda v: outcome_css(v or "")
 
     tmpl = env.from_string(template_str)
     return tmpl.render(data=data, report_tz=_report_zone_label(utc=utc))
@@ -542,6 +555,39 @@ def _write_pdf(
 
 
 # -- Jinja2 filters --
+
+
+def _conditions_filter(measurements: list[dict[str, Any]]) -> Callable[[dict[str, Any]], str]:
+    """What tells one reading of a step from another: the vector's inputs and the attempt."""
+    vectors: dict[str, set[int]] = {}
+    for m in measurements:
+        if m.get("vector_index") is not None:
+            vectors.setdefault(m["step_path"], set()).add(m["vector_index"])
+
+    def text(m: dict[str, Any]) -> str:
+        at = conditions_text(m.get("inputs") or {})
+        # A vector without inputs is named by its number, as on the run page.
+        if not at and len(vectors.get(m["step_path"], ())) > 1:
+            at = f"vector {m['vector_index']}"
+        if retry := m.get("retry"):
+            at = f"{at}, retry {retry}" if at else f"retry {retry}"
+        return at
+
+    return text
+
+
+def _filter_fmt_limit(m: dict[str, Any]) -> str:
+    """The limit of a reading, in the words of ``testerkit show``."""
+    limit = limit_text(
+        m.get("limit_low"),
+        m.get("limit_high"),
+        m.get("limit_nominal"),
+        m.get("limit_comparator"),
+    )
+    # ``measure`` keeps a limit for reference and judges nothing.
+    if limit and m.get("outcome") == Outcome.DONE:
+        limit += " (not judged)"
+    return limit
 
 
 def _filter_fmt_value(val: Any) -> str:

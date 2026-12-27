@@ -212,6 +212,7 @@ def metrics_pareto(
 ):
     """Top failures (Pareto). Group by part / step / measurement."""
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
+    nothing_to_rank = None  # why, when something failed and no row can name it
     if group_by == "step":
         from testerkit.analysis.steps_query import StepsQuery
 
@@ -227,6 +228,19 @@ def metrics_pareto(
                 since=since,
                 until=until_date,
             )
+            if not rows and store._failures_lack_value(
+                phase=phase,
+                part=part,
+                station=station,
+                lot=lot,
+                profile=profile,
+                since=since,
+                until=until_date,
+            ):
+                nothing_to_rank = (
+                    "The failed steps have no step path, so there is no step to rank. "
+                    "Use --group-by measurement."
+                )
         finally:
             store.close()
         header = "Step (step_path)"
@@ -246,6 +260,20 @@ def metrics_pareto(
                 since=since,
                 until=until_date,
             )
+            if not rows and store._failures_lack_value(
+                "uut_part_number",
+                phase=phase,
+                part=part,
+                station=station,
+                lot=lot,
+                profile=profile,
+                since=since,
+                until=until_date,
+            ):
+                nothing_to_rank = (
+                    "The failed runs have no part number, so there is no part to rank. "
+                    "Use --group-by step."
+                )
         finally:
             store.close()
         header = "Part (uut_part_number)"
@@ -268,7 +296,7 @@ def metrics_pareto(
         header = "Measurement (step: name)"
 
     if not rows:
-        click.echo("[]" if as_json else "No data found.")
+        click.echo("[]" if as_json else nothing_to_rank or "No data found.")
         return
 
     if as_json:

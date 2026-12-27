@@ -24,6 +24,7 @@ from nicegui import ui
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.channels.models import WiringFilter
+from testerkit.data.outcome_colors import outcome_classes
 from testerkit.data.run_ids import short_run_id
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.store import detect_file_type
@@ -942,24 +943,6 @@ def info_field_link(label: str, value: str | None, base_path: str) -> None:
 # Summary banner — every detail page's pinned header strip
 # ---------------------------------------------------------------------------
 
-# Status → Tailwind classes for the colored badge in the summary
-# banner and any status cell. Keyed by the *display status*
-# (:func:`display_status`) — we add the derived ``running`` /
-# ``waiting`` here so they share the same vocabulary as the
-# past-tense outcomes.
-_OUTCOME_BADGE_CLASSES: dict[str, str] = {
-    "passed": "bg-emerald-100 text-emerald-800",
-    "done": "bg-emerald-100 text-emerald-800",
-    "failed": "bg-red-100 text-red-800",
-    "errored": "bg-amber-100 text-amber-800",
-    "terminated": "bg-amber-100 text-amber-800",
-    "aborted": "bg-red-100 text-red-800",
-    "skipped": "bg-slate-100 text-slate-700",
-    "waiting": "bg-slate-100 text-slate-700",
-    "never ran": "bg-slate-100 text-slate-700",
-    "running": "bg-blue-100 text-blue-800",
-}
-
 
 def status_chip_classes(status: str) -> str:
     """Return the Tailwind chip classes for a display status string.
@@ -968,7 +951,7 @@ def status_chip_classes(status: str) -> str:
     is the same lowercased display label (``passed``, ``running``,
     ``waiting``, etc.) the function emits.
     """
-    return _OUTCOME_BADGE_CLASSES.get(status.lower(), "bg-slate-100 text-slate-700")
+    return outcome_classes(status)
 
 
 def display_status(
@@ -1021,7 +1004,7 @@ def render_summary_banner(
         title: The big-text identifier — "Test Run Summary",
             "Station bench-01", etc.
         badge: Optional outcome label. Mapped to a Tailwind chip
-            via :data:`_OUTCOME_BADGE_CLASSES`; unknown values get
+            via :func:`outcome_classes`; unknown values get
             the neutral chip.
         fields: ``(label, value, link_base or None)`` triples. A
             non-empty ``link_base`` renders as a link to
@@ -1043,7 +1026,7 @@ def render_summary_banner(
                 with ui.row().classes("items-center gap-3"):
                     ui.label(title).classes("text-base font-semibold")
                     if badge is not None:
-                        chip = _OUTCOME_BADGE_CLASSES.get(badge, "bg-slate-100 text-slate-700")
+                        chip = outcome_classes(badge)
                         ui.label(badge.upper()).classes(
                             f"px-2 py-0.5 rounded text-xs font-medium {chip}"
                         )

@@ -44,7 +44,7 @@ Concept page: [Pareto](../analysis/pareto.md)
 | `measurement` | `failed` readings | readings | each part, station, step and measurement name |
 
 - **Rate:** failed / total. By step, skipped attempts are in the total.
-- **Without a value:** by part, runs without a part number are one row, `(no part number)`.
+- **Without a value:** a run without a part number has no row by part, and a step without a path has none by step.
 - **Order:** most failures first; rows without a failure are left out. Follows the [Pareto chart](https://en.wikipedia.org/wiki/Pareto_chart).
 - **Number of rows:** 10, or `--top`. The Metrics screen shows 15.
 

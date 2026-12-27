@@ -19,3 +19,9 @@ header opens it. On a phone, the Measurements tab of a run is a list with one li
 outcome, its name, where it lies between its limits, and the value. A tap on the line shows the limits,
 the step and what was saved. *Why:* the menu and wide tables left too little room for the results in a
 narrow VS Code tab and on a phone.
+
+**Y326 – An outcome has one colour everywhere, and grey means that nothing was judged.** Done is filled
+grey, not green. Skipped, waiting and never run are a grey outline, because they did not run. Passed is
+green, failed and aborted red, errored and terminated amber, running blue. The word always stands beside
+the colour, except on a timeline bar, which has the name of the step. The operator UI, its timeline and
+the reports take the colours from one place. *Why:* green for done claims a pass that nobody checked.

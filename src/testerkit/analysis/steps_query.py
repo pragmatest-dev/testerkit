@@ -401,6 +401,80 @@ class StepsQuery:
         phase / part PN-100" view shows only the failures from
         runs matching those facets.
         """
+        clauses = self._pareto_clauses(
+            phase=phase,
+            part=part,
+            station=station,
+            since=since,
+            until=until,
+            lot=lot,
+            profile=profile,
+        )
+        where = " AND ".join([*clauses, "COALESCE(steps.step_path, '') != ''"])
+        return self._query_dicts(f"""
+            SELECT
+                steps.step_path AS bucket,
+                COUNT(*) FILTER (WHERE steps.outcome IN ('failed', 'errored')) AS failed_count,
+                COUNT(*) AS total,
+                CAST(
+                    100.0 * COUNT(*) FILTER (WHERE steps.outcome IN ('failed', 'errored'))
+                    / COUNT(*)
+                    AS DOUBLE
+                ) AS fail_rate_pct
+            FROM steps
+            JOIN runs USING (run_id)
+            WHERE {where}
+            GROUP BY steps.step_path
+            HAVING failed_count > 0
+            ORDER BY failed_count DESC, total DESC
+            LIMIT {int(top_n)}
+        """)
+
+    def _failures_lack_value(
+        self,
+        *,
+        phase: str | list[str] | None = None,
+        part: str | list[str] | None = None,
+        station: str | list[str] | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        lot: str | list[str] | None = None,
+        profile: str | list[str] | None = None,
+    ) -> bool:
+        """Whether a failed step under these filters has no step path, so :meth:`pareto`
+        could not rank it."""
+        clauses = self._pareto_clauses(
+            phase=phase,
+            part=part,
+            station=station,
+            since=since,
+            until=until,
+            lot=lot,
+            profile=profile,
+        )
+        where = " AND ".join(
+            [
+                *clauses,
+                "COALESCE(steps.step_path, '') = ''",
+                "steps.outcome IN ('failed', 'errored')",
+            ]
+        )
+        return bool(
+            self._query_dicts(f"SELECT 1 FROM steps JOIN runs USING (run_id) WHERE {where} LIMIT 1")
+        )
+
+    def _pareto_clauses(
+        self,
+        *,
+        phase: str | list[str] | None,
+        part: str | list[str] | None,
+        station: str | list[str] | None,
+        since: str | None,
+        until: str | None,
+        lot: str | list[str] | None,
+        profile: str | list[str] | None,
+    ) -> list[str]:
+        """The ``WHERE`` clauses that pick the steps of a Pareto."""
         run_filters = ["runs.ended_at IS NOT NULL"]
         # Operator-facing filters — see
         # feedback_operator_facing_identifiers.md (universal rule:
@@ -435,25 +509,7 @@ class StepsQuery:
         run_filters.extend(
             phase_clauses("runs.test_phase", phase, other_phase_exists=other_phase_exists)
         )
-        where = " AND ".join(run_filters)
-        return self._query_dicts(f"""
-            SELECT
-                COALESCE(NULLIF(steps.step_path, ''), '(no step)') AS bucket,
-                COUNT(*) FILTER (WHERE steps.outcome IN ('failed', 'errored')) AS failed_count,
-                COUNT(*) AS total,
-                CAST(
-                    100.0 * COUNT(*) FILTER (WHERE steps.outcome IN ('failed', 'errored'))
-                    / COUNT(*)
-                    AS DOUBLE
-                ) AS fail_rate_pct
-            FROM steps
-            JOIN runs USING (run_id)
-            WHERE {where}
-            GROUP BY bucket
-            HAVING failed_count > 0
-            ORDER BY failed_count DESC, total DESC
-            LIMIT {int(top_n)}
-        """)
+        return run_filters
 
     def list_for_session(
         self,
