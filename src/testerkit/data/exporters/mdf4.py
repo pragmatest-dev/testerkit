@@ -10,13 +10,17 @@ Time-series oriented format:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree
 
 import numpy as np
 from asammdf import MDF, Signal  # pyright: ignore[reportMissingImports]
+from asammdf.blocks.utils import MdfException  # pyright: ignore[reportMissingImports]
 
+from testerkit.data._atomic import atomic_output
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import (
     MeasurementRecorded,
@@ -115,6 +119,25 @@ def _signals_from_measurements(
     return signals
 
 
+# Characters that XML 1.0 has no way to hold, such as the GS1 separator of a serial number.
+_NOT_IN_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def _xml_text(value: str) -> str:
+    """Write the characters XML cannot hold as visible text, such as \\x1d."""
+    return _NOT_IN_XML.sub(lambda m: m[0].encode("unicode_escape").decode("ascii"), value)
+
+
+def _header_comment(properties: dict[str, str]) -> str:
+    """Build the file's header comment, with the unit and the run as common properties."""
+    root = ElementTree.Element("HDcomment")
+    ElementTree.SubElement(root, "TX")
+    common = ElementTree.SubElement(root, "common_properties")
+    for name, value in properties.items():
+        ElementTree.SubElement(common, "e", name=name).text = _xml_text(value)
+    return ElementTree.tostring(root, encoding="unicode")
+
+
 # ── Event subscriber ────────────────────────────────────────────────
 
 
@@ -122,6 +145,7 @@ class Mdf4Subscriber(EventSubscriber):
     """EventSubscriber that writes ASAM MDF4 on close."""
 
     format_name = "mdf4"
+    write_errors = (MdfException,)
     event_types: set[type] = {
         RunStarted,
         StepStarted,
@@ -142,6 +166,7 @@ class Mdf4Subscriber(EventSubscriber):
         self._step_starts: dict[int, StepStarted] = {}
         self._step_ends: dict[int, StepEnded] = {}
         self._meas_by_step: dict[int, list[MeasurementRecorded]] = {}
+        self._outcome: str | None = None
         self._written = False
 
     def open(self) -> None:
@@ -160,6 +185,7 @@ class Mdf4Subscriber(EventSubscriber):
         elif isinstance(event, StepEnded):
             self._step_ends[event.step_index] = event
         elif isinstance(event, RunEnded):
+            self._outcome = event.outcome
             self._write()
 
     def close(self) -> None:
@@ -176,6 +202,16 @@ class Mdf4Subscriber(EventSubscriber):
             return
 
         mdf = MDF()
+        properties = {
+            "run_id": str(s.run_id) if s.run_id else "",
+            "started_at": s.occurred_at.isoformat(),
+            "outcome": self._outcome or "errored",
+            "uut_serial_number": s.uut_serial_number,
+        }
+        if s.uut_part_number:
+            properties["uut_part_number"] = s.uut_part_number
+        mdf.header.comment = _header_comment(properties)
+        mdf.header.start_time = s.occurred_at
 
         all_indices = sorted(
             set(self._step_starts) | set(self._meas_by_step),
@@ -195,7 +231,8 @@ class Mdf4Subscriber(EventSubscriber):
 
         run_id = self._short_run_id(s.run_id)
         out_file = self._output_dir / f"{run_id}.mf4"
-        mdf.save(out_file, overwrite=True)
+        with atomic_output(out_file) as partial:
+            mdf.save(partial, overwrite=True)
 
         if self._on_output:
             self._on_output(OutputFile(path=out_file, format="mdf4", run_id=run_id))

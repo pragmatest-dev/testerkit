@@ -18,7 +18,9 @@ from pathlib import Path
 from typing import Any
 
 from Semi_ATE.STDF import FAR, MIR, MRR, PIR, PRR, PTR  # pyright: ignore[reportMissingImports]
+from Semi_ATE.STDF.STDR import STDFError  # pyright: ignore[reportMissingImports]
 
+from testerkit.data._atomic import atomic_output
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import (
     MeasurementRecorded,
@@ -129,6 +131,7 @@ class StdfSubscriber(EventSubscriber):
     """EventSubscriber that writes STDF V4 binary on close."""
 
     format_name = "stdf"
+    write_errors = (STDFError,)
     event_types: set[type] = {
         RunStarted,
         MeasurementRecorded,
@@ -194,7 +197,7 @@ class StdfSubscriber(EventSubscriber):
             mir.set_value("LOT_ID", s.uut_lot_number)
         if s.uut_part_number:
             mir.set_value("PART_TYP", s.uut_part_number)
-        mir.set_value("NODE_NAM", s.station_definition)
+        mir.set_value("NODE_NAM", s.station_definition or "")
         mir.set_value("JOB_NAM", s.project_name or "")
         if s.operator_id:
             mir.set_value("OPER_NAM", s.operator_id)
@@ -250,7 +253,8 @@ class StdfSubscriber(EventSubscriber):
 
         run_id = self._short_run_id(s.run_id)
         out_file = self._output_dir / f"{run_id}.stdf"
-        out_file.write_bytes(b"".join(records))
+        with atomic_output(out_file) as partial:
+            partial.write_bytes(b"".join(records))
 
         if self._on_output:
             self._on_output(OutputFile(path=out_file, format="stdf", run_id=run_id))

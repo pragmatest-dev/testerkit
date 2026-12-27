@@ -564,8 +564,12 @@ def export(
     # taking an output directory); the base class has none, so pyright can't
     # verify the call statically.
     written: list[OutputFile] = []
-    sub = cls(Path(output_dir), on_output=written.append)  # type: ignore[call-arg]
-    replay_to_subscriber(sub, events)
+    try:
+        sub = cls(Path(output_dir), on_output=written.append)  # type: ignore[call-arg]
+        replay_to_subscriber(sub, events)
+    except (OSError, ValueError, *cls.write_errors) as e:
+        reason = " ".join(str(e).split()) or type(e).__name__
+        raise click.ClickException(f"{fmt} export failed: {reason}") from e
 
     for output in written:
         click.echo(f"Exported: {output.path}")

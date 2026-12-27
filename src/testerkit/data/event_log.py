@@ -236,6 +236,10 @@ class EventSubscriber:
     format_name: str
     event_types: set[type]
 
+    # What the format's writer library raises for a file it cannot write, beside
+    # ``OSError`` and ``ValueError``.
+    write_errors: tuple[type[Exception], ...] = ()
+
     _registry: dict[str, type[EventSubscriber]] = {}
     """Maps format_name → subscriber class. Populated by __init_subclass__."""
 
