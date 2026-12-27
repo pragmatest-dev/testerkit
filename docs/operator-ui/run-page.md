@@ -25,6 +25,12 @@ The top has the outcome, part number, serial number, computer, project and times
 - A card in **Overview** opens its tab.
 - A run in **UUT History** opens its page.
 
+## Narrow windows
+
+In a window narrower than 1024 pixels, the **Steps** tab leaves out the vector, the number of measurements, the inputs and the outputs. On a phone it also leaves out the step's number and its message. Widen the window to see them.
+
+On a phone, the **Measurements** tab is a list with one line for each value: its outcome, its name, the value's place between its limits, and the value. Tap a line for the limits, the step and what the step saved. A step's name stands above its measurements when their names alone don't say which step they are from.
+
 ## Filters
 
 - **Sites**, for a launch that tested [several units](../fixtures/sites.md), shows one unit, some or all of them in every tab. The page opens on the run you clicked.

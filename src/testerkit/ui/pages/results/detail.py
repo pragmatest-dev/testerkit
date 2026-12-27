@@ -29,6 +29,7 @@ from testerkit.ui.components.artifact_grid import (
     render_artifact_grid,
     step_labels,
 )
+from testerkit.ui.editor.marks import reading_places
 from testerkit.ui.pages.channels.list import build_channels_table, channel_row
 from testerkit.ui.pages.events.list import MAX_EVENTS, event_rows, render_events_table
 from testerkit.ui.shared.components import (
@@ -93,7 +94,7 @@ async def result_detail_page(
     """
     create_layout(f"Run {short_run_id(run_id)}")
 
-    with page_layout(gap="gap-3"):
+    with page_layout(gap="gap-3").classes("testerkit-run"):
         loading = ui.column().classes("w-full gap-3")
         with loading:
             ui.card().classes("w-full h-20 animate-pulse bg-slate-200 rounded")
@@ -293,7 +294,11 @@ async def result_detail_page(
         # screenshot-regeneration script (scripts/regenerate-ui-
         # screenshots.py). Don't drop them without updating that
         # script's MANIFEST.
-        with ui.card().classes("w-full sticky top-0 z-10").props('data-testid="result-header"'):
+        with (
+            ui.card()
+            .classes("testerkit-run-summary w-full sticky top-0 z-10")
+            .props('data-testid="result-header"')
+        ):
             with ui.card_section().classes("py-2 px-3"):
                 with ui.row().classes("items-center justify-between w-full"):
                     with ui.row().classes("items-center gap-3"):
@@ -828,7 +833,25 @@ def _site_meas_rows(data: list[_RunData], sites: dict[str, str]) -> list[dict]:
             )
     if sites:
         rows.sort(key=lambda found: found[0])
-    return [row for _, row in rows]
+    return _with_headings([row for _, row in rows])
+
+
+def _with_headings(rows: list[dict]) -> list[dict]:
+    """The rows, with ``heading`` on the first of a step whose measurements' names don't say
+    where they are from: it has several, or another step has one of the same name."""
+    names: dict[str, set[str]] = {}
+    steps: dict[str, set[str]] = {}
+    for row in rows:
+        names.setdefault(row["step"], set()).add(row["name"])
+        steps.setdefault(row["name"], set()).add(row["step"])
+    before = None
+    for row in rows:
+        step, own = row["step"], names[row["step"]]
+        unclear = own != {row["step_name"]} and (len(own) > 1 or len(steps[row["name"]]) > 1)
+        row["under"] = unclear
+        row["heading"] = step if unclear and step != before else ""
+        before = step
+    return rows
 
 
 _SITE_COLUMN = {"name": "site", "label": "Site", "field": "site", "align": "left"}
@@ -879,8 +902,16 @@ def _render_site_filter(
 def _build_meas_rows(measurements: list, saved: _Saved) -> list[dict]:
     def beside(m: dict) -> dict:
         label = saved.labels.get(SavedBy.of(m), "")
+        step = m.get("step_path") or m.get("step_name") or ""
+        value = m.get("measurement_value")
         return {
             "saved_by": label,
+            "step": step,
+            # "(vin=9), retry 1": what sets this row apart from the step's others
+            "conditions": label.removeprefix(step).strip(" ,"),
+            "places": reading_places(m.get("limit_low"), m.get("limit_high"), value)
+            if isinstance(value, int | float) and not isinstance(value, bool)
+            else None,
             "files": len(saved.files.get(label, ())),
             "captures": len(saved.captures.get(label, ())),
         }
@@ -916,13 +947,23 @@ def _format_measurement_value(m: dict) -> str:
 # ── Table factory functions (create once; updated via table.rows + update()) ──
 
 
+# Quasar's classes for what a narrow window leaves out: below 1024 px, and below 600 px (a phone).
+_WIDE = {"classes": "gt-sm", "headerClasses": "gt-sm"}
+_NOT_PHONE = {"classes": "gt-xs", "headerClasses": "gt-xs"}
+
 _STEP_COLUMNS = [
     # # = sequence position within the parent (TestPowerSequence/test_efficiency
     # is index 1 within TestPowerSequence regardless of how many sweep variants
     # ran before it).
-    {"name": "step_index", "label": "#", "field": "step_index", "align": "right"},
+    {"name": "step_index", "label": "#", "field": "step_index", "align": "right", **_NOT_PHONE},
     # Step = sequence-qualified path (TestPowerSequence/test_efficiency).
-    {"name": "step_name", "label": "Step", "field": "step_name", "align": "left"},
+    {
+        "name": "step_name",
+        "label": "Step",
+        "field": "step_name",
+        "align": "left",
+        "classes": "testerkit-name",
+    },
     # Vector = which sweep condition. 0 for non-swept; ranges over 0..N-1 when
     # a step has N sweep variants (the variants share step_index, distinguished
     # by vector_index).
@@ -931,23 +972,25 @@ _STEP_COLUMNS = [
         "label": "Vector",
         "field": "vector_index",
         "align": "right",
+        **_WIDE,
     },
     {"name": "outcome", "label": "Outcome", "field": "outcome", "align": "center"},
     # Message = the stated reason the record ended as it did (skip reason, error
     # text, why a record never started).
-    {"name": "message", "label": "Message", "field": "message", "align": "left"},
+    {"name": "message", "label": "Message", "field": "message", "align": "left", **_NOT_PHONE},
     {"name": "duration_s", "label": "Duration (s)", "field": "duration_s", "align": "right"},
     {
         "name": "measurement_count",
         "label": "Measurements",
         "field": "measurement_count",
         "align": "right",
+        **_WIDE,
     },
     # Inputs = commanded sweep params for this (step, vector) — populated
     # by StepsQuery from in_* dynamic columns; empty for non-swept rows.
-    {"name": "inputs", "label": "Inputs", "field": "inputs", "align": "left"},
+    {"name": "inputs", "label": "Inputs", "field": "inputs", "align": "left", **_WIDE},
     # Outputs = recorded vector-level observations from out_* columns.
-    {"name": "outputs", "label": "Outputs", "field": "outputs", "align": "left"},
+    {"name": "outputs", "label": "Outputs", "field": "outputs", "align": "left", **_WIDE},
 ]
 
 # Section = which list of its sequence the step sat in (setup, main or cleanup). Shown only when
@@ -979,14 +1022,41 @@ _MEAS_COLUMNS = [
     {"name": "saved", "label": "Saved", "field": "saved_by", "align": "left"},
 ]
 
-_SAVED_CELL = """<q-td :props="props">
-  <q-btn v-if="props.row.files" flat dense no-caps size="sm" color="primary" icon="folder"
+# A measurement on a phone: one line, and its limits, step and links on a second when tapped.
+_MEAS_LINE = """<div class="col-12 testerkit-reading"
+    :class="{'testerkit-reading-bad': ['failed', 'errored'].includes(props.row.outcome)}">
+  <div v-if="props.row.heading" class="testerkit-reading-step">{{ props.row.heading }}</div>
+  <div class="testerkit-reading-line" :class="{'testerkit-reading-under': props.row.under}"
+      role="button" tabindex="0" :aria-expanded="props.expand ? 'true' : 'false'"
+      @click="props.expand = !props.expand" @keydown.enter="props.expand = !props.expand">
+    <q-icon role="img" :aria-label="props.row.outcome"
+      :name="['passed', 'done'].includes(props.row.outcome) ? 'check'
+        : props.row.outcome === 'failed' ? 'close'
+        : props.row.outcome === 'errored' ? 'priority_high' : 'remove'" />
+    <span class="testerkit-reading-what"><span>{{ props.row.name }}</span>
+      <i v-if="props.row.site || props.row.conditions">{{
+        [props.row.site, props.row.conditions].filter(Boolean).join(' ') }}</i></span>
+    <span class="testerkit-reading-band"><template v-if="props.row.places">
+      <s :style="{left: props.row.places[0] + '%',
+        width: (props.row.places[1] - props.row.places[0]) + '%'}"></s>
+      <b :style="{left: props.row.places[2] + '%'}"></b></template></span>
+    <span class="testerkit-reading-value">{{ props.row.value }}</span>
+  </div>
+  <div v-if="props.expand" class="testerkit-reading-more">
+    <span>{{ props.row.outcome }}</span>
+    <span v-if="props.row.limits !== '—'">Limits {{ props.row.limits }}</span>
+    <span>Step {{ props.row.step }}</span>
+    [links]
+  </div>
+</div>"""
+
+_SAVED_LINKS = """<q-btn v-if="props.row.files" flat dense no-caps size="sm"
+    color="primary" icon="folder"
     :label="props.row.files + (props.row.files === 1 ? ' file' : ' files')"
     @click.stop="$parent.$emit('saved', {tab: 'Files', step: props.row.opens})" />
   <q-btn v-if="props.row.captures" flat dense no-caps size="sm" color="primary" icon="show_chart"
     :label="props.row.captures + (props.row.captures === 1 ? ' capture' : ' captures')"
-    @click.stop="$parent.$emit('saved', {tab: 'Channels', step: props.row.opens})" />
-</q-td>"""
+    @click.stop="$parent.$emit('saved', {tab: 'Channels', step: props.row.opens})" />"""
 
 
 def _set_no_data(table: ui.table, show: str) -> None:
@@ -1007,7 +1077,7 @@ def _create_steps_table(
     """Create the steps table widget from built rows.  Returns the table so callers can
     update ``table.rows`` directly without rebuilding the widget tree."""
     with ui.card().classes("w-full h-full flex flex-col"):
-        with ui.card_section().classes("py-2"):
+        with ui.card_section().classes("py-2 gt-sm"):
             ui.label(
                 "Steps in execution order — including skipped, planned, and setup-only steps."
             ).classes("text-sm text-slate-500")
@@ -1026,7 +1096,9 @@ def _create_meas_table(
     can update ``table.rows`` directly without rebuilding the widget tree."""
     with ui.card().classes("w-full h-full flex flex-col"):
         table = data_table(columns=_with_site(_MEAS_COLUMNS, several), rows=rows, row_key="row_key")
-    table.add_slot("body-cell-saved", _SAVED_CELL)
+    table.add_slot("body-cell-saved", f'<q-td :props="props">{_SAVED_LINKS}</q-td>')
+    table.add_slot("item", _MEAS_LINE.replace("[links]", _SAVED_LINKS))
+    table.props(':grid="Quasar.Screen.lt.sm"')
     table.on("saved", on_saved)
     table.add_slot(
         "no-data",

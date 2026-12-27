@@ -23,9 +23,8 @@ from testerkit.ui.editor.keeping import redrawn
 from testerkit.ui.editor.offers import OFFERS_SCRIPT
 from testerkit.ui.shared.layout import create_layout
 
-# this wide and narrower, a phone / the navigation folds away; editor.css says the same
+# this wide and narrower, a phone; editor.css says the same
 _PHONE = 820
-_FOLD = 1180
 
 _STYLESHEET = Path(__file__).parent.parent / "static" / "editor" / "editor.css"
 
@@ -296,7 +295,7 @@ class EditorFrame:
         ui.add_body_html(TAB_KEYS_SCRIPT)
         ui.add_body_html(OFFERS_SCRIPT)
         ui.add_body_html(FIT_SCRIPT)
-        drawer = create_layout(title or "TesterKit", fold_sidebar_below=_FOLD)
+        create_layout(title or "TesterKit")
         ui.query("body").classes("tk-editor", remove="bg-slate-50")
         ui.on("tk_undo_key", lambda e: on_redo() if e.args else on_undo())
         self._on_file, self._on_tab = on_file, on_tab
@@ -305,7 +304,6 @@ class EditorFrame:
         self.element = ui.element("div").classes("tk-frame")
         with self.element:
             with ui.element("div").classes("tk-top"):
-                _icon_button("menu", "Navigation", drawer.toggle, "tk-navbtn")
                 self.file: ui.select | None = None
                 if files is not None:
                     # the kind of file, before the picker; on a phone inside its box

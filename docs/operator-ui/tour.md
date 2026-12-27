@@ -44,7 +44,7 @@ Ctrl+C in that terminal stops the server and the runs started from it.
 
 **DOCUMENTATION**: these pages.
 
-The sidebar marks the section of the page you are on. Many files can be [changed in the browser](editing.md).
+The sidebar marks the section of the page you are on. In a window 1180 pixels wide or narrower it is folded away, and the menu button at the top left opens it. Many files can be [changed in the browser](editing.md).
 
 ## File status
 

@@ -46,6 +46,23 @@ def _strip_scale(
     return smallest - pad, largest + pad
 
 
+def reading_places(
+    low: float | None, high: float | None, reading: float
+) -> tuple[float, float, float] | None:
+    """Where a limit strip has its low limit, its high limit and one reading, in percent.
+    A side without a limit reaches to the strip's end. None without limits."""
+    if low is None and high is None:
+        return None
+    left, right = _strip_scale(low, high, [reading])
+
+    def place(value: float | None, end: float) -> float:
+        if value is None:
+            return end
+        return round(min(max((value - left) / ((right - left) or 1.0) * 100, 0.0), 100.0), 1)
+
+    return place(low, 0.0), place(high, 100.0), place(reading, 0.0)
+
+
 def limit_strip_svg(
     low: float | None,
     high: float | None,

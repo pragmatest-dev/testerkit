@@ -73,6 +73,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- The operator UI's sidebar folds away in a window 1180 pixels wide or narrower, and the menu button at the top left opens it. On a narrow window the run page has a short summary and tight rows, and its **Steps** tab leaves out the columns that do not fit. On a phone its **Measurements** tab is a list with one line for each value, which shows the value's place between its limits. Documentation pages no longer run off a phone's screen.
 - A run that waits for an answer without a terminal prints the whole command that answers it, for example `testerkit dialogs answer <id> --confirm`.
 - The operator UI no longer runs a project's test files to check an edit: it reads them. `testerkit validate` still imports them.
 - The operator UI no longer imports a project's driver files to check a station: it reads them. A driver from an installed package is not checked there. `testerkit validate` still imports them.
