@@ -15,6 +15,7 @@ rule everywhere yet.
 | Kind of name | Rule | Right | Wrong | Decision |
 |---|---|---|---|---|
 | Column | Starts with the thing it describes | `step_outcome`, `uut_pin` | `outcome` | Y66, Y80 |
+| Saved yes/no | Past participle for what happened to a thing; noun for what kind of thing it is; never `is_` or `has_` | `mocked`, `connected`, `run_rehearsal` | `is_rehearsal`, `run_rehearsed` | Y305 |
 | Field inside a nested record | No prefix for the record's own fields; a prefix for a field about something else | `role` in `instruments`, `instrument_role` in `measurements` | `measurement_unit` in `measurements` | Y52, Y80 |
 | Identifier | `_id`: generated, assigned outside TesterKit, or the name of a sequence or profile file | `run_id`, `operator_id`, `sequence_id` | `step_id` for a name a person wrote | Y36, Y80 |
 | Name a person writes | `_name` | `step_name`, `station_name` | | Y76, Y80 |
