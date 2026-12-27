@@ -7,6 +7,7 @@ import json
 import click
 
 from testerkit.cli._common import _format_instrument
+from testerkit.cli._setup import known_protocols
 from testerkit.cli.root import main
 
 
@@ -19,6 +20,7 @@ from testerkit.cli.root import main
     "--protocol",
     "protocols",
     multiple=True,
+    callback=known_protocols,
     help="Scan this protocol, by name, also a registered one of your own.  Repeat for more.",
 )
 @click.option("--identify/--no-identify", default=True, help="Query *IDN? for each instrument")
@@ -44,6 +46,7 @@ def discover(
     """
     from testerkit.instruments.discovery import discover as do_discover
     from testerkit.instruments.discovery import discover_and_identify
+    from testerkit.instruments.visa_library import visa_library_problem
 
     # Determine which protocols to scan
     chosen = list(protocols) or None
@@ -59,9 +62,15 @@ def discover(
     if not as_json:
         click.echo("Scanning for instruments...")
 
-    if identify:
-        results = discover_and_identify(chosen)
+    results = discover_and_identify(chosen) if identify else do_discover(chosen)
+    no_library = None
+    if "visa" in results and not results["visa"]:
+        no_library = visa_library_problem()
+    empty = {"visa": no_library} if no_library else {}
+    if as_json and no_library:
+        click.echo(f"VISA: {no_library}", err=True)
 
+    if identify:
         if as_json:
             data = {
                 proto: [{"resource_name": resource, "identity": info} for resource, info in items]
@@ -72,7 +81,7 @@ def discover(
 
         for proto, items in results.items():
             if not items:
-                click.echo(f"\n{proto.upper()}: No instruments found")
+                click.echo(f"\n{proto.upper()}: {empty.get(proto, 'No instruments found')}")
                 continue
 
             click.echo(f"\n{proto.upper()}: Found {len(items)} instrument(s)")
@@ -81,15 +90,13 @@ def discover(
             for resource, info in items:
                 click.echo(f"  {_format_instrument(resource, info)}")
     else:
-        results = do_discover(chosen)
-
         if as_json:
             click.echo(json.dumps(results, indent=2, default=str))
             return
 
         for proto, resources in results.items():
             if not resources:
-                click.echo(f"\n{proto.upper()}: No instruments found")
+                click.echo(f"\n{proto.upper()}: {empty.get(proto, 'No instruments found')}")
                 continue
 
             click.echo(f"\n{proto.upper()}: Found {len(resources)} instrument(s)")

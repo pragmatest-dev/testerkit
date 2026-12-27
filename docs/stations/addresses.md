@@ -18,7 +18,7 @@ dmm:
 
 When a run connects a real `dmm`, TesterKit creates the class in `driver` with this text as its only argument, `DMM("TCPIP::192.168.1.102::INSTR")`. It passes the text on unchanged.
 
-If neither the role nor its [definition](instrument-definitions.md) names a [driver](drivers.md), TesterKit opens the address with PyVISA, the Python library for VISA. Then the address must be a VISA one. This always goes through the `pyvisa-py` package, which you have to install. To use an instrument maker's VISA library, name a driver.
+If neither the role nor its [definition](instrument-definitions.md) names a [driver](drivers.md), TesterKit opens the address with PyVISA, the Python library for VISA. Then the address must be a VISA one. This uses the VISA library on the computer: the instrument maker's, or the `pyvisa-py` package.
 
 The address says only where an instrument is. What answers there reports its make, model and serial number, and TesterKit [compares them](identity-checks.md) with the files when it can.
 

@@ -1130,6 +1130,12 @@ def role_driver_class(record: InstrumentRecord) -> type | None:
     return _resolve_driver_class(record, _resolve_definition(record))
 
 
+def has_driver(record: InstrumentRecord) -> bool:
+    """Whether the role, or its definition, names a driver."""
+    definition = _resolve_definition(record)
+    return bool(record.driver or (definition is not None and definition.driver))
+
+
 def _resolve_driver_class(
     record: InstrumentRecord, definition: InstrumentDefinition | None
 ) -> type | None:

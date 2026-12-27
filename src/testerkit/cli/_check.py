@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+from pyvisa.resources import MessageBasedResource
+
 from testerkit.config_errors import ConfigError
 from testerkit.copies import FixtureCopy, StationChoice, choose_fixture_copy, choose_station
 from testerkit.instruments.lifecycle import IdentityMismatch, project_drivers
@@ -13,7 +15,9 @@ from testerkit.instruments.loader import (
     check_identical_models_are_pinned,
     resolve_station_instruments,
 )
-from testerkit.instruments.pool import InstrumentPool
+from testerkit.instruments.pool import InstrumentPool, has_driver
+from testerkit.instruments.switch import SwitchGuard
+from testerkit.instruments.visa_library import answers_idn, connect_error_text
 from testerkit.models.names_and_units import find_project_root
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
@@ -70,15 +74,28 @@ def check_roles(
                 config = station.instruments[role]
                 record.mocked = mock_all or config.mock
                 try:
-                    pool.connect(role, record, config)
+                    instrument = pool.connect(role, record, config)
                 except IdentityMismatch as exc:
                     results.append(RoleCheck(role, False, f"identity mismatch: {exc}"))
                     continue
                 except Exception as exc:  # a driver raises its library's own errors (VISA)
-                    results.append(RoleCheck(role, False, f"not reachable: {exc}"))
+                    text = f"not reachable: {connect_error_text(exc)}"
+                    results.append(RoleCheck(role, False, text))
                     continue
                 if record.mocked:
                     results.append(RoleCheck(role, True, "mocked: no hardware checked"))
+                    continue
+                # With no driver the role is a plain VISA resource, and some libraries open
+                # an address where nothing is: only a reply shows that something is there.
+                resource = instrument._switch if isinstance(instrument, SwitchGuard) else instrument
+                if (
+                    not has_driver(record)
+                    and isinstance(resource, MessageBasedResource)
+                    and not record.identity_reported
+                    and not answers_idn(resource)
+                ):
+                    text = f"nothing answered *IDN? at {record.resource_name!r}"
+                    results.append(RoleCheck(role, False, f"not reachable: {text}"))
                     continue
                 due = record.cal_due_iso()
                 if due:

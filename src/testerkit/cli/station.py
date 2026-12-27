@@ -10,12 +10,14 @@ from testerkit.cli._check import check_roles, select_station
 from testerkit.cli._common import argument, load_or_exit, stop_if_changed, with_base_suffix
 from testerkit.cli._setup import (
     confirm_plan,
+    known_protocols,
     load_asset_for_setup,
     plan_instrument_setup,
     scan,
 )
 from testerkit.cli.root import main
 from testerkit.execution.role_clashes import station_save_warnings
+from testerkit.instruments.visa_library import visa_library_problem
 from testerkit.models.asset import StationAsset
 from testerkit.models.station import StationDefinition
 from testerkit.store import (
@@ -92,6 +94,7 @@ def station_show(name: str):
     "--protocol",
     "protocols",
     multiple=True,
+    callback=known_protocols,
     help="Scan only this discovery plugin (repeatable). Default: every instrument plugin.",
 )
 @click.option("--yes", "assume_yes", is_flag=True, help="Write the changes without asking.")
@@ -108,7 +111,9 @@ def station_setup(protocols: tuple[str, ...], assume_yes: bool):
     click.echo("Scanning for instruments...")
     answered = scan(protocols)
     if not answered:
-        click.echo("No instrument answered the scan. Check the connections, then run it again.")
+        no_library = (not protocols or "visa" in protocols) and visa_library_problem()
+        hint = "" if no_library else " Check the connections, then run it again."
+        click.echo(f"No instrument answered the scan.{hint}")
         return
 
     known = [definition.id for definition in load_or_exit(list_stations)]

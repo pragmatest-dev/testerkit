@@ -49,7 +49,7 @@ So a class needs one thing: it can be created with the address as its only argum
 - **The manufacturer's Python package.**
 - **Your own class,** like the one above.
 
-A role with a `resource_name` and no driver, on the role or in its definition, gives the test the object that [PyVISA](https://pyvisa.readthedocs.io/en/latest/), a Python library for sending commands to instruments, makes for that address. You then write the commands in the test. This needs the [`pyvisa-py` package](addresses.md#resource-name).
+A role with a `resource_name` and no driver, on the role or in its definition, gives the test the object that [PyVISA](https://pyvisa.readthedocs.io/en/latest/), a Python library for sending commands to instruments, makes for that address. You then write the commands in the test. This needs a [VISA library](addresses.md#resource-name).
 
 [Bring a driver](bring-a-driver.md) shows a library's class and your own for the same meter.
 

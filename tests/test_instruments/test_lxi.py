@@ -48,9 +48,7 @@ def test_parse_identification_xml_bad_xml():
 
 
 def test_parse_resource_valid():
-    ip, port = _parse_resource("LXI::192.168.1.100:80")
-    assert ip == "192.168.1.100"
-    assert port == 80
+    assert _parse_resource("TCPIP::192.168.1.100::INSTR") == "192.168.1.100"
 
 
 def test_parse_resource_invalid():
@@ -59,7 +57,7 @@ def test_parse_resource_invalid():
     with pytest.raises(ValueError):
         _parse_resource("GPIB::16::INSTR")
     with pytest.raises(ValueError):
-        _parse_resource("LXI::noport")
+        _parse_resource("TCPIP::192.168.1.100::5025::SOCKET")
 
 
 def test_get_info_lxi_bad_resource():
@@ -74,7 +72,7 @@ def test_get_info_lxi_success(mock_urlopen):
     mock_resp.__exit__ = MagicMock(return_value=False)
     mock_urlopen.return_value = mock_resp
 
-    info = get_info_lxi("LXI::192.168.1.100:80")
+    info = get_info_lxi("TCPIP::192.168.1.100::INSTR")
     assert info is not None
     assert info.model == "34461A"
     mock_urlopen.assert_called_once()

@@ -34,6 +34,7 @@ from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.instruments.locks import ResourceMeta
 from testerkit.instruments.pool import InstrumentPool, served_roles
 from testerkit.instruments.route_manager import recover_switch_orphans
+from testerkit.instruments.visa_library import explain_connect_error
 from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureConnection, FixtureDefinition, SwitchRoute
@@ -241,14 +242,15 @@ def _connect(
         file = role_file(config, role)
         raise (with_file(exc, file) if file is not None else exc) from exc
     except Exception as exc:
+        reason, fix = explain_connect_error(exc, _CONNECT_FIX)
         raise ConfigError(
             file=role_file(config, role),
             field=f"instruments.{role}",
             problem=(
                 f"instrument at {record.resource_name or 'no resource_name'} "
-                f"could not connect: {exc}"
+                f"could not connect: {reason}"
             ),
-            fix=_CONNECT_FIX,
+            fix=fix,
         ) from exc
 
 
