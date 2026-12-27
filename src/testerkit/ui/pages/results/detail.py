@@ -1025,10 +1025,12 @@ _MEAS_COLUMNS = [
 # A measurement on a phone: one line, and its limits, step and links on a second when tapped.
 _MEAS_LINE = """<div class="col-12 testerkit-reading"
     :class="{'testerkit-reading-bad': ['failed', 'errored'].includes(props.row.outcome)}">
-  <div v-if="props.row.heading" class="testerkit-reading-step">{{ props.row.heading }}</div>
+  <div v-if="props.row.heading || (props.row.under && props.pageIndex === 0)"
+      class="testerkit-reading-step">{{ props.row.step }}</div>
   <div class="testerkit-reading-line" :class="{'testerkit-reading-under': props.row.under}"
       role="button" tabindex="0" :aria-expanded="props.expand ? 'true' : 'false'"
-      @click="props.expand = !props.expand" @keydown.enter="props.expand = !props.expand">
+      @click="props.expand = !props.expand" @keydown.enter="props.expand = !props.expand"
+      @keydown.space.prevent="props.expand = !props.expand">
     <q-icon role="img" :aria-label="props.row.outcome"
       :name="['passed', 'done'].includes(props.row.outcome) ? 'check'
         : props.row.outcome === 'failed' ? 'close'

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
+from math import inf, nan
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,9 @@ async def test_the_header_button_opens_the_folded_sidebar() -> None:
             if "testerkit-menu-button" in b.classes and b.props["aria-label"] == "Menu"
         ]
         assert len(buttons) == 1
+        before = drawer.value
+        user.find(ui.button).click()
+        assert drawer.value is not before
 
 
 def test_the_stylesheet_folds_at_the_same_width() -> None:
@@ -97,5 +101,11 @@ def test_a_reading_has_its_place_between_its_limits() -> None:
     assert low < high < above == 100.0
     start, high, reading = reading_places(None, 2.0, 1.3) or (0, 0, 0)
     assert start == 0.0 < reading < high < 100.0
+    assert reading_places(-inf, 5, 3) == reading_places(None, 5, 3)
+    assert reading_places(3, inf, 4) == reading_places(3, None, 4)
+    assert reading_places(-inf, inf, 3) is None is reading_places(3, 5, nan)
+    for low, high in ((3, 5), (None, 5), (3, None)):
+        assert (reading_places(low, high, inf) or ())[2:] == (100.0,)
+        assert (reading_places(low, high, -inf) or ())[2:] == (0.0,)
     places = [r["places"] for r in _rows(("a", "a", True, 0, 2), ("b", "b", 1.0, None, None))]
     assert places == [None, None]  # nothing to draw for a yes or no, or without limits

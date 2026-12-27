@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 from collections.abc import Sequence
 from datetime import date
-from math import ceil, floor, log10
+from math import ceil, floor, isfinite, isnan, log10
 
 from nicegui import ui
 from pydantic import BaseModel, ConfigDict
@@ -50,10 +50,13 @@ def reading_places(
     low: float | None, high: float | None, reading: float
 ) -> tuple[float, float, float] | None:
     """Where a limit strip has its low limit, its high limit and one reading, in percent.
-    A side without a limit reaches to the strip's end. None without limits."""
-    if low is None and high is None:
+    A side without a limit, or with an infinite one, reaches to the strip's end. None without
+    limits, and for a reading that is not a number."""
+    low = low if low is not None and isfinite(low) else None
+    high = high if high is not None and isfinite(high) else None
+    if (low is None and high is None) or isnan(reading):
         return None
-    left, right = _strip_scale(low, high, [reading])
+    left, right = _strip_scale(low, high, [reading] if isfinite(reading) else [])
 
     def place(value: float | None, end: float) -> float:
         if value is None:
