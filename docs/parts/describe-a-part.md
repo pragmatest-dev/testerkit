@@ -107,7 +107,7 @@ parts/buck_3v3.yaml OK
 1 passed, 0 failed
 ```
 
-Compare the pin names in `characteristics` with those under `pins` yourself: [a misspelled one isn't reported](pins.md#characteristic-location).
+It also reports a [pin in a characteristic](pins.md#characteristic-location) that isn't under `pins`.
 
 Then [link a limit](../limits/derive-limits.md) to each characteristic and run the tests. For a step that sweeps 25 and 85 °C and one that measures the idle current, `testerkit show` prints the datasheet's values as limits. The instruments here are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values, and no chamber is involved:
 

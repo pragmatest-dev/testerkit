@@ -126,16 +126,48 @@ def bare_tolerance_error(field: str | None = None) -> ConfigError:
     )
 
 
+def unknown_characteristic_error(part: Any, char_id: str, field: str | None = None) -> ConfigError:
+    """A characteristic that *part* does not have, as a run and the check say it."""
+    available = ", ".join(sorted(part.characteristics)) or "none"
+    return ConfigError(
+        field=field,
+        problem=f"characteristic {char_id!r} is not on part {part.id!r}",
+        fix=f"use one of the part's characteristics: {available}",
+    )
+
+
+def characteristics_read(
+    name: str, cfg: MeasurementLimitConfig, params: Mapping[str, Any]
+) -> set[str]:
+    """The part characteristics whose bands judge measurement *name* at *params*: the band of
+    the entry that holds there, else the entry's own fields."""
+    band = select_band(cfg.bands, dict(params)) if cfg.bands else None
+    if band is None and cfg.bands and not cfg.has_direct_policy():
+        return set()  # the entry itself has a gap there
+    single = cfg if band is None else _inherit(cfg, band)
+    return limit_characteristics(name, single.model_copy(update={"bands": []}))
+
+
+def callable_read(cfg: MeasurementLimitConfig, params: Mapping[str, Any]) -> str | None:
+    """The ``callable:`` that a run calls for the entry at *params*; ``None`` when it calls
+    none, or when *params* does not say which band holds."""
+    wanted = {name for band in cfg.bands for name in band.when}
+    if not wanted <= params.keys():
+        return None
+    band = select_band(cfg.bands, dict(params)) if cfg.bands else None
+    if band is None and cfg.bands and not cfg.has_direct_policy():
+        return None
+    single = cfg if band is None else _inherit(cfg, band)
+    stated = (single.low, single.high, single.nominal, single.characteristic)
+    return single.callable if all(value is None for value in stated) else None
+
+
 def _part_characteristic(spec_ctx: Any, char_id: str, params: Mapping[str, Any]) -> Any:
     """The part's characteristic ``char_id``; a name the part lacks is a ``ConfigError``, and
     so is a condition name of its bands that *params* does not supply."""
     char = spec_ctx.part.characteristics.get(char_id)
     if char is None:
-        available = ", ".join(sorted(spec_ctx.part.characteristics)) or "none"
-        raise ConfigError(
-            problem=f"characteristic {char_id!r} is not on part {spec_ctx.part.id!r}",
-            fix=f"use one of the part's characteristics: {available}",
-        )
+        raise unknown_characteristic_error(spec_ctx.part, char_id)
     _check_conditions(spec_ctx, char_id, params)
     return char
 

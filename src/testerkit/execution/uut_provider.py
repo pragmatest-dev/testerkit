@@ -9,7 +9,7 @@ import os
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from testerkit.data.models import UUT
-from testerkit.execution.sites import resolve_site_token
+from testerkit.execution.sites import resolve_site_token, site_label
 
 if TYPE_CHECKING:
     from testerkit.execution.sites import ResolvedSite
@@ -36,6 +36,22 @@ class UUTProvider(Protocol):
             ValueError: If no UUT identity is available for the site.
         """
         ...
+
+
+def _refuse_one_serial_twice(serials: dict[int, str], sites: list["ResolvedSite"] | None) -> None:
+    """Each site tests its own unit: one serial for two of them is a mistake."""
+    names = {site.site_index: site.site_name for site in sites or []}
+    seen: dict[str, str] = {}
+    for site_index, serial in sorted(serials.items()):
+        if not serial:
+            continue
+        label = site_label(names.get(site_index), site_index)
+        if serial in seen:
+            raise UUTProviderError(
+                f"sites {seen[serial]} and {label} are both given the serial {serial!r}; "
+                "each site tests its own unit"
+            )
+        seen[serial] = label
 
 
 class CLIUUTProvider:
@@ -145,6 +161,7 @@ class CLIUUTProvider:
                         f"{serials[site_index]!r} by an earlier key."
                     )
                 serials[site_index] = serial
+            _refuse_one_serial_twice(serials, sites)
             return serials
 
         # Positional: need sites to map
@@ -157,7 +174,9 @@ class CLIUUTProvider:
             raise UUTProviderError(
                 f"--uut-serials has {len(parts)} serial(s) but fixture has {len(sites)} site(s)"
             )
-        return {site.site_index: serial for site, serial in zip(sites, parts)}
+        serials = {site.site_index: serial for site, serial in zip(sites, parts)}
+        _refuse_one_serial_twice(serials, sites)
+        return serials
 
     @classmethod
     def from_cli_args(

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import os
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -109,31 +107,24 @@ def test_code_no_test_names_in_a_module_without_its_own_tests_runs_all_that_name
     ]
 
 
-def test_the_changed_names_come_from_the_staged_change(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_changed_names_come_from_the_staged_change(monkeypatch: pytest.MonkeyPatch) -> None:
     """A deleted function counts as well as a new one."""
-    for name in [name for name in os.environ if name.startswith("GIT_")]:
-        monkeypatch.delenv(name)
-    monkeypatch.chdir(tmp_path)
-
-    def git(*args: str) -> None:
-        who = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
-        subprocess.run(["git", *who, *args], check=True, capture_output=True)
-
-    module = tmp_path / "src" / "testerkit" / "runs.py"
-    module.parent.mkdir(parents=True)
-    module.write_text("def gone():\n    return 1\n\n\ndef kept():\n    return 3\n")
-    git("init")
-    git("add", ".")
-    git("commit", "-m", "first")
-    module.write_text("def kept():\n    return 3\n\n\ndef added():\n    return 2\n")
-    git("add", ".")
+    path = "src/testerkit/runs.py"
+    answers = {
+        ("show", f"HEAD:{path}"): "def gone():\n    return 1\n\n\ndef kept():\n    return 3\n",
+        ("show", f":{path}"): "def kept():\n    return 3\n\n\ndef added():\n    return 2\n",
+        ("diff", "--cached", "-U0", "HEAD", "--", path): (
+            "--- a/src/testerkit/runs.py\n+++ b/src/testerkit/runs.py\n"
+            "@@ -1,4 +0,0 @@\n-def gone():\n-    return 1\n-\n-\n"
+            "@@ -6,0 +3,4 @@ def kept():\n+\n+\n+def added():\n+    return 2\n"
+        ),
+    }
+    monkeypatch.setattr(commit_tests, "_git", lambda *args: answers[args])
     tests = {
         f"tests/test_{name}.py": f"from testerkit.runs import {name}\n"
         for name in ("gone", "kept", "added")
     }
-    chosen = commit_tests.chosen_tests(["src/testerkit/runs.py"], tests)
+    chosen = commit_tests.chosen_tests([path], tests)
     assert chosen == ["tests/test_added.py", "tests/test_gone.py"]
 
 

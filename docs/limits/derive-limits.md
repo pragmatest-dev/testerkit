@@ -86,11 +86,13 @@ Measurements:
 
 To see that it follows the part, change `value` to 3.35 and run again: the limit is now 3.283 to 3.417. Then change it back.
 
-**A misspelled name is found only by the run.** `testerkit validate` doesn't report it. With `characteristic: rail_33`, the step is errored before the test starts:
+**`testerkit validate` finds a misspelled name.** With `characteristic: rail_33`, it says, among other things:
 
 ```text
-Characteristic 'rail_33' not found in part 'buck_3v3'.
+characteristic 'rail_33' is not on part 'buck_3v3'
 ```
+
+A run doesn't check this beforehand: the step is errored before its test starts.
 
 ## Related pages
 

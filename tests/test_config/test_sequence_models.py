@@ -375,6 +375,15 @@ def _binds_its_own(verify):
     verify("v_rail", 3.3, characteristic="rail")
 
 
+_RAIL = {
+    "function": "dc_voltage",
+    "direction": "output",
+    "unit": "V",
+    "net": "VOUT",
+    "bands": [{"value": 3.3}],
+}
+
+
 def _bare_check(
     func: Any = _records_rail,
     *,
@@ -383,6 +392,7 @@ def _bare_check(
     code: CodeLayers | None = None,
     profiled: dict[str, set[str]] | None = None,
     limit: dict[str, Any] | None = None,
+    has: dict[str, Any] | None = None,
 ) -> list[StepWarning]:
     stated = {"limits": {"v_rail": limit or {"tolerance_pct": 3}}}
     warned: list[StepWarning] = []
@@ -390,7 +400,7 @@ def _bare_check(
         _seq(STEP | stated | (step or {})),
         Path("sequences/s.yaml"),
         lambda _: (func, code or CodeLayers()),
-        parts=[PartDefinition(id="p", name="P")] * parts,
+        parts=[PartDefinition(id="p", name="P", characteristics=has or {})] * parts,
         profiled_limits=profiled,
         warned=warned,
     )
@@ -419,7 +429,7 @@ class TestBareTolerance:
             {"code": CodeLayers(partial=True)},
             {"step": {"skip": True}},
             {"limit": {"nominal": 3.3, "tolerance_pct": 3}},
-            {"limit": {"characteristic": "rail", "tolerance_pct": 3}},
+            {"limit": {"characteristic": "rail", "tolerance_pct": 3}, "has": {"rail": _RAIL}},
             {"profiled": {"rail": {"v_rail"}}},  # the profile's limit judges it
             {"func": _records_names},  # the test may never record v_rail
             {"func": _binds_its_own},

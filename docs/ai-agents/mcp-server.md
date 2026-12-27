@@ -60,6 +60,8 @@ Content does not match the part schema: part_no: Extra inputs are not permitted
 
 To change a definition that exists, the assistant has to send the version it read. If the file has changed since, or no version is sent, nothing is written. It can also ask for a preview of the change.
 
+A sequence whose step names a test that doesn't exist is saved, and the answer names it under `warnings`. So does the answer of a save over HTTP.
+
 **A Python test file has no such check.** Saving one replaces the file with that name. Keep the project in Git, so that you can see and undo it.
 
 ## Validation

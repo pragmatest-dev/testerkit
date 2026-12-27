@@ -12,6 +12,7 @@ from click.testing import CliRunner
 
 import testerkit
 from testerkit.cli.validate import validate
+from testerkit.models.names_and_units import find_project_root
 
 _SHIPPED = Path(testerkit.__file__).parent / "instruments" / "generic_dmm.yaml"
 
@@ -579,3 +580,50 @@ def test_validate_finds_what_stops_a_run(tmp_path, monkeypatch, files, failing, 
     assert code == 1, output
     assert _fails(output) == [failing]
     assert said in output
+
+
+def test_a_broken_profile_fails_alone_and_the_others_still_apply(tmp_path, monkeypatch):
+    """The default profile's ``roles:`` still bind the sequence's role (#305)."""
+    _write(tmp_path, "testerkit.yaml", "name: demo\ndefault_profile: dev\ndefault_sequence: one\n")
+    _write(
+        tmp_path,
+        "stations/bench.yaml",
+        "name: bench\ninstruments:\n  dmm: {type: dmm, mock: true}\n",
+    )
+    step = "steps:\n  - name: a\n    test: tests/test_a.py::test_ok\n"
+    _write(tmp_path, "sequences/one.yaml", "roles: [meter]\n" + step)
+    _write(tmp_path, "sequences/two.yaml", step)
+    _write(tmp_path, "tests/test_a.py", "def test_ok():\n    pass\n")
+    _write(tmp_path, "profiles/dev.yaml", "sequence: one\nroles: {meter: dmm}\n")
+    _write(tmp_path, "profiles/bad.yaml", "sequence: one\nsteps:\n  a:\n    limitz: {}\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert _fails(output) == ["profiles/bad.yaml"], output
+    assert output.count("limitz") == 1
+
+
+@pytest.mark.parametrize(
+    "folder",
+    ["instruments", "parts", "stations", "fixtures", "assets", "profiles", "sequences"],
+)
+def test_a_testerkit_yaml_in_a_kind_folder_fails_and_says_to_rename_it(
+    tmp_path, monkeypatch, folder
+):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, f"{folder}/testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "tools/testerkit.yaml", "name: other\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert _fails(output) == [f"{folder}/testerkit.yaml"], output
+    assert "rename this file" in output
+
+
+def test_a_testerkit_yaml_in_a_kind_folder_is_no_project_folder(tmp_path):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "stations/testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "tools/testerkit.yaml", "name: other\n")
+
+    assert find_project_root(tmp_path / "stations") == tmp_path
+    assert find_project_root(tmp_path / "tools") == tmp_path / "tools"
