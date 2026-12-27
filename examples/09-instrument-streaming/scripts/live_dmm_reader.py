@@ -22,7 +22,6 @@ Set ``TESTERKIT_READ_SECONDS`` to run a shorter slice.
 
 from __future__ import annotations
 
-import json
 import os
 import time
 
@@ -36,7 +35,7 @@ def main() -> None:
 
     def on_batch(batch) -> None:  # noqa: ANN001 — pyarrow.RecordBatch
         total["n"] += batch.num_rows
-        newest = json.loads(batch.column("value")[-1].as_py())
+        newest = batch.column("value")[-1].as_py()
         print(f"  live:   +{batch.num_rows:>3} samples (total {total['n']}), newest={newest}")
 
     def on_latest(sample) -> None:  # noqa: ANN001 — ChannelSample

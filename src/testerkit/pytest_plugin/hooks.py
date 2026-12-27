@@ -1081,6 +1081,7 @@ def _open_session_for_pytest(session) -> None:
     channel_store = ChannelStore(
         data_dir,
         session_id,
+        options=project.channels,
         serve=True,
         event_log=scope.event_log,
         checkpoint_cadence=project.stream.resolve_cadence(project.session.idle_lease_seconds),

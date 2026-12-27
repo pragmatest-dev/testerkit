@@ -79,6 +79,10 @@ class BlobBackend:
         return cls(fs, root)
 
     @property
+    def root(self) -> str:
+        return self._root
+
+    @property
     def is_local(self) -> bool:
         return self._is_local
 

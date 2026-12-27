@@ -103,8 +103,6 @@ Returns saved samples as an [Arrow table](https://arrow.apache.org/docs/python/g
 | `last_n` | the newest samples only |
 | `max_points` | thins the result out for a chart |
 
-**`last_n` can return the wrong samples.** Samples that `channels.stream` saved as one group have the same `received_at`, and today `last_n` then takes the first samples of the group instead of the last.
-
 ### `channels.latest`
 
 `channels.latest(name: str, callback: Callable[[ChannelSample], None], *, namespace: str | None = None, instrument_role: str | None = None, instrument_channel: str | None = None, uut_pin: str | None = None, site: str | None = None, kind: str | None = None) → Callable[[], None]`
@@ -115,7 +113,7 @@ Calls `callback` with the newest sample each time one arrives, and skips older o
 
 `channels.live(name: str, callback: Callable[[pa.RecordBatch], None], *, namespace: str | None = None, max_hz: float | None = None, instrument_role: str | None = None, instrument_channel: str | None = None, uut_pin: str | None = None, site: str | None = None, kind: str | None = None) → Callable[[], None]`
 
-Calls `callback` with every new sample, in groups, each an [Arrow record batch](https://arrow.apache.org/docs/python/generated/pyarrow.RecordBatch.html). `max_hz` limits the calls per second. Returns a function that ends the subscription.
+Calls `callback` with every new sample, in groups, each an [Arrow record batch](https://arrow.apache.org/docs/python/generated/pyarrow.RecordBatch.html). The `value` column holds what `channels.query` returns, so numbers for a numeric channel. `max_hz` limits the calls per second; samples that arrive in between are passed on together. Returns a function that ends the subscription.
 
 ### `channels.window`
 
@@ -143,7 +141,7 @@ These parameters mean the same in both functions:
 
 `files.write(name: str, value: Any, *, namespace: str | None = None, session_id: str | None = None, vector_id: str | None = None, attributes: dict[str, Any] | None = None) → str`
 
-Saves a value as a file and returns its address, which starts with `file://`. A name used twice gets a new file, unless [`files.backend`](../data/storage-settings.md) puts files in another place, where the second replaces the first. The value decides the format:
+Saves a value as a file and returns its address, which starts with `file://`. A name used twice gets a new file, so the second `shot` is `shot_2`, also when [`files.backend`](../data/storage-settings.md) puts files in another place. The value decides the format:
 
 | Value | File |
 |---|---|

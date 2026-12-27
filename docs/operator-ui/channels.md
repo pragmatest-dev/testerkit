@@ -14,7 +14,7 @@ A click on a row opens the signal's page, with its details, a chart and a table 
 
 | Word | Meaning |
 |---|---|
-| **live** | Samples are arriving. The chart follows them. |
+| **live** | Samples are arriving. The chart and the table follow them; the table adds new rows once a second and keeps your page. |
 | **open** | The recording started while the page was open, but no sample arrived in the last few seconds. |
 | **closed** | The recording ended. |
 | **idle** | No sample in the last few seconds, and the page didn't see the recording start. It may still be going on. |

@@ -44,7 +44,7 @@ The other keys set how samples are collected before they are written or sent to 
 | `sink_flush_rows`, `sink_flush_interval` | how many samples, or how many seconds, `testerkit.channels.stream` collects |
 | `push_max_rows`, `push_max_wait`, `push_queue_max` | the same for live charts, and how many samples wait before the oldest are left out of the live chart |
 
-These keys work in scripts that connect to a station with [`testerkit.connect`](../reference/python-connect.md). Tests started with `pytest` use the defaults, whatever the file says.
+These keys work in tests started with `pytest` and in scripts that connect to a station with [`testerkit.connect`](../reference/python-connect.md).
 
 ## File settings
 
