@@ -257,3 +257,10 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
 - 2026-12-24: 1a and 1b built. Review: 13 findings, fix before merge. Two rules above were too loose and are
   now stated: null where it is content, and the version's read. A comment that cannot stay with its value
   makes the save refuse.
+- 2026-12-26: profile plan, package Q7: the tab Compare (`pages/sequences/compare.py`,
+  `compare_ui.py`), read from the rows and the list of changes of each profile's tab. **Edit** opens
+  the step on the Sequence tab and a line of the panel on its own tab, as the mockup does. With 50
+  steps of 2 measurements, median and worst of 10, on a machine that other sessions loaded: opening
+  Compare 0.34 s and 0.38 s with 3 profiles (goal 0.35 s), 0.85 to 0.88 s and 2.0 s with 10 (goal
+  1 s); picking a step 0.09 s or less. No cache was added. With ten profiles the tabs do not fit and
+  their row scrolls.

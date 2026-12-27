@@ -43,8 +43,9 @@ from testerkit.ui.pages.sequences import (
     question,
     sweeps,
 )
+from testerkit.ui.pages.sequences.compare_ui import CompareView
 from testerkit.ui.pages.sequences.kept import Kept
-from testerkit.ui.pages.sequences.profile_ui import ProfileView
+from testerkit.ui.pages.sequences.profile_ui import COMPARE
 
 _GROUPS = {"test": "Tests", "action": "Actions", "call": "Sequences", "prompt": "Operator"}
 _RUNS = {"test": "Test", "action": "Action", "call": "Sequence"}
@@ -53,7 +54,7 @@ _NOTHING = "Nothing in this project matches. A step can only run something that 
 _SEARCH = "Search tests, actions and sequences"
 
 
-class SequenceEditorPage(ProfileView):
+class SequenceEditorPage(CompareView):
     kind = "sequence"
     folder = "sequences"
     route = "/sequences"
@@ -69,7 +70,8 @@ class SequenceEditorPage(ProfileView):
     def __init__(
         self, sequence_id: str, root: Path, tab: str, select: str, profile: str = ""
     ) -> None:
-        super().__init__(sequence_id, root, "steps", select, profile)
+        start = COMPARE if tab == COMPARE and not profile else "steps"
+        super().__init__(sequence_id, root, start, select, profile)
         self.sequence: data.Sequence
         self.folded: set[str] = set()
         self.counts: dict[str, StepVectors] = {}
@@ -94,7 +96,7 @@ class SequenceEditorPage(ProfileView):
 
     def ready(self) -> None:
         super().ready()
-        if self.layer:
+        if self.layer or self.comparing:
             self.set_hint()
 
     # -- what every editor states ----------------------------------------------
@@ -123,6 +125,8 @@ class SequenceEditorPage(ProfileView):
         self.offers = {f"{o.kind}|{o.ref}": o for o in library.offers(self.sequence)}
         self.ticked &= set(self.sequence.steps) if self.editable else set()
         self._keep_saved()
+        if self.comparing:
+            self.read_columns(files)
 
     def ask(self) -> CheckResult:
         return self.ws.check()
@@ -176,6 +180,9 @@ class SequenceEditorPage(ProfileView):
         return next((f"s|{name}" for name in self.sequence.rows), "settings")
 
     def list_key(self) -> Any:
+        if self.comparing:
+            drawn = tuple(line.model_dump_json() for line in self.compare_lines())
+            return COMPARE, tuple(c.name for c in self.columns), drawn
         rows = tuple(_shape(row) for row in self.sequence.rows.values())
         order = tuple((key, tuple(names)) for key, names in self.sequence.names.items())
         if not self.editable:
@@ -207,6 +214,9 @@ class SequenceEditorPage(ProfileView):
     # -- the list --------------------------------------------------------------
 
     def draw_list(self) -> None:
+        if self.comparing:
+            self.draw_compare()
+            return
         if self.sequence.error:
             self.layer_error()
             return
@@ -286,6 +296,10 @@ class SequenceEditorPage(ProfileView):
     def sync_column(self) -> None:
         if self._column_box is None:
             return
+        if self.comparing:  # the table takes the whole width beside the panel
+            self.frame.element.classes(remove="tk-has-column")
+            return
+        self.frame.element.classes(add="tk-has-column")
         if self.layer or self._column_of != "":
             self._column_of = self.layer
             self.addlist = None
@@ -445,7 +459,7 @@ class SequenceEditorPage(ProfileView):
         self.folded ^= {key}
         self.render_list()
 
-    def _whole(self) -> tuple[data.Chip, ...]:
+    def whole_chips(self) -> tuple[data.Chip, ...]:
         """The chips of the row of the whole sequence."""
         found = self.sequence.all
         chips = []
@@ -542,7 +556,7 @@ class SequenceEditorPage(ProfileView):
         def sync() -> None:
             found = self._found(name)
             now = row()
-            chips = self._whole() if now is None else tuple(now.chips)
+            chips = self.whole_chips() if now is None else tuple(now.chips)
             summary = data.summary(now) if now else ", ".join(c.text for c in chips) or "settings"
             if line is not None:
                 todo = bool(self.left.get(name))
@@ -638,6 +652,11 @@ class SequenceEditorPage(ProfileView):
     def panel_key(self, key: str) -> Any:
         name = key.partition("|")[2] or None
         sequence = self.sequence
+        if self.comparing:
+            step = name or ""
+            drawn = tuple(line.model_dump_json() for line in self.compare_lines())
+            files = tuple(c.sequence.laid.written.__repr__() for c in self.columns)
+            return COMPARE, self.past.get(step), drawn, files, self.answer is None
         if name is None and not self.editable:
             return (self.layer, self._profile_text(), str(sequence.all), self.answer is None)
         if name is None:
@@ -688,6 +707,9 @@ class SequenceEditorPage(ProfileView):
         return any(not line.said for line in lines) or bool(sweeps.loops(self.sequence, row.name))
 
     def draw_panel(self, key: str) -> None:
+        if self.comparing:
+            self.draw_compare_panel(key)
+            return
         layer = self.layer
         if layer and self.sequence.error:
             self.broken_panel()

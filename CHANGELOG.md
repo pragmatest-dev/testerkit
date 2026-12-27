@@ -43,6 +43,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   and **Delete profile** copy, rename and delete it, the last two not while it is the
   `default_profile`. A profile's page has **Edit**, and **New** on the Profiles page asks which
   sequence the profile is for and opens it there.
+- **Compare**, at the right end of the sequence editor's tabs, shows every profile of a sequence
+  side by side: a line for the whole run and each step, and in the panel what each place gives the
+  picked step, with a line that opens it on that tab.
 - A step's limits and sweeps are changed on a profile's tab, with the fields, forms, paste and loop
   controls of the **Sequence** tab. A changed cell shows the sequence's value struck through; the
   **Limits** tab lists what states each limit, the unused ones struck; a limit set in the `verify`

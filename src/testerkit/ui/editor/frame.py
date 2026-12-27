@@ -101,6 +101,8 @@ class Tab(BaseModel):
     """A word before this tab, for the group it starts."""
     action: bool = False
     """It does something and is never the open one."""
+    end: bool = False
+    """It stands at the right end of the row."""
 
 
 class PanelTab(BaseModel):
@@ -433,6 +435,8 @@ class EditorFrame:
                 else:
                     element.props["role"] = "tab"
                     element.props["aria-selected"] = "true" if tab.key == self.tab else "false"
+                if tab.end:
+                    element.classes("tk-tabend")
                 element.on("click", lambda _, key=tab.key: self._pick_tab(key))
                 with element:
                     ui.label(tab.label).classes("inline")

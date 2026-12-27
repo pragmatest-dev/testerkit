@@ -71,7 +71,7 @@ The counts and notes are those of [`testerkit validate`](../configuration/valida
 
 ## Profiles
 
-A [profile](../profiles/profiles.md) is a second file that changes a sequence for one situation, such as `production`. When a profile names the sequence with `sequence:`, a row of tabs appears above the list: **Sequence**, then one tab for each such profile, with the number of its changes. **default** marks the `default_profile` of `testerkit.yaml`. The address holds the open profile (`?profile=production`), and changing tabs keeps the picked step.
+A [profile](../profiles/profiles.md) is a second file that changes a sequence for one situation, such as `production`. When a profile names the sequence with `sequence:`, a row of tabs appears above the list: **Sequence**, then one tab for each such profile, with the number of its changes. **default** marks the `default_profile` of `testerkit.yaml`. The address holds the open profile (`?profile=production`), and changing tabs keeps the picked step. **Compare**, at the right end of the row, [shows every profile side by side](profile-editor.md#compare-the-profiles).
 
 The **Sequence** tab shows the values of the sequence file, and is where you change them. Where the default profile changes a step, the step's row and panel say so, such as **Own limit: production ›** or **Own sweep: production ›**. A run with no `--test-profile` uses the profile's value. Selecting the line opens the profile's tab.
 

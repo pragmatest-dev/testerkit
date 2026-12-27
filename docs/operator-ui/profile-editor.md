@@ -43,6 +43,20 @@ Where the profile's phase does not run with mock instruments or auto answers, a 
 
 **Params** has the sequence's own params. A profile can't change the sweeps of the whole sequence, so **Sweep** only shows them.
 
+## Compare the profiles
+
+**Compare**, at the right end of the tabs, puts every profile of the sequence side by side. It is shown for a sequence that has a profile.
+
+The first line is the whole run, then one line for each step. There is a column for the sequence and one for each profile. A blue cell says what that profile changes, **·** means it follows the sequence, and a step that no profile changes is grey. With more than six profiles, a blue cell has **●** in place of the words. On a narrow screen that starts with the fourth profile, and the sequence has no column. A profile whose file doesn't load says **does not load**.
+
+Select a step. The panel has what each place gives it:
+
+- **Limits:** for each measurement, what the sequence has and each profile that states its own, with the past readings against each.
+- **Sweep:** the number of vectors and the values of each swept name, for the sequence and each profile that differs.
+- **Properties:** each other setting that a profile states. For the whole run the tab is **Profile**, with each profile's phase and fixture.
+
+A line under a limit or a loop names the profiles that a change of the sequence's value also reaches. Select a line of the panel to open the step on that profile's tab, or on the **Sequence** tab. **Edit** opens the step on the **Sequence** tab. Nothing is changed on **Compare** itself; what you have changed and not saved is in it.
+
 ## Take a change back
 
 Beside the name of a field that the profile states, **↺** takes that value out of the file. The sequence's value stands struck through beside it. The same arrow is on each line of **What production changes**, the list of changes. **↺ All**, in a step's title, takes back everything the profile states about the step. **↺ All** in the heading of the list takes back every change to the sequence's steps and settings; the profile keeps its name, phase, description, stations, fixture, mock instruments and auto answers. Typing the sequence's value takes a change out too.

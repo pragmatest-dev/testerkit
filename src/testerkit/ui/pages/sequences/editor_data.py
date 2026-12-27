@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict
 
 from testerkit import store
 from testerkit.analysis.measured_names import names_in_code
+from testerkit.cli.validate_profiles import NOT_COUNTED
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Edit, RenameKey, Workspace
 from testerkit.execution.sequence import (
@@ -262,7 +263,10 @@ class Sequence:
         recorded: dict[str, set[str]] | None = None,
         content: dict[str, Any] | None = None,
         files: dict[str, dict[str, Any]] | None = None,
+        base: Sequence | None = None,
     ) -> None:
+        """``base`` is the sequence itself where the caller has read it, for one of several
+        profiles."""
         self.ws, self.id, self.project = workspace, id, project
         self.layer = layer
         self.base: Sequence | None = None
@@ -270,7 +274,7 @@ class Sequence:
         self._files = files
         """What the profiles state, when the caller has read them."""
         if layer:
-            self.base = Sequence(workspace, id, project, recorded=recorded, content=content)
+            self.base = base or Sequence(workspace, id, project, recorded=recorded, content=content)
             self.laid = profile_layer.lay(workspace, id, layer, self.base.all, files)
         self.error = self.laid.error
         self.unwritten = unwritten or Unwritten()
@@ -778,6 +782,33 @@ def count_chip(
     if count is None or count.total is None:
         return "not counted", "stale" if pending else ""
     return count_text(count.total, "vector"), "stale" if pending else "act"
+
+
+def layer_count(
+    row: Row,
+    before: Row | None,
+    count: StepVectors | None,
+    base_count: StepVectors | None,
+    *,
+    pending: bool,
+    broken: bool,
+    base_broken: bool,
+) -> Chip | None:
+    """The vector count of a step under a profile, and what the sequence has where it is
+    another. ``before`` is the sequence's row."""
+    said = count_chip(count, loops=row.loops, pending=pending, broken=broken)
+    if base_broken and row.loops:
+        return Chip(key="count", text=NOT_COUNTED)
+    if said is None:
+        return None
+    was = before and count_chip(base_count, loops=before.loops, pending=pending, broken=False)
+    changed = was is not None and was[0] != said[0]
+    return Chip(
+        key="count",
+        text=said[0],
+        tone="act" if changed else said[1],
+        was=was[0] if changed and was else "",
+    )
 
 
 def options(sequence: Sequence, name: str | None, key: str) -> tuple[str, dict[str, str]]:

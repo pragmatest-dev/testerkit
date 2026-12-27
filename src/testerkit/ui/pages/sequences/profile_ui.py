@@ -9,7 +9,7 @@ from typing import Any
 from nicegui import ui
 
 from testerkit import store
-from testerkit.cli.validate_profiles import NOT_COUNTED, stand_in_notes
+from testerkit.cli.validate_profiles import stand_in_notes
 from testerkit.config_errors import ConfigError
 from testerkit.editing import CheckResult
 from testerkit.execution.sequence import StepVectors
@@ -33,6 +33,7 @@ from testerkit.ui.pages.sequences.history_ui import HistoryPage
 from testerkit.ui.shared.components import config_error_card_for, push_url_state
 
 _PREFIX = "p:"
+COMPARE = "compare"
 _HINT = "Only what differs from the sequence is saved in {}."
 # the panel tab where a change of a field is seen
 _PANEL_TAB = {"limits": "lim", "params": "in", "prompts": "in", "sweeps": "swp"}
@@ -61,7 +62,16 @@ class ProfileView(HistoryPage):
 
     @property
     def editable(self) -> bool:  # type: ignore[override]
-        return not self.layer
+        return not self.layer and not self.comparing
+
+    @property
+    def comparing(self) -> bool:
+        """Whether the tab Compare is open."""
+        return self.tab == COMPARE
+
+    def address(self) -> dict[str, str]:
+        """What the address says of the open tab."""
+        return {"profile": self.layer, "tab": COMPARE if self.comparing else ""}
 
     def _keep_saved(self) -> None:
         super()._keep_saved()
@@ -82,7 +92,7 @@ class ProfileView(HistoryPage):
                 found[name] = profile_layer.ProfileTab(name=name)
         self._seen |= set(found)
         self.found_tabs = [found[name] for name in sorted(found)]
-        if self.layer and self.layer not in found:
+        if self.layer and self.layer not in found or self.comparing and not found:
             self.tab = "steps"
 
     def tabs(self) -> list[Tab]:
@@ -97,7 +107,8 @@ class ProfileView(HistoryPage):
             for at, t in enumerate(self.found_tabs)
         ]
         add = Tab(key=_NEW, label="+ Profile", action=True)
-        return [Tab(key="steps", label="Sequence"), *found, add]
+        compare = [Tab(key=COMPARE, label="Compare", end=True)] if found else []
+        return [Tab(key="steps", label="Sequence"), *found, add, *compare]
 
     def _tab(self, key: str) -> None:
         """Another tab, at the same step and the same tab of the panel."""
@@ -108,7 +119,7 @@ class ProfileView(HistoryPage):
             return
         with self.frame.element:
             self.tab = key
-            push_url_state(self.url(self.id), {"profile": self.layer})
+            push_url_state(self.url(self.id), self.address())
             self.read()
             if self.answer is not None:
                 self.take(self.answer)
@@ -155,7 +166,7 @@ class ProfileView(HistoryPage):
         """Open the tab of ``name``, or the sequence's when it is empty, after the files
         changed."""
         self.tab = f"{_PREFIX}{name}" if name else "steps"
-        push_url_state(self.url(self.id), {"profile": name})
+        push_url_state(self.url(self.id), self.address())
         self._changed()
         self.set_hint()
 
@@ -273,23 +284,14 @@ class ProfileView(HistoryPage):
 
     def count_of(self, name: str, row: data.Row) -> data.Chip | None:
         """The vector count of a step on a profile's tab, and what it was."""
-        said = data.count_chip(
-            self.counts.get(name), loops=row.loops, pending=self.pending, broken=self.broken_now
-        )
-        if self.base_broken and row.loops:
-            return data.Chip(key="count", text=NOT_COUNTED)
-        if said is None:
-            return None
-        before = self.base_row(name)
-        was = before and data.count_chip(
-            self.base_counts.get(name), loops=before.loops, pending=self.pending, broken=False
-        )
-        changed = was is not None and was[0] != said[0]
-        return data.Chip(
-            key="count",
-            text=said[0],
-            tone="act" if changed else said[1],
-            was=was[0] if changed and was else "",
+        return data.layer_count(
+            row,
+            self.base_row(name),
+            self.counts.get(name),
+            self.base_counts.get(name),
+            pending=self.pending,
+            broken=self.broken_now,
+            base_broken=self.base_broken,
         )
 
     # -- what the profile changes ---------------------------------------------------
