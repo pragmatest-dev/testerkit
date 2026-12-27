@@ -31,6 +31,7 @@ from testerkit.data.events import (
     StepEnded,
     StepStarted,
 )
+from testerkit.data.exporters._helpers import StepEnds
 from testerkit.data.subscribers._output_file import OutputFile
 
 # Instrument attributes written when set (``resource_name`` is always written).
@@ -85,7 +86,7 @@ class Hdf5Subscriber(EventSubscriber):
         self._run_started: RunStarted | None = None
         self._instruments: list[InstrumentConnected] = []
         self._step_starts: dict[int, StepStarted] = {}
-        self._step_ends: dict[int, StepEnded] = {}
+        self._step_ends = StepEnds()
         self._measurements: list[MeasurementRecorded] = []
         self._written = False
 
@@ -102,7 +103,7 @@ class Hdf5Subscriber(EventSubscriber):
         elif isinstance(event, MeasurementRecorded):
             self._measurements.append(event)
         elif isinstance(event, StepEnded):
-            self._step_ends[event.step_index] = event
+            self._step_ends.add(event)
         elif isinstance(event, RunEnded):
             self._write(outcome=event.outcome, run_inputs=event.inputs, run_outputs=event.outputs)
 
@@ -181,7 +182,8 @@ class Hdf5Subscriber(EventSubscriber):
                     grp.attrs["description"] = ss.description
                 end = self._step_ends.get(idx)
                 if end:
-                    grp.attrs["ended_at"] = end.occurred_at.isoformat()
+                    grp.attrs["ended_at"] = end.ended_at.isoformat()
+                if end and end.outcome:
                     grp.attrs["outcome"] = end.outcome
                 grp.create_group("vectors")
                 step_h5[idx] = grp
@@ -215,8 +217,9 @@ class Hdf5Subscriber(EventSubscriber):
                 if m.measurement_name in meas_grp:
                     raise ValueError(
                         f"the run holds the reading '{m.measurement_name}' of step "
-                        f"'{m.step_path or m.step_name}' more than once (a retry, a repeat or "
-                        "a swept class around the test), which the HDF5 export can't hold; "
+                        f"'{m.step_path or m.step_name}' more than once (a retry, a repeat, "
+                        "a swept class around the test, or a fixture that records after each "
+                        "test of a class), which the HDF5 export can't hold; "
                         "export as csv, which has a row for each reading"
                     )
                 if m.value is not None:

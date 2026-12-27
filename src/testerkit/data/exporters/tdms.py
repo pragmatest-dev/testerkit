@@ -42,7 +42,7 @@ from testerkit.data.events import (
     StepEnded,
     StepStarted,
 )
-from testerkit.data.exporters._helpers import discover_dynamic_columns
+from testerkit.data.exporters._helpers import StepEnds, discover_dynamic_columns
 from testerkit.data.subscribers._output_file import OutputFile
 
 
@@ -196,7 +196,7 @@ class TdmsSubscriber(EventSubscriber):
         self._on_output = on_output
         self._run_started: RunStarted | None = None
         self._step_starts: dict[int, StepStarted] = {}
-        self._step_ends: dict[int, StepEnded] = {}
+        self._step_ends = StepEnds()
         # Measurements grouped by step_index
         self._meas_by_step: dict[int, list[MeasurementRecorded]] = {}
         self._written = False
@@ -215,7 +215,7 @@ class TdmsSubscriber(EventSubscriber):
                 [],
             ).append(event)
         elif isinstance(event, StepEnded):
-            self._step_ends[event.step_index] = event
+            self._step_ends.add(event)
         elif isinstance(event, RunEnded):
             self._write(outcome=event.outcome)
 
@@ -263,21 +263,21 @@ class TdmsSubscriber(EventSubscriber):
             for idx in all_indices:
                 ss = self._step_starts.get(idx)
                 se = self._step_ends.get(idx)
-                step_name = ss.step_name if ss else (se.step_name if se else f"step_{idx}")
-                step_path = ss.step_path if ss else (se.step_path if se else "")
+                step_name = ss.step_name if ss else f"step_{idx}"
+                step_path = ss.step_path if ss else ""
                 grp_name = _group_name(step_path, step_name)
 
                 grp_props: dict[str, object] = {
                     "step_name": step_name,
                 }
-                if se:
+                if se and se.outcome:
                     grp_props["outcome"] = se.outcome
                 if ss and ss.description:
                     grp_props["description"] = ss.description
                 if ss:
                     grp_props["started_at"] = ss.occurred_at.isoformat()
                 if se:
-                    grp_props["ended_at"] = se.occurred_at.isoformat()
+                    grp_props["ended_at"] = se.ended_at.isoformat()
 
                 segments.append(
                     GroupObject(grp_name, properties=grp_props),

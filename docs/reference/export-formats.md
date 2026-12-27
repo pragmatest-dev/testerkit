@@ -77,11 +77,11 @@ No export holds samples of [channels](../data/channels.md), [files](../data/file
 
 Some values differ from the saved run:
 
-- **Outcome of a step with several vectors:** JSON, HDF5 and TDMS have that of the last vector. A step can say `passed` there although an earlier vector failed. The outcomes of the readings and of the run are right.
+- **Step with several vectors, or in a swept class:** JSON, HDF5 and TDMS have it once, with the most severe outcome of its vectors and passes.
 - **Retried step in JSON:** it is there once, with the outcome of its last attempt and the readings of all attempts.
 - **Retried step in STDF:** the unit is in bin 0 when a reading of any attempt failed, also when the run passed.
-- **Repeated reading in HDF5,** such as that of a retried test, or of a test without its own sweep in a swept class: the export stops with an error and writes no file. Export as CSV.
-- **Repeated reading in MDF4,** in the same two cases: the last one is kept, without a warning.
+- **Repeated reading in HDF5,** such as that of a retried test, of a test without its own sweep in a swept class, or of a fixture that records after each test of a class: the export stops with an error and writes no file. Export as CSV.
+- **Repeated reading in MDF4,** in the same cases: the last one is kept, without a warning.
 - **Output of a step without conditions:** it is missing from every export.
 - **HTML and PDF report:** the column `Units` is empty.
 - **Report of a run without measurements:** the revision, the lot, the part's name, the location, the test fixture, the operator, the project, the part's revision and the git fields are empty.
