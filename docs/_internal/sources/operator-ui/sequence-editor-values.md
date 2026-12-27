@@ -8,6 +8,7 @@ Code:
 Decisions: none
 Claims:
 - the typed values and the loops: sequences/params.py, sweeps.py
+- stopping every loop writes `sweeps: []` where the test's code has loops: src/testerkit/ui/editor/sweeps.py (_sweep_write)
 - the page is carried over from the reference page of the editor branch
 Runs:
 - tests/test_ui/test_editor_sequence_params.py, test_editor_sequence_sweeps.py, test_editor_profile_limits.py

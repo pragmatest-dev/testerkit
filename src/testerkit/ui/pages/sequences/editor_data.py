@@ -56,6 +56,7 @@ from testerkit.ui.pages.sequences.limits import (
     LimitEdits,
     Measure,
     Unwritten,
+    entry_measure,
     flow,
     layers_said,
     measures,
@@ -464,12 +465,23 @@ class Sequence:
                 label = f"{inner}: {name or _said(field)}"
                 found.append(
                     Change(
-                        step=step, key=key, field=field, name=name, label=label, now=flow(stated)
+                        step=step,
+                        key=key,
+                        field=field,
+                        name=name,
+                        label=label,
+                        now=self._stated_words(field, name, stated),
                     )
                 )
             elif step in base.steps:
                 found.append(self._step_change(step, field, name, same))
         return found
+
+    def _stated_words(self, field: str, name: str, stated: Any) -> str:
+        """What the profile writes for a step inside a call, which has no row to read."""
+        if field != "limits":
+            return flow(stated)
+        return limit_words(entry_measure(self, name, stated))
 
     def _top_change(self, field: str, name: str, stated: Any, same: bool) -> Change:
         assert self.base is not None

@@ -391,3 +391,11 @@ async def test_a_broken_profile_does_not_close_the_page(page) -> None:
         assert _selected(user)[0] == "p"
         _click_tab(user, "Sequence")
         await user.should_see("Whole sequence")
+
+
+def test_a_changed_limit_of_a_called_step_reads_as_limits_do(tmp_path: Path) -> None:
+    ws = _table(
+        tmp_path, "steps:\n  warm/soak: {limits: {i_idle: {high: 0.055, unit: A}, v: null}}"
+    )
+    changed = {c.name: c.now for c in _seq(ws, layer="p").changes}
+    assert changed == {"i_idle": "≤ 0.055 A", "v": "recorded, not judged"}

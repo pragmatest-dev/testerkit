@@ -49,7 +49,7 @@ The **Limits** tab lists what states the limit, the one that is used first and t
 
 A limit that the test hands to the call wins over the profile's too. The profile's is struck through there and says **no effect: set in the call**. A limit for a name that the test only records says **no effect: recorded with measure()**.
 
-Past readings are judged by the limit of the profile. Where the sequence has another one, the line also says how many units would fail that: **Would pass all of the last 240 units, none with the sequence's limit**.
+Past readings are judged by the limit of the profile. Where the sequence has another one, the line also says how many units would fail that: **Would fail 3 of the last 240 units, 1 with the sequence's limit**, **Would pass all of the last 240 units; 2 would fail the sequence's limit**, or, where none fails either limit, **Would pass all of the last 240 units, also with the sequence's limit**.
 
 ## Past readings
 

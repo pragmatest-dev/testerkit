@@ -584,7 +584,9 @@ class SequenceEditorPage(ProfileView):
             chip.props["data-short"] = short
         with chip:
             if shown.was:
-                el("s", "tk-mute", shown.was)
+                # a count says its unit once, so that both numbers fit
+                was = shown.was.partition(" ")[0] if shown.key == "count" else shown.was
+                el("s", "tk-mute", was)
             el("span", "", shown.text)
 
     def _own_chip(self, name: str) -> None:

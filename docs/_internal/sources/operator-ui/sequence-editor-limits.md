@@ -7,6 +7,7 @@ Code:
 - src/testerkit/ui/pages/sequences/history_ui.py
 Decisions: none
 Claims:
+- the sentence under a limit on a profile's tab: src/testerkit/ui/pages/sequences/history_ui.py (_against_sequence)
 - forms, colors, past readings: sequences/limits.py, limits_ui.py, history_ui.py
 - the page is carried over from the reference page of the editor branch
 - the limits of a profile: sequences/limits.py (measures, layers_said), limits_ui.py (_strike,

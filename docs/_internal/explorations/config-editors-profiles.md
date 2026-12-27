@@ -311,7 +311,7 @@ tabs. Each package changes its docs pages, their notes in `docs/_internal/source
 - **Fail first:** typing Low keeps high and unit; "only record" writes `null`; one of two swept names changed writes both,
   since `sweeps` is replaced whole; a value over a sweep removes the sweep and the count follows.
 - **Done when** the count on each tab equals pytest's collection with that profile, and a typed limit answers within 0.35 s.
-- **To show:** "Would pass all of the last units, none with the sequence's limit", on the example data.
+- **To show:** "Would pass all of the last units; 2 would fail the sequence's limit", on the example data.
 
 ### Q6. Tests without a sequence
 - The picker's entry "Tests, no sequence", rows by file, "Test code" tab, + Profile, the shortest key for a test. #189 on the

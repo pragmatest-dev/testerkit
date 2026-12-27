@@ -167,12 +167,13 @@ class HistoryPage(SweepPage):
             elif not found.units:
                 why(_unjudged_line(found))
             else:
+                under = self._by_sequence(step, m, history)
                 with hit("tk-lk tk-would", lambda: self.frame.panel.select("hist")) as link:
                     _would(found)
+                    if under is not None:
+                        el("span", "tk-mute tk-byseq", _against_sequence(found, under))
+                link.mark(f"{m.name} past")
                 link.props["aria-label"] = f"{m.name}: history"
-                if (under := self._by_sequence(step, m, history)) is not None:
-                    said = f", {under or 'none'} with the sequence's limit"
-                    el("span", "tk-mute tk-byseq", said)
         if found.units and found.unjudged and not line:
             why(_unjudged_line(found))
         if swept and m.bound is not None and (found.marks or step not in self.past):
@@ -278,6 +279,16 @@ def _unjudged_line(found: readings.Judged) -> str:
     units = count_text(found.unjudged, "unit")
     verb = "is" if found.unjudged == 1 else "are"
     return f"{units} recorded in {said} {verb} not judged"
+
+
+def _against_sequence(found: readings.Judged, failing: int) -> str:
+    """What follows ``_would`` where the sequence has another limit, of which ``failing`` units
+    would fail."""
+    if not all(u.passes for u in found.units):
+        return f", {failing or 'none'} with the sequence's limit"
+    if failing:
+        return f"; {failing} would fail the sequence's limit"
+    return ", also with the sequence's limit"
 
 
 def _would(found: readings.Judged) -> None:

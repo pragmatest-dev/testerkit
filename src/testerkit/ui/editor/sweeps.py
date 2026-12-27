@@ -211,10 +211,8 @@ class SweepEdits(FileEditor):
         """Make the file's loops ``layers``: with the edits ``fine`` where the item states its
         sweeps, so comments stay, else by writing the list."""
         path = (*place.path, "sweeps")
-        if place.stated and (layers or place.fallback):
-            edits = list(fine)
-        elif layers:
-            edits = [self._set(path, layers)]
+        if layers:
+            edits = list(fine) if place.stated else [self._set(path, layers)]
         elif place.fallback:
             edits = [self._set(path, [])]  # or the loops of the code would come back
         else:

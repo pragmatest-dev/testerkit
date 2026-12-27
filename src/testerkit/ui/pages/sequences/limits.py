@@ -368,6 +368,11 @@ def _layer(sequence: Sequence, raw: Any, test_char: str | None, name: str) -> di
     return _describe(sequence, raw, test_char, name)
 
 
+def entry_measure(sequence: Sequence, name: str, raw: Any) -> Measure:
+    """One limit entry as a measurement, for where no step judges it."""
+    return Measure(name=name, **_layer(sequence, raw, None, name))
+
+
 def _limit_of(found: dict[str, Any]) -> tuple[Any, ...]:
     """What two entries share when they judge alike."""
     return tuple(found.get(key) or "" for key in ("low", "high", "unit", "text", "by_part"))

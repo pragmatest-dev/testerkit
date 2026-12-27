@@ -374,10 +374,31 @@ async def test_past_readings_are_judged_by_the_profile_and_by_the_sequence(page)
     async with user_simulation(root=_root) as user:
         await _opened(user, "&select=s|rail", "Would pass all of the last 3 units")
         _type(user, "v: High", "3.5")
-        await user.should_see("Would fail 2 of the last 3 units")
         await user.should_see(", none with the sequence's limit")
+        assert _texts(_marked(user, "v past")) == [
+            "Would fail 2 of the last 3 units",
+            ", none with the sequence's limit",
+        ]
         await user.should_see("the sequence's limit: 0")
         await user.should_see("passes the sequence")
+
+
+@pytest.mark.parametrize(
+    "past, high, line",
+    [
+        ((3.3, 3.6, 3.9), "3.95", ", also with the sequence's limit"),
+        ((3.3, 3.6, 4.2), "4.5", "; 1 would fail the sequence's limit"),
+    ],
+)
+async def test_readings_that_all_pass_say_what_the_sequence_would_do(
+    page, past: tuple[float, ...], high: str, line: str
+) -> None:
+    page(past=past)
+    async with user_simulation(root=_root) as user:
+        await _opened(user, "&select=s|rail", "of the last 3 units")
+        _type(user, "v: High", high)
+        await user.should_see(line)
+        assert _texts(_marked(user, "v past")) == ["Would pass all of the last 3 units", line]
 
 
 async def test_the_sweep_tab_of_a_profile_changes_the_loops_and_says_what_was(page) -> None:
@@ -388,6 +409,9 @@ async def test_the_sweep_tab_of_a_profile_changes_the_loops_and_says_what_was(pa
         assert ws.content("profile", "p")["steps"]["banded"] == {"sweeps": [{"vin": [9, 12, 24]}]}
         await user.should_see("3 vectors")
         assert _struck(_marked(user, "sweep-was")) == ["2 vectors"]
+        chips = [e for e in user.find(kind=ui.element).elements if "tk-chip" in e.classes]
+        # the chip of the row strikes the number only, so that it fits its column
+        assert [t for chip in chips for t in _struck(chip)] == ["2"]
         _press(user, "sweeps back to the sequence")
         assert _text(ws) == MINE
         await user.should_see("2 vectors")
