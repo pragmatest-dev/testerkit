@@ -279,6 +279,8 @@ class EffectiveStep(BaseModel):
     removed_prompts: list[str] = Field(default_factory=list)
     # The names the sequence, the step or a profile states a limit (or ``null``) for.
     file_limits: list[str] = Field(default_factory=list)
+    # The names the step (a profile's entry laid over it included) states a limit for.
+    step_limits: list[str] = Field(default_factory=list)
 
 
 def _layer(model: BaseModel) -> dict[str, Any]:
@@ -517,6 +519,7 @@ def effective_step(
         file_limits=sorted(
             {*(_layer(sequence).get("limits") or {}), *step_layer.get("limits", {})}
         ),
+        step_limits=sorted(n for n, v in step_layer.get("limits", {}).items() if v is not None),
         removed_limits=sorted(
             (set(code.limits) | _nulled(sequence, step, "limits")) - set(entry.limits)
         ),

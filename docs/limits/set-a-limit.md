@@ -121,7 +121,22 @@ Measurements:
   v_rail: 3.31 V [passed]  limit 3.2 to 3.4
 ```
 
-A step can still state its own `v_rail`, which replaces this one. **If you misspell the name on the step, the limit at the top applies,** without a message. Check the limit that `testerkit show` prints.
+A step can still state its own `v_rail`, which replaces this one.
+
+## Unused limit
+
+**A limit on a step that no `verify` asked for gives a warning.** With `v_rial` for `v_rail` on the step `rail_within_spec`, the limit at the top applies, and `pytest` warns:
+
+```text
+sequences/rail.yaml: step rail_within_spec: the limit for 'v_rial' was not used.
+  Measured: v_rail
+```
+
+The warning comes once for a step, after all its [vectors](../tests/sweep-a-condition.md), and changes no outcome. One `verify` of the name in any vector or retry is enough. A reading recorded with `measure` doesn't count.
+
+A test that takes a measurement only sometimes, such as only above a certain temperature, gives the warning too in a run that didn't take it.
+
+It covers the limits that a sequence or a profile states on a step. A limit at the top of the sequence, a limit on a marker and a `null` give none. Nor does a step that was skipped or stopped early, such as by a failed `verify`, or of which a vector didn't run in the same process.
 
 ## Profile
 

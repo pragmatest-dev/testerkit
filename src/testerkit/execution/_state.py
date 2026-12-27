@@ -29,6 +29,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -67,6 +68,38 @@ def captured_as(method: str) -> Iterator[None]:
         yield
     finally:
         _capture_method_var.reset(token)
+
+
+@dataclass
+class MeasurementNames:
+    """The names a step's tests asked for with ``verify``, and those they measured, in order."""
+
+    asked: set[str] = field(default_factory=set)
+    measured: dict[str, None] = field(default_factory=dict)
+
+
+# Set by the plugin around a test whose step states limits.
+_measurement_names_var: ContextVar[MeasurementNames | None] = ContextVar(
+    "measurement_names", default=None
+)
+
+
+def set_measurement_names(value: MeasurementNames | None) -> None:
+    _measurement_names_var.set(value)
+
+
+def note_asked(name: str) -> None:
+    """A ``verify`` asked for *name*."""
+    names = _measurement_names_var.get()
+    if names is not None:
+        names.asked.add(name)
+
+
+def note_measured(name: str) -> None:
+    """A measurement *name* was recorded."""
+    names = _measurement_names_var.get()
+    if names is not None:
+        names.measured[name] = None
 
 
 # Active RunScope — session singleton, set once per test by the runner.

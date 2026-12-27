@@ -19,7 +19,7 @@ Claims:
 - "whether they come from the sequence or the profile": src/testerkit/cli/profile.py, profile_show (--json)
 - "use the full pytest name": src/testerkit/execution/profile_steps.py, discovered_keys, ambiguous_keys
 - "Settings that only a sequence has are refused under steps:": src/testerkit/execution/profile_steps.py, check_discovered_steps
-- "A misspelled reading name isn't reported": src/testerkit/execution/profile_steps.py, override_step (limits merge by name, no check against the test)
+- "A misspelled reading name gives a warning after the step": src/testerkit/pytest_plugin/unused_limits.py, end_item; override_step merges limits by name
 - "A limit in the test code wins": src/testerkit/execution/verify.py, the limit argument of verify
 - "also skips the steps that require it": src/testerkit/execution/profile_steps.py, skip_effects
 Runs (a project with the sequence power_board and simulated drivers of its own):
@@ -29,7 +29,7 @@ Runs (a project with the sequence power_board and simulated drivers of its own):
 - --test-profile lap: the error on the page
 - --sequence other with a profile of power_board: refused
 - an unknown key (sequense): refused by pytest and by testerkit validate
-- limits with v_rial, rail of 3.22 V: 4 passed, no message; testerkit validate says OK
+- limits with v_rial, rail of 3.22 V: 4 passed, testerkit validate says OK; the warning checked on a copy of example 04
 - params: {vin: 5.0} on rail: rail runs once
 - verify with limit= in the code and a tighter limit in the profile, rail of 3.22 V: passed
 - testerkit validate profiles/lab.yaml, testerkit profile list, profile show lab, profile show lab --json: as on the page (the list on the page was printed before rail_only.yaml is added there)

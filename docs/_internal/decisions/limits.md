@@ -26,8 +26,7 @@ no name of its own; the name is the measurement's. A shared limit at the top of 
 sequence, and a step that was skipped or stopped early, give none. *Why (owner):* "we aren't preventing
 all mistakes... we're giving tools to get testing done"; a test may take a measurement only sometimes.
 A policy that a step's limits must be used is left for later, because steps that run a sequence make it
-complicated. *Not built yet: #98.*
-
+complicated.
 **Y289 – A limit in the `verify` call is a default, like every other setting in the code.** A sequence
 or profile that sets a limit for the same measurement replaces it, and `null` there removes it. A limit that
 depends on an earlier reading is a function that reads the value from the context, not a limit

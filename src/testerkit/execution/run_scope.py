@@ -50,6 +50,7 @@ from testerkit.execution._state import (
     get_current_step,
     get_current_vector,
     get_removed_limits,
+    note_measured,
     push_current_step,
     push_current_vector,
     reset_current_step,
@@ -1392,6 +1393,7 @@ class RunScope:
 
         # Dedup check against per-step seen_names
         self._guard_duplicate(name, allow_repeat)
+        note_measured(name)
 
         # Extract limit fields for the Measurement row
         limit_low: float | None = None

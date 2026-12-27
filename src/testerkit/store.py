@@ -730,6 +730,13 @@ def load_project_file(project_root: Path) -> ProjectConfig:
     return _validate_yaml_file(ProjectConfig, path)
 
 
+def profile_file(project_root: Path, name: str) -> Path:
+    """The file that states the profile *name*: its own under ``profiles/``, else
+    ``testerkit.yaml``."""
+    own = (path for path in _profile_files(project_root) if path.stem == name)
+    return next(own, project_root / "testerkit.yaml")
+
+
 def load_profile(path: Path) -> ProfileConfig:
     """Load and validate one ``profiles/<name>.yaml`` file."""
     return _validate_yaml_file(ProfileConfig, path)

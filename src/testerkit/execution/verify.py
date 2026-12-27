@@ -29,7 +29,12 @@ from typing import Any, Protocol
 
 from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure, did_you_mean
 from testerkit.data.models import Measurement, Outcome
-from testerkit.execution._state import get_active_limits, get_file_limits, get_removed_limits
+from testerkit.execution._state import (
+    get_active_limits,
+    get_file_limits,
+    get_removed_limits,
+    note_asked,
+)
 from testerkit.execution.phase_policy import run_requirement
 from testerkit.execution.step_timeout import StepTimeout
 from testerkit.instruments.lifecycle import IdentityMismatch
@@ -339,6 +344,7 @@ def _perform_verify(
     # key) is "{namespace}.{name}". Pure opt-in.
     if namespace:
         name = f"{namespace}.{name}"
+    note_asked(name)
     from contextlib import nullcontext
 
     from testerkit.execution._state import (

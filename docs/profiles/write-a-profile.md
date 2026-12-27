@@ -166,7 +166,7 @@ The project's default sequence isn't used with such a profile, and naming one wi
 
 ## Special cases
 
-- **A misspelled reading name isn't reported.** With `v_rial` under `limits`, the run starts and `v_rail` keeps the sequence's limit.
+- **A misspelled reading name gives a warning after the step, not before the run.** With `v_rial` under `limits`, `v_rail` keeps the sequence's limit, and `pytest` says that the [limit was not used](../limits/set-a-limit.md#unused-limit).
 - **A profile's limit replaces one in the test code,** also a `limit=` in a `verify` call. See [Setting precedence](../configuration/setting-precedence.md).
 - **A value under `params` replaces a sweep of the same name.** With `params: {vin: 5.0}`, `rail` runs once, at 5 V.
 - **Skipping a step also skips the steps that require it.** See [Skips](../sequences/skips.md).
