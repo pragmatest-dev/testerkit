@@ -510,7 +510,7 @@ REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
     "no_sequence": ("--no-sequence", None),
     "operator": ("--operator", None),
     "data_dir": ("--data-dir", None),
-    "part": ("--part", None),
+    "part": ("--uut-part-number", "TESTERKIT_UUT_PART_NUMBER"),
     "mock_instruments": ("--mock-instruments", "TESTERKIT_MOCK_INSTRUMENTS"),
     "no_mock_instruments": ("--no-mock-instruments", None),
     "use_auto_answers": ("--use-auto-answers", "TESTERKIT_USE_AUTO_ANSWERS"),

@@ -3,6 +3,7 @@
 NO direct YAML parsing or Path I/O here — all persistence goes through testerkit.store.
 """
 
+import os
 from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -33,10 +34,15 @@ from testerkit.data.measurement_text import last_attempts
 from testerkit.data.models import RunSummary
 from testerkit.data.ref import LinkNotice
 from testerkit.data.refused_runs import TryAddingAgainResult, try_adding_refused_runs_again
+from testerkit.execution.phase_policy import requirement_in_force
 from testerkit.execution.profiles import (
+    RUN_COLUMN_OPTIONS,
     load_project_defaults,
     mock_instruments_default,
+    required_input_key_to_cli_flag,
+    required_input_key_to_env_var,
     resolve_default_profile,
+    resolve_required_inputs,
 )
 from testerkit.execution.sites import site_label
 from testerkit.execution.test_source import read_source
@@ -46,9 +52,10 @@ from testerkit.matching.service import MatchBuckets
 from testerkit.models.asset import Asset, InstrumentAsset, asset_definition, kind_of_asset
 from testerkit.models.config_problem import ConfigProblem, DefinitionScan
 from testerkit.models.part import PartDefinition
-from testerkit.models.project import ProfileEntry
+from testerkit.models.project import DEVELOPMENT, ProfileEntry, ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
+from testerkit.prompts import PromptUnavailableError
 from testerkit.store import (
     asset_file_stem,
     declared_bases,
@@ -375,6 +382,59 @@ def launch_mock_default(test_profile: str | None) -> bool:
     name = resolve_default_profile(test_profile, False, project)
     profile = project.profiles.get(name) if name else None
     return mock_instruments_default(profile, project)
+
+
+def launch_rules_phase(project: ProjectConfig, test_profile: str, development: bool) -> str:
+    """The phase whose policies a launch would be held to, from what the server sees: the
+    chosen profile (else ``TESTERKIT_TEST_PROFILE``, else ``default_profile``) picks its phase,
+    else ``TESTERKIT_TEST_PHASE``, else ``development``. A rehearsal keeps that phase's rules."""
+    if development:
+        return DEVELOPMENT
+    chosen = test_profile or os.environ.get("TESTERKIT_TEST_PROFILE") or None
+    name = resolve_default_profile(chosen, False, project)
+    profile = project.profiles.get(name) if name else None
+    phase = profile.test_phase if profile is not None else None
+    return phase or os.environ.get("TESTERKIT_TEST_PHASE") or DEVELOPMENT
+
+
+class _LaunchFlags:
+    """The one flag a launch form's field becomes, as the run reads its options."""
+
+    def __init__(self, key: str, value: str) -> None:
+        self.flag = required_input_key_to_cli_flag(RUN_COLUMN_OPTIONS.get(key, key))
+        self.value = value
+
+    def getoption(self, name: str, default: object = None) -> object:
+        return self.value if name == self.flag and self.value else default
+
+
+def _nobody_asks(*_args: object, **_kwargs: object) -> None:
+    raise PromptUnavailableError("the launch form gives no value")
+
+
+def launch_input_problem(project: ProjectConfig, key: str, value: str, phase: str) -> str | None:
+    """Why a launch giving *value* (``""``: nothing) for the required input *key* is refused in
+    *phase*, or ``None``: the check the run itself makes before it opens."""
+    try:
+        resolve_required_inputs(
+            project, _LaunchFlags(key, value), phase=phase, asker=_nobody_asks, keys=[key]
+        )
+    except ConfigError as exc:
+        return exc.problem
+    return None
+
+
+def launch_input_required(project: ProjectConfig, phase: str) -> bool:
+    """Whether *phase* requires a value for each required input."""
+    return requirement_in_force("required_inputs_recorded", phase, project) is not None
+
+
+def launch_field_problem(project: ProjectConfig, key: str, value: str, phase: str) -> str | None:
+    """What is shown under the launch field of the required input *key*. An empty field shows
+    only the problem of its environment variable: a missing value is marked by the label."""
+    if not value and not os.environ.get(required_input_key_to_env_var(key)):
+        return None
+    return launch_input_problem(project, key, value, phase)
 
 
 def launch_required_inputs() -> dict[str, PromptConfig]:

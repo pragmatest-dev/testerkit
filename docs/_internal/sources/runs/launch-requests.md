@@ -19,7 +19,7 @@ Claims:
 - the form's fields, always sends the mock box, "(none)": src/testerkit/ui/pages/launch.py, submit_launch; src/testerkit/execution/profiles.py, resolve_default_profile
 - refused at once: src/testerkit/api/runner.py, start and its _check_ functions
 - "its message gives only pytest's exit code": src/testerkit/api/runner.py, _launch_ended_message
-- the output on the live page: src/testerkit/ui/pages/live.py; src/testerkit/api/runner.py, stream
+- the reason at the top of the live page: src/testerkit/ui/pages/live.py, live_page; src/testerkit/api/runner.py, refusal
 - several sites: src/testerkit/api/run_status.py, status_of_run
 - an unchecked box sends --no-mock-instruments: src/testerkit/ui/pages/launch.py, submit_launch; src/testerkit/api/runner.py, _run_pytest
 - rehearse and site: src/testerkit/pytest_plugin/hooks.py, --rehearse, --site

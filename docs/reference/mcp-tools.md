@@ -13,8 +13,9 @@ Get URL to view an entity in the browser UI.
 
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="base_url"></a>`base_url` | string | `http://localhost:8000` |  | Address of the operator interface. |
+| <a id="base_url"></a>`base_url` | string |  |  | Address of the operator interface; left out, the running `testerkit serve` of this project, or `http://localhost:8000` when none runs; over HTTP, the address of the request. |
 | <a id="id"></a>`id` | string | required |  | Id of the run, or the name of the file without `.yaml`. |
+| <a id="project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="type"></a>`type` | string | required |  | What to open: `part`, `station`, `run` or `fixture`. |
 
 ### `testerkit_project`
@@ -30,7 +31,7 @@ Unified TesterKit operations: init, list, get, save, read, new, validate.
 | <a id="include_incomplete"></a>`include_incomplete` | boolean | `false` |  | For `get` of `run`: also gives the steps that are running, waiting or never ran. |
 | <a id="path"></a>`path` | string |  |  | Folder for `init`; file for `read`, or `template:<name>` or `docs:<page>`; file or folder for `validate`, which checks the whole project when it is left out. |
 | <a id="preview"></a>`preview` | boolean | `false` |  | For `save`: `true` returns the difference and writes nothing. |
-| <a id="project"></a>`project` | string |  |  | Folder of the project, as `init` returned it; required for all actions but `init`, `lookup_enum` and `enum_reference`. |
+| <a id="testerkit_project-project"></a>`project` | string |  |  | Folder of the project, as `init` returned it; required for all actions but `init`, `lookup_enum` and `enum_reference`. |
 | <a id="scaffold"></a>`scaffold` | boolean | `true` |  | For `init`: `true` creates the subfolders of a project. |
 | <a id="sequence"></a>`sequence` | string |  |  | For `list` of `profile`: only profiles for this sequence. |
 | <a id="template"></a>`template` | string |  |  | For `new`: the shipped definition to copy, such as `generic_dmm`. |

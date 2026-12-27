@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import pytest
 from click.testing import CliRunner
 
 from testerkit.cli.setup_cmd import setup
+from testerkit.mcp.server import create_mcp_server
 
 
 @pytest.mark.parametrize(
@@ -37,3 +39,15 @@ def test_cline_setup_writes_the_file_cline_reads(
     servers = json.loads(settings.read_text())["mcpServers"]
     assert servers["other"] == {"command": "x"}
     assert servers["testerkit"]["args"] == ["mcp", "serve"]
+
+
+def test_setup_show_prints_the_tools_the_server_registers() -> None:
+    result = CliRunner().invoke(setup, ["show"])
+
+    assert result.exit_code == 0, result.output
+    printed = {
+        line.split(":")[0].removeprefix("  - ")
+        for line in result.output.splitlines()
+        if line.startswith("  - ")
+    }
+    assert printed == set(asyncio.run(create_mcp_server().get_tools()))

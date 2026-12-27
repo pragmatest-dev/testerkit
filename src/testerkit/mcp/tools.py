@@ -94,6 +94,7 @@ from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import CLEARABLE_KEYS, Clearable, SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
+from testerkit.serve_state import running_serve
 from testerkit.store import (
     ASSET_MODELS,
     NEW_FILE,
@@ -1573,8 +1574,12 @@ def run_status_tool(
 # =============================================================================
 
 
-def open_tool(entity_type: str, id: str, base_url: str = "http://localhost:8000") -> dict[str, Any]:
-    """Get URL to open entity in browser UI."""
+def open_tool(
+    entity_type: str, id: str, base_url: str | None = None, project: str | None = None
+) -> dict[str, Any]:
+    """Get URL to open entity in browser UI: at *base_url*, else at the running
+    ``testerkit serve`` of the entity's project, else at the default address. An entity the
+    project does not have is "not found"; a definition with a problem gets its address."""
     routes = {
         "part": f"/parts/{id}",
         "station": f"/stations/{id}",
@@ -1585,7 +1590,32 @@ def open_tool(entity_type: str, id: str, base_url: str = "http://localhost:8000"
     if entity_type not in routes:
         return problem(400, f"Unknown type '{entity_type}'. Valid: {list(routes.keys())}")
 
-    url = f"{base_url}{routes[entity_type]}"
+    root = get_project_root(project) if project else served_project_root().resolve()
+    if entity_type == "run":
+        from testerkit.analysis.runs_query import RunsQuery
+
+        query = RunsQuery(_data_dir=_resolve_data_dir(project))
+        try:
+            if query.get(id) is None:
+                return problem(404, f"Run '{id}' not found")
+        finally:
+            query.close()
+    else:
+        found = _get_entity(entity_type, id, str(root))
+        if is_problem(found):
+            try:  # a definition with a problem exists: its page shows the problem
+                exists = find_definition_file(root / f"{entity_type}s", id) is not None
+            except ConfigError:  # the id is in two files
+                exists = True
+            if not exists:
+                return found
+
+    if base_url is None:
+        # One state file per machine: use it only for the project it serves.
+        serve = running_serve()
+        ours = serve is not None and serve.project == str(root)
+        base_url = serve.url if serve and ours else "http://localhost:8000"
+    url = f"{base_url.rstrip('/')}{routes[entity_type]}"
 
     return {
         "success": True,

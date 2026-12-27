@@ -91,7 +91,7 @@ ERROR: requirement 'required_inputs_recorded' (built in): required input 'work_o
 
 The exception is an input with `timeout_seconds`: TesterKit waits that long for [an answer from elsewhere](answer-a-prompt.md), such as the browser, and then refuses the start.
 
-For a number input, an option or variable that isn't a number also refuses the start. A choice isn't checked there: a value outside the list is saved as given.
+An option or variable is checked like a typed answer. A number input takes only a number, and a choice input only one of its `choices`, written the same way. Anything else refuses the start.
 
 ## Operator
 

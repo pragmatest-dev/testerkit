@@ -149,7 +149,7 @@ def test_every_tool_has_a_command_with_each_of_its_parameters(tools: list[Any]) 
             continue
         name = tool.name.removeprefix("testerkit_").replace("_", "-")
         names = {p.name for p in _command(name).params}
-        if name != "match":
+        if name not in ("match", "open"):  # these two take the project's folder
             parameters = {"data_dir" if p == "project" else p for p in parameters}
         assert parameters <= names, f"{tool.name}: {parameters - names} missing"
 
@@ -203,12 +203,18 @@ def test_runs_filters_narrow_before_the_limit() -> None:
     assert refused.exit_code == 2 and "does not apply" in refused.stderr
 
 
-def test_schema_and_templates_print_what_the_tools_return() -> None:
+def test_schema_and_templates_print_what_the_tools_return(tmp_path: Path) -> None:
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "board.yaml").write_text("name: Board\n")
     shown = _run("schema", "show", "part")
     assert json.loads(shown.stdout)["title"] == "PartDefinition"
     assert "resistance_4w" in _run("schema", "enums", "FRES").stdout
     assert "def test_" in _run("docs", "show", "template:test").stdout
-    assert _run("open", "run", "abc").stdout.strip() == "http://localhost:8000/results/abc"
+    base = "http://bench:8000"
+    opened = _run("open", "part", "board", "--project", str(tmp_path), "--base-url", base)
+    assert opened.stdout.strip() == f"{base}/parts/board"
+    unknown = _run("open", "part", "nope", "--project", str(tmp_path))
+    assert unknown.exit_code == 1 and "not found" in unknown.stderr
 
 
 def test_history_prints_the_newest_rows_and_every_check(capsys: pytest.CaptureFixture[str]) -> None:

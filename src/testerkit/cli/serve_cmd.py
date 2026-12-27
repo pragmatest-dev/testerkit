@@ -41,7 +41,9 @@ def serve(host: str, port: int, reload: bool):
     # Before anything is written or said: the server itself fails only after "ready to go".
     _check_port(host, port)
     # Launches read this file to link a run's live page; it goes when the server does.
-    write_serve_state(host, port)
+    from testerkit.api.runner import served_project_root  # heavy: loaded only to serve
+
+    write_serve_state(host, port, served_project_root())
     # Said here, once, though --reload starts a process of its own for the server.
     click.echo("testerkit: stopping serve stops its runs and waits for their cleanup")
     try:

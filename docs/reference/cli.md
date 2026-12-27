@@ -1034,7 +1034,8 @@ Get URL to view an entity in the browser UI.
 |---|---|---|
 | `TYPE` | `text` | What to open: part, station, run or fixture. |
 | `ID` | `text` | Id of the run, or the name of the file without .yaml. |
-| `--base-url` | `text` | Address of the operator interface.  *(default: `http://localhost:8000`)* |
+| `--base-url` | `text` | Address of the operator interface; left out, the running testerkit serve of this project, or http://localhost:8000 when none runs; over HTTP, the address of the request. |
+| `--project` | `text` | Folder of the project; left out, the project of the working folder. |
 | `--json` | `flag` | Output as JSON |
 
 See [Overview](../operator-ui/tour.md).

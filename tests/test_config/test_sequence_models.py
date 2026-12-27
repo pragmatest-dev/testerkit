@@ -31,6 +31,7 @@ from testerkit.models.test_config import (
     SequenceSweepEntry,
     SweepEntry,
 )
+from testerkit.store import load_sequence
 
 STEP = {"name": "rail", "test": "tests/test_rail.py::test_rail"}
 
@@ -531,6 +532,21 @@ class TestStepKinds:
 
 
 class TestPromptShape:
+    @pytest.mark.parametrize("word", ["off", "on", "yes", "no"])
+    def test_an_unquoted_word_in_choices_says_to_quote_it(self, tmp_path, word):
+        path = tmp_path / "s.yaml"
+        path.write_text(
+            "steps:\n  - name: led\n    test: t.py::t\n    prompts:\n      led:\n"
+            f"        message: Colour?\n        prompt_type: choice\n"
+            f"        choices: [green, amber, {word}]\n"
+        )
+        with pytest.raises(ConfigError) as exc:
+            load_sequence(path)
+        read_as = "true" if word in ("on", "yes") else "false"
+        assert exc.value.field == "steps.led.prompts.led.choices.2"
+        assert exc.value.problem == f"YAML reads this word as {read_as}, not as text"
+        assert "in quotes" in str(exc.value.fix)
+
     def test_input_errors_with_text(self):
         msg = _fail(PromptConfig, {"message": "m", "prompt_type": "input"})
         assert "`input` is no longer a prompt type" in msg

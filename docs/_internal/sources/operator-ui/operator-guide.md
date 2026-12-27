@@ -18,5 +18,6 @@ Runs (a copy of examples/07-profiles with simulated instruments and its own data
 - the question closed with Esc, then Answer; the bell and its Go
 - Cancel: TERMINATED
 - a launch refused before it started: ENDED, the ERROR line in Output
+- "beside ENDED": src/testerkit/api/runner.py, TestRunner.refusal; src/testerkit/ui/pages/live.py
 - the browser closed on a waiting question: the run went on waiting
 - Ctrl+C on the server with two runs waiting: both ended as terminated

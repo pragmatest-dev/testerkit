@@ -337,7 +337,7 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
   for an answer you chose yourself, accepted only with mock instruments)
 - `testerkit_project(action="lookup_enum", id="FRES")` — Resolve datasheet abbreviation
 - `testerkit_project(action="enum_reference")` — Full enum abbreviation table
-- `testerkit_open(type="part|station|run", id="...")` — Get UI URL
+- `testerkit_open(type="part|station|fixture|run", id="...", project=...)` — Get UI URL
 - `testerkit_history(run_id=...)` — The evidence for why a reading failed
 
 ## Key Rules
@@ -347,10 +347,10 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
 3. **testerkit_schema() before ANY save** — match the schema exactly
 4. **Instrument `type`** — use short names (psu, dmm, scope, eload, fgen, smu)
 5. **mock_config** in station for default mock values
-6. **Create BOTH test files** — .py AND config.yaml
-7. **_mock in config.yaml** — Per-test/per-vector mock values
-8. **definition** on instruments resolves capabilities from instruments/
-9. **Choice format**: ALWAYS use numbered lists (1, 2, 3). NEVER use letter codes.
+6. **A test is a .py file** — limits, sweeps and mocks live in the step of
+   `sequences/<id>.yaml`
+7. **definition** on instruments resolves capabilities from instruments/
+8. **Choice format**: ALWAYS use numbered lists (1, 2, 3). NEVER use letter codes.
 """
 
 
