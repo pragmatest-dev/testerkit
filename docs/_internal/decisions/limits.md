@@ -28,6 +28,11 @@ all mistakes... we're giving tools to get testing done"; a test may take a measu
 A policy that a step's limits must be used is left for later, because steps that run a sequence make it
 complicated. *Not built yet: #98.*
 
+**Y289 – A limit in the `verify` call is a default, like every other setting in the code.** A sequence
+or profile that sets a limit for the same measurement replaces it, and `null` there removes it. A limit that
+depends on an earlier reading is a function that reads the value from the context, not a limit
+calculated in the call. *Why (owner):* it "is the order for all settings" (Y79). *Not built yet: #99.*
+
 **Y124 – A `verify` without a limit: the phase decides.** Required: the step errors. Not required:
 recorded, with one warning. A limit written as `null` always means "record, do not judge".
 *Why:* test code must not change for a phase that has no limits yet.
