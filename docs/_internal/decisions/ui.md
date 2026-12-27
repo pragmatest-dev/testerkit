@@ -13,3 +13,9 @@ knows that it is the same unit. Not built yet: #272.
 
 **Y309 – A person chooses a session from a list of recent ones,** each shown by its start time and what
 started it, never by typing an id. *Why:* a person can recognize those. Not built yet: #170.
+
+**Y326 – An outcome has one colour everywhere, and grey means that nothing was judged.** Done is filled
+grey, not green. Skipped, waiting and never run are a grey outline, because they did not run. Passed is
+green, failed and aborted red, errored and terminated amber, running blue. The word always stands beside
+the colour, except on a timeline bar, which has the name of the step. The operator UI, its timeline and
+the reports take the colours from one place. *Why:* green for done claims a pass that nobody checked.
