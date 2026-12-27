@@ -98,3 +98,10 @@ leaves out a field is saved. The fields join within one channel name only, so ea
 name of its own: `psu.status`, `chamber.status`. *Why:* a value was lost without a message, and capturing
 no data is the worst case. Accepted: a misspelled field becomes a field of its own. A declared type for
 records can come when someone needs it. *Not built yet: #175.*
+
+**Y315 – A default value that a test's argument used is saved as an input,** with the source `code` (Y280):
+`def test_rail(vin=5.0)` gives "at vin=5" when nothing else sets `vin`. Only plain values: a number, a text,
+true or false; never what a fixture gives. *Why:* the test did run at 5 V. When someone changed the default
+to 12, both kinds of reading were in one history and one average, without a sign. Accepted: the history of
+a test with such a default starts again once after the upgrade; the upgrade guide says so (#295).
+*Completes Y13. Not built yet: #142.*
