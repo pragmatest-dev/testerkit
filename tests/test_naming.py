@@ -1,0 +1,109 @@
+"""The words that are no longer used do not come back where users see them (Y279).
+
+docs/_internal/naming.md has the word list. What a user names, such as a phase, a step or a
+part, is never checked: only what TesterKit itself names and says.
+"""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import json
+import re
+from collections.abc import Iterator
+from pathlib import Path
+
+import click
+from fastmcp import Client
+
+from testerkit.api.app import create_app
+from testerkit.cli import main
+from testerkit.data import events
+from testerkit.mcp.server import create_mcp_server
+
+_SRC = Path(__file__).resolve().parent.parent / "src" / "testerkit"
+
+# Word no longer used, and the word to use. Matched inside names too (testerkit_dialogs).
+_NO_LONGER_USED = {
+    "prompt": re.compile(r"dialog", re.IGNORECASE),
+    "answer": re.compile(r"(?<![a-z])respond(s|ed|ing)?(?![a-z])", re.IGNORECASE),
+}
+
+
+def _wrong(where: str, text: str) -> list[str]:
+    return [
+        f"{where}: {found.group(0)!r} (say {new!r})"
+        for new, pattern in _NO_LONGER_USED.items()
+        if (found := pattern.search(text))
+    ]
+
+
+def _commands(command: click.Command, path: str) -> Iterator[tuple[str, str]]:
+    context = click.Context(command, info_name=path)
+    said = [p for p in command.params if not getattr(p, "hidden", False)]
+    yield path, " ".join([command.get_help(context), *(o for p in said for o in p.opts)])
+    if isinstance(command, click.Group):
+        for name, sub in command.commands.items():
+            if not sub.hidden:
+                yield from _commands(sub, f"{path} {name}")
+
+
+def _surfaces() -> Iterator[tuple[str, str]]:
+    """The commands, the MCP tools, the HTTP API and the events, as users read them."""
+    yield from _commands(main, "testerkit")
+
+    async def tools():
+        async with Client(create_mcp_server()) as client:
+            return await client.list_tools()
+
+    for tool in asyncio.run(tools()):
+        yield f"MCP {tool.name}", json.dumps(tool.model_dump(mode="json"))
+    openapi = create_app().openapi()
+    for path, operations in openapi["paths"].items():
+        yield f"HTTP {path}", path + json.dumps(operations)
+    for name, schema in openapi["components"]["schemas"].items():
+        yield f"HTTP schema {name}", name + json.dumps(schema)
+    for cls in events.ALL_EVENTS:
+        yield cls.__name__, cls.__name__ + json.dumps(cls.model_json_schema(mode="serialization"))
+
+
+def test_no_command_tool_route_or_event_uses_an_old_word() -> None:
+    wrong = [problem for where, text in _surfaces() for problem in _wrong(where, text)]
+    assert not wrong, "Words that are no longer used (docs/_internal/naming.md):\n" + "\n".join(
+        sorted(set(wrong))
+    )
+
+
+# A sentence shown to a person: it has a space, and the word stands on its own (the CSS classes
+# and element names of the window toolkit, such as q-dialog and ui.dialog, don't count).
+_IN_A_SENTENCE = re.compile(
+    r"(?<![\w.\-/:])(?<!not )(dialogs?|respond(s|ed|ing)?)(?![\w\-]|\()", re.IGNORECASE
+)
+
+# Text that names an old name on purpose.
+_NAMES_OLD_NAMES = {"data/old_names.py"}
+
+
+def _shown_texts(source: str) -> Iterator[tuple[int, str]]:
+    """The strings of a module that are not docstrings."""
+    tree = ast.parse(source)
+    docstrings = {
+        id(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if id(node) not in docstrings and " " in node.value:
+                yield node.lineno, node.value
+
+
+def test_no_text_in_the_code_uses_an_old_word() -> None:
+    wrong = [
+        f"{path.relative_to(_SRC)}:{line}: {text!r}"
+        for path in sorted(_SRC.rglob("*.py"))
+        if str(path.relative_to(_SRC)) not in _NAMES_OLD_NAMES
+        for line, text in _shown_texts(path.read_text(encoding="utf-8"))
+        if _IN_A_SENTENCE.search(text)
+    ]
+    assert not wrong, "Say 'prompt' and 'answer' (docs/_internal/naming.md):\n" + "\n".join(wrong)

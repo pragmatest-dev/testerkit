@@ -1,7 +1,7 @@
-"""Events index shrink (Y218 (170)): zstd json, primary key only, ``open_dialogs`` at write time.
+"""Events index shrink (Y218 (170)): zstd json, primary key only, ``open_prompts`` at write time.
 
 Drives the daemon's own schema + write path on a scratch index file (no daemon process):
-the open-dialogs table must agree with the full-log definition of "open" through
+the open-prompts table must agree with the full-log definition of "open" through
 open / answer / cancel (run end) / seal, and the file must hold the payload zstd-compressed.
 """
 
@@ -16,19 +16,19 @@ import pytest
 from testerkit.data import _duckdb_daemon as d
 from testerkit.data.events import TYPED_PAYLOAD_COLUMNS
 
-_LEGACY_OPEN_DIALOGS = """
+_LEGACY_OPEN_PROMPTS = """
     SELECT o.id FROM events o
-    WHERE o.event_type = 'dialog.opened'
+    WHERE o.event_type = 'prompt.opened'
       AND NOT EXISTS (SELECT 1 FROM events r
-          WHERE r.event_type = 'dialog.responded' AND r.dialog_id = o.dialog_id)
+          WHERE r.event_type = 'prompt.answered' AND r.prompt_id = o.prompt_id)
       AND (o.run_id IS NULL OR NOT EXISTS (
           SELECT 1 FROM events e WHERE e.event_type = 'run.ended' AND e.run_id = o.run_id))
       AND NOT EXISTS (SELECT 1 FROM events s
           WHERE s.event_type = 'session.ended' AND s.session_id = o.session_id)
     ORDER BY o.event_number
 """
-_NEW_OPEN_DIALOGS = (
-    "SELECT o.id FROM open_dialogs d JOIN events o ON o.id = d.id ORDER BY o.event_number"
+_NEW_OPEN_PROMPTS = (
+    "SELECT o.id FROM open_prompts d JOIN events o ON o.id = d.id ORDER BY o.event_number"
 )
 
 
@@ -77,43 +77,43 @@ def _ids(conn, sql):
 
 def _apply(conn, *rows):
     d._apply_batch(conn.cursor(), _batch(*rows))
-    assert _ids(conn, _NEW_OPEN_DIALOGS) == _ids(conn, _LEGACY_OPEN_DIALOGS)
+    assert _ids(conn, _NEW_OPEN_PROMPTS) == _ids(conn, _LEGACY_OPEN_PROMPTS)
 
 
-def test_open_dialogs_through_open_answer_cancel_seal(conn):
+def test_open_prompts_through_open_answer_cancel_seal(conn):
     _apply(conn, _ev("s1", "session.started", session_id="S"))
     _apply(
         conn,
-        _ev("o1", "dialog.opened", session_id="S", run_id="R", dialog_id="D1"),
-        _ev("o2", "dialog.opened", session_id="S", run_id="R", dialog_id="D2"),
-        _ev("o3", "dialog.opened", session_id="S", run_id="R2", dialog_id="D3"),
-        _ev("o4", "dialog.opened", session_id="S", run_id=None, dialog_id="D4"),
+        _ev("o1", "prompt.opened", session_id="S", run_id="R", prompt_id="D1"),
+        _ev("o2", "prompt.opened", session_id="S", run_id="R", prompt_id="D2"),
+        _ev("o3", "prompt.opened", session_id="S", run_id="R2", prompt_id="D3"),
+        _ev("o4", "prompt.opened", session_id="S", run_id=None, prompt_id="D4"),
     )
-    assert _ids(conn, _NEW_OPEN_DIALOGS) == ["o1", "o2", "o3", "o4"]
-    _apply(conn, _ev("r1", "dialog.responded", session_id="S", run_id="R", dialog_id="D1"))
-    assert _ids(conn, _NEW_OPEN_DIALOGS) == ["o2", "o3", "o4"]
+    assert _ids(conn, _NEW_OPEN_PROMPTS) == ["o1", "o2", "o3", "o4"]
+    _apply(conn, _ev("r1", "prompt.answered", session_id="S", run_id="R", prompt_id="D1"))
+    assert _ids(conn, _NEW_OPEN_PROMPTS) == ["o2", "o3", "o4"]
     _apply(conn, _ev("e1", "run.ended", session_id="S", run_id="R"))
-    assert _ids(conn, _NEW_OPEN_DIALOGS) == ["o3", "o4"]
+    assert _ids(conn, _NEW_OPEN_PROMPTS) == ["o3", "o4"]
     _apply(conn, _ev("e2", "session.ended", session_id="S"))
-    assert _ids(conn, _NEW_OPEN_DIALOGS) == []
+    assert _ids(conn, _NEW_OPEN_PROMPTS) == []
 
 
-def test_open_dialogs_out_of_order_arrival(conn):
-    """A dialog.opened landing after its answer / run end / session end is never open."""
+def test_open_prompts_out_of_order_arrival(conn):
+    """A prompt.opened landing after its answer / run end / session end is never open."""
     _apply(
         conn,
-        _ev("r1", "dialog.responded", session_id="S", run_id="R", dialog_id="D1"),
+        _ev("r1", "prompt.answered", session_id="S", run_id="R", prompt_id="D1"),
         _ev("e1", "run.ended", session_id="S", run_id="R9"),
         _ev("e2", "session.ended", session_id="S9"),
     )
     _apply(
         conn,
-        _ev("o1", "dialog.opened", session_id="S", run_id="R", dialog_id="D1"),
-        _ev("o2", "dialog.opened", session_id="S", run_id="R9", dialog_id="D2"),
-        _ev("o3", "dialog.opened", session_id="S9", run_id="R3", dialog_id="D3"),
-        _ev("o4", "dialog.opened", session_id="S", run_id="R4", dialog_id="D4"),
+        _ev("o1", "prompt.opened", session_id="S", run_id="R", prompt_id="D1"),
+        _ev("o2", "prompt.opened", session_id="S", run_id="R9", prompt_id="D2"),
+        _ev("o3", "prompt.opened", session_id="S9", run_id="R3", prompt_id="D3"),
+        _ev("o4", "prompt.opened", session_id="S", run_id="R4", prompt_id="D4"),
     )
-    assert _ids(conn, _NEW_OPEN_DIALOGS) == ["o4"]
+    assert _ids(conn, _NEW_OPEN_PROMPTS) == ["o4"]
 
 
 def test_readers_unchanged_without_secondary_indexes(conn):

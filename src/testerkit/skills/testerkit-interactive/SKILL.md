@@ -1,6 +1,6 @@
 ---
 name: testerkit-interactive
-description: Use when a user wants to pause a test for operator input (confirm/choice/text/number dialogs, prompt steps, CI stand-in answers), build a custom live operator screen or bench-monitor page, or live-monitor a channel outside a test. Distinct from testerkit-tests (which verb to call) and testerkit-capture (channel/file store mechanics) — this skill owns the human-in-the-loop and live-UI surface.
+description: Use when a user wants to pause a test for operator input (confirm/choice/text/number prompts, prompt steps, CI stand-in answers), build a custom live operator screen or bench-monitor page, or live-monitor a channel outside a test. Distinct from testerkit-tests (which verb to call) and testerkit-capture (channel/file store mechanics) — this skill owns the human-in-the-loop and live-UI surface.
 ---
 
 # Interactive tests & live operator UIs
@@ -48,8 +48,8 @@ In a sequence, a prompt can be a step of its own (`- name: x` +
 step takes `requires: [x]` and `{output: x}` to use the answer.
 
 Routing is automatic and never your test's concern: the run publishes the
-question on the event log; the operator UI, `testerkit dialogs answer`, the
-`testerkit_dialogs` tool and the run's own terminal can all answer, and the
+question on the event log; the operator UI, `testerkit prompts answer`, the
+`testerkit_prompts` tool and the run's own terminal can all answer, and the
 first valid answer wins. A run with no terminal prints one line naming the
 question and the command that answers it, and waits. Under `CI`, a prompt
 with no `timeout_seconds` and no auto-confirm stand-in stops the whole run (like a
@@ -92,10 +92,10 @@ When a run uses a sequence (`pytest --sequence <id>`), the same entries go under
 edit the wording without code (`testerkit docs show tests/ask-the-operator`).
 
 A run you start with the `testerkit_run` MCP tool asks its questions of you, the agent
-(any run's open questions show, whoever started it): poll `testerkit_dialogs`
+(any run's open questions show, whoever started it): poll `testerkit_prompts`
 (`action="list"`) between `testerkit_run_status` checks, relay each question to the user,
-and `respond` with their answer (leave `answered_by` at its default; it is recorded as
-the operator's). A respond is an offer: the run takes the first valid one. Send
+and `answer` with what they said (leave `answered_by` at its default; it is recorded as
+the operator's). An answer is an offer: the run takes the first valid one. Send
 `answered_by="agent"` only for an answer you chose yourself: a run accepts it only with
 mock instruments (`agent_answers_allowed` on the question),
 else it ignores it and the question stays open. Give a `required_inputs:` value up front with `testerkit_run`'s

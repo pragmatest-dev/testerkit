@@ -208,11 +208,11 @@ FileRun = Annotated[str | None, Field(description="Only files of this run.")]
 Limit = Annotated[
     int, Field(description="How many entries the answer has at most; the newest ones are given.")
 ]
-DialogId = Annotated[UuidText, Field(description="Id of the prompt.")]
-DialogRun = Annotated[
+PromptId = Annotated[UuidText, Field(description="Id of the prompt.")]
+PromptRun = Annotated[
     UuidText | None, Field(description="Only prompts of this run, by its full id.")
 ]
-DialogSession = Annotated[
+PromptSession = Annotated[
     UuidText | None, Field(description="Only prompts of this session, by its full id.")
 ]
 OpenType = Annotated[str, Field(description="What to open: `part`, `station`, `run` or `fixture`.")]

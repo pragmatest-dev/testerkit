@@ -39,6 +39,7 @@ from testerkit.data.events import (
     TYPED_PAYLOAD_COLUMNS,
     EventBase,
 )
+from testerkit.data.old_names import check_event_type, upgrade_event_table
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
 # Event WAL IPC storage-ENVELOPE version — the first of events' two coordinates
@@ -407,7 +408,11 @@ class EventLog:
 
         Returns:
             List of event dicts, oldest first.
+
+        Raises:
+            ConfigError: *event_type* is an old name.
         """
+        check_event_type(event_type)
         events: list[dict] = []
 
         # Read all closed segments (each has a valid Arrow EOS) plus the
@@ -418,6 +423,7 @@ class EventLog:
             table = read_ipc_batches(seg_path)
             if table is None:
                 continue
+            table = upgrade_event_table(table)
             json_col = table.column("json")
             type_col = table.column("event_type")
             id_col = table.column("id")

@@ -353,11 +353,11 @@ Have the events daemon read the event files at *paths* into its index now.
 
 Catch-up subscription.
 
-#### `EventStore.open_dialog_events`
+#### `EventStore.open_prompt_events`
 
-`EventStore.open_dialog_events(*, session_id: UUID | None = None, run_id: UUID | None = None) → list[dict]`
+`EventStore.open_prompt_events(*, session_id: UUID | None = None, run_id: UUID | None = None) → list[dict]`
 
-The `dialog.opened` events of the questions open now, from ONE query.
+The `prompt.opened` events of the questions open now, from ONE query.
 
 #### `EventStore.sessions`
 

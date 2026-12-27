@@ -621,7 +621,7 @@ class CallStep(Clearable, _SequenceKey, _Name):
 
 
 class PromptStep(Clearable, _Name):
-    """A step that asks the operator: one dialog, optionally judged."""
+    """A step that asks the operator: one prompt, optionally judged."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -673,7 +673,7 @@ class PromptStep(Clearable, _Name):
         if isinstance(data, dict) and "timeout_seconds" in data:
             raise ConfigError(
                 field="timeout_seconds",
-                problem="a prompt step cannot set `timeout_seconds:`; its dialog has its own",
+                problem="a prompt step cannot set `timeout_seconds:`; its prompt has its own",
                 fix="set `timeout_seconds:` inside `prompt:`",
             )
         _check_fields(data, old_keys=_STEP_ONLY_OLD_KEYS | _OLD_KEYS, step_level=True)

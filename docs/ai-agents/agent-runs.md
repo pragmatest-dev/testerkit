@@ -43,10 +43,10 @@ TesterKit marks `testerkit_run` as a tool that needs your approval for each call
 
 ## Agent answers
 
-At the `led` step the run waits. `testerkit_dialogs` shows the question, here shortened:
+At the `led` step the run waits. `testerkit_prompts` shows the question, here shortened:
 
 ```json
-{"dialogs": [{
+{"prompts": [{
   "id": "8d5256e9-066f-4135-a509-2812d6d3538a",
   "type": "choice",
   "message": "What colour is the status LED?",
@@ -58,7 +58,7 @@ At the `led` step the run waits. `testerkit_dialogs` shows the question, here sh
 With mock instruments, the assistant can choose an answer itself. It marks the answer as its own:
 
 ```text
-testerkit_dialogs(action="respond", dialog_id="8d5256e9-066f-4135-a509-2812d6d3538a", choice=0, answered_by="agent")
+testerkit_prompts(action="answer", prompt_id="8d5256e9-066f-4135-a509-2812d6d3538a", choice=0, answered_by="agent")
 ```
 
 `choice` is the position in the list, counted from 0, so 0 is `green`. The run takes the answer and saves it as the agent's: the run's [events](../data/events.md) show `agent_answered`.

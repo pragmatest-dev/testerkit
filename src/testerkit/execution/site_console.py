@@ -18,10 +18,10 @@ from rich.live import Live
 from rich.text import Text
 
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import DialogAnswer
+from testerkit.data.events import PromptAnswer
 from testerkit.execution.sites import ResolvedSite, site_label
-from testerkit.prompts.core import ask_open_dialog
-from testerkit.prompts.relay import OpenDialog, answer_problem, offer_answer, watch_open_dialogs
+from testerkit.prompts.core import ask_open_prompt
+from testerkit.prompts.relay import OpenPrompt, answer_problem, offer_answer, watch_open_prompts
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # A pytest progress line: an optional file name, the marks of the tests that finished, an
@@ -185,23 +185,23 @@ class ProgressBoard:
         return text
 
 
-def _answer_text(dialog: OpenDialog, answer: DialogAnswer) -> str:
+def _answer_text(prompt: OpenPrompt, answer: PromptAnswer) -> str:
     if answer.cancelled:
         return "Cancelled"
-    if dialog.type == "choice" and answer.choice is not None:
-        return (dialog.choices or [])[answer.choice]
-    if dialog.type == "input":
+    if prompt.type == "choice" and answer.choice is not None:
+        return (prompt.choices or [])[answer.choice]
+    if prompt.type in ("text", "number"):
         return answer.value or ""
     return "Continue"
 
 
 class PromptDesk:
     """Asks, at the parent's terminal, each site's open question, one at a time, oldest first,
-    labelled with the site's name (Y218 (148)). An answer is offered as ``testerkit dialogs
+    labelled with the site's name (Y218 (148)). An answer is offered as ``testerkit prompts
     answer`` offers it (``answered_by`` operator); the worker's run stays the sole judge, and
     a question another answerer takes first is dropped.
 
-    *titles* maps the title a site's dialog carries to that site's label. *open_dialogs* is the
+    *titles* maps the title a site's prompt carries to that site's label. *open_prompts* is the
     session's open questions, oldest first (the one the bell reads); *ask* shows one and
     returns the typed answer, or ``None`` when it closed first; *offer* sends the answer;
     *pause* and *resume* stop and restart the progress block around a question.
@@ -210,9 +210,9 @@ class PromptDesk:
     def __init__(
         self,
         titles: dict[str, str],
-        open_dialogs: Callable[[], list[OpenDialog]],
-        ask: Callable[[OpenDialog, str, Callable[[], bool]], DialogAnswer | None],
-        offer: Callable[[OpenDialog, DialogAnswer], None],
+        open_prompts: Callable[[], list[OpenPrompt]],
+        ask: Callable[[OpenPrompt, str, Callable[[], bool]], PromptAnswer | None],
+        offer: Callable[[OpenPrompt, PromptAnswer], None],
         *,
         pause: Callable[[], None] = lambda: None,
         resume: Callable[[], None] = lambda: None,
@@ -220,7 +220,7 @@ class PromptDesk:
         poll_seconds: float = 0.1,
     ) -> None:
         self._titles = titles
-        self._open_dialogs = open_dialogs
+        self._open_prompts = open_prompts
         self._ask = ask
         self._offer = offer
         self._pause = pause
@@ -241,9 +241,9 @@ class PromptDesk:
         if self._thread is not None:
             self._thread.join(timeout=5)
 
-    def _pending(self) -> list[OpenDialog]:
+    def _pending(self) -> list[OpenPrompt]:
         return [
-            d for d in self._open_dialogs() if d.title in self._titles and d.id not in self._asked
+            d for d in self._open_prompts() if d.title in self._titles and d.id not in self._asked
         ]
 
     def _run(self) -> None:
@@ -253,7 +253,7 @@ class PromptDesk:
             except Exception as exc:  # noqa: BLE001 - the desk must outlive one bad question
                 self._log(
                     f"prompt desk: {type(exc).__name__}: {exc}; "
-                    "answer the question with `testerkit dialogs`"
+                    "answer the prompt with `testerkit prompts`"
                 )
                 self._unpause()
                 self._stopped.wait(self._poll)
@@ -271,26 +271,23 @@ class PromptDesk:
             self._unpause()
             self._stopped.wait(self._poll)
             return
-        dialog = pending[0]
-        self._asked.add(dialog.id)
+        prompt = pending[0]
+        self._asked.add(prompt.id)
         if not self._paused:
             self._paused = True
             self._pause()
         answer = self._ask(
-            dialog,
-            self._titles[dialog.title],
+            prompt,
+            self._titles[prompt.title],
             lambda: not self._stopped.is_set()
-            and any(d.id == dialog.id for d in self._open_dialogs()),
+            and any(d.id == prompt.id for d in self._open_prompts()),
         )
         if answer is not None and (
-            answer_problem(
-                dialog.type, answer, choices=dialog.choices, input_type=dialog.input_type
-            )
-            is None
+            answer_problem(prompt.type, answer, choices=prompt.choices) is None
         ):
-            self._offer(dialog, answer)
-            label = self._titles[dialog.title]
-            self._log(f"[{label}] {dialog.message} \u2192 {_answer_text(dialog, answer)}")
+            self._offer(prompt, answer)
+            label = self._titles[prompt.title]
+            self._log(f"[{label}] {prompt.message} \u2192 {_answer_text(prompt, answer)}")
 
 
 class SiteConsole:
@@ -344,13 +341,13 @@ class SiteConsole:
         if self.board is not None:
             self.board.start()
         if self._keyboard:
-            reduced, self._unfollow = watch_open_dialogs(self._store)
+            reduced, self._unfollow = watch_open_prompts(self._store)
             session = str(self._session_id)
             self._desk = PromptDesk(
                 self._titles,
                 lambda: reduced.open(session_id=session),
-                ask_open_dialog,
-                lambda dialog, answer: offer_answer(self._store, dialog, answer),
+                ask_open_prompt,
+                lambda prompt, answer: offer_answer(self._store, prompt, answer),
                 pause=self.board.pause if self.board else lambda: None,
                 resume=self.board.resume if self.board else lambda: None,
                 log=self.board.log if self.board else print,

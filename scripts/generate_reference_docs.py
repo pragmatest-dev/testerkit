@@ -164,7 +164,7 @@ _EVENT_CATEGORIES: list[tuple[str, list[str]]] = [
     ("Channel (lifecycle)", ["ChannelStarted", "ChannelEnded", "ChannelCheckpoint"]),
     ("Diagnostic", ["DiagnosticWarning", "DiagnosticError"]),
     ("File", ["FileStarted", "FileEnded", "FileCheckpoint"]),
-    ("Dialog", ["DialogOpened", "DialogAnswerOffered", "DialogResponded"]),
+    ("Prompt", ["PromptOpened", "PromptAnswerOffered", "PromptAnswered"]),
 ]
 
 
@@ -323,7 +323,7 @@ _CLI_HOMES: dict[str, tuple[str, str]] = {
     "connect": ("Servers", ""),
     "daemon": ("Servers", "data/background-services"),
     "data": ("Data", "data/manage-data"),
-    "dialogs": ("Runs", "runs/answer-a-prompt"),
+    "prompts": ("Runs", "runs/answer-a-prompt"),
     "discover": ("Definitions", "stations/find-instruments"),
     "docs": ("AI setup", "ai-agents/docs-for-agents"),
     "events": ("Data", "data/read-events"),
@@ -1510,7 +1510,7 @@ _EVENT_SECTION_OF = {
     "Instrument (reservation)": "Instruments",
     "Channel (lifecycle)": "Channels and files",
     "File": "Channels and files",
-    "Dialog": "Prompts",
+    "Prompt": "Prompts",
 }
 
 
@@ -1687,7 +1687,7 @@ _MCP_SECTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     "Discovery and matching": ("stations/matching", ("testerkit_discover", "testerkit_match")),
     "Runs and prompts": (
         "ai-agents/agent-runs",
-        ("testerkit_dialogs", "testerkit_run", "testerkit_run_status"),
+        ("testerkit_prompts", "testerkit_run", "testerkit_run_status"),
     ),
     "Data": (
         "ai-agents/ask-about-results",
@@ -1827,7 +1827,7 @@ _HTTP_PAGE_SECTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
         ("/api/docs", "/api/openapi.json", "/api/redoc"),
     ),
     "Runs": ("runs/launch-requests", ("/api/active", "/api/runs")),
-    "Prompts": ("runs/answer-a-prompt", ("/api/dialogs",)),
+    "Prompts": ("runs/answer-a-prompt", ("/api/prompts",)),
     "Data": ("data/data-model", ("/api/channels", "/api/events", "/api/files", "/api/sessions")),
     "Metrics": ("analysis/metrics", ("/api/metrics",)),
 }

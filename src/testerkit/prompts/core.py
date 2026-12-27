@@ -4,9 +4,9 @@ The single entry point is :func:`ask`. Resolution order for *how* a prompt
 is presented:
 
 1. An explicit handler installed via :func:`set_prompt_handler`.
-2. The event-log relay: every run emits the question as ``DialogOpened`` and waits for an
+2. The event-log relay: every run emits the question as ``PromptOpened`` and waits for an
    answer from the terminal (when stdin is one) or an offer from any other process (the
-   operator UI, an agent through MCP, ``testerkit dialogs answer``); the first valid answer
+   operator UI, an agent through MCP, ``testerkit prompts answer``); the first valid answer
    wins (:mod:`testerkit.prompts.relay`).
 3. ``PromptUnavailableError`` — no session to publish the question through and no terminal.
 
@@ -36,7 +36,7 @@ from uuid import UUID, uuid4
 
 from testerkit.config_errors import ConfigError
 from testerkit.data._process import site_count as launch_site_count
-from testerkit.data.events import DialogAnswer
+from testerkit.data.events import PromptAnswer
 from testerkit.execution._state import (
     captured_as,
     get_current_context,
@@ -45,9 +45,9 @@ from testerkit.execution._state import (
     get_current_site_name,
     get_current_step,
 )
-from testerkit.execution.dialog_events import (
-    emit_dialog_opened,
-    emit_dialog_responded,
+from testerkit.execution.prompt_events import (
+    emit_prompt_answered,
+    emit_prompt_opened,
     relay_target,
 )
 from testerkit.execution.run_scope import mark_judged
@@ -59,7 +59,7 @@ from testerkit.models.bounds import COMPARATOR_CHECKS
 from testerkit.models.names_and_units import get_project_root
 from testerkit.models.project import DEVELOPMENT
 from testerkit.models.test_config import ParamRef, PromptConfig, is_param_ref
-from testerkit.prompts.relay import OfferWatch, OpenDialog, answer_problem, parse_number_text
+from testerkit.prompts.relay import OfferWatch, OpenPrompt, answer_problem, parse_number_text
 from testerkit.store import load_local_state, save_local_state
 from testerkit.utils.waiting import readable
 from testerkit.verbs import measure, verify
@@ -741,7 +741,7 @@ def _in_ci() -> bool:
 def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
     """Ask at the terminal and through the event log at once; the first valid answer wins.
 
-    Every run publishes its question as ``DialogOpened`` (flushed at once) so any process on
+    Every run publishes its question as ``PromptOpened`` (flushed at once) so any process on
     the project can answer it, and waits (Y218 (112)). A run with a terminal also takes typed
     answers; one without prints a line naming the question and how to answer. Only a run with
     neither a terminal nor a session to publish into has no way to ask. Under ``CI`` a prompt
@@ -786,7 +786,7 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
                 OfferWatch(
                     relay[0],
                     session_id=relay[1],
-                    dialog_id=record.dialog_id,
+                    prompt_id=record.prompt_id,
                     is_valid=lambda answer: _is_valid_answer(config, answer),
                     agent_answers_allowed=record.agent_answers_allowed,
                     opened_at=record.opened_at,
@@ -815,7 +815,7 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
                         assert watch is not None  # no terminal: the question went to the relay
                         print(
                             f"\n[Prompt] {config.message}  (waiting for an answer: "
-                            f"testerkit dialogs answer {record.dialog_id} "
+                            f"testerkit prompts answer {record.prompt_id} "
                             f"{_ANSWER_OPTIONS[config.prompt_type]}, or the operator UI or an "
                             "agent)",
                             flush=True,
@@ -834,9 +834,9 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
             keyboard.close(opened)
 
 
-def ask_open_dialog(
-    dialog: OpenDialog, label: str, is_open: Callable[[], bool]
-) -> DialogAnswer | None:
+def ask_open_prompt(
+    prompt: OpenPrompt, label: str, is_open: Callable[[], bool]
+) -> PromptAnswer | None:
     """Ask another process's open question at this terminal, shown as ``[label] message``
     (a multi-site parent asks for its sites, Y218 (148)), with the keyboard rules of a run's
     own prompt: a confirm takes only what is typed after it appears, text, number and choice
@@ -845,15 +845,9 @@ def ask_open_dialog(
     discarded until the next prompt appears (Y218 (125), (132)). The caller offers the
     answer."""
     config = PromptConfig(
-        message=dialog.message,
-        prompt_type=(
-            "number"
-            if dialog.input_type == "number"
-            else "text"
-            if dialog.type == "input"
-            else dialog.type
-        ),
-        choices=dialog.choices if dialog.type == "choice" else None,
+        message=prompt.message,
+        prompt_type=prompt.type,
+        choices=prompt.choices if prompt.type == "choice" else None,
     )
     keyboard = _keyboard_for(sys.stdin)
     watch = _ClosedWatch()
@@ -866,7 +860,7 @@ def ask_open_dialog(
                 keyboard.taken_elsewhere()
                 return
 
-    watcher = threading.Thread(target=follow, daemon=True, name="prompt-dialog-open")
+    watcher = threading.Thread(target=follow, daemon=True, name="prompt-open")
     opened = keyboard.open()
     watcher.start()
     try:
@@ -877,7 +871,7 @@ def ask_open_dialog(
             typed_ahead=config.prompt_type != "confirm",
             message=f"[{label}] {config.message}",
         )
-        result = _tty_handler(config, dialog.suggestions, read, label)
+        result = _tty_handler(config, prompt.suggestions, read, label)
     except _OfferTaken:
         return None
     finally:
@@ -885,10 +879,10 @@ def ask_open_dialog(
         watcher.join()
         keyboard.close(opened)
     if config.prompt_type == "confirm":
-        return DialogAnswer(confirmed=True)
+        return PromptAnswer(confirmed=True)
     if config.prompt_type == "choice":
-        return DialogAnswer(choice=(config.choices or []).index(result))
-    return DialogAnswer(value=str(result))
+        return PromptAnswer(choice=(config.choices or []).index(result))
+    return PromptAnswer(value=str(result))
 
 
 class _ClosedWatch:
@@ -917,67 +911,58 @@ def _take_offer(config: PromptConfig, record: _Exchange, watch: OfferWatch) -> A
     )
 
 
-def _is_valid_answer(config: PromptConfig, answer: DialogAnswer) -> bool:
+def _is_valid_answer(config: PromptConfig, answer: PromptAnswer) -> bool:
     """Whether an offered answer answers this prompt (a cancel always does)."""
-    dialog_type = _DIALOG_TYPES[config.prompt_type]
-    return (
-        answer_problem(
-            dialog_type,
-            answer,
-            choices=config.choices,
-            input_type=_input_type(config),
-        )
-        is None
-    )
+    return answer_problem(config.prompt_type, answer, choices=config.choices) is None
 
 
 def _input_type(config: PromptConfig) -> str | None:
-    """The value an input prompt takes (``text`` or ``number``); ``None`` for other prompts."""
-    if _DIALOG_TYPES[config.prompt_type] != "input":
+    """``text`` or ``number`` for a prompt of that type; ``None`` for other prompts."""
+    if config.prompt_type not in ("text", "number"):
         return None
-    return "number" if config.prompt_type == "number" else "text"
+    return config.prompt_type
 
 
 class _Exchange:
-    """What a prompt answered (or how it ended), for its dialog events."""
+    """What a prompt answered (or how it ended), for its prompt events."""
 
     answer: Any = None
     cancelled: bool = False
     timed_out: bool = False
     answered_by: str = "operator"
-    dialog_id: UUID
+    prompt_id: UUID
     opened_at: datetime
     agent_answers_allowed: bool = False
 
 
-def _dialog_title(config: PromptConfig) -> str:
-    """A multi-site run asks once per site; the dialog says which site it is for (its name,
+def _prompt_title(config: PromptConfig) -> str:
+    """A multi-site run asks once per site; the prompt says which site it is for (its name,
     else its index)."""
     site = get_current_site_name()
     if site or launch_site_count() > 1:
         return f"Site {site_label(site, get_current_site_index())}"
-    return _DIALOG_TITLES[config.prompt_type]
+    return _PROMPT_TITLES[config.prompt_type]
 
 
 @contextmanager
 def _recorded(
     config: PromptConfig, *, automatic: bool, relayed: bool = False
 ) -> Iterator[_Exchange]:
-    """Record a prompt as the ``DialogOpened`` / ``DialogResponded`` pair, each emitted into
+    """Record a prompt as the ``PromptOpened`` / ``PromptAnswered`` pair, each emitted into
     the run's event log, else (at session start) the session's. A *relayed* prompt's
-    ``DialogOpened`` is flushed at once and carries what another process needs to answer it."""
+    ``PromptOpened`` is flushed at once and carries what another process needs to answer it."""
     exchange = _Exchange()
-    exchange.dialog_id = uuid4()
-    dialog_type = _DIALOG_TYPES[config.prompt_type]
+    exchange.prompt_id = uuid4()
+    prompt_type = config.prompt_type
     run_scope = get_current_run_scope()
     step = get_current_step()
     exchange.agent_answers_allowed = relayed and _agent_answers_allowed()
     exchange.opened_at = datetime.now(UTC)
-    emit_dialog_opened(
+    emit_prompt_opened(
         run_scope,
-        dialog_id=exchange.dialog_id,
-        dialog_type=dialog_type,
-        title=_dialog_title(config),
+        prompt_id=exchange.prompt_id,
+        prompt_type=prompt_type,
+        title=_prompt_title(config),
         message=config.message,
         step_name=getattr(step, "name", None),
         choices=config.choices if config.prompt_type == "choice" else None,
@@ -1012,10 +997,10 @@ def _recorded(
                 choice = (config.choices or []).index(answer)
             elif config.prompt_type in ("text", "number") and answer is not None:
                 value = str(answer)
-        emit_dialog_responded(
+        emit_prompt_answered(
             run_scope,
-            dialog_id=exchange.dialog_id,
-            dialog_type=dialog_type,
+            prompt_id=exchange.prompt_id,
+            prompt_type=prompt_type,
             response_type=response_type,
             duration_seconds=time.monotonic() - started,
             value=value,
@@ -1024,9 +1009,8 @@ def _recorded(
         )
 
 
-_DIALOG_TYPES = {"confirm": "confirm", "choice": "choice", "text": "input", "number": "input"}
-_DIALOG_TITLES = {"confirm": "Confirm", "choice": "Select", "text": "Input", "number": "Input"}
-# What to add to ``testerkit dialogs answer <id>``, as the waiting line shows it.
+_PROMPT_TITLES = {"confirm": "Confirm", "choice": "Select", "text": "Input", "number": "Input"}
+# What to add to ``testerkit prompts answer <id>``, as the waiting line shows it.
 _ANSWER_OPTIONS = {
     "confirm": "--confirm",
     "choice": "--choice <index from 0>",

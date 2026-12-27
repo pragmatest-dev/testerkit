@@ -65,13 +65,13 @@ class TestTimeoutSeconds:
         assert "whole called sequence" in error.problem
         assert "steps inside the called sequence" in (error.fix or "")
 
-    def test_a_prompt_step_refuses_it_and_points_at_the_dialog(self) -> None:
+    def test_a_prompt_step_refuses_it_and_points_at_the_prompt(self) -> None:
         error = _refused(PromptStep, PROMPT | {"timeout_seconds": 30})
         assert error.field == "timeout_seconds"
-        assert "dialog" in error.problem
+        assert "prompt" in error.problem
         assert "`prompt:`" in (error.fix or "")
 
-    def test_a_prompt_dialog_keeps_its_own_timeout_seconds(self) -> None:
+    def test_a_prompt_keeps_its_own_timeout_seconds(self) -> None:
         step = PromptStep.model_validate(
             {"name": "a", "prompt": {"message": "go", "timeout_seconds": 20}}
         )

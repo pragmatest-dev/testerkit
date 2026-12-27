@@ -34,8 +34,8 @@ Tools shipped (22 + 1 prompt):
   stations / fixtures
 - ``testerkit_run`` — Start a run and return ``{run_id, status}`` at once
 - ``testerkit_run_status`` — Progress and status of any run in the project
-- ``testerkit_dialogs`` — The operator questions waiting in the project:
-  list, get, respond
+- ``testerkit_prompts`` — The operator prompts waiting in the project:
+  list, get, answer
 - ``testerkit_open`` — Get URL to view in browser
 - ``testerkit_schema`` — Get JSON Schema for YAML validation
 - ``testerkit_events`` — Query events from the event store
@@ -74,10 +74,8 @@ try:
 except ImportError:  # FastMCP 4 has it only here; FastMCP 2 has it only in the submodule
     from fastmcp.tools import ToolResult  # type: ignore[attr-defined, no-redef]
 
-from testerkit.api.models import DialogRespondRequest, InlineSequence
+from testerkit.api.models import InlineSequence, PromptAnswerRequest
 from testerkit.api.params import (
-    DialogRun,
-    DialogSession,
     HostnameFilter,
     Limit,
     LotFilter,
@@ -90,6 +88,8 @@ from testerkit.api.params import (
     PhaseFilter,
     ProfileFilter,
     ProjectFolder,
+    PromptRun,
+    PromptSession,
     Protocols,
     StationFilter,
     TopN,
@@ -102,9 +102,9 @@ from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.mcp.reads import READ_TOOLS
 from testerkit.mcp.tools import (
     definition_problem,
-    dialogs_tool,
     discover_tool,
     metrics_tool,
+    prompts_tool,
     run_tool,
     runs_tool,
     schema_tool,
@@ -332,8 +332,8 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
 - `testerkit_match(requirements=[...], project=...)` — Recommend catalog instruments
 - `testerkit_run(station_definition="...", uut_serial_number="...", project=...)` — Starts the
   run and returns `{{run_id, status}}`; poll `testerkit_run_status(run_id=...)`
-- `testerkit_dialogs(action="list"|"get"|"respond")` — The operator questions a running run
-  waits on: relay each to the user and respond with their answer (`answered_by="agent"` only
+- `testerkit_prompts(action="list"|"get"|"answer")` — The operator prompts a running run
+  waits on: relay each to the user and answer with their answer (`answered_by="agent"` only
   for an answer you chose yourself, accepted only with mock instruments)
 - `testerkit_project(action="lookup_enum", id="FRES")` — Resolve datasheet abbreviation
 - `testerkit_project(action="enum_reference")` — Full enum abbreviation table
@@ -756,8 +756,8 @@ def create_mcp_server() -> FastMCP:
         Poll `testerkit_run_status` for progress; read results with `testerkit_runs`.
         Arguments are the launch fields the HTTP `POST /api/runs` takes.
 
-        The run's operator questions are visible to this server: poll `testerkit_dialogs`
-        while the run is running, relay each question to the user, and respond with their
+        The run's operator prompts are visible to this server: poll `testerkit_prompts`
+        while the run is running, relay each prompt to the user, and answer with their
         answer.
 
         Returns:
@@ -798,23 +798,21 @@ def create_mcp_server() -> FastMCP:
     _register(mcp, "testerkit_run_status", read_only=True)
 
     # -------------------------------------------------------------------------
-    # Tool 4c: testerkit_dialogs
+    # Tool 4c: testerkit_prompts
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_dialogs")
-    def dialogs(
+    @mcp.tool(name="testerkit_prompts")
+    def prompts(
         action: Annotated[
-            Literal["list", "get", "respond"],
-            Field(
-                description="What to do: `list` the open prompts, `get` one or `respond` to one."
-            ),
+            Literal["list", "get", "answer"],
+            Field(description="What to do: `list` the open prompts, `get` one or `answer` one."),
         ],
-        dialog_id: Annotated[
+        prompt_id: Annotated[
             UuidText | None,
-            Field(description="Id of the prompt; required for `get` and `respond`."),
+            Field(description="Id of the prompt; required for `get` and `answer`."),
         ] = None,
-        run_id: DialogRun = None,
-        session_id: DialogSession = None,
+        run_id: PromptRun = None,
+        session_id: PromptSession = None,
         confirmed: Annotated[
             bool, Field(description="`true` to continue, for a confirm prompt.")
         ] = False,
@@ -836,40 +834,40 @@ def create_mcp_server() -> FastMCP:
         ] = "operator",
         project: ProjectFolder = None,
     ) -> dict[str, Any] | ToolResult:
-        """The operator questions waiting in the project: read them, answer them.
+        """The operator prompts waiting in the project: read them, answer them.
 
         Every run of the project asks here, whoever started it (this server, `testerkit
-        serve`, a terminal). A run waits for each question (there is no timeout unless the
-        question sets one); the operator UI, `testerkit dialogs` and the run's terminal can
+        serve`, a terminal). A run waits for each prompt (there is no timeout unless the
+        prompt sets one); the operator UI, `testerkit prompts` and the run's terminal can
         answer too, and the run takes the first valid answer. This tool never waits.
 
         Actions:
-            list: `{"dialogs": [...]}`, the open questions (`run_id` or `session_id` narrows).
+            list: `{"prompts": [...]}`, the open prompts (`run_id` or `session_id` narrows).
                 Each has `id`, `type` (confirm, choice, input), `title`, `message`,
                 `step_name`, `choices` (choice), `input_type` (input: text or number),
                 `suggestions` (input: the recent values for this prompt, newest first, which
                 you can offer the user), `agent_answers_allowed`.
-            get: One open question (`dialog_id`).
-            respond: Offer an answer (`dialog_id`): `confirmed=true` for a confirm; `choice`
+            get: One open prompt (`prompt_id`).
+            answer: Offer an answer (`prompt_id`): `confirmed=true` for a confirm; `choice`
                 (the index into `choices`) for a choice; `value` (a string) for an input;
                 `cancelled=true` to cancel, which ends the run. The reply `{"status":
                 "offered"}` means the offer was made, not taken: list again to see whether
-                the question closed.
+                the prompt closed.
 
-        Who answers: ask the user and respond with their answer, leaving `answered_by` as
+        Who answers: ask the user and answer with what they said, leaving `answered_by` as
         `operator` (it is recorded as the operator's). Send `answered_by="agent"` only when
         you chose the answer yourself; the run takes it only with mock instruments
         (`agent_answers_allowed`); otherwise the offer is left
-        unmatched and the question stays open for the user.
+        unmatched and the prompt stays open for the user.
         """
-        answer = DialogRespondRequest(
+        answer = PromptAnswerRequest(
             confirmed=confirmed,
             choice=choice,
             value=value,
             cancelled=cancelled,
             answered_by=answered_by,
         )
-        result = dialogs_tool(action, dialog_id, run_id, session_id, answer, project)
+        result = prompts_tool(action, prompt_id, run_id, session_id, answer, project)
         return _marked(result)
 
     # -------------------------------------------------------------------------

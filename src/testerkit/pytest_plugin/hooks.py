@@ -1092,7 +1092,7 @@ def _open_session_for_pytest(session) -> None:
 
     session.stash[SESSION_SCOPE_KEY] = scope
     session.stash[SESSION_ID_KEY] = session_id
-    set_session_scope(scope)  # prompts at session start emit their dialog events into it
+    set_session_scope(scope)  # prompts at session start emit their prompt events into it
     session.stash[_RUNS_DIR_KEY] = runs_dir
 
 
@@ -1110,7 +1110,7 @@ def pytest_sessionstart(session):
             _check_station_wiring(config)  # no identity is asked in a listing
 
     # Open the correlation-root session before anything that can emit events or ask
-    # the operator (identity prompts go through the dialog system). Collect-only runs
+    # the operator (identity prompts go through the prompt system). Collect-only runs
     # produce no data, so they open no session.
     if not config.getoption("--collect-only", default=False):
         try:
@@ -4859,7 +4859,7 @@ def _prompt_step_callable(planned: _PlannedItem, values: Mapping[str, Any]) -> C
     """The body of a prompt step at one vector: ask, then record and judge the answer.
 
     The message's ``{name}`` placeholders fill from the step's params and sweep values; the
-    filled message is what the operator sees and what the dialog event records. An operator
+    filled message is what the operator sees and what the prompt event records. An operator
     Stop / cancel / timeout raises ``PromptCancelledError``, which terminates the run. A
     ``{param: name}`` stand-in reads the sequence's params, the step's and its vector's, and
     is resolved only when the auto-confirm switch is on.

@@ -262,7 +262,7 @@ def test_prompt_fixture_profile_yaml(pytester: pytest.Pytester) -> None:
 def test_prompt_fixture_uses_the_profile_steps_prompt(
     pytester: pytest.Pytester,
 ) -> None:
-    """A profile ``steps:`` entry's ``prompts:`` supplies the ``prompt`` fixture's dialog."""
+    """A profile ``steps:`` entry's ``prompts:`` supplies the ``prompt`` fixture's prompt."""
     pytester.makeini(_INI)
     pytester.makepyfile(
         test_seq=textwrap.dedent(

@@ -175,7 +175,7 @@ class TestTheSwitch:
 
 
 class TestAskUnderTheSwitch:
-    """``ask`` answers a stand-in under the auto-confirm switch; no dialog is shown."""
+    """``ask`` answers a stand-in under the auto-confirm switch; no prompt is shown."""
 
     @pytest.fixture(autouse=True)
     def _switch(self, monkeypatch: pytest.MonkeyPatch):

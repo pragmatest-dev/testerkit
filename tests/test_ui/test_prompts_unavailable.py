@@ -15,10 +15,10 @@ from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.data.data_dir import project_data_dir
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import DialogOpened, DialogResponded
-from testerkit.prompts.relay import OpenDialog
+from testerkit.data.events import PromptAnswered, PromptOpened
+from testerkit.prompts.relay import OpenPrompt
 from testerkit.ui.shared import dialogs as dialogs_module
-from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_dialogs
+from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_prompts
 from tests.polling import wait_until
 
 _MAIN = Path(__file__).parent / "prompts_bell_main.py"
@@ -37,7 +37,7 @@ def _no_connect_attempt_outlives_the_test() -> Any:
         if thread.name == "prompts-connect":
             thread.join(30)
             assert not thread.is_alive(), "a prompts-connect attempt is still running"
-    dialogs_module.reset_open_dialogs()
+    dialogs_module.reset_open_prompts()
 
 
 @pytest.fixture
@@ -54,7 +54,7 @@ def _failure_message() -> str:
 
     def probe() -> str | None:
         try:
-            get_open_dialogs()
+            get_open_prompts()
         except PromptsUnavailableError as exc:
             return str(exc)
         return None
@@ -76,14 +76,14 @@ def test_a_failed_attempt_is_tried_again_so_a_fixed_project_recovers(
     # Within the pause the failure is answered without reading the project again.
     monkeypatch.setattr(dialogs_module, "served_project_root", lambda: Path("/nowhere"))
     with pytest.raises(PromptsUnavailableError):
-        get_open_dialogs()
+        get_open_prompts()
     # After the pause, and with the project readable, the subscription opens.
     monkeypatch.setattr(dialogs_module, "_RETRY_SECONDS", 0.0)
     monkeypatch.setattr(dialogs_module, "served_project_root", lambda: REPO_ROOT)
 
     def opened() -> bool | None:
         try:
-            get_open_dialogs()
+            get_open_prompts()
         except PromptsUnavailableError:
             pass  # the last failure stands while the retry runs
         return dialogs_module.prompts_ready() or None
@@ -97,16 +97,16 @@ def test_opening_the_subscription_never_blocks_the_caller(
     """The bell reads on the UI's event loop: the daemon start and the open-questions query
     run in the background, and the read answers at once with no questions."""
     release = threading.Event()
-    real = dialogs_module.watch_open_dialogs
+    real = dialogs_module.watch_open_prompts
 
     def slow(store: EventStore) -> Any:
         release.wait(30)
         return real(store)
 
-    monkeypatch.setattr(dialogs_module, "watch_open_dialogs", slow)
+    monkeypatch.setattr(dialogs_module, "watch_open_prompts", slow)
     started = time.monotonic()
-    assert get_open_dialogs() == []
-    assert get_open_dialogs() == []  # a second read does not start a second attempt
+    assert get_open_prompts() == []
+    assert get_open_prompts() == []  # a second read does not start a second attempt
     assert time.monotonic() - started < 1.0
     release.set()
     wait_until(
@@ -127,7 +127,7 @@ def test_an_interrupted_attempt_is_marked_over_so_the_next_read_tries_again(
             raise KeyboardInterrupt
         raise OSError("still broken")  # the retry, on its own thread
 
-    monkeypatch.setattr(dialogs_module, "watch_open_dialogs", interrupted)
+    monkeypatch.setattr(dialogs_module, "watch_open_prompts", interrupted)
     monkeypatch.setattr(dialogs_module, "_RETRY_SECONDS", 0.0)
     with dialogs_module._watch_lock:
         dialogs_module._connecting = True
@@ -136,7 +136,7 @@ def test_an_interrupted_attempt_is_marked_over_so_the_next_read_tries_again(
         dialogs_module._connect(generation)
     # Behaviour: the next read says why (the failure stands) and starts another attempt.
     with pytest.raises(PromptsUnavailableError):
-        get_open_dialogs()
+        get_open_prompts()
     wait_until(lambda: len(attempts) >= 2 or None, what="the next read to try again")
 
 
@@ -148,15 +148,15 @@ def test_the_failure_keeps_showing_while_a_retry_runs(monkeypatch: pytest.Monkey
         release.wait(30)
         raise OSError("the event log cannot be opened")
 
-    monkeypatch.setattr(dialogs_module, "watch_open_dialogs", failing)
+    monkeypatch.setattr(dialogs_module, "watch_open_prompts", failing)
     monkeypatch.setattr(dialogs_module, "_RETRY_SECONDS", 0.0)
     with dialogs_module._watch_lock:
         dialogs_module._failure = (time.monotonic() - 10, "an earlier failure")
     try:
         with pytest.raises(PromptsUnavailableError, match="an earlier failure"):
-            get_open_dialogs()  # starts the retry, still says unavailable
+            get_open_prompts()  # starts the retry, still says unavailable
         with pytest.raises(PromptsUnavailableError, match="an earlier failure"):
-            get_open_dialogs()  # while it runs
+            get_open_prompts()  # while it runs
     finally:
         release.set()
 
@@ -165,14 +165,14 @@ def test_until_the_subscription_opens_the_prompts_are_not_ready_not_empty(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     release = threading.Event()
-    real = dialogs_module.watch_open_dialogs
+    real = dialogs_module.watch_open_prompts
 
     def slow(store: EventStore) -> Any:
         release.wait(30)
         return real(store)
 
-    monkeypatch.setattr(dialogs_module, "watch_open_dialogs", slow)
-    assert get_open_dialogs() == [] and not dialogs_module.prompts_ready()
+    monkeypatch.setattr(dialogs_module, "watch_open_prompts", slow)
+    assert get_open_prompts() == [] and not dialogs_module.prompts_ready()
     release.set()
     wait_until(lambda: dialogs_module.prompts_ready() or None, timeout=60, what="it to open")
 
@@ -180,20 +180,20 @@ def test_until_the_subscription_opens_the_prompts_are_not_ready_not_empty(
 async def test_the_bell_says_it_is_connecting_while_the_prompts_are_not_known_yet(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Not "No dialogs waiting": the bell does not know yet."""
+    """Not "No prompts waiting": the bell does not know yet."""
     release = threading.Event()
-    real = dialogs_module.watch_open_dialogs
+    real = dialogs_module.watch_open_prompts
 
     def slow(store: EventStore) -> Any:
         release.wait(30)
         return real(store)
 
-    monkeypatch.setattr(dialogs_module, "watch_open_dialogs", slow)
+    monkeypatch.setattr(dialogs_module, "watch_open_prompts", slow)
     try:
         async with user_simulation(main_file=_MAIN) as user:
             await user.open("/")
             await user.should_see(kind=ui.label, content="Connecting to prompts", retries=50)
-            await user.should_not_see(kind=ui.label, content="No dialogs waiting")
+            await user.should_not_see(kind=ui.label, content="No prompts waiting")
             release.set()
             wait_until(lambda: dialogs_module.prompts_ready() or None, timeout=60, what="open")
             await user.should_not_see(kind=ui.label, content="Connecting to prompts", retries=50)
@@ -221,11 +221,11 @@ async def test_a_prompt_with_several_lines_shows_them_as_lines(
 ) -> None:
     """One prompt can list everything to connect: the browser must not run the lines together."""
     message = "Connect these leads:\n1. Supply + to VIN\n2. Load + to VOUT"
-    question = OpenDialog(
+    question = OpenPrompt(
         id=uuid.uuid4(), type="confirm", title="Confirm", message=message, session_id="s"
     )
-    monkeypatch.setattr(dialogs_module, "get_open_dialogs", lambda **_: [question])
-    async with user_simulation(root=dialogs_module.create_dialog_container) as user:
+    monkeypatch.setattr(dialogs_module, "get_open_prompts", lambda **_: [question])
+    async with user_simulation(root=dialogs_module.create_prompt_container) as user:
         await user.open("/")
         await user.should_see(kind=ui.label, content="Supply + to VIN", retries=50)
         (label,) = user.find(kind=ui.label, content="Supply + to VIN").elements
@@ -236,12 +236,12 @@ def test_the_open_questions_of_the_project_reach_the_ui_through_its_real_subscri
     """The real path, against the canonical data dir: a question emitted into the project's
     event log shows in what the pages read."""
     store = EventStore.get_shared()
-    session, dialog_id = uuid.uuid4(), uuid.uuid4()
+    session, prompt_id = uuid.uuid4(), uuid.uuid4()
     store.emit(
-        DialogOpened(
+        PromptOpened(
             session_id=session,
-            dialog_id=dialog_id,
-            dialog_type="confirm",
+            prompt_id=prompt_id,
+            prompt_type="confirm",
             title="Confirm",
             message="Cover closed?",
         )
@@ -249,26 +249,26 @@ def test_the_open_questions_of_the_project_reach_the_ui_through_its_real_subscri
     store.flush()
     try:
         shown = wait_until(
-            lambda: get_open_dialogs(session_id=str(session)) or None,
+            lambda: get_open_prompts(session_id=str(session)) or None,
             timeout=30,
             what="the question to reach the subscription",
         )
-        assert [d.id for d in shown] == [dialog_id]
+        assert [d.id for d in shown] == [prompt_id]
     finally:
         # Answered, so it does not stay open in the project's real event log (the developer's
         # own bell, every later read).
         store.emit(
-            DialogResponded(
+            PromptAnswered(
                 session_id=session,
-                dialog_id=dialog_id,
-                dialog_type="confirm",
+                prompt_id=prompt_id,
+                prompt_type="confirm",
                 response_type="answered",
                 duration_seconds=0.0,
             )
         )
         store.flush()
     wait_until(
-        lambda: not get_open_dialogs(session_id=str(session)) or None,
+        lambda: not get_open_prompts(session_id=str(session)) or None,
         timeout=30,
         what="the question to close",
     )

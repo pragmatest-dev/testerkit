@@ -573,7 +573,7 @@ def get_session_scope() -> Any:
     """Return the open producer session's scope (its id and event log), or None.
 
     Installed by the pytest plugin as soon as the session opens, so a prompt asked at
-    session start, before any run exists, can still emit its dialog events.
+    session start, before any run exists, can still emit its prompt events.
     """
     try:
         return _session_scope_var.get()

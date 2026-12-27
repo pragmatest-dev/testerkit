@@ -40,7 +40,7 @@ The first part of the type is its group:
 | `route` | a [switch route](../fixtures/routes.md) closed or opened |
 | `channel` | the start and end of a [channel](channels.md) |
 | `file` | the start and end of a file written during the test |
-| `dialog` | a [question to the operator](../tests/prompts.md) and its answer |
+| `prompt` | a [question to the operator](../tests/prompts.md) and its answer |
 | `site` | the start and end of each [site](../fixtures/sites.md) when units are tested at the same time |
 
 The `fixture` group is about the instruments, not about pytest fixtures. [Events](../reference/event-types.md) in the reference lists every type with its fields.

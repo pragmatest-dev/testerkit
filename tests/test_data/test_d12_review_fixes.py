@@ -90,4 +90,4 @@ def test_data_promote_refuses_a_0_1_run_file(
 def test_envelope_0_1_is_refused() -> None:
     with pytest.raises(SchemaVersionRefused):
         dispatch(SchemaStore.EVENTS_ENVELOPE, "0.1")
-    dispatch(SchemaStore.EVENTS_ENVELOPE, "0.2")
+    dispatch(SchemaStore.EVENTS_ENVELOPE, "0.3")

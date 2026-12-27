@@ -1,8 +1,8 @@
-"""Prompts asked at session start emit the same dialog events as any prompt (Y183).
+"""Prompts asked at session start emit the same prompt events as any prompt (Y183).
 
 Before a run exists the events go to the session's event log with the session id and, for a
 launched run, its run id; with no launcher there is no run id. The terminal and auto-answer
-paths record the same events as the dialog path.
+paths record the same events as the prompt path.
 """
 
 from __future__ import annotations
@@ -20,14 +20,14 @@ from uuid import UUID
 import pytest
 
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import DialogOpened, DialogResponded
-from testerkit.execution import dialog_events
+from testerkit.data.events import PromptAnswered, PromptOpened
+from testerkit.execution import prompt_events
 from testerkit.execution._state import set_session_scope
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import ask
 from tests.test_execution.test_sequence_run import INI, read_back
 
-ANSWERER = Path(__file__).parent.parent / "dialog_answerer.py"
+ANSWERER = Path(__file__).parent.parent / "prompt_answerer.py"
 
 pytest_plugins = ["pytester"]
 
@@ -52,20 +52,20 @@ def test_without_a_run_the_events_go_to_the_session_log(
     session_log: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("_TESTERKIT_RUN_ID", raising=False)
-    dialog_id = uuid.uuid4()
-    dialog_events.emit_dialog_opened(
-        None, dialog_id=dialog_id, dialog_type="input", title="Input", message="Lot?"
+    prompt_id = uuid.uuid4()
+    prompt_events.emit_prompt_opened(
+        None, prompt_id=prompt_id, prompt_type="text", title="Input", message="Lot?"
     )
-    dialog_events.emit_dialog_responded(
+    prompt_events.emit_prompt_answered(
         None,
-        dialog_id=dialog_id,
-        dialog_type="input",
+        prompt_id=prompt_id,
+        prompt_type="text",
         response_type="answered",
         duration_seconds=0.5,
         value="L1",
     )
     opened, responded = _emitted(session_log)
-    assert isinstance(opened, DialogOpened) and isinstance(responded, DialogResponded)
+    assert isinstance(opened, PromptOpened) and isinstance(responded, PromptAnswered)
     assert opened.session_id == responded.session_id == session_log.session_id
     assert opened.run_id is None and responded.run_id is None
     assert responded.value == "L1"
@@ -74,16 +74,16 @@ def test_without_a_run_the_events_go_to_the_session_log(
 def test_a_launched_run_id_is_carried(session_log: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     planned = uuid.uuid4()
     monkeypatch.setenv("_TESTERKIT_RUN_ID", str(planned))
-    dialog_events.emit_dialog_opened(
-        None, dialog_id=uuid.uuid4(), dialog_type="confirm", title="Confirm", message="Go?"
+    prompt_events.emit_prompt_opened(
+        None, prompt_id=uuid.uuid4(), prompt_type="confirm", title="Confirm", message="Go?"
     )
     assert _emitted(session_log)[0].run_id == planned
 
 
 def test_nothing_is_emitted_without_a_session(monkeypatch: pytest.MonkeyPatch) -> None:
     set_session_scope(None)
-    dialog_events.emit_dialog_opened(
-        None, dialog_id=uuid.uuid4(), dialog_type="confirm", title="t", message="m"
+    prompt_events.emit_prompt_opened(
+        None, prompt_id=uuid.uuid4(), prompt_type="confirm", title="t", message="m"
     )  # no error, no event
 
 
@@ -95,9 +95,9 @@ def test_the_terminal_path_records_both_events(
     terminal.type("LOT-3\n")
     assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "LOT-3"
     opened, responded = _emitted(session_log)
-    assert opened.dialog_type == "input" and opened.message == "Lot?"
+    assert opened.prompt_type == "text" and opened.message == "Lot?"
     assert responded.response_type == "answered" and responded.value == "LOT-3"
-    assert opened.dialog_id == responded.dialog_id
+    assert opened.prompt_id == responded.prompt_id
 
 
 @pytest.mark.usefixtures("prompts_may_wait")
@@ -117,7 +117,7 @@ def test_the_auto_answer_path_records_both_events(
     monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "confirm")
     assert ask(PromptConfig(message="Ready?", prompt_type="confirm")) is True
     opened, responded = _emitted(session_log)
-    assert opened.dialog_type == "confirm"
+    assert opened.prompt_type == "confirm"
     assert responded.response_type == "auto_answered"
 
 
@@ -126,7 +126,7 @@ _CONFTEST = textwrap.dedent(
     import testerkit.execution._git as git
     import os
 
-    from dialog_answerer import answer_in_background
+    from prompt_answerer import answer_in_background
 
     git.commit_problems = lambda *a, **k: []
     answer_in_background(os.environ["_TESTERKIT_SESSION_ID"], [{"value": "LOT-77"}])
@@ -166,14 +166,14 @@ def test_a_session_start_prompt_is_in_the_event_store_with_its_ids(
     pytester.makeini(INI)
     (pytester.path / "testerkit.yaml").write_text(_YAML + "phases:\n  production:\n")
     (pytester.path / "conftest.py").write_text(_CONFTEST)
-    shutil.copy(ANSWERER, pytester.path / "dialog_answerer.py")
+    shutil.copy(ANSWERER, pytester.path / "prompt_answerer.py")
     (pytester.path / "test_x.py").write_text('def test_x(measure):\n    measure("v", 1.0)\n')
     serial = f"SN-{uuid.uuid4().hex[:12]}"
     result = pytester.runpytest_subprocess("--test-phase=production", f"--uut-serial={serial}")
     result.assert_outcomes(passed=1)
 
-    opened = _events(session_id, "dialog.opened", 1)
-    responded = _events(session_id, "dialog.responded", 1)
+    opened = _events(session_id, "prompt.opened", 1)
+    responded = _events(session_id, "prompt.answered", 1)
     assert len(opened) == 1 and len(responded) == 1
     assert str(opened[0]["session_id"]) == session_id
     assert (str(opened[0]["run_id"]) == run_id) if launched else (opened[0]["run_id"] is None)
@@ -190,7 +190,7 @@ _ORDER_CONFTEST = textwrap.dedent(
     """
     import os
     import testerkit.execution._git as git
-    from dialog_answerer import answer_in_background
+    from prompt_answerer import answer_in_background
 
     git.commit_problems = lambda *a, **k: []
     # Answers are consumed in the order the prompts are asked: operator, part number
@@ -226,7 +226,7 @@ def test_session_start_prompts_are_asked_in_order_and_each_is_a_dialog_event(
         "    prompt_type: text\nphases:\n  production:\n"
     )
     (pytester.path / "conftest.py").write_text(_ORDER_CONFTEST)
-    shutil.copy(ANSWERER, pytester.path / "dialog_answerer.py")
+    shutil.copy(ANSWERER, pytester.path / "prompt_answerer.py")
     (pytester.path / "parts").mkdir()
     for name, number, revision in (
         ("widget_a", "WIDGET-1", "A"),
@@ -240,7 +240,7 @@ def test_session_start_prompts_are_asked_in_order_and_each_is_a_dialog_event(
     result = pytester.runpytest_subprocess("--test-phase=production")
     result.assert_outcomes(passed=1)
 
-    opened = _events(session_id, "dialog.opened", 5)
+    opened = _events(session_id, "prompt.opened", 5)
     messages = [row["message"] for row in sorted(opened, key=lambda r: r["occurred_at"])]
     assert [
         next(k for k in ("Who", "Part number", "Revision", "lot", "Serial") if k in m)

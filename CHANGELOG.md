@@ -10,6 +10,24 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** a question to the operator is a "prompt" and replying is "answer" on every surface ([#228](https://github.com/pragmatest-dev/testerkit/issues/228), Y274). The old names are not kept:
+
+  | Old | New |
+  |---|---|
+  | `testerkit dialogs list`, `testerkit dialogs answer` | `testerkit prompts list`, `testerkit prompts answer` |
+  | MCP `testerkit_dialogs`, `action="respond"`, `dialog_id` | `testerkit_prompts`, `action="answer"`, `prompt_id` |
+  | HTTP `GET /api/dialogs`, `/api/dialogs/{dialog_id}` | `GET /api/prompts`, `/api/prompts/{prompt_id}` |
+  | HTTP `POST /api/dialogs/{dialog_id}/respond` | `POST /api/prompts/{prompt_id}/answer` |
+  | the `dialogs` list of those answers | `prompts` |
+  | events `dialog.opened`, `dialog.answer_offered`, `dialog.responded` | `prompt.opened`, `prompt.answer_offered`, `prompt.answered` |
+  | event fields `dialog_id`, `dialog_type` | `prompt_id`, `prompt_type` |
+  | type `input` | `text` or `number` |
+  | `testerkit.data.events` `DialogOpened`, `DialogAnswerOffered`, `DialogResponded`, `DialogAnswer` | `PromptOpened`, `PromptAnswerOffered`, `PromptAnswered`, `PromptAnswer` |
+
+  Events saved by 0.7.0 or newer are read under the new names, and the first start after the upgrade rebuilds the events index. Event files are now schema 0.3: an earlier TesterKit that shares the data folder leaves them unread. A saved `input` prompt whose event does not say whether it asked for text or a number (the event of its answer) has no `prompt_type`. Asking for events by an old name, as in `testerkit events --event-type dialog.opened`, is an error that gives the new name.
+
 ### Fixed
 
 - The message for a limit with `low` above `high` writes whole numbers without `.0`.

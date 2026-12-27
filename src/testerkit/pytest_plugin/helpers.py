@@ -396,7 +396,7 @@ def select_part(config) -> tuple[Path, str] | None:
 def resolve_part_choice(config) -> tuple[Path, str] | None:
     """:func:`select_part`, asking the operator for the part number and then the revision
     when they are still open and a prompt is allowed (session start, after the session has
-    opened so the questions are recorded as dialogs)."""
+    opened so the questions are recorded as prompts)."""
     stash = getattr(config, "stash", None)
     if stash is not None and _PART_CHOICE_KEY in stash:
         return stash[_PART_CHOICE_KEY]
@@ -1343,7 +1343,7 @@ def ask_identity(
 ) -> str | None:
     """Ask the operator for one identity value; ``None`` when nobody can be asked.
 
-    Goes through :func:`testerkit.prompts.ask` (terminal or the operator UI's dialog), with
+    Goes through :func:`testerkit.prompts.ask` (terminal or the operator UI's prompt), with
     pytest's output capture suspended so a terminal prompt is seen. Auto-confirm never
     supplies an identity value: with no operator to ask, the answer is ``None``. *field*
     names a non-serial input (part number, revision) so its recent answers come first.

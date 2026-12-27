@@ -50,12 +50,12 @@ def _put(conn: duckdb.DuckDBPyConnection, session: str, n: int, *, ended: bool =
     )
     conn.execute(
         "INSERT INTO events (id, event_type, event_number, occurred_at, session_id, run_id, "
-        "dialog_id, json) VALUES (?, 'dialog.opened', nextval('event_seq'), now(), ?, ?, ?, '{}')",
+        "prompt_id, json) VALUES (?, 'prompt.opened', nextval('event_seq'), now(), ?, ?, ?, '{}')",
         [f"dlg-{session}", session, run, f"d-{session}"],
     )
     conn.execute("INSERT INTO unmaterialized_runs VALUES (?)", [run])
     conn.execute(
-        "INSERT INTO open_dialogs VALUES (?, ?, ?, ?)",
+        "INSERT INTO open_prompts VALUES (?, ?, ?, ?)",
         [f"dlg-{session}", f"d-{session}", session, run],
     )
     if ended:
@@ -160,20 +160,20 @@ def test_delete_sessions_removes_rows_and_derived_state(index) -> None:
     assert _count(conn, "SELECT count(*) FROM open_sessions") == 0
     assert _count(conn, "SELECT count(*) FROM sealed_sessions") == 1
     assert _count(conn, "SELECT count(*) FROM unmaterialized_runs") == 1
-    assert _count(conn, "SELECT count(*) FROM open_dialogs") == 1  # the kept session's only
+    assert _count(conn, "SELECT count(*) FROM open_prompts") == 1  # the kept session's only
     assert _count(conn, "SELECT count(*) FROM _ingested") == 1
 
 
 def test_pruned_sessions_vanish_from_every_reader(served) -> None:
     location, conn, srv = served
     _put(conn, KEPT, 5)
-    _put(conn, GONE, 5, ended=False)  # open: its dialog counts as open until deleted
-    open_dialogs = (
-        "SELECT count(*) AS n FROM events o WHERE o.event_type = 'dialog.opened' "
+    _put(conn, GONE, 5, ended=False)  # open: its prompt counts as open until deleted
+    open_prompts = (
+        "SELECT count(*) AS n FROM events o WHERE o.event_type = 'prompt.opened' "
         "AND NOT EXISTS (SELECT 1 FROM events s WHERE s.event_type = 'session.ended' "
         "AND s.session_id = o.session_id) AND o.session_id = '{}'"
     )
-    assert _query(location, open_dialogs.format(GONE)).column("n")[0].as_py() == 1
+    assert _query(location, open_prompts.format(GONE)).column("n")[0].as_py() == 1
     assert GONE in _replay_session_ids(srv, conn)
 
     client = flight.connect(location)
@@ -186,7 +186,7 @@ def test_pruned_sessions_vanish_from_every_reader(served) -> None:
     assert by_session.num_rows == 0
     sessions = _query(location, "SELECT DISTINCT session_id FROM events").column("session_id")
     assert sessions.to_pylist() == [KEPT]
-    assert _query(location, open_dialogs.format(GONE)).column("n")[0].as_py() == 0
+    assert _query(location, open_prompts.format(GONE)).column("n")[0].as_py() == 0
     replayed = _replay_session_ids(srv, conn)
     assert GONE not in replayed
     assert KEPT in replayed

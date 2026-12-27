@@ -74,7 +74,7 @@ def delete_sessions(
     """Delete the index rows of *session_ids*; returns the ``events`` rows removed.
 
     Removes the ``events`` rows, the sessions' ``sealed_sessions`` / ``open_sessions`` /
-    ``unmaterialized_runs`` / ``open_dialogs`` entries (an ``open_sessions`` row left behind
+    ``unmaterialized_runs`` / ``open_prompts`` entries (an ``open_sessions`` row left behind
     would have the reaper write a fresh ``session.ended`` for a session whose events are
     gone), and the ``_ingested`` ledger rows of the removed files *paths*.
     """
@@ -93,7 +93,7 @@ def delete_sessions(
         removed += len(row)
         conn.execute(f"DELETE FROM sealed_sessions WHERE session_id IN ({marks})", part)
         conn.execute(f"DELETE FROM open_sessions WHERE session_id IN ({marks})", part)
-        conn.execute(f"DELETE FROM open_dialogs WHERE session_id IN ({marks})", part)
+        conn.execute(f"DELETE FROM open_prompts WHERE session_id IN ({marks})", part)
     for part in _chunks(sorted(set(paths))):
         marks = ",".join("?" * len(part))
         conn.execute(f"DELETE FROM _ingested WHERE path IN ({marks})", part)

@@ -258,7 +258,7 @@ def _app_with_handlers() -> FastAPI:
 
 def test_a_malformed_request_is_the_request_not_valid_problem() -> None:
     response = TestClient(_app_with_handlers()).post(
-        "/api/dialogs/00000000-0000-4000-8000-000000000000/respond", json={"choice": "first"}
+        "/api/prompts/00000000-0000-4000-8000-000000000000/answer", json={"choice": "first"}
     )
     assert response.status_code == 422
     assert response.headers["content-type"].startswith("application/problem+json")
@@ -272,7 +272,7 @@ def test_a_malformed_request_is_the_request_not_valid_problem() -> None:
     ("path", "body", "pointer"),
     [
         ("/api/runs", {"station_id": "x"}, "#/station_id"),
-        ("/api/dialogs/00000000-0000-4000-8000-000000000000/respond", {"bogus": 1}, "#/bogus"),
+        ("/api/prompts/00000000-0000-4000-8000-000000000000/answer", {"bogus": 1}, "#/bogus"),
         ("/api/save/station/x", {"content": {}, "bogus": 1}, "#/bogus"),
     ],
 )
@@ -392,7 +392,7 @@ def test_a_bad_query_parameter_is_named() -> None:
     assert response.json()["detail"] == f"limit: {error['detail']}"
     body_error = (
         TestClient(_app_with_handlers())
-        .post("/api/dialogs/00000000-0000-4000-8000-000000000000/respond", json={"choice": "x"})
+        .post("/api/prompts/00000000-0000-4000-8000-000000000000/answer", json={"choice": "x"})
         .json()["errors"]
     )
     assert body_error[0]["pointer"] == "#/choice"

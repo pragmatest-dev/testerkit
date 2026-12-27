@@ -112,5 +112,5 @@ class TestSerialization:
 
 def test_event_schema_versions_are_baseline():
     # Events carries two coordinates: both are at 0.2.
-    assert EVENT_LOG_SCHEMA_VERSION == "0.2"  # storage envelope
-    assert EVENT_CATALOG_VERSION == "0.2"  # payload catalog
+    assert EVENT_LOG_SCHEMA_VERSION == "0.3"  # storage envelope
+    assert EVENT_CATALOG_VERSION == "0.3"  # payload catalog

@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 from rich.console import Console
 
-from testerkit.data.events import DialogAnswer
+from testerkit.data.events import PromptAnswer
 from testerkit.execution.site_console import (
     ProgressBoard,
     PromptDesk,
@@ -22,7 +22,7 @@ from testerkit.execution.site_console import (
 from testerkit.execution.site_runner import SiteResult, SiteRunner, _pieces
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts.core import _tty_handler
-from testerkit.prompts.relay import OpenDialog
+from testerkit.prompts.relay import OpenPrompt
 from tests.high_fds import descriptors_past_1024
 
 
@@ -71,28 +71,28 @@ class TestProgressBoard:
         assert right.startswith("right") and "1/3" in right and "0 failed" in right
 
 
-def _dialog(title: str, message: str) -> OpenDialog:
-    return OpenDialog(id=uuid4(), type="confirm", title=title, message=message, session_id="s")
+def _prompt(title: str, message: str) -> OpenPrompt:
+    return OpenPrompt(id=uuid4(), type="confirm", title=title, message=message, session_id="s")
 
 
 class TestPromptDesk:
-    def _desk(self, dialogs, answers):
+    def _desk(self, prompts, answers):
         asked: list[tuple[str, str]] = []
-        offered: list[tuple[OpenDialog, DialogAnswer]] = []
+        offered: list[tuple[OpenPrompt, PromptAnswer]] = []
         events: list[str] = []
 
-        def ask(dialog, label, is_open):
-            asked.append((label, dialog.message))
+        def ask(prompt, label, is_open):
+            asked.append((label, prompt.message))
             events.append("ask")
             return answers.pop(0)
 
-        def offer(dialog, answer):
-            offered.append((dialog, answer))
-            dialogs.remove(dialog)  # the worker takes it and records the response
+        def offer(prompt, answer):
+            offered.append((prompt, answer))
+            prompts.remove(prompt)  # the worker takes it and records the response
 
         desk = PromptDesk(
             {"Site left": "left", "Site 1": "1"},
-            lambda: list(dialogs),
+            lambda: list(prompts),
             ask,
             offer,
             pause=lambda: events.append("pause"),
@@ -101,7 +101,7 @@ class TestPromptDesk:
         )
         return desk, asked, offered, events
 
-    def _run(self, desk, dialogs, until):
+    def _run(self, desk, prompts, until):
         desk.start()
         deadline = 200
         while not until() and deadline:
@@ -110,30 +110,30 @@ class TestPromptDesk:
         desk.stop()
 
     def test_questions_queue_oldest_first_each_labelled_with_its_site(self):
-        dialogs = [
-            _dialog("Site 1", "Connect the probe?"),
-            _dialog("Site left", "Clamp the board?"),
-            _dialog("Something else", "Not a site's"),
+        prompts = [
+            _prompt("Site 1", "Connect the probe?"),
+            _prompt("Site left", "Clamp the board?"),
+            _prompt("Something else", "Not a site's"),
         ]
         desk, asked, offered, events = self._desk(
-            dialogs, [DialogAnswer(confirmed=True), DialogAnswer(confirmed=True)]
+            prompts, [PromptAnswer(confirmed=True), PromptAnswer(confirmed=True)]
         )
-        self._run(desk, dialogs, lambda: len(offered) == 2)
+        self._run(desk, prompts, lambda: len(offered) == 2)
         assert asked == [("1", "Connect the probe?"), ("left", "Clamp the board?")]
         assert [d.message for d, _ in offered] == ["Connect the probe?", "Clamp the board?"]
         # One pause for the queue, one resume once it is empty.
         assert events == ["pause", "ask", "ask", "resume"]
 
     def test_a_question_another_answerer_took_is_dropped_not_offered(self):
-        dialogs = [_dialog("Site left", "Connect?")]
-        desk, asked, offered, _ = self._desk(dialogs, [None])
-        self._run(desk, dialogs, lambda: bool(asked))
+        prompts = [_prompt("Site left", "Connect?")]
+        desk, asked, offered, _ = self._desk(prompts, [None])
+        self._run(desk, prompts, lambda: bool(asked))
         assert asked and offered == []
 
     def test_an_answer_that_does_not_answer_the_question_is_not_offered(self):
-        dialogs = [_dialog("Site left", "Connect?")]
-        desk, asked, offered, _ = self._desk(dialogs, [DialogAnswer(value="x")])
-        self._run(desk, dialogs, lambda: bool(asked))
+        prompts = [_prompt("Site left", "Connect?")]
+        desk, asked, offered, _ = self._desk(prompts, [PromptAnswer(value="x")])
+        self._run(desk, prompts, lambda: bool(asked))
         assert offered == []
 
 
@@ -202,16 +202,16 @@ class TestFailureSection:
 
 
 def test_an_answered_question_is_logged_one_line():
-    dialogs = [_dialog("Site left", "Connect the probe?")]
+    prompts = [_prompt("Site left", "Connect the probe?")]
     logged: list[str] = []
 
-    def offer(dialog, answer):
-        dialogs.remove(dialog)
+    def offer(prompt, answer):
+        prompts.remove(prompt)
 
     desk = PromptDesk(
         {"Site left": "left"},
-        lambda: list(dialogs),
-        lambda d, label, is_open: DialogAnswer(confirmed=True),
+        lambda: list(prompts),
+        lambda d, label, is_open: PromptAnswer(confirmed=True),
         offer,
         log=logged.append,
         poll_seconds=0.01,
@@ -240,23 +240,23 @@ def test_the_live_block_is_transient_and_the_final_block_stays():
 
 
 def test_an_ask_that_raises_is_logged_the_block_resumes_and_the_desk_goes_on():
-    dialogs = [_dialog("Site left", "First?"), _dialog("Site left", "Second?")]
+    prompts = [_prompt("Site left", "First?"), _prompt("Site left", "Second?")]
     logged: list[str] = []
     events: list[str] = []
     offered: list[str] = []
 
-    def ask(dialog, label, is_open):
-        if dialog.message == "First?":
+    def ask(prompt, label, is_open):
+        if prompt.message == "First?":
             raise EOFError("stdin closed")
-        return DialogAnswer(confirmed=True)
+        return PromptAnswer(confirmed=True)
 
-    def offer(dialog, answer):
-        offered.append(dialog.message)
-        dialogs.remove(dialog)
+    def offer(prompt, answer):
+        offered.append(prompt.message)
+        prompts.remove(prompt)
 
     desk = PromptDesk(
         {"Site left": "left"},
-        lambda: list(dialogs),
+        lambda: list(prompts),
         ask,
         offer,
         pause=lambda: events.append("pause"),
@@ -271,9 +271,9 @@ def test_an_ask_that_raises_is_logged_the_block_resumes_and_the_desk_goes_on():
         threading.Event().wait(0.01)
     desk.stop()
     assert offered == ["Second?"]
-    assert any("EOFError" in line and "testerkit dialogs" in line for line in logged)
+    assert any("EOFError" in line and "testerkit prompts" in line for line in logged)
     assert events[:3] == ["pause", "resume", "pause"]
-    assert [d.message for d in dialogs] == ["First?"]  # still open for the UI / CLI
+    assert [d.message for d in prompts] == ["First?"]  # still open for the UI / CLI
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX only waits on the pipe")

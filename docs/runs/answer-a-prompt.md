@@ -41,7 +41,7 @@ testerkit serve
 In another terminal, also in the project folder, list the open questions:
 
 ```text
-$ testerkit dialogs list
+$ testerkit prompts list
 ec8382d4-ffdc-41e4-905e-3ab92dcda516  [choice] Select: What colour is the status LED? (step led)
     0: green
     1: amber
@@ -53,10 +53,10 @@ ec8382d4-ffdc-41e4-905e-3ab92dcda516  [choice] Select: What colour is the status
 Answer with the start of the ID:
 
 ```bash
-testerkit dialogs answer ec83 --choice 0
+testerkit prompts answer ec83 --choice 0
 ```
 
-**This command counts choices from 0,** and the terminal of the run counts from 1. Take the number from `dialogs list`: `--choice 1` answers "amber" here.
+**This command counts choices from 0,** and the terminal of the run counts from 1. Take the number from `prompts list`: `--choice 1` answers "amber" here.
 
 | Prompt type | Option |
 |---|---|
@@ -68,14 +68,14 @@ testerkit dialogs answer ec83 --choice 0
 An answer that doesn't fit is refused:
 
 ```text
-Error: This is a choice question: answer with a choice index from 0 to 2.
+Error: This is a choice prompt: answer with a choice index from 0 to 2.
 ```
 
 A run without a keyboard, such as one started by a script, prints the full ID of its question in its output.
 
 ## AI assistant
 
-An assistant that is [connected to TesterKit](../ai-agents/connect-an-agent.md) can read the open questions of the project and pass on your answer, with the tool `testerkit_dialogs`.
+An assistant that is [connected to TesterKit](../ai-agents/connect-an-agent.md) can read the open questions of the project and pass on your answer, with the tool `testerkit_prompts`.
 
 An answer that the assistant declares as its own is accepted only when [mock instruments](../stations/mocks.md) are switched on for the whole run. Otherwise the question stays open for you. A mock takes the place of a driver and returns preset values. See [Agent runs](../ai-agents/agent-runs.md).
 
@@ -84,10 +84,10 @@ An answer that the assistant declares as its own is accepted only when [mock ins
 The first valid answer counts, wherever it comes from. The run decides which one that is, so the command reports only that your answer was sent:
 
 ```text
-Answer offered. The run takes the first valid one; `testerkit dialogs list` shows if it closed.
+Answer offered. The run takes the first valid one; `testerkit prompts list` shows if it closed.
 ```
 
-An answer to a closed question gets `No open question has that id`.
+An answer to a closed question gets `No open prompt has that id`.
 
 The run's terminal shows that the answer came from another place:
 
@@ -100,4 +100,4 @@ The run's terminal shows that the answer came from another place:
 - [Prompts](../tests/prompts.md): prompt types, judged answers and time limits.
 - [Automatic answers](../tests/automatic-answers.md): run without an operator.
 - [Stop a run](stop-a-run.md): what happens after a cancel.
-- [Command line](../reference/cli.md): every option of `testerkit dialogs`.
+- [Command line](../reference/cli.md): every option of `testerkit prompts`.

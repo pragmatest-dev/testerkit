@@ -1,4 +1,4 @@
-"""Dialog components for operator interactions: the project's open questions, read from the
+"""Prompt components for operator interactions: the project's open questions, read from the
 event log, answered by offering an answer (Y218 (107))."""
 
 import threading
@@ -11,17 +11,17 @@ from nicegui import ui
 from testerkit.api.runner import served_project_root
 from testerkit.data.data_dir import project_data_dir
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import DialogAnswer
+from testerkit.data.events import PromptAnswer
 from testerkit.prompts.relay import (
-    OpenDialog,
-    OpenDialogs,
+    OpenPrompt,
+    OpenPrompts,
     offer_answer,
     parse_number_text,
-    watch_open_dialogs,
+    watch_open_prompts,
 )
 
 _watch_lock = threading.Lock()  # guards the fields below; never held across slow work
-_watched: OpenDialogs | None = None
+_watched: OpenPrompts | None = None
 _store: EventStore | None = None  # the event log the subscription (and every offer) uses
 _unsubscribe: Callable[[], None] | None = None
 _failure: tuple[float, str] | None = None  # when the last attempt failed, and why
@@ -53,10 +53,10 @@ def _connect(generation: int) -> None:
     """
     global _watched, _store, _unsubscribe, _failure, _connecting
     failure = "the attempt to open the prompts ended without an answer"
-    opened: tuple[OpenDialogs, EventStore, Callable[[], None]] | None = None
+    opened: tuple[OpenPrompts, EventStore, Callable[[], None]] | None = None
     try:
         store = EventStore.get_shared(project_data_dir(served_project_root()))
-        watched, unsubscribe = watch_open_dialogs(store)
+        watched, unsubscribe = watch_open_prompts(store)
         opened = (watched, store, unsubscribe)
     except Exception as exc:  # noqa: BLE001 - the page must survive any failure here
         failure = _first_line(exc)
@@ -76,7 +76,7 @@ def _connect(generation: int) -> None:
             opened[2]()
 
 
-def _subscribe() -> tuple[OpenDialogs, EventStore] | None:
+def _subscribe() -> tuple[OpenPrompts, EventStore] | None:
     """The subscription to the served project's event log and the log it reads, or ``None``
     while it is still opening.
 
@@ -111,7 +111,7 @@ def _subscribe() -> tuple[OpenDialogs, EventStore] | None:
     return None
 
 
-def reset_open_dialogs() -> None:
+def reset_open_prompts() -> None:
     """Drop the subscription (and a remembered failure); the next read opens a new one."""
     global _watched, _store, _unsubscribe, _failure, _connecting, _generation
     with _watch_lock:
@@ -130,9 +130,9 @@ def prompts_ready() -> bool:
         return _watched is not None
 
 
-def get_open_dialogs(
+def get_open_prompts(
     *, session_id: str | None = None, run_id: str | None = None
-) -> list[OpenDialog]:
+) -> list[OpenPrompt]:
     """The project's open questions, from one subscription this process keeps on the event
     log of the project it serves. Empty for the moment the subscription takes to open.
 
@@ -144,8 +144,8 @@ def get_open_dialogs(
     return subscription[0].open(session_id=session_id, run_id=run_id) if subscription else []
 
 
-def create_dialog_container(session_id: str | None = None) -> Callable[[str], None]:
-    """Create a container for operator dialogs.
+def create_prompt_container(session_id: str | None = None) -> Callable[[str], None]:
+    """Create a container for operator prompts.
 
     This sets up a timer that reads the open questions and displays the first one waiting.
     An answer is offered on the event log; the asking run takes it.
@@ -157,73 +157,73 @@ def create_dialog_container(session_id: str | None = None) -> Callable[[str], No
     waiting.
     """
 
-    dialog_container = ui.column().classes("hidden")
+    prompt_container = ui.column().classes("hidden")
     state: dict[str, Any] = {
-        "current_dialog_id": None,
+        "current_prompt_id": None,
         "wanted_id": None,
         "choice": None,
         "input": "",
     }
     offered: dict[str, float] = {}
 
-    def pending() -> list[OpenDialog]:
+    def pending() -> list[OpenPrompt]:
         now = time.monotonic()
-        for dialog_id in [k for k, at in offered.items() if now - at > _OFFERED_HIDE_SECONDS]:
-            del offered[dialog_id]
+        for prompt_id in [k for k, at in offered.items() if now - at > _OFFERED_HIDE_SECONDS]:
+            del offered[prompt_id]
         try:
-            dialogs = get_open_dialogs(session_id=session_id)
+            prompts = get_open_prompts(session_id=session_id)
         except PromptsUnavailableError:
             return []  # the bell says so; the page itself carries on
-        return [d for d in dialogs if str(d.id) not in offered]
+        return [d for d in prompts if str(d.id) not in offered]
 
-    def reopen(dialog_id: str) -> None:
-        state["wanted_id"] = dialog_id
-        state["current_dialog_id"] = None  # the next poll draws it again
+    def reopen(prompt_id: str) -> None:
+        state["wanted_id"] = prompt_id
+        state["current_prompt_id"] = None  # the next poll draws it again
 
-    def offer(dialog: OpenDialog, answer: DialogAnswer) -> None:
+    def offer(prompt: OpenPrompt, answer: PromptAnswer) -> None:
         try:
             subscription = _subscribe()  # the log the question came from
             if subscription is None:
                 raise PromptsUnavailableError("the prompts are still starting; try again")
-            offer_answer(subscription[1], dialog, answer)
+            offer_answer(subscription[1], prompt, answer)
         except (OSError, RuntimeError) as exc:  # PromptsUnavailableError is a RuntimeError
             ui.notify(f"The answer could not be sent: {_first_line(exc)}", type="negative")
             return
-        offered[str(dialog.id)] = time.monotonic()
+        offered[str(prompt.id)] = time.monotonic()
 
-    def check_dialogs():
-        dialogs = pending()
-        # The dialog an operator asked for (the Answer button), else the first waiting.
-        dialog = next((d for d in dialogs if str(d.id) == state["wanted_id"]), None) or (
-            dialogs[0] if dialogs else None
+    def check_prompts():
+        prompts = pending()
+        # The prompt an operator asked for (the Answer button), else the first waiting.
+        prompt = next((d for d in prompts if str(d.id) == state["wanted_id"]), None) or (
+            prompts[0] if prompts else None
         )
-        if dialog is None or str(dialog.id) != state["wanted_id"]:
+        if prompt is None or str(prompt.id) != state["wanted_id"]:
             state["wanted_id"] = None
 
-        if dialog and str(dialog.id) != state["current_dialog_id"]:
-            state["current_dialog_id"] = str(dialog.id)
+        if prompt and str(prompt.id) != state["current_prompt_id"]:
+            state["current_prompt_id"] = str(prompt.id)
             state["choice"] = None  # nothing selected until the operator picks
             state["input"] = ""
-            dialog_container.classes(remove="hidden")
-            dialog_container.clear()
+            prompt_container.classes(remove="hidden")
+            prompt_container.clear()
 
-            with dialog_container:
+            with prompt_container:
                 with ui.dialog(value=True) as modal:
                     with ui.card().classes("w-96"):
                         with ui.card_section():
-                            ui.label(dialog.title).classes("text-lg font-semibold")
+                            ui.label(prompt.title).classes("text-lg font-semibold")
 
                         with ui.card_section():
-                            ui.label(dialog.message).classes(
+                            ui.label(prompt.message).classes(
                                 "text-slate-600 mb-4 whitespace-pre-wrap"
                             )
 
-                            # Dialog-specific content
-                            if dialog.type == "confirm":
+                            # The part that depends on the type
+                            if prompt.type == "confirm":
                                 pass  # Just buttons
 
-                            elif dialog.type == "choice":
-                                choices = dialog.choices or []
+                            elif prompt.type == "choice":
+                                choices = prompt.choices or []
                                 options = {i: choice for i, choice in enumerate(choices)}
                                 ui.radio(
                                     options=options,
@@ -231,12 +231,12 @@ def create_dialog_container(session_id: str | None = None) -> Callable[[str], No
                                     on_change=lambda e: state.update({"choice": e.value}),
                                 ).classes("w-full")
 
-                            elif dialog.type == "input":
-                                if dialog.suggestions:
+                            elif prompt.type in ("text", "number"):
+                                if prompt.suggestions:
                                     # Recent values as an editable dropdown: pick one or type
                                     # a new one (typed text counts without pressing Enter).
                                     select = ui.select(
-                                        options=dialog.suggestions,
+                                        options=prompt.suggestions,
                                         value=None,
                                         with_input=True,
                                         new_value_mode="add-unique",
@@ -249,52 +249,50 @@ def create_dialog_container(session_id: str | None = None) -> Callable[[str], No
                                     )
                                 else:
                                     ui.input(
-                                        placeholder=(
-                                            "A number" if dialog.input_type == "number" else ""
-                                        ),
+                                        placeholder=("A number" if prompt.type == "number" else ""),
                                         value=state["input"],
                                         on_change=lambda e: state.update({"input": e.value}),
                                     ).classes("w-full")
 
                         with ui.card_actions().classes("justify-end gap-2"):
-                            # Capture dialog in closure
-                            captured_dialog = dialog
+                            # Capture prompt in closure
+                            captured_prompt = prompt
 
                             def close() -> None:
                                 modal.close()
-                                state["current_dialog_id"] = None
-                                dialog_container.classes(add="hidden")
+                                state["current_prompt_id"] = None
+                                prompt_container.classes(add="hidden")
 
                             def respond_cancel():
-                                offer(captured_dialog, DialogAnswer(cancelled=True))
+                                offer(captured_prompt, PromptAnswer(cancelled=True))
                                 close()
 
                             def respond_confirm():
-                                answer = DialogAnswer(confirmed=True)
-                                if captured_dialog.type == "choice":
+                                answer = PromptAnswer(confirmed=True)
+                                if captured_prompt.type == "choice":
                                     answer.choice = state["choice"]
                                     if answer.choice is None:
                                         ui.notify("Pick an answer.", type="warning")
                                         return
-                                elif captured_dialog.type == "input":
+                                elif captured_prompt.type in ("text", "number"):
                                     answer.value = state["input"]
-                                    if captured_dialog.input_type == "number" and (
+                                    if captured_prompt.type == "number" and (
                                         parse_number_text(state["input"]) is None
                                     ):
                                         ui.notify("Enter a number.", type="warning")
                                         return
-                                offer(captured_dialog, answer)
+                                offer(captured_prompt, answer)
                                 close()
 
                             ui.button("Cancel", on_click=respond_cancel).props("flat")
                             ui.button(
-                                "Confirm" if dialog.type == "confirm" else "OK",
+                                "Confirm" if prompt.type == "confirm" else "OK",
                                 on_click=respond_confirm,
                             ).props("color=primary")
 
-        elif not dialog and state["current_dialog_id"]:
-            state["current_dialog_id"] = None
-            dialog_container.classes(add="hidden")
+        elif not prompt and state["current_prompt_id"]:
+            state["current_prompt_id"] = None
+            prompt_container.classes(add="hidden")
 
-    ui.timer(0.5, check_dialogs)
+    ui.timer(0.5, check_prompts)
     return reopen

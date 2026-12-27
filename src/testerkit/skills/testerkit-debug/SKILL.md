@@ -139,15 +139,15 @@ yet label which printed row is a retry attempt — filter `StepsQuery` by
 
 The test is blocked on an operator `prompt` with no way to resolve it:
 `TESTERKIT_AUTO_CONFIRM` unset and nobody answering — it waits on the keyboard
-or for an answer offered from the operator UI, `testerkit dialogs answer` or
-`testerkit_dialogs`. A run with no terminal prints one line naming the question
-and `testerkit dialogs answer <id> ...`, then waits. Under `CI` a prompt with no
+or for an answer offered from the operator UI, `testerkit prompts answer` or
+`testerkit_prompts`. A run with no terminal prints one line naming the question
+and `testerkit prompts answer <id> ...`, then waits. Under `CI` a prompt with no
 `timeout_seconds` stops the whole run (like a timeout) with a message naming
 `TESTERKIT_AUTO_CONFIRM` instead. Fix: pass `--auto-confirm` in CI (every non-confirm prompt
 needs a stand-in answer, else a `ConfigError` names the step), or answer it:
-`testerkit dialogs list` shows every open question. A run you started with
-`testerkit_run` asks through `testerkit_dialogs`: list the open questions, relay each
-to the user, respond with their answer. A `timeout_seconds` on
+`testerkit prompts list` shows every open question. A run you started with
+`testerkit_run` asks through `testerkit_prompts`: list the open questions, relay each
+to the user, answer with what they said. A `timeout_seconds` on
 the prompt ends the run `TERMINATED` instead of hanging forever — see
 `testerkit-interactive`.
 

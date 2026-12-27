@@ -74,8 +74,8 @@ checks them (Y279).
 | input | A value that the run records as given | | Y53, #234 |
 | low, high | The ends of a limit, band condition or range | min and max, lower and upper | Y22, Y24 |
 | policy | One thing a phase asks of a run | requirement, rule | Y260, Y270, #285 |
-| prompt | A question to the operator | dialog | Y274, #228 |
-| answer | The reply to a prompt | respond | Y274, #228 |
+| prompt | A question to the operator | dialog | Y274 |
+| answer | The reply to a prompt | respond | Y274 |
 | auto answer | An answer that TesterKit gives by itself | auto-confirm, stand-in | Y275, #227 |
 | stop | To end a run before it is finished | cancel, unless it closes a form without saving | Y276, #241 |
 

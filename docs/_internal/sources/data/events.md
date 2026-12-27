@@ -9,7 +9,7 @@ Code:
 - src/testerkit/instruments/pool.py
 - src/testerkit/instruments/route_manager.py
 - src/testerkit/execution/site_runner.py
-- src/testerkit/execution/dialog_events.py
+- src/testerkit/execution/prompt_events.py
 - examples/08-waveform-evidence
 Decisions: project record: events are the source of truth for runs. No decision row.
 Claims:

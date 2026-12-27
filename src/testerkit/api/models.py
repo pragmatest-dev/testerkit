@@ -196,8 +196,8 @@ class ActiveRun(RunStatus):
     station_definition: str | None = None
 
 
-class DialogRespondRequest(BaseModel):
-    """Request body for responding to a dialog."""
+class PromptAnswerRequest(BaseModel):
+    """Request body for answering a prompt."""
 
     model_config = ConfigDict(extra="forbid")
 

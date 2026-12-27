@@ -33,7 +33,10 @@ import duckdb
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from testerkit.data import _index_epoch
+from testerkit.data import (
+    _index_epoch,
+    old_names,  # noqa: F401  (registers how 0.2 event files are read)
+)
 from testerkit.data._daemon_lifecycle import _installed_version
 from testerkit.data._duckdb_flight_server import (
     BatchDisposition,
@@ -271,7 +274,7 @@ def _many(cur: duckdb.DuckDBPyConnection, sql: str, rows: list[list[Any]]) -> No
 
 def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> None:
     """Fold one inserted batch into ``open_sessions`` / ``sealed_sessions`` /
-    ``unmaterialized_runs`` / ``open_dialogs``. Cost follows the batch, never the history."""
+    ``unmaterialized_runs`` / ``open_prompts``. Cost follows the batch, never the history."""
     if table.num_rows == 0:
         return
     ets = table.column("event_type")
@@ -344,29 +347,29 @@ def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> 
     if materialized:
         _many(cur, "DELETE FROM unmaterialized_runs WHERE run_id = ?", [[r] for r in materialized])
 
-    _maintain_open_dialogs(cur, table)
+    _maintain_open_prompts(cur, table)
 
 
-def _maintain_open_dialogs(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> None:
-    """Fold one batch into ``open_dialogs``: add each ``dialog.opened`` that is not already
+def _maintain_open_prompts(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> None:
+    """Fold one batch into ``open_prompts``: add each ``prompt.opened`` that is not already
     answered or ended (judged against the whole log, so an out-of-order arrival is still
-    right), then drop the dialogs this batch answers or whose run / session it ends."""
+    right), then drop the prompts this batch answers or whose run / session it ends."""
     ets = table.column("event_type")
 
     def _rows(event_type: str, *cols: str) -> list[tuple[Any, ...]]:
         sel = table.filter(pc.equal(ets, event_type)).select(list(cols))  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
         return list(zip(*(sel.column(c).to_pylist() for c in cols), strict=True))
 
-    opened = _rows("dialog.opened", "id", "dialog_id", "session_id", "run_id")
+    opened = _rows("prompt.opened", "id", "prompt_id", "session_id", "run_id")
     if opened:
-        dialog_ids = [d for _, d, _, _ in opened if d]
+        prompt_ids = [d for _, d, _, _ in opened if d]
         run_ids = [r for _, _, _, r in opened if r]
         session_ids = [s for _, _, s, _ in opened if s]
         answered = _members(
             cur,
-            "SELECT dialog_id FROM events WHERE event_type = 'dialog.responded' "
-            "AND dialog_id IN ({ph})",
-            dialog_ids,
+            "SELECT prompt_id FROM events WHERE event_type = 'prompt.answered' "
+            "AND prompt_id IN ({ph})",
+            prompt_ids,
         )
         run_ended = _members(
             cur,
@@ -381,7 +384,7 @@ def _maintain_open_dialogs(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> N
         )
         _many(
             cur,
-            "INSERT INTO open_dialogs VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            "INSERT INTO open_prompts VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
             [
                 [i, d, s, r]
                 for i, d, s, r in opened
@@ -390,17 +393,17 @@ def _maintain_open_dialogs(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> N
         )
     _many(
         cur,
-        "DELETE FROM open_dialogs WHERE dialog_id = ?",
-        [[d] for (d,) in _rows("dialog.responded", "dialog_id") if d],
+        "DELETE FROM open_prompts WHERE prompt_id = ?",
+        [[d] for (d,) in _rows("prompt.answered", "prompt_id") if d],
     )
     _many(
         cur,
-        "DELETE FROM open_dialogs WHERE run_id = ?",
+        "DELETE FROM open_prompts WHERE run_id = ?",
         [[r] for (r,) in _rows("run.ended", "run_id") if r],
     )
     _many(
         cur,
-        "DELETE FROM open_dialogs WHERE session_id = ?",
+        "DELETE FROM open_prompts WHERE session_id = ?",
         [[x] for (x,) in _rows("session.ended", "session_id") if x],
     )
 
@@ -630,12 +633,12 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
     """)
     conn.execute("CREATE TABLE IF NOT EXISTS sealed_sessions (session_id VARCHAR PRIMARY KEY)")
     conn.execute("CREATE TABLE IF NOT EXISTS unmaterialized_runs (run_id VARCHAR PRIMARY KEY)")
-    #   open_dialogs        — a dialog.opened with no dialog.responded, whose run and
+    #   open_prompts        — a prompt.opened with no prompt.answered, whose run and
     #                         session have not ended. ``id`` is the opened event's id.
     conn.execute("""
-        CREATE TABLE IF NOT EXISTS open_dialogs (
+        CREATE TABLE IF NOT EXISTS open_prompts (
             id VARCHAR PRIMARY KEY,
-            dialog_id VARCHAR,
+            prompt_id VARCHAR,
             session_id VARCHAR,
             run_id VARCHAR
         )
@@ -872,7 +875,7 @@ def _read_event_file(
     # versions quarantine, keeping the ingest thread alive.
     try:
         meta = table.schema.metadata
-        dispatch(SchemaStore.EVENTS_ENVELOPE, stamp_from_arrow_metadata(meta))
+        adapt = dispatch(SchemaStore.EVENTS_ENVELOPE, stamp_from_arrow_metadata(meta))
         dispatch(
             SchemaStore.EVENT_CATALOG,
             stamp_from_arrow_metadata(meta, key=EVENT_CATALOG_VERSION_KEY),
@@ -887,11 +890,10 @@ def _read_event_file(
         return None
 
     try:
-        return table.select(_EVENT_COLUMNS_FROM_IPC)
-    except (KeyError, pa.ArrowInvalid) as exc:
+        return adapt(table).select(_EVENT_COLUMNS_FROM_IPC)
+    except (KeyError, ValueError, pa.ArrowInvalid) as exc:
         warnings.warn(f"Skipping bad schema in {fpath.name}: {exc}", stacklevel=2)
         _mark("quarantined", str(exc))
-        return
         return None
 
 

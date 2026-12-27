@@ -155,11 +155,11 @@ def bench(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Bench]:
             )
 
             def asked() -> dict[str, Any] | None:
-                dialogs = http.get("/api/dialogs", params={"run_id": debug}).json()["dialogs"]
-                return dialogs[0] if dialogs else None
+                prompts = http.get("/api/prompts", params={"run_id": debug}).json()["prompts"]
+                return prompts[0] if prompts else None
 
             question = wait_until(asked, timeout=60, interval=0.1, what="the operator question")
-            offered = http.post(f"/api/dialogs/{question['id']}/respond", json={"confirmed": True})
+            offered = http.post(f"/api/prompts/{question['id']}/answer", json={"confirmed": True})
             assert offered.status_code == 200, offered.text
             _ended(http, debug)
             _ended(http, sites)
@@ -172,7 +172,7 @@ def bench(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Bench]:
 def test_an_operator_station_sees_the_question_and_its_answer_moves_the_run(bench: _Bench) -> None:
     assert (bench.question["type"], bench.question["step_name"]) == ("confirm", "connect_uut")
     assert bench.question["message"] == "Connect the UUT."
-    assert bench.get("/dialogs", run_id=bench.debug)["dialogs"] == []
+    assert bench.get("/prompts", run_id=bench.debug)["prompts"] == []
 
 
 def test_a_ci_script_learns_the_outcome_and_why_the_run_stopped(bench: _Bench) -> None:

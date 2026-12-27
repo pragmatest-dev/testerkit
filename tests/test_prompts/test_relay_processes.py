@@ -24,12 +24,12 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from testerkit.api.models import DialogRespondRequest
+from testerkit.api.models import PromptAnswerRequest
 from testerkit.cli import main
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import DialogAnswer
-from testerkit.mcp.tools import dialogs_tool
-from testerkit.prompts.relay import OpenDialog, offer_answer, open_dialogs
+from testerkit.data.events import PromptAnswer
+from testerkit.mcp.tools import prompts_tool
+from testerkit.prompts.relay import OpenPrompt, offer_answer, open_prompts
 from tests.polling import wait_until
 from tests.test_execution.test_sequence_run import INI
 
@@ -110,11 +110,11 @@ def _args(phase: str = "production", *extra: str) -> tuple[str, ...]:
     return (f"--test-phase={phase}", f"--uut-serial=SN-{uuid.uuid4().hex[:12]}", *extra)
 
 
-def _open_question(session_id: str, message: str, timeout: float = 60) -> OpenDialog:
+def _open_question(session_id: str, message: str, timeout: float = 60) -> OpenPrompt:
     store = EventStore.get_shared()
     return wait_until(
         lambda: next(
-            (d for d in open_dialogs(store, session_id=session_id) if d.message == message), None
+            (d for d in open_prompts(store, session_id=session_id) if d.message == message), None
         ),
         timeout=timeout,
         interval=0.05,
@@ -142,7 +142,7 @@ def _events_now(session_id: str, event_type: str) -> list[Any]:
 
 
 def _closed(session_id: str) -> bool | None:
-    return not open_dialogs(EventStore.get_shared(), session_id=session_id) or None
+    return not open_prompts(EventStore.get_shared(), session_id=session_id) or None
 
 
 @pytest.mark.usefixtures("prompts_may_wait")
@@ -174,14 +174,14 @@ def test_a_run_asks_and_cli_mcp_and_ui_answer_it_from_other_processes(
     )
     run = _Run(project, *_args())
     try:
-        dialog = _open_question(session, f"Read lux {tag}")
-        assert (dialog.type, dialog.input_type) == ("input", "number")
-        assert str(dialog.id) in CliRunner().invoke(main, ["dialogs", "list"]).output
+        prompt = _open_question(session, f"Read lux {tag}")
+        assert (prompt.type, prompt.input_type) == ("number", "number")
+        assert str(prompt.id) in CliRunner().invoke(main, ["prompts", "list"]).output
         answered = CliRunner().invoke(
-            main, ["dialogs", "answer", str(dialog.id)[:8], "--value", "42.5"]
+            main, ["prompts", "answer", str(prompt.id)[:8], "--value", "42.5"]
         )
         assert answered.exit_code == 0, answered.output
-        responded = _events(session, "dialog.responded")
+        responded = _events(session, "prompt.answered")
         assert (responded[0]["response_type"], responded[0]["value"]) == ("answered", "42.5")
         observation = wait_until(
             lambda: next(
@@ -196,18 +196,18 @@ def test_a_run_asks_and_cli_mcp_and_ui_answer_it_from_other_processes(
         )
         assert observation["source_method"] == "operator"
 
-        dialog = _open_question(session, f"Read temperature {tag}")
-        assert dialog.agent_answers_allowed is False
-        ack = dialogs_tool(
-            "respond", str(dialog.id), answer=DialogRespondRequest(value="7", answered_by="agent")
+        prompt = _open_question(session, f"Read temperature {tag}")
+        assert prompt.agent_answers_allowed is False
+        ack = prompts_tool(
+            "answer", str(prompt.id), answer=PromptAnswerRequest(value="7", answered_by="agent")
         )
         assert ack == {"status": "offered"}
-        offered = _events(session, "dialog.answer_offered", want=2)
+        offered = _events(session, "prompt.answer_offered", want=2)
         assert [o["answered_by"] for o in offered] == ["operator", "agent"]  # the CLI's, then this
-        offer_answer(EventStore.get_shared(), dialog, DialogAnswer(value="9"))
+        offer_answer(EventStore.get_shared(), prompt, PromptAnswer(value="9"))
 
-        dialog = _open_question(session, f"Read current {tag}")
-        offer_answer(EventStore.get_shared(), dialog, DialogAnswer(value="3"))
+        prompt = _open_question(session, f"Read current {tag}")
+        offer_answer(EventStore.get_shared(), prompt, PromptAnswer(value="3"))
         wait_until(lambda: _closed(session), interval=0.05, what="the answered question to close")
         assert not (project.path / "release").exists()
         assert _events_now(session, "run.ended") == [], "the run is still running"
@@ -216,7 +216,7 @@ def test_a_run_asks_and_cli_mcp_and_ui_answer_it_from_other_processes(
     finally:
         (project.path / "release").write_text("go")
         run.kill()
-    values = {r["value"] for r in _events(session, "dialog.responded", want=3)}
+    values = {r["value"] for r in _events(session, "prompt.answered", want=3)}
     assert values == {"42.5", "9.0", "3.0"}, "the agent's refused 7 was never taken"
 
 
@@ -233,20 +233,20 @@ def test_the_mcp_tool_answers_as_an_agent_where_the_run_allows_it(
     )
     run = _Run(project, *_args("development", "--mock-instruments"))
     try:
-        dialog = _open_question(session, "Read lux")
-        assert dialog.agent_answers_allowed is True
-        listed = dialogs_tool("list", session_id=session)
-        assert [d["id"] for d in listed["dialogs"]] == [str(dialog.id)]
-        ack = dialogs_tool(
-            "respond",
-            str(dialog.id),
-            answer=DialogRespondRequest(value="7", answered_by="agent"),
+        prompt = _open_question(session, "Read lux")
+        assert prompt.agent_answers_allowed is True
+        listed = prompts_tool("list", session_id=session)
+        assert [d["id"] for d in listed["prompts"]] == [str(prompt.id)]
+        ack = prompts_tool(
+            "answer",
+            str(prompt.id),
+            answer=PromptAnswerRequest(value="7", answered_by="agent"),
         )
         assert ack == {"status": "offered"}
         run.finish().assert_outcomes(passed=1)
     finally:
         run.kill()
-    (responded,) = _events(session, "dialog.responded")
+    (responded,) = _events(session, "prompt.answered")
     assert (responded["response_type"], responded["value"]) == ("agent_answered", "7.0")
     observations = [e for e in _events_now(session, "test.observation") if e.get("value") == 7.0]
     assert observations and observations[0]["source_method"] == "agent"
@@ -268,16 +268,16 @@ def test_a_hand_started_run_with_no_terminal_prints_its_question_and_is_answered
             from uuid import uuid4
 
             from testerkit.execution._state import get_current_run_scope
-            from testerkit.execution.dialog_events import emit_dialog_opened
+            from testerkit.execution.prompt_events import emit_prompt_opened
 
             def test_hand_run(context):
                 number("Read lux {tag}")
 
             def test_leaves_a_question_open(context):
-                emit_dialog_opened(
+                emit_prompt_opened(
                     get_current_run_scope(),
-                    dialog_id=uuid4(),
-                    dialog_type="confirm",
+                    prompt_id=uuid4(),
+                    prompt_type="confirm",
                     title="Confirm",
                     message="Never answered {tag}",
                     flush=True,
@@ -293,23 +293,23 @@ def test_a_hand_started_run_with_no_terminal_prints_its_question_and_is_answered
     try:
 
         def asked(message: str) -> dict[str, Any] | None:
-            rows = store.events(event_type="dialog.opened", since=asked_from)
+            rows = store.events(event_type="prompt.opened", since=asked_from)
             return next((e for e in rows if e["message"] == message), None)
 
         first = wait_until(
             lambda: asked(f"Read lux {tag}"), timeout=60, interval=0.05, what="the question"
         )
         session = first["session_id"]
-        dialog = _open_question(session, f"Read lux {tag}")
-        answered = CliRunner().invoke(main, ["dialogs", "answer", str(dialog.id), "--value", "8"])
+        prompt = _open_question(session, f"Read lux {tag}")
+        answered = CliRunner().invoke(main, ["prompts", "answer", str(prompt.id), "--value", "8"])
         assert answered.exit_code == 0, answered.output
         result = run.finish()
     finally:
         run.kill()
     result.assert_outcomes(passed=2, failed=1)
     printed = result.stdout.str()
-    assert f"testerkit dialogs answer {dialog.id}" in printed, "the line shows without -s"
-    responses = {r["response_type"] for r in _events(session, "dialog.responded", want=2)}
+    assert f"testerkit prompts answer {prompt.id}" in printed, "the line shows without -s"
+    responses = {r["response_type"] for r in _events(session, "prompt.answered", want=2)}
     assert responses == {"answered", "timed_out"}
     left_open = wait_until(
         lambda: asked(f"Never answered {tag}"), interval=0.05, what="the left-open question"
@@ -358,7 +358,7 @@ def test_a_run_at_a_real_terminal_shows_its_question_and_takes_typed_answers_wit
         _open_question(session, f"Cover closed? {tag}")
         os.write(master, b"\n")  # typed after the confirm appeared
         wait_until(
-            lambda: len(_events_now(session, "dialog.responded")) >= 2 or None,
+            lambda: len(_events_now(session, "prompt.answered")) >= 2 or None,
             timeout=60,
             what="both",
         )
@@ -429,21 +429,21 @@ def test_every_site_of_a_multi_site_launch_has_its_question_answered(
     )
     try:
         store = EventStore.get_shared()
-        dialogs = wait_until(
-            lambda: len(found := open_dialogs(store, session_id=session_id)) >= 2 and found or None,
+        prompts = wait_until(
+            lambda: len(found := open_prompts(store, session_id=session_id)) >= 2 and found or None,
             timeout=60,
             interval=0.05,
             what="both sites' questions",
         )
-        assert {d.title for d in dialogs} == {"Site left", "Site right"}
-        for dialog in dialogs:
-            offer_answer(store, dialog, DialogAnswer(confirmed=True))
+        assert {d.title for d in prompts} == {"Site left", "Site right"}
+        for prompt in prompts:
+            offer_answer(store, prompt, PromptAnswer(confirmed=True))
         output, _ = proc.communicate(timeout=60)
     finally:
         if proc.poll() is None:
             proc.kill()
     assert proc.returncode == 0, output
-    assert len(_events(session_id, "dialog.responded", want=2)) == 2
+    assert len(_events(session_id, "prompt.answered", want=2)) == 2
 
 
 # CI: a prompt nobody can answer stops the whole run (Y218 (120), (121)).
@@ -503,7 +503,7 @@ def test_in_ci_a_prompt_inside_a_test_stops_the_whole_run(
     (ended,) = _events(session, "run.ended")
     assert ended["outcome"] == "terminated"
     assert "TESTERKIT_AUTO_CONFIRM" in ended["message"]
-    assert _events_now(session, "dialog.opened") == [], "nothing was published, nothing waited"
+    assert _events_now(session, "prompt.opened") == [], "nothing was published, nothing waited"
 
 
 @pytest.mark.parametrize("phase", ["setup", "teardown"])
@@ -567,16 +567,16 @@ def test_the_development_phase_alone_does_not_allow_an_agent_answer(
     )
     run = _Run(project, *_args("development", "--no-mock-instruments"))
     try:
-        dialog = _open_question(session, "Read lux")
-        assert dialog.agent_answers_allowed is False
-        ack = dialogs_tool(
-            "respond", str(dialog.id), answer=DialogRespondRequest(value="7", answered_by="agent")
+        prompt = _open_question(session, "Read lux")
+        assert prompt.agent_answers_allowed is False
+        ack = prompts_tool(
+            "answer", str(prompt.id), answer=PromptAnswerRequest(value="7", answered_by="agent")
         )
         assert ack == {"status": "offered"}
-        _events(session, "dialog.answer_offered", want=1)
-        offer_answer(EventStore.get_shared(), dialog, DialogAnswer(value="9"))
+        _events(session, "prompt.answer_offered", want=1)
+        offer_answer(EventStore.get_shared(), prompt, PromptAnswer(value="9"))
         run.finish().assert_outcomes(passed=1)
     finally:
         run.kill()
-    (responded,) = _events(session, "dialog.responded")
+    (responded,) = _events(session, "prompt.answered")
     assert responded["value"] == "9.0", "the agent's refused 7 was never taken"

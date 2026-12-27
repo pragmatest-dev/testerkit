@@ -58,7 +58,7 @@ See [Steps](../sequences/steps.md).
 | Kind | Meaning |
 |---|---|
 | <a id="action"></a>`action` | A step of code that does something and is not meant to judge. |
-| <a id="prompt"></a>`prompt` | A step that asks the operator: one dialog, optionally judged. |
+| <a id="prompt"></a>`prompt` | A step that asks the operator: one prompt, optionally judged. |
 | <a id="sequence"></a>`sequence` | A step that runs another sequence; it sets only what the callee declares. |
 | <a id="test"></a>`test` | One test step of a sequence. |
 
