@@ -1538,7 +1538,6 @@ class TestHarness:
 
         # Current execution state
         self._current_vector: Vector | None = None
-        self._current_step_index: int = -1
         # 0-based retry counter. Set to 0 for the original execution and
         # incremented per retry inside the harness retry loop. Stamped onto
         # the per-vector TestVector + each MeasurementRecorded event.
@@ -2129,9 +2128,10 @@ class TestHarness:
         self._step_context = self._run_context.child()
 
         # Register with logger and emit event via public API
+        step_index = -1
         if self._logger is not None:
-            self._current_step_index = self._logger.register_step(step)
-            self._logger.emit_step_started(step, self._current_step_index)
+            step_index = self._logger.register_step(step)
+            self._logger.emit_step_started(step, step_index)
 
         # Set contextvar for concurrency-safe resolution
         step_token = push_current_step(step)
@@ -2145,7 +2145,7 @@ class TestHarness:
 
             # Emit StepEnded event via public API
             if self._logger is not None:
-                self._logger.emit_step_ended(step, self._current_step_index)
+                self._logger.emit_step_ended(step, step_index)
 
             reset_current_step(step_token)
             self._step_context = None

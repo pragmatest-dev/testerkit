@@ -537,7 +537,10 @@ class RunScope:
         # Serialize environment eagerly so every event has it
         if environment is not None:
             self.test_run.environment_json = environment.model_dump_json()
-        self._current_step_index: int = -1
+        self._current_step_index: int = -1  # the innermost open step's
+        self._last_step_index: int = -1  # the one given out last
+        # For each open step, the index to go back to when it ends.
+        self._outer_step_index: dict[UUID, int] = {}
         self._step_stack: list[str] = []  # Path components for nested steps
         # Per-step set of measurement names that have been written. Reset in
         # start_step() so each step starts with a clean slate; used by
@@ -805,6 +808,7 @@ class RunScope:
             markers=markers,
             retry=step_retry,
         )
+        self._outer_step_index[step.id] = self._current_step_index
         self._next_step_index(step_index)
         self.test_run.steps.append(step)
         enclosing = get_current_vector()
@@ -833,6 +837,7 @@ class RunScope:
         that share a sequence-relative index assigned at collection time.
         """
         self.test_run.steps.append(step)
+        self._outer_step_index[step.id] = self._current_step_index
         return self._next_step_index(step_index)
 
     def _next_step_index(self, provided: int | None) -> int:
@@ -843,15 +848,17 @@ class RunScope:
         values pre-assigned by the pytest plugin override; ``None`` falls
         back to the running counter for legacy / manual paths.
         """
-        if provided is not None:
-            self._current_step_index = provided
-        else:
-            self._current_step_index += 1
+        self._last_step_index = provided if provided is not None else self._last_step_index + 1
+        self._current_step_index = self._last_step_index
         return self._current_step_index
+
+    def _leave_step_index(self, step: TestStep) -> None:
+        """Go back to the index of the step around *step*, which has ended."""
+        self._current_step_index = self._outer_step_index.pop(step.id, self._current_step_index)
 
     @property
     def current_step_index(self) -> int:
-        """Index of the step that started last (``-1`` before any step)."""
+        """Index of the innermost open step (``-1`` when none is open)."""
         return self._current_step_index
 
     @property
@@ -878,6 +885,7 @@ class RunScope:
         """
         self._current_step_index = step_index
         self._emit_step_event(step, is_start=False)
+        self._leave_step_index(step)
 
     def _emit_step_event(
         self,
@@ -1166,6 +1174,7 @@ class RunScope:
                 own_configured_units=ambient_units,
                 declared=self._step_declared_inputs[-1] if self._step_declared_inputs else None,
             )
+            self._leave_step_index(step)
 
         # Pop step from hierarchy stack
         if self._step_stack:

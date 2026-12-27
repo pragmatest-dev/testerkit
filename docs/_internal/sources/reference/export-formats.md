@@ -7,7 +7,7 @@ Code:
 - src/testerkit/execution/run_scope.py
 Decisions: none
 Claims:
-- step outcome of the last vector: hdf5.py, tdms.py, json_exporter.py, _step_ends by step index
+- one step entry with the worst outcome of its vectors and passes: StepEnds in data/exporters/_helpers.py
 - output of a step without conditions: execution/run_scope.py, log_measurement
 - report fields: reports/core.py, ReportData
 - empty facts without measurements: reports/core.py, _load_extras_from_parquet

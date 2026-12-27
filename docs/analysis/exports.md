@@ -41,6 +41,7 @@ Check these cases before you pass a file on:
 
 - **A run with a [retry](../tests/retries.md):** CSV lists the readings of every attempt, with the attempt in the column `retry`. STDF marks the unit as failed when one attempt failed, even if the run passed. MDF4 keeps the last reading only. HDF5 stops with an error when a reading was repeated; export such a run as CSV.
 - **A test without its own sweep in a swept class,** such as one run at `temp` 25 and 85: HDF5 stops with an error, and MDF4 keeps the last reading only, without a warning. Export such a run as CSV.
+- **A fixture that records after each test of a class,** under one name: HDF5 stops with an error, and MDF4 keeps the last reading only. Export such a run as CSV.
 - **A whole session:** export each run by its own ID. With the ID of a [session](../data/sessions.md), which can hold several runs, you get one file. In CSV, all readings in it have the serial number of one unit, and the other formats hold one run only.
 
 A run without measurements gives no CSV file, and the command says so.

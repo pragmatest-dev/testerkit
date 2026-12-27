@@ -24,6 +24,7 @@ from testerkit.data.events import (
     StepEnded,
     StepStarted,
 )
+from testerkit.data.exporters._helpers import StepEnds
 from testerkit.data.measurement_text import bound_value
 from testerkit.data.subscribers._output_file import OutputFile
 
@@ -78,7 +79,7 @@ class JsonSubscriber(EventSubscriber):
         self._on_output = on_output
         self._run_started: RunStarted | None = None
         self._step_starts: dict[int, StepStarted] = {}
-        self._step_ends: dict[int, StepEnded] = {}
+        self._step_ends = StepEnds()
         self._measurements: list[MeasurementRecorded] = []
         self._run_ended: RunEnded | None = None
         self._written = False
@@ -94,7 +95,7 @@ class JsonSubscriber(EventSubscriber):
         elif isinstance(event, MeasurementRecorded):
             self._measurements.append(event)
         elif isinstance(event, StepEnded):
-            self._step_ends[event.step_index] = event
+            self._step_ends.add(event)
         elif isinstance(event, RunEnded):
             self._run_ended = event
             self._write()
@@ -128,7 +129,7 @@ class JsonSubscriber(EventSubscriber):
         for idx in all_indices:
             ss = self._step_starts.get(idx)
             se = self._step_ends.get(idx)
-            step_name = ss.step_name if ss else (se.step_name if se else f"step_{idx}")
+            step_name = ss.step_name if ss else f"step_{idx}"
 
             # Group measurements by vector_index
             vec_meas: dict[int, list[MeasurementRecorded]] = {}
@@ -199,7 +200,7 @@ class JsonSubscriber(EventSubscriber):
             if ss:
                 step_dict["started_at"] = ss.occurred_at.isoformat()
             if se:
-                step_dict["ended_at"] = se.occurred_at.isoformat()
+                step_dict["ended_at"] = se.ended_at.isoformat()
             steps.append(step_dict)
 
         data: dict[str, Any] = {

@@ -65,6 +65,22 @@ def _pack_io_maps(
     )
 
 
+def worst_outcome(raws: Iterable[str], fallback: str | None) -> str | None:
+    """The worst of the recorded outcomes *raws* on the severity ladder; *fallback* if none."""
+    worst: Outcome | None = None
+    unknown: str | None = None
+    for raw in raws:
+        try:
+            worst = escalate_outcome(worst, Outcome(raw))
+        except ValueError:
+            # Not an Outcome value (e.g. a runner's ``xfail``): passed through as
+            # written, ranked just below FAILED.
+            unknown = raw
+    if worst is not None and (unknown is None or worst.severity >= Outcome.FAILED.severity):
+        return worst.value
+    return unknown if unknown is not None else fallback
+
+
 def _step_key(event: Any) -> tuple[str, int, int | None]:
     """Stable accumulator key for a StepStarted / StepEnded event.
 
@@ -804,18 +820,7 @@ class EventAccumulator:
         call outcome on the severity ladder (the rule the container rollup applies)."""
         if end is None:
             return None
-        worst: Outcome | None = None
-        unknown: str | None = None
-        for raw in self._step_call_outcomes.get(_step_key(end), ()):
-            try:
-                worst = escalate_outcome(worst, Outcome(raw))
-            except ValueError:
-                # Not an Outcome value (e.g. a runner's ``xfail``): passed through as
-                # written, ranked just below FAILED.
-                unknown = raw
-        if worst is not None and (unknown is None or worst.severity >= Outcome.FAILED.severity):
-            return worst.value
-        return unknown if unknown is not None else end.outcome
+        return worst_outcome(self._step_call_outcomes.get(_step_key(end), ()), end.outcome)
 
     def _markers_for(self, step_path: str, step_target: str | None) -> str | None:
         """Markers recorded at collection for the step ``(step_path, step_target)``."""
