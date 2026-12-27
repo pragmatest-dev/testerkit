@@ -34,21 +34,23 @@ Exports:
 | reading, unit and limits | yes | yes | yes | yes | yes | yes |
 | outcome of the reading | yes | yes | passed or not | yes | yes | no |
 | conditions, such as `vin` | yes | yes | no | yes | yes | no |
-| run ID | yes | yes | no | yes | yes | no |
-| serial number | yes | yes | yes | yes | yes | no |
-| part number | no | yes | yes | yes | yes | no |
+| run ID | yes | yes | no | yes | yes | yes |
+| serial number | yes | yes | yes | yes | yes | yes |
+| part number | no | yes | yes | yes | yes | yes |
 | lot | no | yes | yes | yes | no | no |
 | station, operator and phase | yes | yes | yes | yes | yes | no |
-| start of the run | no | yes | yes | yes | yes | no |
-| outcome of the run | no | yes | passed or not | yes | yes | no |
+| start of the run | no | yes | yes | yes | yes | yes |
+| outcome of the run | no | yes | passed or not | yes | yes | yes |
 | outcome of the steps | no | yes | no | yes | yes | no |
 | pin and instrument role | yes | yes | no | yes | no | no |
 | address and driver of the instruments | no | no | no | yes | no | no |
 
 - **CSV:** columns that begin with `input_` are conditions and those with `output_` are [outputs](../tests/inputs-and-outputs.md). `run_input_` and `run_output_` are values of the sequence.
 - **STDF** (`PTR`, bin and `MODE_COD` are names from its standard): the test number is the position of the step times 1000, plus the number of the vector. The test text is `step/measurement`. A unit with a failed reading is in bin 0, every other unit in bin 1. **A run that errored without a failed reading is in bin 1 too;** only its part flag says failed. The field `MODE_COD` is `D` for the phase `development` and `P` for all others.
-- **TDMS:** conditions are channels that begin with `in_`, and outputs begin with `out_`.
-- **MDF4:** the time axis is the number of the vector. The start time in the file is the time of the export.
+- **TDMS:** conditions are channels that begin with `in_`, and outputs begin with `out_`. Such a channel holds numbers, or text when a value can't be read as a number, so a text such as `007` becomes the number 7; a list or a group of values is written as JSON.
+- **MDF4:** the time axis is the number of the vector. The start time in the file is that of the run. The header of the file has the properties `run_id`, `started_at`, `outcome`, `uut_serial_number` and `uut_part_number`.
+
+A run without a station has an empty station name. An export that fails writes no file, and a file of the same name from an earlier export stays as it was.
 
 ### Report fields
 
@@ -78,9 +80,8 @@ Some values differ from the saved run:
 - **Outcome of a step with several vectors:** JSON, HDF5 and TDMS have that of the last vector. A step can say `passed` there although an earlier vector failed. The outcomes of the readings and of the run are right.
 - **Retried step in JSON:** it is there once, with the outcome of its last attempt and the readings of all attempts.
 - **Retried step in STDF:** the unit is in bin 0 when a reading of any attempt failed, also when the run passed.
-- **Repeated reading in HDF5:** the export stops with an error.
-- **Repeated reading in MDF4:** the last one is kept.
-- **Text condition, or a text or waveform output of a swept test, in TDMS:** the export stops with an error.
+- **Repeated reading in HDF5,** such as that of a retried test, or of a test without its own sweep in a swept class: the export stops with an error and writes no file. Export as CSV.
+- **Repeated reading in MDF4,** in the same two cases: the last one is kept, without a warning.
 - **Output of a step without conditions:** it is missing from every export.
 - **HTML and PDF report:** the column `Units` is empty.
 - **Report of a run without measurements:** the revision, the lot, the part's name, the location, the test fixture, the operator, the project, the part's revision and the git fields are empty.

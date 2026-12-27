@@ -19,6 +19,7 @@ Only per-vector-varying data becomes channels.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,8 @@ from nptdms import (  # pyright: ignore[reportMissingImports]
     TdmsWriter,
 )
 
+from testerkit.data._atomic import atomic_output
+from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import (
     MeasurementRecorded,
@@ -48,6 +51,26 @@ def _group_name(step_path: str, step_name: str) -> str:
     if step_path:
         return step_path.replace("/", ".")
     return step_name
+
+
+def _column(values: list[Any]) -> np.ndarray:
+    """An input or output channel: numbers, or text when a value isn't a number."""
+    try:
+        return np.array(
+            [float("nan") if v is None else float(v) for v in values],
+            dtype=np.float64,
+        )
+    except (TypeError, ValueError):
+        return np.array(
+            [
+                ""
+                if v is None
+                else v
+                if isinstance(v, str)
+                else json.dumps(spell_non_finite(v), default=str)
+                for v in values
+            ]
+        )
 
 
 def _build_step_channels(
@@ -76,24 +99,12 @@ def _build_step_channels(
 
     # Build column arrays
     vec_indices = np.empty(n_rows, dtype=np.int32)
-    in_cols: dict[str, list[float]] = {k: [] for k in all_in_keys}
-    out_cols: dict[str, list[float]] = {k: [] for k in all_out_keys}
     meas_vals: dict[str, list[float]] = {n: [] for n in all_meas_names}
     meas_outcomes: dict[str, list[str]] = {n: [] for n in all_meas_names}
 
     for i, m in enumerate(measurements):
         vec_indices[i] = m.vector_index or 0
 
-        for k in all_in_keys:
-            v = m.inputs.get(k)
-            in_cols[k].append(
-                float(v) if v is not None else float("nan"),
-            )
-        for k in all_out_keys:
-            v = m.outputs.get(k)
-            out_cols[k].append(
-                float(v) if v is not None else float("nan"),
-            )
         for mname in all_meas_names:
             if mname == m.measurement_name:
                 val = m.value if m.value is not None else float("nan")
@@ -114,22 +125,12 @@ def _build_step_channels(
     )
 
     for k in all_in_keys:
-        channels.append(
-            ChannelObject(
-                grp_name,
-                f"in_{k}",
-                np.array(in_cols[k], dtype=np.float64),
-            )
-        )
+        values = _column([m.inputs.get(k) for m in measurements])
+        channels.append(ChannelObject(grp_name, f"in_{k}", values))
 
     for k in all_out_keys:
-        channels.append(
-            ChannelObject(
-                grp_name,
-                f"out_{k}",
-                np.array(out_cols[k], dtype=np.float64),
-            )
-        )
+        values = _column([m.outputs.get(k) for m in measurements])
+        channels.append(ChannelObject(grp_name, f"out_{k}", values))
 
     # Find first measurement event per name for metadata
     first_meas: dict[str, MeasurementRecorded] = {}
@@ -238,7 +239,7 @@ class TdmsSubscriber(EventSubscriber):
             "run_id": str(s.run_id) if s.run_id else "",
             "started_at": s.occurred_at.isoformat(),
             "outcome": outcome or "errored",
-            "station_definition": s.station_definition,
+            "station_definition": s.station_definition or "",
             "project_name": s.project_name or "",
             "test_phase": s.test_phase or "",
             "uut_serial_number": s.uut_serial_number,
@@ -252,7 +253,7 @@ class TdmsSubscriber(EventSubscriber):
         if s.station_hostname:
             root_props["station_hostname"] = s.station_hostname
 
-        with TdmsWriter(out_file) as writer:
+        with atomic_output(out_file) as partial, TdmsWriter(partial) as writer:
             segments: list[RootObject | GroupObject | ChannelObject] = []
             segments.append(RootObject(properties=root_props))
 

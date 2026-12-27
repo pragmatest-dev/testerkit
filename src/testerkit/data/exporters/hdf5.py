@@ -19,6 +19,7 @@ from typing import Any
 
 import h5py  # pyright: ignore[reportMissingImports]
 
+from testerkit.data._atomic import atomic_output
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.backends._event_accumulator import fold_instrument_events
 from testerkit.data.event_log import EventSubscriber
@@ -126,12 +127,12 @@ class Hdf5Subscriber(EventSubscriber):
         run_id = self._short_run_id(s.run_id)
         out_file = self._output_dir / f"{run_id}.hdf5"
 
-        with h5py.File(out_file, "w") as f:
+        with atomic_output(out_file) as partial, h5py.File(partial, "w") as f:
             # Root attrs from RunStarted
             f.attrs["run_id"] = str(s.run_id) if s.run_id else ""
             f.attrs["started_at"] = s.occurred_at.isoformat()
             f.attrs["outcome"] = outcome or "errored"
-            f.attrs["station_definition"] = s.station_definition
+            f.attrs["station_definition"] = s.station_definition or ""
             f.attrs["project_name"] = s.project_name or ""
             f.attrs["test_phase"] = s.test_phase or ""
             f.attrs["uut_serial_number"] = s.uut_serial_number
@@ -211,6 +212,13 @@ class Hdf5Subscriber(EventSubscriber):
                         vec_grp.attrs[attr_key] = _h5_attr(v)
 
                 meas_grp = vec_grp.require_group("measurements")
+                if m.measurement_name in meas_grp:
+                    raise ValueError(
+                        f"the run holds the reading '{m.measurement_name}' of step "
+                        f"'{m.step_path or m.step_name}' more than once (a retry, a repeat or "
+                        "a swept class around the test), which the HDF5 export can't hold; "
+                        "export as csv, which has a row for each reading"
+                    )
                 if m.value is not None:
                     ds = meas_grp.create_dataset(
                         m.measurement_name,

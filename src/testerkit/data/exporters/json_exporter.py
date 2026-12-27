@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from testerkit.data._atomic import atomic_output
 from testerkit.data._json_numbers import word_for
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import (
@@ -230,7 +231,8 @@ class JsonSubscriber(EventSubscriber):
             if self._run_ended.outputs:
                 data["run_outputs"] = dict(self._run_ended.outputs)
 
-        out_file.write_text(json.dumps(_jsonable(data), indent=2) + "\n")
+        with atomic_output(out_file) as partial:
+            partial.write_text(json.dumps(_jsonable(data), indent=2) + "\n")
 
         if self._on_output:
             self._on_output(OutputFile(path=out_file, format="json", run_id=run_id))

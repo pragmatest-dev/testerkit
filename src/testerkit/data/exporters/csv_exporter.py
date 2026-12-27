@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from testerkit.data._atomic import atomic_output
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import (
     MeasurementRecorded,
@@ -167,7 +168,7 @@ class CsvSubscriber(EventSubscriber):
         # ``seen`` is seeded with _FIXED_COLUMNS; it only ever grows.
         fieldnames = _FIXED_COLUMNS + extra_keys
 
-        with out_file.open("w", newline="") as f:
+        with atomic_output(out_file) as partial, partial.open("w", newline="") as f:
             writer = csv.DictWriter(
                 f,
                 fieldnames=fieldnames,
