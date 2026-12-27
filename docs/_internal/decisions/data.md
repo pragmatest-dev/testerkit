@@ -69,9 +69,10 @@ type. Another type still gives an error, also inside a record. *Why:* refusing t
 reading of an instrument whose first one happened to be whole, with a single warning. *Completes Y237,
 which left this open.*
 
-**Y304 – The test number in an STDF file is calculated from the step, the reading and its sweep values,**
+**Y304 – The test number in an STDF file is calculated from the step, the reading, its pin and its sweep values,**
 as the user wrote them. Position, unit, date, run, station, limits and code don't count, so the number
-stays when they change. Each sweep condition has its own number, and the name in the file shows the
+stays when they change. *Owner:* "unique in the ways needed and no more". Each pin and
+each sweep condition has its own number, attempts and test sites share one, and the name in the file shows the
 values: `rail/v_rail vin=5`. The number only identifies; it has no order. Two different readings with the
 same number give a warning that names both. The git commit of the run goes into the revision of the
 program (`JOB_REV`). *Why:* analysis programs match a test across units by its number, and the standard
