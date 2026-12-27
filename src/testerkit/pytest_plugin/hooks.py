@@ -284,6 +284,7 @@ from testerkit.pytest_plugin.helpers import (
     store_answer,
 )
 from testerkit.pytest_plugin.markers import (
+    FILE_LIMITS,
     REPLACED_MARKS,
     TESTERKIT_MARKER_NAMES,
     StackedMarkersError,
@@ -2441,9 +2442,10 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
         _enforce_no_inline_stacking(item)
         _enforce_judged_once(item)
         cls_name, func_name = node_cls_func(item)
+        entry = _entry_for_item(item)
         replace_code_markers(
             item,
-            _entry_for_item(item),
+            entry,
             discovered_replaced(
                 get_active_profile(), cls_name, func_name or item.name, item.nodeid
             ),
@@ -2454,6 +2456,7 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
         )
         if limits:
             item.add_marker(pytest.mark.testerkit_limits(**dict.fromkeys(limits)))
+        item.stash[FILE_LIMITS] = frozenset({*entry.limits, *limits})
         if prompts:
             item.add_marker(pytest.mark.testerkit_prompts(**dict.fromkeys(prompts)))
         if config_skip is not None:
@@ -6241,6 +6244,7 @@ def _apply_step_config(item: SequenceStepItem, effective: Any, stated: set[str])
         else:
             entry = entry.model_copy(update={field: getattr(TestEntry(), field)})
     apply_entry_markers(item, entry)
+    item.stash[FILE_LIMITS] = frozenset(effective.file_limits)
     if effective.removed_limits:
         removed = dict.fromkeys(effective.removed_limits)
         item.add_marker(pytest.mark.testerkit_limits(**removed))

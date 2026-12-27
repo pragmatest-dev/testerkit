@@ -52,7 +52,7 @@ provides these verbs; no YAML, station, or part spec is required to begin. The v
 - `observe(name, value)` — record a reading (characterization / setup readouts). Never judges.
 - `verify(name, value, limit=...)` — judge a measurement against a limit. **The limit is
   required** — pass it inline (below), with a `testerkit_limits` marker, or supply it from a part
-  spec. `verify` with no resolvable limit raises.
+  spec. A limit in the call is a default: a sequence or profile that sets one replaces it. `verify` with no resolvable limit raises.
 - `measure` / `stream` — record-only variants (bare value / streaming samples).
 
 Simplest passing test — **no config at all** (`testerkit init <name> --tier bringup` writes one

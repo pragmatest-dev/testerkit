@@ -14,7 +14,7 @@ The example is the [`05-part-spec` example](https://github.com/pragmatest-dev/te
 | the limit of every step that takes the reading | the top of the sequence |
 | the limit of a step in one situation, such as production | the [profile](../profiles/profiles.md) |
 
-**A limit in the `verify` call applies over all files.** A profile's limit applies over the sequence's. If both state one, a change in the sequence has no effect on runs with that profile.
+**A limit in a file applies over one in the test's code.** A profile's limit applies over the sequence's. If both state one, a change in the sequence has no effect on runs with that profile.
 
 Here the profile changes from 1 % to 0.2 %:
 

@@ -80,9 +80,10 @@ has one entry per failed reading, and `table`, `patterns`, `always_together` and
 
 `testerkit show` prints the value, outcome, limit and the input values it was
 taken at, not the limit's origin. The
-limit is resolved from the innermost layer that owns it: inline
-`limit={...}` on the call, then the sequence step's `limits:` (when run with `--sequence`), then a part spec
-`characteristic:`, then a profile override — see `testerkit-tests` (usage)
+limit is the first of these that states one: the profile, the sequence
+step's `limits:`, the top of the sequence (both with `--sequence`), `limit={...}`
+on the call, the `testerkit_limits` marker, the part characteristic of the
+measurement's name — see `testerkit-tests` (usage)
 and `testerkit-parts` (spec lookup) for the resolution order.
 
 ## 3. Instrument / driver error

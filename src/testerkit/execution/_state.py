@@ -87,6 +87,7 @@ _event_store_var: ContextVar[Any] = ContextVar("_event_store")
 _session_scope_var: ContextVar[Any] = ContextVar("_session_scope")
 _active_limits_var: ContextVar[dict[str, Any]] = ContextVar("_active_limits")
 _removed_limits_var: ContextVar[frozenset[str]] = ContextVar("_removed_limits", default=frozenset())
+_file_limits_var: ContextVar[frozenset[str]] = ContextVar("_file_limits", default=frozenset())
 _active_test_characteristics_var: ContextVar[list[str]] = ContextVar("_active_test_characteristics")
 _active_characteristic_var: ContextVar[str | None] = ContextVar("_active_characteristic")
 _active_profile_var: ContextVar[ProfileConfig | None] = ContextVar("_active_profile")
@@ -361,6 +362,19 @@ def get_removed_limits() -> frozenset[str]:
 def set_removed_limits(value: frozenset[str]) -> None:
     """Set the explicitly-removed limit names. Returns None."""
     _removed_limits_var.set(value)
+
+
+def get_file_limits() -> frozenset[str]:
+    """Return the measurement names a sequence or profile states a limit for in this test.
+
+    For these names the file replaces a ``limit=`` in the ``verify`` call, ``null`` included.
+    """
+    return _file_limits_var.get()
+
+
+def set_file_limits(value: frozenset[str]) -> None:
+    """Set the names a sequence or profile states a limit for. Returns None."""
+    _file_limits_var.set(value)
 
 
 def get_active_test_characteristics() -> list[str]:

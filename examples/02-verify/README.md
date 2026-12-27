@@ -100,7 +100,8 @@ outcome `DONE`.
 
 ## The gap this stage leaves
 
-The limit dict is **inline in Python code**. Changing a limit means
-editing test source and re-running the whole suite. Stage 3 moves
+The limit dict is **inline in Python code**. It is the default: a
+sequence or profile that sets a limit for `v_rail` replaces it, but
+changing the default means editing test source. Stage 3 moves
 limits to a pytest marker so you can tune them without touching the
 function body.

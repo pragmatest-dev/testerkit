@@ -23,7 +23,7 @@ def test_rail_within_spec(verify, psu, dmm) -> None:
 
 A marker can also be on a test class, for all its tests.
 
-**A limit inside the test function stays there.** `verify` also accepts one, as `verify(..., limit=...)`. A limit for the same name in a file is then ignored, without a warning. To set the limit from a file, remove `limit=` from the call.
+**A limit inside the test function is a default too.** `verify` also accepts one, as `verify(..., limit=...)`. It applies over a marker's limit of the same name. A limit for that name in a sequence or a profile replaces it.
 
 ## File form
 

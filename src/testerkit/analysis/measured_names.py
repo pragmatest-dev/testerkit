@@ -39,7 +39,7 @@ class CodeName(BaseModel):
     judged: bool = True
     """Whether some call judges it: ``measure`` alone only records."""
     own_limit: bool = False
-    """A call hands its limit in, which then wins over every configured one."""
+    """A call hands its limit in: a default that a sequence or profile replaces."""
     limit: dict[str, float | str] | None = None
     """That limit, when every such call writes the same one in literals."""
 

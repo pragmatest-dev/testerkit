@@ -25,7 +25,7 @@ A nominal and its tolerance are written once both are filled in. A form or measu
 
 **+ Add a measurement** takes any name and suggests the names that past results hold for the step. A name found neither in the test nor in past results gets a note with a near name when there is one, and **Save** works.
 
-A limit is stated whole. Typing over one that comes from the test's marker, the whole sequence or the part writes the step's own limit, with the other side and the unit. **↺** removes the step's own limit, and the panel shows what then holds. An emptied cell is refused when it would bring another limit back. Under the step's own limit, the panel strikes through the limits it replaces.
+A limit is stated whole. Typing over one that comes from the test's code, the whole sequence or the part writes the step's own limit, with the other side and the unit. **↺** removes the step's own limit, and the panel shows what then holds. An emptied cell is refused when it would bring another limit back. Under the step's own limit, the panel strikes through the limits it replaces.
 
 A `low` above `high` is written, marks both fields and holds **Save**.
 
@@ -33,9 +33,9 @@ A `low` above `high` is written, marks both fields and holds **Save**.
 
 - **Blue** numbers come from the part. A sequence names no part, so they are shown only when every part with that spec gives the same; otherwise the line says **from the part** and the panel lists each part.
 - **Black** numbers are stated by the step.
-- **Grey italic** numbers are a limit of the whole sequence, of the test's marker or of the default profile.
+- **Grey italic** numbers are a limit of the whole sequence, of the test's code or of the default profile.
 
-Empty cells mean that nothing sets a limit: the reading is recorded and not judged, unless the run's phase requires limits. A limit written `name: null`, and a name that the test only records with `measure`, say **recorded, not judged**. A limit that the test hands to the call, `verify(..., limit=...)`, wins over every other: its cells are not typed in.
+Empty cells mean that nothing sets a limit: the reading is recorded and not judged, unless the run's phase requires limits. A limit written `name: null`, and a name that the test only records with `measure`, say **recorded, not judged**. A limit that the test hands to the call, `verify(..., limit=...)`, is a default: it shows in grey italic where the step, the sequence and the default profile set none, and a typed limit replaces it. When the test builds that limit while it runs, the line says **in the test**; choose a form on the **Limits** tab to replace it.
 
 The page reads a test's markers without running it. When it can't read all of them, a measurement that no file sets a limit for says **in the test**, and no past reading is judged against it.
 
@@ -53,7 +53,7 @@ Under each limit, and on the **History** tab, the panel shows what earlier runs 
 
 The **History** tab lists up to five units: those that would fail, newest first, else those closest to the limit. Each serial number opens its run. After a change, **saved limit:** gives the number that the limit in the files fails, and a unit that only the new limit fails says **passed before**. With no reading it says **No readings yet. They appear after the first run.**
 
-Some readings are shown and not judged: where the limit has bands, is calculated, is set in the call or differs between parts, and where the value is only recorded. A reading recorded in another unit than the limit's is converted, drawn and not judged, because a run doesn't convert units. A reading in a unit that doesn't convert is not drawn.
+Some readings are shown and not judged: where the limit has bands, is calculated, is built by the test while it runs or differs between parts, and where the value is only recorded. A reading recorded in another unit than the limit's is converted, drawn and not judged, because a run doesn't convert units. A reading in a unit that doesn't convert is not drawn.
 
 Runs on simulated instruments count like any other. Readings of a renamed step or sequence, and of a measurement whose name has `*` or `?`, are not found.
 

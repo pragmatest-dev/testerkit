@@ -29,7 +29,7 @@ from typing import Any, Protocol
 
 from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure, did_you_mean
 from testerkit.data.models import Measurement, Outcome
-from testerkit.execution._state import get_active_limits, get_removed_limits
+from testerkit.execution._state import get_active_limits, get_file_limits, get_removed_limits
 from testerkit.execution.phase_policy import run_requirement
 from testerkit.execution.step_timeout import StepTimeout
 from testerkit.instruments.lifecycle import IdentityMismatch
@@ -400,6 +400,11 @@ def _perform_verify(
         if characteristic is not None
         else nullcontext()
     )
+
+    # A limit in the call is a default: a sequence or profile that states one for this name
+    # replaces it whole, and its ``null`` removes it.
+    if name in get_file_limits():
+        limit_obj = None
 
     with char_ctx:
         effective_limit = None

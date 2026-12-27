@@ -42,7 +42,7 @@ Claims:
 - "marks: [] leaves the test's own pytest markers": src/testerkit/pytest_plugin/hooks.py, _apply_step_config
 - "sweeps there repeats the whole sequence, and params declares its parameters": src/testerkit/execution/sequence.py, _layer, sequence_passes; src/testerkit/models/sequence.py, SequenceConfig
 - null brings back the default: src/testerkit/execution/sequence.py, cascade, stated_fields (retry)
-- "A limit written inside a verify call applies over all of these", the limit of the part "applies by itself only when": src/testerkit/execution/run_scope.py, _resolve_measurement_limit
+- "A limit in a verify call is a default": src/testerkit/execution/verify.py, _perform_verify (get_file_limits), Y289; the limit of the part "applies by itself only when": src/testerkit/execution/run_scope.py, _resolve_measurement_limit
 - bands: Y34; src/testerkit/models/capability.py, select_band. Asset addresses: configuration/definitions-and-assets
 - "shows where each limit comes from", "Neither lists a limit that only a marker or a verify call states": src/testerkit/api/config_lists.py, profile_detail, _step_view, _assume_code; src/testerkit/ui/pages/profiles/detail.py
 - not on the page: the old log's exception "tighter guardband wins" has no code; guardband_pct is a field of a limit and is replaced with it (src/testerkit/execution/sidecar.py)

@@ -6,13 +6,15 @@ So a sequence or a profile can change a setting without an edit to the test.
 
 ## Precedence order
 
-1. **Marker:** a setting [in the test's code](settings-on-a-test.md#marker-form), on a line above the test.
-2. **Top of the sequence:** applies to the file's steps, and replaces the marker's setting. But `sweeps` there repeats the whole sequence, and `params` declares its parameters.
+1. **Test code:** a setting [in the test's code](settings-on-a-test.md#marker-form): a marker, on a line above the test. A limit can also be in a `verify` call, as `limit=`, which applies over the marker.
+2. **Top of the sequence:** applies to the file's steps, and replaces the code's setting. But `sweeps` there repeats the whole sequence, and `params` declares its parameters.
 3. **Top of the profile:** the same, but only for `on_fail` and `on_error`, whether the sequence continues after a failure or an error, and `timeout_seconds`, a step's time limit.
 4. **Step:** the [entry in the sequence](../sequences/steps.md) that runs the test.
 5. **Step in the profile:** the profile's entry for that step.
 
-**A limit written inside a [`verify` call](settings-on-a-test.md#marker-form) applies over all of these.** No file changes it.
+**A limit in a `verify` call is a default.** A limit for the same measurement at the top of the sequence, on a step or in a profile replaces it whole, and `null` there removes it. So the limit in the code holds until a file states another.
+
+A limit that depends on an earlier reading is best written as a [limit function](../limits/limit-functions.md#earlier-readings) in a file, not calculated in the call, so that a file can change it like any other.
 
 In the [`03-inline-limits` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/03-inline-limits), `test_rail_within_spec` measures `v_rail`, a 3.3 V supply rail, and has a marker with its limit. These files, not in the example, state others:
 
@@ -95,7 +97,7 @@ For a profile with a sequence, the [Profiles screen](../operator-ui/profiles.md)
       ],
 ```
 
-Neither lists a limit that only a marker or a `verify` call states. Without a profile, look in the `verify` call, then the step, the top of the sequence and the marker.
+Neither lists a limit that only a marker or a `verify` call states. Without a profile, look in the step, then the top of the sequence, the `verify` call and the marker.
 
 ## Related pages
 

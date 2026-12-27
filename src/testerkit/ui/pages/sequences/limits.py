@@ -46,7 +46,8 @@ IN_TEST = "in the test"
 UNREAD = "The test sets limits which cannot be read without running it."
 FORMS = {"part": "From the part", "range": "Low, high", "nom": "Nominal ±", "none": "Only record"}
 # who states a limit, weakest first
-_LAYERS = {"test": "test code", "sequence": "whole sequence", "": "this step"}
+# "call": a limit the test hands to ``verify``, which stands for the marker of the same name
+_LAYERS = {"test": "test code", "call": "test code", "sequence": "whole sequence", "": "this step"}
 _SOURCE_SAID = {"test": "in the test", "sequence": "whole sequence"}
 _DIRECT = {"low", "high", "unit", "spec_ref", "characteristic", "comparator"}
 # what a part spec's limit is tightened or widened by, shown beside it as text
@@ -92,7 +93,7 @@ class Measure(BaseModel):
     """Whether low, high and unit are typed into."""
     form: str = ""
     """How the limit is written: ``part``, ``range``, ``nom``, ``none`` (only record),
-    ``text`` (only the file can say it), ``call``, or nothing when no limit is set."""
+    ``text`` (only the file can say it), or nothing when no limit is set."""
     shown_form: str = ""
     """The form the panel shows: ``form``, or one picked that has no numbers yet."""
     own: bool = False
@@ -108,7 +109,8 @@ class Measure(BaseModel):
     """Whether nothing shown states a limit and the test may, in markers that cannot be read."""
     bound: Limit | None = None
     """What judges a reading, where one limit does it: not with bands, a calculated limit, one
-    set in the call, different numbers per part, or a value only recorded."""
+    in the call that the file does not write out, different numbers per part, or a value only
+    recorded."""
     spec: str = ""
     nominal: str = ""
     tolerance: str = ""
@@ -173,16 +175,19 @@ def measures(
     sequence: Sequence, step_name: str, step: dict[str, Any], runs: str, code: CodeLayers
 ) -> tuple[list[Measure], dict[str, list[tuple[str, Any]]]]:
     """A step's measurements, and for each the entries that state its limit, weakest first."""
+    found = names_in_code(sequence.ws.root, runs, read=sequence.project.source)
+    in_code = {n.name: n for n in found.names}
+    # a limit in the ``verify`` call applies over the test's marker, under every file
+    test_code = {**code.limits, **{n.name: n for n in found.names if n.own_limit}}
     layers: dict[str, list[tuple[str, Any]]] = {}
     for source, entries in (
-        ("test", code.limits),
+        ("test", test_code),
         ("sequence", as_map(sequence.all.get("limits"))),
         ("", as_map(step.get("limits"))),
     ):
         for name, entry in entries.items():
-            layers.setdefault(name, []).append((source, entry))
-    found = names_in_code(sequence.ws.root, runs, read=sequence.project.source)
-    in_code = {n.name: n for n in found.names}
+            said = "call" if isinstance(entry, CodeName) else source
+            layers.setdefault(name, []).append((said, entry))
     names = list(in_code)
     for name, stated in layers.items():
         # a marker of the whole module also names what other tests of the file measure
@@ -241,8 +246,8 @@ def _profile_limits(sequence: Sequence, step_name: str, step: dict[str, Any]) ->
 
 
 def _replaced(sequence: Sequence, m: Measure, raw: Any, test_char: str | None) -> Measure:
-    """``m`` with the default profile's limit, which wins over all but the test's own call."""
-    if m.form == "call" or not m.judged:
+    """``m`` with the default profile's limit, which replaces every other."""
+    if not m.judged:
         return m
     profile = sequence.default_profile[0]
     found = _layer(sequence, raw, test_char, m.name)
@@ -318,19 +323,18 @@ def _measure(
     *,
     unread: bool = False,
 ) -> Measure:
-    """One measurement as the run judges it. A limit the test's own call gives wins over
-    every entry, and what only ``measure`` records is never judged."""
+    """One measurement as the run judges it. A limit the test's own call gives is a default
+    that every file replaces, and what only ``measure`` records is never judged."""
     source, raw = layers[-1] if layers else ("", None)
     judged = code is None or code.judged
     in_part = any(name in p.characteristics for p in sequence.project.parts)
     notes: list[str] = []
     found: dict[str, Any]
-    if code is not None and code.own_limit:
-        found = _call_values(code)
+    if isinstance(raw, CodeName):
+        found = _call_values(raw)
         notes.append(
             f'The limit is set in the call, `verify("{name}", ..., limit=...)` at line '
-            f"{code.line} of `{runs.partition('::')[0]}`. It wins over every other; "
-            "change it there."
+            f"{raw.line} of `{runs.partition('::')[0]}`. A limit set here replaces it."
         )
     elif not layers and in_part:
         found = _describe(sequence, MeasurementLimitConfig(characteristic=name), test_char, name)
@@ -376,7 +380,7 @@ def _measure(
         line=line,
         judged=judged,
         own=own,
-        unread=found.get("text") == IN_TEST and not layers,
+        unread=found.get("text") == IN_TEST and (not layers or source == "call"),
         notes=notes,
         below=below,
         below_part=[said.get("form") == "part" or said.get("source") == "part" for said in shown],
@@ -405,6 +409,8 @@ def _layer(sequence: Sequence, raw: Any, test_char: str | None, name: str) -> di
     """What one layer's entry gives."""
     if raw is None:
         return {"text": UNJUDGED}
+    if isinstance(raw, CodeName):
+        return _call_values(raw)
     return _describe(sequence, raw, test_char, name)
 
 
@@ -427,7 +433,18 @@ def _call_values(code: CodeName) -> dict[str, Any]:
     except ValidationError:
         limit = None  # the run refuses it, and says why
     values = _numbers(limit, "") if limit else {}
-    return {**(values or {"text": IN_TEST}), "source": "test", "form": "call"}
+    if limit is None or not values:
+        return {"text": IN_TEST, "source": "test"}
+    raw_unit = limit.unit or ""
+    found = {**values, "source": "test", "raw_unit": raw_unit, "bound": _judging(limit)}
+    found["written"] = _written(code.limit)
+    compared = limit.comparator not in (None, Comparator.GELE)
+    if compared or "text" in values:
+        said = values.get("text") or _range(values["low"], values["high"])
+        if not values.get("text"):
+            said = f"{said} {values['unit']}".strip() + f", {limit.comparator.value}"
+        return found | {"text": said, "form": "text"}
+    return found | {"form": "range", "typed": True}
 
 
 def _describe(sequence: Sequence, raw: Any, test_char: str | None, name: str) -> dict[str, Any]:
@@ -647,7 +664,11 @@ def flow(value: Any) -> str:
 _SIDES = ("low", "high", "unit")
 _REMOVE = object()  # take the step's entry out
 _KEEP = object()  # nothing differs
-_FROM = {"test": "the one in the test", "sequence": "the whole sequence's"}
+_FROM = {
+    "test": "the one in the test",
+    "call": "the one in the test",
+    "sequence": "the whole sequence's",
+}
 
 
 class LimitEdits(FileEditor):
@@ -672,6 +693,8 @@ class LimitEdits(FileEditor):
         """A copy of the entry in force, whichever layer states it."""
         layers = self._layers(step, name)
         raw = layers[-1][1] if layers else None
+        if isinstance(raw, CodeName):
+            return dict(raw.limit or {})
         if isinstance(raw, MeasurementLimitConfig):
             return raw.model_dump(mode="json", exclude_unset=True)
         return dict(as_map(raw))
@@ -974,4 +997,4 @@ class _OneSide(Refused):
 
 def _why_not(m: Measure) -> str:
     """Why a row has no cells to type in."""
-    return "set in the call" if m.form == "call" else m.text
+    return m.text

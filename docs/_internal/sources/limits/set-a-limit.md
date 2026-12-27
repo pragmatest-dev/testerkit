@@ -10,7 +10,7 @@ Code:
 - src/testerkit/execution/profile_steps.py
 Decisions: Y79
 Claims:
-- "No file can change a limit in the call": src/testerkit/execution/run_scope.py, _resolve_measurement_limit (issue 99)
+- "The limit in the call is a default": src/testerkit/execution/verify.py, _perform_verify (get_file_limits); Y289
 - the marker, the step, the top of the sequence, the profile: configuration/setting-precedence
 - a misspelled name on a step leaves the limit at the top, without a message: issue 98
 Runs (copies of the examples, instruments simulated):

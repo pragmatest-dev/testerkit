@@ -277,6 +277,8 @@ class EffectiveStep(BaseModel):
     written_sweep_layers: list[dict[str, Any]] = Field(default_factory=list)
     removed_limits: list[str] = Field(default_factory=list)
     removed_prompts: list[str] = Field(default_factory=list)
+    # The names the sequence, the step or a profile states a limit (or ``null``) for.
+    file_limits: list[str] = Field(default_factory=list)
 
 
 def _layer(model: BaseModel) -> dict[str, Any]:
@@ -512,6 +514,9 @@ def effective_step(
         ),
         sweep_layers=sweep_layers,
         written_sweep_layers=written_sweep_layers,
+        file_limits=sorted(
+            {*(_layer(sequence).get("limits") or {}), *step_layer.get("limits", {})}
+        ),
         removed_limits=sorted(
             (set(code.limits) | _nulled(sequence, step, "limits")) - set(entry.limits)
         ),
@@ -1094,7 +1099,7 @@ def _check_bare_tolerance(
         arguments = inspect.signature(func).parameters
     except (OSError, TypeError, ValueError):
         return
-    if "characteristic" in source or "limit=" in source or "connections" in arguments:
+    if "characteristic" in source or "connections" in arguments:
         return
     for name in sorted({*step.limits, *sequence.limits} - set(set_by_profile)):
         limit = limits.get(name)

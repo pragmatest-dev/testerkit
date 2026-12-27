@@ -73,6 +73,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** a `limit=` in a `verify` call is a default. A limit for the same measurement at the top of a sequence, on a step or in a profile now applies over it, and `null` there records the reading without judging it. Before, the limit in the call applied over every file, so a run can now fail where it passed, or pass where it failed. To keep the numbers of the call, take the limit out of the file. The sequence editor lets you type over a limit set in the call ([#99](https://github.com/pragmatest-dev/testerkit/issues/99)).
 - A run that waits for an answer without a terminal prints the whole command that answers it, for example `testerkit dialogs answer <id> --confirm`.
 - The operator UI no longer runs a project's test files to check an edit: it reads them. `testerkit validate` still imports them.
 - The operator UI no longer imports a project's driver files to check a station: it reads them. A driver from an installed package is not checked there. `testerkit validate` still imports them.

@@ -71,11 +71,17 @@ def test_no_limit_is_a_note_and_save_works(tmp_path: Path) -> None:
     assert [p for p in ws.problems() if not p.existed_before] == []
 
 
-def test_a_limit_in_the_call_is_not_typed_in(tmp_path: Path) -> None:
+def test_a_typed_limit_replaces_the_one_in_the_call(tmp_path: Path) -> None:
     ws = _limits(tmp_path)
     found = _measure(ws, "ripple")
-    assert (found.low, found.high, found.typed, found.form) == ("0", "5", False, "call")
+    assert (found.low, found.high, found.typed, found.source) == ("0", "5", True, "test")
     assert "tests/test_limits.py" in found.notes[0] and "line 4" in found.notes[0]
+    _editor(ws).limit_value("rail", "ripple", "high", "3")
+    assert _held(ws) == {"ripple": {"low": 0, "high": 3, "unit": "mV"}}
+    found = _measure(ws, "ripple")
+    assert (found.high, found.below) == ("3", ["test code: 0 to 5 mV"])
+    _editor(ws).limit_reset("rail", "ripple")
+    assert _measure(ws, "ripple").high == "5"
 
 
 def test_an_unknown_name_gets_a_note_with_a_near_one(tmp_path: Path) -> None:
@@ -204,9 +210,10 @@ def test_a_pasted_block_is_one_undo(tmp_path: Path) -> None:
     assert _held(ws) == {
         "v_rail": {"low": 1, "high": 2, "unit": "V"},
         "i_leak": {"high": 9, "unit": "uA"},
+        "ripple": {"low": 3, "high": 4, "unit": "mV"},
     }
     assert _held(ws, "again") == {"v_rail": {"low": 5, "high": 6}}
-    assert "ripple" in said and "set in the call" in said
+    assert said == "Pasted 4 limits"
     ws.undo()
     assert ws.text("sequence", "seq") == before
 

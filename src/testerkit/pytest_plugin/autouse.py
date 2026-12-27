@@ -35,6 +35,7 @@ from testerkit.execution._state import (
     set_active_test_characteristics,
     set_active_vector_params,
     set_current_run_scope,
+    set_file_limits,
     set_removed_limits,
 )
 from testerkit.execution.connections import (
@@ -56,6 +57,7 @@ from testerkit.pytest_plugin.helpers import (
     state_node,
 )
 from testerkit.pytest_plugin.markers import (
+    FILE_LIMITS,
     REPLACED_MARKS,
     extract_characteristic_marker_ids,
     field_markers,
@@ -335,7 +337,8 @@ def _testerkit_push_limits(
     sources, in merge order (later wins): inline
     ``@pytest.mark.testerkit_limits`` decorators → sequence → profile
     chain. So sequence and profile OVERRIDE inline, and profile wins
-    overall.
+    overall. The names a sequence or profile states are pushed too: for
+    those, its limit also replaces a ``limit=`` in the ``verify`` call.
 
     Each marker's kwargs is ``{measurement_name: <limit-spec>}``.
     Sequence/profile markers carry typed :class:`MeasurementLimitConfig`
@@ -359,6 +362,7 @@ def _testerkit_push_limits(
     merged, removed = limits_of(request.node)
     set_active_limits(merged)
     set_removed_limits(frozenset(removed))
+    set_file_limits(request.node.stash.get(FILE_LIMITS, frozenset()))
     chars = _scope_characteristics(request.node, merged)
     set_active_test_characteristics(chars)
     # When scope is exactly one char, push it as the ambient active char
@@ -373,6 +377,7 @@ def _testerkit_push_limits(
             reset_active_characteristic(ambient_token)
         set_active_limits({})
         set_removed_limits(frozenset())
+        set_file_limits(frozenset())
         set_active_test_characteristics([])
 
 

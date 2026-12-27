@@ -20,10 +20,10 @@ Claims:
 - "a limit without an end passes every number" in a call: src/testerkit/models/test_config.py, Limit (issue 85); elsewhere nominal alone is EQ and a limit with only a unit is refused: MeasurementLimitConfig.to_limit, _require_some_policy
 - NaN: src/testerkit/models/test_config.py, Limit.__contains__
 - what a call takes: src/testerkit/models/test_config.py, Limit, extra forbid (issue 159)
-- the call over all others: src/testerkit/execution/run_scope.py, _resolve_measurement_limit (issue 99); the rest: configuration/setting-precedence
+- the call under every file, over the marker: src/testerkit/execution/verify.py, _perform_verify (Y289); the rest: configuration/setting-precedence
 - no limit, the phase decides: src/testerkit/execution/verify.py, _record_unjudged, _require_limit; the reason: Y124
 - refused limits: src/testerkit/models/test_config.py, src/testerkit/models/bounds.py (#86)
-- null: src/testerkit/execution/verify.py, _perform_verify (removed); src/testerkit/store.py, merge_definition (issues 213 and 255); a limit in the call is taken before the removal is looked at
+- null: src/testerkit/execution/verify.py, _perform_verify (removed); src/testerkit/store.py, merge_definition (issues 213 and 255); a file's null drops the call's limit (get_file_limits), a marker's null does not
 - the saved ends of a tolerance or guardband: src/testerkit/execution/sidecar.py, _window_limit, _resolve_single; src/testerkit/data/measurement_text.py, limit_text
 Runs (copies of the examples, instruments simulated):
 - 3.20, 3.31 and 3.41 V through examples/02-verify: passed, passed, failed with the message on the page

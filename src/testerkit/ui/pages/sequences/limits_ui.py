@@ -219,7 +219,7 @@ class LimitsPage(EditorPage):
                 el("b", "", m.name)
                 if m.waiting:
                     el("span", "tk-mute tk-waiting", "not written yet")
-                if m.form not in ("call", "text") or m.shown_form != m.form:
+                if m.form != "text" or m.shown_form != m.form:
                     self._form_choice(step, m)
             if m.shown_form == "part":
                 self._part_fields(step, m)

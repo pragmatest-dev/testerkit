@@ -64,7 +64,7 @@ A [comparator](comparators.md) can leave an end out.
 
 You can write a limit in these places:
 
-- **In the `verify` call,** as `limit=`. It takes `low`, `high`, `nominal`, `comparator` and `unit`, but no tolerance, [guardband](guardbands.md) or bands.
+- **In the `verify` call,** as `limit=`, the default where no sequence or profile sets one. It takes `low`, `high`, `nominal`, `comparator` and `unit`, but no tolerance, [guardband](guardbands.md) or bands.
 - **On the test,** with the [marker](../configuration/settings-on-a-test.md#marker-form) `testerkit_limits`, a line above a test function or class.
 - **On a step** of a sequence, as above.
 - **At the top of a sequence,** for each of its steps with a measurement of that name.
@@ -113,7 +113,7 @@ Measurements:
   v_rail: 3.31 [done]
 ```
 
-No limit has to be there to remove. `null` also works when only the step states one, as in the first example, at the top of a sequence, and in the [marker](../configuration/settings-on-a-test.md#marker-form) `testerkit_limits(v_rail=None)`. `null` doesn't remove a limit in the `verify` call.
+No limit has to be there to remove. `null` also works when only the step states one, as in the first example, at the top of a sequence, and in the [marker](../configuration/settings-on-a-test.md#marker-form) `testerkit_limits(v_rail=None)`. `null` in a sequence or a profile also removes a limit in the `verify` call. The marker's `testerkit_limits(v_rail=None)` doesn't.
 
 ## Saved limit
 

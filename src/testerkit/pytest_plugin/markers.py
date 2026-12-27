@@ -107,6 +107,12 @@ def apply_entry_markers(item: pytest.Item, entry: TestEntry) -> None:
 REPLACED_MARKS: pytest.StashKey[dict[str, list[pytest.Mark]]] = pytest.StashKey()
 
 
+# The measurement names a sequence or profile states a limit (or ``null``) for on this item. The
+# limit markers merge every layer; this says which names a file states, so a file's limit
+# replaces the one in a ``verify`` call.
+FILE_LIMITS: pytest.StashKey[frozenset[str]] = pytest.StashKey()
+
+
 def replace_code_markers(item: pytest.Item, entry: TestEntry, fields: list[str]) -> None:
     """Apply *entry* to *item*, its *fields* replacing what the code gives for them."""
     names = [f"testerkit_{field}" for field in fields]

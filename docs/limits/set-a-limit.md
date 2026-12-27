@@ -51,7 +51,7 @@ Measurements:
   v_rail: 3.31 V [passed]  limit 3.2 to 3.4
 ```
 
-**No file can change a limit in the call.** The next tests have no `limit=`.
+**The limit in the call is a default.** A sequence or a profile that sets a limit for `v_rail` replaces it whole, and `v_rail: null` there records the reading without judging it. The next tests have no `limit=`.
 
 ## Marker
 
