@@ -113,8 +113,14 @@ def create_sidebar(*, fold_below: int | None = None) -> ui.left_drawer:
         # Active Tests section (dynamic)
         active_tests_container = ui.column().classes("p-2 gap-1 hidden")
 
+        shown: list[dict] = []
+
         def update_active_tests():
+            nonlocal shown
             active_runs = _get_active_runs()
+            if active_runs == shown:  # NiceGUI searches every open page to clear a list
+                return
+            shown = active_runs
             if active_runs:
                 active_tests_container.classes(remove="hidden")
                 active_tests_container.clear()
@@ -356,14 +362,31 @@ def _create_dialogs_bell() -> None:
         bell_button.props(f"icon={icon}")
         bell_button.classes(replace=colour)
 
+    shown: object = None
+
+    def is_shown(now: object) -> bool:
+        """NiceGUI searches every open page to clear a list, so only a change is drawn."""
+        nonlocal shown
+        same, shown = now == shown, now
+        return same
+
     def update_bell() -> None:
         try:
             dialogs = _get_pending_dialogs()
         except PromptsUnavailableError as exc:
+            if is_shown(str(exc)):
+                return
             set_bell("notifications_off", "text-red-600")
             panel.clear()
             with panel:
                 ui.label(f"Prompts unavailable: {exc}").classes("text-red-600 text-sm px-2 py-3")
+            return
+        rows = [
+            (d.get("run_id"), d.get("step_name"), d.get("title"))
+            + (lookup_run_label(d["run_id"]) if d.get("run_id") else ())
+            for d in dialogs
+        ]
+        if is_shown((rows, bool(dialogs) or prompts_ready())):
             return
         count = len(dialogs)
         if count > 0:
