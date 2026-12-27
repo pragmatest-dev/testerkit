@@ -26,7 +26,12 @@ from testerkit.ui.shared.components import (
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import get_session, query_events, query_sessions
-from testerkit.ui.shared.timestamps import browser_zone, in_zone, parse_iso_timestamp
+from testerkit.ui.shared.timestamps import (
+    ask_browser_zone,
+    browser_zone,
+    in_zone,
+    parse_iso_timestamp,
+)
 
 MAX_EVENTS = 10_000  # the most one table reads
 
@@ -58,7 +63,7 @@ _EVENT_TYPE_OPTIONS: list[str] = [
 
 
 @ui.page("/events")
-def events_page(
+async def events_page(
     request: Request,
     event_type: str = "",
     role: str = "",
@@ -100,13 +105,15 @@ def events_page(
             current_limit = filters.limit()
             sessions = filters.sessions()
             since_at = _read_since(filters.since()) if filters.since_input.validate() else None
+            # An offset is written only when the browser's zone is known.
+            address = since_at.isoformat() if since_at and browser_zone() else filters.since()
             push_url_state(
                 "/events",
                 {
                     "session_id": sessions,
                     "event_type": filters.event_type(),
                     "role": filters.role(),
-                    "since": since_at.isoformat() if since_at else "",
+                    "since": address if since_at else "",
                     "limit": current_limit if current_limit != 100 else "",
                 },
             )
@@ -167,6 +174,9 @@ def events_page(
             ui.column().classes("w-full flex-1 min-h-96 gap-0").props('data-testid="events-table"')
         )
 
+        # Before Since is read, and written to the address with its offset.
+        if browser_zone() is None:
+            await ask_browser_zone()
         refresh()
 
 

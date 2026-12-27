@@ -20,6 +20,7 @@ from testerkit.data.measurement_text import (
     never_ran_vectors,
     number_text,
     observed_lines,
+    step_status,
     values_text,
 )
 from testerkit.data.models import Outcome
@@ -420,7 +421,7 @@ def show(
         for s in steps:
             section = f" [{s.step_section}]" if with_sections and s.step_section else ""
             meas_info = f" ({s.measurement_count} measurements)" if s.measurement_count else ""
-            outcome = s.outcome or "never_ran"
+            outcome = step_status(s, run_ended=data.ended_at is not None)
             # Default shows the concise step_name; -v shows the full
             # step_path (container/function locator).
             name = (s.step_path or s.step_name) if verbose else (s.step_name or s.step_path)

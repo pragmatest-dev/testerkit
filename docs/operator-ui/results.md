@@ -6,7 +6,7 @@ The Results screen lists the project's runs, newest first. Open it at `/results`
 
 ## Contents
 
-Each row is a [run](../runs/runs.md): **Outcome**, **Serial**, **Part Number**, **Hostname**, **Project**, **Phase**, **Started**, **Steps**, **Meas** (the number of measurements) and **Ended**. Runs in progress are listed too. A bell beside the outcome means that the run waits for an answer.
+Each row is a [run](../runs/runs.md): **Outcome**, **Serial**, **Part Number**, **Hostname**, **Project**, **Phase**, **Started**, **Steps** (a retried step counts once), **Meas** (the number of measurements) and **Ended**. Runs in progress are listed too. A bell beside the outcome means that the run waits for an answer.
 
 **Total Runs** counts all runs. The other numbers count only the rows on the current page. **Latest** is the start of the newest one. **Pass Rate (page)** is the share of those rows that passed. Every other run lowers it, also terminated ones and those in progress. For yield, use [Metrics](metrics.md).
 

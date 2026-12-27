@@ -83,6 +83,15 @@ def last_attempts(steps: Sequence[Any]) -> list[Any]:
     return list({_step_of(s): s for s in sorted(steps, key=lambda s: s.step_retry or 0)}.values())
 
 
+def step_status(step: Any, *, run_ended: bool) -> str:
+    """What a step record says of its step: ``running`` until it ends, then its outcome, or
+    ``never_ran``. A step without an end in a run that has one was cut off: ``aborted``, which
+    0.7 did not save on the step."""
+    if step.started_at and not step.ended_at and step.outcome != "aborted":
+        return (step.outcome or "aborted") if run_ended else "running"
+    return step.outcome or "never_ran"
+
+
 def never_ran_vectors(step: Any, steps: Sequence[Any], vectors: Sequence[Any]) -> list[Any]:
     """The vectors of one step record that never ran, given under the step's last attempt."""
     unrun = [v for v in vectors if v.started_at is None and _step_of(v) == _step_of(step)]
