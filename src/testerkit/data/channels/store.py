@@ -61,6 +61,7 @@ from testerkit.data.channels.models import (
 from testerkit.data.channels.window import m4_table
 from testerkit.data.events import ChannelCheckpoint, ChannelEnded, ChannelStarted
 from testerkit.data.ref import classify_value, stream_uri
+from testerkit.execution.step_timeout import held_step_timeout
 from testerkit.models.data_options import ChannelOptions
 from testerkit.utils.renamed_keywords import renamed_keywords
 
@@ -860,7 +861,8 @@ class ChannelStore:
 
         # Lazy daemon spin: the first real append opens the store (Flight serve +
         # push thread). Idempotent — a no-op for an already-open store.
-        self.open()
+        with held_step_timeout():
+            self.open()
 
         now = datetime.now(UTC)
         sid = str(self._session_id)
@@ -1076,7 +1078,7 @@ class ChannelStore:
         another one that this one would wait for."""
         started: list[ChannelStarted] = []
         try:
-            with self._write_locks.setdefault(key, threading.RLock()):
+            with held_step_timeout(), self._write_locks.setdefault(key, threading.RLock()):
                 yield started
         finally:
             if self._event_log is not None:
@@ -1127,15 +1129,16 @@ class ChannelStore:
         if samples is not None and (self._subscribers.get(channel_id) or self._global_subscribers):
             for sample in samples:
                 self._notify(channel_id, sample)
-        if wire is not None and self._flight_location is not None:
-            if self._push_relay is not None:
-                self._push_relay.publish((key, wire))
-            else:
-                self._flight_push_batch(key, wire)
-        if self._index is not None and samples is not None:
-            self._index.extend_pending(
-                [self._index.index_row(channel_id, s, wiring=key.tag) for s in samples]
-            )
+        with held_step_timeout():  # the relay's queue and the index take locks
+            if wire is not None and self._flight_location is not None:
+                if self._push_relay is not None:
+                    self._push_relay.publish((key, wire))
+                else:
+                    self._flight_push_batch(key, wire)
+            if self._index is not None and samples is not None:
+                self._index.extend_pending(
+                    [self._index.index_row(channel_id, s, wiring=key.tag) for s in samples]
+                )
 
     @staticmethod
     def _normalize_value(

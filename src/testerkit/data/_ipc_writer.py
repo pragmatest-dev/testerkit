@@ -15,6 +15,8 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.ipc as ipc
 
+from testerkit.execution.step_timeout import held_step_timeout
+
 logger = logging.getLogger(__name__)
 
 
@@ -76,6 +78,7 @@ class BufferedIPCWriter:
         return self._row_count
 
     @property
+    @held_step_timeout()
     def buffer(self) -> list[dict[str, object]]:
         """Thread-safe snapshot of the unflushed buffer."""
         with self._lock:
@@ -117,6 +120,7 @@ class BufferedIPCWriter:
             self._timer = None
             self._flush_unlocked()
 
+    @held_step_timeout()
     def append(
         self, row: dict[str, object], *, release_file: bool = False
     ) -> pa.RecordBatch | None:
@@ -143,6 +147,7 @@ class BufferedIPCWriter:
                 self._start_timer()
             return None
 
+    @held_step_timeout()
     def flush(self) -> pa.RecordBatch | None:
         """Flush buffered rows to IPC file. Returns the batch, or None."""
         with self._lock:
@@ -163,6 +168,7 @@ class BufferedIPCWriter:
         self._on_flush(batch)
         return batch
 
+    @held_step_timeout()
     def append_batch(self, batch: pa.RecordBatch) -> pa.RecordBatch:
         """Bulk path: write a pre-built multi-row batch directly to the stream.
 
@@ -202,6 +208,7 @@ class BufferedIPCWriter:
     def _on_flush(self, batch: pa.RecordBatch) -> None:
         """Hook called after each flush. Override for post-flush behavior."""
 
+    @held_step_timeout()
     def close(self) -> int:
         """Flush remaining buffer and close the stream writer."""
         with self._lock:

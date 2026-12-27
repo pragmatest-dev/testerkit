@@ -830,7 +830,7 @@ def test_a_broken_cleanup_with_no_stop_is_errored_and_printed(bench: Bench) -> N
     assert "cleanup did not finish cleanly" in bench.text()
 
 
-def test_a_crash_that_cuts_cleanup_short_reads_aborted(bench: Bench) -> None:
+def test_a_crash_after_a_cleanup_step_runs_the_next_ones_and_reads_errored(bench: Bench) -> None:
     with open(bench.path / "conftest.py", "a") as handle:
         handle.write(
             "\ndef pytest_runtest_logfinish(nodeid):\n"
@@ -838,8 +838,8 @@ def test_a_crash_that_cuts_cleanup_short_reads_aborted(bench: Bench) -> None:
         )
     bench.start(main=seq(step("a")), crashes=True)
     bench.finish()
-    assert "run off2" not in bench.log(), bench.log()
-    assert bench.records()[0][0] == "aborted"
+    assert "run off2" in bench.log(), bench.log()
+    assert bench.records()[0][0] == "errored"
 
 
 def test_a_cleanup_step_that_passes_on_retry_is_not_named(bench: Bench) -> None:

@@ -526,6 +526,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - The instructions the MCP server gives an agent show their part and station examples again, also in an installed copy. They said "example file not found".
 - Recording a measurement name twice in one vector no longer advises `allow_repeat=True`, which `measure` and `verify` do not take. It names the `vectors` fixture, separate names and `stream`.
 - `testerkit validate` counts a step's vectors pass by pass, as the run does, when its sweep uses a param that the sequence loops over or that a calling sequence passes, and reports a value that is wrong only in a later pass ([#92](https://github.com/pragmatest-dev/testerkit/issues/92)).
+- A failing test method of a class that has a retry no longer crashes a sequence run with an internal error, which also skipped the cleanup steps and left outputs on. It is retried like a test function ([#312](https://github.com/pragmatest-dev/testerkit/issues/312)).
+- In a sequence, `q` at the debugger's prompt (`breakpoint()` or `--pdb`) ends the step, later steps don't start, the cleanup steps run and the run is saved as terminated. It ended the run at once and left outputs on ([#103](https://github.com/pragmatest-dev/testerkit/issues/103), Y299).
+- With `pytest --pdb`, no test is retried in that run, and the run says so when a step has a retry. A step with a retry stopped the run with `--reruns incompatible with --pdb`, without cleanup, so outputs stayed on. A `verify` typed at the prompt is saved with the step being debugged, not as a step of its own. In a sequence, an error between two steps, as from a broken hook in `conftest.py`, no longer skips the cleanup steps ([#104](https://github.com/pragmatest-dev/testerkit/issues/104), Y300).
+- A skipped vector makes `context.changed` forget the change, as an error does, so the next vector sets the value again. The next vectors could be measured at the old setting and saved with the new one ([#107](https://github.com/pragmatest-dev/testerkit/issues/107), Y303).
+- **Breaking:** `kill` on a script that uses `connect()` stops it as Ctrl-C does: its `finally` runs while the instruments are connected, they are then closed, nothing after the `with` block runs and the exit code is not 0. It closed the instruments first, so the script's switch-off never reached them, and the script went on to exit 0 ([#105](https://github.com/pragmatest-dev/testerkit/issues/105), Y301).
+- A run no longer hangs for ever, with its cleanup steps never run, when a step's `timeout_seconds` runs out while a result is being saved. The step is interrupted right after the saving ([#310](https://github.com/pragmatest-dev/testerkit/issues/310)).
 
 ## [0.7.4] - 2026-12-26
 
@@ -561,7 +567,6 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - The runs index fingerprint now also covers the SQL that computes index values and a
   `DERIVATION_VERSION`, so a change to how a value is computed builds a new index from the run
   files; a golden-corpus test fails if rows change without the fingerprint changing. Every new
@@ -763,7 +768,6 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - `testerkit_project` MCP actions `new` (copy a shipped generic instrument definition to
   `instruments/<id>.yaml`), `validate` (what `testerkit validate --json` returns) and
   `read path="docs:<page>"` (what `testerkit docs show` prints) (Y218 (150), (153)).
@@ -1287,7 +1291,6 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - Three read-only Query API calls for the Measurements page, each with an HTTP route and an MCP
   tool: `MeasurementsQuery.input_sets(identity)` (`POST /api/metrics/input-sets`,
   `testerkit_input_sets`: each input set of a measurement as its `input_set_code` and full
@@ -1538,7 +1541,6 @@ each batch lands as 2,000-row objects instead of one.
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - `testerkit forward` flush knobs, each also settable by environment variable:
   `--channel-flush-bytes` (4 MiB) / `--channel-flush-age` (60 s) and
   `--event-flush-bytes` (1 MiB) / `--event-flush-age` (60 s). `--once` always flushes
@@ -1585,7 +1587,6 @@ below; the forwarding changes need that server.
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - **Live view.** `testerkit forward` pushes runs that are still executing to the
   server's live view (on by default; `--no-live` to skip). It is best-effort on its
   own thread: a failed push is dropped and never delays the durable forward.
@@ -1649,7 +1650,6 @@ below; the forwarding changes need that server.
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - Replication groundwork for store-and-forward (GH-62 / GH-63): events carry a
   `replicated` flag that is exempt from the terminal fence (alongside `derived`),
   the fence is now enforced identically on both the live and file-ingest paths, and
@@ -1707,7 +1707,6 @@ from 0.4.0 the package is `testerkit`. Version numbering continues unbroken.
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - Class-hoisted instrument fixtures hold their reservation for the whole class
   (sequence), not just per method — reentrant, so the lock never drops between methods.
 - Brand marks in the operator UI (sidebar wordmark, header mark, favicon).
@@ -1727,7 +1726,6 @@ across every reader, and enables the VS Code Test Explorer with no setup.
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - Live in-flight runs: the runs materializer launches with the pytest session, so a run materializes without a reader. `testerkit runs`, the HTTP API, and MCP tools show in-flight runs as `RUNNING`.
 - `testerkit init` enables the VS Code pytest Test Explorer in the generated `.vscode/settings.json`.
 - `testerkit init` gains `--no-input` / `--no-ai` for headless scaffolding.
@@ -1772,7 +1770,6 @@ fresh `0.1` artifacts; older parquet is read via version dispatch or quarantined
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - At-rest schema versioning: a `0.1` baseline registry, whitelist-dispatch readers at all four store boundaries, and an opt-in forward-migrate sink. Newer-stamped files are deferred (a newer daemon re-reads them); unreadable ones are quarantined — never a hard crash.
 - Instrument reservations: re-entrant, timeout-aware resource locks, per-step reserve/release auto-wrap, step-duration server leases, and `instrument.reserved` / `instrument.released` events. Per-step/vector instrument sets are recorded at rest.
 - AI-skills reimagined: 11 focused Agent Skills (`testerkit-<domain>/SKILL.md`) installed per-tool by `testerkit setup` (Claude Code/Codex/Cursor/Copilot, native); a new `testerkit docs show` CLI streaming the shipped docs; removal of the old `testerkit refs` CLI / workflows / command stubs.
@@ -1821,7 +1818,6 @@ DPMO/DPPM).
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - **FileStore** at `testerkit.data.files` — session-keyed artifact store
   with `files.write(name, value)` returning a `file://` URI. Typed
   serializer registry (bytes, Pydantic, ndarray, Waveform, PIL.Image,
@@ -2108,7 +2104,6 @@ predictable `<quadrant>/<category>/<topic>.md` cell, with cross-quadrant
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - **16 per-screen reference pages** under `docs/reference/operator-ui/`
   — every NiceGUI page (Dashboard, Launch Test, Live monitor, Results
   list/detail, Metrics, Measurements, Events, Channels list/detail,
@@ -2181,7 +2176,6 @@ fresh install; those releases are yanked.
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - `verify(...)` and `logger.measure(...)` accept a plain dict for `limit=`
   (coerced via `Limit.model_validate`). Tutorials and examples now use the
   dict form; `from testerkit import Limit` stays available for the model object.
@@ -2208,7 +2202,6 @@ Initial public release on PyPI as `testerkit`.
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - Pytest-native hardware tests — plain `def test_*` functions with
   fixtures and markers for vector expansion, limit checking, measurement
   recording, retries, and mock injection

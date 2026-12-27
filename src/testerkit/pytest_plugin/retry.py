@@ -73,7 +73,7 @@ def judge_report(
     recorded: Outcome | None,
 ) -> None:
     """Note what a phase means for retries and ``context.changed``, and have an errored attempt
-    that passed retried.
+    that passed retried. A skip is no verdict, but ``context.changed`` counts it as a break.
 
     *recorded* is what the open step reads during the call. The verdict is the recorded one: an
     empty reading errors the step without raising, and anything raised in setup or teardown, an
@@ -83,7 +83,7 @@ def judge_report(
     exc_type = None
     if call.excinfo is not None and not issubclass(call.excinfo.type, pytest.skip.Exception):
         exc_type = call.excinfo.type
-    note_break(item, exc_type, recorded)
+    note_break(item, call.excinfo.type if call.excinfo is not None else None, recorded)
     check = exc_type is not None and report.when == "call" and issubclass(exc_type, AssertionError)
     if recorded == Outcome.ERRORED or (exc_type is not None and not check):
         note_verdict(item, "errored")

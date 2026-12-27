@@ -1,4 +1,4 @@
-"""``context.changed`` does not count a value whose setup broke (docs issue 35)."""
+"""``context.changed`` does not count a value whose setup broke or was skipped (Y228, Y303)."""
 
 from __future__ import annotations
 
@@ -80,3 +80,63 @@ def test_a_broken_vector_forgets_the_value_it_changed(pytester: pytest.Pytester)
     result = run_pytest(pytester, "-v")
     # Failed: 25/load=1 and 85/load=1 (missed limit, broken setup) of the plain test.
     result.assert_outcomes(passed=4 + 4 + 1 + 1 + 3, failed=2)
+
+
+def test_a_skipped_vector_forgets_the_value_it_changed(pytester: pytest.Pytester) -> None:
+    pytester.makeini(
+        "[pytest]\naddopts = -p no:testerkit -p testerkit.pytest_plugin\n"
+        "asyncio_default_fixture_loop_scope = function\n"
+    )
+    pytester.makepyfile(
+        """
+        import pytest
+
+        sets = {"changed": [], "unchanged": [], "unasked": [], "harness": []}
+
+        def reach(context, name, temp, load, skip_at):
+            changed = context.changed("temp")
+            if (temp, load) == skip_at:
+                pytest.skip("chamber not ready")
+            if changed:
+                sets[name].append((temp, load))
+
+        @pytest.mark.testerkit_sweeps([{"temp": [25, 85]}, {"load": [1, 2, 3]}])
+        def test_skip_at_a_change(context, temp, load):
+            reach(context, "changed", temp, load, (85, 1))
+
+        @pytest.mark.testerkit_sweeps([{"temp": [25, 85]}, {"load": [1, 2, 3]}])
+        def test_skip_without_a_change(context, temp, load):
+            reach(context, "unchanged", temp, load, (85, 2))
+
+        @pytest.mark.testerkit_sweeps([{"temp": [25, 85]}, {"load": [1, 2]}])
+        def test_skip_before_asking(context, temp, load):
+            if (temp, load) == (85, 1):
+                pytest.skip("no chamber yet")
+            if context.changed("temp"):
+                sets["unasked"].append((temp, load))
+
+        def test_harness_vector():
+            from testerkit.execution.harness import TestHarness
+            from testerkit.execution.vectors import Vector
+
+            harness = TestHarness(step_name="s")
+            for index, (temp, skips) in enumerate([(25, False), (85, True), (85, False)]):
+                try:
+                    with harness.run_vector(Vector(_index=index, temp=temp)):
+                        changed = harness.context.changed("temp")
+                        if skips:
+                            pytest.skip("chamber not ready")
+                        if changed:
+                            sets["harness"].append((temp, index))
+                except pytest.skip.Exception:
+                    pass
+
+        def test_what_was_set():
+            assert sets["changed"] == [(25, 1), (85, 2)]
+            assert sets["unchanged"] == [(25, 1), (85, 1)]
+            assert sets["unasked"] == [(25, 1), (85, 2)]
+            assert sets["harness"] == [(25, 0), (85, 2)]
+        """
+    )
+    result = run_pytest(pytester, "-v")
+    result.assert_outcomes(passed=5 + 5 + 3 + 1 + 1, skipped=3)

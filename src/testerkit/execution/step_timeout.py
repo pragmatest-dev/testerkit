@@ -20,7 +20,9 @@ interrupted) leaves the limit in force.
 
 Taking an instrument lock holds the clock back (:func:`held_step_timeout`): time that runs out
 during the take still ends a wait for a busy lock, and interrupts the body only once the lock is
-taken and recorded.
+taken and recorded. Saving holds it too (the event log and its file writer, the channel and file
+stores) and interrupts right after: an exception raised as one of their locks is taken would
+leave it taken for ever.
 
 A debugger turns the limit off: a person looking around at a breakpoint is not a slow step, and an
 exception raised inside a paused debugger hangs the run. It is checked as the time runs out, so a
@@ -92,8 +94,9 @@ class _Clock:
         # The thread clock posted its exception (it may not have landed yet).
         self._posted = False
         self.active = False
-        # The body is in code that must not be split; a firing is noted in ``_due`` meanwhile.
-        self._holding = False
+        # How many blocks the body is in that must not be split, one inside another; a firing is
+        # noted in ``_due`` meanwhile.
+        self.holds = 0
         self._due = False
         self._noted = False  # ``_on_fire`` has been told of the firing that is due
         self._deadline = 0.0
@@ -247,8 +250,9 @@ class _Clock:
     def hold(self) -> None:
         """Note a firing from now on, not raise it."""
         with self._lock:  # the timer thread posts under it: from here on it only notes
-            self._holding = True
-            self._noted = False
+            if not self.holds:
+                self._noted = False
+            self.holds += 1
             if self._posted and self._thread.ident is not None:  # posted, not landed: take back
                 ctypes.pythonapi.PyThreadState_SetAsyncExc(
                     ctypes.c_ulong(self._thread.ident), ctypes.py_object()
@@ -260,10 +264,13 @@ class _Clock:
         """It fired while held."""
         return self._due
 
-    def release(self) -> None:
-        """Raise what fired while held, unless a stop has ended the clock since."""
+    def release(self, holds: int) -> None:
+        """Leave a held block, back to *holds* blocks. Leaving the outermost one raises what fired
+        meanwhile, unless a stop has ended the clock since."""
         with self._lock:
-            self._holding = False
+            self.holds = holds
+            if holds:
+                return
             due, self._due = self._due, False
         if due and self.active:
             if not self._noted:
@@ -283,7 +290,7 @@ class _Clock:
             return
         self.fired = True
         self._spent = True
-        if self._holding:
+        if self.holds:
             self._due = True
             return
         self._note_fired()
@@ -302,7 +309,7 @@ class _Clock:
                 return
             self.fired = True
             self._spent = True
-            if self._holding:
+            if self.holds:
                 self._due = True
                 return
             self._posted = True
@@ -404,17 +411,19 @@ def held_step_timeout() -> Iterator[Callable[[], bool] | None]:
     """Hold this thread's running clock for the block, for code an exception must not split.
 
     Yields whether time has run out meanwhile (``None``: no clock here), so a wait inside the
-    block can end itself. :class:`StepTimeout` is raised as the block ends.
+    block can end itself. :class:`StepTimeout` is raised as the block ends, the outermost one
+    where blocks are nested. It works as a decorator too.
     """
     clock = _current
     if clock is None or clock._thread is not threading.current_thread():
         yield None
         return
+    holds = clock.holds
     try:
         clock.hold()
         yield clock.due
     finally:
-        clock.release()
+        clock.release(holds)
 
 
 @contextmanager

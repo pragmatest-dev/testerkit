@@ -29,6 +29,11 @@ def run_all_steps(
     """Run, then read every step row, including the not-started ones (no end time)."""
     serial = uuid.uuid4().hex
     result = run_pytest(pytester, *args, "-v", f"--uut-serial={serial}")
+    return result, *read_rows(serial, want=want)
+
+
+def read_rows(serial: str, *, want: int) -> tuple[RunRow, list[StepRow]]:
+    """The run for *serial* and every step row of it, once it has *want* of them."""
     deadline = time.monotonic() + 30.0
     rows: list[StepRow] = []
     while time.monotonic() < deadline:
@@ -38,7 +43,7 @@ def run_all_steps(
             with StepsQuery() as sq:
                 rows = sq.list_for_run(runs[0].run_id, include_incomplete=True)
             if len(rows) >= want:
-                return result, runs[0], rows
+                return runs[0], rows
         time.sleep(0.05)
     raise AssertionError(f"run for {serial} has {len(rows)} step rows, wanted {want}")
 

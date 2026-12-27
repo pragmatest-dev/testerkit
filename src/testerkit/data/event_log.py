@@ -42,6 +42,7 @@ from testerkit.data.events import (
 )
 from testerkit.data.old_names import check_event_type, upgrade_event_table
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
+from testerkit.execution.step_timeout import held_step_timeout
 
 # Event WAL IPC storage-ENVELOPE version — the first of events' two coordinates
 # (the second is the payload catalog, ``EVENT_CATALOG_VERSION`` in events.py).
@@ -368,7 +369,9 @@ class EventLog:
             "json": write_event_json(event),
         }
         row.update(event.typed_payload_values())
-        with self._append_lock:
+        # The time limit is held only while a lock is taken: a subscriber that hangs is
+        # still interrupted.
+        with held_step_timeout(), self._append_lock:
             row["event_offset"] = next(self._offset_counter)
             batch = self._ipc.append(row, release_file=release_file)
 

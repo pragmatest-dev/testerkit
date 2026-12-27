@@ -45,6 +45,7 @@ from testerkit.data.files.catalog_manager import (
 from testerkit.data.files.models import FileArtifactMetadata
 from testerkit.data.files.serializers import find_serializer
 from testerkit.data.files.streaming import StreamingSink, _BaseSink, get_format
+from testerkit.execution.step_timeout import held_step_timeout
 from testerkit.utils.renamed_keywords import renamed_keywords
 
 if TYPE_CHECKING:
@@ -174,45 +175,54 @@ class FileStore:
         # artifact the catalog could point at.
         try:
             staged = self._backend.stage_path(key)
-            serializer.write(value, staged)
-            self._backend.publish_atomic(staged, key)
+            try:
+                serializer.write(value, staged)
+            except BaseException:  # a step's time limit or a Ctrl-C too: no half file stays
+                staged.unlink(missing_ok=True)
+                raise
+            # The artifact and its sidecar are one record, and the catalog push takes locks:
+            # the time limit waits until all three are done.
+            with held_step_timeout():
+                self._backend.publish_atomic(staged, key)
+
+                # Item 1c: write the sidecar metadata. size_bytes is read back from
+                # the backend after publish so it reflects the actual stored size.
+                # The sidecar pairs the artifact one-to-one (mime, size, attributes);
+                # backend.write_bytes is atomic (temp+rename local, single PUT remote)
+                # so it either lands fully or not at all.
+                metadata = FileArtifactMetadata(
+                    mime=serializer.mime,
+                    extension=ext,
+                    size_bytes=self._backend.size(key) or 0,
+                    attributes=dict(attributes or {}),
+                    instrument_role=instrument_role,
+                    instrument_resource_name=instrument_resource_name or None,
+                    run_id=str(run_id) if run_id else None,
+                )
+                self._backend.write_bytes(
+                    f"{key}{_SIDECAR_SUFFIX}", metadata.model_dump_json().encode()
+                )
+
+                uri = f"{FILE_URI_SCHEME}{key}"
+                # Keep the daemon's warm catalog current (req 2). Best-effort and
+                # non-spawning: skips silently if no daemon is running, and the
+                # sidecar is the durable truth a restart rebuilds from. The catalog
+                # stores the backend ``key`` (not an absolute path) so resolution
+                # stays backend-agnostic.
+                _catalog_push(
+                    self._files_dir,
+                    catalog_row(
+                        uri=uri,
+                        session_id=session_id,
+                        name=filename,
+                        key=key,
+                        meta=metadata,
+                        created_at=datetime.now(UTC),
+                    ),
+                )
+                return uri
         finally:
             self._release_key(key)
-
-        # Item 1c: write the sidecar metadata. size_bytes is read back from
-        # the backend after publish so it reflects the actual stored size.
-        # The sidecar pairs the artifact one-to-one (mime, size, attributes);
-        # backend.write_bytes is atomic (temp+rename local, single PUT remote)
-        # so it either lands fully or not at all.
-        metadata = FileArtifactMetadata(
-            mime=serializer.mime,
-            extension=ext,
-            size_bytes=self._backend.size(key) or 0,
-            attributes=dict(attributes or {}),
-            instrument_role=instrument_role,
-            instrument_resource_name=instrument_resource_name or None,
-            run_id=str(run_id) if run_id else None,
-        )
-        self._backend.write_bytes(f"{key}{_SIDECAR_SUFFIX}", metadata.model_dump_json().encode())
-
-        uri = f"{FILE_URI_SCHEME}{key}"
-        # Keep the daemon's warm catalog current (req 2). Best-effort and
-        # non-spawning: skips silently if no daemon is running, and the
-        # sidecar is the durable truth a restart rebuilds from. The catalog
-        # stores the backend ``key`` (not an absolute path) so resolution
-        # stays backend-agnostic.
-        _catalog_push(
-            self._files_dir,
-            catalog_row(
-                uri=uri,
-                session_id=session_id,
-                name=filename,
-                key=key,
-                meta=metadata,
-                created_at=datetime.now(UTC),
-            ),
-        )
-        return uri
 
     def open_stream(
         self,
@@ -454,7 +464,7 @@ class FileStore:
         folder = f"{datetime.now(UTC).date().isoformat()}/{session_id}"
         filename = f"{stem}{ext}"
         n = 1
-        with _claims_lock:
+        with held_step_timeout(), _claims_lock:
             while True:
                 key = f"{folder}/{filename}"
                 claim = (self._backend.root, key)
@@ -465,5 +475,5 @@ class FileStore:
                 filename = f"{stem}_{n}{ext}"
 
     def _release_key(self, key: str) -> None:
-        with _claims_lock:
+        with held_step_timeout(), _claims_lock:
             _claims.discard((self._backend.root, key))

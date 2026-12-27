@@ -43,6 +43,10 @@ The first Ctrl-C interrupts the running test. Further ones don't cut cleanup sho
 
 If nothing seems to happen, a driver call may have to return first. If it never does, [force the end](#forced-end).
 
+## Bench scripts
+
+A script that uses [`connect()`](bench-sessions.md) has no cleanup steps; its switch-off is in its own `finally`. Ctrl-C and `kill` interrupt it where it is: the `finally` runs while the instruments are still connected, TesterKit then closes them, and the exit code isn't 0. A second one cuts the `finally` short. A script that never switches off leaves the output on.
+
 ## Skipped cleanup
 
 In these cases an output can stay on, as after a [forced end](#forced-end):
@@ -92,7 +96,7 @@ Then switch the outputs off at the instruments. Windows has no such key: end the
 
 | What happened | Your cleanup | Output afterwards | [Outcome](outcomes.md) |
 |---|---|---|---|
-| Ctrl-C, closed terminal, stopped server, `kill` without `-9`, [Stop run at a prompt](answer-a-prompt.md) | Runs | Off if your cleanup switched it off | `terminated` |
+| Ctrl-C, closed terminal, stopped server, `kill` without `-9`, [Stop run at a prompt](answer-a-prompt.md), `q` at [the debugger](../tests/debug-a-test.md#debugger-exit) in a sequence | Runs | Off if your cleanup switched it off | `terminated` |
 | Ctrl-\\, `pytest.exit()`, `--stepwise` | Cut off or skipped | Can be on | `aborted` |
 | `kill -9`, process ended in the Windows Task Manager | Doesn't run | Can be on | `aborted` |
 

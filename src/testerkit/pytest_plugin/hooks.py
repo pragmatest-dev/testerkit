@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import bdb
 import functools
 import inspect
 import os
@@ -1830,9 +1831,13 @@ def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> Non
 
 
 def pytest_report_collectionfinish(config) -> list[str]:
-    """The ``fixture:  <id>   (<why>)`` session line, once the fixture is chosen."""
+    """The ``fixture:  <id>   (<why>)`` session line, once the fixture is chosen, and what
+    ``--pdb`` turned off."""
     choice = select_fixture(config)
-    return [f"fixture:  {choice[0].stem}   ({choice[1]})"] if choice else []
+    lines = [f"fixture:  {choice[0].stem}   ({choice[1]})"] if choice else []
+    if config.stash.get(_RETRIES_OFF, False):
+        lines.append("--pdb: retries are off in this run")
+    return lines
 
 
 def pytest_collection_modifyitems(config, items: list[pytest.Item]) -> None:
@@ -1860,6 +1865,7 @@ def pytest_collection_modifyitems(config, items: list[pytest.Item]) -> None:
     """
     _apply_cascade_to_items(items)
     _translate_retry_markers(items)
+    _turn_retries_off_under_pdb(config, items)
     _stash_sweep_dimensions(items)
     _reorder_class_sweep_items(items)
 
@@ -2320,6 +2326,25 @@ def _translate_retry_markers(items: list[pytest.Item]) -> None:
         flaky_kwargs = retry_config_to_flaky_kwargs(retry_config)
         apply_when(item, retry_config, flaky_kwargs)
         item.add_marker(pytest.mark.flaky(**flaky_kwargs), append=not from_file)
+
+
+_RETRIES_OFF: pytest.StashKey[bool] = pytest.StashKey()
+
+
+def _turn_retries_off_under_pdb(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """With ``--pdb`` no test is retried: the prompt opens at the first failure (Y300).
+
+    pytest-rerunfailures stops the run at a test with reruns, so each gets a mark for none, in
+    front of whatever asked for them.
+    """
+    if not config.getoption("usepdb"):
+        return
+    for item in items:
+        mark = item.get_closest_marker("flaky")
+        if mark is None or not mark.kwargs.get("reruns", mark.args[0] if mark.args else 1):
+            continue
+        item.add_marker(pytest.mark.flaky(reruns=0), append=False)
+        config.stash[_RETRIES_OFF] = True
 
 
 class _DiscoveredTests:
@@ -3282,6 +3307,8 @@ def pytest_runtest_protocol(item, nextitem):
             restore_suspended_finalizers(item)
         raise
     finally:
+        # No prompt came if reporting the failed call raised: the step ends here.
+        _close_after_prompt(item)
         _run_over(item.nodeid, completed=completed)
 
 
@@ -3901,7 +3928,14 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         item.stash[_BODY_RUNNING] = True
         outcome_obj = None
 
-        def finish(report: pytest.TestReport | None) -> None:
+        def close() -> None:
+            if outer_vec is not None:
+                logger_inst.end_outer_vector(outer_vec)
+            logger_inst.end_step()
+            logger_inst._step_seen_names.clear()
+            logger_inst._step_seen_repeatable.clear()
+
+        def finish(report: pytest.TestReport | None, at_prompt: bool = False) -> None:
             try:
                 if outcome_obj is not None:
                     _stamp_step_from_report(item, logger_inst, outcome_obj, report)
@@ -3912,11 +3946,11 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
                         # teardown, start nothing else.
                         request_stop(item.session, _prompt_stop_reason(outcome_obj.excinfo[1]))
             finally:
-                if outer_vec is not None:
-                    logger_inst.end_outer_vector(outer_vec)
-                logger_inst.end_step()
-                logger_inst._step_seen_names.clear()
-                logger_inst._step_seen_repeatable.clear()
+                # What is typed at the debugger's prompt belongs to this step.
+                if at_prompt:
+                    item.stash[_CLOSE_AFTER_PROMPT] = close
+                else:
+                    close()
 
         # pytest makes no report for an exception that ends the session.
         ends_session = True
@@ -4049,7 +4083,27 @@ def _resumed_loop_vector() -> Iterator[None]:
 # True while an item's test body runs (its step is open).
 _BODY_RUNNING: pytest.StashKey[bool] = pytest.StashKey()
 # Ends the step the test body left open, given pytest's report of the call.
-_OPEN_CALL: pytest.StashKey[Callable[[pytest.TestReport | None], None]] = pytest.StashKey()
+_OPEN_CALL: pytest.StashKey[Callable[..., None]] = pytest.StashKey()
+# Ends a step that stays open while ``--pdb``'s prompt is up.
+_CLOSE_AFTER_PROMPT: pytest.StashKey[Callable[[], None]] = pytest.StashKey()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_exception_interact(node: pytest.Item | pytest.Collector) -> Any:
+    """End the failed step once the debugger's prompt is left."""
+    try:
+        return (yield)
+    finally:
+        _close_after_prompt(node)
+
+
+def _close_after_prompt(node: pytest.Item | pytest.Collector) -> None:
+    close = node.stash.get(_CLOSE_AFTER_PROMPT, None)
+    if close is not None:
+        del node.stash[_CLOSE_AFTER_PROMPT]
+        close()
+
+
 # pytest did not run the test (``xfail(run=False)``).
 _XFAIL_NOT_RUN: pytest.StashKey[bool] = pytest.StashKey()
 # Steps pytest reported as expected failures before the run opened: (item, outcome, message).
@@ -4297,7 +4351,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     finish = item.stash.get(_OPEN_CALL, None)
     if call.when == "call" and finish is not None:
         del item.stash[_OPEN_CALL]
-        finish(report)
+        finish(report, at_prompt=_opens_debugger(item, call, report))
         return report
     if call.excinfo is None:
         return report
@@ -4379,6 +4433,16 @@ def _recorded_outcome(item: pytest.Item) -> Outcome | None:
 
 def crash_message(exc: BaseException) -> str:
     return f"pytest crashed: {exception_message(exc)}"
+
+
+def _opens_debugger(item: pytest.Item, call: Any, report: pytest.TestReport) -> bool:
+    """Whether ``--pdb`` opens its prompt on this report."""
+    return (
+        bool(item.config.getoption("usepdb"))
+        and report.failed
+        and call.excinfo is not None
+        and not isinstance(call.excinfo.value, bdb.BdbQuit)
+    )
 
 
 @pytest.hookimpl(tryfirst=True)  # before the terminal reporter, whose own report can raise
@@ -4965,15 +5029,37 @@ class SequenceStepItem(pytest.Function):
         step_name: str,
         headline: str,
         home: pytest.Collector | None = None,
+        rebuild: Callable[[], Callable[..., Any]] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
+        # Makes the step's callable again, for a rerun of a method of a class.
+        self._rebuild = rebuild
         # The step's name without its vector, for TesterKit's own readers. pytest is not
         # handed it: pytest 9.2 builds the node id from it and would leave the vector out.
         self.originalname = step_name
         #: The module or class node of the step's test; ``None`` for a step with no test file.
         self.home = home
         self.headline = headline
+
+    @property
+    def instance(self) -> object | None:
+        """The object the step's method is bound to; ``None`` for a function.
+
+        pytest-rerunfailures drops it before a rerun, so that each attempt has a new one.
+        pytest would make it from the item's parent, which is the step's node here and not the
+        class, so the step makes its callable again.
+        """
+        if not hasattr(self, "_instance"):
+            self._obj = self._getobj()
+        return self._instance
+
+    def _getobj(self) -> Callable[..., Any]:
+        if self._rebuild is None:
+            return super()._getobj()
+        func = self._rebuild()
+        self._instance = getattr(func, "__self__", None)
+        return func
 
     def reportinfo(self) -> tuple[os.PathLike[str] | str, int | None, str]:
         """The test's file and line, under the step's own name (the failure headline)."""
@@ -5824,13 +5910,15 @@ class SequenceFile(pytest.File):
             return _StepNode.from_parent(parent, path=self.path, name="")
 
         def item_under(parent: pytest.Collector, under_class: bool = False) -> SequenceStepItem:
+            make = functools.partial(_step_callable, home, planned.func, params, under_class)
             return SequenceStepItem.from_parent(
                 parent,
                 name=name,
                 step_name=planned.step.name,
                 headline=headline,
                 home=home,
-                callobj=_step_callable(home, planned.func, params, under_class),
+                rebuild=make if isinstance(home, pytest.Class) else None,
+                callobj=make(),
             )
 
         def finish(node: _StepNode, item: SequenceStepItem) -> _StepNode:
@@ -6833,6 +6921,21 @@ def _record_interrupt(item: pytest.Item | None, exc: BaseException) -> None:
     scope.record_external_outcome(Outcome.TERMINATED)
 
 
+def _record_crash(item: pytest.Item, exc: BaseException) -> None:
+    """An error raised between two steps: the run is ``errored``, and so is a step it left open."""
+    scope = get_current_run_scope()
+    if scope is None:
+        return
+    scope.record_run_message(crash_message(exc))
+    finish = item.stash.get(_OPEN_CALL, None)
+    _escalate_step_and_run(
+        scope, get_current_step() if finish is not None else None, Outcome.ERRORED
+    )
+    if finish is not None:
+        del item.stash[_OPEN_CALL]
+        finish(None)
+
+
 class _SequenceStepTeardown:
     """What a step leaves behind ends with it."""
 
@@ -6868,6 +6971,7 @@ def _install_sequence(config: pytest.Config, path: Path, why: str) -> None:
         will_skip=_skipped_before_setup,
         on_stop=_record_interrupt,
         recorded=_recorded_outcome,
+        on_crash=_record_crash,
     )
     gate.cleanup = cleanup
     config.pluginmanager.register(_SequenceStepTeardown(), "testerkit-sequence-setup-errors")

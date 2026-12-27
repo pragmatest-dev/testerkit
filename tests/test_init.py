@@ -413,6 +413,7 @@ class TestScaffoldTextMatchesTier:
 @pytest.mark.usefixtures("stop_scratch_project_daemons")
 def test_init_git_ignores_inherited_git_env(tmp_path: Path, monkeypatch) -> None:
     """`git init` must not honour an inherited GIT_DIR (set under commit hooks)."""
+    import configparser
     import subprocess
 
     clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -421,13 +422,9 @@ def test_init_git_ignores_inherited_git_env(tmp_path: Path, monkeypatch) -> None
     subprocess.run(["git", "init", "-q"], cwd=victim, env=clean, check=True)
 
     def bare() -> str:
-        out = subprocess.run(
-            ["git", "config", "--file", str(victim / ".git" / "config"), "core.bare"],
-            env=clean,
-            capture_output=True,
-            text=True,
-        )
-        return out.stdout.strip()
+        config = configparser.ConfigParser(interpolation=None)
+        config.read(victim / ".git" / "config")
+        return config["core"]["bare"]
 
     assert bare() == "false"
     monkeypatch.setenv("GIT_DIR", str(victim / ".git"))
