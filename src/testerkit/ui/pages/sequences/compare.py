@@ -382,7 +382,8 @@ def _step_cell(base: data.Sequence, column: Column, name: str, state: State) -> 
         elif change.field == "limits":
             words.append(change.now)
         elif change.field == "sweeps":
-            words.append("" if counted else change.now)
+            now = "no sweep" if change.now == "none" else change.now
+            words.append("" if counted else now)
         elif change.field == "retry":
             words.append("no retry" if change.now == "no" else f"retry {change.now}")
         else:

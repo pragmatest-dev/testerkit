@@ -8,8 +8,8 @@ import pytest
 
 from testerkit.cli.validate import validate_project
 from testerkit.editing import Workspace
+from testerkit.ui.pages.sequences import compare, params, profile_edit, sweeps
 from testerkit.ui.pages.sequences import editor_data as data
-from testerkit.ui.pages.sequences import params, profile_edit, sweeps
 from tests.test_cli.test_validate_project import _validate, _write
 
 _WHERE = "tests/test_board.py:"
@@ -205,6 +205,14 @@ def test_the_list_of_changes_says_none_for_what_is_taken_out(tmp_path, step, fie
     else:
         _editor(ws, True).listed(step, field, [])
     assert [c.now for c in _shown(ws, True).changes] == ["none"]
+
+
+def test_compare_says_what_is_none(tmp_path):
+    ws = _ws(tmp_path)
+    _editor(ws, True).sweeps_none("limited")
+    columns = [compare.Column(name="p", sequence=_shown(ws, True))]
+    rows = compare.lines(_shown(ws), columns, compare.State(), "")
+    assert [r.cells[0].words for r in rows if r.step == "limited"] == ["no sweep"]
 
 
 def test_the_list_of_changes_says_none_for_a_step_inside_a_call(tmp_path):
