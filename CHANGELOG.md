@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** `channels.live` and `channels.window` give the `value` column as values, not as JSON text ([#136](https://github.com/pragmatest-dev/testerkit/issues/136)): numbers for a numeric channel, as `channels.query` returns them. Code that decoded each value with `json.loads` has to stop doing so.
 - **Breaking:** the button that ends a run from a prompt is **Stop run**, and it asks once before it does ([#241](https://github.com/pragmatest-dev/testerkit/issues/241), Y276). Closing the window with Esc leaves the prompt open, as before. "Cancel" is no longer a word for ending a run, and the old names are not kept:
 
   | Old | New |
@@ -55,6 +56,12 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `last_n` (`testerkit channels --last-n`, HTTP and MCP too) gives the newest samples when a group of samples shares one time, and as many as asked for when that many exist ([#277](https://github.com/pragmatest-dev/testerkit/issues/277)).
+- With `max_hz`, `channels.live` and `channels.window` also deliver the last samples of a recording ([#136](https://github.com/pragmatest-dev/testerkit/issues/136)).
+- With `files.backend` elsewhere, a second file of the same name gets `_2` and no longer replaces the first; no empty folders are left under `files/` ([#193](https://github.com/pragmatest-dev/testerkit/issues/193)).
+- `pytest` uses the `channels:` settings of `testerkit.yaml` ([#266](https://github.com/pragmatest-dev/testerkit/issues/266)).
+- A running run's measurements show their inputs and outputs, as after the run. A step that a crash cut off now also keeps in the saved results what it had recorded ([#210](https://github.com/pragmatest-dev/testerkit/issues/210)).
+- The table on a channel's page follows new samples ([#209](https://github.com/pragmatest-dev/testerkit/issues/209)).
 - **Breaking:** `testerkit validate`, MCP, HTTP and the editors' check lay each profile over its sequence, so they fail a profile that they passed and that stops a run: a sweep or param the test does not have, or of another type, a `{param:}` nobody declares, `requires:` of a later or unknown step, a band gap under the profile's sweep, a `fixture:`, `stations:` or `test_phase:` that does not exist, and, without a sequence, a `steps:` key that matches no test or two, or a sweep of an unknown name. Tests are read, not run. A mistake of the sequence is reported once, at the sequence, and its profiles say `not counted: the sequence has a problem`. Each profile shows its own numbers of vectors. A band gap that a profile's `sweeps:` or `params:` makes is reported, by the run too, at the profile's file and `steps.<step>.sweeps` or `.params`. A profile that does not load gives one line ([#153](https://github.com/pragmatest-dev/testerkit/issues/153)). Where the project's pytest settings leave a key uncertain, and where the profile's phase does not run with its mocks or auto-confirm, the answer is a note.
 - **Breaking:** a profile's `roles:` for a step changes the step's `roles:` name by name, as `limits:` does, and `name: null` removes one. It replaced the whole map, so a step that swapped two instruments could end with both names on one. A profile that relied on that to drop the step's other names writes `name: null` for each, and `roles: {}` now changes nothing ([#102](https://github.com/pragmatest-dev/testerkit/issues/102)).
 - **Breaking:** `testerkit validate` fails two things that stop a run and that it passed: a `default_profile` that has no file in `profiles/`, and a name under `connections:` that no fixture has. It warns of a role under a step's `roles:` that the test doesn't take and that no Python file of the project writes.

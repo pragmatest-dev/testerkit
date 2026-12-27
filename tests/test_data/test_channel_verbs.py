@@ -7,15 +7,18 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pyarrow as pa
+import pytest
 
 import testerkit.channels as channels
 from testerkit.channels import _dedup_against_history, _history_to_wire_batch
 from testerkit.data._duckdb_flight_server import _SubscriberBuffer
-from testerkit.data.channels.models import ChannelSample, stream_key
+from testerkit.data.channels.models import ChannelSample, samples_to_batch, stream_key
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.models.data_options import ChannelOptions
@@ -60,6 +63,80 @@ def test_live_receives_batches() -> None:
     finally:
         unsub()
         store.close()
+
+
+def test_a_rate_limit_delays_samples_and_loses_none() -> None:
+    ch = f"verbtest.hz_{uuid4().hex[:8]}"
+    store = _producer()
+    limited: list = []
+    windowed: list = []
+    calls: list[float] = []
+
+    def collect(batch) -> None:
+        calls.append(time.monotonic())
+        limited.extend(batch.column("value").to_pylist())
+
+    unsub = channels.live(ch, collect, max_hz=2)
+    unsub_window = channels.window(
+        ch, lambda b: windowed.extend(b.column("value").to_pylist()), duration=60.0, max_hz=2
+    )
+    try:
+        time.sleep(0.3)  # let the subscriptions attach
+        started = time.monotonic()
+        for i in range(20):
+            store.write(ch, float(i))
+            time.sleep(0.02)
+        # Nothing is written after the last sample, so only a timer can deliver it.
+        assert _wait(lambda: len(limited) >= 20 and len(windowed) >= 20)
+        assert limited == windowed == [float(i) for i in range(20)]
+        assert len(calls) <= 2 + 2 * (time.monotonic() - started)
+    finally:
+        unsub()
+        unsub_window()
+        store.close()
+
+
+def test_a_timer_that_fired_before_its_cancel_delivers_nothing_early(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = [0.0]
+    fired: list[Callable[[], None]] = []
+
+    class _Timer:
+        def __init__(self, wait: float, run: Callable[[], None]) -> None:
+            fired.append(run)
+
+        def start(self) -> None: ...
+
+        def cancel(self) -> None: ...
+
+    monkeypatch.setattr(channels, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(
+        channels,
+        "threading",
+        SimpleNamespace(**{**vars(threading), "Timer": _Timer}),
+    )
+    got: list[float] = []
+    deliver, _stop = channels._batch_delivery(
+        "v", lambda b: got.extend(b.column("value").to_pylist()), max_hz=1
+    )
+
+    def send(at: float, value: float) -> None:
+        now[0] = at
+        sample = ChannelSample(
+            channel_id="v", session_id="s", received_at=datetime.now(UTC), value=value
+        )
+        deliver(samples_to_batch([sample]))
+
+    send(10.0, 0.0)
+    send(10.1, 1.0)  # held, on a timer
+    send(11.0, 2.0)  # due: delivers 1 and 2
+    send(11.001, 3.0)  # held again
+    fired[0]()  # the first timer, late
+    assert got == [0.0, 1.0, 2.0]
+    now[0] = 12.0
+    fired[-1]()
+    assert got == [0.0, 1.0, 2.0, 3.0]
 
 
 def test_latest_conflates_to_newest() -> None:
@@ -385,8 +462,8 @@ def test_latest_and_window_narrow_by_site_and_by_wiring() -> None:
         left.close()
         right.close()
     assert {s.site for s in seen} == {"right"}
-    assert sorted(v for b in windowed for v in b.column("value").to_pylist()) == ["1.0", "3.0"]
-    assert [v for b in pinned for v in b.column("value").to_pylist()] == ["5.0"]
+    assert sorted(v for b in windowed for v in b.column("value").to_pylist()) == [1.0, 3.0]
+    assert [v for b in pinned for v in b.column("value").to_pylist()] == [5.0]
 
 
 def test_window_history_rows_carry_the_site_of_their_own_stream() -> None:

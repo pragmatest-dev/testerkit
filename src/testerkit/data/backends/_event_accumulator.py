@@ -184,6 +184,16 @@ class RunOutputs(BaseModel):
     source_methods: dict[str, str] = Field(default_factory=dict)
 
 
+class _Recorded(BaseModel):
+    """What the events of a vector or step that has not ended carry so far."""
+
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    outputs: dict[str, Any] = Field(default_factory=dict)
+    output_units: dict[str, str] = Field(default_factory=dict)
+    output_pins: dict[str, str] = Field(default_factory=dict)
+    output_source_methods: dict[str, str] = Field(default_factory=dict)
+
+
 class EventAccumulator:
     """Pure projection of run events into row state — no I/O.
 
@@ -907,6 +917,15 @@ class EventAccumulator:
             output_pins = dict(end.output_pins) if end and getattr(end, "output_pins", None) else {}
             input_source_methods = dict(end.input_source_methods) if end else {}
             output_source_methods = dict(end.output_source_methods) if end else {}
+            if start is not None and end is None:
+                # Still running (or cut off): what its readings and observations have
+                # recorded so far. ``VectorEnded`` carries the whole lists later.
+                recorded = self._recorded_so_far(start, path, vec, retry)
+                inputs = {**inputs, **recorded.inputs}
+                outputs = recorded.outputs
+                output_units = recorded.output_units
+                output_pins = recorded.output_pins
+                output_source_methods = recorded.output_source_methods
             step_idx_v = ref.step_index if ref else 0
             v_roles = reserved_by_step.get((path, step_retry_v, vec_outer), set())
             v_instruments = [structs_by_role[r] for r in v_roles if r in structs_by_role]
@@ -1158,6 +1177,37 @@ class EventAccumulator:
         )
         return manifest
 
+    def _recorded_so_far(
+        self, start: Any, path: str, vector_index: int | None, retry: int | None
+    ) -> _Recorded:
+        """The inputs and outputs that the events since ``start`` carry for one vector
+        (or, with ``vector_index`` ``None``, for the step outside its vectors). A later
+        value of a name replaces an earlier one, as the end event's lists do."""
+
+        def mine(ev: Any) -> bool:
+            return (
+                (ev.step_path or ev.step_name or "") == path
+                and ev.vector_index == vector_index
+                and (retry is None or (ev.retry or 0) == retry)
+                and ev.occurred_at >= start.occurred_at
+            )
+
+        found = _Recorded()
+        for m in filter(mine, self._measurement_events):
+            found.inputs.update(m.inputs)
+            found.outputs.update(m.outputs)
+        for ev in filter(mine, self._observation_events):
+            if ev.name.startswith("_"):
+                continue
+            found.outputs[ev.name] = ev.value
+            if ev.unit:
+                found.output_units[ev.name] = ev.unit
+            if ev.uut_pin is not None:
+                found.output_pins[ev.name] = ev.uut_pin
+            if ev.source_method is not None:
+                found.output_source_methods[ev.name] = ev.source_method
+        return found
+
     def _not_started_message(self) -> str | None:
         """Why a planned record never started: the run's own end message; ``None`` while open."""
         if self._run_ended is None:
@@ -1205,6 +1255,13 @@ class EventAccumulator:
             output_pins.setdefault(obs_name, obs_pin)
         for obs_name, obs_source in (observation_source_methods or {}).items():
             output_source_methods.setdefault(obs_name, obs_source)
+        if start is not None and ended_at is None:
+            recorded = self._recorded_so_far(start, path, None, None)
+            inputs = {**inputs, **recorded.inputs}
+            outputs = {**outputs, **recorded.outputs}
+            output_units = {**output_units, **recorded.output_units}
+            output_pins = {**output_pins, **recorded.output_pins}
+            output_source_methods = {**output_source_methods, **recorded.output_source_methods}
         return step_entry_dict(
             index=idx,
             name=start.step_name if start else (end.step_name if end else ""),

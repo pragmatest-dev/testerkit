@@ -58,7 +58,7 @@ for row in table.to_pylist():
 
 | Argument | What you get |
 |---|---|
-| `last_n` | the latest samples. Today it can return too few, or the first samples of a group that was saved at once; check `received_at`, or read a time range |
+| `last_n` | the latest samples |
 | `start`, `end` | the samples between two times, given as `datetime` values with a time zone; one without is read as UTC |
 | `session_id` | the samples of one [session](sessions.md); without it, those of all sessions |
 | `instrument_role`, `instrument_channel`, `uut_pin`, `site` | one stream of the name |
@@ -94,14 +94,13 @@ It starts with the next sample, so nothing is printed while nobody measures. Sta
 
 ```python
 # follow_dmm.py
-import json
 import time
 
 import testerkit.channels as channels
 
 
 def on_batch(batch):
-    newest = json.loads(batch.column("value")[-1].as_py())
+    newest = batch.column("value")[-1].as_py()
     print(f"{batch.num_rows} samples, newest {newest:.3f} V")
 
 
@@ -118,9 +117,9 @@ While the measuring script runs, it prints:
 26 samples, newest 3.311 V
 ```
 
-Live values arrive as JSON text, so the example decodes them with `json.loads`.
+The `value` column holds numbers for a numeric channel, as `channels.query` returns them.
 
-With `max_hz`, samples wait for the next one to arrive. When the signal stops, the samples of the last interval are not delivered. Leave `max_hz` out if you need each one, or read the end with `channels.query`.
+With `max_hz`, samples that arrive between two calls are passed on together, also after the last one.
 
 To start with the recent past, use `channels.window` with `duration=30`: the first batch has the last 30 seconds, and the live samples follow.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections import deque
 from collections.abc import Awaitable, Callable
@@ -152,14 +153,15 @@ def channel_detail_page(
         # ── Live infrastructure: one holder, one renderer ───────────────
         # The live-UI rule (docs/_internal/explorations/live-ui-pattern.md):
         # the subscription callbacks below write only plain Python (the
-        # holder) and the thread-safe badge setters; the ui.timer is the
-        # sole code that mutates the chart, on the UI loop. refresh()
-        # rebuilds the chart on every filter change, so the timer targets
-        # whichever chart is current via chart_ref, and ``drawn_through``
-        # (set to query time by refresh) keeps the live tail from redrawing
+        # holder) and the thread-safe badge setters; the ui.timers are the
+        # sole code that mutates the chart and table, on the UI loop. refresh()
+        # rebuilds both on every filter change, so the timers target the
+        # current ones (the chart via chart_ref), and ``drawn_through``
+        # (set to query time by refresh) keeps the live tail from repeating
         # samples already in the history slice.
         live_samples: deque[ChannelSample] = deque(maxlen=2000)
         chart_ref: list[ui.echart | None] = [None]
+        table = _DataTable()
         # Live routing state, reset by every refresh(): the tag of each stream the
         # page shows -> its label, the tag of each series on the chart -> its index
         # (multi-stream charts only grow it), whether the chart is one series per
@@ -253,39 +255,42 @@ def channel_detail_page(
             return joined
 
         async def _redraw_live() -> None:
-            chart = chart_ref[0]
-            if chart is None or not live_samples:
-                return
-            cutoff = drawn_through[0]
-            fresh = [s for s in live_samples if cutoff is None or s.received_at > cutoff]
-            if not fresh:
-                return
-            newest = fresh[-1].received_at
+            if drawn_through[0] is None or not live_samples:
+                return  # before the first read, or during a switch: they wait
+            # Each sample is taken once: a group shares one ``received_at``, and may
+            # arrive over two ticks.
+            fresh = [live_samples.popleft() for _ in range(len(live_samples))]
             fresh = await _of_page_kind(fresh)
             cutoff = drawn_through[0]  # a refresh may have run during the registry read
-            fresh = [s for s in fresh if cutoff is None or s.received_at > cutoff]
-            chart = chart_ref[0]
-            if chart is None or not fresh:
-                drawn_through[0] = max(newest, cutoff) if cutoff else newest
+            if cutoff is None:
+                return
+            fresh = [s for s in fresh if s.received_at > cutoff]
+            if not fresh:
                 return
             unseen = {s.wiring for s in fresh} - labels.keys() - rejected_tags
-            if unseen and await _admit_new_streams(unseen):
-                chart = chart_ref[0]
-                if chart is None:
-                    return
-            drawn_through[0] = newest
+            if unseen:
+                await _admit_new_streams(unseen)
             if not multi_chart[0] and any(
                 s.wiring in labels and s.wiring not in series_by_tag for s in fresh
             ):
-                # A second stream joined a single-stream chart: rebuild it as one
+                # A second stream joined a single-stream page: rebuild it as one
                 # series per stream (the history read includes the new stream).
                 await refresh()
                 return
-            _append_live_samples(
-                chart, fresh, series_by_tag, labels, multi=multi_chart[0], x_mode=x_mode_state[0]
-            )
+            table.add(_live_rows(fresh, labels, session_id=session_id, until=filters.until()))
+            chart = chart_ref[0]
+            if chart is not None:
+                _append_live_samples(
+                    chart,
+                    fresh,
+                    series_by_tag,
+                    labels,
+                    multi=multi_chart[0],
+                    x_mode=x_mode_state[0],
+                )
 
         ui.timer(0.25, _redraw_live)
+        ui.timer(1.0, table.flush)  # rows in batches, so a fast channel stays light
 
         def _load() -> tuple[ChannelQueryResult, list[ChannelDescriptor]]:
             """One unfiltered-by-stream query (a name with several streams comes back
@@ -377,7 +382,7 @@ def channel_detail_page(
                     )
                     series_by_tag[key.tag] = i
                 drawn_through[0] = datetime.now(UTC)
-                _render_data_table(
+                table.render(
                     data_card,
                     sorted(
                         (
@@ -402,12 +407,12 @@ def channel_detail_page(
             )
             # History now covers up to ~now; the live tail draws only newer.
             drawn_through[0] = datetime.now(UTC)
-            _render_data_table(data_card, data)
+            table.render(data_card, data)
 
         async def _on_kind(e: Any) -> None:
             nonlocal page_kind
             page_kind = ChannelKind(e.value)
-            chart_ref[0] = None  # the live tail waits for the new kind's chart
+            chart_ref[0] = drawn_through[0] = None  # the live tail waits for the new read
             rejected_tags.clear()
             await refresh()
 
@@ -986,82 +991,152 @@ def _append_live_samples(
         chart.update()
 
 
-def _render_data_table(
-    card: ui.card, rows: list[dict[str, Any]], *, show_stream: bool = False
-) -> None:
+def _live_rows(
+    samples: list[ChannelSample], labels: dict[str, str], *, session_id: str, until: str
+) -> list[dict[str, Any]]:
+    """The live ``samples`` the page's table takes, as history rows: those of a stream
+    the page shows, inside its session and Until filters."""
+    end = datetime.fromisoformat(until) if until else None
+    if end is not None and end.tzinfo is None:
+        end = end.replace(tzinfo=UTC)
+    return [
+        {
+            "received_at": s.received_at.isoformat(),
+            "value": s.value,
+            "source_method": s.source_method,
+            "session_id": s.session_id,
+            "stream": labels[s.wiring],
+        }
+        for s in samples
+        if s.wiring in labels
+        and (not session_id or (s.session_id or "")[:8] == session_id[:8])
+        and (end is None or s.received_at <= end)
+    ]
+
+
+def _prepend_rows_js(table_id: int, rows: list[dict[str, Any]], limit: int) -> str:
+    """JavaScript that puts ``rows`` on top of a table in the browser and keeps ``limit``.
+
+    A row already there (an element update reached the browser first) is not added again."""
+    return (
+        "(() => {"
+        f"const rows = mounted_app.elements[{table_id}]?.props.rows; if (!rows) return;"
+        f"const added = {json.dumps(rows)};"
+        "const have = new Set(rows.slice(0, added.length).map(r => r.id));"
+        "rows.splice(0, 0, ...added.filter(r => !have.has(r.id)));"
+        f"if (rows.length > {limit}) rows.length = {limit};"
+        "})()"
+    )
+
+
+class _DataTable:
     """Raw rows table — received / value / source / session (and, for a name read
-    through several wirings, the stream each row came from)."""
-    card.clear()
-    with card:
-        with ui.card_section():
-            ui.label("Data").classes("font-semibold")
-            ui.label(f"{len(rows)} sample(s) — most recent first.").classes(
-                "text-xs text-slate-500"
-            )
+    through several wirings, the stream each row came from), most recent first.
 
-        if not rows:
+    :meth:`render` draws the history rows; :meth:`add` holds live rows until
+    :meth:`flush` puts them on top. The table keeps as many rows as a chart draws
+    samples (``channels.display_max_points``), or as many as the history had.
+    """
+
+    def __init__(self) -> None:
+        self._card: ui.card | None = None
+        self._table: ui.table | None = None
+        self._count: ui.label | None = None
+        self._rows: list[dict[str, Any]] = []
+        self._pending: list[dict[str, Any]] = []
+        self._show_stream = False
+        self._limit = 0
+        self._next_id = 0
+
+    def render(
+        self, card: ui.card, rows: list[dict[str, Any]], *, show_stream: bool = False
+    ) -> None:
+        """Draw ``rows`` (oldest first) into ``card``."""
+        self._card, self._show_stream = card, show_stream
+        self._limit = max(load_project_config().channels.display_max_points, len(rows))
+        self._pending = []
+        self._rows = [self._row(r) for r in reversed(rows)]
+        self._draw()
+
+    def add(self, rows: list[dict[str, Any]]) -> None:
+        """Hold live ``rows`` (oldest first) for the next :meth:`flush`."""
+        self._pending = [*self._pending, *rows][-self._limit :] if self._card else []
+
+    def flush(self) -> None:
+        """Put the held rows on top. The page and sort order chosen stay.
+
+        Only the new rows are sent. The browser and this copy each add them and
+        drop the oldest past the limit; an element update would send every row."""
+        if not self._pending:
             return
+        newest = [self._row(r) for r in reversed(self._pending)]
+        self._pending = []
+        if self._table is None or self._count is None:
+            self._rows = [*newest, *self._rows][: self._limit]
+            self._draw()
+            return
+        with self._table._props.suspend_updates():
+            self._table.rows[0:0] = newest
+            del self._table.rows[self._limit :]
+        self._rows = self._table.rows
+        self._table.client.run_javascript(_prepend_rows_js(self._table.id, newest, self._limit))
+        self._count.set_text(self._count_text())
 
-        columns = [
-            {
-                "name": "received_at",
-                "label": "Received",
-                "field": "received_at",
-                "align": "left",
-            },
-            {
-                "name": "value",
-                "label": "Value",
-                "field": "value",
-                "align": "right",
-            },
-            {
-                "name": "source",
-                "label": "Source",
-                "field": "source",
-                "align": "left",
-            },
-            {
-                "name": "session",
-                "label": "Session",
-                "field": "session",
-                "align": "left",
-            },
-        ]
-
+    def _row(self, r: dict[str, Any]) -> dict[str, Any]:
         # Session column shows the operator-readable label (UUT serial
         # + start time) rather than the raw UUID prefix. Matches the
         # no-synthetic-IDs-in-operator-UI rule and the chart legend
         # rendered by item 18b.
-        def _session_cell(r: dict[str, Any]) -> str:
-            sid = str(r.get("session_id") or "")
-            if not sid:
-                return ""
-            label, _found = lookup_session_label(sid)
-            return label
+        sid = str(r.get("session_id") or "")
+        self._next_id += 1
+        return {
+            "id": str(self._next_id),
+            "stream": r.get("stream", ""),
+            "received_at": format_datetime(r.get("received_at")),
+            "value": _value_summary(r),
+            "source": r.get("source_method") or "",
+            "session": lookup_session_label(sid)[0] if sid else "",
+        }
 
-        if show_stream:
-            columns.insert(
-                1, {"name": "stream", "label": "Stream", "field": "stream", "align": "left"}
+    def _count_text(self) -> str:
+        return f"{len(self._rows)} sample(s) — most recent first."
+
+    def _draw(self) -> None:
+        if self._card is None:
+            return
+        # A rebuild keeps the page, rows per page and sort order the user chose.
+        chosen = dict(self._table.pagination) if self._table is not None else None
+        self._table = None
+        self._card.clear()
+        with self._card:
+            with ui.card_section():
+                ui.label("Data").classes("font-semibold")
+                self._count = ui.label(self._count_text()).classes("text-xs text-slate-500")
+
+            if not self._rows:
+                return
+
+            columns = [
+                {"name": name, "label": label, "field": name, "align": align}
+                for name, label, align in (
+                    ("received_at", "Received", "left"),
+                    ("value", "Value", "right"),
+                    ("source", "Source", "left"),
+                    ("session", "Session", "left"),
+                )
+            ]
+            if self._show_stream:
+                columns.insert(
+                    1, {"name": "stream", "label": "Stream", "field": "stream", "align": "left"}
+                )
+            self._table = data_table(
+                columns=columns,
+                rows=self._rows,
+                row_key="id",
+                time_columns=["received_at"],
             )
-
-        table_rows = [
-            {
-                "id": str(idx),
-                "stream": r.get("stream", ""),
-                "received_at": format_datetime(r.get("received_at")),
-                "value": _value_summary(r),
-                "source": r.get("source_method") or "",
-                "session": _session_cell(r),
-            }
-            for idx, r in enumerate(reversed(rows))
-        ]
-        data_table(
-            columns=columns,
-            rows=table_rows,
-            row_key="id",
-            time_columns=["received_at"],
-        )
+            if chosen is not None:
+                self._table.pagination = chosen
 
 
 class _Filters:

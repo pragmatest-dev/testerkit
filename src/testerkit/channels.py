@@ -42,6 +42,7 @@ from testerkit.data.channels import flight_manager
 from testerkit.data.channels.client import ChannelClient, channel_query_client
 from testerkit.data.channels.models import (
     ChannelSample,
+    ChannelTypeError,
     SubscribePolicy,
     WiringFilter,
     encode_value,
@@ -49,6 +50,7 @@ from testerkit.data.channels.models import (
     sample_schema,
     stream_key,
 )
+from testerkit.data.channels.window import decode_value_column
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.ref import stream_uri
 from testerkit.execution._state import (
@@ -447,9 +449,10 @@ def live(
     """Subscribe to **every sample** of a channel, batched (the chart edge).
 
     ``callback`` fires with a coalesced :class:`pyarrow.RecordBatch` — a
-    lagging consumer catches up in one batch rather than per-sample. ``max_hz``
-    throttles delivery cadence (coalescing in between); ``None`` delivers each
-    batch as it arrives. Returns an unsubscribe callable.
+    lagging consumer catches up in one batch rather than per-sample. ``value``
+    holds what :func:`query` returns: numbers for a numeric channel. ``max_hz``
+    limits how often ``callback`` fires (coalescing in between); ``None``
+    delivers each batch as it arrives. Returns an unsubscribe callable.
 
     A name read through several wirings or sites is several streams; ``instrument_role``,
     ``instrument_channel``, ``uut_pin`` and ``site`` narrow it as they do for :func:`query`
@@ -463,7 +466,7 @@ def live(
         uut_pin=uut_pin,
         site=site,
     )
-    cb = _throttle_batches(callback, 1.0 / max_hz) if max_hz else callback
+    cb, stop_throttle = _batch_delivery(full_name, callback, max_hz)
     parse_channel_kind(kind)  # a wrong name fails before anything is acquired
     client = ChannelClient(flight_manager.acquire(_channels_dir()))
     unsub_reader = client.on_channel_batch(
@@ -471,6 +474,7 @@ def live(
     )
 
     def unsub() -> None:
+        stop_throttle()
         unsub_reader()
         client.close()
         flight_manager.release(_channels_dir())
@@ -478,28 +482,78 @@ def live(
     return unsub
 
 
-def _throttle_batches(
-    callback: Callable[[pa.RecordBatch], None], interval: float
-) -> Callable[[pa.RecordBatch], None]:
-    """Deliver to ``callback`` at most every ``interval`` s, coalescing the
-    batches that arrived in between into one."""
-    lock = threading.Lock()
-    pending: list[pa.RecordBatch] = []
-    last = [0.0]
+def _decode_batches(channel_id: str, batches: list[pa.RecordBatch]) -> list[pa.RecordBatch]:
+    """Wire batches (``value`` as JSON text) as one batch with typed values, or one
+    per wire batch when their values cannot share a column (two streams of a name)."""
 
-    def wrapped(batch: pa.RecordBatch) -> None:
+    def decode(some: list[pa.RecordBatch]) -> list[pa.RecordBatch]:
+        table = decode_value_column(pa.Table.from_batches(some), channel_id)
+        return table.combine_chunks().to_batches()
+
+    try:
+        return decode(batches)
+    except ChannelTypeError:
+        return [decoded for batch in batches for decoded in decode([batch])]
+
+
+def _batch_delivery(
+    channel_id: str, callback: Callable[[pa.RecordBatch], None], max_hz: float | None
+) -> tuple[Callable[[pa.RecordBatch], None], Callable[[], None]]:
+    """``(deliver, stop)``: ``deliver`` takes wire batches and calls ``callback`` with
+    typed values, at most ``max_hz`` times a second. What arrives in between is held
+    and delivered together, by a timer when no further batch comes. ``stop`` ends
+    the timer."""
+
+    def emit(batches: list[pa.RecordBatch]) -> None:
+        for batch in _decode_batches(channel_id, batches):
+            callback(batch)
+
+    if not max_hz:
+        return lambda batch: emit([batch]), lambda: None
+
+    interval = 1.0 / max_hz
+    # Held while ``callback`` runs: the reader and timer threads never overlap in it,
+    # and batches stay in order.
+    lock = threading.RLock()
+    pending: list[pa.RecordBatch] = []
+    last = [float("-inf")]
+    timer: list[threading.Timer | None] = [None]
+    stopped = threading.Event()
+
+    def flush() -> None:
+        with lock:
+            if timer[0] is threading.current_thread():
+                timer[0] = None
+            if stopped.is_set() or not pending:
+                return
+            # Not due yet, also for a timer that fired just before it was cancelled:
+            # wait on a timer.
+            if (wait := last[0] + interval - time.monotonic()) > 0:
+                if timer[0] is None:
+                    timer[0] = threading.Timer(wait, flush)
+                    timer[0].daemon = True
+                    timer[0].start()
+                return
+            if timer[0] is not None:
+                timer[0].cancel()
+                timer[0] = None
+            batches = list(pending)
+            pending.clear()
+            last[0] = time.monotonic()
+            emit(batches)
+
+    def deliver(batch: pa.RecordBatch) -> None:
         with lock:
             pending.append(batch)
-            now = time.monotonic()
-            if now - last[0] < interval:
-                return
-            combined = pa.Table.from_batches(pending).combine_chunks().to_batches()
-            pending.clear()
-            last[0] = now
-        for b in combined:
-            callback(b)
+            flush()
 
-    return wrapped
+    def stop() -> None:
+        # No lock: ``stop`` can be called while ``callback`` runs.
+        stopped.set()
+        if (waiting := timer[0]) is not None:
+            waiting.cancel()
+
+    return deliver, stop
 
 
 def _history_to_wire_batch(
@@ -590,8 +644,8 @@ def window(
     and are joined at the seam with no gap (subscribe runs before the history read)
     and no double-counted sample: a live row is dropped only when its stream
     ``(session, wiring)`` already has that ``sample_offset`` in history, so a name
-    read through several wirings loses no row. ``max_hz`` throttles the live tail.
-    Returns an unsubscribe callable.
+    read through several wirings loses no row. ``value`` is typed as for
+    :func:`live`. ``max_hz`` throttles the live tail. Returns an unsubscribe callable.
 
     The wiring fields and ``kind`` narrow the samples (history and live) as they do for
     :func:`query`.
@@ -612,7 +666,7 @@ def window(
     live_buffer: list[pa.RecordBatch] = []
     high_water: dict[tuple[str, str], int] = {}
     buffering = [True]
-    forward = _throttle_batches(callback, 1.0 / max_hz) if max_hz else callback
+    forward, stop_throttle = _batch_delivery(full_name, callback, max_hz)
 
     def _on_live(batch: pa.RecordBatch) -> None:
         with lock:
@@ -656,7 +710,8 @@ def window(
     }
     hist_batch = _history_to_wire_batch(full_name, history, site_of_wiring)
     if hist_batch is not None:
-        callback(hist_batch)
+        for batch in _decode_batches(full_name, [hist_batch]):
+            callback(batch)
 
     # Flush the buffered live tail (deduped) under the lock, then hand the live
     # stream straight through. Holding the lock here serializes the seam with
@@ -665,11 +720,13 @@ def window(
         for b in live_buffer:
             deduped = _dedup_against_history(b, high_water)
             if deduped is not None and deduped.num_rows:
-                callback(deduped)
+                for batch in _decode_batches(full_name, [deduped]):
+                    callback(batch)
         live_buffer.clear()
         buffering[0] = False
 
     def unsub() -> None:
+        stop_throttle()
         unsub_reader()
         client.close()
         flight_manager.release(_channels_dir())
