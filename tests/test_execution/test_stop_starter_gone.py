@@ -106,7 +106,7 @@ def _environment(project: Project, **extra: str) -> dict[str, str]:
         name: value
         for name, value in os.environ.items()
         if not name.startswith("PYTEST_")  # xdist's, and what makes NiceGUI think it is tested
-        and name not in ("CI", "TESTERKIT_AUTO_CONFIRM")
+        and name not in ("CI", "TESTERKIT_USE_AUTO_ANSWERS")
     }
     path = os.pathsep.join([str(project.path), os.environ.get("PYTHONPATH", "")])
     return {**kept, "PYTHONPATH": path, **extra}

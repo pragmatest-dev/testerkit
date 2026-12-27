@@ -799,7 +799,6 @@ See [Launch requests](../runs/launch-requests.md).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="auto_confirm"></a>`auto_confirm` | bool | `false` | `true` answers the prompts automatically; an AI agent may use it only with mocks. |
 | <a id="fixture_definition"></a>`fixture_definition` | str or None |  | Fixture that the run uses: its file name in `fixtures/` without `.yaml`. |
 | <a id="fixture_serial_number"></a>`fixture_serial_number` | str or None |  | Serial number of the fixture. |
 | <a id="inline_profile"></a>`inline_profile` | [profile keys](profile-file.md#profile-keys) or None |  | Whole profile that is given here in place of a file; it can't be combined with `test_profile` or `no_test_profile`. |
@@ -819,6 +818,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="test_path"></a>`test_path` | str or list[str] or None |  | What runs: a folder, a file or a test such as `tests/test_rail.py::test_rail`, or a list of them; with a sequence, only its steps that run these tests. |
 | <a id="launchrequest-test_phase"></a>`test_phase` | str or None |  | Phase of the run, such as `production`. |
 | <a id="test_profile"></a>`test_profile` | str or None |  | Profile that the run uses: its file name in `profiles/` without `.yaml`. |
+| <a id="use_auto_answers"></a>`use_auto_answers` | bool | `false` | `true` gives the auto answers, so nothing is asked; an AI agent may use it only with mocks. |
 | <a id="launchrequest-uut_lot_number"></a>`uut_lot_number` | str or None |  | Lot number of the unit. |
 | <a id="launchrequest-uut_part_number"></a>`uut_part_number` | str or None |  | Part number of the unit. |
 | <a id="uut_revision"></a>`uut_revision` | str or None |  | Revision of the unit. |

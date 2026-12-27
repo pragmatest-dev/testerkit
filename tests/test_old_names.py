@@ -13,19 +13,31 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.ipc as ipc
+import pyarrow.parquet as pq
 import pytest
+import yaml
 from click.testing import CliRunner
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from testerkit.api.app import create_api_router
+from testerkit.api.models import LaunchRequest
 from testerkit.cli import main
 from testerkit.config_errors import ConfigError
+from testerkit.data import runs_duckdb_manager
 from testerkit.data._event_reader import EventReader
+from testerkit.data._flight_query import FlightQueryClient
+from testerkit.data.backends._row_helpers import encode_io_structs
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_log import _IPC_SCHEMA
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import EVENT_CATALOG_VERSION_KEY
+from testerkit.data.run_store import RunStore
+from testerkit.data.schemas import RUN_ROW_SCHEMA
+from testerkit.models.project import ProfileConfig
+from testerkit.models.test_config import PromptConfig
+from testerkit.prompts.core import ask
 from testerkit.prompts.relay import open_prompts
 
 _OLD_COLUMNS = {"prompt_id": "dialog_id", "prompt_type": "dialog_type"}
@@ -159,3 +171,80 @@ def test_a_filter_with_an_old_event_name_gives_the_new_one(old: str, new: str) -
         EventStore.get_shared().on_event(print, event_type=old)
     shown = CliRunner().invoke(main, ["events", "--event-type", old])
     assert shown.exit_code != 0 and new in shown.output
+
+
+def test_a_saved_stand_in_source_is_read_as_auto_answer_in_events() -> None:
+    session = str(uuid.uuid4())
+    path = _write_old_file(
+        session,
+        [
+            {"event_type": "test.observation", "name": "colour", "source_method": "stand_in"},
+            {
+                "event_type": "test.step_ended",
+                "outputs": {"colour": "green", "stand_in": 1},
+                "output_source_methods": {"colour": "stand_in", "stand_in": "code"},
+            },
+        ],
+    )
+    store = EventStore.get_shared()
+    assert store.ingest_files([path])
+    observed, ended = store.events(session_id=uuid.UUID(session))
+    assert observed["source_method"] == "auto_answer"
+    assert ended["output_source_methods"] == {"colour": "auto_answer", "stand_in": "code"}
+    # A name the user gave is not renamed.
+    assert ended["outputs"] == {"colour": "green", "stand_in": 1}
+
+
+def test_a_saved_stand_in_source_is_read_as_auto_answer_in_runs() -> None:
+    run_id = str(uuid.uuid4())
+    row: dict[str, Any] = {f.name: None for f in RUN_ROW_SCHEMA}
+    row |= {
+        "record_type": "vector",
+        "run_id": run_id,
+        "session_id": str(uuid.uuid4()),
+        "run_started_at": datetime.now(UTC),
+        "run_outcome": "passed",
+        "uut_serial_number": f"SN-{run_id[:8]}",
+        "step_name": "led",
+        "step_path": "led",
+        "step_index": 0,
+        "step_retry": 0,
+        "vector_index": 0,
+        "vector_retry": 0,
+        "inputs": encode_io_structs({"vin": 5.0}, source_methods={"vin": "operator"}),
+        "outputs": encode_io_structs({"led": "green"}, source_methods={"led": "stand_in"}),
+        "measurements": [],
+    }
+    runs_dir = resolve_data_dir() / "runs"
+    (runs_dir / "test-old-names").mkdir(parents=True, exist_ok=True)
+    path = runs_dir / "test-old-names" / f"{run_id}.parquet"
+    pq.write_table(pa.Table.from_pylist([row], schema=RUN_ROW_SCHEMA), path)
+    store = RunStore()
+    try:
+        store.notify_new_run(path)
+    finally:
+        store.close()
+    client = FlightQueryClient(runs_duckdb_manager.acquire(runs_dir), "runs")
+    try:
+        sql = "SELECT source_method FROM {} WHERE run_id = '{}'"
+        assert client.query(sql.format("outputs", run_id)) == [{"source_method": "auto_answer"}]
+        assert client.query(sql.format("inputs", run_id)) == [{"source_method": "operator"}]
+    finally:
+        client.close()
+        runs_duckdb_manager.release(runs_dir)
+
+
+@pytest.mark.parametrize("given", ["auto_confirm: true\n", "auto_confirm: false\n"])
+def test_the_old_profile_key_gives_the_new_one(given: str) -> None:
+    with pytest.raises((ConfigError, ValidationError), match="use_auto_answers"):
+        ProfileConfig.model_validate(yaml.safe_load(given))
+
+
+def test_the_old_launch_field_gives_the_new_one() -> None:
+    with pytest.raises(ValidationError, match="use_auto_answers"):
+        LaunchRequest.model_validate({"auto_confirm": True})
+
+
+def test_the_old_argument_of_ask_gives_the_new_one() -> None:
+    with pytest.raises(TypeError, match="use 'auto_answer'"):
+        ask(PromptConfig(message="m", prompt_type="text"), stand_in="x")  # type: ignore[call-arg]

@@ -66,7 +66,7 @@ TESTS = textwrap.dedent(
 @pytest.fixture(autouse=True)
 def _the_operator_answers(monkeypatch: pytest.MonkeyPatch) -> None:
     """These runs have a handler answering for the operator; the auto-confirm switch is off."""
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
 
 
 def write(pytester: pytest.Pytester, steps: str, answers: list[Any], *, top: str = "") -> None:

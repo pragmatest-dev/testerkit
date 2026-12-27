@@ -10,9 +10,9 @@ is presented:
    wins (:mod:`testerkit.prompts.relay`).
 3. ``PromptUnavailableError`` — no session to publish the question through and no terminal.
 
-``TESTERKIT_AUTO_CONFIRM`` truthy (the ``--auto-confirm`` switch) comes before all of
+``TESTERKIT_USE_AUTO_ANSWERS`` truthy (the ``--use-auto-answers`` switch) comes before all of
 these: the operator is not asked; a confirm is pressed Continue and any other prompt
-answers with its stand-in.
+gets its auto answer.
 
 Everything in this module is runner-agnostic. Pytest, OpenHTF, and plain
 scripts all bind into the same handler ContextVar.
@@ -61,16 +61,17 @@ from testerkit.models.project import DEVELOPMENT
 from testerkit.models.test_config import ParamRef, PromptConfig, is_param_ref
 from testerkit.prompts.relay import OfferWatch, OpenPrompt, answer_problem, parse_number_text
 from testerkit.store import load_local_state, save_local_state
+from testerkit.utils.renamed_keywords import renamed_keywords
 from testerkit.utils.waiting import readable
 from testerkit.verbs import measure, verify
 
 PromptHandler = Callable[[PromptConfig], Any]
 
-TESTERKIT_AUTO_CONFIRM = "TESTERKIT_AUTO_CONFIRM"
+TESTERKIT_USE_AUTO_ANSWERS = "TESTERKIT_USE_AUTO_ANSWERS"
 
 
 class PromptUnavailableError(RuntimeError):
-    """No way to ask the operator: no session to publish through, no tty, no auto-confirm."""
+    """No way to ask the operator: no session to publish through, no tty, no auto answers."""
 
 
 class PromptCancelledError(PromptUnavailableError):
@@ -78,10 +79,10 @@ class PromptCancelledError(PromptUnavailableError):
 
 
 class UnansweredInCIError(PromptCancelledError):
-    """``CI`` is set and a prompt has no timeout and no auto-confirm stand-in: nothing would
+    """``CI`` is set and a prompt has no timeout and no auto answer: nothing would
     answer it. It stops the whole run the way a prompt timeout does, wherever it is asked
     (Y218 (120), (121)): no further test runs, nothing is retried, and the run's message names
-    ``TESTERKIT_AUTO_CONFIRM``.
+    ``TESTERKIT_USE_AUTO_ANSWERS``.
 
     Carries the ``field`` / ``problem`` / ``fix`` of a configuration mistake, rendered as
     :class:`~testerkit.config_errors.ConfigError` renders one. At session start (no run yet) it
@@ -140,48 +141,48 @@ def _agent_answers_allowed() -> bool:
     return bool(check()) if check is not None else False
 
 
-class _NoStandIn:
-    """Marks "the step states no stand-in answer" (``None`` is a value a stand-in may hold)."""
+class _NoAutoAnswer:
+    """Marks "the step states no auto answer" (``None`` is a value an auto answer may hold)."""
 
     def __repr__(self) -> str:
-        return "NO_STAND_IN"
+        return "NO_AUTO_ANSWER"
 
 
-NO_STAND_IN = _NoStandIn()
+NO_AUTO_ANSWER = _NoAutoAnswer()
 
 
-def auto_confirm_mode() -> str | None:
-    """The auto-confirm switch: ``"confirm"``, ``"cancel"``, or ``None`` when off.
+def auto_answers_mode() -> str | None:
+    """The auto-answers switch: ``"on"``, ``"cancel"``, or ``None`` when off.
 
-    The one place the env var is read. ``--auto-confirm`` sets it to ``confirm``; ``cancel``
+    The one place the env var is read. ``--use-auto-answers`` sets it to ``1``; ``cancel``
     answers every prompt with Cancel. Empty, ``0`` and ``false`` (any case) are off; any
-    other value is ``confirm``. During a run it is what it was at launch
-    (:func:`hold_auto_confirm`).
+    other value is on. During a run it is what it was at launch
+    (:func:`hold_auto_answers`).
     """
-    if _held_auto_confirm:
-        return _held_auto_confirm[-1]
-    return auto_confirm_mode_of(os.environ.get(TESTERKIT_AUTO_CONFIRM))
+    if _held_auto_answers:
+        return _held_auto_answers[-1]
+    return auto_answers_mode_of(os.environ.get(TESTERKIT_USE_AUTO_ANSWERS))
 
 
 # One entry per run in this process, the innermost last (a nested run holds its own).
-_held_auto_confirm: list[str | None] = []
+_held_auto_answers: list[str | None] = []
 
 
-def hold_auto_confirm() -> None:
-    """Read the switch now and keep it until :func:`release_auto_confirm`."""
-    _held_auto_confirm.append(auto_confirm_mode_of(os.environ.get(TESTERKIT_AUTO_CONFIRM)))
+def hold_auto_answers() -> None:
+    """Read the switch now and keep it until :func:`release_auto_answers`."""
+    _held_auto_answers.append(auto_answers_mode_of(os.environ.get(TESTERKIT_USE_AUTO_ANSWERS)))
 
 
-def release_auto_confirm() -> None:
-    _held_auto_confirm.pop()
+def release_auto_answers() -> None:
+    _held_auto_answers.pop()
 
 
-def auto_confirm_mode_of(value: str | None) -> str | None:
-    """:func:`auto_confirm_mode` for a value of the env var read earlier (``None``: not set)."""
+def auto_answers_mode_of(value: str | None) -> str | None:
+    """:func:`auto_answers_mode` for a value of the env var read earlier (``None``: not set)."""
     value = (value or "").strip().lower()
     if value in ("", "0", "false"):
         return None
-    return "cancel" if value == "cancel" else "confirm"
+    return "cancel" if value == "cancel" else "on"
 
 
 _answered_by_var: ContextVar[str] = ContextVar("_answered_by_var", default="operator")
@@ -189,14 +190,14 @@ _answered_by_var: ContextVar[str] = ContextVar("_answered_by_var", default="oper
 
 def answered_by() -> str:
     """Where the last answer came from: ``operator``; ``agent`` when an agent chose the
-    answer itself; ``stand_in`` when the auto-confirm switch gave it. Set by :func:`ask` and
+    answer itself; ``auto_answer`` when the auto-answers switch gave it. Set by :func:`ask` and
     an offer taken from the event log, read by :func:`record_answer`."""
     return _answered_by_var.get()
 
 
-def mark_stand_in_answer() -> None:
-    """Record that the answer being given now is a configured stand-in, not an operator's."""
-    _answered_by_var.set("stand_in")
+def mark_auto_answer() -> None:
+    """Record that the answer being given now is an auto answer, not an operator's."""
+    _answered_by_var.set("auto_answer")
 
 
 def mark_agent_answer() -> None:
@@ -205,9 +206,9 @@ def mark_agent_answer() -> None:
     _answered_by_var.set("agent")
 
 
-def auto_confirm_active() -> bool:
-    """Whether the auto-confirm switch is on (``--auto-confirm`` sets the env var)."""
-    return auto_confirm_mode() is not None
+def auto_answers_active() -> bool:
+    """Whether the auto-answers switch is on (``--use-auto-answers`` sets the env var)."""
+    return auto_answers_mode() is not None
 
 
 def is_serial_field(field: str) -> bool:
@@ -243,9 +244,8 @@ def _remembered_root(config: PromptConfig, field: str | None) -> Path | None:
 
 def _prompt_is_shown() -> bool:
     """Whether :func:`ask` will actually put the prompt in front of an operator: a handler,
-    a terminal or a session to publish it through, and no auto-confirm (which answers from a
-    stand-in)."""
-    return auto_confirm_mode() is None and (
+    a terminal or a session to publish it through, and auto answers off."""
+    return auto_answers_mode() is None and (
         _prompt_handler_var.get() is not None
         or sys.stdin.isatty()
         or relay_target(get_current_run_scope()) is not None
@@ -274,11 +274,14 @@ def _remember(root: Path, field: str, answer: Any) -> None:
         pass
 
 
-def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN, *, field: str | None = None) -> Any:
+@renamed_keywords({"stand_in": "auto_answer"})
+def ask(
+    config: PromptConfig, auto_answer: Any = NO_AUTO_ANSWER, *, field: str | None = None
+) -> Any:
     """Present a prompt to the operator and return their response.
 
-    With the auto-confirm switch on, the operator is not asked: a confirm is pressed
-    Continue and any other prompt answers with its *stand_in* (no stand-in is a
+    With the auto-answers switch on, the operator is not asked: a confirm is pressed
+    Continue and any other prompt gets its *auto_answer* (none is a
     ``ConfigError``). The caller records and judges the answer as it would a real one.
     An installed handler answers instead, and applies whatever rule it likes.
 
@@ -286,7 +289,7 @@ def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN, *, field: str | None 
     operator answered for it are offered (``.testerkit/local.yaml`` of the project; read
     only when the prompt is shown): a text or number prompt lists them as recent values, a
     choice prompt lists them first among its choices. The new answer is remembered. A
-    serial is never remembered, and neither is a stand-in's answer. The operator always
+    serial is never remembered, and neither is an auto answer. The operator always
     picks: an empty answer never takes a recent value.
 
     Returns:
@@ -297,10 +300,10 @@ def ask(config: PromptConfig, stand_in: Any = NO_STAND_IN, *, field: str | None 
     """
     # The step's clock waits while a person does (a step's ``timeout_seconds``).
     with paused_step_timeout():
-        return _ask_and_remember(config, stand_in, field)
+        return _ask_and_remember(config, auto_answer, field)
 
 
-def _ask_and_remember(config: PromptConfig, stand_in: Any, field: str | None) -> Any:
+def _ask_and_remember(config: PromptConfig, written: Any, field: str | None) -> Any:
     root = _remembered_root(config, field)
     recent = (
         _recent_values(root, field)
@@ -313,7 +316,7 @@ def _ask_and_remember(config: PromptConfig, stand_in: Any, field: str | None) ->
         recent = []
     token = _suggestions_var.set(tuple(recent))
     try:
-        answer = _ask(config, stand_in, recent)
+        answer = _ask(config, written, recent)
     finally:
         _suggestions_var.reset(token)
     if root is not None and field is not None and answered_by() == "operator":
@@ -328,21 +331,21 @@ def _newest_first(choices: list[str] | None, recent: list[str]) -> list[str] | N
     return first + [choice for choice in choices if choice not in first]
 
 
-def _ask(config: PromptConfig, stand_in: Any, recent: list[str]) -> Any:
+def _ask(config: PromptConfig, written: Any, recent: list[str]) -> Any:
     _answered_by_var.set("operator")
     handler = _prompt_handler_var.get()
     if handler is not None:
         return handler(config)
 
-    mode = auto_confirm_mode()
+    mode = auto_answers_mode()
     if mode is not None:
         if mode == "cancel":
             with _recorded(config, automatic=True) as record:
                 record.cancelled = True
-                raise PromptCancelledError(f"Prompt {config.message!r} cancelled (auto-confirm).")
+                raise PromptCancelledError(f"Prompt {config.message!r} cancelled (auto answers).")
         with _recorded(config, automatic=True) as record:
-            answer = auto_answer(config, stand_in)
-            mark_stand_in_answer()
+            answer = auto_answer(config, written)
+            mark_auto_answer()
             record.answer = answer
             return answer
 
@@ -708,7 +711,7 @@ def _keyboard_for(stream: Any) -> _Keyboard:
 def _unavailable(config: PromptConfig) -> PromptUnavailableError:
     return PromptUnavailableError(
         f"Cannot present prompt {config.message!r}: no terminal on stdin, no session to publish "
-        "the question through, and TESTERKIT_AUTO_CONFIRM is unset."
+        "the question through, and TESTERKIT_USE_AUTO_ANSWERS is unset."
     )
 
 
@@ -749,13 +752,15 @@ def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
     """
     if config.timeout_seconds is None and _in_ci():
         rules = getattr(get_current_run_scope(), "phase_rules", None)
-        stand_in = f"set {TESTERKIT_AUTO_CONFIRM}=1 (--auto-confirm) with a stand-in answer, "
+        use_switch = (
+            f"set {TESTERKIT_USE_AUTO_ANSWERS}=1 (--use-auto-answers) with an auto answer, "
+        )
         refused = ""
         if rules is not None and rules.rules_phase != DEVELOPMENT:
-            stand_in = ""
+            use_switch = ""
             refused = (
-                f". {TESTERKIT_AUTO_CONFIRM} cannot answer it: phase {rules.rules_phase!r} "
-                "refuses auto-confirm"
+                f". {TESTERKIT_USE_AUTO_ANSWERS} cannot answer it: phase {rules.rules_phase!r} "
+                "refuses auto answers"
             )
         raise UnansweredInCIError(
             field="prompt",
@@ -764,7 +769,7 @@ def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
                 "nothing would answer it"
             ),
             fix=(
-                f"{stand_in}pass the answer up front (an identity flag, --fixture), or give "
+                f"{use_switch}pass the answer up front (an identity flag, --fixture), or give "
                 f"the prompt a timeout_seconds{refused}"
             ),
         )
@@ -1052,8 +1057,8 @@ def parse_number(value: str | None) -> float:
     return number
 
 
-def resolve_stand_in(value: Any, values: Mapping[str, Any]) -> Any:
-    """A stand-in as configured: a plain value, or ``{param: name}`` read from *values*."""
+def resolve_auto_answer(value: Any, values: Mapping[str, Any]) -> Any:
+    """An auto answer as configured: a plain value, or ``{param: name}`` read from *values*."""
     if isinstance(value, ParamRef):
         name = value.param
     elif is_param_ref(value):
@@ -1063,38 +1068,39 @@ def resolve_stand_in(value: Any, values: Mapping[str, Any]) -> Any:
     if name not in values:
         raise ConfigError(
             field=name,
-            problem=f"a stand-in answer takes `{{param: {name}}}`, which is not a param here",
+            problem=f"an auto answer takes `{{param: {name}}}`, which is not a param here",
             fix=f"use one of: {', '.join(sorted(values)) or 'none declared'}",
         )
     return resolve_refs(value, values)
 
 
-def auto_answer(config: PromptConfig, stand_in: Any = NO_STAND_IN) -> Any:
-    """The answer the auto-confirm switch gives: Continue for a confirm, else the stand-in.
+@renamed_keywords({"stand_in": "written"})
+def auto_answer(config: PromptConfig, written: Any = NO_AUTO_ANSWER) -> Any:
+    """The answer the auto-answers switch gives: Continue for a confirm, else *written*.
 
-    A prompt with no stand-in is a ``ConfigError`` naming the step; a choice stand-in must be
+    A prompt with none is a ``ConfigError`` naming the step; the one for a choice must be
     one of the ``choices``. The first choice and the empty string are never supplied.
     """
     if config.prompt_type == "confirm":
         return True
     step = get_current_step()
     owner = f"step {step.name!r}" if step is not None else "a prompt"
-    if isinstance(stand_in, _NoStandIn):
+    if isinstance(written, _NoAutoAnswer):
         raise ConfigError(
             field=step.name if step is not None else None,
-            problem=f"{owner}: prompt {config.message!r} has no stand-in answer for auto-confirm",
+            problem=f"{owner}: prompt {config.message!r} has no auto answer",
             fix="add `auto_answer:` (a prompt step) or `auto_answers: {<prompt name>: <value>}` "
-            "(a test step), or run without --auto-confirm so the operator is asked",
+            "(a test step), or run without --use-auto-answers so the operator is asked",
         )
-    if config.prompt_type == "choice" and stand_in not in (config.choices or []):
+    if config.prompt_type == "choice" and written not in (config.choices or []):
         raise ConfigError(
             field=step.name if step is not None else None,
-            problem=(f"{owner}: the auto answer {stand_in!r} is not one of the prompt's choices"),
+            problem=(f"{owner}: the auto answer {written!r} is not one of the prompt's choices"),
             fix=f"use one of: {', '.join(config.choices or [])}",
         )
     if config.prompt_type == "number":
-        return parse_number(str(stand_in))
-    return str(stand_in) if config.prompt_type == "text" else stand_in
+        return parse_number(str(written))
+    return str(written) if config.prompt_type == "text" else written
 
 
 def _tty_handler(
@@ -1151,7 +1157,7 @@ def record_answer(
     if is_number and isinstance(answer, int) and not isinstance(answer, bool):
         answer = float(answer)
     if output:
-        # The answer is marked by where it came from: a stand-in, or the operator.
+        # The answer is marked by where it came from: an auto answer, or the operator.
         with captured_as(answered_by()):
             context.observe(name, answer, unit=config.unit, level=level)
     if config.limit is None:

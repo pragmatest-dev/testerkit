@@ -91,7 +91,7 @@ def test_nothing_is_emitted_without_a_session(monkeypatch: pytest.MonkeyPatch) -
 def test_the_terminal_path_records_both_events(
     session_log: Any, monkeypatch: pytest.MonkeyPatch, terminal: Any
 ) -> None:
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
     terminal.type("LOT-3\n")
     assert ask(PromptConfig(message="Lot?", prompt_type="text")) == "LOT-3"
     opened, responded = _emitted(session_log)
@@ -104,7 +104,7 @@ def test_the_terminal_path_records_both_events(
 def test_the_terminal_choice_records_the_index(
     session_log: Any, monkeypatch: pytest.MonkeyPatch, terminal: Any
 ) -> None:
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
     terminal.type("2\n")
     config = PromptConfig(message="Which?", prompt_type="choice", choices=["a", "b"])
     assert ask(config) == "b"
@@ -114,7 +114,7 @@ def test_the_terminal_choice_records_the_index(
 def test_the_auto_answer_path_records_both_events(
     session_log: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "confirm")
+    monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "confirm")
     assert ask(PromptConfig(message="Ready?", prompt_type="confirm")) is True
     opened, responded = _emitted(session_log)
     assert opened.prompt_type == "confirm"
@@ -155,7 +155,7 @@ def _events(session_id: str, event_type: str, want: int) -> list[dict[str, Any]]
 def test_a_session_start_prompt_is_in_the_event_store_with_its_ids(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, launched: bool
 ) -> None:
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
     session_id = str(uuid.uuid4())
     run_id = str(uuid.uuid4())
     monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
@@ -214,7 +214,7 @@ def test_session_start_prompts_are_asked_in_order_and_each_is_a_dialog_event(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Y32 order: operator, part number, revision, lot, serial last; each with the session id."""
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
     session_id = str(uuid.uuid4())
     serial = f"SN-{uuid.uuid4().hex[:12]}"
     monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)

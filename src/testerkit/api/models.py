@@ -33,6 +33,13 @@ class LaunchRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _renamed(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "auto_confirm" in data:
+            raise ValueError("`auto_confirm` is now `use_auto_answers`")
+        return data
+
     uut_part_number: str | None = Field(default=None, description="Part number of the unit.")
     uut_revision: str | None = Field(default=None, description="Revision of the unit.")
     uut_serial_number: str | None = Field(default=None, description="Serial number of the unit.")
@@ -116,10 +123,11 @@ class LaunchRequest(BaseModel):
             "left out, the profile or the project decides."
         ),
     )
-    auto_confirm: bool = Field(
+    use_auto_answers: bool = Field(
         default=False,
         description=(
-            "`true` answers the prompts automatically; an AI agent may use it only with mocks."
+            "`true` gives the auto answers, so nothing is asked; an AI agent may use it only "
+            "with mocks."
         ),
     )
     started_by: Literal["operator", "agent"] = Field(

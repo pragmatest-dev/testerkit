@@ -307,7 +307,7 @@ class Bench:
         extra_env = env
         env = {**os.environ, "_TESTERKIT_SESSION_ID": self.session, **(env or {})}
         env["PYTHONPATH"] = os.pathsep.join([str(self.path), env.get("PYTHONPATH", "")])
-        env.pop("TESTERKIT_AUTO_CONFIRM", None)
+        env.pop("TESTERKIT_USE_AUTO_ANSWERS", None)
         env.pop("PYTEST_XDIST_WORKER", None)
         arguments = [
             "--sequence=main", *args,
@@ -335,7 +335,7 @@ class Bench:
     def _run_here(self, arguments: list[str], env: dict[str, str], crashes: bool = False) -> None:
         with pytest.MonkeyPatch.context() as once:
             once.setenv("_TESTERKIT_SESSION_ID", self.session)
-            once.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+            once.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
             for key, value in env.items():
                 once.setenv(key, value)
             # The suite's own session holds the stop signals; the inner run takes them as it

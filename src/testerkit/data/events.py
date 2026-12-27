@@ -527,14 +527,14 @@ class RunEnded(EventBase):
     input_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each input was recorded, by name: `operator` for an answer, `stand_in` "
+            "How each input was recorded, by name: `operator` for an answer, `auto_answer` "
             "for one that TesterKit gave; code wrote those that are not listed."
         ),
     )
     output_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each output was recorded, by name: `operator` for an answer, `stand_in` "
+            "How each output was recorded, by name: `operator` for an answer, `auto_answer` "
             "for one that TesterKit gave; code wrote those that are not listed."
         ),
     )
@@ -921,7 +921,7 @@ class Observation(EventBase):
     source_method: str | None = Field(
         default=None,
         description=(
-            "How the value was recorded: `operator` for an answer, `stand_in` for one "
+            "How the value was recorded: `operator` for an answer, `auto_answer` for one "
             "that TesterKit gave; empty when code wrote it."
         ),
     )
@@ -992,14 +992,14 @@ class StepEnded(EventBase):
     input_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each input was recorded, by name: `operator` for an answer, `stand_in` "
+            "How each input was recorded, by name: `operator` for an answer, `auto_answer` "
             "for one that TesterKit gave; code wrote those that are not listed."
         ),
     )
     output_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each output was recorded, by name: `operator` for an answer, `stand_in` "
+            "How each output was recorded, by name: `operator` for an answer, `auto_answer` "
             "for one that TesterKit gave; code wrote those that are not listed."
         ),
     )
@@ -1124,14 +1124,14 @@ class VectorEnded(EventBase):
     input_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each input was recorded, by name: `operator` for an answer, `stand_in` "
+            "How each input was recorded, by name: `operator` for an answer, `auto_answer` "
             "for one that TesterKit gave; code wrote those that are not listed."
         ),
     )
     output_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each output was recorded, by name: `operator` for an answer, `stand_in` "
+            "How each output was recorded, by name: `operator` for an answer, `auto_answer` "
             "for one that TesterKit gave; code wrote those that are not listed."
         ),
     )

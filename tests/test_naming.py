@@ -27,6 +27,8 @@ _SRC = Path(__file__).resolve().parent.parent / "src" / "testerkit"
 _NO_LONGER_USED = {
     "prompt": re.compile(r"dialog", re.IGNORECASE),
     "answer": re.compile(r"(?<![a-z])respond(s|ed|ing)?(?![a-z])", re.IGNORECASE),
+    # Not a mock that stands in for an instrument, which is #233.
+    "auto answer": re.compile(r"auto[-_ ]?confirm|stand[-_ ]?in answer", re.IGNORECASE),
 }
 
 
@@ -77,11 +79,18 @@ def test_no_command_tool_route_or_event_uses_an_old_word() -> None:
 # A sentence shown to a person: it has a space, and the word stands on its own (the CSS classes
 # and element names of the window toolkit, such as q-dialog and ui.dialog, don't count).
 _IN_A_SENTENCE = re.compile(
-    r"(?<![\w.\-/:])(?<!not )(dialogs?|respond(s|ed|ing)?)(?![\w\-]|\()", re.IGNORECASE
+    r"(?<![\w.\-/:])(?<!not )(dialogs?|respond(s|ed|ing)?|auto-confirm)(?![\w\-]|\()"
+    r"|stand-in answer",
+    re.IGNORECASE,
 )
 
 # Text that names an old name on purpose.
-_NAMES_OLD_NAMES = {"data/old_names.py"}
+_NAMES_OLD_NAMES = {
+    "data/old_names.py",
+    "api/models.py",  # the error for the old launch field
+    "models/project.py",  # the error for the old profile key
+    "pytest_plugin/hooks.py",  # the error for the old option
+}
 
 
 def _shown_texts(source: str) -> Iterator[tuple[int, str]]:
@@ -106,4 +115,6 @@ def test_no_text_in_the_code_uses_an_old_word() -> None:
         for line, text in _shown_texts(path.read_text(encoding="utf-8"))
         if _IN_A_SENTENCE.search(text)
     ]
-    assert not wrong, "Say 'prompt' and 'answer' (docs/_internal/naming.md):\n" + "\n".join(wrong)
+    assert not wrong, "Words that are no longer used (docs/_internal/naming.md):\n" + "\n".join(
+        wrong
+    )

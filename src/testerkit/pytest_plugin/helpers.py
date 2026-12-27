@@ -60,7 +60,7 @@ from testerkit.prompts import (
     UnansweredInCIError,
     ask,
 )
-from testerkit.prompts.core import TESTERKIT_AUTO_CONFIRM
+from testerkit.prompts.core import TESTERKIT_USE_AUTO_ANSWERS
 from testerkit.pytest_plugin.markers import field_markers
 from testerkit.store import (
     check_fixture_fit,
@@ -1056,7 +1056,7 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
             ),
             fix=(
                 "pass --fixture <id>, or set default_fixture in testerkit.yaml "
-                f"({TESTERKIT_AUTO_CONFIRM} never answers this)"
+                f"({TESTERKIT_USE_AUTO_ANSWERS} never answers this)"
             ),
         ) from exc
     except (PromptUnavailableError, ConfigError) as exc:
@@ -1344,7 +1344,7 @@ def ask_identity(
     """Ask the operator for one identity value; ``None`` when nobody can be asked.
 
     Goes through :func:`testerkit.prompts.ask` (terminal or the operator UI's prompt), with
-    pytest's output capture suspended so a terminal prompt is seen. Auto-confirm never
+    pytest's output capture suspended so a terminal prompt is seen. Auto answers never
     supplies an identity value: with no operator to ask, the answer is ``None``. *field*
     names a non-serial input (part number, revision) so its recent answers come first.
 
@@ -1363,7 +1363,7 @@ def ask_identity(
         raise UnansweredInCIError(
             field="prompt",
             problem=f"{message!r} is asked{why}: CI is set, so nothing would answer it",
-            fix=f"pass {given_by} ({TESTERKIT_AUTO_CONFIRM} never answers this)",
+            fix=f"pass {given_by} ({TESTERKIT_USE_AUTO_ANSWERS} never answers this)",
         ) from exc
     except PromptCancelledError:
         raise

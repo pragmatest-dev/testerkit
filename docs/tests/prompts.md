@@ -96,12 +96,12 @@ The first valid answer counts. One that doesn't fit, such as text for a number, 
 
 ## Prompts in CI
 
-A CI server runs tests automatically, with nobody at the bench. When the environment variable `CI` is set, a prompt without its own `timeout_seconds` stops the run at once, as terminated. Set that time, and the prompt waits as long, or turn on [automatic answers](automatic-answers.md), which let the run continue in the `development` [phase](../profiles/phases.md).
+A CI server runs tests automatically, with nobody at the bench. When the environment variable `CI` is set, a prompt without its own `timeout_seconds` stops the run at once, as terminated. Set that time, and the prompt waits as long, or turn on [auto answers](automatic-answers.md), which let the run continue in the `development` [phase](../profiles/phases.md).
 
 ## Related pages
 
 - [Ask the operator](ask-the-operator.md): write a prompt as a step and in a test.
-- [Automatic answers](automatic-answers.md): run without an operator.
+- [Auto answers](automatic-answers.md): run without an operator.
 - [Answer a prompt](../runs/answer-a-prompt.md): answer from each place.
 - [Required inputs](../runs/required-inputs.md): questions asked before the first step.
 - [Sequence file](../reference/sequence-file.md): every setting of a prompt.

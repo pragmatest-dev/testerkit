@@ -26,7 +26,7 @@ which is judged like a real one. Never outside `development` ([phases](phases.md
 profile and in a launch, and `TESTERKIT_USE_AUTO_ANSWERS`. The saved source of such a value is
 `auto_answer`; `stand_in` in runs saved by 0.7.0 or newer is read as that (Y272). What the switch does
 stays as in Y112. *Why:* one word to learn, and "confirm" says less than the switch does. *Renames the
-switch of Y112.* Not built yet: #227.
+switch of Y112.*
 
 **Y218 (83), Y218 (86) – An AI assistant's own answer is marked as the agent's.** Whether it is
 accepted is a policy of the phase (Y285). An answer it passes on is saved as `agent_relayed` (Y280).

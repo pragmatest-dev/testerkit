@@ -41,6 +41,9 @@ DEAD_NAMES: dict[str, re.Pattern[str]] = {
         r"testerkit dialogs\b|\btesterkit_dialogs\b|/api/dialogs\b|"
         r"(?<![\w/])dialogs (?:list|answer)\b"
     ),
+    "renamed switch of auto answers (now '--use-auto-answers')": re.compile(
+        r"--auto-confirm\b|\bTESTERKIT_AUTO_CONFIRM\b|\bauto_confirm\b|\b[Aa]uto-confirm\b"
+    ),
     "renamed events and fields (now 'prompt.*')": re.compile(
         r"\bdialog\.(?:opened|responded|answer_offered)\b|\bdialog_(?:id|type)\b"
     ),

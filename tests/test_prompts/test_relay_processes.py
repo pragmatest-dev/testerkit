@@ -90,7 +90,7 @@ class _Run:
 
 @pytest.fixture()
 def project(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> pytest.Pytester:
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
     monkeypatch.delenv("_TESTERKIT_RUN_ID", raising=False)
     monkeypatch.delenv("_TESTERKIT_SESSION_ID", raising=False)
     pytester.makeini(INI)
@@ -393,7 +393,7 @@ _SITE_TEST = textwrap.dedent(
 def test_every_site_of_a_multi_site_launch_has_its_question_answered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
     session_id = str(uuid.uuid4())
     env = {**os.environ, "_TESTERKIT_SESSION_ID": session_id}
     (tmp_path / "fixture.yaml").write_text(
@@ -449,7 +449,7 @@ def test_every_site_of_a_multi_site_launch_has_its_question_answered(
 # CI: a prompt nobody can answer stops the whole run (Y218 (120), (121)).
 
 
-def test_in_ci_an_identity_prompt_ends_the_run_before_any_test_naming_auto_confirm(
+def test_in_ci_an_identity_prompt_ends_the_run_before_any_test_naming_use_auto_answers(
     project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CI", "true")
@@ -461,7 +461,7 @@ def test_in_ci_an_identity_prompt_ends_the_run_before_any_test_naming_auto_confi
         run.kill()
     printed = result.stdout.str()
     assert result.ret == pytest.ExitCode.USAGE_ERROR, printed
-    assert "TESTERKIT_AUTO_CONFIRM" in printed
+    assert "TESTERKIT_USE_AUTO_ANSWERS" in printed
     assert "test_never_runs" not in printed.replace("test_x.py", "")
 
 
@@ -469,7 +469,7 @@ def test_in_ci_a_prompt_inside_a_test_stops_the_whole_run(
     project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The step is terminated, no later test runs, nothing is retried, and the run's message
-    names TESTERKIT_AUTO_CONFIRM."""
+    names TESTERKIT_USE_AUTO_ANSWERS."""
     monkeypatch.setenv("CI", "true")
     session = _launched(monkeypatch)
     (project.path / "test_x.py").write_text(
@@ -502,7 +502,7 @@ def test_in_ci_a_prompt_inside_a_test_stops_the_whole_run(
     assert (project.path / "asked").read_text() == "x", "the prompt was asked once, not retried"
     (ended,) = _events(session, "run.ended")
     assert ended["outcome"] == "terminated"
-    assert "TESTERKIT_AUTO_CONFIRM" in ended["message"]
+    assert "TESTERKIT_USE_AUTO_ANSWERS" in ended["message"]
     assert _events_now(session, "prompt.opened") == [], "nothing was published, nothing waited"
 
 
@@ -512,7 +512,7 @@ def test_in_ci_a_prompt_in_a_fixture_stops_the_whole_run(
 ) -> None:
     """Y218 (121) wherever it is asked: a prompt in a fixture's setup or teardown stops the run
     as one in the test body does: no later test runs, the run is terminated, and its message
-    names TESTERKIT_AUTO_CONFIRM."""
+    names TESTERKIT_USE_AUTO_ANSWERS."""
     monkeypatch.setenv("CI", "true")
     session = _launched(monkeypatch)
     asks = "number('Insert the unit')"
@@ -545,7 +545,7 @@ def test_in_ci_a_prompt_in_a_fixture_stops_the_whole_run(
     assert not (project.path / "after").exists(), printed
     (ended,) = _events(session, "run.ended")
     assert ended["outcome"] == "terminated", printed
-    assert "TESTERKIT_AUTO_CONFIRM" in ended["message"]
+    assert "TESTERKIT_USE_AUTO_ANSWERS" in ended["message"]
     # pytest's own "Interrupted:" line says why, as the run's message does (not "the operator
     # stopped": nobody did).
     interrupted = next(line for line in printed.splitlines() if "Interrupted" in line)

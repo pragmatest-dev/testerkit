@@ -68,7 +68,11 @@ _TESTS = textwrap.dedent(
 
 @pytest.fixture(autouse=True)
 def _no_outer_switches(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("TESTERKIT_AUTO_CONFIRM", "TESTERKIT_TEST_PHASE", "TESTERKIT_MOCK_INSTRUMENTS"):
+    for name in (
+        "TESTERKIT_USE_AUTO_ANSWERS",
+        "TESTERKIT_TEST_PHASE",
+        "TESTERKIT_MOCK_INSTRUMENTS",
+    ):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -148,7 +152,7 @@ def test_every_problem_known_at_launch_is_listed_together(pytester: pytest.Pytes
         "  - name: other\n    test: test_rail.py::test_volts\n",
     )
     result, text = _rehearse(
-        pytester, "--sequence=seq", "--station=bench", "--auto-confirm", "-k", "volts"
+        pytester, "--sequence=seq", "--station=bench", "--use-auto-answers", "-k", "volts"
     )
     _refused(
         result,
@@ -156,7 +160,7 @@ def test_every_problem_known_at_launch_is_listed_together(pytester: pytest.Pytes
         "rehearsal of 'production'",
         "mocked in station 'bench': dmm",
         "tests mock dmm.serial",
-        "auto-confirm is on",
+        "auto answers are on",
         "requirement 'files_committed' (built in): the test files are not committed",
         "requirement 'all_steps_selected' (built in): steps were left out: other",
         "requirement 'measurements_linked_to_spec' (testerkit.yaml:4): no part is selected",
@@ -395,7 +399,7 @@ def test_under_ci_a_missing_serial_names_the_flag_and_the_rule(
         "--uut-serial <serial> or set TESTERKIT_UUT_SERIAL",
         "requirement 'unit_serial_recorded' (built in) asks for it",
     )
-    assert "AUTO_CONFIRM=1" not in text and "--auto-confirm" not in text, text
+    assert "AUTO_CONFIRM=1" not in text and "--use-auto-answers" not in text, text
 
 
 def test_a_near_name_is_suggested_and_the_cli_says_the_phase(pytester: pytest.Pytester) -> None:
@@ -469,7 +473,7 @@ def test_every_sites_serial_is_checked_before_any_site_starts(pytester: pytest.P
     assert "Traceback" not in text and "INTERNALERROR" not in text, text
 
 
-def test_auto_confirm_switched_on_during_a_run_answers_nothing(
+def test_use_auto_answers_switched_on_during_a_run_answers_nothing(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CI", "true")  # nobody can answer, so an unanswered prompt ends at once
@@ -485,7 +489,7 @@ def test_auto_confirm_switched_on_during_a_run_answers_nothing(
             from testerkit.prompts import ask
 
             def test_asks(monkeypatch):
-                monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "1")
+                monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "1")
                 ask(PromptConfig(message="Ready?", prompt_type="confirm"))
             """
         ),

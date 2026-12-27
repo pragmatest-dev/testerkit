@@ -98,6 +98,6 @@ The run's terminal shows that the answer came from another place:
 ## Related pages
 
 - [Prompts](../tests/prompts.md): prompt types, judged answers and time limits.
-- [Automatic answers](../tests/automatic-answers.md): run without an operator.
+- [Auto answers](../tests/automatic-answers.md): run without an operator.
 - [Stop a run](stop-a-run.md): what happens after a cancel.
 - [Command line](../reference/cli.md): every option of `testerkit prompts`.

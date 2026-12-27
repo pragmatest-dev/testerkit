@@ -26,7 +26,6 @@ See [Profiles](../profiles/profiles.md).
 
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="auto_confirm"></a>`auto_confirm` | true or false |  |  | `true` answers the prompts automatically. |
 | <a id="description"></a>`description` | text |  |  | What the profile is for, as free text. |
 | <a id="fixture"></a>`fixture` | text |  |  | Fixture that the run uses when no option names one: its file name in `fixtures/` without `.yaml`. |
 | <a id="mock_instruments"></a>`mock_instruments` | true or false |  |  | `true` runs with mocks in place of the instruments, `false` with real ones; left out, the setting of the project. |
@@ -39,6 +38,7 @@ See [Profiles](../profiles/profiles.md).
 | <a id="steps"></a>`steps` | map of name to [step overrides](#step-overrides) | `{}` |  | Settings that the profile changes, by the name of the step. |
 | <a id="test_phase"></a>`test_phase` | text |  |  | Phase that the run belongs to when no option names one, such as `production`. |
 | <a id="timeout_seconds"></a>`timeout_seconds` | number |  |  | Seconds that each step may take before it is stopped, where a step doesn't say otherwise. |
+| <a id="use_auto_answers"></a>`use_auto_answers` | true or false |  |  | `true` gives the auto answers, so nothing is asked. |
 
 ## Step overrides
 
@@ -49,7 +49,7 @@ Which keys a step takes depends on its kind.
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="auto_answer"></a>`auto_answer` | any value |  |  | Answer of a prompt step that TesterKit gives by itself when a run answers prompts automatically. |
-| <a id="auto_answers"></a>`auto_answers` | map of name to any value | `{}` |  | Answers that TesterKit gives by itself, by the name of the prompt, when a run answers prompts automatically. |
+| <a id="auto_answers"></a>`auto_answers` | map of name to any value | `{}` |  | Answers that TesterKit gives by itself, by the name of the prompt, when a run uses auto answers. |
 | <a id="characteristics"></a>`characteristics` | list of text | `[]` |  | Characteristics of the part that the step tests, by name; the step uses the connections at their pins. |
 | <a id="connections"></a>`connections` | list of text or map of name to any value |  |  | Connections that the step uses: a list of names from the fixture, or the channels of each instrument role. |
 | <a id="step-overrides-description"></a>`description` | text |  |  | What the step does, as free text. |

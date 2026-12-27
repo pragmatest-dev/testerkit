@@ -83,7 +83,7 @@ class FakeStore:
 @pytest.fixture()
 def relay(monkeypatch: pytest.MonkeyPatch) -> Any:
     """A session whose event log records what is emitted, and a store that carries offers."""
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
     monkeypatch.setenv("_TESTERKIT_SESSION_ID", str(uuid.uuid4()))  # a launcher started the run
     monkeypatch.setattr("testerkit.prompts.core.get_current_run_scope", lambda: None)
     monkeypatch.setattr("testerkit.execution.prompt_events.event_store_for", lambda _scope: None)
@@ -282,7 +282,7 @@ def test_without_a_terminal_or_a_session_a_prompt_cannot_be_asked(
 ) -> None:
     from testerkit.prompts.core import PromptUnavailableError
 
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
     monkeypatch.setattr("testerkit.prompts.core.relay_target", lambda _scope: None)
     monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: False))
     with pytest.raises(PromptUnavailableError, match="no session to publish"):
@@ -950,11 +950,11 @@ def test_the_http_routes_list_get_refuse_and_offer() -> None:
 # CI: a prompt nobody can answer fails at once (Y218 (120)).
 
 
-def test_under_ci_a_prompt_with_no_timeout_fails_naming_auto_confirm(
+def test_under_ci_a_prompt_with_no_timeout_fails_naming_use_auto_answers(
     relay: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CI", "true")
-    with pytest.raises(UnansweredInCIError, match="TESTERKIT_AUTO_CONFIRM"):
+    with pytest.raises(UnansweredInCIError, match="TESTERKIT_USE_AUTO_ANSWERS"):
         ask(PromptConfig(message="Serial?", prompt_type="text"))
     assert not _emitted(relay.scope, PromptOpened), "nothing was published, nothing waits"
 
@@ -968,9 +968,11 @@ def test_under_ci_a_prompt_with_a_timeout_still_waits_for_an_answer(
     assert ask(config) == "from-an-agent-in-ci"
 
 
-def test_under_ci_auto_confirm_still_answers(relay: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_under_ci_use_auto_answers_still_answers(
+    relay: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("CI", "true")
-    monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "confirm")
+    monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "confirm")
     assert ask(PromptConfig(message="Go?")) is True
 
 

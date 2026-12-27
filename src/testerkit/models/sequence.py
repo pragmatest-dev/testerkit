@@ -401,7 +401,7 @@ class _StepFields(BaseModel):
         default_factory=dict,
         description=(
             "Answers that TesterKit gives by itself, by the name of the prompt, when a "
-            "run answers prompts automatically."
+            "run uses auto answers."
         ),
     )
     marks: list[dict[str, Any]] = Field(
@@ -660,9 +660,7 @@ class PromptStep(Clearable, _Name):
     )
     auto_answer: Any = Field(
         default=None,
-        description=(
-            "Answer that TesterKit gives by itself when a run answers prompts automatically."
-        ),
+        description=("Answer that TesterKit gives by itself when a run uses auto answers."),
     )
     skip: SkipValue = Field(default=None, description="`true` or a reason skips the step.")
 
@@ -694,7 +692,7 @@ class PromptStep(Clearable, _Name):
                     fix=f"use one of the step's params or sweep keys ({listed}), or remove it",
                 )
         if "auto_answer" in self.model_fields_set:
-            check_stand_in(self.name, self.prompt, self.auto_answer)
+            check_auto_answer(self.name, self.prompt, self.auto_answer)
         return self
 
 
@@ -711,8 +709,8 @@ def _placeholders(message: str) -> list[str]:
     return [name.split(".")[0].split("[")[0] for _, name, _, _ in parsed if name is not None]
 
 
-def check_stand_in(owner: str, prompt: PromptConfig, answer: Any) -> None:
-    """A CI stand-in is a number for a number prompt and one of the ``choices`` for a choice
+def check_auto_answer(owner: str, prompt: PromptConfig, answer: Any) -> None:
+    """An auto answer is a number for a number prompt and one of the ``choices`` for a choice
     prompt (a ``{param:}`` is read at run time, so it is not checked here)."""
     if is_param_ref(answer):
         return

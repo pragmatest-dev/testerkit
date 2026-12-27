@@ -1,7 +1,7 @@
 """End-to-end tests that exercise the bundled example chapters.
 
 Keeps every example chapter honest: if any of them stop passing under
-``--mock-instruments`` (and ``TESTERKIT_AUTO_CONFIRM=1`` for the
+``--mock-instruments`` (and ``TESTERKIT_USE_AUTO_ANSWERS=1`` for the
 prompts chapters), the suite fails. They run from inside the example
 directory so pytest discovers the local
 ``stations/`` / ``parts/`` / ``fixtures/`` folders.
@@ -34,7 +34,7 @@ CHAPTERS: tuple[str, ...] = (
 
 def _run_pytest(cwd: Path, *extra_args: str) -> subprocess.CompletedProcess:
     """Run the chapter's tests under ``--mock-instruments`` with auto-confirm prompts."""
-    env = {**os.environ, "TESTERKIT_AUTO_CONFIRM": "auto-confirm"}
+    env = {**os.environ, "TESTERKIT_USE_AUTO_ANSWERS": "auto-confirm"}
     cmd = [
         sys.executable,
         "-m",
@@ -69,7 +69,9 @@ class TestExampleChapters:
 
     def test_sequence_flow(self) -> None:
         """Chapter 04's flow sequence (prompt steps, requires, on_fail, a call) passes."""
-        result = _run_pytest(EXAMPLES_DIR / "04-sequence", "--sequence", "flow", "--auto-confirm")
+        result = _run_pytest(
+            EXAMPLES_DIR / "04-sequence", "--sequence", "flow", "--use-auto-answers"
+        )
         if result.returncode != 0:
             print("STDOUT:", result.stdout)
             print("STDERR:", result.stderr)

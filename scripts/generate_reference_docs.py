@@ -1246,7 +1246,7 @@ _PYTEST_SECTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     "Phase": ("profiles/phases", ("--rehearse", "--test-phase")),
     "Mocks and prompts": (
         "stations/mocks",
-        ("--auto-confirm", "--mock-instruments", "--no-mock-instruments"),
+        ("--use-auto-answers", "--mock-instruments", "--no-mock-instruments"),
     ),
     "Data": ("data/data-directory", ("--data-dir", "--operator")),
 }

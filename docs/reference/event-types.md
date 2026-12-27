@@ -50,13 +50,13 @@ Emitted at the end of a test run.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | How each input was recorded, by name: `operator` for an answer, `stand_in` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | How each input was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
 | <a id="input_units"></a>`input_units` | dict[str, str] | `{}` | Units of the inputs, by name. |
 | <a id="inputs"></a>`inputs` | dict[str, Any] | `{}` | Inputs of the run as a whole, by name. |
 | <a id="runended-message"></a>`message` | str or None |  | Why the run ended early; empty for a normal end. |
 | <a id="outcome"></a>`outcome` | str or None |  | Result of the run. |
 | <a id="output_pins"></a>`output_pins` | dict[str, str] | `{}` | Pins of the unit where the outputs were read, by name. |
-| <a id="output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | How each output was recorded, by name: `operator` for an answer, `stand_in` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | How each output was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
 | <a id="output_units"></a>`output_units` | dict[str, str] | `{}` | Units of the outputs, by name. |
 | <a id="outputs"></a>`outputs` | dict[str, Any] | `{}` | Outputs of the run as a whole, by name. |
 
@@ -229,7 +229,7 @@ Emitted by `Context.observe(key, value)`.
 | <a id="level"></a>`level` | `run` or None |  | `run` for an output of the run as a whole; empty for one of the step. |
 | <a id="testobservation-name"></a>`name` | str | required | Name of the output. |
 | <a id="testobservation-retry"></a>`retry` | int | `0` | Attempt: 0 for the first one, 1 for the first retry. |
-| <a id="source_method"></a>`source_method` | str or None |  | How the value was recorded: `operator` for an answer, `stand_in` for one that TesterKit gave; empty when code wrote it. |
+| <a id="source_method"></a>`source_method` | str or None |  | How the value was recorded: `operator` for an answer, `auto_answer` for one that TesterKit gave; empty when code wrote it. |
 | <a id="testobservation-step_index"></a>`step_index` | int | `0` | Position of the step in the run, counted from 0. |
 | <a id="testobservation-step_name"></a>`step_name` | str |  | Name of the step. |
 | <a id="testobservation-step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
@@ -242,13 +242,13 @@ Emitted by `Context.observe(key, value)`.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="teststep_ended-input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | How each input was recorded, by name: `operator` for an answer, `stand_in` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="teststep_ended-input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | How each input was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
 | <a id="teststep_ended-input_units"></a>`input_units` | dict[str, str] | `{}` | Units of the inputs, by name. |
 | <a id="teststep_ended-inputs"></a>`inputs` | dict[str, Any] | `{}` | Conditions under which the step ran, by name. |
 | <a id="teststep_ended-message"></a>`message` | str or None |  | Reason for the result, such as the text of an error; empty when there is none. |
 | <a id="teststep_ended-outcome"></a>`outcome` | str or None |  | Result of the step; empty when the step recorded none. |
 | <a id="teststep_ended-output_pins"></a>`output_pins` | dict[str, str] | `{}` | Pins of the unit where the outputs were read, by name. |
-| <a id="teststep_ended-output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | How each output was recorded, by name: `operator` for an answer, `stand_in` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="teststep_ended-output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | How each output was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
 | <a id="teststep_ended-output_units"></a>`output_units` | dict[str, str] | `{}` | Units of the outputs, by name. |
 | <a id="teststep_ended-outputs"></a>`outputs` | dict[str, Any] | `{}` | Values that the test recorded without judging them, by name. |
 | <a id="teststep_ended-retry"></a>`retry` | int | `0` | Attempt of the step: 0 for the first one, 1 for the first retry. |
@@ -292,13 +292,13 @@ Completion of an in-body loop vector (Mode 2).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="testvector_ended-input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | How each input was recorded, by name: `operator` for an answer, `stand_in` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="testvector_ended-input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | How each input was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
 | <a id="testvector_ended-input_units"></a>`input_units` | dict[str, str] | `{}` | Units of the inputs, by name. |
 | <a id="testvector_ended-inputs"></a>`inputs` | dict[str, Any] | `{}` | Values of the vector, by name. |
 | <a id="testvector_ended-message"></a>`message` | str or None |  | Reason for the result, such as the text of an error; empty when there is none. |
 | <a id="testvector_ended-outcome"></a>`outcome` | str or None |  | Result of the vector. |
 | <a id="testvector_ended-output_pins"></a>`output_pins` | dict[str, str] | `{}` | Pins of the unit where the outputs were read, by name. |
-| <a id="testvector_ended-output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | How each output was recorded, by name: `operator` for an answer, `stand_in` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="testvector_ended-output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | How each output was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
 | <a id="testvector_ended-output_units"></a>`output_units` | dict[str, str] | `{}` | Units of the outputs, by name. |
 | <a id="testvector_ended-outputs"></a>`outputs` | dict[str, Any] | `{}` | Values that the test recorded without judging them, by name. |
 | <a id="testvector_ended-retry"></a>`retry` | int | `0` | Attempt of the vector: 0 for the first one, 1 for the first retry. |

@@ -50,12 +50,12 @@ def _run(
     agent: bool = True,
     env_confirm: str | None = None,
 ) -> pytest.RunResult:
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
     monkeypatch.delenv("TESTERKIT_MOCK_INSTRUMENTS", raising=False)
     monkeypatch.delenv("TESTERKIT_TEST_PROFILE", raising=False)
     monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
     if env_confirm:
-        monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", env_confirm)
+        monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", env_confirm)
     if agent:
         monkeypatch.setenv(STARTED_BY_ENV, "agent")
     else:
@@ -75,13 +75,13 @@ def test_the_flag_is_refused_with_real_instruments(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _project(pytester)
-    _refused(_run(pytester, monkeypatch, "--auto-confirm"), "request's `auto_confirm`")
+    _refused(_run(pytester, monkeypatch, "--use-auto-answers"), "request's `use_auto_answers`")
 
 
-def test_ini_addopts_auto_confirm_is_refused(
+def test_ini_addopts_use_auto_answers_is_refused(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _project(pytester, addopts="--auto-confirm")
+    _project(pytester, addopts="--use-auto-answers")
     _refused(_run(pytester, monkeypatch), "addopts")
 
 
@@ -89,31 +89,31 @@ def test_the_inherited_env_is_refused_and_named(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _project(pytester)
-    _refused(_run(pytester, monkeypatch, env_confirm="confirm"), "TESTERKIT_AUTO_CONFIRM")
+    _refused(_run(pytester, monkeypatch, env_confirm="confirm"), "TESTERKIT_USE_AUTO_ANSWERS")
 
 
 def test_a_profile_chosen_by_ini_addopts_is_refused(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _project(pytester, addopts="--test-profile=bench", profile="auto_confirm: true\n")
+    _project(pytester, addopts="--test-profile=bench", profile="use_auto_answers: true\n")
     _refused(_run(pytester, monkeypatch), "profile 'bench'")
 
 
 def test_the_default_profile_is_refused(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _project(pytester, profile="auto_confirm: true\n")
+    _project(pytester, profile="use_auto_answers: true\n")
     _refused(_run(pytester, monkeypatch), "profile 'bench'")
 
 
 @pytest.mark.parametrize(
     ("addopts", "args", "profile"),
     [
-        ("", ("--auto-confirm", "--mock-instruments"), None),
-        ("--mock-instruments --auto-confirm", (), None),
-        ("--auto-confirm", ("--mock-instruments",), None),
-        ("", (), "auto_confirm: true\nmock_instruments: true\n"),
-        ("--test-profile=bench", (), "auto_confirm: true\nmock_instruments: true\n"),
+        ("", ("--use-auto-answers", "--mock-instruments"), None),
+        ("--mock-instruments --use-auto-answers", (), None),
+        ("--use-auto-answers", ("--mock-instruments",), None),
+        ("", (), "use_auto_answers: true\nmock_instruments: true\n"),
+        ("--test-profile=bench", (), "use_auto_answers: true\nmock_instruments: true\n"),
     ],
     ids=["flags", "ini-flags", "ini-auto-flag-mock", "profile-default", "profile-by-ini"],
 )
@@ -130,15 +130,15 @@ def test_mock_instruments_lift_the_refusal(
     result.assert_outcomes(passed=1)
 
 
-def test_a_person_keeps_auto_confirm_on_real_instruments(
+def test_a_person_keeps_use_auto_answers_on_real_instruments(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _project(pytester, addopts="--auto-confirm")
+    _project(pytester, addopts="--use-auto-answers")
     result = _run(pytester, monkeypatch, agent=False)
     assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
 
-def test_an_agent_run_without_auto_confirm_is_not_refused(
+def test_an_agent_run_without_use_auto_answers_is_not_refused(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _project(pytester)
@@ -161,7 +161,7 @@ def test_a_multi_site_launch_is_refused_once_before_any_site_starts(
         "fixture.yaml",
         _serials(project, 2),
         {STARTED_BY_ENV: "agent"},
-        ("--auto-confirm",),
+        ("--use-auto-answers",),
     ).finish()
     assert code == pytest.ExitCode.USAGE_ERROR, text
     assert text.count(REFUSAL_PROBLEM) == 1, text

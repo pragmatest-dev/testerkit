@@ -43,7 +43,7 @@ from testerkit.prompts.core import set_terminal_scope
 pytest_plugins = ["pytester", "tests.event_loop_guard"]
 
 # Auto-confirm any interactive prompts so tests don't block.
-os.environ.setdefault("TESTERKIT_AUTO_CONFIRM", "confirm")
+os.environ.setdefault("TESTERKIT_USE_AUTO_ANSWERS", "confirm")
 # Off AWS, the S3 client probes the EC2 instance-metadata endpoint for credentials and waits
 # for its timeouts (~14 s per S3 backend construction, measured). Tests never use it.
 os.environ.setdefault("AWS_EC2_METADATA_DISABLED", "true")
@@ -407,13 +407,13 @@ def prompts_may_wait(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _auto_confirm_not_held() -> Iterator[None]:
+def _use_auto_answers_not_held() -> Iterator[None]:
     """A run holds the auto-confirm switch it was launched with. A test that sets the switch
     and asks in this process stands for a launch of its own."""
-    held = prompts_core._held_auto_confirm[:]
-    prompts_core._held_auto_confirm.clear()
+    held = prompts_core._held_auto_answers[:]
+    prompts_core._held_auto_answers.clear()
     yield
-    prompts_core._held_auto_confirm[:] = held
+    prompts_core._held_auto_answers[:] = held
 
 
 class _TerminalStdin(io.TextIOWrapper):

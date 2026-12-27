@@ -12,6 +12,19 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** an answer that TesterKit gives by itself is an "auto answer" everywhere ([#227](https://github.com/pragmatest-dev/testerkit/issues/227), Y275). The `auto_answer:` and `auto_answers:` keys stay. The old names of the switch are not kept, and using the option, the profile key, the launch field or the Python argument says the new one:
+
+  | Old | New |
+  |---|---|
+  | `pytest --auto-confirm` | `pytest --use-auto-answers` |
+  | `TESTERKIT_AUTO_CONFIRM` | `TESTERKIT_USE_AUTO_ANSWERS` |
+  | `auto_confirm:` in a profile | `use_auto_answers:` |
+  | `auto_confirm` in a launch request and in MCP `testerkit_run` | `use_auto_answers` |
+  | saved source `stand_in` | `auto_answer` |
+  | `testerkit.prompts` `ask(stand_in=...)`, `NO_STAND_IN`, `auto_confirm_active` | `ask(auto_answer=...)`, `NO_AUTO_ANSWER`, `auto_answers_active` |
+
+  `TESTERKIT_AUTO_CONFIRM` is no longer read: rename it in CI settings. Events and runs saved by 0.7.0 or newer that say `stand_in` are read as `auto_answer`; the files are not changed.
+
 - **Breaking:** a question to the operator is a "prompt" and replying is "answer" on every surface ([#228](https://github.com/pragmatest-dev/testerkit/issues/228), Y274). The old names are not kept:
 
   | Old | New |

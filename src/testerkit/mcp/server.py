@@ -703,12 +703,12 @@ def create_mcp_server() -> FastMCP:
             str | None,
             Field(description="Who runs the test, such as a login name or badge number."),
         ] = None,
-        auto_confirm: Annotated[
+        use_auto_answers: Annotated[
             bool,
             Field(
                 description=(
-                    "`true` answers the prompts automatically; refused with real instruments, so "
-                    "use it with `mock_instruments=true`."
+                    "`true` gives the auto answers, so nothing is asked; refused with real "
+                    "instruments, so use it with `mock_instruments=true`."
                 )
             ),
         ] = False,
@@ -739,7 +739,7 @@ def create_mcp_server() -> FastMCP:
                     "Whole profile given here in place of a file, with the keys of "
                     "`profiles/<name>.yaml`. Nothing is saved to the project; the run records it. "
                     "It can't be combined with `test_profile` or `no_test_profile`. Its "
-                    "`auto_confirm` and `mock_instruments` count as those of a named profile."
+                    "`use_auto_answers` and `mock_instruments` count as those of a named profile."
                 )
             ),
         ] = None,
@@ -784,7 +784,7 @@ def create_mcp_server() -> FastMCP:
             "rehearse": rehearse,
             "operator_id": operator_id,
             "mock_instruments": mock_instruments,
-            "auto_confirm": auto_confirm,
+            "use_auto_answers": use_auto_answers,
             "inputs": inputs,
             "inline_sequence": inline_sequence,
             "inline_profile": inline_profile,

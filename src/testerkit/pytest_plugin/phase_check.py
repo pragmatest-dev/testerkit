@@ -27,7 +27,7 @@ from testerkit.execution.uut_provider import CLIUUTProvider, UUTProviderError
 from testerkit.matching.service import band_findings
 from testerkit.models.project import DEVELOPMENT, Requirement
 from testerkit.models.sequence import CallStep
-from testerkit.prompts.core import auto_confirm_active
+from testerkit.prompts.core import auto_answers_active
 from testerkit.pytest_plugin.helpers import (
     PROJECT_FILE_KEY,
     PROJECT_KEY,
@@ -72,10 +72,10 @@ def check_launch(
     problems = _serial_problems(config)
     if rules.rules_phase != DEVELOPMENT:
         problems += _mock_problems(session, running)
-        if auto_confirm_active():
+        if auto_answers_active():
             problems.append(
-                "auto-confirm is on. Fix: drop --auto-confirm / TESTERKIT_AUTO_CONFIRM / "
-                "the profile's auto_confirm"
+                "auto answers are on. Fix: drop --use-auto-answers / TESTERKIT_USE_AUTO_ANSWERS / "
+                "the profile's use_auto_answers"
             )
 
     def require(name: Requirement, problem: str, fix: str) -> None:

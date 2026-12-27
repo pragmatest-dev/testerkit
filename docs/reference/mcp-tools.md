@@ -101,7 +101,6 @@ Start a run and return at once with `{run_id, status}`.
 
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="auto_confirm"></a>`auto_confirm` | boolean | `false` |  | `true` answers the prompts automatically; refused with real instruments, so use it with `mock_instruments=true`. |
 | <a id="testerkit_run-fixture_definition"></a>`fixture_definition` | string |  |  | Fixture that the run uses: its file name in `fixtures/` without `.yaml`. |
 | <a id="fixture_serial_number"></a>`fixture_serial_number` | string |  |  | Serial number of the fixture. |
 | <a id="inline_profile"></a>`inline_profile` | object |  |  | Whole profile given here in place of a file, with the keys of `profiles/<name>.yaml`. |
@@ -121,6 +120,7 @@ Start a run and return at once with `{run_id, status}`.
 | <a id="test_path"></a>`test_path` | string or list of string |  |  | What runs: a folder, a file or a test such as `tests/test_rail.py::test_rail`, or a list of them. |
 | <a id="testerkit_run-test_phase"></a>`test_phase` | string |  |  | Phase of the run, such as `production`. |
 | <a id="test_profile"></a>`test_profile` | string |  |  | Profile that the run uses: its file name in `profiles/` without `.yaml`. |
+| <a id="use_auto_answers"></a>`use_auto_answers` | boolean | `false` |  | `true` gives the auto answers, so nothing is asked; refused with real instruments, so use it with `mock_instruments=true`. |
 | <a id="uut_lot_number"></a>`uut_lot_number` | string |  |  | Lot number of the unit. |
 | <a id="uut_part_number"></a>`uut_part_number` | string |  |  | Part number of the unit. |
 | <a id="uut_revision"></a>`uut_revision` | string |  |  | Revision of the unit. |

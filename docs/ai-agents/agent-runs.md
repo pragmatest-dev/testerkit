@@ -71,20 +71,20 @@ An assistant can always pass on an answer that you gave it. It leaves `answered_
 
 **Answer safety questions [yourself](../runs/answer-a-prompt.md),** in the operator screens or on the command line. The first valid answer counts.
 
-## Automatic answers
+## Auto answers
 
-With `auto_confirm`, a run [answers its own prompts](../tests/automatic-answers.md). For a run that an assistant starts, that works only with mock instruments. Otherwise the run is refused:
+With `use_auto_answers`, a run [answers its own prompts](../tests/automatic-answers.md). For a run that an assistant starts, that works only with mock instruments. Otherwise the run is refused:
 
 ```text
-auto_confirm: an agent-started run with real instruments cannot auto-confirm (the request's `auto_confirm`)
-  Fix: leave `auto_confirm` out, pass mock_instruments=true, or ask a person to start the run
+use_auto_answers: an agent-started run with real instruments cannot use auto answers (the request's `use_auto_answers`)
+  Fix: leave `use_auto_answers` out, pass mock_instruments=true, or ask a person to start the run
 ```
 
 The same applies when a profile, an environment variable or pytest's settings turn it on. Then the refusal can come after the launch, in the status of the run.
 
 ## Phase limits
 
-An assistant can name a [phase](../profiles/phases.md), the stage of testing the product is in. The phase's [policies](../profiles/policies.md) apply as they do for you. Outside `development`, no run can use mock instruments or automatic answers. A request with `mock_instruments=true` is refused: its status is `ended` without an outcome, and the message gives only pytest's exit code. An agent run there is on real instruments, and a person has to answer its prompts.
+An assistant can name a [phase](../profiles/phases.md), the stage of testing the product is in. The phase's [policies](../profiles/policies.md) apply as they do for you. Outside `development`, no run can use mock instruments or auto answers. A request with `mock_instruments=true` is refused: its status is `ended` without an outcome, and the message gives only pytest's exit code. An agent run there is on real instruments, and a person has to answer its prompts.
 
 ## Stop
 
@@ -110,5 +110,5 @@ Unless closing the assistant stopped it, the saved run doesn't show that an assi
 
 - [Prompts](../tests/prompts.md): the questions a run can ask.
 - [Launch requests](../runs/launch-requests.md): every field, and what is refused.
-- [Automatic answers](../tests/automatic-answers.md): run without an operator.
+- [Auto answers](../tests/automatic-answers.md): run without an operator.
 - [Mocks](../stations/mocks.md): run without real instruments.

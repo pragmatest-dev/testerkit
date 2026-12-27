@@ -98,7 +98,7 @@ References work in:
 - `params` of a step
 - `sweeps`, for one value or a whole list
 - `limits`, for `low`, `high` and `nominal`, and for `characteristic`, which names an entry in the [part](../parts/characteristics.md)'s specification
-- `auto_answers` at the top of the sequence and `auto_answer` of a prompt step, the [prepared answers](../tests/automatic-answers.md)
+- `auto_answers` at the top of the sequence and `auto_answer` of a prompt step, the [auto answers](../tests/automatic-answers.md)
 
 If a step has a name in both `params` and `sweeps`, the sweep applies.
 

@@ -37,7 +37,7 @@ MANIFEST_NAME = "run_config"
 # config (each has a command-line flag in the override list). Never credentials, server
 # settings, per-unit identity, internal ``_TESTERKIT_*`` names or arbitrary environment.
 ENV_ALLOWLIST: tuple[str, ...] = (
-    "TESTERKIT_AUTO_CONFIRM",
+    "TESTERKIT_USE_AUTO_ANSWERS",
     "TESTERKIT_FIXTURE_SERIAL",
     "TESTERKIT_MOCK_INSTRUMENTS",
     "TESTERKIT_TEST_PHASE",

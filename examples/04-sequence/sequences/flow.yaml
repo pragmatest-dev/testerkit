@@ -1,12 +1,12 @@
 # Flow control: a prompt step, `requires:`, `on_fail: stop` and a call.
 # Run it with: pytest --sequence flow          (the operator is asked)
-#              pytest --sequence flow --auto-confirm   (CI: stand-in answers)
+#              pytest --sequence flow --use-auto-answers   (CI: auto answers)
 
 limits:
   v_rail: {low: 3.2, high: 3.4, unit: V}
 
 steps:
-  # A prompt step asks the operator. A confirm needs no stand-in under --auto-confirm.
+  # A prompt step asks the operator. A confirm needs no auto answer under --use-auto-answers.
   - name: connect_uut
     prompt: "Connect the UUT to the bench, then press Continue."
 
@@ -17,7 +17,7 @@ steps:
       prompt_type: number
       unit: degC
       limit: {low: 15, high: 30}
-    auto_answer: 24                         # the answer --auto-confirm gives
+    auto_answer: 24                         # the answer --use-auto-answers gives
 
   # Runs only when the UUT is connected; a failure here stops the sequence.
   - name: rail_within_spec

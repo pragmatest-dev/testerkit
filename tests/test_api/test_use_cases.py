@@ -136,7 +136,7 @@ def bench(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Bench]:
         patch.chdir(project)
         paths = [str(project), os.environ.get("PYTHONPATH", "")]
         patch.setenv("PYTHONPATH", os.pathsep.join(p for p in paths if p))
-        patch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)  # this run's question is answered
+        patch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)  # this run's question is answered
         app = FastAPI()
         app.include_router(create_api_router())
         with TestClient(app) as http:

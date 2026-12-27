@@ -29,8 +29,15 @@ _OLD_FILE_COLUMN = "dialog_id"
 _OLD_COLUMNS = {"dialog_id": "prompt_id", "dialog_type": "prompt_type"}
 
 
+# The saved source of an auto answer (Y275): a value of ``source_method``, alone or by name.
+_OLD_SOURCE = "stand_in"
+_NEW_SOURCE = "auto_answer"
+_SOURCES_BY_NAME = ("input_source_methods", "output_source_methods")
+
+
 def upgrade_event(data: dict[str, Any]) -> dict[str, Any]:
     """*data*, one saved event, with the current names. Changed in place and returned."""
+    _upgrade_sources(data)
     old_type = data.get("event_type")
     if old_type not in EVENT_TYPES:
         return data
@@ -47,6 +54,17 @@ def upgrade_event(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def _upgrade_sources(data: dict[str, Any]) -> None:
+    if data.get("source_method") == _OLD_SOURCE:
+        data["source_method"] = _NEW_SOURCE
+    for key in _SOURCES_BY_NAME:
+        if sources := data.get(key):
+            data[key] = {
+                name: _NEW_SOURCE if source == _OLD_SOURCE else source
+                for name, source in sources.items()
+            }
+
+
 def upgrade_event_table(table: pa.Table) -> pa.Table:
     """The rows of one event file with the current names, in the columns and in the JSON.
 
@@ -58,7 +76,7 @@ def upgrade_event_table(table: pa.Table) -> pa.Table:
     payloads = table.column("json").to_pylist()
     prompt_types: list[str | None] = [None] * table.num_rows
     for row, event_type in enumerate(types):
-        if event_type not in EVENT_TYPES:
+        if event_type not in EVENT_TYPES and f'"{_OLD_SOURCE}"' not in payloads[row]:
             continue
         data = upgrade_event(json.loads(payloads[row]))
         types[row] = data["event_type"]

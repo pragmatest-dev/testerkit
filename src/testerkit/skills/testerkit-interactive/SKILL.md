@@ -1,6 +1,6 @@
 ---
 name: testerkit-interactive
-description: Use when a user wants to pause a test for operator input (confirm/choice/text/number prompts, prompt steps, CI stand-in answers), build a custom live operator screen or bench-monitor page, or live-monitor a channel outside a test. Distinct from testerkit-tests (which verb to call) and testerkit-capture (channel/file store mechanics) — this skill owns the human-in-the-loop and live-UI surface.
+description: Use when a user wants to pause a test for operator input (confirm/choice/text/number prompts, prompt steps, CI auto answers), build a custom live operator screen or bench-monitor page, or live-monitor a channel outside a test. Distinct from testerkit-tests (which verb to call) and testerkit-capture (channel/file store mechanics) — this skill owns the human-in-the-loop and live-UI surface.
 ---
 
 # Interactive tests & live operator UIs
@@ -52,15 +52,15 @@ question on the event log; the operator UI, `testerkit prompts answer`, the
 `testerkit_prompts` tool and the run's own terminal can all answer, and the
 first valid answer wins. A run with no terminal prints one line naming the
 question and the command that answers it, and waits. Under `CI`, a prompt
-with no `timeout_seconds` and no auto-confirm stand-in stops the whole run (like a
-timeout), with a message naming `TESTERKIT_AUTO_CONFIRM`.
-**Pass `--auto-confirm` (or set `TESTERKIT_AUTO_CONFIRM=1`) for CI**: nobody is
+with no `timeout_seconds` and no auto answer stops the whole run (like a
+timeout), with a message naming `TESTERKIT_USE_AUTO_ANSWERS`.
+**Pass `--use-auto-answers` (or set `TESTERKIT_USE_AUTO_ANSWERS=1`) for CI**: nobody is
 asked, a confirm is pressed Continue, and every other prompt answers with its
-**stand-in** — `auto_answer:` on a prompt step, `auto_answers: {<prompt>: v}`
+**auto answer** — `auto_answer:` on a prompt step, `auto_answers: {<prompt>: v}`
 on a test step (or the top of the sequence, for every step including prompt steps), or
 `@pytest.mark.testerkit_auto_answers(<prompt>=v)` on a test. A prompt with no
 stand-in is a `ConfigError`; the first choice or the limit's nominal is never
-supplied. Auto-confirm is for `development` only: a run in
+supplied. Auto answers are for `development` only: a run in
 any other phase does not start with it.
 
 **Session-level prompts are a different thing.** `required_inputs:` in
@@ -84,7 +84,7 @@ Don't reach for this to gate a single test — that's `testerkit_prompts`.
 
 The unit serial is asked for separately, at session start, when the run's phase
 requires `unit_serial_recorded` (flag `--uut-serial`, env `TESTERKIT_UUT_SERIAL`,
-or a serial the unit's driver reports, otherwise a prompt). Auto-confirm never
+or a serial the unit's driver reports, otherwise a prompt). An auto answer never
 supplies an identity value, and the serial is never offered from a previous run.
 
 When a run uses a sequence (`pytest --sequence <id>`), the same entries go under
@@ -104,7 +104,7 @@ else it ignores it and the question stays open. Give a `required_inputs:` value 
 Depth: `testerkit docs show tests/prompts` — the three prompt types, prompts in a
 test or a sequence, judged answers and waiting.
 Hung/timed-out prompts in CI are a `testerkit-debug` triage case
-(`TESTERKIT_AUTO_CONFIRM` unset; under `CI` the run stops naming it).
+(`TESTERKIT_USE_AUTO_ANSWERS` unset; under `CI` the run stops naming it).
 
 ## 2. A custom NiceGUI operator page
 
@@ -217,8 +217,8 @@ appear live.
 
 - **Per-test pause → `testerkit_prompts`/`prompt`; session-start ask →
   `required_inputs`.** Don't use one for the other's job.
-- **`--auto-confirm` in every CI path** that touches a prompted test, with a
-  stand-in answer for every prompt that is not a confirm.
+- **`--use-auto-answers` in every CI path** that touches a prompted test, with a
+  auto answer for every prompt that is not a confirm.
 - **Only the event loop touches a NiceGUI element** — subscribe-and-mutate
   for one element, holder-and-`ui.timer` for many.
 - **`channel_data(...).subscribe(cb)` is pre-marshaled; `testerkit.channels.live/

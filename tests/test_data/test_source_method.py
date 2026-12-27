@@ -45,9 +45,9 @@ def test_an_entry_defaults_to_code_and_takes_the_mark_from_the_map() -> None:
     entries = encode_io_structs(
         {"lux": 100.0, "vin": 5.0},
         {"lux": "lx"},
-        source_methods={"lux": "stand_in"},
+        source_methods={"lux": "auto_answer"},
     )
-    assert _by_name(entries) == {"lux": "stand_in", "vin": "code"}
+    assert _by_name(entries) == {"lux": "auto_answer", "vin": "code"}
 
 
 def test_the_flat_row_carries_the_mark_only_on_the_entry() -> None:
@@ -62,12 +62,12 @@ def test_the_flat_row_carries_the_mark_only_on_the_entry() -> None:
         inputs={"vin": 5.0},
         outputs={"lux": 100.0},
         input_source_methods={"vin": "operator"},
-        output_source_methods={"lux": "stand_in"},
+        output_source_methods={"lux": "auto_answer"},
     )
     flat = row.to_flat_dict(at_rest=True)
     assert "input_source_methods" not in flat and "output_source_methods" not in flat
     assert _by_name(flat["inputs"]) == {"vin": "operator"}
-    assert _by_name(flat["outputs"]) == {"lux": "stand_in"}
+    assert _by_name(flat["outputs"]) == {"lux": "auto_answer"}
 
 
 def _rows(ended: list[Any], tmp_path: Path) -> list[dict[str, Any]]:
@@ -105,14 +105,14 @@ def test_the_run_row_carries_the_marks_the_run_ended_with(tmp_path: Path) -> Non
                 inputs={"supply": 5.0},
                 outputs={"ambient": 23.5, "reading": 7.0},
                 input_source_methods={"supply": "operator"},
-                output_source_methods={"ambient": "stand_in"},
+                output_source_methods={"ambient": "auto_answer"},
             )
         ],
         tmp_path,
     )
     (run_row,) = [r for r in rows if r["record_type"] == "run"]
     assert _by_name(run_row["inputs"]) == {"supply": "operator"}
-    assert _by_name(run_row["outputs"]) == {"ambient": "stand_in", "reading": "code"}
+    assert _by_name(run_row["outputs"]) == {"ambient": "auto_answer", "reading": "code"}
 
 
 def test_a_step_row_carries_the_marks_and_an_observation_adds_its_own(tmp_path: Path) -> None:
@@ -126,7 +126,7 @@ def test_a_step_row_carries_the_marks_and_an_observation_adds_its_own(tmp_path: 
                 step_index=0,
                 name="lux",
                 value=100.0,
-                source_method="stand_in",
+                source_method="auto_answer",
             ),
             lambda s, r: StepEnded(
                 session_id=s,
@@ -143,7 +143,7 @@ def test_a_step_row_carries_the_marks_and_an_observation_adds_its_own(tmp_path: 
     )
     (step_row,) = [r for r in rows if r["record_type"] == "step"]
     assert _by_name(step_row["inputs"]) == {"vin": "operator"}
-    assert _by_name(step_row["outputs"]) == {"lux": "stand_in"}
+    assert _by_name(step_row["outputs"]) == {"lux": "auto_answer"}
 
 
 def test_a_vector_row_carries_the_marks(tmp_path: Path) -> None:
@@ -199,16 +199,16 @@ def test_observe_and_configure_mark_the_vector_and_the_event(
     vec = TestVector(index=0)
     token = push_current_vector(vec)
     try:
-        with captured_as("stand_in"):
+        with captured_as("auto_answer"):
             ctx.observe("lux", 100.0)
         ctx.observe("temp", 25.0)
         with captured_as("operator"):
             ctx.configure("vin", 5.0)
     finally:
         reset_current_vector(token)
-    assert vec.observation_source_methods == {"lux": "stand_in"}
+    assert vec.observation_source_methods == {"lux": "auto_answer"}
     events = {e.name: e for e in log.events if isinstance(e, Observation)}
-    assert events["lux"].source_method == "stand_in"
+    assert events["lux"].source_method == "auto_answer"
     assert events["temp"].source_method is None
-    assert ctx.observed_source_methods == {"lux": "stand_in"}
+    assert ctx.observed_source_methods == {"lux": "auto_answer"}
     assert ctx.configured_source_methods == {"vin": "operator"}

@@ -111,8 +111,8 @@ step is ERRORED, with a message naming the step and the limit, and `on_error` de
 interrupted once: its `finally:` blocks run to their end with no second limit, so cleanup that must
 have a limit belongs in a `cleanup:` step with its own `timeout_seconds`. A call step
 and a prompt step refuse it, and `marks: [{timeout: N}]` is refused.
-`pytest --sequence <id> --auto-confirm` runs prompt steps without an operator, using
-each prompt's `auto_answer:` stand-in, in `development` only. Pages: `sequences/control-the-flow`,
+`pytest --sequence <id> --use-auto-answers` runs prompt steps without an operator, using
+each prompt's `auto_answer:`, in `development` only. Pages: `sequences/control-the-flow`,
 `sequences/called-sequences`, `tests/automatic-answers`.
 
 A **call step** (`sequence: <id>`) carries only `name`, `description`, `on_fail`,

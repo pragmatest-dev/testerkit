@@ -1,8 +1,8 @@
-# Automatic answers
+# Auto answers
 
-Automatic answers let a run with [prompts](prompts.md), questions to the operator at the bench, go on when nobody is there. You write an answer beside the prompt, and a switch makes the run use it. This tests a sequence and its code without an operator, for example on a CI server, which runs tests automatically. There, a prompt without its own time limit otherwise [stops the run](prompts.md#prompts-in-ci).
+An auto answer is an answer that TesterKit gives by itself to a [prompt](prompts.md), a question to the operator at the bench, so a run goes on when nobody is there. You write it beside the prompt, and a switch makes the run use it. This tests a sequence and its code without an operator, for example on a CI server, which runs tests automatically. There, a prompt without its own time limit otherwise [stops the run](prompts.md#prompts-in-ci).
 
-A [sequence](../sequences/sequences.md) is a YAML file that lists [main](../sequences/steps.md) to run in order. Here, `auto_answer` is the written answer:
+A [sequence](../sequences/sequences.md) is a YAML file that lists [main](../sequences/steps.md) to run in order. Here, `auto_answer` is the auto answer:
 
 ```yaml
 # sequences/led.yaml
@@ -29,7 +29,7 @@ The file is added to the [`04-sequence` example](https://github.com/pragmatest-d
 Run it without an operator:
 
 ```bash
-pytest --sequence led --auto-confirm
+pytest --sequence led --use-auto-answers
 ```
 
 TesterKit's `show` command then prints, among other lines:
@@ -45,23 +45,23 @@ Step Results:
 
 `observed` marks a saved answer. `green` is the text from the file.
 
-## Auto-confirm
+## Turn auto answers on
 
-The switch, auto-confirm, is off by default and works only in the `development` [phase](#allowed-phases). The first of these that is set counts:
+The switch for auto answers is off by default and works only in the `development` [phase](#allowed-phases). The first of these that is set counts:
 
-1. the option `--auto-confirm`
-2. the environment variable `TESTERKIT_AUTO_CONFIRM`: `1` is on, `0` is off
-3. `auto_confirm: true` in a [profile](../profiles/profiles.md), a file of settings for one kind of run
+1. the option `--use-auto-answers`
+2. the environment variable `TESTERKIT_USE_AUTO_ANSWERS`: `1` is on, `0` is off
+3. `use_auto_answers: true` in a [profile](../profiles/profiles.md), a file of settings for one kind of run
 
-While it is off, written answers are ignored and the prompt waits for an answer or, in CI without its own time limit, stops the run.
+While it is off, auto answers are ignored and the prompt waits for an answer or, in CI without its own time limit, stops the run.
 
-While it is on, a `confirm` prompt needs no written answer: TesterKit confirms it at once. Nobody has done what the prompt asks. On a real bench, `rail_within_spec` would then measure with no board seated.
+While it is on, a `confirm` prompt needs no auto answer: TesterKit confirms it at once. Nobody has done what the prompt asks. On a real bench, `rail_within_spec` would then measure with no board seated.
 
-Auto-confirm never supplies the unit's serial number. [Give it at the start](../runs/unit-identity.md).
+An auto answer never supplies the unit's serial number. [Give it at the start](../runs/unit-identity.md).
 
-## Written answers
+## An auto answer for each prompt
 
-A `choice`, `text` or `number` prompt needs a written answer. TesterKit doesn't pick one, not even the first choice.
+A `choice`, `text` or `number` prompt needs an auto answer. TesterKit doesn't pick one, not even the first choice.
 
 - **For a prompt step**, write `auto_answer` in the step, as above.
 - **For a test that asks**, write `auto_answers` in its step, with the name of each prompt. In this excerpt from the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), `pick_fixture` is the name of the test's prompt, and `bench_01` and `bench_02` are the fixtures to choose from:
@@ -85,30 +85,30 @@ Without a sequence, the [marker](https://docs.pytest.org/en/stable/how-to/mark.h
 
 ## Missing answers
 
-With auto-confirm on, a `choice`, `text` or `number` prompt step without a written answer stops the launch: no step runs, and the message names the step. In a test, a missing answer is found only when the test asks. The step ends as errored, and by default later steps of the sequence don't run, except [cleanup steps](../sequences/setup-and-cleanup.md).
+With auto answers on, a `choice`, `text` or `number` prompt step without one stops the launch: no step runs, and the message names the step. In a test, a missing answer is found only when the test asks. The step ends as errored, and by default later steps of the sequence don't run, except [cleanup steps](../sequences/setup-and-cleanup.md).
 
-An answer in a sequence step that isn't one of the prompt's `choices` is refused before the first step, with auto-confirm on or off.
+An answer in a sequence step that isn't one of the prompt's `choices` is refused before the first step, with auto answers on or off.
 
 ## Judged answers
 
-A written answer is saved and judged like an operator's. With `auto_answer: "amber"`, the `led` step fails, because its limit asks for green.
-The saved data marks the answer as automatic. `show` prints it like any other answer.
+An auto answer is saved and judged like an operator's. With `auto_answer: "amber"`, the `led` step fails, because its limit asks for green.
+The saved data marks it as `auto_answer`. `show` prints it like any other answer.
 
 ## Allowed phases
 
-A [phase](../profiles/phases.md) is the stage of testing the product is in. `development` is the default. With auto-confirm on, a run in any other phase, such as `production`, doesn't start, and no setting allows it. The message includes:
+A [phase](../profiles/phases.md) is the stage of testing the product is in. `development` is the default. With auto answers on, a run in any other phase, such as `production`, doesn't start, and no setting allows it. The message includes:
 
 ```text
-  - auto-confirm is on. Fix: drop --auto-confirm / TESTERKIT_AUTO_CONFIRM / the profile's auto_confirm
+  - auto answers are on. Fix: drop --use-auto-answers / TESTERKIT_USE_AUTO_ANSWERS / the profile's use_auto_answers
 ```
 
 A [rehearsal](../profiles/rehearsals.md), which applies another phase's rules but is saved as `development`, is refused too.
 
 ## Agent answers
 
-An [AI agent](../ai-agents/agent-runs.md) that starts a run with TesterKit's tools for agents can use auto-confirm only when [mock instruments](../stations/mocks.md) are switched on for the whole run. Otherwise the run doesn't start.
+An [AI agent](../ai-agents/agent-runs.md) that starts a run with TesterKit's tools for agents can use auto answers only when [mock instruments](../stations/mocks.md) are switched on for the whole run. Otherwise the run doesn't start.
 
-With auto-confirm off, an agent can answer a run's open prompts:
+With auto answers off, an agent can answer a run's open prompts:
 
 - **An answer a person gave it** is accepted with mock and real instruments, and is saved as the operator's.
 - **An answer it chose itself** is accepted only when mock instruments are switched on for the whole run, and is saved as the agent's. Otherwise the prompt stays open.

@@ -44,7 +44,7 @@ Tests
     tests/retry-a-step: Retry a step
   tests/prompts: Prompts
     tests/ask-the-operator: Ask the operator
-    tests/automatic-answers: Automatic answers
+    tests/automatic-answers: Auto answers
   tests/waveforms: Waveforms
     tests/capture-a-waveform: Capture a waveform
   tests/attach-a-file: Attach a file

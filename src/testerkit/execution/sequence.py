@@ -51,7 +51,7 @@ from testerkit.models.sequence import (
     SequenceLimit,
     SequenceStep,
     Step,
-    check_stand_in,
+    check_auto_answer,
 )
 from testerkit.models.test_config import (
     GeneratorCall,
@@ -566,7 +566,7 @@ def _substitute(value: Any, defaults: Mapping[str, Any]) -> Any:
 
 
 def _check_auto_answers(step: CodeStep, prompts: Mapping[str, PromptConfig], partial: bool) -> None:
-    """Each stand-in the step states names a prompt the step has, and a choice among its choices."""
+    """Each auto answer of the step names a prompt it has, and a choice among its choices."""
     for key, answer in step.auto_answers.items():
         prompt = prompts.get(key)
         if prompt is None and partial:
@@ -579,7 +579,7 @@ def _check_auto_answers(step: CodeStep, prompts: Mapping[str, PromptConfig], par
                 ),
                 fix=f"name one of the step's prompts: {', '.join(sorted(prompts)) or 'none'}",
             )
-        check_stand_in(step.name, prompt, answer)
+        check_auto_answer(step.name, prompt, answer)
 
 
 # --- params: the sequence's interface, `{param: name}` references, delivery to a test ---
@@ -612,8 +612,8 @@ def _step_refs(step: Step) -> Iterator[str]:
         yield from _walk_refs(step.limits)
 
 
-def _stand_in_refs(step: Step) -> Iterator[str]:
-    """The names a step's stand-in answers (``auto_answer`` / ``auto_answers``) take as params."""
+def _auto_answer_refs(step: Step) -> Iterator[str]:
+    """The names a step's auto answers (``auto_answer`` / ``auto_answers``) take as params."""
     if isinstance(step, PromptStep):
         yield from _walk_refs(step.auto_answer)
     elif isinstance(step, CODE_STEPS):
@@ -632,7 +632,7 @@ def _sequence_refs(sequence: SequenceConfig) -> dict[str, Iterator[str]]:
 def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
     """A sequence's own sweeps and its steps may reference only names it declares.
 
-    A prompt step's stand-in answers may also take the step's own params and sweep keys; a test
+    A prompt step's auto answers may also take the step's own params and sweep keys; a test
     step's take only those.
     """
     declared = sorted(sequence.params)
@@ -643,10 +643,10 @@ def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
         layers.append((f"{step.where}", _step_refs(step), set()))
         own = {*step.params, *(key for layer in step.sweeps for key in layer.root)}
         if isinstance(step, PromptStep):
-            layers.append((f"{step.where}.auto_answer", _stand_in_refs(step), own))
+            layers.append((f"{step.where}.auto_answer", _auto_answer_refs(step), own))
             continue
-        # A test step's stand-in reads only the step's own params and sweep keys.
-        for name in _stand_in_refs(step):
+        # A test step's auto answer reads only the step's own params and sweep keys.
+        for name in _auto_answer_refs(step):
             if name not in own:
                 listed = ", ".join(sorted(own)) if own else "none"
                 raise ConfigError(
@@ -654,7 +654,7 @@ def check_declared_params(sequence: SequenceConfig, file: Path) -> None:
                     field=f"{step.where}.auto_answers",
                     problem=f"`{{param: {name}}}` is not a param of step {step.name!r}",
                     fix=(
-                        f"a test step's stand-in reads the step's own `params:` and sweeps "
+                        f"a test step's auto answer reads the step's own `params:` and sweeps "
                         f"({listed}); pass it on with `params: {{{name}: {{param: {name}}}}}`"
                     ),
                 )
@@ -691,7 +691,7 @@ def unused_params(sequence: SequenceConfig) -> list[str]:
     used = {name for refs in _sequence_refs(sequence).values() for name in refs}
     for step in sequence.all_steps:
         used.update(_step_refs(step))
-        used.update(_stand_in_refs(step))
+        used.update(_auto_answer_refs(step))
     return sorted(set(sequence.params) - used)
 
 

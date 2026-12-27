@@ -100,17 +100,17 @@ To turn a policy on, write `true`, in `development` too. [Policies](policies.md)
 
 ## Refused runs
 
-What can be known at launch is checked before an instrument is connected. The problems found are listed together, each with its fix. This example asks for mock instruments and [automatic answers](policies.md#mocks-and-auto-confirm), and leaves out a step:
+What can be known at launch is checked before an instrument is connected. The problems found are listed together, each with its fix. This example asks for mock instruments and [auto answers](policies.md#mocks-and-auto-answers), and leaves out a step:
 
 ```bash
-pytest -v --test-profile line --uut-serial PB-0001 --mock-instruments --auto-confirm -k rail
+pytest -v --test-profile line --uut-serial PB-0001 --mock-instruments --use-auto-answers -k rail
 ```
 
 ```text
 ERROR: phase 'production': the run does not start:
   - mock instruments are on (--mock-instruments, on the command line or in addopts).
     Fix: turn them off for this run
-  - auto-confirm is on. Fix: drop --auto-confirm / TESTERKIT_AUTO_CONFIRM / the profile's auto_confirm
+  - auto answers are on. Fix: drop --use-auto-answers / TESTERKIT_USE_AUTO_ANSWERS / the profile's use_auto_answers
   - requirement 'all_steps_selected' (built in): steps were left out: input_current.
     Fix: run the whole sequence, or set `all_steps_selected: false` under phases.production in testerkit.yaml
 1 deselected in 0.12s

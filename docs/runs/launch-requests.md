@@ -52,7 +52,7 @@ A field that says what was tested, where and by whom has the name of the column 
 | `test_profile`, `no_test_profile` | `--test-profile`, `--no-test-profile` |
 | `test_phase`, `rehearse` | `--test-phase`, `--rehearse` |
 | `mock_instruments` | `--mock-instruments` or `--no-mock-instruments` |
-| `auto_confirm` | `--auto-confirm` |
+| `use_auto_answers` | `--use-auto-answers` |
 | `test_path`, `keyword` | the test path, `-k` |
 | `inputs` | the option of each [required input](required-inputs.md) |
 
@@ -69,7 +69,7 @@ uut_serial: Extra inputs are not permitted
 ## Launchers
 
 - **The HTTP API** takes every field.
-- **AI tools** use `testerkit_run`, a tool of TesterKit's [MCP server](../ai-agents/agent-runs.md), the program that gives AI assistants access to it. It has the same fields, except `started_by`, which is always `agent`. An agent can't combine `auto_confirm`, which answers the operator's questions automatically, with real instruments.
+- **AI tools** use `testerkit_run`, a tool of TesterKit's [MCP server](../ai-agents/agent-runs.md), the program that gives AI assistants access to it. It has the same fields, except `started_by`, which is always `agent`. An agent can't combine `use_auto_answers`, which answers the operator's questions automatically, with real instruments.
 - **The form** has fewer fields. It always sends the **Mock Hardware** box. **Unchecked, the run controls the real instruments,** even if `testerkit.yaml` has `mock_instruments: true`.
 
 **With `(none)` as the form's profile,** the project's `default_profile` applies.

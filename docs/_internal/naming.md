@@ -76,7 +76,7 @@ checks them (Y279).
 | policy | One thing a phase asks of a run | requirement, rule | Y260, Y270, #285 |
 | prompt | A question to the operator | dialog | Y274 |
 | answer | The reply to a prompt | respond | Y274 |
-| auto answer | An answer that TesterKit gives by itself | auto-confirm, stand-in | Y275, #227 |
+| auto answer | An answer that TesterKit gives by itself | auto-confirm, stand-in | Y275 |
 | stop | To end a run before it is finished | cancel, unless it closes a form without saving | Y276, #241 |
 
 The words for how a step or a run ended (Y75, Y218, Y238):
