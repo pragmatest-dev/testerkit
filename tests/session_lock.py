@@ -6,12 +6,14 @@ runs beside it. A second narrowed run also waits until ``NEEDED_MB`` of memory a
 locks end with the process that holds them, however it ends.
 
 ``tests/conftest.py`` uses it, and ``scripts/check-server-compat.sh`` runs it as a program, with
-the numbers of two open files that the shell keeps.
+the numbers of two open files that the shell keeps. The commit hook runs pyright through it
+(``alone pyright``): one at a time, and only with ``ALONE_NEEDED_MB`` available, as each takes 2 GB.
 """
 
 import contextlib
 import fcntl
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -19,6 +21,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 NEEDED_MB = 5000
+ALONE_NEEDED_MB = 3500
 SLOTS = (
     first := Path(
         os.environ.get(
@@ -113,6 +116,23 @@ def open_slots() -> list[int]:
     return [os.open(path, os.O_CREAT | os.O_RDWR, 0o666) for path in SLOTS]
 
 
+def run_alone(
+    command: Sequence[str],
+    *,
+    memory: Callable[[], int] = available_mb,
+    pause: Callable[[float], None] = time.sleep,
+    run: Callable[[Sequence[str]], int] = subprocess.call,
+) -> int:
+    """Run *command* when no other session runs one this way and memory is available."""
+    with open(SLOTS[0].with_name(SLOTS[0].name + ".alone"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        while memory() < ALONE_NEEDED_MB:
+            pause(1)
+        return run(command)
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "alone":
+        sys.exit(run_alone(sys.argv[2:]))
     # The shell that opened the files keeps the lock after this program ends.
     take([int(sys.argv[1]), int(sys.argv[2])], narrowed=True, me=sys.argv[3])

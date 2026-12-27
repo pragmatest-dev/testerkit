@@ -42,7 +42,7 @@ repos:
     hooks:
       - id: pyright
         name: pyright
-        entry: uv run pyright
+        entry: uv run python tests/session_lock.py alone pyright
         language: system
         types: [python]
         pass_filenames: false
