@@ -8,6 +8,7 @@ control disambiguation when profiles are declared.
 
 from __future__ import annotations
 
+import argparse
 from types import SimpleNamespace
 from typing import Any
 
@@ -64,6 +65,35 @@ def test_a_number_input_refuses_anything_else_before_the_run(
     config = _StubConfig({"--room": given} if by_flag else {})
     with pytest.raises(ConfigError, match="--room" if by_flag else "TESTERKIT_ROOM"):
         resolve_required_inputs(project, config)
+
+
+@pytest.mark.parametrize("given_by", ["--cso-code", "TESTERKIT_CSO_CODE"])
+def test_a_choice_input_refuses_a_value_outside_the_choices(
+    monkeypatch: pytest.MonkeyPatch, given_by: str
+) -> None:
+    cso = PromptConfig(message="CSO?", prompt_type="choice", choices=["RFB", "KLM"])
+    project = ProjectConfig(name="demo", required_inputs={"cso_code": cso})
+    if given_by.startswith("TESTERKIT_"):
+        monkeypatch.setenv(given_by, "DLN")
+    config = _StubConfig({given_by: "DLN"} if given_by.startswith("--") else {})
+    with pytest.raises(ConfigError) as excinfo:
+        resolve_required_inputs(project, config)
+    text = str(excinfo.value)
+    assert given_by in text and "'DLN'" in text and "RFB, KLM" in text
+
+
+def test_a_choice_input_takes_one_of_its_choices() -> None:
+    cso = PromptConfig(message="CSO?", prompt_type="choice", choices=["RFB"])
+    project = ProjectConfig(name="demo", required_inputs={"cso_code": cso})
+    config = _StubConfig({"--cso-code": "RFB"})
+    assert resolve_required_inputs(project, config) == {"cso_code": "RFB"}
+
+
+def test_the_refusal_names_the_option_that_gave_a_run_column() -> None:
+    who = PromptConfig(message="Who?", prompt_type="choice", choices=["RF"])
+    project = ProjectConfig(name="demo", required_inputs={"operator_id": who})
+    with pytest.raises(ConfigError, match="--operator gives 'XX'"):
+        resolve_required_inputs(project, _StubConfig({"--operator": "XX"}))
 
 
 def test_cli_flag_underscore_to_hyphen() -> None:
@@ -394,10 +424,14 @@ def test_the_refused_keys_cover_every_run_column_and_flag(
     monkeypatch.chdir(tmp_path)
     columns = {name for name, _ in RUNS_COLUMNS}
     flags: set[str] = set()
+    hidden: set[str] = set()  # options kept only to say what replaced them
 
     class _Group:
-        def addoption(self, *names: str, **_kwargs: Any) -> None:
-            flags.update(name for name in names if name.startswith("--"))
+        def addoption(self, *names: str, **kwargs: Any) -> None:
+            long = {name for name in names if name.startswith("--")}
+            flags.update(long)
+            if kwargs.get("help") == argparse.SUPPRESS:
+                hidden.update(long)
 
     class _Recorder:
         def getgroup(self, _name: str) -> _Group:
@@ -407,7 +441,7 @@ def test_the_refused_keys_cover_every_run_column_and_flag(
     keys = columns | {flag[2:].replace("-", "_") for flag in flags}
     assert set(REFUSED_INPUT_KEYS) == keys - {"operator_id", "uut_lot_number"}
     for flag, _env in REFUSED_INPUT_KEYS.values():
-        assert flag is None or flag in flags
+        assert flag is None or flag in flags - hidden
 
 
 @pytest.mark.parametrize(
@@ -416,6 +450,7 @@ def test_the_refused_keys_cover_every_run_column_and_flag(
         ("uut_serial", "use `--uut-serial` / `TESTERKIT_UUT_SERIAL` and drop the key"),
         ("uut_serial_number", "use `--uut-serial` / `TESTERKIT_UUT_SERIAL` and drop the key"),
         ("station", "use `--station` and drop the key"),
+        ("part", "use `--uut-part-number` / `TESTERKIT_UUT_PART_NUMBER` and drop the key"),
         ("station_hostname", "TesterKit records `station_hostname` itself; drop the key"),
     ],
 )

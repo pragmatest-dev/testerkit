@@ -15,6 +15,7 @@ from testerkit.ui.shared.components import data_table, format_datetime, page_hea
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     TestModuleRow,
+    module_test_key,
     observed_only_step_paths,
     step_path_stats,
     walk_test_files,
@@ -66,7 +67,7 @@ def _render_module_row(module: TestModuleRow, stats_by_path: dict) -> None:
 
     Clickable — navigates to the per-file detail page. Run-history
     counts (runs / passed / failed) are summed across the module's
-    leaf step paths (``Class/method`` and bare ``test_func``).
+    tests, whatever a sequence calls their steps.
     """
     if module.parse_error:
         with (
@@ -87,8 +88,7 @@ def _render_module_row(module: TestModuleRow, stats_by_path: dict) -> None:
     runs_total = 0
     failed_total = 0
     for t in module.tests:
-        key = f"{t.class_name}/{t.name}" if t.class_name else t.name
-        s = stats_by_path.get(key)
+        s = stats_by_path.get(module_test_key(module, t))
         if s is not None:
             runs_total += s.runs
             failed_total += s.failed
@@ -131,7 +131,7 @@ def _render_module_row(module: TestModuleRow, stats_by_path: dict) -> None:
 
 
 def _render_orphans_section(orphans: list) -> None:
-    """Step paths in run history that don't match any current source.
+    """Tests in run history that are not in the current source.
 
     Renames / deletions / runs from a different code state surface here.
     """
@@ -143,16 +143,16 @@ def _render_orphans_section(orphans: list) -> None:
         ui.badge(f"{len(orphans)}", color="warning").props("outline")
 
     ui.label(
-        "Step paths in run history that don't match any current "
+        "Tests in run history that are not in any current "
         "test_*.py file — likely renamed, deleted, or run from a "
         "different code state."
     ).classes("text-sm text-slate-500 mb-1")
 
     columns = [
         {
-            "name": "step_path",
-            "label": "Step Path",
-            "field": "step_path",
+            "name": "test",
+            "label": "Test",
+            "field": "test",
             "align": "left",
             "sortable": True,
         },
@@ -169,7 +169,7 @@ def _render_orphans_section(orphans: list) -> None:
     ]
     rows = [
         {
-            "step_path": o.step_path,
+            "test": o.test,
             "runs": o.runs,
             "passed": o.passed,
             "failed": o.failed,
@@ -180,6 +180,6 @@ def _render_orphans_section(orphans: list) -> None:
     data_table(
         columns=columns,
         rows=rows,
-        row_key="step_path",
+        row_key="test",
         time_columns=["last_run"],
     ).props('data-testid="tests-orphans-table"')

@@ -363,8 +363,9 @@ async def live_page(launch_id: str, site: str = ""):
                             # any run started has none and says why.
                             outcome = event.get("outcome")
                             status_label.set_text((outcome or event["status"]).upper())
-                            if event.get("message"):
-                                step_label.set_text(event["message"])
+                            why = None if outcome else runner.refusal(launch_id)
+                            if why or event.get("message"):
+                                step_label.set_text(why or event["message"])
                             status_label.classes(remove=_RUNNING_CHIP)
                             # The shared outcome badge colours; a launch with no run reads as
                             # one that could not finish.

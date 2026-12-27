@@ -9,7 +9,7 @@ Claims:
 - tabs, Live, the Show filter: src/testerkit/ui/pages/results/detail.py, result_detail_page, _normalize_show
 - Saved opens the step's files or captures: src/testerkit/ui/pages/results/detail.py, show_saved
 - Sites: src/testerkit/ui/pages/results/detail.py, _chosen_runs, _render_site_filter
-- ten latest other runs: src/testerkit/ui/pages/results/detail.py, _render_history_tab
+- the unit's newest 100 other runs: src/testerkit/ui/pages/results/detail.py, _load_unit_history, _render_history_tab
 - Files from, Captures from: src/testerkit/ui/pages/results/detail.py, _render_saved
 - a capture is one sample saved in a channel: src/testerkit/ui/components/artifact_grid.py, captures_by_step
 Runs (a copy of examples/07-profiles with simulated instruments and its own data folder, chromium):

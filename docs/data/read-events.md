@@ -20,7 +20,7 @@ For one run, choose **Results**, open the run and choose its **Events** tab. The
 
 The screen and the command show local time; the Python output below is in UTC. Some rows are left out here. Click a row to see all the fields of the event.
 
-For all sessions together, choose **Events** in the sidebar. You can filter by event type, by role (the name of an instrument, such as `dmm`) and by start time. The screen shows the latest 100 events that match, oldest first. Raise **Limit** to see more. The address in the browser keeps the filters, so you can bookmark it.
+For all sessions together, choose **Events** in the sidebar. You can filter by session, by event type, by role (the name of an instrument, such as `dmm`) and by start time. The screen shows the latest 100 events that match, newest first. Raise **Limit** to see more. The address in the browser keeps the filters, so you can bookmark it.
 
 ## Command
 

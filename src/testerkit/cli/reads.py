@@ -213,9 +213,9 @@ def _command(tool: str, function: Callable[..., Any]) -> click.Command:
     name = tool.removeprefix("testerkit_").replace("_", "-")
     description = _plain(inspect.getdoc(function) or "").partition("\nReturns:\n")[0].strip()
     signature = inspect.signature(function, eval_str=True)
-    # ``match`` takes a project root, where its stations and parts are; the other tools take a
-    # project only to find its data folder, which the command line names with ``--data-dir``.
-    reads_data = "project" in signature.parameters and name != "match"
+    # ``match`` and ``open`` take a project root, where its definitions are; the other tools take
+    # a project only to find its data folder, which the command line names with ``--data-dir``.
+    reads_data = "project" in signature.parameters and name not in ("match", "open")
 
     params: list[click.Parameter] = []
     readers: dict[str, Callable[[Any], Any]] = {}

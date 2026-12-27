@@ -1680,9 +1680,10 @@ def create_api_router() -> APIRouter:
 
     @router.get("/open", response_model=OpenEntityResponse)
     def open_entity(
+        request: Request,
         type: OpenType,
         id: OpenId,
-        base_url: BaseUrl = "http://localhost:8000",
+        base_url: BaseUrl = None,
     ):
         """Get URL to view an entity in the browser UI.
 
@@ -1690,7 +1691,7 @@ def create_api_router() -> APIRouter:
         """
         from testerkit.mcp.tools import open_tool
 
-        return _tool_reply(open_tool(type, id, base_url))
+        return _tool_reply(open_tool(type, id, base_url or str(request.base_url)))
 
     @router.get("/schema/{yaml_type}", response_model=YamlSchemaResponse)
     def get_yaml_schema(

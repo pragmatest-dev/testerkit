@@ -60,7 +60,7 @@ from testerkit.models.run_config import RunConfigManifest
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.parts.context import PartContext
-from testerkit.prompts import NO_AUTO_ANSWER, record_answer
+from testerkit.prompts import NO_AUTO_ANSWER, PromptUnavailableError, record_answer
 from testerkit.prompts import ask as ask_prompt
 from testerkit.prompts.core import resolve_auto_answer
 from testerkit.pytest_plugin.autouse import (
@@ -1283,6 +1283,7 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
         auto_answers.update(marker.kwargs)
 
     def _ask(key: str | None = None) -> Any:
+        __tracebackhide__ = True  # an error ends at the test's own line
         if key is None:
             if not merged:
                 raise pytest.UsageError(
@@ -1306,16 +1307,26 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
             entry = merged[key]
         name = key or next(iter(merged))
         auto_answer = NO_AUTO_ANSWER
-        if name in auto_answers:
-            values = {**request.node.stash.get(STEP_PARAMS, {}), **item_vector_params(request.node)}
-            auto_answer = resolve_auto_answer(auto_answers[name], values)
-        answer = unanswerable = None
+        answer = unanswerable = not_asked = None
         try:
+            if name in auto_answers:
+                values = {
+                    **request.node.stash.get(STEP_PARAMS, {}),
+                    **item_vector_params(request.node),
+                }
+                auto_answer = resolve_auto_answer(auto_answers[name], values)
             answer = ask_prompt(entry, auto_answer)
         except ConfigError as exc:
             unanswerable = str(exc)
+        except PromptUnavailableError as exc:
+            not_asked = exc
         if unanswerable is not None:  # failed outside the except: pytest prints it once
             pytest.fail(unanswerable, pytrace=False)
+        if not_asked is not None:  # the same error and cause, without the way through TesterKit
+            trace = not_asked.__traceback__
+            while trace and trace.tb_frame.f_globals.get("__name__", "").startswith("testerkit."):
+                trace = trace.tb_next  # what is left is a prompt handler's own code
+            raise not_asked.with_traceback(trace)
         # The answer is a typed output of the step; a prompt with a ``limit:`` is judged by the
         # same resolver as ``verify``, and a miss fails the test.
         record_answer(name, entry, answer, output=True)

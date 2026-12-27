@@ -401,6 +401,7 @@ class RunsQuery:
         station_definition: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
+        without_part: bool = False,
     ) -> list[RunRow]:
         """Return one page of recent runs, most recent first.
 
@@ -422,10 +423,13 @@ class RunsQuery:
             since / until: ISO date or datetime strings. Filter
                 ``started_at`` to ``[since, until]`` (inclusive).
                 ``None`` / empty contributes nothing.
+            without_part: Only runs that have no part number.
         """
         clauses: list[str] = []
         if not include_incomplete:
             clauses.append("ended_at IS NOT NULL")
+        if without_part:
+            clauses.append("COALESCE(uut_part_number, '') = ''")
         clauses.extend(
             multi_filter_clauses(
                 {

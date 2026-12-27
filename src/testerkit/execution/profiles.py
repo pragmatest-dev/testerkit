@@ -213,11 +213,13 @@ def resolve_required_inputs(
             continue
         flag = required_input_key_to_cli_flag(key)
         cli_value = config.getoption(flag, default=None)
+        flag_given = flag
         if not cli_value and key in RUN_COLUMN_OPTIONS:
             # A key named like a run column is already answered by that column's flag.
-            cli_value = config.getoption(f"--{RUN_COLUMN_OPTIONS[key].replace('_', '-')}", None)
+            flag_given = required_input_key_to_cli_flag(RUN_COLUMN_OPTIONS[key])
+            cli_value = config.getoption(flag_given, None)
         if cli_value:
-            resolved[key] = _checked_input(key, prompt_config, str(cli_value), flag)
+            resolved[key] = _checked_input(key, prompt_config, str(cli_value), flag_given)
             continue
 
         env_var = required_input_key_to_env_var(key)
@@ -257,7 +259,14 @@ def resolve_required_inputs(
 
 def _checked_input(key: str, prompt: PromptConfig, text: str, given_by: str) -> str:
     """*text*, given by the flag or variable *given_by*; an error when *prompt* asks for a
-    number and it is not one, as a typed answer is refused."""
+    number and it is not one, or for a choice and it is not one of them, as a typed answer is
+    refused."""
+    if prompt.prompt_type == "choice" and text not in (choices := prompt.choices or []):
+        raise ConfigError(
+            field=f"required_inputs.{key}",
+            problem=f"asks for one of its choices, and {given_by} gives {text!r}",
+            fix=f"give one of: {', '.join(choices)}",
+        )
     if prompt.prompt_type == "number":
         try:
             number = float(text)

@@ -127,7 +127,7 @@ Get URL to view an entity in the browser UI.
 |---|---|---|---|---|---|
 | <a id="type"></a>`type` | query | string | required |  | What to open: `part`, `station`, `run` or `fixture`. |
 | <a id="get-apiopen-id"></a>`id` | query | string | required |  | Id of the run, or the name of the file without `.yaml`. |
-| <a id="base_url"></a>`base_url` | query | string | `http://localhost:8000` |  | Address of the operator interface. |
+| <a id="base_url"></a>`base_url` | query | string |  |  | Address of the operator interface; left out, the running `testerkit serve` of this project, or `http://localhost:8000` when none runs; over HTTP, the address of the request. |
 
 Returns: an object with `success`, `url`, `message`.
 

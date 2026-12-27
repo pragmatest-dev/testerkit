@@ -1129,7 +1129,14 @@ def auto_answer(config: PromptConfig, written: Any = NO_AUTO_ANSWER) -> Any:
             fix=f"use one of: {', '.join(config.choices or [])}",
         )
     if config.prompt_type == "number":
-        return parse_number(str(written))
+        try:
+            return parse_number(str(written))
+        except ValueError as exc:
+            raise ConfigError(
+                field=step.name if step is not None else None,
+                problem=f"{owner}: the auto answer {written!r} is not a number",
+                fix="give a number, such as 3.3",
+            ) from exc
     return str(written) if config.prompt_type == "text" else written
 
 

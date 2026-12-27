@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import re
 import shlex
 import socket
 import sys
@@ -220,6 +221,34 @@ def _agent_refusal_in(output: list[str]) -> str | None:
             if fix.startswith("Fix:"):
                 reason = f"{reason} {fix}"
             return f"launch ended before a run started: {reason}"
+    return None
+
+
+_COLOUR = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _usage_error_in(returncode: int | None, output: list[str]) -> str | None:
+    """What refused a launch before its run opened, as pytest printed it (an ``ERROR:`` line
+    and the indented lines under it), so the launch shows the reason; ``None`` when the exit is
+    not a usage error or the output holds none."""
+    if returncode != pytest.ExitCode.USAGE_ERROR:
+        return None
+    lines = [_COLOUR.sub("", line) for line in output]  # FORCE_COLOR paints them
+    for i, line in enumerate(lines):
+        line = line.removeprefix("collecting ... ")  # printed in front under ``-v``
+        if line.startswith("ERROR: usage:"):
+            # pytest's usage text; the reason is the ``error:`` line under it
+            for more in lines[i + 1 :]:
+                if "error: " in more:
+                    error = more[more.index("error: ") :].strip()
+                    return f"launch ended before a run started: {error}"
+        if line.startswith("ERROR: "):
+            reason = [line.removeprefix("ERROR: ").strip()]
+            for more in lines[i + 1 :]:
+                if not more.startswith("  "):
+                    break
+                reason.append(more.strip())
+            return f"launch ended before a run started: {' '.join(reason)}"
     return None
 
 
@@ -490,6 +519,12 @@ class TestRunner:
         elif "=" in line and ("passed" in line or "failed" in line):
             # Final summary line
             run_info.progress_pct = 100
+
+    def refusal(self, run_id: str) -> str | None:
+        """What refused the launch *run_id* started here, for its page; ``None`` when it was not
+        refused before a run opened, or was not started here."""
+        info = self.runs.get(run_id)
+        return _usage_error_in(info.returncode, info.output_lines) if info else None
 
     def get_status(self, run_id: str) -> RunStatus | None:
         """What this launcher knows of a run it started, from its process alone.

@@ -1489,11 +1489,9 @@ def _render_assets_body(container: Any, pairs: list[dict[str, Any]]) -> None:
         render_empty_card(
             container,
             "Asset utilization",
-            "No instrument lifecycle events recorded in the selected window. "
-            "On this tab Since and Until are days in the time zone of the computer that serves "
-            "this page. "
-            "Pages that drive instruments emit ``InstrumentConnected`` / "
-            "``InstrumentDisconnected`` events automatically.",
+            "No instrument was connected between Since and Until. Choose a wider range, or run "
+            "a test on a station with instruments. On this tab Since and Until are days in the "
+            "time zone of the computer that serves this page.",
         )
         return
 

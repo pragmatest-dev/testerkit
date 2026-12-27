@@ -221,7 +221,16 @@ OpenType = Annotated[str, Field(description="What to open: `part`, `station`, `r
 OpenId = Annotated[
     str, Field(description="Id of the run, or the name of the file without `.yaml`.")
 ]
-BaseUrl = Annotated[str, Field(description="Address of the operator interface.")]
+BaseUrl = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Address of the operator interface; left out, the running `testerkit serve` of this "
+            "project, or `http://localhost:8000` when none runs; over HTTP, the address of the "
+            "request."
+        )
+    ),
+]
 Protocols = Annotated[
     list[str] | None,
     Field(

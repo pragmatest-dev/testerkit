@@ -1,12 +1,15 @@
 """Launch test page."""
 
 import logging
+from collections.abc import Callable
 
 from nicegui import ui
+from nicegui.elements.mixins.validation_element import ValidationElement
 
 from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import get_runner, served_project_root
 from testerkit.config_errors import ConfigError
+from testerkit.execution.profiles import load_project_defaults
 from testerkit.models.test_config import PromptConfig
 from testerkit.store import scan_assets, scan_parts, scan_stations
 from testerkit.ui.shared.components import (
@@ -23,8 +26,12 @@ from testerkit.ui.shared.services import (
     discover_sequences,
     discover_tests,
     get_compatible_stations_for_part,
+    launch_field_problem,
+    launch_input_problem,
+    launch_input_required,
     launch_mock_default,
     launch_required_inputs,
+    launch_rules_phase,
     launch_station_choice,
 )
 
@@ -74,6 +81,7 @@ def launch_page(
         profiles = discover_profiles()
         sequences = discover_sequences()
         required_inputs = launch_required_inputs()
+        project = load_project_defaults()
         mock_url = mock.lower()
         mock_explicit = mock_url in ("1", "true", "0", "false")
         mock_default = (
@@ -111,8 +119,10 @@ def launch_page(
         "operator": "",
         "mock": mock_default,
     }
-    # One value per required input (testerkit.yaml `required_inputs:`); a blank is asked by the run.
+    # One value per required input (testerkit.yaml `required_inputs:`); a blank that the run's
+    # phase does not require is left out.
     input_values = dict.fromkeys(required_inputs, "")
+    operator_prompt = project.required_inputs.get("operator_id")
     # An explicit mock choice (a ``mock`` URL parameter, or the operator's toggle) stops the
     # box following the profile.
     mock_state = {"explicit": mock_explicit}
@@ -247,7 +257,40 @@ def launch_page(
             mock_state["explicit"] = True
         _mirror_to_url()
 
+    def _phase() -> str:
+        return launch_rules_phase(project, form["test_profile"], form["run_as"] == "development")
+
+    def _value_of(key: str) -> str:
+        value = form["operator"] if key == "operator_id" else input_values[key]
+        return "" if value is None else str(value)
+
+    def _problem(key: str, value: str) -> str | None:
+        return launch_input_problem(project, key, value, _phase())
+
+    def _shown(key: str, value: str) -> str | None:
+        return launch_field_problem(project, key, value, _phase())
+
+    # The required-input fields by key, each with its label and the label's name.
+    input_fields: dict[str, tuple[ui.label, str, str | None, ValidationElement]] = {}
+    start_button: ui.button | None = None
+
+    def check_inputs() -> None:
+        """Label each required input as the run's phase has it, show what is wrong with its
+        value, and keep Start Test off while the run would be refused."""
+        ready = True
+        required = launch_input_required(project, _phase())
+        for key, (label, name, unit, element) in input_fields.items():
+            notes = ["required" if required else "optional", *([unit] if unit else [])]
+            label.set_text(f"{name} ({', '.join(notes)})")
+            element.validate()
+            ready = ready and _problem(key, _value_of(key)) is None
+        if start_button is not None:
+            start_button.set_enabled(ready)
+
     async def submit_launch():
+        if any(_problem(key, _value_of(key)) for key in input_fields):
+            check_inputs()
+            return
         if parts and not form["part_id"]:
             ui.notify("Pick a part", type="warning")
             return
@@ -268,7 +311,7 @@ def launch_page(
             rehearse=form["run_as"] == "rehearse",
             test_phase="development" if form["run_as"] == "development" else None,
             mock_instruments=form["mock"],
-            inputs={k: v for k, v in input_values.items() if v} or None,
+            inputs={k: str(v) for k, v in input_values.items() if v} or None,
         )
         try:
             launched = await get_runner().start(request, served_project_root())
@@ -318,7 +361,7 @@ def launch_page(
                             "development": "Development",
                         },
                     ).bind_value(form, "run_as").on_value_change(
-                        lambda _: _mirror_to_url()
+                        lambda _: (check_inputs(), _mirror_to_url())
                     ).classes("w-full").props("outlined dense")
 
                 # 3. Sequence and test path (both optional: with no sequence, the
@@ -378,9 +421,9 @@ def launch_page(
                         profile_options[test_profile] = f"{test_profile} (unknown)"
                     ui.select(options=profile_options).bind_value(
                         form, "test_profile"
-                    ).on_value_change(lambda _: (apply_profile(), _mirror_to_url())).classes(
-                        "w-full"
-                    ).props("outlined dense clearable")
+                    ).on_value_change(
+                        lambda _: (apply_profile(), check_inputs(), _mirror_to_url())
+                    ).classes("w-full").props("outlined dense clearable")
                 apply_profile()
 
                 # 6. Simulate checkbox
@@ -392,29 +435,61 @@ def launch_page(
 
                 ui.separator().classes("my-2")
 
-                # 7. Operator (optional)
-                _labeled_input(form, "operator", "Operator (optional)", "Your name")
+                # 7. Operator: the project's `operator_id` required input, when it has one
+                if operator_prompt is None:
+                    _labeled_input(form, "operator", "Operator (optional)", "Your name")
+                else:
+                    label, element = _required_input(
+                        form, "operator", "Operator", operator_prompt, _shown, "operator_id"
+                    )
+                    if isinstance(element, ui.input):
+                        element.props('placeholder="Your name"')
+                    input_fields["operator_id"] = (label, "Operator", None, element)
 
-                # 8. The project's required inputs (a blank is asked when the run starts)
+                # 8. The project's other required inputs
                 for key, prompt in required_inputs.items():
-                    _required_input(input_values, key, prompt)
+                    label, element = _required_input(
+                        input_values, key, prompt.message, prompt, _shown, key
+                    )
+                    input_fields[key] = (label, prompt.message, prompt.unit, element)
+                for *_, element in input_fields.values():
+                    element.on_value_change(lambda _: check_inputs())
 
             with ui.card_actions().classes("justify-end"):
-                ui.button("Start Test", icon="play_arrow", on_click=submit_launch).props(
-                    "color=primary"
-                )
+                start_button = ui.button(
+                    "Start Test", icon="play_arrow", on_click=submit_launch
+                ).props("color=primary")
+    check_inputs()
 
 
-def _required_input(values: dict[str, str], key: str, prompt: PromptConfig) -> None:
-    """One required input: a dropdown when its prompt is a choice, else a text field."""
+def _required_input(
+    values: dict,
+    value_key: str,
+    name: str,
+    prompt: PromptConfig,
+    problem: Callable[[str, str], str | None],
+    key: str,
+) -> tuple[ui.label, ValidationElement]:
+    """One required input: a dropdown when its prompt is a choice, else a text field (with the
+    decimal keypad for a number: a browser's number field changes what was typed). A wrong
+    value is named under the field; a missing one is marked by the label."""
+
+    def validate(value: object) -> str | None:
+        return problem(key, "" if value is None else str(value))
+
     with ui.column().classes("gap-1"):
-        ui.label(f"{prompt.message} (optional)").classes("text-sm font-medium text-slate-700")
+        label = ui.label(name).classes("text-sm font-medium text-slate-700")
+        element: ValidationElement
         if prompt.prompt_type == "choice" and prompt.choices:
-            ui.select(options=list(prompt.choices)).bind_value(values, key).classes("w-full").props(
-                "outlined dense clearable"
-            )
+            element = ui.select(options=list(prompt.choices), validation=validate)
+            element.props("outlined dense clearable hide-bottom-space")
         else:
-            ui.input().bind_value(values, key).classes("w-full").props("outlined dense")
+            element = ui.input(validation=validate)
+            element.props("outlined dense hide-bottom-space")
+            if prompt.prompt_type == "number":
+                element.props("inputmode=decimal")
+        element.bind_value(values, value_key).classes("w-full")
+    return label, element
 
 
 def _labeled_input(form: dict, key: str, label: str, placeholder: str):

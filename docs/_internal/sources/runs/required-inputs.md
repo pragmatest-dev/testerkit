@@ -28,7 +28,7 @@ Claims:
 - timeout_seconds with CI set: src/testerkit/prompts/core.py; src/testerkit/execution/profiles.py, resolve_required_inputs
 - names of the option and the variable: src/testerkit/execution/profiles.py, required_input_key_to_cli_flag, required_input_key_to_env_var
 - "each question is asked once": src/testerkit/execution/site_runner.py, _resolved_flags
-- "an option or variable that isn't a number", "A choice isn't checked there": src/testerkit/execution/profiles.py, _checked_input
+- "checked like a typed answer", a number and a choice: src/testerkit/execution/profiles.py, _checked_input
 - the login name, --operator: src/testerkit/execution/profiles.py, fill_operator, os_login_user, install_session_inputs; Y181
 - "saved as the run's operator", "the unit's lot number": src/testerkit/execution/profiles.py, RUN_COLUMN_OPTIONS; Y180
 - "Every other input is saved under its own name, for the whole run": src/testerkit/execution/profiles.py, record_required_inputs; src/testerkit/data/exporters/json_exporter.py; Y236
@@ -39,7 +39,7 @@ Runs (new small project with git and its own data folder):
 - the same with --work-order; without a phase: not asked, passed
 - the same with CI set and no work order: the message on the page; with timeout_seconds 3: refused after 3 s
 - operator, number, choice and lot inputs, asked twice: order as on the page, earlier answers shown, text refused for a number, an empty answer refuses the start
-- values as options and variables, a choice outside the list (saved), a number that isn't one (refused), --operator and --operator-id
+- values as options and variables, a choice outside the list (refused), a number that isn't one (refused), --operator and --operator-id
 - a value given in development: saved; operator not given: login name
 - required_inputs_recorded false for production: not asked; true for development: asked
 - uut_part_number as a required input: refused

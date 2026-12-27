@@ -11,7 +11,7 @@ from nicegui import ui
 from testerkit.ui.editor.values import count_text
 from testerkit.ui.shared.components import data_table, format_datetime, page_layout
 from testerkit.ui.shared.layout import create_layout
-from testerkit.ui.shared.services import step_path_stats, walk_test_module
+from testerkit.ui.shared.services import module_test_key, step_path_stats, walk_test_module
 
 
 @ui.page("/tests/{path:path}")
@@ -103,8 +103,7 @@ def _render_tests_panel(module, stats_by_path: dict) -> None:
     ]
     rows = []
     for t in module.tests:
-        key = f"{t.class_name}/{t.name}" if t.class_name else t.name
-        s = stats_by_path.get(key)
+        s = stats_by_path.get(module_test_key(module, t))
         rows.append(
             {
                 "name": t.name,

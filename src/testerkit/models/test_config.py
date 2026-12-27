@@ -1142,6 +1142,21 @@ def _check_text(message: Any) -> None:
         )
 
 
+def _check_choices(choices: Any) -> None:
+    """YAML reads an unquoted `off`, `on`, `yes` or `no` as true or false: say so, and how
+    to write it as text."""
+    if not isinstance(choices, list):
+        return
+    for index, choice in enumerate(choices):
+        if isinstance(choice, bool):
+            words = '"on" or "yes"' if choice else '"off" or "no"'
+            raise ConfigError(
+                field=f"choices.{index}",
+                problem=f"YAML reads this word as {str(choice).lower()}, not as text",
+                fix=f"put it in quotes, such as {words}",
+            )
+
+
 def _check_judged(prompt_type: Any, limit: dict[str, Any]) -> None:
     """A prompt that is judged says what it is judged by."""
     if set(limit) - {"unit", "comparator"}:
@@ -1220,6 +1235,7 @@ class PromptConfig(BaseModel):
             data = {"message": data}
         if isinstance(data, dict):
             _check_text(data.get("message"))
+            _check_choices(data.get("choices"))
             if data.get("prompt_type") == "input":
                 raise ConfigError(
                     field="prompt_type",

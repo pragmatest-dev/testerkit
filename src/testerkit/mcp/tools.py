@@ -96,6 +96,7 @@ from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import CLEARABLE_KEYS, Clearable, SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
+from testerkit.serve_state import running_serve
 from testerkit.store import (
     ASSET_MODELS,
     NEW_FILE,
@@ -1578,8 +1579,12 @@ def run_status_tool(
 # =============================================================================
 
 
-def open_tool(entity_type: str, id: str, base_url: str = "http://localhost:8000") -> dict[str, Any]:
-    """Get URL to open entity in browser UI."""
+def open_tool(
+    entity_type: str, id: str, base_url: str | None = None, project: str | None = None
+) -> dict[str, Any]:
+    """Get URL to open entity in browser UI: at *base_url*, else at the running
+    ``testerkit serve`` of the entity's project, else at the default address. An entity the
+    project does not have is "not found"; a definition with a problem gets its address."""
     routes = {
         "part": f"/parts/{id}",
         "station": f"/stations/{id}",
@@ -1590,7 +1595,32 @@ def open_tool(entity_type: str, id: str, base_url: str = "http://localhost:8000"
     if entity_type not in routes:
         return problem(400, f"Unknown type '{entity_type}'. Valid: {list(routes.keys())}")
 
-    url = f"{base_url}{routes[entity_type]}"
+    root = get_project_root(project) if project else served_project_root().resolve()
+    if entity_type == "run":
+        from testerkit.analysis.runs_query import RunsQuery
+
+        query = RunsQuery(_data_dir=_resolve_data_dir(project))
+        try:
+            if query.get(id) is None:
+                return problem(404, f"Run '{id}' not found")
+        finally:
+            query.close()
+    else:
+        found = _get_entity(entity_type, id, str(root))
+        if is_problem(found):
+            try:  # a definition with a problem exists: its page shows the problem
+                exists = find_definition_file(root / f"{entity_type}s", id) is not None
+            except ConfigError:  # the id is in two files
+                exists = True
+            if not exists:
+                return found
+
+    if base_url is None:
+        # One state file per machine: use it only for the project it serves.
+        serve = running_serve()
+        ours = serve is not None and serve.project == str(root)
+        base_url = serve.url if serve and ours else "http://localhost:8000"
+    url = f"{base_url.rstrip('/')}{routes[entity_type]}"
 
     return {
         "success": True,
@@ -1638,20 +1668,20 @@ def events_query(
     try:
         since_dt = _parse_utc_timestamp(since) if since else None
         sid = UUID(session_id) if session_id else None
-        # ``role`` filtering happens client-side (it inspects event
-        # fields not directly indexed in SQL). Over-fetch a bit so
-        # role filters still produce ``limit`` final rows on
-        # average — a 4× headroom is cheap and avoids surprising
-        # under-fills on common role-filter queries.
-        sql_limit = limit * 4 if role else limit
-        events = store.events(
-            session_id=sid,
-            event_type=event_type,
-            role=role,
-            since=since_dt,
-            limit=sql_limit,
+        # The latest ``limit`` that match, every filter applied by the store. It reads a
+        # limit of 0 as no limit; here it asks for nothing.
+        events = (
+            store.events(
+                session_id=sid,
+                event_type=event_type,
+                role=role,
+                since=since_dt,
+                limit=limit,
+            )
+            if limit > 0
+            else []
         )
-        return {"events": events[:limit], "count": len(events[:limit])}
+        return {"events": events, "count": len(events)}
     finally:
         store.close()
 
