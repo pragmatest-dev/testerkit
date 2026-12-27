@@ -83,3 +83,18 @@ time". So both halves are published standards: the text is canonical JSON (RFC 8
 When TesterKit later changes how it names, saves or shows a step, the text keeps its old form. A change
 that can't be avoided goes into the upgrade guide. A
 number written by the user can be added when someone needs fixed ones. *Not built yet: #109.*
+
+**Y310 – In a run without a sequence, a test is identified by its function name and its file,** wherever
+TesterKit itself groups results: failures by step, the history of a reading, rolled yield. The step is
+still called `test_voltage`; a list adds the file where two share a name. A test moved to another file
+starts a new history. A step of a sequence keeps its own name as identity (Y76), whatever code it runs.
+In a table the user chooses the grouping. *Why:* one line that mixes two tests looks normal, two lines
+that belong together are easy to see. The number in an STDF file still leaves out the file (Y304).
+*Completes Y76. Not built yet: #256.*
+
+**Y311 – A record in a channel keeps every field.** A new field is saved from then on, in a new file;
+files already written don't change. When read, a field that a sample didn't have is empty. A write that
+leaves out a field is saved. The fields join within one channel name only, so each kind of record has a
+name of its own: `psu.status`, `chamber.status`. *Why:* a value was lost without a message, and capturing
+no data is the worst case. Accepted: a misspelled field becomes a field of its own. A declared type for
+records can come when someone needs it. *Not built yet: #175.*
