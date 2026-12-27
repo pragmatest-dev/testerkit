@@ -84,6 +84,19 @@ def test_the_full_suite_waits_for_a_narrowed_run_in_either_slot(
     assert blocking == full
 
 
+def test_a_command_that_runs_alone_waits_for_memory(slots: Callable[[], list[int]]) -> None:
+    slots()
+    available = iter([100, session_lock.ALONE_NEEDED_MB])
+    waits: list[float] = []
+    code = session_lock.run_alone(
+        ["pyright"],
+        memory=lambda: next(available),
+        pause=waits.append,
+        run=lambda command: 3 if list(command) == ["pyright"] else 0,
+    )
+    assert (code, waits) == (3, [1])
+
+
 def test_only_named_test_files_are_a_narrowed_run() -> None:
     here = "tests/test_session_lock.py"
     assert session_lock.is_narrowed([here, f"{here}::test_x"])
