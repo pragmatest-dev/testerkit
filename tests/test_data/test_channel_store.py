@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import queue
 import threading
-from collections import Counter
+from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -619,25 +619,78 @@ def test_a_float_after_integers_starts_a_new_file(tmp_path: Path):
         index.close()
 
 
-def test_two_threads_lose_nothing_when_integers_become_floats(tmp_path: Path):
+@pytest.mark.parametrize("wrap", [lambda v: v, lambda v: [v]], ids=["values", "arrays"])
+def test_two_threads_lose_nothing_when_integers_become_floats(tmp_path: Path, wrap):
     store = ChannelStore(tmp_path, uuid4(), flush_threshold=20)
-    store.write("v", 0)
+    store.write("v", wrap(0))
     start = threading.Barrier(2)
+    written = [list(range(1, 101)), [n + 0.5 for n in range(100)]]
 
-    def write(value: float) -> None:
+    def write(values: list[float]) -> None:
         start.wait()
-        for _ in range(100):
-            store.write("v", value)
+        for value in values:
+            store.write("v", wrap(value))
 
-    threads = [threading.Thread(target=write, args=(value,)) for value in (1, 0.5)]
+    threads = [threading.Thread(target=write, args=(values,)) for values in written]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
     store.close()
     table = store.query("v")
-    assert Counter(table.column("value").to_pylist()) == {0.0: 1, 1.0: 100, 0.5: 100}
     assert table.column("sample_offset").to_pylist() == list(range(201))
+    saved = table.column("value").to_pylist()
+    # Each thread's values are all there, in the order it wrote them.
+    for values in ([0, *written[0]], written[1]):
+        assert [v for v in saved if v in [wrap(x) for x in values]] == [wrap(x) for x in values]
+
+
+class _LockedLog:
+    """An event log that calls its subscriber under a lock, as ``EventStore`` does."""
+
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.subscriber: Callable[[], object] = lambda: None
+        self.before_lock: Callable[[], object] = lambda: None
+
+    def emit(self, event: object) -> None:
+        self.before_lock()
+        with self.lock:
+            self.subscriber()
+
+
+def test_a_subscriber_may_write_to_the_channel_that_starts(tmp_path: Path):
+    log = _LockedLog()
+    store = ChannelStore(tmp_path, uuid4(), event_log=log)  # type: ignore[arg-type]
+
+    # In the same thread: the float it writes stays a float.
+    writes = iter([0.5])
+    log.subscriber = lambda: [store.write("same", v) for v in writes]
+    store.write("same", 1)
+    store.write("same", 2)
+    assert repr(store.query("same").column("value").to_pylist()) == "[1.0, 0.5, 2.0]"
+
+    # In another thread, which holds the log's lock while the first write is under way.
+    log.subscriber = lambda: None
+    starting, locked = threading.Event(), threading.Event()
+    log.before_lock = lambda: (starting.set(), locked.wait(5))
+
+    def subscriber_thread() -> None:
+        starting.wait(5)
+        with log.lock:
+            locked.set()
+            store.write("other", 0.5)
+
+    threads = [
+        threading.Thread(target=target, daemon=True)
+        for target in (lambda: store.write("other", 1), subscriber_thread)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+    assert not any(thread.is_alive() for thread in threads), "the two threads wait for each other"
+    assert sorted(store.query("other").column("value").to_pylist()) == [0.5, 1.0]
 
 
 def test_strings_written_unencoded_still_decode_and_the_index_is_rebuilt(monkeypatch):

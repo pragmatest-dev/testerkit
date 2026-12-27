@@ -13,7 +13,8 @@ import socket
 import threading
 import warnings
 import weakref
-from collections.abc import Callable, Hashable, Sequence
+from collections.abc import Callable, Hashable, Iterator, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -519,6 +520,7 @@ class ChannelStore:
         attributes: dict[str, Any] | None = None,
         source: str = "",
         run_id: UUID | None = None,
+        started: list[ChannelStarted],
         now: datetime | None = None,
         instrument_channel: str = "",
         uut_pin: str = "",
@@ -531,6 +533,8 @@ class ChannelStore:
         silently ignored. The one change allowed is from integers to floats.
         Before the first write (declare-only), the type/unit are still open — the
         first write fills them in.
+
+        The event of a new stream is added to ``started``, for :meth:`_storing` to emit.
         """
         key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site)
         existing = self._registry.get(key)
@@ -540,6 +544,12 @@ class ChannelStore:
             # fundamental error surfaces first when both conflict.
             writer = self._writers.get(key)
             if value_type is not None and writer is not None and not writer.can_take(value_type):
+                if _int_to_float(writer.value_type, value_type):
+                    raise ValueError(
+                        f"Channel '{channel_id}': cannot store a float, because this session "
+                        "already saved an integer above 2**53 here, and a float cannot hold "
+                        "every integer of that size exactly"
+                    )
                 raise ValueError(
                     f"Channel '{channel_id}': type {existing.value_type!r} is fixed for "
                     f"this session; cannot change to {value_type!r}"
@@ -571,22 +581,20 @@ class ChannelStore:
             session_id=str(self._session_id),
         )
         self._channel_run_ids[key] = run_id
-        if self._event_log is not None:
-            self._event_log.emit(
-                ChannelStarted(
-                    session_id=self._session_id,
-                    run_id=run_id,
-                    channel_id=channel_id,
-                    unit=unit,
-                    instrument_role=instrument_role or None,
-                    source_method=source or None,
-                    instrument_resource_name=instrument_resource_name or None,
-                    instrument_channel=instrument_channel or None,
-                    uut_pin=uut_pin or None,
-                    site=self._site or None,
-                )
+        started.append(
+            ChannelStarted(
+                session_id=self._session_id,
+                run_id=run_id,
+                channel_id=channel_id,
+                unit=unit,
+                instrument_role=instrument_role or None,
+                source_method=source or None,
+                instrument_resource_name=instrument_resource_name or None,
+                instrument_channel=instrument_channel or None,
+                uut_pin=uut_pin or None,
+                site=self._site or None,
             )
-            self._last_spine_emit = now or datetime.now(UTC)
+        )
         return key
 
     def _maybe_checkpoint(self, key: StreamKey, offset: int, run_id: UUID | None) -> None:
@@ -641,16 +649,19 @@ class ChannelStore:
             raise ValueError(
                 f"Invalid channel_id '{channel_id}': must not contain path separators, '..' or '~'"
             )
-        self._register(
-            channel_id,
-            unit=unit,
-            instrument_role=instrument_role,
-            instrument_resource_name=instrument_resource_name,
-            attributes=attributes,
-            run_id=run_id,
-            instrument_channel=instrument_channel,
-            uut_pin=uut_pin,
-        )
+        key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site)
+        with self._storing(key) as started:
+            self._register(
+                channel_id,
+                unit=unit,
+                instrument_role=instrument_role,
+                instrument_resource_name=instrument_resource_name,
+                attributes=attributes,
+                run_id=run_id,
+                started=started,
+                instrument_channel=instrument_channel,
+                uut_pin=uut_pin,
+            )
 
     @renamed_keywords({"resource": "instrument_resource_name"})
     def write(  # noqa: PLR0913
@@ -864,7 +875,7 @@ class ChannelStore:
 
         if isinstance(first, (bool, int, float, str)):
             # ---- Scalar fast path: columnar, no per-row objects ----
-            with self._write_lock(stream):
+            with self._storing(stream) as started:
                 writer = self._writers.get(stream)
                 try:
                     kind = _leaf_kind(values)
@@ -891,6 +902,7 @@ class ChannelStore:
                     source=source,
                     run_id=run_id,
                     now=now,
+                    started=started,
                     instrument_channel=instrument_channel,
                     uut_pin=uut_pin,
                 )
@@ -960,7 +972,7 @@ class ChannelStore:
         rows: list[dict] = []
         samples = []
         value_types: list[str] = []
-        with self._write_lock(stream):
+        with self._storing(stream) as started:
             writer = self._writers.get(stream)
             try:
                 for i, value in enumerate(values):
@@ -1024,6 +1036,7 @@ class ChannelStore:
                 source=source,
                 run_id=run_id,
                 now=now,
+                started=started,
                 instrument_channel=instrument_channel,
                 uut_pin=uut_pin,
             )
@@ -1052,10 +1065,24 @@ class ChannelStore:
         # the batch verb (write_many, N>1) stays un-pinned — that's the deferred range case.
         return stream_uri(key, sid, offsets[0] if n == 1 else None)
 
-    def _write_lock(self, key: StreamKey) -> threading.RLock:
-        """Held from choosing a write's type until its rows are with the writer: a second
-        thread, such as a sink's timer, must not change the type in between."""
-        return self._write_locks.setdefault(key, threading.RLock())
+    @contextmanager
+    def _storing(self, key: StreamKey) -> Iterator[list[ChannelStarted]]:
+        """One thread at a time per stream, from choosing a write's type until its rows are
+        with the writer: a second thread, such as a sink's timer, must not change the type
+        in between.
+
+        Yields the list for the event of a new stream. It is emitted once the lock is
+        released, because a subscriber may write to the same stream, in this thread or in
+        another one that this one would wait for."""
+        started: list[ChannelStarted] = []
+        try:
+            with self._write_locks.setdefault(key, threading.RLock()):
+                yield started
+        finally:
+            if self._event_log is not None:
+                for event in started:
+                    self._event_log.emit(event)
+                    self._last_spine_emit = datetime.now(UTC)
 
     @staticmethod
     def _widened(writer: _ChannelWriter | None, value_type: str) -> str:
