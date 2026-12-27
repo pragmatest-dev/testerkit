@@ -72,8 +72,8 @@ current_step: operator_choice
 
 ## Screens
 
-**`error while attempting to bind on address ('127.0.0.1', 8000): address already in use`**
-`testerkit serve` or another program already uses this port. Open `http://localhost:8000` and check on the Launch screen that it lists this project's tests. If it doesn't, start yours with `testerkit serve --port 8010`. The line "ready to go" printed before the error is wrong.
+**`Port 8000 on 127.0.0.1 is in use. Give another port with --port.`**
+`testerkit serve` or another program already uses this port. Open `http://localhost:8000` and check on the Launch screen that it lists this project's tests. If it doesn't, start yours with `testerkit serve --port 8010`.
 
 **"Check the data daemon", or a list that looks out of date**
 The daemon is the background service that reads the results. When no test is running, use `testerkit daemon restart runs` and reload the page. If the list is still wrong, [rebuild the index](../data/manage-data.md#index-rebuild). Neither changes your results.

@@ -25,8 +25,7 @@ This is the file of a run with [mock](../stations/mocks.md) instruments, with so
   "env_launch": [],
   "overrides": [
     {"name": "--sequence", "value": "obs"},
-    {"name": "--mock-instruments", "value": "true"},
-    {"name": "--no-mock-instruments", "value": "true"}
+    {"name": "--mock-instruments", "value": "true"}
   ],
   "phase": {"requested": null, "phase": "development", "reasons": []},
   "derived_from_run_id": null
@@ -75,7 +74,7 @@ A definition with a [base](../configuration/base-definitions.md) is `committed` 
 | mock instruments | `--mock-instruments`, `--no-mock-instruments` |
 | prompts | `--use-auto-answers` |
 
-**With `--mock-instruments`, both mock options are listed,** as in the file above, although only one was given. `mock_instruments: true` in `testerkit.yaml` isn't listed here.
+`mock_instruments: true` in `testerkit.yaml` isn't listed here.
 
 ## Phase
 

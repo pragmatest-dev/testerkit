@@ -8,10 +8,14 @@ conflicts, so the hook is ``always_run`` and this script reads the whole change 
 commit, a merge on another branch included, runs:
 
 * the test files it changes;
-* every test file that names a changed ``src/testerkit`` module (``testerkit.data.run_store``);
+* every test file that tests changed code in ``src/testerkit``: it names the module
+  (``testerkit.data.run_store``) and a function, method, class or constant in it that changed. A
+  changed private one counts as the public ones of its module that use it. When no test names
+  one of them, the test files named after the module run (``test_run_store_*.py``), or without any,
+  every test file that names the module;
 * every test file that names a changed test helper or another changed Python file, such as a
   script;
-* ``tests/test_docs_accuracy.py``, when it changes a docs page, a skill or an agent brief.
+* the docs tests, when it changes a docs page, a skill or an agent brief.
 
 It never runs everything, also when it changes a ``conftest.py``, ``pyproject.toml`` or
 ``uv.lock``. A test that reaches a changed module only through another module is not chosen
@@ -21,16 +25,24 @@ either. The full suite at the merge into ``main`` catches both. To run everythin
 
 from __future__ import annotations
 
+import ast
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 PYTEST = ["uv", "run", "pytest", "-q", "--benchmark-disable", "-n", "4", "--dist", "loadgroup"]
 SHARED = {"pyproject.toml", "uv.lock"}
-DOCS_TEST = "tests/test_docs_accuracy.py"
-# What DOCS_TEST reads besides Python files.
-DOCS_READ = ("docs/", "src/testerkit/skills/", ".claude/agents/")
+DOCS_TESTS = {"tests/test_docs_accuracy.py", "tests/test_docs_heading_ids.py"}
+# What DOCS_TESTS read besides Python files.
+DOCS_READ = (
+    "docs/",
+    "src/testerkit/skills/",
+    ".claude/agents/",
+    "tests/docs_known_drift.toml",
+    "tests/dead_names.py",
+)
 
 
 def _git(*args: str) -> str:
@@ -78,13 +90,89 @@ def _names(module: str, is_package: bool, text: str) -> bool:
     )
 
 
-def chosen_tests(changed: list[str], test_files: dict[str, str]) -> list[str]:
+def _definitions(source: str) -> list[tuple[int, int, str, set[str]]]:
+    """Each function, method, class field and module constant in *source*: first line, last line,
+    name, and the names it uses. Lines of a class outside its methods and fields count as the class.
+    """
+    found: list[tuple[int, int, str, set[str]]] = []
+
+    def add(node: ast.stmt, name: str) -> None:
+        used = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+        used |= {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)}
+        first = min([node.lineno, *(d.lineno for d in getattr(node, "decorator_list", []))])
+        found.append((first, node.end_lineno or node.lineno, name, used))
+
+    def walk(body: list[ast.stmt], owner: str | None) -> None:
+        for node in body:
+            if isinstance(node, ast.ClassDef):
+                walk(node.body, node.name)
+                add(node, node.name)
+            elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                special = node.name.startswith("__") and owner is not None
+                add(node, owner if special and owner else node.name)
+            elif isinstance(node, ast.Assign | ast.AnnAssign):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                for target in targets:
+                    if isinstance(target, ast.Name):
+                        add(node, target.id)
+
+    walk(ast.parse(source).body, None)
+    return found
+
+
+def changed_names(source: str, lines: set[int]) -> set[str]:
+    """The names in *source* that a change of *lines* touches.
+
+    A private name is replaced by the public ones of the module that use it, directly or not.
+    """
+    definitions = _definitions(source)
+    names: set[str] = set()
+    for line in lines:
+        around = [d for d in definitions if d[0] <= line <= d[1]]
+        if around:
+            names.add(min(around, key=lambda d: d[1] - d[0])[2])
+    reached = set(names)
+    todo = [name for name in names if name.startswith("_")]
+    while todo:
+        private = todo.pop()
+        for _, _, name, used in definitions:
+            if private in used and name not in reached:
+                reached.add(name)
+                if name.startswith("_"):
+                    todo.append(name)
+    return reached
+
+
+def _changed_names_of(path: str) -> set[str]:
+    """The changed names of the staged file *path*, from the code before and after."""
+    old: set[int] = set()
+    new: set[int] = set()
+    for hunk in re.finditer(
+        r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@",
+        _git("diff", "--cached", "-U0", "HEAD", "--", path),
+        re.MULTILINE,
+    ):
+        for lines, start, count in ((old, hunk[1], hunk[2]), (new, hunk[3], hunk[4])):
+            lines.update(range(int(start), int(start) + int(count or 1)))
+    try:
+        return changed_names(_git("show", f"HEAD:{path}"), old) | changed_names(
+            _git("show", f":{path}"), new
+        )
+    except SyntaxError:
+        return set()
+
+
+def chosen_tests(
+    changed: list[str],
+    test_files: dict[str, str],
+    names_of: Callable[[str], set[str]] = _changed_names_of,
+) -> list[str]:
     """The test files to run for *changed* paths.
 
-    *test_files* maps each test file path to its text.
+    *test_files* maps each test file path to its text; *names_of* gives the changed names of a
+    path.
     """
     chosen: set[str] = set()
-    modules: dict[str, bool] = {}  # whether it is a package
     helpers: set[str] = set()
     other_files: set[str] = set()
     for path in changed:
@@ -94,18 +182,25 @@ def chosen_tests(changed: list[str], test_files: dict[str, str]) -> list[str]:
         elif path.startswith("tests/") and name.suffix == ".py":
             if name.stem not in ("conftest", "__init__"):
                 helpers.add(name.stem)
-        if path.endswith(".md") and path.startswith(DOCS_READ):
-            chosen.add(DOCS_TEST)
+        if path.startswith(DOCS_READ):
+            chosen |= DOCS_TESTS
         module = _module_of(path)
         if module is not None:
-            modules[module] = name.name == "__init__.py"
+            package = name.name == "__init__.py"
+            naming = {t for t, text in test_files.items() if _names(module, package, text)}
+            changed_here = names_of(path)
+            testing = {
+                t
+                for t in naming
+                if any(re.search(rf"\b{re.escape(n)}\b", test_files[t]) for n in changed_here)
+            }
+            own = re.compile(rf"(^|_){re.escape(module.rpartition('.')[2])}(_|$)")
+            chosen |= testing or {t for t in naming if own.search(Path(t).stem)} or naming
         elif name.suffix == ".py" and not path.startswith("tests/"):
             other_files.add(name.name)
     for test, text in test_files.items():
-        if (
-            any(_names(module, package, text) for module, package in modules.items())
-            or any(file in text for file in other_files)
-            or any(re.search(rf"\b{helper}\b", text) for helper in helpers)
+        if any(file in text for file in other_files) or any(
+            re.search(rf"\b{helper}\b", text) for helper in helpers
         ):
             chosen.add(test)
     return sorted(p for p in chosen if p in test_files)

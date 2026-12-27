@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from pathlib import Path
 
 import click
 
 from testerkit.api.config_lists import asset_row, list_assets_response
 from testerkit.cli._common import argument, load_or_exit
 from testerkit.cli.root import main
+from testerkit.execution._git import is_git_tracked
 from testerkit.models.asset import FixtureAsset, InstrumentAsset, asset_definition, kind_of_asset
 from testerkit.models.instrument import CalibrationInfo
 from testerkit.store import get_asset, save_asset, scan_assets
@@ -158,5 +160,13 @@ def asset_cal(
         asset.cal_certificate = certificate
     if lab:
         asset.cal_lab = lab
-    save_asset(asset)
+    saved = save_asset(asset).path
     click.echo(f"Updated calibration for {asset.id}")
+    if is_git_tracked(saved):
+        here = Path.cwd().resolve()
+        file = saved.resolve()
+        named = file.relative_to(here).as_posix() if file.is_relative_to(here) else str(file)
+        click.echo(
+            f"Changed {named}. Commit it: a phase that asks for committed files refuses a run "
+            "until you do."
+        )

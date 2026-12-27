@@ -120,6 +120,23 @@ class TestConfigHashColumn:
         assert RunStarted.model_fields["config_hash"].default is None
 
 
+@pytest.mark.parametrize(
+    ("args", "listed"),
+    [
+        (["--mock-instruments"], ["--mock-instruments"]),
+        (["--no-mock-instruments"], ["--no-mock-instruments"]),
+        ([], []),
+    ],
+)
+def test_the_overrides_name_the_mock_option_that_was_given(
+    pytester: pytest.Pytester, args: list[str], listed: list[str]
+) -> None:
+    from testerkit.pytest_plugin.run_config import overrides_given
+
+    given = overrides_given(pytester.parseconfig(*args))
+    assert [(o.name, o.value) for o in given] == [(name, "true") for name in listed]
+
+
 class TestRunWritesItsManifest:
     def test_a_run_stamps_config_hash_and_writes_the_manifest_file(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch

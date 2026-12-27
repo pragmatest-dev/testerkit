@@ -64,7 +64,7 @@ A report template gets the run as `data`:
 | `git_commit`, `git_branch`, `git_remote` | the version of the project |
 | `measurements` | a list of the measurements |
 | `instruments` | a list of the instruments, with the fields in [Run file](run-file.md#nested-values) |
-| `step_notes` | a list of the steps with a message or outputs: `step_name`, `outcome`, `message`, `observed` |
+| `step_notes` | a list of the steps with a message or outputs, and of the vectors that never ran, each with its values in the message: `step_name`, `outcome`, `message`, `observed` |
 | `total_measurements`, `passed_measurements`, `failed_measurements`, `skipped_measurements`, `error_measurements`, `pass_rate` | the summary |
 
 Each entry of `measurements` has `measurement_name`, `value`, `unit`, `outcome`, `limit_low`, `limit_high`, `limit_nominal`, `limit_comparator`, `inputs`, `outputs`, `step_name`, `step_path`, `retry`, `characteristic`, `spec_ref`, `uut_pin`, `fixture_connection`, `instrument_role` and `instrument_channel`.

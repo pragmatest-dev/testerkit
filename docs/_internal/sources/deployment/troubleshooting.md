@@ -17,5 +17,5 @@ Runs:
 - a copy of examples/06-station-instruments, each mistake made on purpose: every message on the page
 - a failed connection: no run in testerkit runs
 - a prompt with nobody at the terminal: RUNNING, testerkit dialogs list shows the question
-- two testerkit serve on one port: the error after "ready to go", exit code 1
+- two testerkit serve on one port: one line that names --port, exit code 1 (tests/test_cli/test_command_messages.py)
 Not run: the power cut (see data/data-stores), the wait for an instrument (see stations/reservation)

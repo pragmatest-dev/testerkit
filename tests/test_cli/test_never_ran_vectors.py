@@ -1,0 +1,60 @@
+"""A sweep that stops lists the vectors that never ran, with their values and the reason:
+``testerkit show``, the HTML report and the run page."""
+
+from __future__ import annotations
+
+import time
+from uuid import uuid4
+
+import pytest
+from click.testing import CliRunner
+
+from testerkit.analysis.runs_query import RunsQuery
+from testerkit.cli import main
+from testerkit.reports.core import load_run_data
+from testerkit.ui.pages.results.detail import _build_step_rows, _load_runs
+from testerkit.ui.shared.services import get_run_detail
+from tests.test_execution.inner_run import run_file
+
+pytest_plugins = ["pytester"]
+
+_STOPPED = """
+import pytest
+
+@pytest.mark.testerkit_sweeps([{"temp": [25, 55, 85]}])
+def test_rail(temp, verify):
+    verify("rail", 9, limit={"high": 1})
+"""
+
+
+def test_a_stopped_sweep_lists_the_vectors_that_never_ran(pytester: pytest.Pytester) -> None:
+    session_id = str(uuid4())
+    test_file = pytester.path / "test_stopped.py"
+    test_file.write_text(_STOPPED)
+    pytester.makeini("[pytest]\naddopts = -x\n")  # stops the sweep at its first vector
+    run_file(pytester, test_file, session_id=session_id)
+    with RunsQuery() as q:
+        deadline = time.monotonic() + 15.0
+        while not (runs := q.list_for_session(session_id)) and time.monotonic() < deadline:
+            time.sleep(0.2)
+    run_id = str(runs[0].run_id)
+
+    shown = CliRunner().invoke(main, ["show", run_id]).output
+    for temp in (55, 85):
+        assert f"      never_ran at temp={temp}: not started: " in shown, shown
+    assert shown.count("never_ran at") == 2, shown
+
+    notes = load_run_data(run_id).step_notes
+    unrun = [n for n in notes if n["message"].startswith("at temp=")]
+    assert [n["step_name"] for n in unrun] == ["test_rail", "test_rail"]
+    assert [n["message"].split(": not started")[0] for n in unrun] == ["at temp=55", "at temp=85"]
+    assert "  Steps: 1\n" in shown, shown
+
+    run, _, _, _ = get_run_detail(run_id)
+    assert run is not None
+    (data,) = _load_runs([run])
+    assert len(data.steps) == 1  # the vectors are not counted as steps
+    (_, group) = _build_step_rows(data.step_records())
+    assert group["message"] == "2 points not started: temp 55…85"
+    expanded = _build_step_rows(data.step_records(), expanded=frozenset({group["group_key"]}))
+    assert [r["inputs"] for r in expanded[2:]] == ["temp=55", "temp=85"]

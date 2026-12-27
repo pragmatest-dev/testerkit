@@ -77,8 +77,6 @@ Step Results:
 
 On the [run page](../operator-ui/run-page.md), the **Steps** tab has the same list, with the reason under **Message**.
 
-**On the Overview tab, Passed counts every step that didn't fail, errored ones included.** Look at the run's outcome instead.
-
 ## Measurements
 
 Each line has the reading, its outcome, its limit and the conditions it was taken under. In the first run, `v_rail` was 0.03 V under its low limit, and only at an input of 4.5 V.

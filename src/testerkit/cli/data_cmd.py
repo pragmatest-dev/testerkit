@@ -195,6 +195,8 @@ def data_prune(
         )
     except ValueError as e:
         raise click.BadParameter(str(e), param_hint="'--older-than'") from e
+    except PermissionError as e:
+        raise click.ClickException(str(e).replace("\n", ". ")) from None
 
     total = 0
     for subdir, paths in result.items():

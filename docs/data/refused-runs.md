@@ -15,9 +15,9 @@ Refusing a run doesn't change or delete its file.
 When runs are refused, `testerkit runs` prints a line for each cause under the list:
 
 ```text
-1 run in data was written by an older TesterKit (data format 0.1) and is not shown. They are still on disk. See the upgrade notes.
-1 run in data was written by a newer TesterKit (data format 0.3) and is not shown. They are still on disk. Upgrade TesterKit on this computer to see them.
-1 run file in data is damaged and cannot be opened. They are still on disk. `testerkit runs --refused` lists them.
+1 run in data was written by an older TesterKit (data format 0.1) and is not shown. It is still on disk. See the upgrade notes.
+1 run in data was written by a newer TesterKit (data format 0.3) and is not shown. It is still on disk. Upgrade TesterKit on this computer to see it.
+1 run file in data is damaged and cannot be opened. It is still on disk. `testerkit runs --refused` lists it.
 2 runs in data could not be added to the results list. They are still on disk. `testerkit runs --refused` shows why; `testerkit runs add-again` tries them again.
 ```
 

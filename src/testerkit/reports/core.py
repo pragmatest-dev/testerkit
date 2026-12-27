@@ -20,7 +20,12 @@ from testerkit.analysis.steps_query import StepsQuery
 from testerkit.api.schemas import instruments_from_records, load_run_view
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.data_dir import resolve_data_dir
-from testerkit.data.measurement_text import bound_value, observed_lines
+from testerkit.data.measurement_text import (
+    bound_value,
+    conditions_text,
+    never_ran_vectors,
+    observed_lines,
+)
 
 
 @dataclass
@@ -202,6 +207,16 @@ def _load_step_notes(run_id: str, data_dir: str) -> list[dict[str, str]]:
                     "outcome": step.outcome or "",
                     "message": step.message or "",
                     "observed": "\n".join(observed),
+                }
+            )
+        for vector in never_ran_vectors(step, steps, vectors):
+            at = conditions_text(vector.inputs)
+            notes.append(
+                {
+                    "step_name": step.step_name or "",
+                    "outcome": vector.outcome or "",
+                    "message": f"{f'at {at}: ' if at else ''}{vector.message or ''}",
+                    "observed": "",
                 }
             )
     return notes

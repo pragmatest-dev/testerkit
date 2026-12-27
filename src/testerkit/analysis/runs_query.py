@@ -268,23 +268,26 @@ class RefusedRunFiles(BaseModel):
                     where,
                     "written by a newer TesterKit",
                     self.newer_versions,
-                    "Upgrade TesterKit on this computer to see them.",
+                    "Upgrade TesterKit on this computer to see "
+                    + ("it." if self.newer_format == 1 else "them."),
                 )
             )
         if self.unreadable:
             n = self.unreadable
             files = "1 run file" if n == 1 else f"{n} run files"
+            still, them = ("It is", "it") if n == 1 else ("They are", "them")
             lines.append(
                 f"{files} in {where} {'is' if n == 1 else 'are'} damaged and cannot be opened. "
-                f"They are still on disk. `{LIST_REFUSED_COMMAND}` lists them."
+                f"{still} still on disk. `{LIST_REFUSED_COMMAND}` lists {them}."
             )
         if self.not_stored:
             n = self.not_stored
             runs = "1 run" if n == 1 else f"{n} runs"
+            still, them = ("It is", "it") if n == 1 else ("They are", "them")
             lines.append(
                 f"{runs} in {where} could not be added to the results list. "
-                f"They are still on disk. `{LIST_REFUSED_COMMAND}` shows why; "
-                f"`{TRY_AGAIN_COMMAND}` tries them again."
+                f"{still} still on disk. `{LIST_REFUSED_COMMAND}` shows why; "
+                f"`{TRY_AGAIN_COMMAND}` tries {them} again."
             )
         return lines
 
@@ -295,7 +298,7 @@ def _format_notice(n: int, where: str, cause: str, versions: list[str], next_ste
     fmt = f" (data format {', '.join(versions)})" if versions else ""
     return (
         f"{subject} {cause}{fmt} and {'is' if n == 1 else 'are'} not shown. "
-        f"They are still on disk. {next_step}"
+        f"{'It is' if n == 1 else 'They are'} still on disk. {next_step}"
     )
 
 

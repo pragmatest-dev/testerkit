@@ -108,6 +108,8 @@ def test_show_and_export_of_a_run(pytester: pytest.Pytester, tmp_path) -> None:
 
     shown = cli.invoke(main, ["show", run_id]).output
     assert "\n      no load board" in shown
+    # test_rail's retry is one step: test_rail, test_skipped, TestChamber, test_load at each temp.
+    assert "  Steps: 5\n" in shown, shown
     assert "observed chamber_temp=24.5" in shown
     # Each pass of the class lists its own values, once each.
     for reading, load in ((251, 1), (252, 2)):

@@ -32,7 +32,7 @@ Updated calibration for keysight_technologies_34461a_MY53000001
 
 The name is the file's, without `.yaml`. The serial number works too, if only one asset has it. `testerkit asset list` prints both. Write dates as year-month-day. An option you leave out keeps its old value, so give all four each time.
 
-The command changes the YAML file. You can also edit it yourself.
+The command changes the YAML file. If git tracks the file, the command names it and tells you to commit it. You can also edit it yourself.
 
 ```bash
 testerkit asset show MY53000001

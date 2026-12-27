@@ -84,6 +84,11 @@ def overrides_given(config: pytest.Config) -> list[LaunchValue]:
     given: list[LaunchValue] = []
     for flag in _OVERRIDE_FLAGS:
         value = config.getoption(flag, default=None)
+        # The two mock options share one value, and it says which one was given.
+        if flag == "--mock-instruments" and value is False:
+            continue
+        if flag == "--no-mock-instruments":
+            value = True if value is False else None
         if value is None or value is False:
             continue
         given.append(redact_value(flag, "true" if value is True else str(value)))

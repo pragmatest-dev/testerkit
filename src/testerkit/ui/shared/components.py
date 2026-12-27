@@ -981,7 +981,7 @@ def display_status(
     Pass ``parent_ended_at`` only for step rows; runs are top-level
     and don't have a parent.
     """
-    if started_at and not ended_at:
+    if started_at and not ended_at and outcome != "aborted":  # cut off with its run: no end
         return "Running"
     if not outcome:
         # outcome=None at finalize means the row was collected but
