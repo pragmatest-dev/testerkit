@@ -56,13 +56,13 @@ The function returns a `Limit`, with `low`, `high`, `nominal`, `comparator` and 
 - **A [guardband](guardbands.md) beside `callable` is applied** to the limit the function returns. If that limit has one end, as here, the function must also return `comparator="LE"` or `"GE"`; without it, the guardband is ignored.
 - **If the function returns `None`, there is no limit,** and the reading is [treated as unjudged](limits.md#unjudged-readings).
 
-A misspelled name is found only at the reading, not by `testerkit validate`. The step is errored, and the reading isn't saved:
+`testerkit validate` finds a misspelled function name, if [it can tell which file the module is](../configuration/validation.md):
 
 ```text
-AttributeError: module 'limits' has no attribute 'riple_limit'
+limit callable 'limits.riple_limit': module 'limits' has no function 'riple_limit'
 ```
 
-The same happens when the function itself raises an error. Unlike a [missing band](bands.md#no-matching-band), this loses the reading, so note it before you repeat the test.
+A run finds it only at the reading. The step is errored, and the reading isn't saved. The same happens when the function itself raises an error. Unlike a [missing band](bands.md#no-matching-band), this loses the reading, so note it before you repeat the test.
 
 ## Python text
 

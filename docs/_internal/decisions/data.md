@@ -8,7 +8,6 @@ important information into file names."
 
 **Y265 – A `testerkit.yaml` inside a kind folder is a load error** that says to rename the file.
 Elsewhere below the root it may be a separate project. *Why:* one file must not have two kinds.
-Not built yet: #260.
 
 **Y75 – By default, a key that holds several entries is plural and a key that holds one value is
 singular:** a map keyed by name, or a list when the order means something (`limits:`, `prompts:`,

@@ -50,6 +50,7 @@ from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 from testerkit.config_errors import (
     ConfigError,
     ImpossibleValue,
+    did_you_mean,
 )
 from testerkit.models.asset import (
     Asset,
@@ -75,6 +76,7 @@ from testerkit.models.local_state import LocalState
 from testerkit.models.names_and_units import (
     NamesAndUnits,
     find_project_root,
+    get_project_root,
     project_root_for,
 )
 from testerkit.models.part import PartDefinition
@@ -184,6 +186,7 @@ __all__ = [
     "save_catalog_entry",
     # Fixture
     "check_fixture_fit",
+    "check_part_pins",
     "channel_problem",
     "fixture_channel_errors",
     "selectable_stations",
@@ -364,8 +367,19 @@ def read_yaml(path: Path, *, hold_sweeps: bool = False) -> dict[str, Any]:
     file, line and key. Generator mappings (``{linear: {...}}`` and
     friends) are expanded in place before the result is handed to callers;
     with ``hold_sweeps`` the ones under a ``sweeps`` key stay as written.
-    See :func:`expand_ranges` below for the supported keys.
+    See :func:`expand_ranges` below for the supported keys. A ``testerkit.yaml``
+    inside a kind folder raises :class:`ConfigError`.
     """
+    if is_misplaced_project_file(path, get_project_root()):
+        folder = path.resolve().parent.name
+        raise ConfigError(
+            file=path,
+            problem=(
+                f"`testerkit.yaml` is the name of the project file, which is not read in "
+                f"the folder `{folder}/`"
+            ),
+            fix="rename this file",
+        )
     try:
         loaded = _load_yaml_text(_file_text(path), path) or {}
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
@@ -415,6 +429,24 @@ _KIND_FOLDERS: dict[str, str] = {
     "profiles": "profile",
     "sequences": "sequence",
 }
+
+
+def is_misplaced_project_file(path: Path, project_root: Path | None = None) -> bool:
+    """Whether *path* is a ``testerkit.yaml`` inside a kind folder: of *project_root*, or of
+    the nearest project above the folder that holds it. One elsewhere below a project is a
+    project of its own."""
+    if path.name != "testerkit.yaml":
+        return False
+    resolved = path.resolve()
+    above = next(
+        (f for f in resolved.parent.parents if pending.is_file(f / "testerkit.yaml")), None
+    )
+    for root in (project_root, above):
+        if root is not None and resolved.is_relative_to(root.resolve()):
+            inside = resolved.relative_to(root.resolve()).parts
+            if len(inside) > 1 and inside[0] in _KIND_FOLDERS:
+                return True
+    return False
 
 
 def _is_skipped(inside: tuple[str, ...]) -> bool:
@@ -472,15 +504,16 @@ def detect_file_type(path: Path, *, project_root: Path | None = None) -> str | N
 
     The kind is that of the folder directly under the project root
     (``instruments``, ``parts``, ``stations``, ``fixtures``, ``assets``,
-    ``profiles`` or ``sequences``); a file named ``testerkit.yaml`` is the ``project``. A file
-    outside the project root or outside those folders returns ``None``. The result is a
-    :data:`FILE_LOADERS` key.
+    ``profiles`` or ``sequences``); a file named ``testerkit.yaml`` is the ``project``, unless it
+    is in one of those folders. A file outside the project root or outside those folders
+    returns ``None``. The result is a :data:`FILE_LOADERS` key.
     """
     resolved = path.resolve()
-    if resolved.name == "testerkit.yaml":
+    root = _resolve_root(project_root)
+    if resolved.name == "testerkit.yaml" and not is_misplaced_project_file(resolved, root):
         return "project"
     try:
-        parts = resolved.relative_to(_resolve_root(project_root).resolve()).parts
+        parts = resolved.relative_to(root.resolve()).parts
     except ValueError:
         return None
     if len(parts) < 2:
@@ -1653,6 +1686,29 @@ def selectable_stations(
     ]
 
 
+def _check_connection_nets(fixture: FixtureDefinition, parts: Sequence[PartDefinition]) -> None:
+    """Raise a ``ConfigError`` when a connection states a ``net`` that its ``uut_pin`` is not on
+    (Y27). Nothing is said when one of *parts* states no net for the pin, or agrees."""
+    for site_index in range(len(fixture.sites) or 1):
+        for key, connection in fixture.site_connections(site_index).items():
+            pin = connection.uut_pin
+            if not pin or not connection.net:
+                continue
+            stated = [(part.id, part.pins[pin].net) for part in parts if pin in part.pins]
+            nets = [net for _, net in stated]
+            if not stated or None in nets or connection.net in nets:
+                continue
+            part_id, net = stated[0]
+            raise ConfigError(
+                field=f"fixture {fixture.id!r} connection {key!r}",
+                problem=(
+                    f"`net: {connection.net}` is not the net of `uut_pin: {pin}`, which part "
+                    f"{part_id!r} puts on net {net!r}"
+                ),
+                fix=f"write `net: {net}`, or correct the pin's `net:` in the part",
+            )
+
+
 def check_fixture_fit(
     fixture: FixtureDefinition,
     parts: Sequence[PartDefinition],
@@ -1666,6 +1722,7 @@ def check_fixture_fit(
     - Every ``uut_pin`` a connection names exists on every part in *parts* (a part's
       pins include those inherited through ``base:``). A connection wired by ``net``
       alone has no pin to check.
+    - A connection that states a ``net`` states the one its pin is on.
     - Every ``instrument_role`` and ``switch_role`` exists on *station*.
     - Every channel and terminal named is one the instrument definition states, where it
       states any (:func:`fixture_channel_errors`).
@@ -1714,6 +1771,7 @@ def check_fixture_fit(
                         ),
                         fix="use one of the station's roles, or add the role to the station",
                     )
+    _check_connection_nets(fixture, parts)
     errors = fixture_channel_errors(fixture, station, project_root=project_root)
     if errors:
         raise errors[0]
@@ -1756,6 +1814,40 @@ def check_fixture_against(
     fitting = [station for station, chain in selectable if fixture_fits_station(fixture, chain)]
     for station in fitting or [None]:
         check_fixture_fit(fixture, parts, station, project_root=project_root)
+    if fixture.parts is None:
+        # A run checks the nets against the part it selects: here, any part with all the pins.
+        pins = {
+            connection.uut_pin
+            for site in range(len(fixture.sites) or 1)
+            for connection in fixture.site_connections(site).values()
+            if connection.uut_pin
+        }
+        scan = scan_parts(project_root=project_root)
+        # While a part does not load, which nets the pins can be on is not known.
+        if pins and not scan.problems:
+            _check_connection_nets(fixture, [p for p in scan.items if pins <= p.pins.keys()])
+
+
+def check_part_pins(part: PartDefinition, path: Path) -> None:
+    """Raise a ``ConfigError`` for a characteristic on a pin that the part's ``pins:`` does not
+    list (Y233). A part that lists no pins at all is not checked."""
+    if not part.pins:
+        return
+    for name, characteristic in part.characteristics.items():
+        for pin in characteristic.resolved_pins:
+            if pin in part.pins:
+                continue
+            close = did_you_mean(pin, part.pins)
+            listed = ", ".join(sorted(part.pins))
+            key = "pin" if characteristic.pin else "pins"
+            suggestion = f"did you mean {close!r}? " if close else ""
+            error = ConfigError(
+                file=path,
+                field=f"characteristics.{name}.{key}",
+                problem=f"pin {pin!r} is not under the part's `pins:`",
+                fix=f"{suggestion}write one of the part's pins ({listed}), or add it under `pins:`",
+            )
+            raise _blame_base_file(path, error, "parts", _PART_KEYED_MAPS)
 
 
 def part_base_chain(path: Path, *, files: list[Path] | None = None) -> list[str]:

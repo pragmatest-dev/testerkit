@@ -69,10 +69,22 @@ Besides the settings, it checks what the files refer to. For example:
 - the pins and roles in a fixture exist in its parts and stations
 - `default_profile` in `testerkit.yaml` names a file in `profiles/`
 - a name under a step's `connections` that no fixture has
+- each pin of a [characteristic](../parts/characteristics.md) is under the part's `pins`, when the part lists pins
+- a fixture connection that states a `net` states the [net](../parts/pins.md#nets) of its pin
+- a `characteristic` that a step's limit names is one the part has
+- the values a step sweeps are all inside the bands of the characteristic that its limit reads
+- a `callable` limit that a step calls names a function that its module has, when one module file in the project has that name and it imports; the command imports it to see
+- a param that a sequence declares and nothing uses is a `warning:`
+
+For a fixture without `parts:`, a `net` is a mistake only when no part that has all the fixture's pins puts the pin on that net. With several parts, a characteristic or a swept value is a mistake only when none of the parts can take it. A run takes characteristics and swept values from the one part it tests. It checks a fixture's nets against every part under the fixture's `parts:`, or, without `parts:`, against the part it tests.
+
+The command doesn't check the part values and `callable` limits of a step that is skipped, or whose test has a `skipif` mark.
 
 A profile is checked as a run of it applies it, see [Profile checks](#profile-checks).
 
 A file that [builds on](base-definitions.md) a wrong file fails too. For a station or fixture, the message names the file with the mistake. For an instrument definition or part, it can name the file that builds on it, so correct the base first.
+
+A file named `testerkit.yaml` in one of the folders for a kind, such as `stations/`, is a mistake: rename it. One in another folder below the project belongs to a project of its own.
 
 A wrong setting in `testerkit.yaml` ends the check there, because the other files depend on it. The output says that they were not checked.
 If a file fails, the command exits with code 1, so a script can stop on it. `--json` prints the result for a program to read.
@@ -80,9 +92,10 @@ If a file fails, the command exits with code 1, so a script can stop on it. `--j
 **A run can still stop on a file that is OK.** The command doesn't find these, for example:
 
 - a `default_station` without a station file
-- a limit that refers to a missing characteristic (a specified value of the part), or a name under `characteristics` that the part doesn't have
+- a name under `characteristics` that the part doesn't have
 - a phase that refuses the run
-- a `callable` limit whose function can't be imported, since the command would have to run the project's code
+- a `callable` limit whose module the command can't import, or whose module name fits no file or several files in the project
+- a `callable` under the `limits:` of a whole sequence, or in a profile that names no sequence
 - an argument that gets no value: it is a `warning:`, since the command can't know every fixture
 - a connection that exists in one fixture but not in the one the run uses
 
@@ -96,6 +109,8 @@ A mistake that the profile makes is reported for the profile's file, with the ke
 profiles/lab.yaml: steps.rail.sweeps.vinn: step 'rail': `tests/test_power_board.py::test_rail` has no argument `vinn`
   Fix: use one of its arguments: vin, verify, or take the `vectors` fixture to walk the sweeps yourself
 ```
+
+A profile that doesn't load is reported once, for its own file. The sequences and the other profiles are still checked, without it.
 
 A mistake that the sequence has without the profile is reported once, for the sequence. Its profiles then show `not counted: the sequence has a problem`. If you check only the profile, the profile fails with the sequence's message.
 

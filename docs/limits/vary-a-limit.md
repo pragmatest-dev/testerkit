@@ -181,7 +181,7 @@ sequences/ripple.yaml: steps.ripple_over_temperature.limits.ripple.bands: no ban
 The path is shortened here. Remove 105, and the file is `OK`.
 
 - **Only the values in the sweep are checked.** A gap between two bands is found when the sweep has a value in it.
-- **Gaps in a part's bands aren't found by `validate`.** The reading at that temperature is errored during the run.
+- **Gaps in a part's bands are found too.** A run with such a gap stops before the first test.
 
 The policy [`bands_covered`](../profiles/policies.md#instrument-coverage) is another check: it compares the accuracy bands of your instruments with the part, not the bands of a limit.
 

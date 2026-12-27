@@ -34,7 +34,14 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import Outcome
-from testerkit.execution.sidecar import bare_tolerance_error, limit_characteristics
+from testerkit.execution.limits import band_gap_error
+from testerkit.execution.sidecar import (
+    bare_tolerance_error,
+    callable_read,
+    characteristics_read,
+    limit_characteristics,
+    unknown_characteristic_error,
+)
 from testerkit.models.capability import (
     describe_values,
     describe_when,
@@ -187,6 +194,8 @@ class CodeLayers:
     unread: dict[str, str] = field(default_factory=dict)
     # Whether the test carries ``@pytest.mark.skip``.
     skipped: bool = False
+    # Whether it carries ``skipif``, whose condition only a run decides.
+    may_skip: bool = False
 
     def in_code(self, name: str) -> InCode:
         """What the markers give for one of CODE_FIELDS: known, not set, or not readable."""
@@ -784,6 +793,11 @@ def check_auto_answer_names(
             )
 
 
+def unused_param_text(name: str) -> str:
+    """The warning for a declared param that nothing references, as a run and the check say it."""
+    return f"param `{name}` is declared but no step uses it"
+
+
 def unused_params(sequence: SequenceConfig) -> list[str]:
     """Declared sequence params that no step or field of the sequence itself references."""
     used = {name for refs in _sequence_refs(sequence).values() for name in refs}
@@ -836,6 +850,10 @@ def sequence_passes(sequence: SequenceConfig, file: Path) -> list[dict[str, Any]
     return sweep_rows(sequence_loop(sequence, file))
 
 
+CallableCheck = Callable[[str], ConfigError | None]
+"""The error of a ``callable:`` that certainly cannot run, else ``None``."""
+
+
 def check_when_names(
     step: str,
     limits: Mapping[str, MeasurementLimitConfig | None],
@@ -847,6 +865,8 @@ def check_when_names(
     parts: Sequence[PartDefinition] = (),
     own: Collection[str] = (),
     maybe: Collection[str] = (),
+    gaps: bool = False,
+    unknown: bool = False,
 ) -> list[str]:
     """Every ``when:`` name of a limit's bands has a value source; no planned vector is in a gap.
 
@@ -859,6 +879,10 @@ def check_when_names(
     never measure them) that reads one. *parts* are the parts the run can be of: an error when
     none of those that have the characteristic fits, else a returned note. *maybe* are names
     only the run can tell are supplied (the test's fixtures).
+
+    For the same entries of a step that is *judged* (not skipped), a ``characteristic:`` that no
+    part in *parts* has is an error, and so is a planned vector that no band of the
+    characteristic holds in any part that has it (Y23).
     """
     params = params or {}
     supplied = set(params)
@@ -873,6 +897,17 @@ def check_when_names(
             continue
         for char_id in sorted(limit_characteristics(limit_name, cfg)) if limit_name in own else ():
             declaring = [part for part in parts if char_id in part.characteristics]
+            named = {row.characteristic for row in (cfg, *cfg.bands)}
+            if (
+                unknown
+                and parts
+                and not declaring
+                and char_id in named
+                and any(_reads(limit_name, cfg, char_id, {**params, **row}) for row in vectors)
+            ):
+                raise unknown_characteristic_error(
+                    parts[0], char_id, f"{where}.limits.{limit_name}"
+                )
             missing = [
                 (part.id, key)
                 for part in declaring
@@ -884,6 +919,10 @@ def check_when_names(
                 is not None
             ]
             if not missing:
+                if gaps:
+                    _check_part_gap(
+                        char_id, declaring, limit_name, cfg, vectors, params, file, where
+                    )
                 continue
             part_id, key = missing[0]
             problem = f"`when:` name `{key}` of characteristic `{char_id}` in part `{part_id}`"
@@ -932,6 +971,83 @@ def check_when_names(
     return notes
 
 
+def _reads(
+    limit_name: str, cfg: MeasurementLimitConfig, char_id: str, values: Mapping[str, Any]
+) -> bool:
+    """Whether the entry certainly reads *char_id* at *values*."""
+    wanted = {name for band in cfg.bands for name in band.when}
+    if not wanted <= values.keys() or any(is_output_ref(values[name]) for name in wanted):
+        return False
+    return char_id in characteristics_read(limit_name, cfg, values)
+
+
+def _check_callables(
+    limits: Mapping[str, MeasurementLimitConfig | None],
+    own: Collection[str],
+    vectors: Sequence[Mapping[str, Any]],
+    params: Mapping[str, Any],
+    check_callable: CallableCheck,
+    file: Path,
+    where: str,
+) -> None:
+    """No planned vector calls a ``callable:`` of this step's own entries that cannot run."""
+    for limit_name, cfg in limits.items():
+        if cfg is None or limit_name not in own:
+            continue
+        for row in vectors:
+            values = {k: v for k, v in {**params, **row}.items() if not is_output_ref(v)}
+            name = callable_read(cfg, values)
+            if name and (found := check_callable(name)) is not None:
+                raise ConfigError(
+                    file=file,
+                    field=f"{where}.limits.{limit_name}",
+                    problem=found.problem,
+                    fix=found.fix,
+                )
+
+
+def _check_part_gap(
+    char_id: str,
+    declaring: Sequence[PartDefinition],
+    limit_name: str,
+    cfg: MeasurementLimitConfig,
+    vectors: Sequence[Mapping[str, Any]],
+    params: Mapping[str, Any],
+    file: Path,
+    where: str,
+) -> None:
+    """No planned vector at which the limit reads *char_id* is outside its bands in every part
+    of *declaring*. A vector that does not say every value the bands ask for is left to the run."""
+    if not declaring or not all(part.characteristics[char_id].bands for part in declaring):
+        return
+    wanted = {
+        name
+        for part in declaring
+        for band in part.characteristics[char_id].bands
+        for name in band.when
+    }
+    for row in vectors:
+        values = {**params, **row}
+        if not wanted <= values.keys() or any(is_output_ref(values[name]) for name in wanted):
+            continue
+        if char_id not in characteristics_read(limit_name, cfg, values):
+            continue
+        if any(
+            select_band(part.characteristics[char_id].bands, values) is not None
+            for part in declaring
+        ):
+            continue
+        part = declaring[0]
+        found = band_gap_error(
+            part.characteristics[char_id], values, char_id=char_id, part_id=part.id
+        )
+        error = ConfigError(
+            file=file, field=f"{where}.limits.{limit_name}", problem=found.problem, fix=found.fix
+        )
+        error.gap_names = frozenset(wanted)
+        raise error
+
+
 def plan_step(
     sequence: SequenceConfig,
     step: CodeStep,
@@ -942,14 +1058,21 @@ def plan_step(
     replaced_by_profile: Collection[str] = (),
     parts: Sequence[PartDefinition] = (),
     maybe: Collection[str] = (),
+    skip: SkipChoice | None = None,
+    validating: bool = False,
+    check_callable: CallableCheck | None = None,
 ) -> tuple[EffectiveStep, list[dict[str, Any]], list[str]]:
     """One step in one pass: its effective configuration, the rows of its own sweeps, and
     the notes of the limit check.
 
     *values* is the pass's row of the sequence's loop. The planned vectors (that row plus
     each sweep row) are checked against the step's limit bands. *role_maps* are the
-    ``roles:`` of the calls around the step, innermost first.
+    ``roles:`` of the calls around the step, innermost first. *skip* is what the sequence, a
+    call or the profile says of the step: a step that may not run is not judged against the
+    part. A run leaves an unknown characteristic and a ``callable:`` to the step, so only the
+    check (*validating*, *check_callable*) reports them beforehand.
     """
+    judged = not code.may_skip and not _skips(skip, step, code.skipped)
     try:
         effective = effective_step(sequence, step, code, values, role_maps, replaced_by_profile)
         rows = sweep_rows(effective.entry.sweeps)
@@ -967,17 +1090,51 @@ def plan_step(
                 own=_own_limits(sequence, step, code),
                 maybe=maybe,
                 where=step.where,
+                gaps=judged,
+                unknown=judged and validating,
             )
         )
+        if judged and check_callable is not None and not code.partial:
+            _check_callables(
+                effective.entry.limits,
+                _own_limits(sequence, step, code),
+                [{**values, **row} for row in rows],
+                params,
+                check_callable,
+                file,
+                step.where,
+            )
     except ConfigError as exc:
         raise _with_file(exc, file) from exc
     return effective, rows, notes
+
+
+def _skips(skip: SkipChoice | None, step: CodeStep | PromptStep, in_code: bool = False) -> bool:
+    """Whether the step is skipped: by *skip* or its own ``skip:``, else by its test's mark."""
+    stated = skip.value if skip is not None else step.skip
+    return in_code if stated is None else bool(stated)
 
 
 def _own_limits(sequence: SequenceConfig, step: CodeStep, code: CodeLayers) -> set[str]:
     """The limit names that are this step's own: its entries, and its test's markers where the
     sequence's defaults do not replace them."""
     return set(step.limits) | (set(code.limits) - set(sequence.limits))
+
+
+def _at_prompt_limit(error: ConfigError, step: PromptStep) -> ConfigError:
+    """*error* naming the prompt's ``limit:``, where the check of limits says ``limits.<name>``."""
+    checked = f"{step.where}.limits.{step.name}"
+    if error.field is None or not error.field.startswith(checked):
+        return error
+    renamed = ConfigError(
+        file=error.file,
+        line=error.line,
+        field=f"{step.where}.prompt.limit{error.field.removeprefix(checked)}",
+        problem=error.problem,
+        fix=error.fix,
+    )
+    renamed.gap_names = error.gap_names
+    return renamed
 
 
 def plan_prompt_step(
@@ -987,11 +1144,15 @@ def plan_prompt_step(
     file: Path,
     parts: Sequence[PartDefinition] = (),
     maybe: Collection[str] = (),
+    judged: bool = False,
+    check_callable: CallableCheck | None = None,
 ) -> tuple[dict[str, Any], list[SweepEntry]]:
     """One prompt step in one pass: its resolved params and its own sweep layers.
 
     The prompt's ``limit:`` is checked against the planned vectors (the rows of the
-    layers) like a ``limits:`` entry.
+    layers) like a ``limits:`` entry. A run errors the step on a gap in the part's bands, a
+    characteristic the part lacks and a ``callable:`` that cannot run, so only the check of a
+    step that runs (*judged*) reports them beforehand.
     """
     try:
         layers = _step_sweeps(step, step.sweeps, {**sequence.params, **values})
@@ -1008,9 +1169,21 @@ def plan_prompt_step(
                 own={step.name},
                 maybe=maybe,
                 where=step.where,
+                gaps=judged,
+                unknown=judged,
             )
+            if judged and check_callable is not None:
+                _check_callables(
+                    {step.name: step.prompt.limit},
+                    {step.name},
+                    [{**values, **row} for row in rows],
+                    params,
+                    check_callable,
+                    file,
+                    step.where,
+                )
     except ConfigError as exc:
-        raise _with_file(exc, file) from exc
+        raise _with_file(_at_prompt_limit(exc, step), file) from exc
     return params, layers
 
 
@@ -1277,6 +1450,42 @@ def _takes_verify_warning(name: str) -> StepWarning:
     return StepWarning(step=name, problem=problem, fix=_JUDGES_FIX)
 
 
+def load_step_test(
+    load_test: Callable[[CodeStep], tuple[Callable[..., Any] | None, CodeLayers]],
+    step: CodeStep,
+    file: Path,
+) -> tuple[Callable[..., Any] | None, CodeLayers]:
+    """What *load_test* finds for the step; a test that does not resolve is a ``ConfigError``."""
+    try:
+        return load_test(step)
+    except ConfigError as exc:
+        raise step_test_error(step, exc, file) from exc
+    except LookupError as exc:
+        raise ConfigError(
+            file=file,
+            field=f"{step.where}.{_code_key(step)}",
+            problem=f"step {step.name!r} runs {step.test!r}, which does not resolve ({exc})",
+            fix="use `path/to/file.py::function` or `package.module::function`",
+        ) from exc
+
+
+def missing_test_warnings(
+    sequence: SequenceConfig,
+    file: Path,
+    load_test: Callable[[CodeStep], tuple[Callable[..., Any] | None, CodeLayers]],
+) -> list[str]:
+    """For each step whose test does not exist, what ``validate`` says of it."""
+    found: list[str] = []
+    for step in sequence.all_steps:
+        if isinstance(step, (CallStep, PromptStep)):
+            continue
+        try:
+            load_step_test(load_test, step, file)
+        except ConfigError as exc:
+            found.append(str(exc))
+    return found
+
+
 def check_sequence(
     sequence: SequenceConfig,
     file: Path,
@@ -1292,6 +1501,7 @@ def check_sequence(
     profiled_limits: Mapping[str, Collection[str]] | None = None,
     layer: Layer | None = None,
     connections: Collection[str] | None = None,
+    check_callable: CallableCheck | None = None,
 ) -> list[str]:
     """Resolve and check a sequence; the preview lines of each swept step.
 
@@ -1316,10 +1526,15 @@ def check_sequence(
     *warned* takes the :class:`StepWarning` behind every ``warning:`` line.
     *connections* are the names the project's fixtures give a connection; without them a
     step's ``connections:`` is not checked.
+    *check_callable* looks at each ``callable:`` that a step's planned vectors call.
 
     A sweep name a step's test has no argument for is an error. An argument that gets no value
     is a ``warning:`` line, since which fixtures there are is only certain in a run.
     """
+    # Imported here: profile_steps builds on this module.
+    from testerkit.execution.profile_steps import skip_choices
+
+    written_sequence = sequence
     replaced: dict[str, set[str]] = {}
     role_maps: list[Mapping[str, str]] | None = None  # as a run translates them, with a layer
     if layer is not None:
@@ -1338,6 +1553,13 @@ def check_sequence(
         check_declared_params(sequence, file)
         check_requires(sequence, file)
     check_calls(sequence, file)
+    skips = skip_choices(
+        layer.name if layer is not None else "",
+        layer.profile if layer is not None else None,
+        written_sequence,
+        file,
+        load_called,
+    )
     passes = _passes(sequence, file)
     loop_written = sweep_definitions(sequence.sweeps, None)
     previews: list[str] = []
@@ -1352,7 +1574,15 @@ def check_sequence(
             if isinstance(step, PromptStep):
                 vectors: list[_Vectors] = []
                 for p in passes:
-                    _, layers = plan_prompt_step(p.sequence, step, p.row, file, parts)
+                    _, layers = plan_prompt_step(
+                        p.sequence,
+                        step,
+                        p.row,
+                        file,
+                        parts,
+                        judged=not _skips(skips.get(step.name), step),
+                        check_callable=check_callable,
+                    )
                     vectors.append(_Vectors(p.above, layers))
                 written = [*loop_written, *sweep_definitions(step.sweeps, None)]
                 counted.append(_preview(step.name, vectors, written))
@@ -1378,25 +1608,15 @@ def check_sequence(
                         role_maps,
                         station_roles,
                         connections,
+                        skips,
+                        check_callable,
                     )
                 )
                 continue
             func: Callable[..., Any] | None = None
             code = CodeLayers()
             if load_test is not None:
-                try:
-                    func, code = load_test(step)
-                except ConfigError as exc:
-                    raise step_test_error(step, exc, file) from exc
-                except LookupError as exc:
-                    raise ConfigError(
-                        file=file,
-                        field=f"{step.where}.{_code_key(step)}",
-                        problem=(
-                            f"step {step.name!r} runs {step.test!r}, which does not resolve ({exc})"
-                        ),
-                        fix="use `path/to/file.py::function` or `package.module::function`",
-                    ) from exc
+                func, code = load_step_test(load_test, step, file)
             all_read = all_read and not code.partial
             vectors = []
             notes: list[str] = []
@@ -1413,6 +1633,9 @@ def check_sequence(
                     replaced.get(step.name, ()),
                     parts=parts,
                     maybe=fixture_arguments(func) if func is not None else (),
+                    skip=skips.get(step.name),
+                    validating=True,
+                    check_callable=check_callable,
                 )
                 if func is not None:
                     resolve_step_params(
@@ -1526,6 +1749,8 @@ def _call_previews(
     role_maps: Sequence[Mapping[str, str]] | None,
     station_roles: Collection[str] | None,
     connections: Collection[str] | None,
+    skips: Mapping[str, SkipChoice],
+    check_callable: CallableCheck | None,
 ) -> list[str]:
     """The preview lines of a call step and of the called sequence's steps.
 
@@ -1580,6 +1805,8 @@ def _call_previews(
                         role_maps,
                         station_roles,
                         connections,
+                        skips,
+                        check_callable,
                     )
                 )
                 continue
@@ -1588,7 +1815,15 @@ def _call_previews(
             if isinstance(step, PromptStep):
                 own_written = sweep_definitions(step.sweeps, None)
                 for p in inner:
-                    _, layers = plan_prompt_step(p.sequence, step, p.row, run_file, parts)
+                    _, layers = plan_prompt_step(
+                        p.sequence,
+                        step,
+                        p.row,
+                        run_file,
+                        parts,
+                        judged=not _skips(skips.get(name), step),
+                        check_callable=check_callable,
+                    )
                     vectors.append(_Vectors(p.above, layers))
             else:
                 func: Callable[..., Any] | None = None
@@ -1616,6 +1851,9 @@ def _call_previews(
                         replaced.get(name, ()),
                         parts=parts,
                         maybe=fixture_arguments(func) if func is not None else (),
+                        skip=skips.get(name),
+                        validating=True,
+                        check_callable=check_callable,
                     )
                     if func is not None:
                         resolve_step_params(

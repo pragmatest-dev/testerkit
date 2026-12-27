@@ -72,6 +72,8 @@ from testerkit.data.channels.models import (
 from testerkit.data.data_dir import project_data_dir
 from testerkit.data.models import Outcome, ensure_utc
 from testerkit.execution.role_clashes import station_save_warnings
+from testerkit.execution.sequence import missing_test_warnings
+from testerkit.execution.test_source import source_loader
 from testerkit.matching.service import (
     MatchAllResponse,
     find_all_station_matches,
@@ -970,6 +972,9 @@ def _save_definition(
         result = kind.save(model, project_root=root, version=expected, preview=preview)
         if entity_type == "station" and not preview:
             warnings += station_save_warnings(id, root)
+        elif entity_type == "sequence":
+            # Read, not imported: the server runs none of the project's code to say this.
+            warnings = missing_test_warnings(model, result.path, source_loader(root))
 
     response: dict[str, Any] = {
         "success": True,

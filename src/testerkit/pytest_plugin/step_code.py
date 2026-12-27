@@ -170,6 +170,8 @@ def code_layers(marks: Iterable[pytest.Mark], test: str) -> CodeLayers:
             layers.parametrize.append(parametrize_sweep(mark, test))
         elif mark.name == "skip":
             layers.skipped = True
+        elif mark.name == "skipif":
+            layers.may_skip = True
         elif mark.name in ("testerkit_retry", "testerkit_mocks", "testerkit_connections"):
             _read_field(layers, mark)
             name = mark.name.removeprefix("testerkit_")

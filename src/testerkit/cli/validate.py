@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import importlib
 import json
+import os
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -23,11 +25,11 @@ from testerkit.utils import pending
 
 if TYPE_CHECKING:
     from testerkit.cli.validate_kept import ProfilesRun
-    from testerkit.execution.sequence import CodeLayers
+    from testerkit.execution.sequence import CallableCheck, CodeLayers
     from testerkit.models.asset import Asset
     from testerkit.models.part import PartDefinition
     from testerkit.models.project import ProfileConfig, ProjectConfig
-    from testerkit.models.sequence import CodeStep
+    from testerkit.models.sequence import CodeStep, SequenceConfig
     from testerkit.models.station import StationDefinition
 
     LoadTest = Callable[[CodeStep], tuple[Callable[..., object] | None, CodeLayers]]
@@ -274,6 +276,8 @@ def _validate_project(
     results: dict[int, FileResult] = {}
     sequences_failed: dict[Path, bool] = {}
     project = _project_config(root) if "profile" in kinds else None
+    # Imports the project's code, as finding a step's test does; an editor gives its own.
+    check_callable = None if load_test else _callable_check(root)
     # Profiles last: what one says depends on what its sequence says.
     for index in sorted(range(len(files)), key=lambda i: kinds[i] == "profile"):
         f, kind = files[index], kinds[index]
@@ -305,12 +309,13 @@ def _validate_project(
                         station.id if station is not None else "",
                         profile_roles,
                         profile_name,
-                        scan_parts(project_root=root).items,
+                        _parts_of(root),
                         counted,
                         given,
                         warned,
                         _limits_of_profile(profile, f.stem),
                         connections=connections,
+                        check_callable=check_callable,
                     )
                     warnings = list(dict.fromkeys([*warnings, *warned]))
                     # One station's preview stands for all; a warning of any of them counts.
@@ -318,6 +323,7 @@ def _validate_project(
                     previews = [*previews, *added] if previews else lines
                     vectors = vectors or counted
                 previews = [*previews, *skip_lines("", None, sequence, f)]
+                previews += _unused_param_lines(sequence, f, profile, profile_name)
             except ValueError as exc:
                 errors = [exc]
         if not errors and kind == "profile":
@@ -333,6 +339,7 @@ def _validate_project(
                     sequences_failed,
                     project,
                     connections=connections,
+                    check_callable=check_callable,
                 )
                 if kept is None:
                     of_profile = check()
@@ -345,6 +352,11 @@ def _validate_project(
             except ConfigError as exc:
                 errors = [with_file(exc, f)]
             except ValueError as exc:
+                errors = [exc]
+        if not errors and kind == "part":
+            try:
+                _check_part(root, f)
+            except ConfigError as exc:
                 errors = [exc]
         if not errors and kind == "fixture":
             try:
@@ -382,14 +394,18 @@ def _validate_project(
 
 
 def _project_config(root: Path) -> ProjectConfig | None:
-    """``testerkit.yaml`` with the profiles; ``None`` when one of them does not load, which its
-    own file reports."""
-    from testerkit.store import load_project_config
+    """``testerkit.yaml`` with the profiles that load, since a profile that does not is
+    reported on its own file and changes nothing else; ``None`` when ``testerkit.yaml``
+    itself does not load."""
+    from testerkit.store import load_project_file, scan_profiles
 
     try:
-        return load_project_config(root)
+        project = load_project_file(root)
     except ValueError:
         return None
+    for entry in scan_profiles(project_root=root).items:
+        project.profiles[entry.id] = entry.config
+    return project
 
 
 def _sequence_failed(
@@ -562,12 +578,10 @@ def run_profile(root: Path) -> tuple[str, ProfileConfig | None]:
         resolve_active_profile,
         resolve_default_profile,
     )
-    from testerkit.store import load_project_config
 
-    try:
-        project = load_project_config(root)
-    except ValueError:
-        return "", None  # a profile that does not load is reported on its own file
+    project = _project_config(root)
+    if project is None:
+        return "", None  # reported on testerkit.yaml
     try:
         name, profile = resolve_active_profile(
             resolve_default_profile(None, False, project), project
@@ -598,6 +612,93 @@ def _stations_for_run(root: Path, selectable) -> list[StationDefinition]:
     except ValueError:
         pass  # nothing selects one station, so the sequence must fit each of them
     return [station for _, station, _ in selectable]
+
+
+def _callable_check(root: Path) -> CallableCheck:
+    """What says that a ``callable:`` names no function of its module.
+
+    Only one module file of the project that the name can mean, and that imports, says so for
+    certain: a run has its own import paths, and may find another.
+    """
+    from testerkit.execution.limits import callable_path, missing_function_error
+    from testerkit.instruments.lifecycle import project_drivers
+
+    @cache
+    def check(name: str) -> ConfigError | None:
+        path = callable_path(name)
+        if path is None:
+            return None
+        found = _module_files(root, path[0])
+        if len(found) != 1:
+            return None
+        with project_drivers(root):
+            try:
+                module = importlib.import_module(path[0])
+            except KeyboardInterrupt:
+                raise
+            except BaseException:  # noqa: BLE001 - also pytest.importorskip and sys.exit
+                return None
+            source = getattr(module, "__file__", None)
+            if not source or Path(source).resolve() != found[0] or hasattr(module, path[1]):
+                return None
+        return missing_function_error(name)
+
+    return check
+
+
+def _module_files(root: Path, module: str) -> list[Path]:
+    """The files under *root* that importing *module* could mean, from any import path."""
+    *folders, name = module.split(".")
+    wanted = {(*folders, f"{name}.py"), (*folders, name, "__init__.py")}
+    found: list[Path] = []
+    for folder, subfolders, files in os.walk(root.resolve()):
+        subfolders[:] = [
+            sub
+            for sub in subfolders
+            if not sub.startswith(".")
+            and sub not in ("__pycache__", "site-packages", "node_modules")
+            and not (Path(folder, sub) / "pyvenv.cfg").exists()
+        ]
+        parts = Path(folder).relative_to(root.resolve()).parts
+        for file in files:
+            if any((*parts, file)[-len(tail) :] == tail for tail in wanted):
+                found.append(Path(folder, file))
+    return found
+
+
+def _parts_of(root: Path) -> list[PartDefinition]:
+    """The parts a run can be of; none while a part does not load, since what one of them has
+    is then not known."""
+    from testerkit.store import scan_parts
+
+    scan = scan_parts(project_root=root)
+    return [] if scan.problems else scan.items
+
+
+def _unused_param_lines(
+    sequence: SequenceConfig, file: Path, profile: ProfileConfig | None, profile_name: str
+) -> list[str]:
+    """The warnings a run of the sequence gives for params that nothing uses."""
+    from testerkit.execution.profile_steps import Layer
+    from testerkit.execution.sequence import unused_param_text, unused_params
+
+    if profile is not None and profile.sequence == file.stem:
+        try:
+            sequence, _ = Layer(profile, profile_name).top(sequence)
+        except ValueError:
+            pass  # reported on the profile
+    return [f"warning: {unused_param_text(name)}" for name in unused_params(sequence)]
+
+
+def _check_part(root: Path, file: Path) -> None:
+    """Each characteristic's pins are under the part's ``pins:``, as a run checks them."""
+    from testerkit.store import check_part_pins, load_part, scan_parts
+
+    part = load_part(file)
+    scan = scan_parts(project_root=root)
+    if scan.problems or any(other.base == part.id for other in scan.items):
+        return  # its pins may be only the common ones
+    check_part_pins(part, file)
 
 
 def _check_fixture_fits(root: Path, file: Path, selectable) -> None:
@@ -636,11 +737,9 @@ def _test_loader(root, import_step_test, code_layers):
 def _check_default_profile(root, project_errors):
     """``default_profile`` in ``testerkit.yaml`` names a profile file."""
     from testerkit.execution.profiles import ProfileError, resolve_active_profile
-    from testerkit.store import load_project_config
 
-    try:
-        project = load_project_config(root)
-    except ValueError:
+    project = _project_config(root)
+    if project is None:
         return  # the project file itself does not load; validating testerkit.yaml reports that
     try:
         resolve_active_profile(project.default_profile, project)
@@ -677,10 +776,10 @@ def _fixture_connections(root: Path) -> set[str] | None:
 
 def _check_default_sequence(root, project_errors):
     """``default_sequence`` in ``testerkit.yaml`` names a sequence file that exists."""
-    from testerkit.store import load_project_config
+    from testerkit.store import load_project_file
 
     try:
-        default = load_project_config(root).default_sequence
+        default = load_project_file(root).default_sequence
     except ValueError:
         return  # the project file itself does not load; validating testerkit.yaml reports that
     if not default:

@@ -52,7 +52,14 @@ ERROR: phase 'development': the run does not start:
   - --uut-serials names no serial for site right. Fix: add one for every site
 ```
 
-**Type `--uut-serials` for each run.** If it is in `addopts`, pytest's setting for default options, the runs are saved without serial numbers, even if you also type them. The `pytest.ini` of the [`12-parallel-sites` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/12-parallel-sites) has it there: take it out before you copy the file.
+Each site tests its own board, so the same serial for two sites stops the start too:
+
+```text
+ERROR: phase 'development': the run does not start:
+  - sites left and right are both given the serial 'SN001'; each site tests its own unit. Fix: correct --uut-serials
+```
+
+Serials in `addopts`, pytest's setting for default options, are saved like typed ones, and typed ones replace them. The `pytest.ini` of the [`12-parallel-sites` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/12-parallel-sites) has made-up serials there: take them out before you copy the file, or every board is saved with them.
 
 ## Run
 

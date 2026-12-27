@@ -223,6 +223,29 @@ def _build_spec_ref(char: PartCharacteristic, conditions: dict[str, Any]) -> str
     return base_ref
 
 
+def callable_path(callable_str: str) -> tuple[str, str] | None:
+    """The module and function of a ``callable:`` that names one; ``None`` for inline Python."""
+    is_inline = any(
+        marker in callable_str
+        for marker in ("\n", "Limit(", "return ", "if ", " = ", " + ", " - ", " * ", " / ")
+    )
+    if is_inline or "." not in callable_str:
+        return None
+    module_path, func_name = callable_str.rsplit(".", 1)
+    return module_path, func_name
+
+
+def missing_function_error(callable_str: str, field: str | None = None) -> ConfigError:
+    """A ``callable:`` whose module has no such function, as a run and ``validate`` say it."""
+    module_path, _, func_name = callable_str.rpartition(".")
+    return ConfigError(
+        field=field,
+        problem=f"limit callable {callable_str!r}: module {module_path!r} has no "
+        f"function {func_name!r}",
+        fix="write the name of a function in that module under `callable:`",
+    )
+
+
 def evaluate_callable_limit(callable_str: str, context: Any) -> Limit:
     """Evaluate a ``callable:`` limit against the active harness context.
 
@@ -234,13 +257,13 @@ def evaluate_callable_limit(callable_str: str, context: Any) -> Limit:
         Inline code runs through ``eval`` / ``exec``. Only use it with trusted
         config written by the test engineer.
     """
-    is_inline = any(
-        marker in callable_str
-        for marker in ("\n", "Limit(", "return ", "if ", " = ", " + ", " - ", " * ", " / ")
-    )
-    if not is_inline and "." in callable_str:
-        module_path, func_name = callable_str.rsplit(".", 1)
-        return getattr(importlib.import_module(module_path), func_name)(context)
+    path = callable_path(callable_str)
+    if path is not None:
+        module_path, func_name = path
+        function = getattr(importlib.import_module(module_path), func_name, None)
+        if function is None:
+            raise missing_function_error(callable_str)
+        return function(context)
 
     namespace: dict[str, Any] = {"Limit": Limit, "ctx": context, **context.params}
     if "\n" in callable_str or callable_str.strip().startswith("if "):

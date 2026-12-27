@@ -252,10 +252,14 @@ def reset_project_root(token: Token[Path | None]) -> None:
 
 
 def find_project_root(start: Path) -> Path | None:
-    """The nearest folder at or above *start* that holds a ``testerkit.yaml``."""
+    """The nearest folder at or above *start* that holds a ``testerkit.yaml`` which is not
+    inside a kind folder."""
+    from testerkit.store import is_misplaced_project_file  # store imports the models
+
     start = start.resolve()
     for folder in (start, *start.parents):
-        if pending.is_file(folder / "testerkit.yaml"):
+        path = folder / "testerkit.yaml"
+        if pending.is_file(path) and not is_misplaced_project_file(path):
             return folder
     return None
 

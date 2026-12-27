@@ -170,6 +170,7 @@ from testerkit.execution.sequence import (
     unfilled_arguments,
     unknown_sweep,
     unmet_requirement,
+    unused_param_text,
     unused_params,
 )
 from testerkit.execution.sidecar import check_limit_names
@@ -181,6 +182,7 @@ from testerkit.execution.step_timeout import (
     step_timeout,
     stop_step_timeout,
 )
+from testerkit.execution.uut_provider import CLIUUTProvider, UUTProviderError
 from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import LimitFailure, exception_message
 from testerkit.instruments.loader import check_identical_models_are_pinned
@@ -354,6 +356,7 @@ from testerkit.pytest_plugin.vscode import report_final_attempts
 from testerkit.store import (
     check_definition_ids,
     check_fixture_fit,
+    check_part_pins,
     fixture_parts_to_check,
     load_fixture,
     load_part,
@@ -1202,6 +1205,8 @@ def _resolve_identity(config: pytest.Config) -> None:
                     fill_operator(config)
             if select_part(config) is None and (choice := resolve_part_choice(config)):
                 add_selection_line("part", choice[0].stem, choice[1])
+            if selected := select_part(config):
+                check_part_pins(load_part(selected[0]), selected[0])
             _check_station_wiring(config)
             if ask_now:
                 _ask_inputs(config, later, merge=True)
@@ -1398,7 +1403,10 @@ def _resolve_unit_serial(
     # A serial of only spaces is none, as a typed one is.
     flag = (config.getoption("--uut-serial") or "").strip() or None
     config.option.uut_serial = flag
-    if config.getoption("--uut-serials"):
+    # --uut-serials is for the process that starts the sites. A site, and a --site run, have
+    # their own serial, whatever addopts holds.
+    one_site = is_worker_mode() or config.getoption("--site")
+    if config.getoption("--uut-serials") and not one_site:
         return
     given = flag or os.environ.get("TESTERKIT_UUT_SERIAL", "").strip() or None
 
@@ -1436,6 +1444,10 @@ def _resolve_unit_serial(
             serials.append(f"{site.site_index}={choice.serial}")
         if serials:
             config.option.uut_serials = ",".join(serials)
+            try:
+                CLIUUTProvider.parse_serials(config.option.uut_serials, sites)
+            except UUTProviderError as exc:
+                raise ConfigError(problem=str(exc), fix="give each site its own serial") from exc
         return
 
     choice = resolve_serial(
@@ -5517,6 +5529,7 @@ class SequenceFile(pytest.File):
             profile_roles = [dict(profile.roles)] if profile is not None and profile.roles else []
             # What the sequence and the profile say about each step's skip (Y218 (60)).
             skip_by_path = skip_choices(profile_name, profile, sequence, self.path, load_called)
+            self._skip_by_path = skip_by_path
             with self._blaming():
                 check_declared_roles(
                     sequence,
@@ -5625,7 +5638,7 @@ class SequenceFile(pytest.File):
             raise pytest.UsageError(str(exc)) from exc
         for name in unused_params(sequence):
             warnings.warn(
-                f"{self.path}: param `{name}` is declared but no step uses it",
+                f"{self.path}: {unused_param_text(name)}",
                 ConfigWarning,
                 stacklevel=1,
             )
@@ -6076,6 +6089,7 @@ class SequenceFile(pytest.File):
             replaced,
             self._run_parts,
             fixture_arguments(func),
+            self._skip_by_path.get(path or step.name),
         )
         params = resolve_step_params(
             step, sequence, func, effective.params, self.path, pass_row, effective.replaced, rows
