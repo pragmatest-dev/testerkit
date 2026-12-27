@@ -61,6 +61,14 @@ Not built yet: #89.*
 **Y164 – A one-sided check on a part's spec uses the matching edge.** `LE` on 3.3 V ±2 % checks
 ≤ 3.366 V.
 
+**Y306 – When two units meet, TesterKit converts if only the prefix differs (mA and uA) and refuses
+everything else (V and A).** It converts exactly, in decimals, and converts the limit to the reading's
+unit; the reading is saved as the test gave it, also when the units don't fit. A side without a unit takes
+the other's. The unit in the `verify` call stays the reading's unit when a file replaces the limit (Y289).
+If the call states none and the limits for it state two different units, it is an error. *Why:* comparing
+the bare numbers passes 60 mV on a limit of 50 mV, and refusing what can be calculated exactly would stop
+good tests. *Says for readings what Y25 said for conditions. Not built yet: #88, #91, #99, #265.*
+
 **Y72 – An unknown unit in a file is an error at load,** never during the run.
 
 **Y266 – An editor suggests the names a test measures,** read from its code (a name written directly in
@@ -81,6 +89,10 @@ change a verdict. *Replaces "first match wins" in Y23.*
 
 **Y23 – No band fits: an error,** never "no limit". A top-level value is the fallback when one is
 written. *Why:* a gap in the spec must not pass a unit.
+
+**Y307 – A band that states one end keeps the other from the values above it, also when that end follows
+from a nominal and a tolerance.** With 3.3 V ±1 % above, a band with only `high: 3.5` accepts 3.267 to 3.5 V.
+*Why:* a band states only what differs (Y23), and a lost end passes a dead rail. *Not built yet: #90.*
 
 **Y168, Y22 – Condition names are free and must match exactly.** No built-in list and no synonyms;
 a name that nothing supplies is an error. *Why:* TesterKit cannot know everyone's names, but a
