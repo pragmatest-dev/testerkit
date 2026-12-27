@@ -78,6 +78,13 @@ changes how the wire is found, not the line that measures. An exception to Y49, 
 test code for later: it breaks tests, so it comes before 0.8.0. The five forms, for teaching:
 [ways to reach an instrument](../teaching/ways-to-reach-an-instrument.md). *Not built yet: #101.*
 
+**Y295 – A reading names its connection with `connection=`,** in `verify` and `measure`:
+`verify("v_out", reading, connection=vout)`. It is then saved with the pin, instrument and channel, as in a
+loop. It is optional; without it, a reading outside a loop is saved without a pin. In a loop, the loop's
+connection is used unless the call names another. *Why:* the call gets only a number, and taking the
+connection looked up last would save the wrong pin as soon as a test looks up two. *Completes Y293.
+Not built yet: #101.*
+
 **Y123 – A wiring check is an ordinary step.** *Why (owner):* "anyone can write a step and not rely on
 magic".
 
