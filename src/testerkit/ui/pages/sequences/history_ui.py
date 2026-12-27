@@ -268,10 +268,15 @@ def _number_text(value: float) -> str:
     return str(plain(float(f"{value:.6g}")))
 
 
+def _last(found: readings.Judged) -> str:
+    """``the last unit``, ``the last 5 units``."""
+    n = len(found.units)
+    return "the last unit" if n == 1 else f"the last {count_text(n, 'unit')}"
+
+
 def _range_line(found: readings.Judged) -> str:
     low, high = _number_text(min(found.marks)), _number_text(max(found.marks))
-    units = count_text(len(found.units), "unit")
-    return f"{low} to {high} {unit_text(found.unit)}".strip() + f" in the last {units}."
+    return f"{low} to {high} {unit_text(found.unit)}".strip() + f" in {_last(found)}."
 
 
 def _unjudged_line(found: readings.Judged) -> str:
@@ -293,8 +298,12 @@ def _against_sequence(found: readings.Judged, failing: int) -> str:
 
 def _would(found: readings.Judged) -> None:
     failing = sum(not u.passes for u in found.units)
-    units = count_text(len(found.units), "unit")
+    one = len(found.units) == 1
     if failing:
-        el("b", "tk-failing", f"Would fail {failing} of the last {units}")
+        el(
+            "b",
+            "tk-failing",
+            f"Would fail {_last(found) if one else f'{failing} of {_last(found)}'}",
+        )
     else:
-        el("b", "", f"Would pass all of the last {units}")
+        el("b", "", f"Would pass {'' if one else 'all of '}{_last(found)}")

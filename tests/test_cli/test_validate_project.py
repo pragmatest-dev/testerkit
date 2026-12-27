@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import click
+import pytest
 from click.testing import CliRunner
 
 import testerkit
@@ -526,3 +527,37 @@ def test_a_fixture_for_another_station_is_not_checked_against_this_one(tmp_path,
     code, output = _validate(tmp_path, monkeypatch)
 
     assert code == 0, output
+
+
+@pytest.mark.parametrize(
+    ("files", "failing", "said"),
+    [
+        (
+            {"testerkit.yaml": "name: demo\ndefault_profile: nothere\n"},
+            "testerkit.yaml",
+            "Unknown --test-profile='nothere'",
+        ),
+        (
+            {"profiles/p.yaml": "sequence: rail\nsteps:\n  rail: {roles: {zz: dmm}}\n"},
+            "profiles/p.yaml",
+            "does not request the role `zz`",
+        ),
+        (
+            {"profiles/p.yaml": "sequence: rail\nsteps:\n  rail: {connections: [nowhere]}\n"},
+            "profiles/p.yaml",
+            "Fixture connection 'nowhere' not found in fixture config.",
+        ),
+    ],
+)
+def test_validate_finds_what_stops_a_run(tmp_path, monkeypatch, files, failing, said):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "t.py", "def test_rail():\n    pass\n")
+    _write(tmp_path, "sequences/rail.yaml", "steps:\n  - name: rail\n    test: t.py::test_rail\n")
+    for name, text in files.items():
+        _write(tmp_path, name, text)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1, output
+    assert _fails(output) == [failing]
+    assert said in output

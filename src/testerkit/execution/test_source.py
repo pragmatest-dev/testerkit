@@ -24,7 +24,7 @@ from typing import Any, Literal, NamedTuple
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
-from testerkit.execution.sequence import CodeLayers
+from testerkit.execution.sequence import UNREAD_MARK, CodeLayers
 from testerkit.models.sequence import CodeStep
 
 __all__ = [
@@ -45,6 +45,9 @@ __all__ = [
 FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 Kind = inspect.Parameter
 
+# Markers the run reads off the test's item, and ``skip``. A check needs none of them, so a
+# computed one leaves the rest of the test read.
+_ITEM_MARKS = frozenset({"testerkit_retry", "testerkit_mocks", "testerkit_connections", "skip"})
 # The markers that carry a step's configuration; the others change nothing a check reads.
 _CONFIG_MARKS = frozenset(
     {
@@ -54,6 +57,7 @@ _CONFIG_MARKS = frozenset(
         "testerkit_sweeps",
         "testerkit_characteristics",
         "parametrize",
+        *_ITEM_MARKS,
     }
 )
 _METHOD_DECORATORS = frozenset({"staticmethod", "classmethod"})
@@ -206,6 +210,8 @@ class _Marks:
                     return [], False
                 kwargs[keyword.arg] = self.value(keyword.value)
         except (ValueError, TypeError, SyntaxError):
+            if name in _ITEM_MARKS:
+                return [getattr(pytest.mark, name).with_args(UNREAD_MARK).mark], True
             # Characteristics built in code change no check: the rest of the test still reads.
             return [], name == "testerkit_characteristics"
         return [getattr(pytest.mark, name).with_args(*args, **kwargs).mark], True

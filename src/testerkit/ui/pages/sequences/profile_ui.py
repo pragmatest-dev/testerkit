@@ -82,10 +82,10 @@ class ProfileView(HistoryPage):
 
     # -- the tabs ----------------------------------------------------------------
 
-    def read_tabs(self, files: dict[str, dict[str, Any]], content: dict[str, Any]) -> None:
+    def read_tabs(self, files: dict[str, dict[str, Any]], below: profile_layer.Below) -> None:
         """The profiles to offer. One that was offered before stays while its file does, so
         that a file that no longer loads keeps its tab and says why."""
-        found = {t.name: t for t in profile_layer.profile_tabs(self.ws, self.id, files, content)}
+        found = {t.name: t for t in profile_layer.profile_tabs(self.ws, self.id, files, below)}
         for name in self._seen - set(found):
             path, _ = store.definition_path("profile", name, self.root)
             if path.exists() and self.ws.current_id("profile", name) == name:
@@ -257,7 +257,10 @@ class ProfileView(HistoryPage):
 
     def changed_steps(self) -> set[str]:
         said = {c.step for c in self.sequence.changes if c.step and not c.note}
-        return said | set(self.sequence.laid.knock_on)
+        base = self.sequence.base
+        was = {} if base is None else base.knock_on
+        knocked = self.sequence.laid.knock_on
+        return said | {step for step, why in knocked.items() if was.get(step) != why}
 
     def layer_error(self) -> None:
         """In place of the rows of a profile that does not load."""

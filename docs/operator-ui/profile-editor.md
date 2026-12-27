@@ -22,6 +22,8 @@ Select a step. The panel has:
 
 A step that the sequence skips has **Run it in this profile**. You can't add, move, rename, replace or delete a step on a profile's tab.
 
+A field shows what a run does where the profile states nothing, also where the test's code gives it: a `testerkit_retry` marker reads **2 (test code)** under **Retry**. A value is written whenever the run would otherwise do something else, so **no** under **Retry** is written over the marker's retry.
+
 A value that a run would refuse is not taken, and the line under the list shows the run's message.
 
 ## Change the whole run
@@ -47,7 +49,7 @@ Where the profile's phase does not run with mock instruments or auto answers, a 
 
 **Compare**, at the right end of the tabs, puts every profile of the sequence side by side. It is shown for a sequence that has a profile.
 
-The first line is the whole run, then one line for each step. There is a column for the sequence and one for each profile. A blue cell says what that profile changes, **·** means it follows the sequence, and a step that no profile changes is grey. With more than six profiles, a blue cell has **●** in place of the words. On a narrow screen that starts with the fourth profile, and the sequence has no column. A profile whose file doesn't load says **does not load**.
+The first line is the whole run, then one line for each step. There is a column for the sequence and one for each profile. A blue cell says what that profile changes, **·** means it follows the sequence, and a step that no profile changes is grey. With more than six profiles, a blue cell has **●** in place of the words. On a narrow screen that starts with the fourth profile, the sequence has no column, and the columns of the profiles scroll sideways beside the step names. A profile whose file doesn't load says **does not load**.
 
 Select a step. The panel has what each place gives it:
 

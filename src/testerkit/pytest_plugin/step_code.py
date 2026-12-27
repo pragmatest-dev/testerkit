@@ -20,7 +20,7 @@ import pytest
 from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
-from testerkit.execution.sequence import CodeLayers
+from testerkit.execution.sequence import UNREAD_MARK, CodeLayers
 from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.test_config import (
     MeasurementLimitConfig,
@@ -156,8 +156,31 @@ def code_layers(marks: Iterable[pytest.Mark], test: str) -> CodeLayers:
             sweep_marks.append(mark)
         elif mark.name == "parametrize":
             layers.parametrize.append(parametrize_sweep(mark, test))
+        elif mark.name == "skip":
+            layers.skipped = True
+        elif mark.name in ("testerkit_retry", "testerkit_mocks", "testerkit_connections"):
+            _read_field(layers, mark)
     layers.sweeps = entries_from_marks(sweep_marks)
     return layers
+
+
+def _read_field(layers: CodeLayers, mark: pytest.Mark) -> None:
+    """Note what a marker that the run reads off the test's item gives. It is not checked
+    here: the run does that."""
+    name = mark.name.removeprefix("testerkit_")
+    if mark.args[:1] == (UNREAD_MARK,):
+        layers.unread.add(name)
+    elif name == "retry":
+        layers.stated[name] = dict(mark.kwargs)
+    elif name == "connections":
+        layers.stated[name] = mark.args[0] if mark.args else dict(mark.kwargs)
+    else:
+        try:
+            found = normalize_inline_list_payload(mark.name, mark.args, dict(mark.kwargs))
+        except ValueError:
+            layers.unread.add(name)
+            return
+        layers.stated[name] = [*layers.stated.get(name, []), *found]
 
 
 def marks_of(obj: Any) -> list[pytest.Mark]:

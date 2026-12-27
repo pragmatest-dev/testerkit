@@ -89,6 +89,7 @@ def check_profile_file(
     sequences: Mapping[Path, bool],
     project: ProjectConfig | None,
     on_file: Callable[[Path | None], None] = lambda _: None,
+    connections: set[str] | None = None,
 ) -> ProfileCheck:
     """The profile of *path*: what it names, and the sequence it lays itself over.
     *project* is ``None`` when the project's files do not load."""
@@ -97,7 +98,7 @@ def check_profile_file(
         found.errors += settings_problems(root, path, profile, project)
     if profile.sequence:
         of_sequence = _against_sequence(
-            root, path, profile, load_test, stations, sequences, on_file
+            root, path, profile, load_test, stations, sequences, on_file, connections
         )
         # An error that names no file is the profile's.
         found.errors += [
@@ -133,6 +134,7 @@ def _against_sequence(
     stations: list[tuple[StationDefinition, list[str]]],
     sequences: Mapping[Path, bool],
     on_file: Callable[[Path | None], None],
+    connections: set[str] | None,
 ) -> ProfileCheck:
     """The profile of *path*, held to the sequence it names. *sequences* says of each
     sequence file of this validation, by its real path, whether it failed."""
@@ -167,6 +169,7 @@ def _against_sequence(
             roles,
             station.id if station is not None else "",
             parts=parts,
+            connections=connections,
         )
         counted: list[StepVectors] = []
         warned: list[StepWarning] = []

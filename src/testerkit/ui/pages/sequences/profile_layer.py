@@ -8,17 +8,20 @@ both alike.
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
+from functools import cached_property, partial
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from testerkit import store
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Workspace
-from testerkit.execution.profile_steps import Layer, skip_choices, skip_effects
-from testerkit.execution.sequence import load_called
-from testerkit.models.project import ProfileConfig
-from testerkit.models.sequence import SequenceConfig
+from testerkit.execution.profile_steps import Layer, override_step, skip_choices, skip_effects
+from testerkit.execution.sequence import CodeLayers, in_force, load_called
+from testerkit.execution.test_source import source_loader
+from testerkit.models.project import ProfileConfig, ProfileStep
+from testerkit.models.sequence import SequenceConfig, SequenceStep, Step
 from testerkit.ui.editor.project import folder_contents
 from testerkit.ui.editor.values import as_list, as_map
 
@@ -27,6 +30,9 @@ BY_NAME = ("limits", "params", "prompts", "auto_answers", "roles")
 SECTIONS = ("setup", "steps", "main", "cleanup")
 DEFAULTS = {"on_fail": "continue", "on_error": "stop"}
 _CASCADE = ("on_fail", "on_error", "timeout_seconds")
+# the fields of an entry that are judged by what a run gets of them
+_RUN_FIELDS = (*BY_NAME, "sweeps", "mocks", "retry", "characteristics", "connections", "marks")
+_STEP: TypeAdapter[Step] = TypeAdapter(Step)
 
 
 class ProfileTab(BaseModel):
@@ -99,62 +105,157 @@ def _nothing(value: Any) -> Any:
     return None if value in ("", [], {}) else value
 
 
-def _retried(retry: Any) -> Any:
-    """``retry``, or nothing when it tries no step again."""
-    return retry if as_map(retry).get("max_retries") else None
+def alike(one: Any, other: Any) -> bool:
+    """Equal and written alike: ``1``, ``1.0`` and ``true`` are three values."""
+    return _canon(one) == _canon(other)
+
+
+def _canon(value: Any) -> str:
+    def plain(value: Any) -> Any:
+        if isinstance(value, BaseModel):
+            value = value.model_dump(mode="json", exclude_defaults=True, exclude_none=True)
+        if isinstance(value, dict):
+            return sorted((str(k), plain(v)) for k, v in value.items())
+        return [plain(v) for v in value] if isinstance(value, list | tuple) else value
+
+    return repr(plain(value))
+
+
+def code_of(load: Callable[..., Any], step: dict[str, Any]) -> CodeLayers:
+    """What the markers of the step's test carry."""
+    target = str(step.get("test") or step.get("action") or "")
+    if not target:
+        return CodeLayers()
+    try:
+        _, code = load(SequenceStep.model_validate({"name": "step", "test": target}))
+    except (ConfigError, LookupError, ValueError):
+        return CodeLayers()  # the check says what is wrong
+    return code
+
+
+class Below:
+    """What a profile lies on: a sequence file's content, and the markers of its tests."""
+
+    def __init__(
+        self, content: dict[str, Any], code: Callable[[dict[str, Any]], CodeLayers]
+    ) -> None:
+        self.content = content
+        self.steps = steps_by_name(content)
+        self._code = code
+        self._made: dict[str, tuple[Step, CodeLayers] | None] = {}
+
+    @cached_property
+    def top(self) -> SequenceConfig | None:
+        """The sequence's defaults, without its steps."""
+        held = {k: v for k, v in self.content.items() if k not in SECTIONS}
+        try:
+            return SequenceConfig.model_validate({**held, "id": "below"})
+        except (ConfigError, ValueError):
+            return None
+
+    def step(self, name: str) -> tuple[Step, CodeLayers] | None:
+        """The step as a run reads it, and its test's markers; ``None`` when it does not read."""
+        if name not in self._made:
+            held = self.steps[name]
+            try:
+                self._made[name] = _STEP.validate_python(held), self._code(held)
+            except (ConfigError, ValueError):
+                self._made[name] = None
+        return self._made[name]
 
 
 def is_same(
-    content: dict[str, Any],
+    below: Below,
     written: dict[str, Any],
-    steps: dict[str, dict[str, Any]],
     step: str,
     field: str,
     name: str,
     stated: Any,
 ) -> bool:
-    """Whether taking the entry out of the profile leaves the run as it is: the sequence of
-    ``content`` has the same. ``steps`` is :func:`steps_by_name` of it. A step inside a
-    called sequence is never the same, as its file is not looked at."""
-    held = content if not step else steps.get(step)
+    """Whether a run does the same without the entry ``stated`` of the profile ``written``. A
+    step inside a called sequence is never the same, as its file is not looked at."""
+    content = below.content
+    held = content if not step else below.steps.get(step)
     if held is None or field == "roles" and not step:
         return False
+    if step and field in _RUN_FIELDS:
+        return _runs_alike(below, written, step, field, name, stated)
     if name:
         found = as_map(held.get(field))
-        return name in found and found[name] == stated
+        return name in found and alike(found[name], stated)
     if step and field in _CASCADE:
         # the step's own setting, else the profile's for the whole run, else the sequence's
         above = written.get(field, content.get(field, DEFAULTS.get(field)))
         return stated == held.get(field, above)
     if field in _CASCADE:
         return stated == content.get(field, DEFAULTS.get(field))
-    if step and field == "retry":
-        return _retried(stated) == _retried(held.get(field, content.get(field)))
     if field == "skip":
-        return (stated or None) == (held.get(field) or None)
+        found = below.step(step)
+        lifts = stated is False and (found is None or found[1].skipped)
+        return not lifts and (stated or None) == (held.get(field) or None)
     return _nothing(stated) == _nothing(held.get(field))
 
 
-def count(written: dict[str, Any], content: dict[str, Any]) -> int:
-    """The changes a profile makes to the sequence of ``content``."""
-    steps = steps_by_name(content)
-    return sum(not is_same(content, written, steps, *entry) for entry in entries(written))
+def _runs_alike(
+    below: Below, written: dict[str, Any], step: str, field: str, name: str, stated: Any
+) -> bool:
+    """:func:`is_same` for what the test's code can give too."""
+    found = below.step(step)
+    if found is None or below.top is None:
+        return False
+    model, code = found
+    entry = dict(as_map(as_map(written.get("steps")).get(step)))
+    without = dict(entry)
+    if name:
+        rest = {n: v for n, v in as_map(entry.get(field)).items() if n != name}
+        entry[field] = {**rest, name: stated}
+        without[field] = rest
+        if not rest:
+            del without[field]
+    else:
+        entry[field] = stated
+        without.pop(field, None)
+    try:
+        runs = [
+            in_force(
+                below.top,
+                override_step(model, ProfileStep.model_validate(layer), key=step),
+                code,
+            )
+            for layer in (entry, without)
+        ]
+    except (ConfigError, ValueError):
+        return False
+    if not alike(*runs):
+        return False
+    if not code.partial and field not in code.unread:
+        return True
+    # a marker that was not read may give another value, unless the sequence states one
+    above = [below.steps[step], below.content]
+    return any(name in as_map(p.get(field)) if name else field in p for p in above)
+
+
+def count(written: dict[str, Any], below: Below) -> int:
+    """The changes a profile makes to the sequence of ``below``."""
+    return sum(not is_same(below, written, *entry) for entry in entries(written))
 
 
 def profile_tabs(
     ws: Workspace,
     sequence_id: str,
     files: dict[str, dict[str, Any]] | None = None,
-    content: dict[str, Any] | None = None,
+    below: Below | None = None,
 ) -> list[ProfileTab]:
     """The profiles whose file names the sequence, by name. A file that cannot be parsed
-    names nothing. ``files`` and ``content`` are what the profiles and the sequence state,
-    for a caller that has read them."""
+    names nothing. ``files`` and ``below`` are what the profiles and the sequence state, for a
+    caller that has read them."""
     default = default_name(ws)
     files = written_profiles(ws) if files is None else files
-    content = ws.content("sequence", sequence_id) if content is None else content
+    if below is None:
+        load = source_loader(ws.root)
+        below = Below(ws.content("sequence", sequence_id), partial(code_of, load))
     return [
-        ProfileTab(name=name, count=count(written, content), default=name == default)
+        ProfileTab(name=name, count=count(written, below), default=name == default)
         for name, written in sorted(files.items())
         if written.get("sequence") == sequence_id
     ]
@@ -163,7 +264,7 @@ def profile_tabs(
 def _over(raw: Any, was: Any, now: Any) -> Any:
     """``raw``, what a file states, with what differs between ``was`` and ``now``, the same
     two read as models. What does not differ stays as the file writes it."""
-    if was == now:
+    if alike(was, now):
         return raw
     if not (isinstance(raw, dict) and isinstance(was, dict) and isinstance(now, dict)):
         return now
@@ -173,7 +274,7 @@ def _over(raw: Any, was: Any, now: Any) -> Any:
             made[key] = _over(value, was.get(key), now[key]) if key in was else now[key]
         elif key not in was:  # the models write it another way
             made[key] = value
-    made |= {key: v for key, v in now.items() if key not in raw and was.get(key, ...) != v}
+    made |= {key: v for key, v in now.items() if key not in raw and not alike(was.get(key, ...), v)}
     return made
 
 
@@ -207,7 +308,7 @@ def lay(
             said = f"{where}{exc.problem.rstrip('.')}. {exc.fix or ''}".strip()
             return Laid(written=written, error=said)
     made = copy.copy(content)
-    if top.params != sequence.params:
+    if not alike(top.params, sequence.params):
         was, now = _dump(sequence).get("params"), _dump(top).get("params")
         made["params"] = _over(content.get("params") or {}, was or {}, now)
     for word in SECTIONS:

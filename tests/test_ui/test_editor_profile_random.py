@@ -168,7 +168,10 @@ def _every_kind(root: Path) -> Workspace:
             "tests/test_board.py": _KINDS_TESTS,
             "parts/buck.yaml": _PART,
             "sequences/rail.yaml": _KINDS,
-            "profiles/p.yaml": "# mine\nsequence: rail\nsteps:\n  plain: {description: x}  # it\n",
+            "profiles/p.yaml": (
+                "# mine\nsequence: rail\nsteps:\n  plain: {description: x}  # it\n"
+                "  generated: {params: {vin: 9}}\n"
+            ),
         },
     )
 
@@ -230,6 +233,10 @@ def _same_as_layer(ws: Workspace, shown: data.Sequence, profile: str) -> None:
         path = store.definition_path("profile", profile, ws.root)[0]
         written = store.load_sequence(store.definition_path("sequence", "rail", ws.root)[0])
         top = Layer(store.load_profile(path), profile).top(written).sequence
+    for step, entry in (ws.content("profile", profile).get("steps") or {}).items():
+        swept = {name for layer in entry.get("sweeps") or [] for name in layer}
+        both = swept & set(entry.get("params") or {})
+        assert not both, f"{step}: {both} is a value and swept\n{ws.text('profile', profile)}"
     for step in top.all_steps:
         given = {**top.limits, **getattr(step, "limits", {})}
         for name, layers in shown.layers_of.get(step.name, {}).items():

@@ -251,6 +251,13 @@ def test_stopping_the_only_sweep_ends_it_in_the_profile(tmp_path: Path) -> None:
     assert _text(ws) == MINE and _vectors(ws, "swept") == 2
 
 
+def test_a_value_of_the_profile_stays_out_of_the_loops_an_edit_writes(tmp_path: Path) -> None:
+    ws = board(tmp_path, MINE + "steps:\n  swept: {params: {vin: 9}}\n")
+    _edit(ws).sweep_list("swept", "load", "1, 2, 3")
+    entry = ws.content("profile", "p")["steps"]["swept"]
+    assert entry == {"params": {"vin": 9}, "sweeps": [{"load": [1, 2, 3]}]}
+
+
 def test_a_new_sweep_takes_the_profile_value_of_the_name(tmp_path: Path) -> None:
     ws = board(tmp_path, MINE + "steps:\n  rail: {params: {vin: 9}}\n")
     _edit(ws).sweep_add("rail", "vin")

@@ -256,7 +256,9 @@ def _validate_project(
 
     if scanning:
         _check_default_sequence(root, project_errors)
+        _check_default_profile(root, project_errors)
     stations = _selectable_stations(root)
+    connections = _fixture_connections(root)
     templates = _station_template_files(root)
 
     report = ValidationReport()
@@ -301,6 +303,7 @@ def _validate_project(
                         given,
                         warned,
                         _limits_of_profile(profile, f.stem),
+                        connections=connections,
                     )
                     warnings = list(dict.fromkeys([*warnings, *warned]))
                     # One station's preview stands for all; a warning of any of them counts.
@@ -322,6 +325,7 @@ def _validate_project(
                     [(station, chain) for _, station, chain in stations],
                     sequences_failed,
                     project,
+                    connections=connections,
                 )
                 if kept is None:
                     of_profile = check()
@@ -562,7 +566,7 @@ def run_profile(root: Path) -> tuple[str, ProfileConfig | None]:
             resolve_default_profile(None, False, project), project
         )
     except ProfileError:
-        return "", None  # a `default_profile` naming no profile is the project file's to report
+        return "", None  # reported on testerkit.yaml
     return (name or ""), profile
 
 
@@ -620,6 +624,48 @@ def _test_loader(root, import_step_test, code_layers):
         return func, code
 
     return load
+
+
+def _check_default_profile(root, project_errors):
+    """``default_profile`` in ``testerkit.yaml`` names a profile file."""
+    from testerkit.execution.profiles import ProfileError, resolve_active_profile
+    from testerkit.store import load_project_config
+
+    try:
+        project = load_project_config(root)
+    except ValueError:
+        return  # the project file itself does not load; validating testerkit.yaml reports that
+    try:
+        resolve_active_profile(project.default_profile, project)
+    except ProfileError as exc:
+        name = project.default_profile
+        if any(p.stem == name for p in pending.rglob(root / "profiles", "*.yaml")):
+            return  # its own file says why it does not load
+        error = ConfigError(
+            file=root / "testerkit.yaml",
+            field="default_profile",
+            problem=str(exc),
+            fix=f"name an existing profile, add profiles/{name}.yaml or remove `default_profile:`",
+        )
+        project_errors.setdefault((root / "testerkit.yaml").resolve(), []).append(error)
+
+
+def _fixture_connections(root: Path) -> set[str] | None:
+    """The names the fixtures give a connection; ``None`` when one of them does not load."""
+    from testerkit.store import scan_fixtures
+
+    scan = scan_fixtures(project_root=root)
+    if scan.problems:
+        return None
+    try:
+        return {
+            name
+            for fixture in scan.items
+            for site in range(len(fixture.sites) or 1)
+            for name in fixture.site_connections(site)
+        }
+    except ConfigError:
+        return None
 
 
 def _check_default_sequence(root, project_errors):

@@ -22,11 +22,13 @@ from testerkit.analysis.measured_names import names_in_code
 from testerkit.cli.validate_profiles import NOT_COUNTED
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Edit, RenameKey, Workspace
+from testerkit.execution.profile_steps import skip_effects
 from testerkit.execution.sequence import (
     CodeLayers,
     StepVectors,
     StepWarning,
     is_output_ref,
+    load_called,
 )
 from testerkit.execution.test_source import (
     TestFunction,
@@ -93,6 +95,8 @@ _SAID = {
     "test_phase": "phase",
     "auto_confirm": "auto answers",
 }
+TEST_CODE = "test code"
+"""The source of a value that a marker of the test gives."""
 SKIPPED = "Skipped for now"
 """The reason a skip of the bar of picked steps writes."""
 # what a call step may hold, besides its name
@@ -264,19 +268,25 @@ class Sequence:
         content: dict[str, Any] | None = None,
         files: dict[str, dict[str, Any]] | None = None,
         base: Sequence | None = None,
+        alone: bool = False,
     ) -> None:
         """``base`` is the sequence itself where the caller has read it, for one of several
-        profiles."""
+        profiles. ``alone`` is the sequence as what a profile lies on: no other profile, the
+        default one included, gives it a value."""
         self.ws, self.id, self.project = workspace, id, project
+        self.alone = alone
         self.layer = layer
         self.base: Sequence | None = None
         self.laid = profile_layer.Laid()
         self._files = files
         """What the profiles state, when the caller has read them."""
         if layer:
-            self.base = base or Sequence(workspace, id, project, recorded=recorded, content=content)
+            self.base = base or Sequence(
+                workspace, id, project, recorded=recorded, content=content, alone=True
+            )
             self.laid = profile_layer.lay(workspace, id, layer, self.base.all, files)
         self.error = self.laid.error
+        self._default_problem = ""
         self.unwritten = unwritten or Unwritten()
         self.recorded = recorded or {}
         """Past results' names, by step."""
@@ -285,6 +295,7 @@ class Sequence:
             content = self.laid.content
         elif content is None:
             content = workspace.content("sequence", id)
+        self.knock_on = self.laid.knock_on if layer else self._knock_on(content)
         self.all: dict[str, Any] = content
         self.word = "main" if "main" in self.all else "steps"
         self._load = source_loader(workspace.root, read=project.source)
@@ -327,7 +338,15 @@ class Sequence:
     @cached_property
     def given_by(self) -> tuple[str, ProfileConfig | None]:
         """The profile whose values a run of what is shown gets."""
-        return (self.layer, self.laid.profile) if self.layer else self.default_profile
+        if self.layer:
+            return self.layer, self.laid.profile
+        return ("", None) if self.alone else self.default_profile
+
+    @property
+    def default_problem(self) -> str:
+        """Why the default profile cannot be read; empty when it can, or there is none."""
+        _ = self.default_profile  # reading it finds the problem
+        return self._default_problem
 
     @cached_property
     def default_profile(self) -> tuple[str, ProfileConfig | None]:
@@ -339,9 +358,28 @@ class Sequence:
             try:
                 path, _ = store.definition_path("profile", name, self.ws.root)
                 profile = store.load_profile(path)
-            except ConfigError:
+            except (OSError, ConfigError) as exc:
+                how = "does not exist" if isinstance(exc, OSError) else "does not load"
+                self._default_problem = (
+                    f"The default profile `{name}` {how}. It is set in testerkit.yaml "
+                    "as `default_profile`."
+                )
                 return name, None
         return name, profile if profile.sequence == self.id else None
+
+    def _knock_on(self, content: dict[str, Any]) -> dict[str, str]:
+        """By step path, why a run skips a step that states no skip."""
+        steps = [s for key in (*_SECTIONS, "steps") for s in as_list(content.get(key))]
+        if not any(as_map(s).get("requires") for s in steps):
+            return {}  # only `requires` passes a skip on: no need to load the file again
+        with self.ws.reading():
+            try:
+                path, _ = store.definition_path("sequence", self.id, self.ws.root)
+                sequence = store.load_sequence(path)
+                effects = skip_effects("", None, sequence, path, load_called)
+            except (OSError, ConfigError, ValueError):
+                return {}  # the check says what is wrong
+        return {step: knock.why for step, knock in effects.knock_on.items()}
 
     def at(self, field: str) -> str:
         """The step a problem is in, from its field; empty for the file."""
@@ -384,10 +422,28 @@ class Sequence:
             runs=runs,
             measures=found,
             no_limits=nothing,
-            chips=self._chips(name, step),
-            skipped=bool(step.get("skip")) or name in self.laid.knock_on,
+            chips=self._chips(name, step, code),
+            skipped=bool(step.get("skip"))
+            or name in self.knock_on
+            or self._skipped_in_code(name, step, code),
             loops=loops,
         )
+
+    def retry_of(self, step: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        """The retry a run gives the step, and whether the test's code is where it is from."""
+        for place in (step, self.all):
+            if "retry" in place:
+                return as_map(place["retry"]), False
+        found = as_map(self.layers(step).stated.get("retry"))
+        return found, bool(found)
+
+    def connections_of(self, step: dict[str, Any]) -> tuple[Any, bool]:
+        """The connections a run gives the step, and whether the test's code is where they are
+        from."""
+        if "connections" in step:
+            return step["connections"], False
+        found = self.layers(step).stated.get("connections")
+        return found, bool(found)
 
     def function(self, ref: str) -> TestFunction | None:
         """The function a step's ``test:`` or ``action:`` names, when its file shows it."""
@@ -404,22 +460,31 @@ class Sequence:
     def layers(self, step: dict[str, Any]) -> CodeLayers:
         """What the markers of the step's test carry."""
         target = str(step.get("test") or step.get("action") or "")
-        try:
-            loaded = SequenceStep.model_validate({"name": "step", "test": target})
-            _, code = self._load(loaded)
-        except (ConfigError, LookupError, ValueError):
-            return CodeLayers()  # the check says what is wrong
-        return code
+        if target not in self._code:
+            self._code[target] = profile_layer.code_of(self._load, step)
+        return self._code[target]
 
-    def _chips(self, name: str, step: dict[str, Any]) -> list[Chip]:
+    @cached_property
+    def below(self) -> profile_layer.Below:
+        """What a profile lies on, when this is the sequence itself."""
+        return profile_layer.Below(self.all, self.layers)
+
+    def _skipped_in_code(self, name: str, step: dict[str, Any], code: CodeLayers) -> bool:
+        """Whether the test's code skips the step: a stated ``skip`` replaces it, also ``false``."""
+        over = as_map(as_map(self.laid.written.get("steps")).get(name)) if self.layer else {}
+        return code.skipped and "skip" not in {**step, **over}
+
+    def _chips(self, name: str, step: dict[str, Any], code: CodeLayers) -> list[Chip]:
         """The marks of a step, the most important first."""
         found = []
         skip = step.get("skip")
-        if why := self.laid.knock_on.get(name):
+        if why := self.knock_on.get(name):
             needed = why.split("'")[1]
             found.append(Chip(key="skip", text=f"skipped with {needed}", title=why))
         elif skip and str(skip).strip():
             found.append(Chip(key="skip", text="skipped" if skip is True else f"skipped: {skip}"))
+        elif self._skipped_in_code(name, step, code):
+            found.append(Chip(key="skip", text="skipped", title=TEST_CODE))
         if "prompt" in step:
             kind = str(as_map(step.get("prompt")).get("prompt_type") or "confirm")
             found.append(Chip(key="prompt", text=kind))
@@ -439,9 +504,10 @@ class Sequence:
             found.append(Chip(key="params", text=f"{len(given)} params", title=", ".join(given)))
         else:
             found += [Chip(key="params", text=text) for text in given]
-        retries = as_map(step.get("retry")).get("max_retries")
-        if retries:
-            found.append(Chip(key="retry", text=f"retry {retries}×"))
+        retry, from_code = self.retry_of(step)
+        if retries := retry.get("max_retries"):
+            title = TEST_CODE if from_code else ""
+            found.append(Chip(key="retry", text=f"retry {retries}×", title=title))
         if step.get("on_fail") == "stop":
             found.append(Chip(key="on_fail", text="on fail stop"))
         if step.get("on_error") == "continue":
@@ -460,9 +526,7 @@ class Sequence:
         found = []
         for key, field, name, stated in profile_layer.entries(self.laid.written):
             step, _, inner = key.partition("/")
-            same = profile_layer.is_same(
-                base.all, self.laid.written, base.by_name, key, field, name, stated
-            )
+            same = profile_layer.is_same(base.below, self.laid.written, key, field, name, stated)
             if not key:
                 found.append(self._top_change(field, name, stated, same))
             elif inner:  # a step inside a called sequence, which has no row here
@@ -557,7 +621,7 @@ class Sequence:
             # one that stands for a param of the sequence, as the list of steps writes it
             return f"= {line.text}" if line.linked else line.said or line.text or line.default
         if field == "retry":
-            return str(as_map(held.get("retry")).get("max_retries") or "no")
+            return str(self.retry_of(held)[0].get("max_retries") or "no")
         if field in profile_layer.DEFAULTS:
             return str(held.get(field) or self.all.get(field) or profile_layer.DEFAULTS[field])
         if field == "skip":
@@ -581,9 +645,7 @@ class Sequence:
                 fields.add(field)
             elif where not in (step, ""):
                 continue
-            elif profile_layer.is_same(
-                self.all, written, self.by_name, where, field, entry, stated
-            ):
+            elif profile_layer.is_same(self.below, written, where, field, entry, stated):
                 continue
             elif where:
                 fields.add(field)
@@ -597,10 +659,6 @@ class Sequence:
         ordered = sorted(fields, key=lambda f: (order.index(f) if f in order else 9, f))
         words = ", ".join(_OWN.get(f) or _said(f) for f in ordered)
         return f"Own {words}: {name}"
-
-    @cached_property
-    def by_name(self) -> dict[str, dict[str, Any]]:
-        return profile_layer.steps_by_name(self.all)
 
     @cached_property
     def _default_written(self) -> tuple[str, dict[str, Any]]:
@@ -799,9 +857,12 @@ def layer_count(
     said = count_chip(count, loops=row.loops, pending=pending, broken=broken)
     if base_broken and row.loops:
         return Chip(key="count", text=NOT_COUNTED)
+    was = before and count_chip(base_count, loops=before.loops, pending=pending, broken=False)
+    if said is None and was and count is not None:
+        # a profile that takes the last loop away still changes the number
+        said = count_chip(count, loops=True, pending=pending, broken=broken)
     if said is None:
         return None
-    was = before and count_chip(base_count, loops=before.loops, pending=pending, broken=False)
     changed = was is not None and was[0] != said[0]
     return Chip(
         key="count",
@@ -817,13 +878,22 @@ def options(sequence: Sequence, name: str | None, key: str) -> tuple[str, dict[s
     own = sequence.all if name is None else sequence.steps[name]
     above: dict[str, Any] = {} if name is None else sequence.all
     if key == "retry":
+        from_code = False
+        if name is not None:
+            above = {"retry": above.get("retry")}
+            if "retry" not in sequence.all:
+                stated, from_code = sequence.retry_of(
+                    {k: v for k, v in own.items() if k != "retry"}
+                )
+                above = {"retry": stated}
         default = str(as_map(above.get("retry")).get("max_retries") or 0)
         written = as_map(own.get("retry"))
         value = str(written.get("max_retries", 0)) if "retry" in own and written else ""
         offered = {"0": "no", "1": "1", "2": "2", "3": "3"}
         if value and value not in offered:
             offered[value] = value
-        return value, {"": f"{offered.get(default, default)} (default)", **offered}
+        said = TEST_CODE if from_code else "default"
+        return value, {"": f"{offered.get(default, default)} ({said})", **offered}
     in_force = above.get(key) or profile_layer.DEFAULTS[key]
     offered = {"": f"{in_force} (default)", "continue": "continue", "stop": "stop"}
     if key not in own:
@@ -1334,7 +1404,8 @@ class Editor(SequenceSweepEdits, LimitEdits):
         for name in code:
             path, own = self._at(name)
             written = own.get("retry")
-            if value == "0" and not inherited:
+            coded = as_map(self.sequence.layers(own).stated.get("retry")).get("max_retries")
+            if value == "0" and not (inherited or coded):
                 if "retry" in own:
                     edits.append(self._remove((*path, "retry")))
             elif isinstance(written, dict):

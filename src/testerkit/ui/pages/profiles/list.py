@@ -4,6 +4,7 @@ from nicegui import ui
 
 from testerkit.api.config_lists import list_sequences_response
 from testerkit.store import scan_profiles
+from testerkit.ui.editor.values import count_text
 from testerkit.ui.pages.sequences.editor import open_new_profile
 from testerkit.ui.shared.components import (
     HeaderProblems,
@@ -63,7 +64,7 @@ def profiles_page(status: str = ""):
         page_header(
             "Profiles",
             icon="layers",
-            badge=f"{len(rows_data)} profiles",
+            badge=count_text(len(rows_data), "profile"),
             problems=HeaderProblems(
                 total=len(scan.problems),
                 active=problems_only,

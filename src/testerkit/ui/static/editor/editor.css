@@ -305,6 +305,9 @@ body.tk-editor .tk-chip.tk-short::after{content:attr(data-short);font-size:12px}
 body.tk-editor .tk-chip.tk-stale{opacity:.5}
 body.tk-editor .tk-steps .tk-cel.tk-col{display:flex;align-items:center;padding:0;line-height:normal}
 body.tk-editor .tk-steps .tk-cel .q-field{width:100%}
+/* a limit keeps its digits: little padding, and a sign where a number still goes on */
+body.tk-editor .tk-steps .tk-cel .tk-inp.tk-cell.tk-right .q-field__control{padding:0 2px}
+body.tk-editor .tk-steps .tk-cel .tk-inp.tk-right input{font-size:12.5px;text-overflow:ellipsis}
 body.tk-editor .tk-steps .tk-cel input[readonly]{color:var(--mute);text-overflow:ellipsis}
 body.tk-editor .tk-from-part,body.tk-editor .tk-from-part input,body.tk-editor .tk-from-part .tk-inp input:is(.q-field__native,[readonly]){color:var(--act)}
 body.tk-editor :is(.tk-from-test,.tk-from-sequence),body.tk-editor :is(.tk-from-test,.tk-from-sequence) input:not([readonly]){color:var(--mute);font-style:italic}
@@ -751,6 +754,14 @@ body.tk-editor .tk-chg s{display:block}
 
 /* every profile side by side: a row for each step, a column for each profile */
 body.tk-editor .tk-tab.tk-tabend{margin-left:auto}
+/* with many profiles, the sequence's tab and Compare stay in sight */
+@media (min-width:821px){
+  body.tk-editor .tk-tabs{padding-left:0;scroll-padding:0 100px}
+  body.tk-editor .tk-tabs>:first-child{margin-left:12px}
+  body.tk-editor .tk-tabs>.tk-tab:first-child{position:sticky;left:0;z-index:1;background:var(--sunk)}
+  body.tk-editor .tk-tabs>.tk-tab.tk-tabend{position:sticky;right:-12px;z-index:1;background:var(--sunk);border-left-color:var(--line2)}
+  body.tk-editor .tk-tabs>.tk-tab[aria-selected=true]:is(:first-child,.tk-tabend){background:var(--page)}
+}
 body.tk-editor .tk-frame:not(.tk-has-column) .tk-column{display:none}
 body.tk-editor .tk-cmp{width:100%}
 body.tk-editor .tk-cmp .tk-cr{display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(110px,1fr) repeat(var(--n),minmax(0,1fr));align-items:stretch;column-gap:0;min-height:30px;height:auto;padding:0;border-bottom:1px solid var(--line)}
@@ -792,5 +803,9 @@ body.tk-editor .tk-own-line .tk-lyr-who{color:var(--act)}
   body.tk-editor .tk-cmp.tk-gt3 :is(.tk-oc,.tk-cmp-head){padding:0 2px;justify-content:center}
   body.tk-editor .tk-cmp.tk-gt3 .tk-cmp-head{writing-mode:vertical-rl;rotate:180deg;height:90px}
   body.tk-editor .tk-cmp.tk-gt3 .tk-kh{height:96px}
+  /* many profiles: the step names stay, their columns scroll sideways */
+  body.tk-editor .tk-cmp.tk-gt3 .tk-cr{min-width:calc(150px + var(--n) * 24px)}
+  body.tk-editor .tk-cmp.tk-gt3 .tk-cr>:first-child{position:sticky;left:0;z-index:1;background:var(--page);align-self:stretch}
+  body.tk-editor .tk-cmp.tk-gt3 .tk-cmp-sec{position:sticky;left:0;width:max-content}
   body.tk-editor .tk-lyr{min-height:32px;grid-template-columns:90px minmax(0,1fr) minmax(70px,auto) 66px;column-gap:6px}
 }

@@ -11,7 +11,6 @@ from testerkit import store
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Edit, RemoveValue, SetValue, Workspace
 from testerkit.models.project import DEVELOPMENT
-from testerkit.models.test_config import MeasurementLimitConfig
 from testerkit.ui.editor.changes import FileEditor
 from testerkit.ui.editor.sweeps import Layers, SweepPlace
 from testerkit.ui.editor.values import Refused, as_map
@@ -106,15 +105,7 @@ class ProfileEditor(data.Editor):
         return ("steps", step), self._entry_of(step)
 
     def _as_below(self, step: str, name: str, entry: Any) -> bool:
-        base = self.sequence.base
-        assert base is not None
-        layers = base.layers_of.get(step, {}).get(name)
-        if not layers:
-            return False
-        raw = layers[-1][1]
-        if isinstance(raw, MeasurementLimitConfig):
-            raw = raw.model_dump(mode="json", exclude_unset=True)
-        return entry == raw
+        return self._follows(step, "limits", name, entry)
 
     def sweep_place(self, item: str | None) -> SweepPlace:
         """Where the profile's loops of a step are. While it states none, the sequence's hold,
@@ -184,8 +175,13 @@ class ProfileEditor(data.Editor):
         entry = self._entry_of(step)
         layers = _without(entry["sweeps"], {name: None})
         below = _without(sweeps.place(base, step).layers, {**as_map(entry.get("params")), name: 0})
+        # judged beside the loops the entry is left with
+        left = {k: v for k, v in entry.items() if k != "sweeps"}
+        if layers != below:
+            left["sweeps"] = layers
+        written = {**self.own, "steps": {**as_map(self.own.get("steps")), step: left}}
         edits: list[Edit] = []
-        if not self._follows(step, "params", name, value):
+        if not self._follows(step, "params", name, value, written):
             edits.append(self._set(("steps", step, "params", name), value))
         elif name in as_map(entry.get("params")):
             edits.append(self._remove(("steps", step, "params", name)))
@@ -207,6 +203,13 @@ class ProfileEditor(data.Editor):
         step = step or ""
         if key == "skip" and isinstance(value, str):
             value = True if value.strip() == "true" else value if value.strip() else None
+        held = self._entry_of(step) if step else self.own
+        if name:
+            held, key_of = as_map(held.get(key)), name
+        else:
+            key_of = key
+        if key_of in held and profile_layer.alike(held[key_of], value):
+            return  # the file states it already
         if value == "" or (value is None and not name) or self._follows(step, key, name, value):
             self.take_back(step, key, name)
             return
@@ -214,11 +217,19 @@ class ProfileEditor(data.Editor):
         edit = self._set((*path, name) if name else path, value)
         self.commit(f"{step or 'Whole run'}: {name or said(key)} changed", [edit])
 
-    def _follows(self, step: str, field: str, name: str, value: Any) -> bool:
-        """Whether the run has ``value`` without the entry."""
+    def _follows(
+        self,
+        step: str,
+        field: str,
+        name: str,
+        value: Any,
+        written: dict[str, Any] | None = None,
+    ) -> bool:
+        """Whether a run does the same without the entry, beside what else ``written`` states."""
         base = self.sequence.base
         assert base is not None
-        return profile_layer.is_same(base.all, self.own, base.by_name, step, field, name, value)
+        written = self.own if written is None else written
+        return profile_layer.is_same(base.below, written, step, field, name, value)
 
     def retry(self, step: str | None, value: str) -> None:
         """Set how often a step is tried again. ``delay`` and ``when`` of the step stay, as the
@@ -228,7 +239,7 @@ class ProfileEditor(data.Editor):
             return
         base = self.sequence.base
         assert base is not None
-        held = as_map(base.steps.get(step or "", {}).get("retry") or base.all.get("retry"))
+        held = base.retry_of(base.steps[step])[0] if step else as_map(base.all.get("retry"))
         kept = {k: v for k, v in held.items() if k in ("delay", "when")}
         self.set(step, "retry", {"max_retries": int(value), **kept})
 

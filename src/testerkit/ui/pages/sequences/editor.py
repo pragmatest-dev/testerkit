@@ -7,6 +7,7 @@ until Save. What all editors share is :class:`~testerkit.ui.editor.page.EditorPa
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -111,16 +112,23 @@ class SequenceEditorPage(CompareView):
     def read(self) -> None:
         files = profile_layer.written_profiles(self.ws)
         content = self.ws.content("sequence", self.id)
-        self.read_tabs(files, content)
-        self.sequence = data.Sequence(
+        project = self.kept.project(self.ws, self.id)
+        shown = partial(
+            data.Sequence,
             self.ws,
             self.id,
-            self.kept.project(self.ws, self.id),
-            layer=self.layer,
-            unwritten=self.unwritten,
+            project,
             recorded=self.recorded,
             content=content,
             files=files,
+        )
+        whole = shown(
+            unwritten=None if self.layer else self.unwritten,
+            alone=bool(self.layer) or self.comparing,
+        )
+        self.read_tabs(files, whole.below)
+        self.sequence = (
+            shown(layer=self.layer, unwritten=self.unwritten, base=whole) if self.layer else whole
         )
         self.offers = {f"{o.kind}|{o.ref}": o for o in library.offers(self.sequence)}
         self.ticked &= set(self.sequence.steps) if self.editable else set()
@@ -180,6 +188,7 @@ class SequenceEditorPage(CompareView):
         return next((f"s|{name}" for name in self.sequence.rows), "settings")
 
     def list_key(self) -> Any:
+        (self.sequence.base or self.sequence).given_by  # noqa: B018, reads the default profile
         if self.comparing:
             drawn = tuple(line.model_dump_json() for line in self.compare_lines())
             return COMPARE, tuple(c.name for c in self.columns), drawn
@@ -214,6 +223,9 @@ class SequenceEditorPage(CompareView):
     # -- the list --------------------------------------------------------------
 
     def draw_list(self) -> None:
+        if said := (self.sequence.base or self.sequence).default_problem:
+            with el("div", "px-4 py-2"):
+                why(said)
         if self.comparing:
             self.draw_compare()
             return
@@ -837,7 +849,7 @@ class SequenceEditorPage(CompareView):
 
         self.on_panel(sync)
         if self.layer and name:
-            if knock := self.sequence.laid.knock_on.get(name):
+            if knock := self.sequence.knock_on.get(name):
                 why(f"Skipped: {knock}.")
 
     def _was(self, name: str | None, key: str, entry: str = "") -> None:
@@ -855,7 +867,7 @@ class SequenceEditorPage(CompareView):
         written = self.sequence.laid.written
         step = self.sequence.steps[name]
         if key == "retry":
-            times = str(as_map(step.get("retry")).get("max_retries") or 0)
+            times = str(self.sequence.retry_of(step)[0].get("max_retries") or 0)
             offered = {"0": "no", "1": "1", "2": "2", "3": "3"}
             offered.setdefault(times, times)
             return times, offered
@@ -956,13 +968,13 @@ class SequenceEditorPage(CompareView):
                     self._was(name, "retry")
                 with el("div", "tk-wasat"):
                     self._timeout(name)
-            connections = step.get("connections")
+            connections, from_code = self.sequence.connections_of(step)
             if not isinstance(connections, dict):
                 chosen = [str(c) for c in connections or []]
                 known = self.sequence.project.connections
                 with el("div", "tk-wasat"):
                     picker(
-                        "Connections",
+                        f"Connections ({data.TEST_CODE})" if from_code else "Connections",
                         chosen,
                         known,
                         lambda names: self.apply(lambda e: e.listed(name, "connections", names)),

@@ -66,6 +66,9 @@ Besides the settings, it checks what the files refer to. For example:
 - every argument of a step's test gets a value or has a fixture; if not, you get a `warning:` line and the file still passes
 - a station's drivers can be loaded, which imports their Python modules
 - the pins and roles in a fixture exist in its parts and stations
+- `default_profile` in `testerkit.yaml` names a file in `profiles/`
+- a role under a step's `roles` that the test doesn't take, when no Python file of the project writes its name
+- a name under a step's `connections` that no fixture has
 
 A profile is checked as a run of it applies it, see [Profile checks](#profile-checks).
 
@@ -75,7 +78,14 @@ A wrong setting in `testerkit.yaml` ends the check there, because the other file
 
 If a file fails, the command exits with code 1, so a script can stop on it. `--json` prints the result for a program to read, except after a mistake in an asset.
 
-**A run can still stop on a file that is OK.** The command doesn't find a `default_station` without a station file, for example, a limit that refers to a missing characteristic (a specified value of the part), or a phase that refuses the run.
+**A run can still stop on a file that is OK.** The command doesn't find these, for example:
+
+- a `default_station` without a station file
+- a limit that refers to a missing characteristic (a specified value of the part), or a name under `characteristics` that the part doesn't have
+- a phase that refuses the run
+- a `callable` limit whose function can't be imported, since the command would have to run the project's code
+- an argument that gets no value: it is a `warning:`, since the command can't know every fixture
+- a connection that exists in one fixture but not in the one the run uses
 
 ## Profile checks
 
