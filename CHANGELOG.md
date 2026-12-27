@@ -41,7 +41,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   step timeout. Only what differs from the sequence is written to the profile, one undo step each,
   and **↺** takes a value, a step's changes or all of the profile's changes to the sequence back. **+ Profile** makes one; **Duplicate**, **Name**
   and **Delete profile** copy, rename and delete it, the last two not while it is the
-  `default_profile`. A profile's page has **Edit**.
+  `default_profile`. A profile's page has **Edit**, and **New** on the Profiles page asks which
+  sequence the profile is for and opens it there.
 - A step's limits and sweeps are changed on a profile's tab, with the fields, forms, paste and loop
   controls of the **Sequence** tab. A changed cell shows the sequence's value struck through; the
   **Limits** tab lists what states each limit, the unused ones struck; a limit set in the `verify`

@@ -1263,6 +1263,15 @@ def open_new_sequence() -> None:
     page.new_file()
 
 
+def open_new_profile(sequence_id: str) -> None:
+    """A new, unsaved profile of the sequence, opened on its tab of the sequence's page."""
+    root = Path.cwd()
+    page = SequenceEditorPage(sequence_id, root, "", "")
+    name = profile_edit.new_profile(session.workspace(root), sequence_id)
+    session.mark_unsaved(True)
+    ui.navigate.to(f"{page.url(sequence_id)}?profile={name}&select=settings&new=1")
+
+
 @ui.page("/sequences/{sequence_id}/edit")
 async def sequence_editor_page(
     sequence_id: str, tab: str = "", select: str = "", new: str = "", profile: str = ""

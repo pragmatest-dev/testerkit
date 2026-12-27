@@ -4,7 +4,7 @@ A [profile](../profiles/profiles.md) changes a [sequence](../sequences/sequences
 
 ## Make a profile
 
-Open a sequence and press **+ Profile**, after the tabs. The new profile is named `new_profile`, names the sequence and has the phase `development`. Give it a name in **Name**, under **Whole run**. Nothing is written until you press **Save**.
+Open a sequence and press **+ Profile**, after the tabs. The new profile is named `new_profile`, names the sequence and has the phase `development`. Give it a name in **Name**, under **Whole run**. Nothing is written until you press **Save**. **New** on the [Profiles](profiles.md) screen does the same after you choose the sequence.
 
 To start from a profile you have, open its tab and press **Duplicate** under **Whole run**.
 

@@ -2,7 +2,9 @@
 
 from nicegui import ui
 
+from testerkit.api.config_lists import list_sequences_response
 from testerkit.store import scan_profiles
+from testerkit.ui.pages.sequences.editor import open_new_profile
 from testerkit.ui.shared.components import (
     HeaderProblems,
     data_table,
@@ -17,6 +19,29 @@ from testerkit.ui.shared.components import (
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import discover_profiles
+
+
+def _ask_the_sequence(sequences: list[str]) -> None:
+    """A new profile is for one sequence: ask which, and open the profile on its page."""
+
+    def create() -> None:
+        dialog.close()
+        open_new_profile(str(sequence.value))
+
+    with ui.dialog(value=True) as dialog, ui.card().classes("p-4 w-80"):
+        ui.label("New profile").classes("text-lg font-semibold text-slate-700")
+        only = sequences[0] if len(sequences) == 1 else None
+        sequence = ui.select(sequences, label="Sequence", value=only).classes("w-full")
+        with ui.row().classes("justify-end w-full"):
+            ui.button("Cancel", on_click=dialog.close).props("flat")
+            button = ui.button("Create", on_click=create).props("color=primary")
+            button.bind_enabled_from(sequence, "value", backward=bool)
+    dialog.on("hide", dialog.delete)
+
+
+_NO_SEQUENCE = (
+    "A profile changes a sequence, and the project has none. Make one on the Sequences page."
+)
 
 
 @ui.page("/profiles")
@@ -34,6 +59,7 @@ def profiles_page(status: str = ""):
     problems_only = problems_filter_active(status)
 
     with page_layout():
+        sequences = [s.id for s in list_sequences_response().sequences]
         page_header(
             "Profiles",
             icon="layers",
@@ -46,16 +72,17 @@ def profiles_page(status: str = ""):
                 ),
             ),
             testid="profiles-header",
+            actions=[("New", "add", lambda: _ask_the_sequence(sequences))],
+            unusable="" if sequences else _NO_SEQUENCE,
         )
 
         if not rows_data and not scan.problems:
             with ui.card().classes("w-full p-6 text-center"):
                 ui.icon("layers").classes("text-4xl text-slate-300")
                 ui.label("No profiles configured.").classes("text-slate-500 mt-2")
-                ui.label(
-                    "Add a profile file under profiles/<name>.yaml. "
-                    "See the profiles reference for the schema."
-                ).classes("text-sm text-slate-400")
+                ui.label("Press New, or add profiles/<name>.yaml.").classes(
+                    "text-sm text-slate-400"
+                )
             return
 
         columns = [

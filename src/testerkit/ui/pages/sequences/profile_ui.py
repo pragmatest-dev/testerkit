@@ -138,9 +138,18 @@ class ProfileView(HistoryPage):
             self._seen.add(name)
             self.selected = "settings"
             self._show_profile(name)
-            self.frame.panel.select("prop")
-            self.frame.panel.open()
-            self.frame.note.changed(f"{said}: {name}")
+            self._say_made(f"{said}: {name}")
+
+    def _say_made(self, said: str) -> None:
+        self.frame.panel.select("prop")
+        self.frame.panel.open()
+        self.frame.note.changed(said)
+
+    def start(self, *, created: bool) -> None:
+        """With ``created`` on a profile's tab, it is the profile that is new."""
+        super().start(created=created and not self.layer)  # type: ignore[misc]
+        if created and self.layer:
+            self._say_made(f"New profile: {self.layer}")
 
     def _show_profile(self, name: str) -> None:
         """Open the tab of ``name``, or the sequence's when it is empty, after the files

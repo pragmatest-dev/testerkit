@@ -19,13 +19,14 @@ The steps table has no sweeps. When a profile changes one, you see it in **Profi
 
 ## Actions
 
+- Press **New** to make a profile. Choose the sequence it is for and press **Create**. The new profile opens on its tab of that sequence's [editor](profile-editor.md#make-a-profile), and nothing is written until you press **Save**. With one sequence in the project, it is chosen already. With none, **New** can't be pressed: make a sequence on the [Sequences](sequences.md) screen first.
 - Click a profile to open its page.
 - Click **Edit** there to change the profile in the [profile editor](profile-editor.md). It is shown for a profile that names a sequence.
 - Click **Launch Test** there to open the [Launch](launch.md) screen with this profile chosen. Nothing runs until you start it.
 
 ## Empty state
 
-"No profiles configured." asks you to add a file in `profiles/`.
+"No profiles configured." asks you to press **New**, or to add a file in `profiles/`.
 
 ## Related pages
 
