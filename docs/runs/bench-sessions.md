@@ -47,12 +47,12 @@ station.observe("ambient_temp", 23.5, unit="degC")
 
 `channels.stream`, after `from testerkit import channels`, records a series of your own values: see [Stream a signal](../tests/stream-a-signal.md). Don't use it for readings that TesterKit already records, or each one is saved twice.
 
-A [file](../data/files.md) needs the session ID:
+A [file](../data/files.md) goes into the session of the block:
 
 ```python
 from testerkit import files
 
-files.write("notes", b"Fan off", session_id=str(station.session_id))
+files.write("notes", b"Fan off")
 ```
 
 ## Test-only functions

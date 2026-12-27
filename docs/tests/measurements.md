@@ -68,7 +68,7 @@ Measurements:
   input_current: 0.042 A [done]
 ```
 
-`measure` compares nothing, even with a limit from the call or a sequence. If the limit has a low or high end, the measurement is saved as done, but the test as passed if nothing else in it fails, whatever the value.
+`measure` compares nothing, even with a limit from the call or a sequence. The measurement is saved as done, whatever the value, and so is a test that judges nothing else. The limit is saved with it for reference, and `testerkit show` marks it `(not judged)`.
 
 ## Saved fields
 

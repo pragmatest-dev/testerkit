@@ -298,7 +298,9 @@ async def main():
     if child == 0:
         signal.pause()
         os._exit(0)
-    Path("fork.pid").write_text(str(child))
+    # Whole or not there: the test kills this process as soon as it sees the file.
+    Path("fork.tmp").write_text(str(child))
+    Path("fork.tmp").rename("fork.pid")
     await asyncio.sleep(3600)
 
 

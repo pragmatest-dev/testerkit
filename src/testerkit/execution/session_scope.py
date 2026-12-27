@@ -34,7 +34,6 @@ from testerkit.execution._state import (
     get_event_store,
     push_channel_store,
     push_event_store,
-    reset_channel_store,
     reset_event_store,
 )
 from testerkit.models.data_options import SessionOptions
@@ -70,20 +69,22 @@ class SessionScope:
     # construct a run (RunScope) or a session-scoped ChannelStore inherit this
     # value rather than re-deriving it independently.
     machine_id: str = ""
-    # ContextVar tokens (not the store objects) — token discipline so a nested
+    # ContextVar token (not the store object) — token discipline so a nested
     # session's close restores the outer binding instead of clobbering it to None.
     _event_store_token: Any = None
-    _channel_store_token: Any = None
+    # This session's own ChannelStore: the one to close, whichever is newest in the ContextVar.
+    channel_store: Any = None
     _ended: bool = False
 
     def attach_channel_store(self, store: Any) -> None:
-        """Wire this session's ChannelStore into the ContextVar, token-managed.
+        """Wire this session's ChannelStore into the ContextVar.
 
-        The store object's lifecycle (close) stays with the caller; the scope owns
-        only the ContextVar token, so :meth:`close_stores` restores the outer
-        session's binding rather than nulling it.
+        The store object's lifecycle (close) stays with the caller. A closed store
+        is passed over, which restores the session still open, whatever order
+        sessions end in.
         """
-        self._channel_store_token = push_channel_store(store)
+        self.channel_store = store
+        push_channel_store(store)
 
     def emit_ended(self) -> None:
         """Emit ``SessionEnded``: the close of the session.
@@ -117,11 +118,10 @@ class SessionScope:
     def close_stores(self) -> None:
         """Close the event log and, if this scope created it, the EventStore.
 
-        Resets the ContextVar tokens (restoring the outer session's bindings) rather
-        than nulling them, so an attached/reused store isn't torn out from under
+        Resets the EventStore token (restoring the outer session's binding) rather
+        than nulling it, so an attached/reused store isn't torn out from under
         another scope. The ChannelStore *object* is closed by the caller before this
-        (so its subscribers flush ahead of the event log); here we only release its
-        ContextVar token.
+        (so its subscribers flush ahead of the event log), which unbinds it.
         """
         if self.event_log is not None:
             self._leave_if_ended()
@@ -130,10 +130,6 @@ class SessionScope:
             self.event_store.close()
         # A web page's server starts and stops a station in different contexts, and a token
         # resets only where it was set. Nothing to restore then: that context's binding is its own.
-        if self._channel_store_token is not None:
-            with contextlib.suppress(ValueError):
-                reset_channel_store(self._channel_store_token)
-            self._channel_store_token = None
         if self._event_store_token is not None:
             with contextlib.suppress(ValueError):
                 reset_event_store(self._event_store_token)

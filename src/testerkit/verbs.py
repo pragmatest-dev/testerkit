@@ -74,7 +74,14 @@ def _active_context() -> Any:
     return ctx
 
 
-def observe(key: str, value: Any, *, namespace: str | None = None, unit: str | None = None) -> None:
+def observe(
+    key: str,
+    value: Any,
+    *,
+    namespace: str | None = None,
+    unit: str | None = None,
+    level: str | None = None,
+) -> None:
     """Record an observation (→ output IO entry in the EAV store).
 
     Thin top-level pass-through to
@@ -82,7 +89,7 @@ def observe(key: str, value: Any, *, namespace: str | None = None, unit: str | N
     for the full polymorphic dispatch rules (scalar / Waveform /
     numeric_array / blob / URI / sink-handle).
     """
-    _active_context().observe(key, value, namespace=namespace, unit=unit)
+    _active_context().observe(key, value, namespace=namespace, unit=unit, level=level)
 
 
 def verify(

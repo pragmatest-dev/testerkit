@@ -961,7 +961,7 @@ def stream(context: Context) -> Callable[..., str]:
 
 @pytest.fixture
 def observe(context: Context) -> Callable[..., None]:
-    """Callable fixture: ``observe(name, value[, namespace=, unit=])`` — stash in vector.
+    """Callable fixture: ``observe(name, value[, namespace=, unit=, level=])`` — stash in vector.
 
     Per §3 of the design doc, ``observe`` is one of three sibling
     test-author verbs (``observe`` / ``verify`` / ``stream``).
@@ -979,6 +979,7 @@ def observe(context: Context) -> Callable[..., None]:
         ``observe("scope.cap", wf)`` — Waveform → ChannelStore
         ``observe("voltage", 3.31, namespace="psu_a")`` — namespaced
         ``observe("temperature", 23.5, unit="degC")`` — scalar with unit
+        ``observe("room", 23.5, level="run")`` — on the run record
 
     ``unit=`` stamps the engineering unit on the vector's ``observation_units``
     (projected to the outputs IO entry); for a channel-routed value it also sets
@@ -987,9 +988,14 @@ def observe(context: Context) -> Callable[..., None]:
     """
 
     def _observe(
-        name: str, value: Any, *, namespace: str | None = None, unit: str | None = None
+        name: str,
+        value: Any,
+        *,
+        namespace: str | None = None,
+        unit: str | None = None,
+        level: str | None = None,
     ) -> None:
-        context.observe(name, value, namespace=namespace, unit=unit)
+        context.observe(name, value, namespace=namespace, unit=unit, level=level)
 
     return _observe
 

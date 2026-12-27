@@ -97,13 +97,13 @@ The run's id.
 
 For a `with` block that is one [step](../data/step-records.md). It gives a step builder.
 
-**An exception in the block is not saved as a result.** The step keeps the outcome of what it measured before, so it can be `passed`. If it measured nothing, the step has none, and a run without any outcome is shown as `RUNNING` by `testerkit runs`, even after `finish`. Call `step.fail()` or `run.abort()` when your program catches an error.
+**An exception that leaves the block is saved on the step,** with its text as the step's message: a failed `assert` makes the step `failed`, any other exception `errored`, and `KeyboardInterrupt` or `SystemExit` `terminated`. The same holds for a vector's block. The exception is then raised on to your program.
 
 ### `run.finish`
 
 `run.finish() → TestRun`
 
-Saves the run and returns it. Its outcome is the most severe of its steps.
+Saves the run and returns it. Its outcome is the most severe of its steps. A step or run in which nothing was judged is `done`.
 
 ### `run.abort`
 

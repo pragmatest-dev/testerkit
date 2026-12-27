@@ -1692,6 +1692,10 @@ class ChannelStore:
     def __exit__(self, *_: object) -> None:
         self.close()
 
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
     def close(self) -> None:
         """Flush all writers, write channel registry, close.
 

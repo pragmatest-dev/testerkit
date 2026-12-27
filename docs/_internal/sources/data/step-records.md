@@ -33,7 +33,7 @@ Claims:
 - "the vectors for 5.0 V and 5.5 V are saved too", "all its vectors are saved that way": src/testerkit/data/backends/_row_helpers.py, planned_vector_placeholders
 - "You can read the records from Python": src/testerkit/analysis/steps_query.py, StepsQuery.list_for_run, list_vectors_for_run
 - "ended the call and then the run": src/testerkit/pytest_plugin/hooks.py, _SequenceStepGate._stop, _stop_failed_calls
-- Message table, "has no message, because the measurement holds the reading and the limit": src/testerkit/execution/verify.py, exception_message; src/testerkit/execution/sequence.py, unmet_requirement; src/testerkit/pytest_plugin/hooks.py, _stated_reason
+- Message table, "has no message, because the measurement holds the reading and the limit": src/testerkit/execution/verify.py, exception_message; src/testerkit/execution/sequence.py, unmet_requirement; src/testerkit/execution/verify.py, stated_reason
 - "code that is not meant to judge": src/testerkit/pytest_plugin/hooks.py, _warn_if_action_judged
 - "failed, errored or did not run": src/testerkit/execution/sequence.py, unmet_requirement
 - "An error in the test at one set of values is saved there": src/testerkit/pytest_plugin/hooks.py, _stamp_step_from_exception

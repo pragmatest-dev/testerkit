@@ -439,6 +439,20 @@ class ParquetBackend:
         with self._run_store_ctx() as store:
             return store.find_run_file(run_id)
 
+    def get_run_values(self, run_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The inputs and outputs saved on the run itself, from the run file's run row.
+
+        Both empty while the file is not written.
+        """
+        run_file = self.find_run_file(run_id)
+        if run_file is None:
+            return {}, {}
+        run_row = [("record_type", "=", "run")]
+        rows = pq.read_table(run_file, columns=["inputs", "outputs"], filters=run_row).to_pylist()
+        if not rows:
+            return {}, {}
+        return decode_io_structs(rows[0]["inputs"]), decode_io_structs(rows[0]["outputs"])
+
     def get_step_instruments(self, run_id: str) -> list[dict[str, Any]]:
         """The run file's step rows with the instruments each step used.
 
