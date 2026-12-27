@@ -66,6 +66,18 @@ limit from the part never needs one.
 **Y69 – A fixture says which parts and stations it fits.** The instruments it needs follow from its
 connections.
 
+**Y293 – A test can start from an instrument, a UUT pin, a wire or a spec, and the last three give the
+same object.** `dmm` gives the instrument itself, from the user's own pytest fixture or the station.
+`pins["VOUT"]`, `connections["vout_measure"]` and a loop over `connections` give a connection, with its
+`instrument` and `instrument_channel`. A name works without listing it in a step. A pin with two
+connections is an error that lists them. `pins.channel()` goes away. The test passes the channel to the
+driver; TesterKit never fills it in, and warns where it can see that the driver used another channel than
+the wired one. *Why (owner):* "They're all different ways of thinking about the test and require different
+levels of setup and station/sequence/test coupling". With one object, going from one way to the next
+changes how the wire is found, not the line that measures. An exception to Y49, which leaves changes to
+test code for later: it breaks tests, so it comes before 0.8.0. The five forms, for teaching:
+[ways to reach an instrument](../teaching/ways-to-reach-an-instrument.md). *Not built yet: #101.*
+
 **Y123 – A wiring check is an ordinary step.** *Why (owner):* "anyone can write a step and not rely on
 magic".
 
