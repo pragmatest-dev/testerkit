@@ -62,6 +62,29 @@ test('a run in progress does not clear its unit', async () => {
   assert.deepEqual(await attention(), ['A']);
 });
 
+test('each outcome has the colour it has everywhere in TesterKit', () => {
+  const color = (outcome, more) => project.runItem({ run_id: 'r', outcome, started_at: 't', ended_at: 't', ...more }).iconPath.args[1]?.args[0];
+  assert.deepEqual(['failed', 'aborted'].map((o) => color(o)), Array(2).fill('testing.iconFailed'));
+  assert.deepEqual(['errored', 'terminated'].map((o) => color(o)), Array(2).fill('list.warningForeground'));
+  assert.deepEqual(['passed', 'done', 'skipped'].map((o) => color(o)), ['testing.iconPassed', 'descriptionForeground', 'testing.iconSkipped']);
+  assert.equal(color(null, { ended_at: null }), 'charts.blue');
+});
+
+test('the margin of a sequence never shows a pass that nobody checked', async () => {
+  const outcomes = ['passed', 'done', 'failed', 'aborted', 'errored', 'terminated', 'skipped'];
+  ran('A', 'aborted', outcomes.map((o) => step(o, o)));
+  runs[0].ended_at = 't';
+  project.runs = runs;
+  const text = ['steps:', ...outcomes.map((o) => `  - {name: ${o}, test: t.py::t}`)].join('\n');
+  const shown = {};
+  await project.mark({
+    document: { uri: { fsPath: path.join(root, 'sequences', 'rail.yaml') }, getText: () => text, lineCount: 8, lineAt: (line) => ({ range: line }) },
+    setDecorations: (mark, ranges) => { for (const r of ranges) shown[outcomes[r.range - 1]] = Object.keys(project.marks).find((k) => project.marks[k] === mark); },
+  });
+  assert.deepEqual(shown, { passed: 'passed', done: 'done', failed: 'failed', aborted: 'failed', errored: 'errored', terminated: 'errored', skipped: 'other' });
+  for (const kind of Object.keys(project.marks)) assert.ok(fs.existsSync(path.join(__dirname, `../media/${kind}.svg`)), kind);
+});
+
 test('the lists are called empty only after they are filled', async () => {
   ran('A', 'failed', [step('a', 'failed')]);
   const detail = project.detail;

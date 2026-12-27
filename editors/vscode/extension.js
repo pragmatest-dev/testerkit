@@ -20,15 +20,19 @@ const KINDS = [
   ['fixture', 'Fixtures', 'plug'],
   ['instrument', 'Instruments', 'dashboard'],
 ];
+// The colours of Y326 (src/testerkit/data/outcome_colors.py) in the user's theme. VS Code's own
+// `testing.iconErrored` is red, so errored and terminated take the theme's warning colour.
 const OUTCOMES = {
   passed: ['pass', 'testing.iconPassed'],
   failed: ['error', 'testing.iconFailed'],
-  errored: ['warning', 'testing.iconErrored'],
+  errored: ['warning', 'list.warningForeground'],
   skipped: ['debug-step-over', 'testing.iconSkipped'],
   done: ['circle-filled', 'descriptionForeground'],
-  terminated: ['debug-stop', 'testing.iconErrored'],
-  aborted: ['debug-disconnect', 'testing.iconErrored'],
+  terminated: ['debug-stop', 'list.warningForeground'],
+  aborted: ['debug-disconnect', 'testing.iconFailed'],
 };
+// The mark in the margin of a sequence file; `other` is an outline: the step did not run.
+const MARKS = { passed: 'passed', done: 'done', failed: 'failed', aborted: 'failed', errored: 'errored', terminated: 'errored' };
 const BAD = new Set(['failed', 'errored', 'terminated', 'aborted']);
 
 let output;
@@ -67,7 +71,7 @@ class Tree {
 
 /** `over`: the run has ended. Until then a step with an outcome but no end is still running. */
 function outcomeIcon(row, over) {
-  if (!row.ended_at && !(row.outcome && over)) return { icon: row.started_at ? 'sync~spin' : 'circle-outline' };
+  if (!row.ended_at && !(row.outcome && over)) return row.started_at ? { icon: 'sync~spin', color: 'charts.blue' } : { icon: 'circle-outline' };
   const [icon, color] = OUTCOMES[row.outcome] || ['circle-outline'];
   return { icon, color };
 }
@@ -130,7 +134,7 @@ class Project {
     this.step = new Tree('testerkit.step', () => this.stepRows);
     this.bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
     this.lenses = new vscode.EventEmitter();
-    this.marks = Object.fromEntries(['passed', 'failed', 'errored', 'other'].map((kind) => [kind, vscode.window.createTextEditorDecorationType({
+    this.marks = Object.fromEntries(['passed', 'done', 'failed', 'errored', 'running', 'other'].map((kind) => [kind, vscode.window.createTextEditorDecorationType({
       gutterIconPath: context.asAbsolutePath(`media/${kind}.svg`), gutterIconSize: '80%',
       rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
     })]));
@@ -616,10 +620,10 @@ class Project {
       const simulated = own.some((s) => s.instruments.some((i) => i.mocked));
       const text = [(running ? 'running' : step.outcome) + (simulated ? ' (simulated)' : ''), bad && this.failure({ steps: own }), run.uut_serial_number,
         when(run.started_at)].filter(Boolean).join(' · ');
-      const kind = running ? 'other' : { passed: 'passed', done: 'passed', failed: 'failed' }[step.outcome] || (bad ? 'errored' : 'other');
+      const kind = running ? 'running' : MARKS[step.outcome] || 'other';
       marks[kind].push({
         range: editor.document.lineAt(line).range, hoverMessage: new vscode.MarkdownString().appendText(text),
-        renderOptions: { after: { contentText: text, margin: '0 0 0 3em', color: new vscode.ThemeColor(bad ? 'testing.iconFailed' : 'editorCodeLens.foreground') } },
+        renderOptions: { after: { contentText: text, margin: '0 0 0 3em', color: new vscode.ThemeColor(bad ? OUTCOMES[step.outcome][1] : 'editorCodeLens.foreground') } },
       });
     });
     for (const [kind, ranges] of Object.entries(marks)) editor.setDecorations(this.marks[kind], ranges);
