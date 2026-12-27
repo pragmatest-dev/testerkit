@@ -69,7 +69,7 @@ A measurement with fewer than 10 readings isn't listed. Early in the day, choose
 
 **Runs without a reading aren't in the yield.** If the multimeter stops answering before the first reading, all runs error and the yield table stays as it was. The same goes for a run that is stopped that early, or whose steps all fail before a reading.
 
-Compare `Runs` in the yield table with the total of the Pareto by part, which counts all runs that have ended:
+Compare `Runs` in the yield table with the total of the Pareto by part, where the row of a part counts all its runs that have ended:
 
 ```text
 $ testerkit metrics pareto --test-phase production

@@ -43,7 +43,7 @@ async def _page(
 
         def _pareto(*_args: object) -> tuple:
             pareto()
-            return [], "Top failures", "", "Part"
+            return [], "Top failures", "", "Part", None
 
         def _retest(*_args: object) -> list:
             retest()

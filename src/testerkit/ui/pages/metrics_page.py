@@ -290,7 +290,7 @@ async def metrics_page(
         render_skeleton(pareto_chart_container, "h-64")
         phase_, part_, station_, since_, until_, lot_, profile_ = _filter_args()
         group_by = pareto_group_select.value or "part"
-        rows, title, subtitle, bucket_label = await run.io_bound(
+        rows, title, subtitle, bucket_label, nothing_to_rank = await run.io_bound(
             _fetch_pareto_data,
             data_dir,
             group_by,
@@ -308,6 +308,7 @@ async def metrics_page(
             title=title,
             subtitle=subtitle,
             bucket_label=bucket_label,
+            nothing_to_rank=nothing_to_rank,
         )
 
     async def _load_retest() -> None:
@@ -836,13 +837,15 @@ def _fetch_pareto_data(
     until: str | None,
     lot: str | list[str] | None = None,
     profile: str | list[str] | None = None,
-) -> tuple[list[dict[str, Any]], str, str, str]:
-    """Fetch pareto rows for the selected lens. Returns (rows, title, subtitle, bucket_label).
+) -> tuple[list[dict[str, Any]], str, str, str, str | None]:
+    """Fetch pareto rows for the selected lens. Returns (rows, title, subtitle, bucket_label,
+    nothing_to_rank); the last says why there are no rows although something failed.
 
     All three lenses return rows in the shared shape expected by
     ``_render_pareto_chart``: ``{bucket, failed_count, total,
     fail_rate_pct}``. Measurement rows are normalized here.
     """
+    nothing_to_rank = None
     if group_by == "step":
         try:
             with StepsQuery(_data_dir=data_dir) as q:
@@ -856,6 +859,19 @@ def _fetch_pareto_data(
                     since=since,
                     until=until,
                 )
+                if not rows and q._failures_lack_value(
+                    phase=phase,
+                    part=part,
+                    station=station,
+                    lot=lot,
+                    profile=profile,
+                    since=since,
+                    until=until,
+                ):
+                    nothing_to_rank = (
+                        "The failed steps have no step path, so there is no step to rank. "
+                        "Set Group by to Measurement."
+                    )
         except (OSError, ValueError, RuntimeError):
             rows = []
         return (
@@ -863,6 +879,7 @@ def _fetch_pareto_data(
             "Failing steps",
             "Top 15 ``step_path`` buckets with the most failed/errored steps.",
             "step",
+            nothing_to_rank,
         )
     elif group_by == "measurement":
         try:
@@ -884,6 +901,7 @@ def _fetch_pareto_data(
             "Failing measurements",
             "Top 15 limit-bearing measurements with the most failures.",
             "measurement",
+            None,
         )
     else:  # part (default)
         try:
@@ -899,6 +917,20 @@ def _fetch_pareto_data(
                     since=since,
                     until=until,
                 )
+                if not rows and q._failures_lack_value(
+                    "uut_part_number",
+                    phase=phase,
+                    part=part,
+                    station=station,
+                    lot=lot,
+                    profile=profile,
+                    since=since,
+                    until=until,
+                ):
+                    nothing_to_rank = (
+                        "The failed runs have no part number, so there is no part to rank. "
+                        "Set Group by to Step."
+                    )
         except (OSError, ValueError, RuntimeError):
             rows = []
         return (
@@ -906,6 +938,7 @@ def _fetch_pareto_data(
             "Failing parts",
             "Top 15 ``uut_part_number`` buckets with the most failed/errored runs.",
             "part",
+            nothing_to_rank,
         )
 
 
@@ -1103,6 +1136,7 @@ def _render_pareto_chart(
     title: str,
     subtitle: str,
     bucket_label: str,
+    nothing_to_rank: str | None = None,
 ) -> None:
     """Shared bar+cumulative chart for all failure-pareto lenses."""
     container.clear()
@@ -1110,7 +1144,8 @@ def _render_pareto_chart(
         render_empty_card(
             container,
             title,
-            f"No failed runs/steps recorded — once a {bucket_label} starts "
+            nothing_to_rank
+            or f"No failed runs/steps recorded — once a {bucket_label} starts "
             "failing it'll show up here.",
         )
         return

@@ -58,7 +58,7 @@ A reading is one saved [measurement](../tests/measurements.md), for example from
 | Yield, DPPM, retest rate | runs with at least one reading, also those that haven't ended |
 | Time loss | runs with at least one reading that have ended |
 | DPMO, Ppk, Pareto by measurement | readings, also from runs that haven't ended |
-| Pareto by part and by step | all runs that have ended, with or without readings |
+| Pareto by part and by step | runs that have ended, with or without readings; by part, those with a part number |
 
 **A run without a reading is missing from yield.** A run that errors or is stopped before its first reading isn't counted, so yield can be higher than the line's. After a failed `assert`, the run normally goes on, so later steps can still save readings. [Check line health](check-line-health.md#excluded-runs) shows how to find such runs.
 

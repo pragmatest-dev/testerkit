@@ -18,9 +18,9 @@ You choose what the failures are grouped by:
 
 ## Counted runs
 
-By part and by step, all runs that have ended count, also those [without a reading](metrics.md#counted-runs). By measurement, all readings count, also those of a run that hasn't ended.
+By part and by step, runs that have ended count, also those [without a reading](metrics.md#counted-runs). By measurement, all readings count, also those of a run that hasn't ended.
 
-A stopped run is in the total, but isn't a failure. So is a skipped step. By part, runs without a part number are one row, `(no part number)`. Each attempt of a [retried](../tests/retries.md) step counts, so a step can be in the list although every run passed.
+A stopped run is in the total, but isn't a failure. So is a skipped step. Only real values are ranked. By part, a run without a part number has no row, because such runs can be of different products. By step, it counts like any other. When this leaves nothing to rank although something failed, the command and the screen say so and name another grouping. Each attempt of a [retried](../tests/retries.md) step counts, so a step can be in the list although every run passed.
 
 ## Example
 
