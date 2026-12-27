@@ -42,6 +42,7 @@ from testerkit.data.channels.models import (
     ChannelSample,
     StreamKey,
     WiringFilter,
+    _int_to_float,
     channel_kind,
     encode_value,
     parse_channel_kind,
@@ -94,6 +95,19 @@ def _to_utc(dt: datetime | None) -> datetime | None:
 
 def _shape_ddl_prefixes() -> tuple[str, ...]:
     return ("CREATE TABLE", "ALTER TABLE", "CREATE INDEX")
+
+
+def _replaces(desc: ChannelDescriptor, served: ChannelDescriptor | None) -> bool:
+    """Whether *desc* is newer than *served*, or the same session's after its integers
+    became floats."""
+    return (
+        served is None
+        or desc.first_seen > served.first_seen
+        or (
+            desc.session_id == served.session_id
+            and _int_to_float(served.value_type, desc.value_type)
+        )
+    )
 
 
 def _projection_fingerprint() -> str:
@@ -558,11 +572,9 @@ class ChannelIndex:
     def _list_descriptor(self, desc: ChannelDescriptor) -> None:
         """Serve *desc* where it is the newest of its stream, or of its stream and kind."""
         key = desc.stream_key
-        newest = self._descriptors.get(key)
-        if newest is None or desc.first_seen > newest.first_seen:
+        if _replaces(desc, self._descriptors.get(key)):
             self._descriptors[key] = desc
-        listed = self._listed.get((key, desc.kind))
-        if listed is None or desc.first_seen > listed.first_seen:
+        if _replaces(desc, self._listed.get((key, desc.kind))):
             self._listed[(key, desc.kind)] = desc
 
     def absorb_descriptor(
@@ -591,6 +603,8 @@ class ChannelIndex:
     def _register_descriptor_row(self, desc: ChannelDescriptor) -> None:
         """Establish a (channel, session) registry version row (idempotent).
 
+        A session whose integers became floats keeps one row, of floats, in whatever
+        order its segments arrive.
         Carries the per-session hostname/descriptor; ``last_updated`` starts NULL
         and is advanced by :meth:`bump_last_updated`. No-op off the indexed daemon.
         """
@@ -607,7 +621,9 @@ class ChannelIndex:
                 ON CONFLICT (
                     channel_id, instrument_role, instrument_channel, uut_pin, site, session_id
                 )
-                DO NOTHING
+                DO UPDATE SET value_type = excluded.value_type
+                WHERE channel_registry.value_type LIKE '%:int'
+                  AND excluded.value_type = replace(channel_registry.value_type, ':int', ':float')
                 """,
                 [
                     desc.channel_id,

@@ -169,7 +169,7 @@ def test_a_value_that_cannot_be_stored_warns_once_and_never_raises(tmp_path: Pat
     )
     # channel -> (the value stored first, values it then refuses, part of the reason)
     cases = {
-        "kind": (12, [12.5, 13.5], "fixed for this session"),
+        "kind": (12, ["OVLD", "OPEN"], "fixed for this session"),
         "size": (1, [2**63, 2**64], "64-bit"),
         "shape": ({"a": 1.0}, [{"b": 2.0}, {"b": 3.0}], "KeyError"),
         "numpy": (np.float64(1.0), [], ""),
