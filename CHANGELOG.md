@@ -18,6 +18,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - Headers and messages count one thing as one: `1 profile`, not `1 profiles`.
 - A profile's `name: null` under `params:` or `prompts:` removes what only the step sets. The run stopped with "the base has no" that name ([#213](https://github.com/pragmatest-dev/testerkit/issues/213)).
 - An error about a setting that a profile states names the profile's file and `steps.<step>.<field>`, inside a called sequence too. It named the sequence's file, or no file.
+- A channel that starts with an integer saves the floats that follow. They were lost, with one warning. From the first float on, the channel holds floats for the rest of the session ([#301](https://github.com/pragmatest-dev/testerkit/issues/301)).
 - The message for a limit with `low` above `high` writes whole numbers without `.0`.
 - An error about one setting names it once. It read `steps.rail.timeout_seconds.timeout_seconds`, and the same for `skip` and `marks`.
 - `testerkit serve` no longer logs "The parent slot of the element has been deleted" for a page that was closed before it connected.

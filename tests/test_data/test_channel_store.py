@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import queue
+import threading
+from collections import Counter
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -588,6 +590,54 @@ def test_read_over_sessions_of_different_types(tmp_path: Path, monkeypatch):
         client.close()
         server.shutdown()
         reader.close()
+
+
+def test_a_float_after_integers_starts_a_new_file(tmp_path: Path):
+    """The integer file stays as it is, and the stream is listed once, as floats."""
+    store = ChannelStore(tmp_path, uuid4())
+    for value in (9, 10, 12.5, 14):
+        store.write("v", value)
+    before_flush = store.query("v")
+    assert before_flush.column("value").to_pylist() == [9.0, 10.0, 12.5, 14.0]
+    assert before_flush.column("sample_offset").to_pylist() == [0, 1, 2, 3]
+    store.close()
+
+    files = sorted((tmp_path / "channels").glob("*/*.arrow"), key=lambda f: len(f.name))
+    tables = [ipc.open_stream(pa.OSFile(str(f), "rb")).read_all() for f in files]
+    assert [(str(t["value"].type), t["value"].to_pylist()) for t in tables] == [
+        ("int64", [9, 10]),
+        ("double", [12.5, 14.0]),
+    ]
+
+    # From the files, then from the saved index after the integer file is seen again.
+    for _ in range(2):
+        index = channel_index.ChannelIndex(tmp_path / "channels")
+        index.open()
+        assert [d.value_type for d in index.descriptors()] == ["scalar:float"]
+        index.absorb_descriptor("v", tables[0].schema)
+        assert [d.value_type for d in index.descriptors()] == ["scalar:float"]
+        index.close()
+
+
+def test_two_threads_lose_nothing_when_integers_become_floats(tmp_path: Path):
+    store = ChannelStore(tmp_path, uuid4(), flush_threshold=20)
+    store.write("v", 0)
+    start = threading.Barrier(2)
+
+    def write(value: float) -> None:
+        start.wait()
+        for _ in range(100):
+            store.write("v", value)
+
+    threads = [threading.Thread(target=write, args=(value,)) for value in (1, 0.5)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    store.close()
+    table = store.query("v")
+    assert Counter(table.column("value").to_pylist()) == {0.0: 1, 1.0: 100, 0.5: 100}
+    assert table.column("sample_offset").to_pylist() == list(range(201))
 
 
 def test_strings_written_unencoded_still_decode_and_the_index_is_rebuilt(monkeypatch):

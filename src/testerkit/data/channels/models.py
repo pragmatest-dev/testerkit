@@ -469,6 +469,13 @@ def _leaf_kind(values: Iterable[Any]) -> str | None:
     return name if name in ("bool", "int", "float", "str", "list") else "any"
 
 
+def _int_to_float(old: str, new: str) -> bool:
+    """Whether the value type goes from integers to floats of the same shape: the one
+    change a stream makes within a session."""
+    shape, _, leaf = old.partition(":")
+    return leaf == "int" and new == f"{shape}:float"
+
+
 def _flatten(values: Iterable[Any]) -> list[Any]:
     return [x for v in values if v is not None for x in v]
 

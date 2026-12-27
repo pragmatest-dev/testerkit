@@ -10,6 +10,7 @@ from __future__ import annotations
 import itertools
 import os
 import socket
+import threading
 import warnings
 import weakref
 from collections.abc import Callable, Hashable, Sequence
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
 from uuid import UUID
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.flight as flight
 import pyarrow.ipc as ipc
 
@@ -42,6 +44,7 @@ from testerkit.data.channels.models import (
     WiringFilter,
     _as_type,
     _infer_schema,
+    _int_to_float,
     _leaf_kind,
     _plain,
     _prototype,
@@ -103,6 +106,8 @@ class _ChannelWriter(BufferedIPCWriter):
         # base's per-row dict buffer, which channels no longer use).
         self._pending_batches: list[pa.RecordBatch] = []
         self._pending_rows = 0
+        # False once an integer was written that a float column cannot be sure to hold.
+        self._ints_fit_floats = True
 
     @property
     def path(self) -> Path:
@@ -125,6 +130,8 @@ class _ChannelWriter(BufferedIPCWriter):
             if self._closed:
                 self._warn_dropped(batch.num_rows)
                 return batch
+            if self._ints_fit_floats and self.value_type.endswith(":int"):
+                self._ints_fit_floats = _fit_floats(batch.column("value"))
             self._pending_batches.append(batch)
             self._pending_rows += batch.num_rows
             if self._pending_rows >= self._flush_threshold:
@@ -146,6 +153,21 @@ class _ChannelWriter(BufferedIPCWriter):
         self._pending_batches = []
         self._pending_rows = 0
         self._on_flush(flushed)
+
+    def can_take(self, value_type: str) -> bool:
+        """Whether values of ``value_type`` can follow: the same type, or floats after
+        integers that all read back exactly beside them."""
+        return value_type == self.value_type or (
+            self._ints_fit_floats and _int_to_float(self.value_type, value_type)
+        )
+
+    def continue_as(self, schema: pa.Schema, value_type: str) -> None:
+        """Close the current segment and write the next ones with ``schema``. The closed
+        segments keep the type they were written with."""
+        with self._lock:
+            self._flush_pending()
+            self._schema = schema
+            self.value_type = value_type
 
     def _timer_flush(self) -> None:
         """Idle-timer flush — drains the pending batches (not the dict buffer)."""
@@ -185,6 +207,21 @@ class _ChannelWriter(BufferedIPCWriter):
             self._segment += 1
             if self._on_segment_closed is not None:
                 self._on_segment_closed(closed)
+
+
+def _fit_floats(ints: pa.Array) -> bool:
+    """Whether every integer is within the range where a float holds each one exactly."""
+    leaves = ints.flatten() if pa.types.is_list(ints.type) else ints
+    span = pc.min_max(leaves).as_py()  # type: ignore[attr-defined]  # stubs omit it
+    return span["min"] is None or (span["min"] >= -(2**53) and span["max"] <= 2**53)
+
+
+def _with_float_value(schema: pa.Schema) -> pa.Schema:
+    """``schema`` with its integer ``value`` column as floats."""
+    index = schema.get_field_index("value")
+    is_list = pa.types.is_list(schema.field(index).type)
+    leaf = pa.float64()
+    return schema.set(index, schema.field(index).with_type(pa.list_(leaf) if is_list else leaf))
 
 
 def _finalize_channel_store(push_relay: PushRelay) -> None:
@@ -261,6 +298,7 @@ class ChannelStore:
         # next() on itertools.count is atomic under the GIL, so concurrent writes
         # to one stream get distinct values.
         self._channel_seq: dict[StreamKey, itertools.count] = {}
+        self._write_locks: dict[StreamKey, threading.RLock] = {}
         self._subscribers: dict[str, list[Callable[[ChannelSample], None]]] = {}
         self._global_subscribers: list[Callable[[ChannelSample], None]] = []
         # Batch-level taps (whole RecordBatch per received chunk) — the
@@ -424,10 +462,11 @@ class ChannelStore:
         value_type: str,
     ) -> _ChannelWriter:
         """Return the channel's segment writer, creating it with ``schema`` on first
-        use. ``_register`` must have run first — the segment schema carries the
+        use, or continuing it with ``schema`` when its integers become floats.
+        ``_register`` must have run first — the segment schema carries the
         registry descriptor as Arrow metadata."""
         writer = self._writers.get(key)
-        if writer is not None:
+        if writer is not None and writer.value_type == value_type:
             return writer
         channel_id = key.channel_id
         schema = schema.with_metadata(
@@ -436,6 +475,9 @@ class ChannelStore:
                 b"schema_version": CHANNEL_SCHEMA_VERSION.encode(),
             }
         )
+        if writer is not None:
+            writer.continue_as(schema, value_type)
+            return writer
         session_short = str(self._session_id)[:8]
         # UTC date dir — disk is canonical UTC; only UIs localize.
         today = datetime.now(UTC).date().isoformat()
@@ -486,8 +528,9 @@ class ChannelStore:
 
         Identity is immutable within a session: a conflicting ``unit`` (or
         ``value_type``, once a writer has locked it) raises instead of being
-        silently ignored. Before the first write (declare-only), the type/unit
-        are still open — the first write fills them in.
+        silently ignored. The one change allowed is from integers to floats.
+        Before the first write (declare-only), the type/unit are still open — the
+        first write fills them in.
         """
         key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site)
         existing = self._registry.get(key)
@@ -495,11 +538,8 @@ class ChannelStore:
             # Type is the more egregious conflict (a shape mismatch can't be
             # stored consistently) — check it before the unit so the more
             # fundamental error surfaces first when both conflict.
-            if (
-                value_type is not None
-                and key in self._writers
-                and existing.value_type != value_type
-            ):
+            writer = self._writers.get(key)
+            if value_type is not None and writer is not None and not writer.can_take(value_type):
                 raise ValueError(
                     f"Channel '{channel_id}': type {existing.value_type!r} is fixed for "
                     f"this session; cannot change to {value_type!r}"
@@ -509,12 +549,11 @@ class ChannelStore:
                     f"Channel '{channel_id}': unit {existing.unit!r} is fixed for this "
                     f"session; cannot change to {unit!r}"
                 )
-            # Declare-only so far (no writer): let the first write fill in type/unit.
-            if key not in self._writers:
-                if value_type is not None:
-                    existing.value_type = value_type
-                if unit is not None and existing.unit is None:
-                    existing.unit = unit
+            if value_type is not None:
+                existing.value_type = value_type
+            # Declare-only so far (no writer): let the first write fill in the unit.
+            if writer is None and unit is not None and existing.unit is None:
+                existing.unit = unit
             return key
 
         self._registry[key] = ChannelDescriptor(
@@ -822,56 +861,57 @@ class ChannelStore:
         )
 
         stream = stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site)
-        writer = self._writers.get(stream)
 
         if isinstance(first, (bool, int, float, str)):
             # ---- Scalar fast path: columnar, no per-row objects ----
-            try:
-                kind = _leaf_kind(values)
-                if kind == "list":
-                    raise ValueError("cannot store single values and lists together")
-                value_type = self._widened(writer, f"scalar:{kind}")
-                schema = (
-                    writer.schema
-                    if writer
-                    else _infer_schema(0.0 if value_type == "scalar:float" else first)
+            with self._write_lock(stream):
+                writer = self._writers.get(stream)
+                try:
+                    kind = _leaf_kind(values)
+                    if kind == "list":
+                        raise ValueError("cannot store single values and lists together")
+                    value_type = self._widened(writer, f"scalar:{kind}")
+                    schema = (
+                        self._schema_for(writer, value_type)
+                        if writer
+                        else _infer_schema(0.0 if value_type == "scalar:float" else first)
+                    )
+                    # A type the writer cannot take is left for ``_register`` to refuse.
+                    if writer is None or writer.can_take(value_type):
+                        values = _as_type(values, pa.list_(schema.field("value").type))
+                except ValueError as exc:
+                    raise ValueError(f"Channel '{channel_id}': {exc}") from exc
+                key = self._register(
+                    channel_id,
+                    value_type=value_type,
+                    unit=unit,
+                    instrument_role=instrument_role,
+                    instrument_resource_name=instrument_resource_name,
+                    attributes=attributes,
+                    source=source,
+                    run_id=run_id,
+                    now=now,
+                    instrument_channel=instrument_channel,
+                    uut_pin=uut_pin,
                 )
-                # A type change is left for ``_register`` to refuse.
-                if writer is None or writer.value_type == value_type:
-                    values = _as_type(values, pa.list_(schema.field("value").type))
-            except ValueError as exc:
-                raise ValueError(f"Channel '{channel_id}': {exc}") from exc
-            key = self._register(
-                channel_id,
-                value_type=value_type,
-                unit=unit,
-                instrument_role=instrument_role,
-                instrument_resource_name=instrument_resource_name,
-                attributes=attributes,
-                source=source,
-                run_id=run_id,
-                now=now,
-                instrument_channel=instrument_channel,
-                uut_pin=uut_pin,
-            )
-            writer = self._ensure_writer(key, schema, value_type)
-            offsets = self._take_offsets(key, n)
-            received = pa.array([now] * n, type=pa.timestamp("us", tz="UTC"))
-            sampled_col = pa.array(sampled, type=pa.timestamp("us", tz="UTC"))
-            # Durable segment FIRST — typed columns, one pa.array each.
-            writer.append_batch(
-                pa.record_batch(
-                    {
-                        "received_at": received,
-                        "sampled_at": sampled_col,
-                        "value": pa.array(values, type=writer.schema.field("value").type),
-                        "source_method": pa.array([source] * n, type=pa.utf8()),
-                        "session_id": pa.array([sid] * n, type=pa.utf8()),
-                        "sample_offset": pa.array(offsets, type=pa.int64()),
-                    },
-                    schema=writer.schema,
+                writer = self._ensure_writer(key, schema, value_type)
+                offsets = self._take_offsets(key, n)
+                received = pa.array([now] * n, type=pa.timestamp("us", tz="UTC"))
+                sampled_col = pa.array(sampled, type=pa.timestamp("us", tz="UTC"))
+                # Durable segment FIRST — typed columns, one pa.array each.
+                writer.append_batch(
+                    pa.record_batch(
+                        {
+                            "received_at": received,
+                            "sampled_at": sampled_col,
+                            "value": pa.array(values, type=writer.schema.field("value").type),
+                            "source_method": pa.array([source] * n, type=pa.utf8()),
+                            "session_id": pa.array([sid] * n, type=pa.utf8()),
+                            "sample_offset": pa.array(offsets, type=pa.int64()),
+                        },
+                        schema=writer.schema,
+                    )
                 )
-            )
             # Live wire (sample_schema, JSON value) — identical to samples_to_batch,
             # built only when there's somewhere to send it.
             wire = None
@@ -920,78 +960,87 @@ class ChannelStore:
         rows: list[dict] = []
         samples = []
         value_types: list[str] = []
-        try:
-            for i, value in enumerate(values):
-                dt, row, sample = self._to_arrow_row(
-                    channel_id,
-                    value,
-                    now,
-                    source,
-                    unit=unit,
-                    sample_interval=sample_interval,
-                    sampled_at=sampled[i],
-                )
-                if row is None:
-                    raise ValueError("could not classify value")
-                value_types.append(dt)
-                if sample is not None:
-                    samples.append(sample)
-                rows.append(row)
+        with self._write_lock(stream):
+            writer = self._writers.get(stream)
+            try:
+                for i, value in enumerate(values):
+                    dt, row, sample = self._to_arrow_row(
+                        channel_id,
+                        value,
+                        now,
+                        source,
+                        unit=unit,
+                        sample_interval=sample_interval,
+                        sampled_at=sampled[i],
+                    )
+                    if row is None:
+                        raise ValueError("could not classify value")
+                    value_types.append(dt)
+                    if sample is not None:
+                        samples.append(sample)
+                    rows.append(row)
 
-            # One type for the whole block, from every row.
-            if all(t.startswith("array:") for t in value_types):
-                value_type = _value_type_for([x for r in rows for x in r["value"]])
-            elif len(set(value_types)) == 1:
-                value_type = value_types[0]
-            else:
-                raise ValueError(f"cannot store {' and '.join(sorted(set(value_types)))} together")
-            value_type = self._widened(writer, value_type)
+                # One type for the whole block, from every row.
+                if all(t.startswith("array:") for t in value_types):
+                    elements = [x for r in rows for x in r["value"]]
+                    value_type = _value_type_for(elements)
+                    # A list that is empty or holds only None has no type of its own.
+                    if writer is not None and writer.value_type.startswith("array:"):
+                        if value_type == "array:float" and _leaf_kind(elements) is None:
+                            value_type = writer.value_type
+                elif len(set(value_types)) == 1:
+                    value_type = value_types[0]
+                else:
+                    raise ValueError(
+                        f"cannot store {' and '.join(sorted(set(value_types)))} together"
+                    )
+                value_type = self._widened(writer, value_type)
 
-            names = [name for name in rows[0] if name not in _ENVELOPE]
-            columns = {name: [r[name] for r in rows] for name in names}
-            if writer:
-                schema = writer.schema
-            else:
-                prototype = {name: _prototype(c) for name, c in columns.items()}
-                if "sample_interval" in prototype:
-                    prototype["sample_interval"] = 0.0
-                schema = _infer_schema(prototype)
-            if writer is None or writer.value_type == value_type:
-                for name in set(names) & set(schema.names):
-                    columns[name] = _as_type(columns[name], pa.list_(schema.field(name).type))
-                for i, (row, sample) in enumerate(zip(rows, samples, strict=True)):
-                    stored = {name: columns[name][i] for name in names}
-                    row.update(stored)
-                    sample.value = {k: stored.get(k, v) for k, v in sample.value.items()}
-        except ValueError as exc:
-            raise ValueError(f"Channel '{channel_id}': {exc}") from exc
-        key = self._register(
-            channel_id,
-            value_type=value_type,
-            unit=unit,
-            instrument_role=instrument_role,
-            instrument_resource_name=instrument_resource_name,
-            attributes=attributes,
-            source=source,
-            run_id=run_id,
-            now=now,
-            instrument_channel=instrument_channel,
-            uut_pin=uut_pin,
-        )
-        writer = self._ensure_writer(key, schema, value_type)
-        offsets = self._take_offsets(key, n)
-        for row, offset in zip(rows, offsets, strict=True):
-            row["sample_offset"] = offset
-        for sample, offset in zip(samples, offsets, strict=True):
-            sample.sample_offset = offset
-            sample.wiring = key.tag
-            sample.site = key.site
-        writer.append_batch(
-            pa.record_batch(
-                {col: [r[col] for r in rows] for col in writer.schema.names},
-                schema=writer.schema,
+                names = [name for name in rows[0] if name not in _ENVELOPE]
+                columns = {name: [r[name] for r in rows] for name in names}
+                if writer:
+                    schema = self._schema_for(writer, value_type)
+                else:
+                    prototype = {name: _prototype(c) for name, c in columns.items()}
+                    if "sample_interval" in prototype:
+                        prototype["sample_interval"] = 0.0
+                    schema = _infer_schema(prototype)
+                if writer is None or writer.can_take(value_type):
+                    for name in set(names) & set(schema.names):
+                        columns[name] = _as_type(columns[name], pa.list_(schema.field(name).type))
+                    for i, (row, sample) in enumerate(zip(rows, samples, strict=True)):
+                        stored = {name: columns[name][i] for name in names}
+                        row.update(stored)
+                        sample.value = {k: stored.get(k, v) for k, v in sample.value.items()}
+            except ValueError as exc:
+                raise ValueError(f"Channel '{channel_id}': {exc}") from exc
+            key = self._register(
+                channel_id,
+                value_type=value_type,
+                unit=unit,
+                instrument_role=instrument_role,
+                instrument_resource_name=instrument_resource_name,
+                attributes=attributes,
+                source=source,
+                run_id=run_id,
+                now=now,
+                instrument_channel=instrument_channel,
+                uut_pin=uut_pin,
             )
-        )
+            writer = self._ensure_writer(key, schema, value_type)
+            offsets = self._take_offsets(key, n)
+            for row, offset in zip(rows, offsets, strict=True):
+                row["sample_offset"] = offset
+            for sample, offset in zip(samples, offsets, strict=True):
+                sample.sample_offset = offset
+                sample.wiring = key.tag
+                sample.site = key.site
+            writer.append_batch(
+                pa.record_batch(
+                    {col: [r[col] for r in rows] for col in writer.schema.names},
+                    schema=writer.schema,
+                )
+            )
         wire = (
             samples_to_batch(samples, key.tag, key.site)
             if samples and (self._flight_location is not None or self._has_batch_subs(channel_id))
@@ -1003,14 +1052,24 @@ class ChannelStore:
         # the batch verb (write_many, N>1) stays un-pinned — that's the deferred range case.
         return stream_uri(key, sid, offsets[0] if n == 1 else None)
 
+    def _write_lock(self, key: StreamKey) -> threading.RLock:
+        """Held from choosing a write's type until its rows are with the writer: a second
+        thread, such as a sink's timer, must not change the type in between."""
+        return self._write_locks.setdefault(key, threading.RLock())
+
     @staticmethod
     def _widened(writer: _ChannelWriter | None, value_type: str) -> str:
         """Ints arriving on a float stream are stored as floats."""
-        if writer is not None:
-            shape, _, leaf = value_type.partition(":")
-            if leaf == "int" and writer.value_type == f"{shape}:float":
-                return writer.value_type
+        if writer is not None and _int_to_float(value_type, writer.value_type):
+            return writer.value_type
         return value_type
+
+    @staticmethod
+    def _schema_for(writer: _ChannelWriter, value_type: str) -> pa.Schema:
+        """The writer's schema, with a float ``value`` when floats follow its integers."""
+        if _int_to_float(writer.value_type, value_type):
+            return _with_float_value(writer.schema)
+        return writer.schema
 
     def _take_offsets(self, key: StreamKey, n: int) -> list[int]:
         """One contiguous block of ``n`` sample offsets for the stream ``key``.

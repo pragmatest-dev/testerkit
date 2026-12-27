@@ -51,7 +51,7 @@ The kind says what a sample is:
 | `array` | a list of values, such as a waveform |
 | `record` | several named values, such as a voltage and a current |
 
-The first sample fixes the type of the stream for the [session](sessions.md). A whole number fits a stream of decimal numbers. Another type gives an error, in which `scalar:float` is a decimal number and `scalar:str` is a text:
+The first sample fixes the type of the stream for the [session](sessions.md). Integers and floats go together: when the first float arrives in a stream of integers, the stream holds floats for the rest of the session, so a later `9` is saved as `9.0`. No value is lost. TesterKit never rounds an integer to make it fit: where an integer above 2^53 could change as a float, the value that arrives is refused. In a record, and in a list of lists, each value keeps its first type: write `1.0` where floats may follow. Another type gives an error, in which `scalar:float` is a float and `scalar:str` is a text:
 
 ```text
 ValueError: Channel 'dmm.voltage': type 'scalar:float' is fixed for this session; cannot change to 'scalar:str'
