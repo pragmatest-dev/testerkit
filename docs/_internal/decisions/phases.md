@@ -34,6 +34,14 @@ either one off. *Why:* a rule that nothing could turn off was a hidden assumptio
 *Why:* the old names followed four different patterns. *Renames the settings of Y223 and Y202. Not
 built yet: #285.*
 
+**Y285 – `require_operator_answers` accepts only a value that a person named:** `operator` and
+`agent_relayed` (Y280), at a prompt and at the start of a run. Auto answers and an agent's own values are
+refused. There is no other rule for agents: where the policy is off, as in `development` by default, an
+agent may choose values, also on real instruments, and they are saved as `agent`. A project that wants
+the protection in `development` turns the policy on there. *Why (owner):* it is "a real good policy
+lever", and nothing is on by default in `development` (Y270). *Replaces the fixed rule for agents on real
+instruments in Y218 (86).* Not built yet: #285, #250.
+
 **Y270 – `development` differs only by its defaults: every policy starts off.** What a run must meet
 never depends on the name `development` itself. The name stays the default phase, where rehearsals are
 saved, the one phase a profile can be switched to for a launch, and what metrics leave out.
