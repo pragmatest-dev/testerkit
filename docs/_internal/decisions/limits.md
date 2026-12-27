@@ -49,6 +49,14 @@ passes units that should fail, and conformity guides subtract the measurement un
 from a one-sided limit (UKAS LAB 48, Sandia SAND2021-8069); a factor on the limit is in use too
 (NASA-HDBK-8739.19-4, 5.3.2). *Completes Y82. Not built yet: #87.*
 
+**Y291 – A band in a part file takes `low`, `high`, `nominal` and `typical`, each copied from the
+datasheet's column of that name.** `low` and `high` become the limit. `nominal` is the target and replaces
+`value`; it judges only with a tolerance or an accuracy. `typical` is a note: it never judges and no limit
+is derived from it. In instrument files, `value` stays. *Why:* only minimum and maximum are guaranteed;
+nominal (the design target) and typical (what most units show) are different things, and which one a
+datasheet prints varies by maker and table. The number was already saved as `nominal`. *Completes Y230.
+Not built yet: #89.*
+
 **Y164 – A one-sided check on a part's spec uses the matching edge.** `LE` on 3.3 V ±2 % checks
 ≤ 3.366 V.
 
