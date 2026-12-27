@@ -936,6 +936,7 @@ def _build_meas_rows(measurements: list, saved: _Saved) -> list[dict]:
                 else "—"
             ),
             "outcome": m.get("measurement_outcome", ""),
+            "outcome_color": outcome_number_class(m.get("measurement_outcome") or ""),
         }
         for i, m in enumerate(measurements)
     ]
@@ -1038,10 +1039,9 @@ _MEAS_LINE = """<div class="col-12 testerkit-reading"
       role="button" tabindex="0" :aria-expanded="props.expand ? 'true' : 'false'"
       @click="props.expand = !props.expand" @keydown.enter="props.expand = !props.expand"
       @keydown.space.prevent="props.expand = !props.expand">
-    <q-icon role="img" :aria-label="props.row.outcome"
-      :name="['passed', 'done'].includes(props.row.outcome) ? 'check'
-        : props.row.outcome === 'failed' ? 'close'
-        : props.row.outcome === 'errored' ? 'priority_high' : 'remove'" />
+    <q-icon role="img" :aria-label="props.row.outcome" :class="props.row.outcome_color"
+      :name="{passed: 'check', done: 'circle', failed: 'close', errored: 'priority_high'
+        }[props.row.outcome] || 'radio_button_unchecked'" />
     <span class="testerkit-reading-what"><span>{{ props.row.name }}</span>
       <i v-if="props.row.site || props.row.conditions">{{
         [props.row.site, props.row.conditions].filter(Boolean).join(' ') }}</i></span>
