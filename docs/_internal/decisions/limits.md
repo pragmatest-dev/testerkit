@@ -41,6 +41,14 @@ recorded, with one warning. A limit written as `null` always means "record, do n
 `guardband_pct` on one limit. *Why:* margins are sized per measurement; one percentage for a
 phase fits none of them.
 
+**Y290 – A margin is a percentage, `guardband_pct`, or an amount in the limit's unit, `guardband_abs`;
+never both on one limit.** With one end, the percentage is of the limit's value, whether or not the
+comparator is written: `{high: 5, guardband_pct: 20}` accepts up to 4. With two ends, the percentage is of the
+distance and half of it comes off each end; an amount comes off each end whole. *Why:* a dropped margin
+passes units that should fail, and conformity guides subtract the measurement uncertainty, an amount,
+from a one-sided limit (UKAS LAB 48, Sandia SAND2021-8069); a factor on the limit is in use too
+(NASA-HDBK-8739.19-4, 5.3.2). *Completes Y82. Not built yet: #87.*
+
 **Y164 – A one-sided check on a part's spec uses the matching edge.** `LE` on 3.3 V ±2 % checks
 ≤ 3.366 V.
 
