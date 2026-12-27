@@ -46,7 +46,7 @@ def test_two(measure, verify, load=1.0):
     measure("i_leak", 1.0, unit="uA")
 
 
-def test_nothing(load=1.0):
+def test_nothing(supply, load=1.0):
     pass
 """
 

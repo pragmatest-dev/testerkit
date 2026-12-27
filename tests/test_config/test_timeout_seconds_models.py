@@ -59,19 +59,40 @@ class TestTimeoutSeconds:
         assert "timeout_seconds" in (error.field or "")
         assert "positive number" in error.problem
 
+    @pytest.mark.parametrize(
+        ("model", "data", "field"),
+        [
+            (SequenceStep, TEST | {"timeout_seconds": -3}, "timeout_seconds"),
+            (
+                ProfileConfig,
+                {"steps": {"rail": {"timeout_seconds": -3}}},
+                "steps.rail.timeout_seconds",
+            ),
+            (ProfileConfig, {"steps": {"rail": {"skip": " "}}}, "steps.rail.skip"),
+            (SequenceStep, TEST | {"marks": [{"testerkit_retry": 1}]}, "marks"),
+            # a check of the whole model names a field under it, which is added
+            (SequenceStep, TEST | {"timeout": 3}, "timeout"),
+            (ProfileConfig, {"steps": {"timeout": {"timeout": 3}}}, "steps.timeout.timeout"),
+        ],
+    )
+    def test_the_message_names_the_field_once(
+        self, model: type, data: dict[str, Any], field: str
+    ) -> None:
+        assert _refused(model, data).field == field
+
     def test_a_call_step_refuses_it_and_says_why(self) -> None:
         error = _refused(CallStep, CALL | {"timeout_seconds": 30})
         assert error.field == "timeout_seconds"
         assert "whole called sequence" in error.problem
         assert "steps inside the called sequence" in (error.fix or "")
 
-    def test_a_prompt_step_refuses_it_and_points_at_the_dialog(self) -> None:
+    def test_a_prompt_step_refuses_it_and_points_at_the_prompt(self) -> None:
         error = _refused(PromptStep, PROMPT | {"timeout_seconds": 30})
         assert error.field == "timeout_seconds"
-        assert "dialog" in error.problem
+        assert "prompt" in error.problem
         assert "`prompt:`" in (error.fix or "")
 
-    def test_a_prompt_dialog_keeps_its_own_timeout_seconds(self) -> None:
+    def test_a_prompt_keeps_its_own_timeout_seconds(self) -> None:
         step = PromptStep.model_validate(
             {"name": "a", "prompt": {"message": "go", "timeout_seconds": 20}}
         )
@@ -101,7 +122,7 @@ class TestTimeoutSeconds:
             "profile_step": (ProfileStep, marks),
         }[where]
         error = _refused(model, data)
-        assert error.field in ("marks", "marks.marks")
+        assert error.field == "marks"
         assert "`timeout_seconds:`" in (error.fix or "")
 
     def test_other_marks_still_load(self) -> None:

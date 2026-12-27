@@ -49,9 +49,9 @@ _current_vector_var: ContextVar[Any] = ContextVar("current_vector", default=None
 # Pushed by the harness around vector execution; consumed by ``observer.read`` to
 # stamp channel URIs onto the active vector's ``out_*`` columns (item 5).
 _current_context_var: ContextVar[Any] = ContextVar("current_context", default=None)
-# How the values recorded right now were captured (``operator``, ``stand_in``); ``None`` is a value
-# the test's own code wrote (``code``). Set by TesterKit around the values IT records for a person
-# (a prompt's answer); never an argument a test passes (decision 30).
+# How the values recorded right now were captured (``operator``, ``auto_answer``); ``None`` is a
+# value the test's own code wrote (``code``). Set by TesterKit around the values IT records
+# for a person (a prompt's answer); never an argument a test passes (decision 30).
 _capture_method_var: ContextVar[str | None] = ContextVar("capture_method", default=None)
 
 
@@ -620,7 +620,7 @@ def get_session_scope() -> Any:
     """Return the open producer session's scope (its id and event log), or None.
 
     Installed by the pytest plugin as soon as the session opens, so a prompt asked at
-    session start, before any run exists, can still emit its dialog events.
+    session start, before any run exists, can still emit its prompt events.
     """
     try:
         return _session_scope_var.get()

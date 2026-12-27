@@ -30,7 +30,7 @@ from testerkit.ui.editor import session
 from testerkit.ui.editor.changes import FileEditor, impossible, in_view, repairable
 from testerkit.ui.editor.controls import Field, button, not_received
 from testerkit.ui.editor.dialogs import FileDiff, Problem, problem_list, save_dialog, yaml_html
-from testerkit.ui.editor.elements import el, hit
+from testerkit.ui.editor.elements import el, hit, said
 from testerkit.ui.editor.frame import EditorFrame, PanelTab, Tab
 from testerkit.ui.editor.keeping import keeping, redrawn
 from testerkit.ui.editor.references import unsaved_users, wire_key
@@ -188,6 +188,10 @@ class EditorPage:
 
     def ready(self) -> None:
         """Called once the page is first drawn."""
+
+    def file_notes(self) -> list[str]:
+        """What is wrong with another file than the one edited, one line each."""
+        return []
 
     def ask(self) -> Any:
         """What a check asks of the workspace. It runs in a worker thread."""
@@ -382,6 +386,9 @@ class EditorPage:
 
     def show_moved(self) -> None:
         with redrawn(self.frame.moved):
+            for note in self.file_notes():
+                with el("div").mark("file-note"):
+                    said(note)
             for path in self._moved():
                 with el("div"):
                     name = self._name_of(path)

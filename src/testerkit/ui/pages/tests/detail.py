@@ -8,6 +8,7 @@ from pathlib import Path
 
 from nicegui import ui
 
+from testerkit.ui.editor.values import count_text
 from testerkit.ui.shared.components import data_table, format_datetime, page_layout
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import step_path_stats, walk_test_module
@@ -36,7 +37,7 @@ def test_detail_page(path: str):
             with ui.row().classes("items-center gap-2"):
                 ui.icon("description").classes("text-slate-600")
                 ui.label(module.path).classes("text-lg font-mono font-semibold text-slate-700")
-                ui.badge(f"{len(module.tests)} tests").props("outline")
+                ui.badge(count_text(len(module.tests), "test")).props("outline")
             ui.button(
                 "Launch Test",
                 icon="play_arrow",

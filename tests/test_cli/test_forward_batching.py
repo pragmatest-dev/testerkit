@@ -44,12 +44,13 @@ def _write_seg(
     offsets: list[int] | None,
     *,
     mtime: float = T0,
+    leaf: type = float,
 ) -> Path:
     """One closed segment file; ``offsets=None`` writes a pre-offset segment."""
     day = channels_dir / DAY
     day.mkdir(parents=True, exist_ok=True)
     n = len(offsets) if offsets is not None else 2
-    cols: dict[str, pa.Array] = {"value": pa.array([float(i) for i in range(n)])}
+    cols: dict[str, pa.Array] = {"value": pa.array([leaf(i) for i in range(n)])}
     if offsets is not None:
         cols["sample_offset"] = pa.array(offsets, type=pa.int64())
     table = pa.table(cols)
@@ -272,6 +273,18 @@ def test_files_without_sample_offset_go_alone_under_their_real_rel_path(
         (f"{DAY}/{_seg_name('v', 1)}", 2),
         (f"{DAY}/{_seg_name('v', 2)}", 2),
         (f"{_stream('v')}_000003-000003.arrow", 1),
+    ]
+
+
+def test_a_batch_ends_where_integers_become_floats(tmp_path: Path, server: FakeServer) -> None:
+    ch = tmp_path / "channels"
+    for seq, leaf in enumerate((int, int, float, float)):
+        _write_seg(ch, "v", seq, [seq], leaf=leaf)
+    _run(ch, tmp_path / "c.json", flush_all=True)
+
+    assert [(rel, kept) for _, rel, kept in server.objects] == [
+        (f"{_stream('v')}_000000-000001.arrow", [0, 1]),
+        (f"{_stream('v')}_000002-000003.arrow", [2, 3]),
     ]
 
 

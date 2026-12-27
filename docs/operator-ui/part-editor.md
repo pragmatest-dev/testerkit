@@ -19,7 +19,9 @@ A row with only a nominal value judges nothing by itself. Its strip has no limit
 
 ## Pasting
 
-Each line fills one row, from the row you paste into downwards. A header line in the paste says which column is which: Min to Low, Typ to the band's `typical`, Nom to Nominal and Max to High. Other columns are ignored, and values the header doesn't name stay as they are.
+Each line fills one row, from the row you paste into downwards. A header line in the paste says which column is which: Min to Low, Typ to the band's `typical`, Nom to Nominal and Max to High. A unit in a Unit column or in a heading, such as `Max (uA)`, is checked, not converted: a line whose unit isn't the spec's is left out. A header with a tolerance or accuracy column stops the whole paste, as paste can't take it. Other columns are ignored, and values the header doesn't name stay as they are.
+
+A line with more cells than the columns is left out, unless the only extra cell is the spec's own unit.
 
 Without a header, the columns are low, nominal and high, and the note says that the middle column was taken as nominal. With two columns they are low and high, and the row's nominal value is removed.
 

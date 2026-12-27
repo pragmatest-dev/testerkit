@@ -82,7 +82,7 @@ The [context](python-context.md) of the current vector, or of the step or run ou
 
 `harness.prompt(message: str, prompt_type: str = 'confirm', **kwargs: Any) → Any`
 
-Asks the operator and returns the answer, which isn't saved. `prompt_type` is `confirm`, `choice`, `text` or `number`. `choices` and `timeout_seconds` are the other keywords it uses. In a vector, `{vin}` in the message is replaced by the value. With no terminal, no `logger` and no automatic answers it raises `PromptUnavailableError`. See [Prompts](../tests/prompts.md).
+Asks the operator and returns the answer, which isn't saved. `prompt_type` is `confirm`, `choice`, `text` or `number`. `choices` and `timeout_seconds` are the other keywords it uses. In a vector, `{vin}` in the message is replaced by the value. With no terminal, no `logger` and no auto answers it raises `PromptUnavailableError`. See [Prompts](../tests/prompts.md).
 
 ### `harness.retry_config`
 

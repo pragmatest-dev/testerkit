@@ -231,6 +231,7 @@ steps:
     out = "\n".join(result.outlines + result.errlines)
     assert "`dmm` -> `dmm2` (profile `bench_p` `roles:`) is not a role of station 'bench'" in out
     assert "profile `bench_p`" in out.split("Fix:")[-1]
+    assert "bench_p.yaml" in out and "roles.dmm:" in out
 
 
 def test_the_target_must_be_a_station_role(pytester: pytest.Pytester) -> None:

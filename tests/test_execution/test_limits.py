@@ -245,8 +245,9 @@ class TestDeriveLimit:
         assert limit.low == 3.3
         assert limit.comparator == Comparator.GE
 
-    def test_eq_on_a_nominal_alone_is_refused(self):
-        """A nominal alone cannot judge, so asking with EQ is an error (Y230)."""
+    @pytest.mark.parametrize("comparator", [Comparator.EQ, Comparator.NE])
+    def test_eq_on_a_nominal_alone_is_refused(self, comparator):
+        """A nominal alone cannot judge, so asking with EQ or NE is an error (Y230)."""
         char = PartCharacteristic(
             function=MeasurementFunction.DC_VOLTAGE,
             direction=Direction.OUTPUT,
@@ -264,7 +265,7 @@ class TestDeriveLimit:
             derive_limit(
                 char,
                 conditions={"temperature": 25},
-                comparator=Comparator.EQ,
+                comparator=comparator,
                 guardband_pct=10.0,
             )
 

@@ -41,7 +41,7 @@ _ID = "00000000-0000-0000-0000-000000000001"
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """A project root the prompts find through the run's project-root context."""
     (tmp_path / "testerkit.yaml").write_text("name: demo\n")
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
     token = set_project_root(tmp_path)
     yield tmp_path
     set_prompt_handler(None)
@@ -138,9 +138,9 @@ class TestAsk:
             raise AssertionError("the state file is read only when a prompt is shown")
 
         monkeypatch.setattr(prompts_core, "load_local_state", spy)
-        monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "1")
+        monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "1")
         ask(PromptConfig(message="Lot", prompt_type="text"), "L9", field="lot")  # auto-confirm
-        monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM")
+        monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS")
         monkeypatch.setattr(prompts_core.sys.stdin, "isatty", lambda: False)
         monkeypatch.setattr(prompts_core, "relay_target", lambda _scope: None)
         with pytest.raises(prompts_core.PromptUnavailableError):  # headless
@@ -164,7 +164,7 @@ class TestAsk:
     def test_a_stand_in_answer_is_not_remembered(
         self, project: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("TESTERKIT_AUTO_CONFIRM", "1")
+        monkeypatch.setenv("TESTERKIT_USE_AUTO_ANSWERS", "1")
         answer = ask(PromptConfig(message="Lot", prompt_type="text"), "L9", field="lot")
         assert answer == "L9"
         assert not (project / ".testerkit").exists()

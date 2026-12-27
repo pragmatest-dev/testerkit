@@ -872,6 +872,11 @@ def _has_sample_offsets(table: pa.Table) -> bool:
     return all(o >= 0 for o in col.to_pylist())
 
 
+def _value_column_type(table: pa.Table) -> pa.DataType | None:
+    """The type of the ``value`` column; None for records, which have no such column."""
+    return table.schema.field("value").type if "value" in table.column_names else None
+
+
 def _pending_files(files: list[ChannelFile], hwm: int) -> list[ChannelFile]:
     return files[bisect.bisect_right(files, hwm, key=lambda f: f.seq) :]
 
@@ -897,7 +902,9 @@ def _assemble_channel_batch(
     Stops at the first unreadable file (it is almost always the newest, mid-flush, and
     skipping it would let a higher offset overtake it). Only a file unreadable for over
     ``_UNREADABLE_SKIP_S`` with later files behind it is skipped, with a warning. A
-    pre-offset file travels alone: it ends the batch before it, or is the whole batch."""
+    pre-offset file travels alone: it ends the batch before it, or is the whole batch.
+    A batch also ends where the values change type, from integers to floats, so that each
+    batch has one type."""
     batch = _ChannelBatch()
     size = 0
     for i, f in enumerate(pending):
@@ -918,6 +925,8 @@ def _assemble_channel_batch(
             if batch.files:
                 break
             batch.files, batch.tables, batch.hi_seq, batch.legacy = [f], [table], f.seq, True
+            break
+        if batch.tables and _value_column_type(table) != _value_column_type(batch.tables[-1]):
             break
         batch.files.append(f)
         batch.tables.append(table)

@@ -44,7 +44,7 @@ Tests
     tests/retry-a-step: Retry a step
   tests/prompts: Prompts
     tests/ask-the-operator: Ask the operator
-    tests/automatic-answers: Automatic answers
+    tests/automatic-answers: Auto answers
   tests/waveforms: Waveforms
     tests/capture-a-waveform: Capture a waveform
   tests/attach-a-file: Attach a file
@@ -186,6 +186,7 @@ Operator UI
     operator-ui/sequence-editor: Sequence editor
     operator-ui/sequence-editor-values: Params and sweeps
     operator-ui/sequence-editor-limits: Limits in the editor
+    operator-ui/profile-editor: Profile editor
   operator-ui/profiles: Profiles
   operator-ui/designer: System designer
   operator-ui/custom-pages: Custom pages

@@ -28,6 +28,20 @@ background. Closing a browser tab changes nothing, because `testerkit serve` sta
 **Y252 – A run started with `nohup` goes on when its terminal closes.** Whoever types it asks for
 exactly that. *Amends Y238.*
 
+**Y299 – Quitting the debugger with `q` runs the cleanup steps,** as Ctrl-C and **Stop** in VS Code do.
+The run is saved as terminated. *Why:* `q` is the usual way to quit Python's debugger, and it was the
+one stop that left a supply on. *Not built yet: #103.*
+
+**Y300 – With `--pdb`, retries are off for that run, and the run says so.** The debugger opens at the
+first failure. *Why:* whoever starts the debugger wants to look at the failure, not have it retried.
+The run stopped with an error at the first step with a retry, and the cleanup was skipped. *Not built
+yet: #104.*
+
+**Y301 – `kill` stops a `connect()` script as Ctrl-C does:** the script is interrupted, its own
+`finally:` runs, then the instruments are closed, and it ends with an error code. *Why:* the switch-off
+is in the script and needs the connection. Accepted: a script that never switches off leaves the output
+on. *Completes Y238. Not built yet: #105.*
+
 **Y238 – Cleanup has no time limit; a person ends a stuck one.** *Why:* a limit would cut off a slow
 ramp-down. A cleanup step may have its own `timeout_seconds`.
 

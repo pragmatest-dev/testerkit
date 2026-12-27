@@ -270,6 +270,9 @@ class _Name(BaseModel):
     name: str = Field(description="Name of the step in results and in `requires`.")
     #: The word of the list the step is written in, set by its sequence.
     _list_word: str = PrivateAttr(default="steps")
+    #: ``(map, name)`` of this step's own entries that a profile's ``null`` takes away: nothing
+    #: beneath the step need set them.
+    _taken: frozenset[tuple[str, str]] = PrivateAttr(default=frozenset())
 
     @property
     def list_word(self) -> str:
@@ -401,7 +404,7 @@ class _StepFields(BaseModel):
         default_factory=dict,
         description=(
             "Answers that TesterKit gives by itself, by the name of the prompt, when a "
-            "run answers prompts automatically."
+            "run uses auto answers."
         ),
     )
     marks: list[dict[str, Any]] = Field(
@@ -621,7 +624,7 @@ class CallStep(Clearable, _SequenceKey, _Name):
 
 
 class PromptStep(Clearable, _Name):
-    """A step that asks the operator: one dialog, optionally judged."""
+    """A step that asks the operator: one prompt, optionally judged."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -660,9 +663,7 @@ class PromptStep(Clearable, _Name):
     )
     auto_answer: Any = Field(
         default=None,
-        description=(
-            "Answer that TesterKit gives by itself when a run answers prompts automatically."
-        ),
+        description=("Answer that TesterKit gives by itself when a run uses auto answers."),
     )
     skip: SkipValue = Field(default=None, description="`true` or a reason skips the step.")
 
@@ -673,7 +674,7 @@ class PromptStep(Clearable, _Name):
         if isinstance(data, dict) and "timeout_seconds" in data:
             raise ConfigError(
                 field="timeout_seconds",
-                problem="a prompt step cannot set `timeout_seconds:`; its dialog has its own",
+                problem="a prompt step cannot set `timeout_seconds:`; its prompt has its own",
                 fix="set `timeout_seconds:` inside `prompt:`",
             )
         _check_fields(data, old_keys=_STEP_ONLY_OLD_KEYS | _OLD_KEYS, step_level=True)
@@ -694,7 +695,7 @@ class PromptStep(Clearable, _Name):
                     fix=f"use one of the step's params or sweep keys ({listed}), or remove it",
                 )
         if "auto_answer" in self.model_fields_set:
-            check_stand_in(self.name, self.prompt, self.auto_answer)
+            check_auto_answer(self.name, self.prompt, self.auto_answer)
         return self
 
 
@@ -711,8 +712,8 @@ def _placeholders(message: str) -> list[str]:
     return [name.split(".")[0].split("[")[0] for _, name, _, _ in parsed if name is not None]
 
 
-def check_stand_in(owner: str, prompt: PromptConfig, answer: Any) -> None:
-    """A CI stand-in is a number for a number prompt and one of the ``choices`` for a choice
+def check_auto_answer(owner: str, prompt: PromptConfig, answer: Any) -> None:
+    """An auto answer is a number for a number prompt and one of the ``choices`` for a choice
     prompt (a ``{param:}`` is read at run time, so it is not checked here)."""
     if is_param_ref(answer):
         return

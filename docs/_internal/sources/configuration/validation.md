@@ -3,6 +3,8 @@ Checked: d23454b9
 Code:
 - examples/07-profiles
 - src/testerkit/cli/validate.py
+- src/testerkit/cli/validate_profiles.py
+- src/testerkit/cli/validate_discovered.py
 - src/testerkit/validation.py
 - src/testerkit/config_errors.py
 - src/testerkit/store.py
@@ -20,6 +22,11 @@ Claims:
 - "stops before the first test": src/testerkit/pytest_plugin/hooks.py, pytest_configure, and the collector that calls load_sequence
 - "The list commands still work": Y143; src/testerkit/store.py, scan_stations, scan_sequences, scan_parts, scan_fixtures, scan_catalog_entries
 - folders, files skipped, drivers, pins and roles, exit code, --json: src/testerkit/cli/validate.py, _validate_project, _check_station_roles, _check_fixture_fits, validate; src/testerkit/store.py, definition_files
+- default_profile, a role the test does not take, an unknown connection: src/testerkit/cli/validate.py, _check_default_profile, _fixture_connections; src/testerkit/execution/sequence.py, _check_test_arguments, _roles_not_taken, _named_nowhere, _check_connections; tests/test_cli/test_validate_project.py
+- profile checks: src/testerkit/cli/validate_profiles.py, check_profile_file, settings_problems, _against_sequence; src/testerkit/cli/validate_discovered.py; tests/test_execution/test_validate_profiles.py
+- "a phase that refuses the run" passes: src/testerkit/pytest_plugin/phase_check.py, check_launch is made at the run only
+- notes for mock instruments and auto-confirm: src/testerkit/cli/validate_profiles.py `_stand_in_notes`; the rule is `allows_stand_ins` in src/testerkit/execution/phase_policy.py
+- notes where pytest is set up: src/testerkit/cli/validate_discovered.py `_pytest_settings`
 - "A mistake in testerkit.yaml ends the check there": Y215; src/testerkit/cli/validate.py, _project_problem
 - the parts of a message: src/testerkit/config_errors.py, ConfigError; "(and 2 more)": src/testerkit/models/config_problem.py, config_error_from_validation
 - retired keys: Y71; src/testerkit/models/test_config.py, _reject_old_fixture_keys; src/testerkit/models/project.py, ProfileConfig; src/testerkit/models/sequence.py
@@ -38,4 +45,4 @@ Runs (copies of examples/07-profiles, without its profiles for the output of the
 - a print in the drivers module appears during validate
 - TCP/IP addresses with no instrument behind them: validate OK
 - limit:, max_retrys: and lo: in a step: the nearest name and the settings of the step or entry; with a fix, the message covers the last two E lines
-Open issues that change this page: #153, #156, #174
+Open issues that change this page: #153, #156, #174, #285

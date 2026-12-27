@@ -1,5 +1,7 @@
 """Profile detail page — view one profile's summary and YAML."""
 
+from urllib.parse import quote
+
 from nicegui import ui
 
 from testerkit.api.config_lists import profile_detail
@@ -41,11 +43,18 @@ def profile_detail_page(name: str):
             with ui.row().classes("items-center gap-2"):
                 ui.icon("layers").classes("text-slate-600")
                 ui.label(name).classes("text-lg font-semibold text-slate-700")
-            ui.button(
-                "Launch Test",
-                icon="play_arrow",
-                on_click=lambda: ui.navigate.to(f"/launch?test_profile={name}"),
-            ).props("color=primary")
+            with ui.row().classes("gap-2"):
+                if profile.sequence:  # one without a sequence has no editor
+                    ui.button(
+                        "Edit",
+                        icon="edit",
+                        on_click=lambda: ui.navigate.to(f"/profiles/{quote(name)}/edit"),
+                    ).props("flat")
+                ui.button(
+                    "Launch Test",
+                    icon="play_arrow",
+                    on_click=lambda: ui.navigate.to(f"/launch?test_profile={name}"),
+                ).props("color=primary")
 
         # Summary card — phase, sequence, stations, fixture, steps
         with ui.card().classes("w-full"):
@@ -134,6 +143,16 @@ def profile_detail_page(name: str):
 
         with ui.row().classes("mt-2"):
             ui.link("← Back to Profiles", "/profiles").classes("text-blue-600 hover:underline")
+
+
+@ui.page("/profiles/{name}/edit")
+def profile_edit_page(name: str) -> None:
+    """A profile is edited on its tab of its sequence's page."""
+    sequence = next((e.config.sequence for e in scan_profiles().items if e.id == name), None)
+    if sequence is None:
+        ui.navigate.to(f"/profiles/{quote(name)}")
+    else:
+        ui.navigate.to(f"/sequences/{quote(sequence)}/edit?profile={quote(name)}")
 
 
 def _state(step: ProfileStepView) -> str:

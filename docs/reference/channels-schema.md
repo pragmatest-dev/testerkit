@@ -68,4 +68,4 @@ The [kind](../data/channels.md#sample-kinds) of the signal decides the type of `
 | array | `value`: a list of one of these types, and `sample_interval` |
 | record | no `value`; one column for each named value |
 
-The first sample fixes the type for the session.
+The first sample fixes the type for the session, with one exception: when the first float arrives in a signal of integers, the files that follow hold `double`. One session can then have `int64` files followed by `double` files.

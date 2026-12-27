@@ -43,7 +43,7 @@ See:
 - :class:`MeasurementsQuery` — measurement-level queries (yield /
   Ppk / distinct values / time-series)
 - :class:`EventStore` — raw event timeline (session lifecycle,
-  instrument reads, dialogs)
+  instrument reads, prompts)
 
 All four are also accessible via their original deep paths under
 ``testerkit.analysis.*`` / ``testerkit.data.event_store`` — those remain

@@ -15,7 +15,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.api.runner import get_runner
 from testerkit.data.event_store import EventStore
-from testerkit.prompts.relay import OpenDialogs
+from testerkit.prompts.relay import OpenPrompts
 from testerkit.ui.pages import live
 from testerkit.ui.shared import dialogs as dialogs_module
 from testerkit.ui.shared import services
@@ -68,9 +68,9 @@ def launched(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture()
-def questions(monkeypatch: pytest.MonkeyPatch) -> OpenDialogs:
-    """The open questions this UI process sees (what the event log's ``dialog.opened`` gives)."""
-    state = OpenDialogs()
+def questions(monkeypatch: pytest.MonkeyPatch) -> OpenPrompts:
+    """The open questions this UI process sees (what the event log's ``prompt.opened`` gives)."""
+    state = OpenPrompts()
     monkeypatch.setattr(dialogs_module, "_watched", state)
     monkeypatch.setattr(
         dialogs_module, "_store", create_autospec(EventStore, instance=True)
@@ -79,34 +79,34 @@ def questions(monkeypatch: pytest.MonkeyPatch) -> OpenDialogs:
 
 
 def _ask(
-    state: OpenDialogs,
+    state: OpenPrompts,
     *,
     session: str,
     message: str,
     title: str = "Confirm",
     run: str | None = None,
 ) -> str:
-    dialog_id = str(uuid4())
+    prompt_id = str(uuid4())
     state.apply(
         {
-            "event_type": "dialog.opened",
-            "dialog_id": dialog_id,
-            "dialog_type": "confirm",
+            "event_type": "prompt.opened",
+            "prompt_id": prompt_id,
+            "prompt_type": "confirm",
             "title": title,
             "message": message,
             "session_id": session,
             "run_id": run,
         }
     )
-    return dialog_id
+    return prompt_id
 
 
 def test_site_rows_show_each_sites_status_step_and_pending_question(
-    questions: OpenDialogs,
+    questions: OpenPrompts,
 ) -> None:
     sites = _sites()
     launch = str(uuid4())
-    dialog_id = _ask(
+    prompt_id = _ask(
         questions,
         session=launch,
         title="Site right",
@@ -116,16 +116,16 @@ def test_site_rows_show_each_sites_status_step_and_pending_question(
     rows = {r["site"]: r for r in live.site_rows(sites, launch)}
     assert rows["left"]["status"] == "Running" and rows["left"]["question"] == ""
     assert rows["right"]["question"] == "Connect the probe"
-    assert rows["right"]["dialog_id"] == dialog_id
+    assert rows["right"]["prompt_id"] == prompt_id
     assert rows["right"]["progress"] == "rail_check (3/5)"
     assert rows["left"]["serial"] == "SN-LEFT"
 
 
 async def test_a_two_site_launch_shows_both_sites_and_a_pending_question(
-    launched: list[LaunchSite], questions: OpenDialogs
+    launched: list[LaunchSite], questions: OpenPrompts
 ) -> None:
     launch = str(uuid4())
-    dialog_id = _ask(
+    prompt_id = _ask(
         questions,
         session=launch,
         title="Site right",
@@ -143,7 +143,7 @@ async def test_a_two_site_launch_shows_both_sites_and_a_pending_question(
         assert rows["right"]["serial"] == "SN-RIGHT" and rows["right"]["status"] == "Running"
         assert rows["left"]["question"] == ""
         assert rows["right"]["question"] == "Connect the probe"
-        assert rows["right"]["dialog_id"] == dialog_id
+        assert rows["right"]["prompt_id"] == prompt_id
 
 
 async def test_with_no_site_started_the_page_names_the_cause(
@@ -205,7 +205,7 @@ async def test_a_one_site_launch_that_ended_has_one_results_link(
 
 
 async def test_a_prompt_asked_before_its_run_exists_shows_by_launch_session(
-    launched: list[LaunchSite], questions: OpenDialogs
+    launched: list[LaunchSite], questions: OpenPrompts
 ) -> None:
     launch = str(uuid4())
     _ask(questions, session=launch, title="Site left", message="Scan the serial")
@@ -217,7 +217,7 @@ async def test_a_prompt_asked_before_its_run_exists_shows_by_launch_session(
 
 
 async def test_the_answer_button_opens_that_sites_question(
-    launched: list[LaunchSite], questions: OpenDialogs
+    launched: list[LaunchSite], questions: OpenPrompts
 ) -> None:
     launch = str(uuid4())
     _ask(
@@ -243,14 +243,14 @@ async def test_the_answer_button_opens_that_sites_question(
                 events.handle_event(
                     listener.handler,
                     events.GenericEventArguments(
-                        sender=table, client=table.client, args={"dialog_id": second}
+                        sender=table, client=table.client, args={"prompt_id": second}
                     ),
                 )
         await user.should_see("Right question", retries=50)
 
 
 async def test_a_choice_question_has_no_preselected_answer(
-    launched: list[LaunchSite], questions: OpenDialogs, monkeypatch: pytest.MonkeyPatch
+    launched: list[LaunchSite], questions: OpenPrompts, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     answers: list[int | None] = []
     monkeypatch.setattr(
@@ -259,9 +259,9 @@ async def test_a_choice_question_has_no_preselected_answer(
     launch = str(uuid4())
     questions.apply(
         {
-            "event_type": "dialog.opened",
-            "dialog_id": str(uuid4()),
-            "dialog_type": "choice",
+            "event_type": "prompt.opened",
+            "prompt_id": str(uuid4()),
+            "prompt_type": "choice",
             "title": "Select",
             "message": "Lamp colour?",
             "choices": ["green", "amber"],

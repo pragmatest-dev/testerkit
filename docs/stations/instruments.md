@@ -94,7 +94,7 @@ While a test runs, the instruments it takes are [reserved](reservation.md): anot
 
 ## Mocks
 
-With `pytest --mock-instruments`, TesterKit connects nothing and gives each test a [mock](mocks.md), an object that takes the place of the driver and returns the values in `mock_config`. Every `measure_dc_voltage()` above then returns 3.31. [Outside the `development` phase](../profiles/policies.md#mocks-and-auto-confirm), a run doesn't start with mocks.
+With `pytest --mock-instruments`, TesterKit connects nothing and gives each test a [mock](mocks.md), an object that takes the place of the driver and returns the values in `mock_config`. Every `measure_dc_voltage()` above then returns 3.31. [Outside the `development` phase](../profiles/policies.md#mocks-and-auto-answers), a run doesn't start with mocks.
 
 ## Recorded data
 

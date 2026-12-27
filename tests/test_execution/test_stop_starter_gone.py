@@ -37,12 +37,12 @@ from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import ServerStopping, TestRunner
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import DialogAnswer
+from testerkit.data.events import PromptAnswer
 from testerkit.execution import dead_output, lifeline
 from testerkit.execution.site_runner import SiteRunner
 from testerkit.instruments import locks
 from testerkit.models.project import ProjectConfig
-from testerkit.prompts.relay import offer_answer, open_dialogs
+from testerkit.prompts.relay import offer_answer, open_prompts
 from testerkit.pytest_plugin import PROJECT_KEY, hooks
 from testerkit.pytest_plugin.hooks import _closing_the_terminal_stops_the_run
 from testerkit.pytest_plugin.stop_signals import STOP_SIGNALS_KEY
@@ -106,7 +106,7 @@ def _environment(project: Project, **extra: str) -> dict[str, str]:
         name: value
         for name, value in os.environ.items()
         if not name.startswith("PYTEST_")  # xdist's, and what makes NiceGUI think it is tested
-        and name not in ("CI", "TESTERKIT_AUTO_CONFIRM")
+        and name not in ("CI", "TESTERKIT_USE_AUTO_ANSWERS")
     }
     path = os.pathsep.join([str(project.path), os.environ.get("PYTHONPATH", "")])
     return {**kept, "PYTHONPATH": path, **extra}
@@ -130,10 +130,10 @@ def _answer_questions(session_id: str, count: int, output: Callable[[], str]) ->
     answered: set[str] = set()
 
     def answer_what_is_open() -> bool:
-        for dialog in open_dialogs(store, session_id=session_id):
-            if str(dialog.id) not in answered:
-                answered.add(str(dialog.id))
-                offer_answer(store, dialog, DialogAnswer(confirmed=True))
+        for prompt in open_prompts(store, session_id=session_id):
+            if str(prompt.id) not in answered:
+                answered.add(str(prompt.id))
+                offer_answer(store, prompt, PromptAnswer(confirmed=True))
         return len(answered) >= count
 
     _wait_until(answer_what_is_open, f"had {count} questions", output)
@@ -385,7 +385,7 @@ def test_serve_as_the_terminals_program_waits_for_its_run_on_ctrl_c(project: Pro
             _ = serve.text  # keep the terminal read
             assert serve.proc.poll() is None, serve.text
             try:
-                return _call(f"{api}/dialogs")[0] == 200
+                return _call(f"{api}/prompts")[0] == 200
             except OSError:
                 return False
 
@@ -403,7 +403,7 @@ def test_serve_as_the_terminals_program_waits_for_its_run_on_ctrl_c(project: Pro
 
         serve.type(b"\x03")  # Ctrl-C
         questions = _wait_until(
-            lambda: _call(f"{api}/dialogs?session_id={session_id}")[1]["dialogs"],
+            lambda: _call(f"{api}/prompts?session_id={session_id}")[1]["prompts"],
             "was asked in cleanup",
             lambda: serve.text,
         )
@@ -416,7 +416,7 @@ def test_serve_as_the_terminals_program_waits_for_its_run_on_ctrl_c(project: Pro
         status, refused = _call(f"{api}/runs", launch)
         assert status == 503, refused
         assert serve.proc.poll() is None, serve.text
-        status, answer = _call(f"{api}/dialogs/{questions[0]['id']}/respond", {"confirmed": True})
+        status, answer = _call(f"{api}/prompts/{questions[0]['id']}/answer", {"confirmed": True})
         assert status == 200, answer
 
         def ended() -> bool:

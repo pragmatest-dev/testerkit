@@ -17,8 +17,8 @@ from testerkit.ui.editor.keeping import redrawn
 from testerkit.ui.editor.marks import limit_strip
 from testerkit.ui.editor.values import count_text, plain, unit_text
 from testerkit.ui.pages.sequences import editor_data as data
-from testerkit.ui.pages.sequences import limits, readings
-from testerkit.ui.pages.sequences.limits_ui import number_of
+from testerkit.ui.pages.sequences import readings
+from testerkit.ui.pages.sequences.limits_ui import limit_words, number_of
 from testerkit.ui.pages.sequences.sweeps_ui import SweepPage
 
 _LOADING = "reading past results…"
@@ -40,6 +40,9 @@ class Past(BaseModel):
 class HistoryPage(SweepPage):
     """What the sequence editor's page does with past readings."""
 
+    editable: bool = True
+    """Whether what is shown can be changed."""
+
     def __init__(self, id: str, root: Any, tab: str, select: str) -> None:
         super().__init__(id, root, tab, select)
         self.past: dict[str, Past] = {}
@@ -55,7 +58,7 @@ class HistoryPage(SweepPage):
         """Note the limits as the files hold them, so call it after each read."""
         if not self.ws.changed():
             self.saved = {
-                (step, m.name): m.in_force.bound
+                (step, m.name): m.bound
                 for step, row in self.sequence.rows.items()
                 for m in row.measures
             }
@@ -149,7 +152,6 @@ class HistoryPage(SweepPage):
         self._in_place(step, "tk-past", lambda: self._under_limit(step, m))
 
     def _under_limit(self, step: str, m: data.Measure) -> None:
-        m = m.in_force
         line, history = self._history(step, m)
         found = self._judged(m, history)
         swept = self.sequence.rows[step].loops
@@ -165,13 +167,26 @@ class HistoryPage(SweepPage):
             elif not found.units:
                 why(_unjudged_line(found))
             else:
+                under = self._by_sequence(step, m, history)
                 with hit("tk-lk tk-would", lambda: self.frame.panel.select("hist")) as link:
                     _would(found)
+                    if under is not None:
+                        el("span", "tk-mute tk-byseq", _against_sequence(found, under))
+                link.mark(f"{m.name} past")
                 link.props["aria-label"] = f"{m.name}: history"
         if found.units and found.unjudged and not line:
             why(_unjudged_line(found))
         if swept and m.bound is not None and (found.marks or step not in self.past):
             why("worst vector of each run")
+
+    def _by_sequence(self, step: str, m: data.Measure, history: readings.History) -> int | None:
+        """How many units would fail the sequence's limit, where the profile of the tab has
+        another one."""
+        was = self._sequence_measure(step, m.name) if self.layer else None
+        if was is None or was.bound is None or was.bound == m.bound:
+            return None
+        found = readings.judge(history, was.bound, was.bound.unit or "")
+        return sum(not u.passes for u in found.units)
 
     # -- the History tab ------------------------------------------------------------
 
@@ -183,13 +198,12 @@ class HistoryPage(SweepPage):
                 with el("div", "tk-ln1"):
                     el("b", "", m.name)
                     with el("span", "tk-hsaid"):
-                        el("span", "tk-mute", _limit_words(m.in_force))
+                        el("span", "tk-mute", limit_words(m))
                         show_limits = lambda: self.frame.panel.select("lim")  # noqa: E731
                         button("Change", show_limits, ghost=True, small=True)
                 self._in_place(row.name, "tk-past", lambda m=m: self._history_block(row, m))
 
     def _history_block(self, row: data.Row, m: data.Measure) -> None:
-        m = m.in_force
         line, history = self._history(row.name, m)
         found = self._judged(m, history)
         if not line and not found.marks:
@@ -206,7 +220,14 @@ class HistoryPage(SweepPage):
         if not found.units:
             why(_unjudged_line(found))
             return
-        saved = self.saved.get((row.name, m.name))
+        # what the limit being typed is set against
+        if self.layer:
+            was = self._sequence_measure(row.name, m.name)
+            saved = was.bound if was else None
+            named, passed_said = "the sequence's limit", "passes the sequence"
+        else:
+            saved = self.saved.get((row.name, m.name))
+            named, passed_said = "saved limit", "passed before"
         before = None
         if saved is not None and saved != m.bound:
             before = readings.judge(history, saved, saved.unit or "")
@@ -215,25 +236,27 @@ class HistoryPage(SweepPage):
             _would(found)
             if before is not None:
                 failed = sum(not u.passes for u in before.units)
-                el("span", "tk-mute", f"saved limit: {failed}")
+                el("span", "tk-mute", f"{named}: {failed}")
         order = "Newest first" if failing else "Closest to the limit"
         why(order + (", worst vector of each run" if row.loops else ""))
         closest = sorted(found.units, key=lambda u: u.room if u.room is not None else 0.0)
         passed = {u.run for u in before.units if u.passes} if before else set()
         with el("div", "tk-ut"):
             for unit in (failing or closest)[:_LISTED]:
-                self._unit_line(unit, found.unit, passed)
+                self._unit_line(unit, found.unit, passed, passed_said)
         if len(failing) > _LISTED:
             why(f"and {len(failing) - _LISTED} more")
         if found.unjudged:
             why(_unjudged_line(found))
 
-    def _unit_line(self, unit: readings.Unit, shown: str, passed: set[str]) -> None:
+    def _unit_line(
+        self, unit: readings.Unit, shown: str, passed: set[str], passed_said: str
+    ) -> None:
         said = unit_text(shown)
         ui.link(unit.serial or "no serial", f"/results/{unit.run}").classes("tk-mono tk-one")
         el("b", "", f"{_number_text(unit.value)} {said}".strip())
         if not unit.passes:
-            verdict = "passed before" if unit.run in passed else "fails"
+            verdict = passed_said if unit.run in passed else "fails"
         elif unit.room is None:
             verdict = "passes"
         else:
@@ -245,17 +268,15 @@ def _number_text(value: float) -> str:
     return str(plain(float(f"{value:.6g}")))
 
 
-def _limit_words(m: data.Measure) -> str:
-    if m.form == "none" or not m.judged:
-        return "only recorded"
-    words = limits.said(m)
-    return "no limit yet" if words == "no limit" else words
+def _last(found: readings.Judged) -> str:
+    """``the last unit``, ``the last 5 units``."""
+    n = len(found.units)
+    return "the last unit" if n == 1 else f"the last {count_text(n, 'unit')}"
 
 
 def _range_line(found: readings.Judged) -> str:
     low, high = _number_text(min(found.marks)), _number_text(max(found.marks))
-    units = count_text(len(found.units), "unit")
-    return f"{low} to {high} {unit_text(found.unit)}".strip() + f" in the last {units}."
+    return f"{low} to {high} {unit_text(found.unit)}".strip() + f" in {_last(found)}."
 
 
 def _unjudged_line(found: readings.Judged) -> str:
@@ -265,10 +286,24 @@ def _unjudged_line(found: readings.Judged) -> str:
     return f"{units} recorded in {said} {verb} not judged"
 
 
+def _against_sequence(found: readings.Judged, failing: int) -> str:
+    """What follows ``_would`` where the sequence has another limit, of which ``failing`` units
+    would fail."""
+    if not all(u.passes for u in found.units):
+        return f", {failing or 'none'} with the sequence's limit"
+    if failing:
+        return f"; {failing} would fail the sequence's limit"
+    return ", also with the sequence's limit"
+
+
 def _would(found: readings.Judged) -> None:
     failing = sum(not u.passes for u in found.units)
-    units = count_text(len(found.units), "unit")
+    one = len(found.units) == 1
     if failing:
-        el("b", "tk-failing", f"Would fail {failing} of the last {units}")
+        el(
+            "b",
+            "tk-failing",
+            f"Would fail {_last(found) if one else f'{failing} of {_last(found)}'}",
+        )
     else:
-        el("b", "", f"Would pass all of the last {units}")
+        el("b", "", f"Would pass {'' if one else 'all of '}{_last(found)}")

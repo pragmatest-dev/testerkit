@@ -283,7 +283,7 @@ def lookup_run_label(run_id: str) -> tuple[str, bool]:
     """Look up an operator-readable label for ``run_id``.
 
     Returns ``(label, found)``. The label combines ``uut_serial_number`` and
-    the run's start time so a pending-dialog list reads as e.g.
+    the run's start time so a pending-prompt list reads as e.g.
     ``"UUT001 · 2026-06-06 07:42:13"`` instead of an opaque UUID
     prefix. Same cache-invariant story as :func:`lookup_session_label`
     — runs are immutable once started, so a ``found=True`` result is
@@ -823,6 +823,7 @@ def page_header(
     actions: list[tuple[str, str, Callable[[], Any]]] | None = None,
     problems: HeaderProblems | None = None,
     testid: str | None = None,
+    unusable: str = "",
 ) -> None:
     """TesterKit design-system page-header strip.
 
@@ -831,7 +832,7 @@ def page_header(
     buttons on the right. Same shape across the site so users
     learn the pattern once. ``problems`` renders the "N with problems" chip between the
     title and the actions (nothing when the count is 0); ``testid`` sets the strip's
-    ``data-testid``.
+    ``data-testid``. With ``unusable``, the actions are disabled and it says why beside them.
     """
     actions = actions or []
     strip = ui.row().classes("items-center justify-between w-full")
@@ -848,10 +849,12 @@ def page_header(
             problems_chip(problems.total, active=problems.active, on_click=problems.on_click)
         if actions:
             with ui.row().classes("items-center gap-2"):
+                if unusable:
+                    ui.label(unusable).classes("text-sm text-slate-500")
                 for label, action_icon, on_click in actions:
-                    ui.button(label, icon=action_icon, on_click=on_click).props(
-                        "color=primary dense"
-                    )
+                    button = ui.button(label, icon=action_icon, on_click=on_click)
+                    button.props("color=primary dense")
+                    button.set_enabled(not unusable)
 
 
 def stat_card(value: str, label: str, color_class: str = "text-slate-700") -> None:
@@ -1597,7 +1600,7 @@ def attach_status_chip(
     table: ui.table,
     column: str = "status",
     *,
-    with_dialog_badge: bool = False,
+    with_prompt_badge: bool = False,
 ) -> None:
     """Render a colored chip for any table column whose value is a
     display status (``passed``, ``running``, ``waiting``, …).
@@ -1611,16 +1614,16 @@ def attach_status_chip(
 
     Use :func:`status_row_fields` to build both at once.
 
-    When ``with_dialog_badge=True``, the cell also renders an amber
+    When ``with_prompt_badge=True``, the cell also renders an amber
     bell + numeric badge to the right of the chip whenever the row
-    carries ``dialog_count > 0``. The bell is clickable: it navigates
+    carries ``prompt_count > 0``. The bell is clickable: it navigates
     straight to ``/live/{full_run_id}`` so the operator can answer
     the prompt in one click without first opening the run detail
     page. Adds a fourth required row field:
 
     * ``full_run_id`` — the UUID of the run, used for the ``Go``
-      target. Bell renders only when the row also has ``dialog_count
-      > 0``; a row with ``dialog_count == 0`` keeps the original
+      target. Bell renders only when the row also has ``prompt_count
+      > 0``; a row with ``prompt_count == 0`` keeps the original
       chip-only layout.
     """
     # Vue's mustache ``{{ ... }}`` collides with ``str.format``'s
@@ -1633,16 +1636,16 @@ def attach_status_chip(
         "{{ props.value }}"
         "</span>"
     )
-    if with_dialog_badge:
+    if with_prompt_badge:
         badge = (
-            '<a v-if="props.row.dialog_count > 0" '
+            '<a v-if="props.row.prompt_count > 0" '
             ':href="`/live/${props.row.full_run_id}`" '
             'class="inline-flex items-center gap-1 ml-2 text-amber-600 '
             'hover:text-amber-700 cursor-pointer" '
-            'title="Operator dialog waiting — click to answer">'
+            'title="Operator prompt waiting — click to answer">'
             '<q-icon name="notification_important" size="xs"/>'
-            '<span v-if="props.row.dialog_count > 1" '
-            'class="text-xs font-medium">{{ props.row.dialog_count }}</span>'
+            '<span v-if="props.row.prompt_count > 1" '
+            'class="text-xs font-medium">{{ props.row.prompt_count }}</span>'
             "</a>"
         )
         template = f'<q-td :props="props">{chip}{badge}</q-td>'

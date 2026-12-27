@@ -46,7 +46,11 @@ def test_inline_bodies_run_with_no_station_part_fixture_or_instrument_files(
     }
     for name, value in env.items():
         monkeypatch.setenv(name, value)
-    for name in ("TESTERKIT_AUTO_CONFIRM", "TESTERKIT_TEST_PROFILE", "TESTERKIT_MOCK_INSTRUMENTS"):
+    for name in (
+        "TESTERKIT_USE_AUTO_ANSWERS",
+        "TESTERKIT_TEST_PROFILE",
+        "TESTERKIT_MOCK_INSTRUMENTS",
+    ):
         monkeypatch.delenv(name, raising=False)
     result = run_pytest(
         pytester, f"--uut-serial=SN-{uuid.uuid4().hex[:10]}", "-p", "no:cacheprovider"

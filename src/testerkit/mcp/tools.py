@@ -32,14 +32,14 @@ from testerkit.api.config_lists import (
     list_stations_response,
     profile_detail,
 )
-from testerkit.api.dialogs.service import (
-    DialogError,
-    get_dialog,
-    list_dialogs,
-    respond_to_dialog,
-)
-from testerkit.api.models import DialogRespondRequest, LaunchRequest
+from testerkit.api.models import LaunchRequest, PromptAnswerRequest
 from testerkit.api.params import IsoTime
+from testerkit.api.prompts.service import (
+    PromptRefused,
+    answer_prompt,
+    get_prompt,
+    list_prompts,
+)
 from testerkit.api.responses import (
     FixtureResponse,
     InstrumentResponse,
@@ -1517,39 +1517,39 @@ async def run_tool(project: str, fields: dict[str, Any]) -> dict[str, Any]:
     return launched.model_dump(mode="json", exclude_none=True)
 
 
-def dialogs_tool(
-    action: Literal["list", "get", "respond"],
-    dialog_id: str | None = None,
+def prompts_tool(
+    action: Literal["list", "get", "answer"],
+    prompt_id: str | None = None,
     run_id: str | None = None,
     session_id: str | None = None,
-    answer: DialogRespondRequest | None = None,
+    answer: PromptAnswerRequest | None = None,
     project: str | None = None,
 ) -> dict[str, Any]:
-    """The project's open operator questions: the objects ``GET /api/dialogs``,
-    ``GET /api/dialogs/{id}`` and ``POST /api/dialogs/{id}/respond`` give.
+    """The project's open prompts: the objects ``GET /api/prompts``,
+    ``GET /api/prompts/{id}`` and ``POST /api/prompts/{id}/answer`` give.
 
     Args:
-        action: ``list`` (open dialogs, optionally of one run or session), ``get`` or ``respond``
-        dialog_id: the dialog (``get``, ``respond``)
-        run_id: only this run's dialogs (``list``)
-        session_id: only this session's dialogs (``list``)
-        answer: the answer offered (``respond``)
-        project: the project whose questions to read (default: the working directory's)
+        action: ``list`` (open prompts, optionally of one run or session), ``get`` or ``answer``
+        prompt_id: the prompt (``get``, ``answer``)
+        run_id: only this run's prompts (``list``)
+        session_id: only this session's prompts (``list``)
+        answer: the answer offered (``answer``)
+        project: the project whose prompts to read (default: the working directory's)
     """
     data_dir = _resolve_data_dir(project)
     try:
         if action == "list":
-            return list_dialogs(run_id, session_id, data_dir=data_dir).model_dump(mode="json")
-        if dialog_id is None:
-            return problem(400, f"dialogs action {action!r} needs dialog_id")
+            return list_prompts(run_id, session_id, data_dir=data_dir).model_dump(mode="json")
+        if prompt_id is None:
+            return problem(400, f"prompts action {action!r} needs prompt_id")
         if action == "get":
-            return get_dialog(dialog_id, data_dir=data_dir).model_dump(mode="json")
-        if action == "respond":
-            return respond_to_dialog(
-                dialog_id, answer or DialogRespondRequest(), data_dir=data_dir
+            return get_prompt(prompt_id, data_dir=data_dir).model_dump(mode="json")
+        if action == "answer":
+            return answer_prompt(
+                prompt_id, answer or PromptAnswerRequest(), data_dir=data_dir
             ).model_dump(mode="json")
-        return problem(400, f"Unknown dialogs action {action!r}")
-    except DialogError as exc:
+        return problem(400, f"Unknown prompts action {action!r}")
+    except PromptRefused as exc:
         return problem(exc.status, exc.detail)
 
 

@@ -98,7 +98,7 @@ def _with_default_sequence(path: Path) -> Path:
 def _start(path: Path) -> _Project:
     run_id = str(uuid.uuid4())
     env = {**os.environ, "_TESTERKIT_RUN_ID": run_id, "_TESTERKIT_SESSION_ID": run_id}
-    env.pop("TESTERKIT_AUTO_CONFIRM", None)
+    env.pop("TESTERKIT_USE_AUTO_ANSWERS", None)
     proc = subprocess.Popen(
         [
             sys.executable,

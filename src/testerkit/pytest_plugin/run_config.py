@@ -57,7 +57,7 @@ _OVERRIDE_FLAGS = (
     "--test-phase",
     "--mock-instruments",
     "--no-mock-instruments",
-    "--auto-confirm",
+    "--use-auto-answers",
 )
 
 

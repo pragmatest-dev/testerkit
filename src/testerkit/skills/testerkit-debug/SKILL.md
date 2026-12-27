@@ -139,16 +139,16 @@ yet label which printed row is a retry attempt — filter `StepsQuery` by
 ## 7. Hung / timed-out operator prompt
 
 The test is blocked on an operator `prompt` with no way to resolve it:
-`TESTERKIT_AUTO_CONFIRM` unset and nobody answering — it waits on the keyboard
-or for an answer offered from the operator UI, `testerkit dialogs answer` or
-`testerkit_dialogs`. A run with no terminal prints one line naming the question
-and `testerkit dialogs answer <id> ...`, then waits. Under `CI` a prompt with no
+`TESTERKIT_USE_AUTO_ANSWERS` unset and nobody answering — it waits on the keyboard
+or for an answer offered from the operator UI, `testerkit prompts answer` or
+`testerkit_prompts`. A run with no terminal prints one line naming the question
+and `testerkit prompts answer <id> ...`, then waits. Under `CI` a prompt with no
 `timeout_seconds` stops the whole run (like a timeout) with a message naming
-`TESTERKIT_AUTO_CONFIRM` instead. Fix: pass `--auto-confirm` in CI (every non-confirm prompt
-needs a stand-in answer, else a `ConfigError` names the step), or answer it:
-`testerkit dialogs list` shows every open question. A run you started with
-`testerkit_run` asks through `testerkit_dialogs`: list the open questions, relay each
-to the user, respond with their answer. A `timeout_seconds` on
+`TESTERKIT_USE_AUTO_ANSWERS` instead. Fix: pass `--use-auto-answers` in CI (every non-confirm prompt
+needs an auto answer, else a `ConfigError` names the step), or answer it:
+`testerkit prompts list` shows every open question. A run you started with
+`testerkit_run` asks through `testerkit_prompts`: list the open questions, relay each
+to the user, answer with what they said. A `timeout_seconds` on
 the prompt ends the run `TERMINATED` instead of hanging forever — see
 `testerkit-interactive`.
 
@@ -159,7 +159,7 @@ Every stop or failure from a phase requirement names the requirement, the
 the fix. The start banner lists the requirements in force. A run is held to the
 rules of the phase it asked for, also under `--rehearse`, which records it as
 `development`. Everything knowable at launch stops the run before anything
-connects, with every problem listed (mocks, auto-confirm, uncommitted files,
+connects, with every problem listed (mocks, auto answers, uncommitted files,
 steps left out).
 
 | Requirement named | What happened | Fix |

@@ -224,6 +224,51 @@ def test_pasted_lines_that_are_not_used_are_named(tmp_path: Path) -> None:
         data.parse_tolerance("1,5%")
 
 
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("Min\tTyp\tMax\tUnit\n-\t2\t5\tuA", "“uA” and the spec's unit is V"),
+        ("-\t2\t5\tuA", "“uA” and the spec's unit is V"),
+        ("1\t2\t5\t7", "more cells than low, nominal, high"),
+        ("Min\tMax\n1\t5\tmV", "“mV” and the spec's unit is V"),
+        ("Min (mV)\tMax (mV)\n1\t5", "“mV” and the spec's unit is V"),
+        ("Min\tMax [mV]\n1\t5", "“mV” and the spec's unit is V"),
+    ],
+)
+def test_a_pasted_cell_is_never_dropped(tmp_path: Path, text: str, reason: str) -> None:
+    ws = _board(tmp_path)
+    before = _rows(ws)["rail", 0]
+
+    with pytest.raises(data.Refused, match=reason):
+        _editor(ws).paste("rail", 0, text)
+
+    assert _rows(ws)["rail", 0] == before
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Min\tTyp\tMax\tUnit\n3\t3.3\t3.6\tV",
+        "3\t3.3\t3.6\tV",
+        "Min (V)\tTyp (25 °C)\tMax [V]\n3\t3.3\t3.6",
+    ],
+)
+def test_the_specs_own_unit_is_accepted(tmp_path: Path, text: str) -> None:
+    ws = _board(tmp_path)
+
+    _editor(ws).paste("rail", 0, text)
+
+    assert (_rows(ws)["rail", 0].low, _rows(ws)["rail", 0].high) == (3.0, 3.6)
+
+
+@pytest.mark.parametrize("heading", ["Tolerance", "Accuracy", "±"])
+def test_a_column_paste_cannot_take_stops_it(tmp_path: Path, heading: str) -> None:
+    ws = _board(tmp_path)
+
+    with pytest.raises(data.Refused, match=f"column “{heading}”"):
+        _editor(ws).paste("rail", 0, f"Nom\t{heading}\n3.3\t1%")
+
+
 # -- 6: rows that touch ---------------------------------------------------------
 
 

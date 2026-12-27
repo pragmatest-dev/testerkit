@@ -33,17 +33,23 @@ A `low` above `high` is written, marks both fields and holds **Save**.
 
 - **Blue** numbers come from the part. A sequence names no part, so they are shown only when every part with that spec gives the same; otherwise the line says **from the part** and the panel lists each part.
 - **Black** numbers are stated by the step.
-- **Grey italic** numbers are a limit of the whole sequence, of the test's code or of the default profile.
+- **Grey italic** numbers are a limit of the whole sequence, or of the test's code. On a profile's tab, a value that the profile changes is bold.
 
 Empty cells mean that nothing sets a limit: the reading is recorded and not judged, unless the run's phase requires limits. A limit written `name: null`, and a name that the test only records with `measure`, say **recorded, not judged**. A limit that the test hands to the call, `verify(..., limit=...)`, is a default: it shows in grey italic where the step, the sequence and the default profile set none, and a typed limit replaces it. When the test builds that limit while it runs, the line says **in the test**; choose a form on the **Limits** tab to replace it.
 
 The page reads a test's markers without running it. When it can't read all of them, a measurement that no file sets a limit for says **in the test**, and no past reading is judged against it.
 
-## The default profile
+## Limits of a profile
 
-A run with no `--test-profile` takes the `default_profile` of `testerkit.yaml`. When that profile runs the sequence and sets a limit of a step, the list shows the profile's numbers under **Low**, **High** and **Unit** in grey italic. You don't type in these cells: selecting one opens the **Limits** tab, which says **set by profile** and its name. Past readings are judged by the profile's limit. The **Limits** tab keeps the step's own entry, struck through, and you can still edit it: a run without the profile is judged by it.
+The list and the **Limits** tab of the **Sequence** tab show the limits of the sequence file, also where a profile sets another. A step whose limit the `default_profile` of `testerkit.yaml` changes says **Own limit:** and the profile's name, because a run with no `--test-profile` is judged by that limit.
 
-A vector count is the sequence file's own. Where the default profile may sweep a step otherwise, the row and the **Sweep** tab add that the profile changes it.
+On a [profile's tab](profile-editor.md), limits are typed and pasted as described above, and are written to the profile's file. A cell that the profile changes is bold, with the sequence's value struck through above it. Typing the sequence's value takes the limit out of the profile.
+
+The **Limits** tab lists what states the limit, the one that is used first and the others struck through: the profile, this step, the whole sequence, the test code and the part. **↺** beside the measurement's name takes the profile's limit out.
+
+A limit that the test hands to the call is a default under a profile too: the profile's replaces it, and the list shows the call's struck through as **the call**. A limit for a name that the test only records says **no effect: recorded with measure()**.
+
+Past readings are judged by the limit of the profile. Where the sequence has another one, the line also says how many units would fail that: **Would fail 3 of the last 240 units, 1 with the sequence's limit**, **Would pass all of the last 240 units; 2 would fail the sequence's limit**, or, where none fails either limit, **Would pass all of the last 240 units, also with the sequence's limit**.
 
 ## Past readings
 
@@ -51,7 +57,7 @@ Under each limit, and on the **History** tab, the panel shows what earlier runs 
 
 **Would fail 3 of the last 240 units** is what the limit in the field would do to the newest run of each serial number; a run with no serial number counts as a unit of its own. A swept step counts each run by its vector with the least room to the limit. Where a step was tried again, only its last attempt counts.
 
-The **History** tab lists up to five units: those that would fail, newest first, else those closest to the limit. Each serial number opens its run. After a change, **saved limit:** gives the number that the limit in the files fails, and a unit that only the new limit fails says **passed before**. With no reading it says **No readings yet. They appear after the first run.**
+The **History** tab lists up to five units: those that would fail, newest first, else those closest to the limit. Each serial number opens its run. After a change, **saved limit:** gives the number that the limit in the files fails, and a unit that only the new limit fails says **passed before**. On a profile's tab the comparison is with the sequence: **the sequence's limit:** and **passes the sequence**. With no reading it says **No readings yet. They appear after the first run.**
 
 Some readings are shown and not judged: where the limit has bands, is calculated, is built by the test while it runs or differs between parts, and where the value is only recorded. A reading recorded in another unit than the limit's is converted, drawn and not judged, because a run doesn't convert units. A reading in a unit that doesn't convert is not drawn.
 

@@ -20,7 +20,7 @@ You have [installed TesterKit](../get-started/quickstart.md) and can run `pytest
   - [Retry a step](retry-a-step.md): set a retry in code, a sequence or a profile.
 - [Prompts](prompts.md): questions to the operator.
   - [Ask the operator](ask-the-operator.md): ask in a sequence or in a test.
-  - [Automatic answers](automatic-answers.md): run without an operator.
+  - [Auto answers](automatic-answers.md): run without an operator.
 - [Waveforms](waveforms.md): traces, and the numbers judged from them.
   - [Capture a waveform](capture-a-waveform.md): save an oscilloscope trace and judge it.
 - [Attach a file](attach-a-file.md): save a photo, a log or a vendor file with a run.

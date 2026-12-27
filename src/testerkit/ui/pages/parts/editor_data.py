@@ -471,9 +471,14 @@ def parse_tolerance(text: str) -> dict[str, float] | None:
 
 _NUMBER_LIKE = re.compile(r"[+\-−]?\.?\d[\d.,]*([eE][+\-]?\d+)?")
 _HEADER_WORDS = re.compile(
-    r"\b(min|typ|max|nom|low|mid|middle|high|unit|parameter|symbol|value)", re.IGNORECASE
+    r"\b(min|typ|max|nom|low|mid|middle|high|unit|parameter|symbol|value|tol|accuracy)",
+    re.IGNORECASE,
 )
+# A heading of a column that changes the limits and that paste cannot take.
+_UNTAKEN_WORDS = re.compile(r"\b(tol|accuracy|acc\b)|±|\+/-", re.IGNORECASE)
 _EMPTY_CELLS = ("", "-", "–", "—")
+# The unit in a heading such as "Max (uA)"; "(25 °C)" and "(note 1)" hold a digit and are none.
+_HEADING_UNIT = re.compile(r"[(\[]\s*([^()\[\]\d]+?)\s*[)\]]")
 
 
 _TWO_LIMITS = (
@@ -490,6 +495,7 @@ _COLUMN_WORDS = (
     ("typical", re.compile(r"\btyp", re.IGNORECASE)),
     ("nominal", re.compile(r"\b(nom|mid)", re.IGNORECASE)),
     ("high", re.compile(r"\b(max|high)", re.IGNORECASE)),
+    ("unit", re.compile(r"\bunit", re.IGNORECASE)),
 )
 
 
@@ -504,6 +510,12 @@ def _columns(cells: list[str]) -> dict[str, int]:
     return found
 
 
+def _heading_units(cells: list[str], columns: dict[str, int]) -> list[str]:
+    """The units that the headings of the value columns name."""
+    named = (_HEADING_UNIT.search(cells[at]) for key, at in columns.items() if key != "unit")
+    return [match[1] for match in named if match]
+
+
 def _outside(band: dict[str, Any]) -> str | None:
     """Why the row's nominal value cannot stand beside its ends, if it cannot."""
     nominal, low, high = (number_of(band.get(k)) for k in ("nominal", "low", "high"))
@@ -516,15 +528,46 @@ def _outside(band: dict[str, Any]) -> str | None:
     return None
 
 
-def _take(band: dict[str, Any], cells: list[str], columns: dict[str, int]) -> None:
+def _check_unit(cell: str, unit: str) -> None:
+    """Refuse a pasted unit other than the spec's own; nothing is converted."""
+    if cell not in _EMPTY_CELLS and cell not in (unit, unit_text(unit)):
+        own = f"the spec's unit is {unit_text(unit)}" if unit else "the spec has no unit"
+        raise Refused(f"its unit is “{cell}” and {own}")
+
+
+def _check_extra(extra: list[str], unit: str, columns: str) -> None:
+    """Cells past the last column are taken only as the spec's own unit, so none is dropped."""
+    extra = [cell for cell in extra if cell]
+    if not extra:
+        return
+    if len(extra) > 1 or _NUMBER_LIKE.fullmatch(extra[0]):
+        raise Refused(f"has more cells than {columns}")
+    _check_unit(extra[0], unit)
+
+
+def _take(
+    band: dict[str, Any], cells: list[str], columns: dict[str, int], unit: str, headings: int
+) -> None:
     """Put one pasted line into a condition row; refuse what a row cannot hold whole.
 
-    ``columns`` is what the header said; without one the columns are low, nominal, high.
+    ``columns`` is what the header said, ``headings`` how many cells it had; without one the
+    columns are low, nominal, high. ``unit`` is the spec's.
     """
     if len(cells) < 2:
         raise Refused("needs low, nominal, high in columns")
     if columns:
-        wanted = {key: cells[at] if at < len(cells) else "" for key, at in columns.items()}
+        _check_extra(cells[headings:], unit, "the header")
+        if "unit" in columns:
+            at = columns["unit"]
+            _check_unit(cells[at] if at < len(cells) else "", unit)
+    else:
+        _check_extra(cells[3:], unit, "low, nominal, high")
+    if columns:
+        wanted = {
+            key: cells[at] if at < len(cells) else ""
+            for key, at in columns.items()
+            if key != "unit"
+        }
     elif len(cells) > 2:
         wanted = dict(zip(("low", "nominal", "high"), cells, strict=False))
     else:
@@ -665,6 +708,7 @@ class Editor(FileEditor):
         changed: dict[str, Any] = {}
         done, left, numbered, middle = 0, [], False, False
         columns: dict[str, int] = {}
+        headings, heading_units = 0, []
         endless, bare, idle = [], [], []
         for line_number, line in enumerate(text.replace("\r", "").split("\n"), 1):
             if not line.strip():
@@ -673,7 +717,14 @@ class Editor(FileEditor):
             numbered_line = any(_NUMBER_LIKE.fullmatch(cell) for cell in cells)
             if not numbered and not numbered_line and _HEADER_WORDS.search(line):
                 if len(cells) > 1:
-                    columns = _columns(cells) or columns
+                    if untaken := next((c for c in cells if _UNTAKEN_WORDS.search(c)), None):
+                        raise Refused(
+                            f"Nothing pasted. The column “{untaken}” changes the limits and "
+                            "paste cannot take it. Copy the columns without it."
+                        )
+                    if found := _columns(cells):
+                        columns, headings = found, len(cells)
+                        heading_units = _heading_units(cells, columns)
                 left.append(f"line {line_number}: a header")
                 continue
             numbered = numbered or numbered_line
@@ -686,8 +737,11 @@ class Editor(FileEditor):
             spec = changed.get(spec_name) or self.entry("characteristics", spec_name)
             band = self._band(spec, band_index)
             before = dict(band)
+            unit = str(spec.get("unit") or "")
             try:
-                _take(band, cells, columns)
+                for named in heading_units:
+                    _check_unit(named, unit)
+                _take(band, cells, columns, unit, headings)
             except Refused as refused:
                 left.append(f"{where} (line {line_number}): {refused}")
                 continue

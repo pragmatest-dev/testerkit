@@ -18,12 +18,11 @@ from testerkit.analysis.measured_names import (
 )
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Edit, RenameKey
-from testerkit.execution.profile_steps import override_step
 from testerkit.execution.sequence import CodeLayers
 from testerkit.execution.sidecar import resolve_limit_config
 from testerkit.models.enums import Comparator
 from testerkit.models.names_and_units import project_names_and_units, resolve_unit
-from testerkit.models.sequence import SequenceLimit, SequenceStep
+from testerkit.models.sequence import SequenceLimit
 from testerkit.models.test_config import Limit, MeasurementLimitConfig, ParamRef
 from testerkit.parts.context import PartContext
 from testerkit.ui.editor.changes import FileEditor, in_view
@@ -105,6 +104,8 @@ class Measure(BaseModel):
     judged: bool = True
     bad: bool = False
     """Whether low is above high."""
+    dead: str = ""
+    """Why the profile's limit has no effect, when it states one that does."""
     unread: bool = False
     """Whether nothing shown states a limit and the test may, in markers that cannot be read."""
     bound: Limit | None = None
@@ -129,31 +130,19 @@ class Measure(BaseModel):
     notes: list[str] = []
     unknown: str = ""
     """The note that neither the test nor past results have this name."""
-    profile: str = ""
-    """The profile that states the limit, on the :attr:`profiled` one."""
-    profiled: Measure | None = None
-    """The limit of the default profile, where it sets one: a run judges by it, and what
-    the other fields hold is replaced."""
-
-    @property
-    def in_force(self) -> Measure:
-        """What a run of this sequence judges by."""
-        return self.profiled or self
 
     @property
     def shade(self) -> str:
-        """Where the numbers or words shown come from: ``part``, ``test``, ``sequence``, or
-        ``profile``, or empty where the step states them itself."""
+        """Where the numbers or words shown come from: ``part``, ``test`` or ``sequence``,
+        or empty where the step, or the profile, states them itself."""
         if "part" in (self.form, self.source):
             return "part"
-        return self.source
+        return "" if self.source == "profile" else self.source
 
     @property
     def worded(self) -> bool:
-        """Whether the list shows words in place of the cells Low, High and Unit. A profile's
-        limit with numbers shows the numbers."""
-        numbers = self.source == "profile" and bool(self.low or self.high)
-        return bool(self.text) and not numbers
+        """Whether the list shows words in place of the cells Low, High and Unit."""
+        return bool(self.text)
 
     def side(self, value: str) -> str:
         """What the cell of one side of the limit shows: ``none`` where only the other is
@@ -174,16 +163,24 @@ def past_names(root: Path, test: str, step: str, sequence_id: str) -> set[str]:
 def measures(
     sequence: Sequence, step_name: str, step: dict[str, Any], runs: str, code: CodeLayers
 ) -> tuple[list[Measure], dict[str, list[tuple[str, Any]]]]:
-    """A step's measurements, and for each the entries that state its limit, weakest first."""
+    """A step's measurements, and for each the entries that state its limit, weakest first.
+    Under a profile, ``step`` is what the profile makes of it, and its own entries are the
+    strongest."""
     found = names_in_code(sequence.ws.root, runs, read=sequence.project.source)
     in_code = {n.name: n for n in found.names}
     # a limit in the ``verify`` call applies over the test's marker, under every file
     test_code = {**code.limits, **{n.name: n for n in found.names if n.own_limit}}
     layers: dict[str, list[tuple[str, Any]]] = {}
+    below, given = step, {}
+    if sequence.base is not None:
+        below = sequence.base.steps.get(step_name, {})
+        entry = as_map(as_map(sequence.laid.written.get("steps")).get(step_name))
+        given = as_map(entry.get("limits"))
     for source, entries in (
         ("test", test_code),
         ("sequence", as_map(sequence.all.get("limits"))),
-        ("", as_map(step.get("limits"))),
+        ("", as_map(below.get("limits"))),
+        ("profile", given),
     ):
         for name, entry in entries.items():
             said = "call" if isinstance(entry, CodeName) else source
@@ -197,8 +194,6 @@ def measures(
                 names.append(name)
     pending = [n for n in sequence.unwritten.names.get(step_name, []) if n not in names]
     names += pending
-    replacing = _profile_limits(sequence, step_name, step)
-    names += [n for n in replacing if n not in names]
     test_char = _test_char(sequence, step, code, layers)
     rows = [
         _measure(
@@ -209,7 +204,7 @@ def measures(
             test_char,
             in_code.get(name),
             runs,
-            unread=code.partial,
+            unread=code.unread.get("limits"),
         )
         for name in names
     ]
@@ -224,49 +219,7 @@ def measures(
         )
         for name, m in zip(names, rows)
     ]
-    rows = [
-        _replaced(sequence, m, replacing[m.name], test_char) if m.name in replacing else m
-        for m in rows
-    ]
     return rows, layers
-
-
-def _profile_limits(sequence: Sequence, step_name: str, step: dict[str, Any]) -> dict[str, Any]:
-    """The limits the default profile lays over the step, by name, as the run lays them."""
-    name, profile = sequence.default_profile
-    entry = profile.steps.get(step_name) if profile else None
-    if entry is None or not entry.limits:
-        return {}
-    try:
-        made = override_step(SequenceStep.model_validate(step), entry, name, step_name)
-    except (ConfigError, ValidationError):
-        return dict(entry.limits)  # the step does not load; the check says why
-    limits: dict[str, Any] = getattr(made, "limits", entry.limits)
-    return {name: limits[name] for name in entry.limits}
-
-
-def _replaced(sequence: Sequence, m: Measure, raw: Any, test_char: str | None) -> Measure:
-    """``m`` with the default profile's limit, which replaces every other."""
-    if not m.judged:
-        return m
-    profile = sequence.default_profile[0]
-    found = _layer(sequence, raw, test_char, m.name)
-    said = f"{_words(found)}, set by profile {profile}"
-    kept = ("low", "high", "unit", "raw_unit", "bound", "by_part", "bad")
-    over = Measure(
-        name=m.name,
-        source="profile",
-        profile=profile,
-        form="text",
-        shown_form="text",
-        text=said,
-        line=f"{m.name}: {said}",
-        judged=raw is not None,
-        **{key: found[key] for key in kept if key in found},
-    )
-    unset = (NO_LIMIT, UNREAD, f"The file says `{m.name}: null`, so it is recorded and not judged.")
-    notes = [n for n in m.notes if n not in unset]
-    return m.model_copy(update={"profiled": over, "notes": notes})
 
 
 def _noted(
@@ -321,7 +274,7 @@ def _measure(
     code: CodeName | None,
     runs: str,
     *,
-    unread: bool = False,
+    unread: str | None = None,
 ) -> Measure:
     """One measurement as the run judges it. A limit the test's own call gives is a default
     that every file replaces, and what only ``measure`` records is never judged."""
@@ -336,11 +289,11 @@ def _measure(
             f'The limit is set in the call, `verify("{name}", ..., limit=...)` at line '
             f"{raw.line} of `{runs.partition('::')[0]}`. A limit set here replaces it."
         )
+    elif not layers and unread is not None and judged:
+        found = {"text": IN_TEST, "source": "test"}
+        notes.append(f"{UNREAD[:-1]}, at {unread}." if unread else UNREAD)
     elif not layers and in_part:
         found = _describe(sequence, MeasurementLimitConfig(characteristic=name), test_char, name)
-    elif not layers and unread and judged:
-        found = {"text": IN_TEST, "source": "test"}
-        notes.append(UNREAD)
     elif not layers:
         found = {"typed": True}
         if judged:
@@ -357,7 +310,8 @@ def _measure(
             f"`{name}` is recorded with `measure()` and never judged, so a limit here has "
             "no effect."
         )
-    own = bool(layers) and source == ""
+    own = bool(layers) and source == ("profile" if sequence.layer else "")
+    dead = "recorded with measure()" if own and sequence.layer and not judged else ""
     lower: list[tuple[str, Any]] = []
     if own:
         lower = [(_LAYERS[s], entry) for s, entry in reversed(layers[:-1])]
@@ -380,6 +334,7 @@ def _measure(
         line=line,
         judged=judged,
         own=own,
+        dead=dead,
         unread=found.get("text") == IN_TEST and (not layers or source == "call"),
         notes=notes,
         below=below,
@@ -412,6 +367,11 @@ def _layer(sequence: Sequence, raw: Any, test_char: str | None, name: str) -> di
     if isinstance(raw, CodeName):
         return _call_values(raw)
     return _describe(sequence, raw, test_char, name)
+
+
+def entry_measure(sequence: Sequence, name: str, raw: Any) -> Measure:
+    """One limit entry as a measurement, for where no step judges it."""
+    return Measure(name=name, **_layer(sequence, raw, None, name))
 
 
 def _limit_of(found: dict[str, Any]) -> tuple[Any, ...]:
@@ -675,7 +635,46 @@ _FROM = {
     "test": "the one in the test",
     "call": "the one in the test",
     "sequence": "the whole sequence's",
+    "": "the sequence's",
 }
+# who states a limit, as the layers of a profile's tab name them
+_WHO = {"test": "test code", "call": "the call", "sequence": "whole sequence", "": "this step"}
+
+
+class LayerSaid(BaseModel):
+    """What one place gives a measurement, for the list of a profile's tab."""
+
+    model_config = ConfigDict(frozen=True)
+
+    who: str
+    words: str
+    from_part: bool = False
+    dead: str = ""
+    """Why it has no effect."""
+
+
+def layers_said(sequence: Sequence, step: str, name: str) -> list[LayerSaid]:
+    """What states a measurement's limit under a profile, the one in force first."""
+    m = next(m for m in sequence.rows[step].measures if m.name == name)
+    stated = sequence.layers_of[step].get(name, [])
+    code = sequence.layers(sequence.steps[step])
+    test_char = _test_char(sequence, sequence.steps[step], code, sequence.layers_of[step])
+    found = []
+    for source, raw in reversed(stated):
+        said = _layer(sequence, raw, test_char, name)
+        found.append(
+            LayerSaid(
+                who=_WHO.get(source, sequence.layer),
+                words=_words(said),
+                from_part=said.get("form") == "part" or said.get("source") == "part",
+                dead=m.dead if source == "profile" else "",
+            )
+        )
+    in_part = any(name in p.characteristics for p in sequence.project.parts)
+    if in_part and all(source == "profile" for source, _ in stated):
+        said = _layer(sequence, MeasurementLimitConfig(characteristic=name), test_char, name)
+        found.append(LayerSaid(who="part", words=_words(said), from_part=True))
+    return found
 
 
 class LimitEdits(FileEditor):
@@ -689,6 +688,10 @@ class LimitEdits(FileEditor):
 
     def _at(self, step: str | None) -> tuple[tuple[str | int, ...], dict[str, Any]]:
         raise NotImplementedError
+
+    def _limits_at(self, step: str) -> tuple[tuple[str | int, ...], dict[str, Any]]:
+        """Where the file holds the step's limits, and what it states of the step."""
+        return self._at(step)
 
     def _measure_of(self, step: str, name: str) -> Measure:
         return next(m for m in self.sequence.rows[step].measures if m.name == name)
@@ -711,6 +714,10 @@ class LimitEdits(FileEditor):
         layers = self._layers(step, m.name)
         in_part = any(m.name in p.characteristics for p in self.sequence.project.parts)
         return bool(layers[:-1] if m.own else layers) or in_part
+
+    def _as_below(self, step: str, name: str, entry: Any) -> bool:
+        """Whether the run has ``entry`` without the file stating it."""
+        return False
 
     def _value(self, side: str, text: str) -> Any:
         text = text.strip()
@@ -770,7 +777,8 @@ class LimitEdits(FileEditor):
         said = f"{step}: {m.name}"
         if m.form == "part" and (m.low or m.high):
             return f"{said} now has its own numbers and no longer follows the part"
-        if not m.own and m.source in _FROM:
+        layers = self._layers(step, m.name)
+        if not m.own and layers and layers[-1][0] == m.source and m.source in _FROM:
             return (
                 f"{said} has its own limit now, not {_FROM[m.source]}. The other side and "
                 "the unit came with it"
@@ -780,7 +788,8 @@ class LimitEdits(FileEditor):
     def _write(self, updates: dict[str, dict[str, Any]], label: str) -> None:
         edits: list[Edit] = []
         for step, found in updates.items():
-            path, own = self._at(step)
+            found = {n: _REMOVE if self._as_below(step, n, e) else e for n, e in found.items()}
+            path, own = self._limits_at(step)
             held = own.get("limits")
             if not isinstance(held, dict):
                 given = {name: e for name, e in found.items() if e is not _REMOVE}
@@ -921,7 +930,7 @@ class LimitEdits(FileEditor):
         m = self._measure_of(step, old)
         unwritten = self.sequence.unwritten
         if m.own:
-            path = (*self._at(step)[0], "limits", old)
+            path = (*self._limits_at(step)[0], "limits", old)
             edit = RenameKey(kind=self.kind, id=self.id, path=path, name=new)
             self.commit(f"{step}: limit of {old} is now of {new}", [edit])
         elif m.pending:
@@ -973,8 +982,8 @@ class LimitEdits(FileEditor):
             owner, m = found
             if all(value is None for value in values.values()):
                 continue
-            if not m.in_force.typed:
-                left.append(f"{where}: {_why_not(m.in_force)}")
+            if not m.typed:
+                left.append(f"{where}: {_why_not(m)}")
                 continue
             try:
                 entry = self._changed_entry(owner, m, values)

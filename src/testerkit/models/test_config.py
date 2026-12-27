@@ -1163,7 +1163,7 @@ def _check_judged(prompt_type: Any, limit: dict[str, Any]) -> None:
 class PromptConfig(BaseModel):
     """Configuration for operator prompts.
 
-    One dialog shape for a ``prompt:`` step and a test's ``prompts:`` entry. A one-line
+    One prompt shape for a ``prompt:`` step and a test's ``prompts:`` entry. A one-line
     string is a confirm prompt. ``limit`` judges the answer: a number against
     ``low`` / ``high``, a text answer with ``EQ`` / ``NE`` and a text ``nominal`` that is
     one of ``choices``. The limit's ``unit`` defaults to the prompt's.

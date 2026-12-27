@@ -132,7 +132,7 @@ steps:
     (pytester.path / "profiles" / "p.yaml").write_text(
         "sequence: buck\nsteps:\n  walks_profile: {params: {load: 2}}\n"
     )
-    result = run_pytest(pytester, "--test-profile=p", "--auto-confirm")
+    result = run_pytest(pytester, "--test-profile=p", "--use-auto-answers")
     result.assert_outcomes(passed=7)
 
 

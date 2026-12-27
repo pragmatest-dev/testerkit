@@ -35,6 +35,7 @@ from testerkit.models.test_config import (
 )
 
 _PROFILE_RETIRED_KEYS: dict[str, str] = {
+    "auto_confirm": "use `use_auto_answers:`",
     "facets": "set `test_phase:`; a profile is picked by name (--test-profile or default_profile)",
     "extends": "put the shared part in the sequence, and name that sequence with `sequence:`",
     "phase": "use `test_phase:`",
@@ -127,10 +128,11 @@ class ProfileStep(Clearable):
             "runs; otherwise it is skipped."
         ),
     )
-    roles: dict[str, str] = Field(
+    roles: dict[str, str | None] = Field(
         default_factory=dict,
         description=(
-            "Which instrument of the station the step uses for a role that the test names."
+            "Which instrument of the station the step uses for a role that the test names; "
+            "`null` removes the one that the sequence sets."
         ),
     )
     description: str | None = Field(default=None, description="What the step does, as free text.")
@@ -138,7 +140,7 @@ class ProfileStep(Clearable):
         default_factory=dict,
         description=(
             "Answers that TesterKit gives by itself, by the name of the prompt, when a "
-            "run answers prompts automatically."
+            "run uses auto answers."
         ),
     )
     marks: list[dict[str, Any]] = Field(
@@ -253,8 +255,8 @@ class ProfileConfig(Clearable):
             "left out, the setting of the project."
         ),
     )
-    auto_confirm: bool | None = Field(
-        default=None, description="`true` answers the prompts automatically."
+    use_auto_answers: bool | None = Field(
+        default=None, description="`true` gives the auto answers, so nothing is asked."
     )
     on_fail: Literal["continue", "stop"] | None = Field(
         default=None,
@@ -511,7 +513,9 @@ REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
     "part": ("--part", None),
     "mock_instruments": ("--mock-instruments", "TESTERKIT_MOCK_INSTRUMENTS"),
     "no_mock_instruments": ("--no-mock-instruments", None),
-    "auto_confirm": ("--auto-confirm", "TESTERKIT_AUTO_CONFIRM"),
+    "use_auto_answers": ("--use-auto-answers", "TESTERKIT_USE_AUTO_ANSWERS"),
+    # The old name, kept only to say what replaces it.
+    "auto_confirm": ("--use-auto-answers", "TESTERKIT_USE_AUTO_ANSWERS"),
     "rehearse": ("--rehearse", None),
     "fixture": ("--fixture", None),
     "fixture_serial": ("--fixture-serial", "TESTERKIT_FIXTURE_SERIAL"),

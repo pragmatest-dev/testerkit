@@ -141,7 +141,7 @@ A string alone is the message of a `confirm` prompt. The [`prompt`](pytest-fixtu
 
 `testerkit_auto_answers(<name>=<answer>, ...)`
 
-The answer to use for each prompt when [automatic answers](../tests/automatic-answers.md) are on. Without them it has no effect.
+The answer to use for each prompt when [auto answers](../tests/automatic-answers.md) are on. Without them it has no effect.
 
 ### `testerkit_params`
 

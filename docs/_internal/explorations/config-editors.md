@@ -227,6 +227,29 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   project, no characteristic on the step, its test or its limits, and a test that names the
   measurement and passes no `characteristic` or `limit=` and takes no `connections`. A step of a
   called sequence, a prompt's limit and a profile's own limit are left to the run.
+- 2026-12-26: profile plan, package Q3: the sequence editor shows a profile as a layer
+  (`pages/sequences/profile_layer.py`, `profile_ui.py`). The values come from the run's `Layer`; no
+  page merges a profile with a sequence any more. Profile tabs are read only. With 50 steps of 2
+  measurements and 3 profiles, one changing 20 steps, median and worst of 10: opening a profile tab
+  0.46 s and 0.65 s, picking a step there 0.15 s and 0.20 s, a typed limit on the Sequence tab 0.60 s
+  and 0.64 s (0.50 s and 0.61 s without the profile tabs, same project). Goal 0.35 s, missed for the
+  first and the last: the server parses the sequence file with each read, and the Sequence tab
+  lays the default profile over it for its "Own limit" lines. No cache was added.
+- 2026-12-26: profile plan, corrections of Q3 and package Q4: a profile is changed on its tab
+  (`pages/sequences/profile_edit.py`, the sequence's `Editor` writing into the profile). An entry
+  equal to the sequence is not counted. Median and worst of 10 with 50 steps and 3 profiles: opening a
+  profile tab 0.34 s and 0.42 s, a typed limit on the Sequence tab on screen in 0.26 s and 0.30 s; in a
+  profile a typed param 0.22 s and 0.26 s, a changed property 0.22 s and 0.25 s. No cache was added.
+  Not built: **New** on the Profiles page and one arrow for all changes of a profile (both open
+  questions), limits and sweeps (Q5).
+- 2026-12-26: corrections of Q4: the labels of a pair of fields stay on one line and the old value
+  with its arrow stands on that line; a message names its field once; the list of changes writes a
+  linked param as `= name` and has **↺ All**.
+- 2026-12-26: Q5, limits and sweeps in a profile: the cells, forms, paste, layers, past readings and
+  Sweep tab of the Sequence tab write to the profile of the open tab. A profile has no setting for
+  the sweeps of the whole sequence, so Whole run only shows them. Measured with 50 steps, 2
+  measurements and 3 profiles, median of 10: a typed limit 0.34 s, 20 pasted rows 0.41 s, a changed
+  sweep 0.34 s, its number of vectors 0.66 s.
 
 ## Log
 
@@ -234,3 +257,10 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
 - 2026-12-24: 1a and 1b built. Review: 13 findings, fix before merge. Two rules above were too loose and are
   now stated: null where it is content, and the version's read. A comment that cannot stay with its value
   makes the save refuse.
+- 2026-12-26: profile plan, package Q7: the tab Compare (`pages/sequences/compare.py`,
+  `compare_ui.py`), read from the rows and the list of changes of each profile's tab. **Edit** opens
+  the step on the Sequence tab and a line of the panel on its own tab, as the mockup does. With 50
+  steps of 2 measurements, median and worst of 10, on a machine that other sessions loaded: opening
+  Compare 0.34 s and 0.38 s with 3 profiles (goal 0.35 s), 0.85 to 0.88 s and 2.0 s with 10 (goal
+  1 s); picking a step 0.09 s or less. No cache was added. With ten profiles the tabs do not fit and
+  their row scrolls.

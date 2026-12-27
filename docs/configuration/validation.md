@@ -64,15 +64,48 @@ Besides the settings, it checks what the files refer to. For example:
 - a step's test exists, and has an argument for each name under the step's `params` and `sweeps` (a test that takes `vectors` walks its own sweeps)
 - a sweep has values: `[]` is an error
 - every argument of a step's test gets a value or has a fixture; if not, you get a `warning:` line and the file still passes
+- a role under a step's `roles` that the test doesn't take, when no Python file of the project writes its name, is a `warning:` too, since a fixture of an installed plugin can take it
 - a station's drivers can be loaded, which imports their Python modules
 - the pins and roles in a fixture exist in its parts and stations
+- `default_profile` in `testerkit.yaml` names a file in `profiles/`
+- a name under a step's `connections` that no fixture has
+
+A profile is checked as a run of it applies it, see [Profile checks](#profile-checks).
 
 A file that [builds on](base-definitions.md) a wrong file fails too. For a station or fixture, the message names the file with the mistake. For an instrument definition or part, it can name the file that builds on it, so correct the base first.
 
 A wrong setting in `testerkit.yaml` ends the check there, because the other files depend on it. The output says that they were not checked.
 If a file fails, the command exits with code 1, so a script can stop on it. `--json` prints the result for a program to read.
 
-**A run can still stop on a file that is OK.** The command doesn't find a `default_station` without a station file, for example, or a limit that refers to a missing characteristic (a specified value of the part).
+**A run can still stop on a file that is OK.** The command doesn't find these, for example:
+
+- a `default_station` without a station file
+- a limit that refers to a missing characteristic (a specified value of the part), or a name under `characteristics` that the part doesn't have
+- a phase that refuses the run
+- a `callable` limit whose function can't be imported, since the command would have to run the project's code
+- an argument that gets no value: it is a `warning:`, since the command can't know every fixture
+- a connection that exists in one fixture but not in the one the run uses
+
+## Profile checks
+
+For a [profile](../profiles/profiles.md) with a `sequence:`, the command lays the profile over the sequence and checks what a run of the profile would check: the steps the profile names, its sweeps, params, `requires` and `roles`, and the bands of each limit against the vectors the profile gives. It does this with each station that the profile's `stations:` lists, or with each station of the project. Under an OK profile, you see its own numbers of vectors.
+
+A mistake that the profile makes is reported for the profile's file, with the key in that file:
+
+```text
+profiles/lab.yaml: steps.rail.sweeps.vinn: step 'rail': `tests/test_power_board.py::test_rail` has no argument `vinn`
+  Fix: use one of its arguments: vin, verify, or take the `vectors` fixture to walk the sweeps yourself
+```
+
+A mistake that the sequence has without the profile is reported once, for the sequence. Its profiles then show `not counted: the sequence has a problem`. If you check only the profile, the profile fails with the sequence's message.
+
+The command also checks that the profile's `test_phase` is declared, and that its `fixture` and each of its `stations` has a file.
+
+For a profile without a `sequence:`, the command reads the project's test files and doesn't run them. A name under `steps:` that matches no test, or two tests, is a mistake, and so is a sweep of a name the test has no argument for. Reading doesn't show every test: a file that isn't valid Python, imports a test, or has a test class with a base class is read only in part. In a project with such a file, a name that matches no test is a `note:`, and the profile passes.
+
+The command reads the tests without pytest. A name that matches no test, or two tests, is a mistake when the pytest configuration leaves no doubt about the tests of the project, as in a new project from `testerkit init`. It is a `note:` when pytest can find other tests than the command reads: `testpaths` doesn't name the folders of all the test files, `python_files`, `python_functions` or `python_classes` hold other values than pytest's own or those of `testerkit init`, or `addopts` names one of these settings, a path, `-c`, `--rootdir`, `--ignore`, `--deselect`, `-p` or `--import-mode`. The command doesn't check a sweep of a test with `parametrize` `ids`.
+
+A profile with a `test_phase:` other than `development` gets a `note:` when it turns on mock instruments or `use_auto_answers`, or gives a step `mocks:`. A run in that [phase](../profiles/phases.md) doesn't start with them. The command doesn't check the `mocks:` of a sequence or `mock: true` in a station.
 
 ## Refused values
 

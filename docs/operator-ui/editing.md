@@ -1,6 +1,6 @@
 # Editing files
 
-The editors change the project's YAML files from the browser, so you can use them or a text editor. There is one for [parts](part-editor.md), [sequences](sequence-editor.md), [stations](station-editor.md), [fixtures](fixture-editor.md), [instrument definitions](instrument-editor.md) and [assets](asset-editor.md).
+The editors change the project's YAML files from the browser, so you can use them or a text editor. There is one for [parts](part-editor.md), [sequences](sequence-editor.md), [profiles](profile-editor.md), [stations](station-editor.md), [fixtures](fixture-editor.md), [instrument definitions](instrument-editor.md) and [assets](asset-editor.md).
 
 This page covers what all of them do. An editor page names the kind of file it shows, and no instrument is contacted from it.
 
@@ -32,7 +32,7 @@ If the connection to `testerkit serve` drops and is back within about three seco
 
 ## Renaming
 
-Type another name in the title to rename a file. The file's text is kept as it is, and **Save** shows one rename. A file that other files name is often not renamed; the note names them.
+Type another name in the title to rename a file. The file's text is kept as it is, and **Save** shows one rename. A file that other files name is often not renamed; the note names them. The `default_profile` is neither renamed nor deleted.
 
 ## Comments
 

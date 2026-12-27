@@ -53,9 +53,9 @@ See [Mocks](../stations/mocks.md).
 
 | Option | Type | Default | Environment variable | Meaning |
 |---|---|---|---|---|
-| <a id="--auto-confirm"></a>`--auto-confirm` | switch |  | `TESTERKIT_AUTO_CONFIRM` | Do not ask the operator: press Continue on confirms and answer every other prompt with its stand-in (`auto_answer:` / `auto_answers:`). |
 | <a id="--mock-instruments"></a>`--mock-instruments` | switch |  | `TESTERKIT_MOCK_INSTRUMENTS` | Use mock instruments instead of real hardware. |
 | <a id="--no-mock-instruments"></a>`--no-mock-instruments` | switch |  | `TESTERKIT_MOCK_INSTRUMENTS` | Use real hardware (overrides TESTERKIT_MOCK_INSTRUMENTS env and a profile's or testerkit.yaml's `mock_instruments: true`). |
+| <a id="--use-auto-answers"></a>`--use-auto-answers` | switch |  | `TESTERKIT_USE_AUTO_ANSWERS` | Do not ask the operator: press Continue on confirms and answer every other prompt with its auto answer (`auto_answer:` / `auto_answers:`). |
 
 ## Data
 

@@ -93,5 +93,5 @@ are stage-agnostic:
   running test, in any process. Run it in the folder of an example with
   a station (`cd examples/06-station-instruments`, then `uv run python
   ../interactive_station.py`), then run `uv run
-  pytest --auto-confirm` in the same folder in another terminal to see
+  pytest --use-auto-answers` in the same folder in another terminal to see
   it update live.

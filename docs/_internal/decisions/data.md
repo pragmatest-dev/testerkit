@@ -10,6 +10,13 @@ important information into file names."
 Elsewhere below the root it may be a separate project. *Why:* one file must not have two kinds.
 Not built yet: #260.
 
+**Y75 – By default, a key that holds several entries is plural and a key that holds one value is
+singular:** a map keyed by name, or a list when the order means something (`limits:`, `prompts:`,
+`params:`, `sweeps:`); singular for one (`limit:`, `prompt:`, `test:`, `sequence:`). A key may differ
+when there is a reason, such as a group name (`setup:`) or a clause (`when:`); the reason is written on
+the naming page. *Why:* the key should tell the user whether to write one value or several, without
+forcing an awkward name. Keys that differ without a recorded reason: #316.
+
 **Y263 – Each run saves the configuration it used as one `run_config.yaml` in the files store:**
 a flat map of project path to that file's text, exactly as written, holding only the files the run
 used. No top-level key, no redaction, saved whatever the git state; the existing loaders read it back,
@@ -54,3 +61,10 @@ Over MCP an agent has to say which of its two applies; there is no default. Test
 and an agent or a script that types a command looks like a person: the docs say both. *Why (owner):* the
 agent is sometimes the "middle man" and sometimes decides by itself. *Replaces the source words of Y175
 and Y236, and in Y218 (83) that a passed-on answer is the operator's.* Not built yet: #250, #231.
+
+**Y297 – An integer channel becomes a float channel when the first float arrives,** for the rest of the
+session. It never goes back. Once promoted, every number is saved as a float. A number that a float can't
+hold exactly is refused, never rounded. For single values and arrays; files already written keep their
+type. Another type still gives an error, also inside a record. *Why:* refusing the float lost every later
+reading of an instrument whose first one happened to be whole, with a single warning. *Completes Y237,
+which left this open.* Not built yet: #301.

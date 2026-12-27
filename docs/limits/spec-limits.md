@@ -88,7 +88,7 @@ With a one-sided [comparator](comparators.md), the limit uses the matching end:
 | `{characteristic: rail_3v3, tolerance_pct: 2, comparator: LE}` | up to 3.366 V |
 | `{characteristic: rail_3v3, tolerance_pct: 2, comparator: GE}` | from 3.234 V |
 
-Without a tolerance, `LE` uses the band's `high` and `GE` its `low`. The step is errored when the band states one end and not the one the comparator needs, and when it states only `nominal` and the comparator is `LE`, `LT`, `GE`, `GT` or `EQ`.
+Without a tolerance, `LE` uses the band's `high` and `GE` its `low`. The step is errored when the band states one end and not the one the comparator needs, and when it states only `nominal` and the comparator is `LE`, `LT`, `GE`, `GT`, `EQ` or `NE`.
 
 ## Fixture requirement
 

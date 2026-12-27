@@ -42,7 +42,7 @@ _REQUIRED = RequirementInForce(name="unit_serial_recorded")
 def _operator_present(monkeypatch: pytest.MonkeyPatch) -> None:
     """The suite runs with auto-confirm on; these runs have an operator (it would demote
     every run to ``development``, which never prompts)."""
-    monkeypatch.delenv("TESTERKIT_AUTO_CONFIRM", raising=False)
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
 
 
 @pytest.fixture

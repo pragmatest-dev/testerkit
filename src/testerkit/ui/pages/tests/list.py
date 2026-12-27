@@ -10,6 +10,7 @@ from collections import defaultdict
 
 from nicegui import ui
 
+from testerkit.ui.editor.values import count_text
 from testerkit.ui.shared.components import data_table, format_datetime, page_header, page_layout
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
@@ -30,7 +31,7 @@ def tests_page():
     orphans = observed_only_step_paths(modules)
 
     with page_layout():
-        page_header("Tests", icon="science", badge=f"{len(modules)} files")
+        page_header("Tests", icon="science", badge=count_text(len(modules), "file"))
 
         if not modules and not orphans:
             with ui.card().classes("w-full p-6 text-center"):

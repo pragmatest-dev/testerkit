@@ -90,7 +90,7 @@ from testerkit.execution._state import (
 from testerkit.execution.agent_launch import (
     STARTED_BY_AGENT,
     STARTED_BY_ENV,
-    agent_auto_confirm_refusal,
+    agent_auto_answers_refusal,
 )
 from testerkit.execution.audit import audit_traceability
 from testerkit.execution.dead_output import stdout_was_terminal
@@ -113,16 +113,16 @@ from testerkit.execution.phase_policy import (
 )
 from testerkit.execution.profile_steps import (
     REPLACED_WHOLE,
+    Layer,
+    ambiguous_key_error,
     ambiguous_keys,
-    apply_profile_interface,
-    apply_profile_steps,
     check_discovered_steps,
     check_profile_steps,
     discovered_entry,
     discovered_removals,
     discovered_replaced,
     discovered_skip,
-    profile_replaced,
+    no_test_error,
     skip_choices,
     static_tests,
     unmatched_keys,
@@ -203,22 +203,23 @@ from testerkit.models.test_config import (
     sweep_rows,
 )
 from testerkit.prompts import (
-    NO_STAND_IN,
-    PromptCancelledError,
+    NO_AUTO_ANSWER,
+    PromptStoppedError,
     PromptUnavailableError,
     UnansweredInCIError,
-    auto_confirm_active,
+    auto_answers_active,
     record_answer,
 )
 from testerkit.prompts import ask as ask_prompt
 from testerkit.prompts.core import (
-    TESTERKIT_AUTO_CONFIRM,
-    auto_confirm_mode,
-    auto_confirm_mode_of,
-    hold_auto_confirm,
-    release_auto_confirm,
+    TESTERKIT_USE_AUTO_ANSWERS,
+    auto_answers_is_set,
+    auto_answers_mode,
+    auto_answers_mode_of,
+    hold_auto_answers,
+    release_auto_answers,
     reset_agent_answers_allowed,
-    resolve_stand_in,
+    resolve_auto_answer,
     set_agent_answers_allowed,
     set_terminal_scope,
 )
@@ -580,8 +581,8 @@ def _config_errors_as_usage() -> Iterator[None]:
         yield
     except (ConfigError, UnansweredInCIError) as exc:
         # An unanswerable prompt in CI at session start: no run has begun, so it ends here
-        # with its message (it names TESTERKIT_AUTO_CONFIRM). A prompt stopped inside a test or a
-        # fixture ends the run through the run's own record instead (Y218 (121)).
+        # with its message (it names TESTERKIT_USE_AUTO_ANSWERS). A prompt stopped inside a test or
+        # a fixture ends the run through the run's own record instead (Y218 (121)).
         raise pytest.UsageError(str(exc)) from exc
 
 
@@ -713,8 +714,8 @@ def _agent_answers_allowed(config: pytest.Config) -> bool:
 def pytest_configure(config):
     """Register TesterKit markers and auto-register instrument role fixtures."""
     clear_selection_lines()
-    # What the process inherited, before the flag or the profile switch auto-confirm on below.
-    inherited_auto_confirm = os.environ.get(TESTERKIT_AUTO_CONFIRM)
+    # What the process inherited, before the flag or the profile switch auto answers on below.
+    inherited_auto_answers = os.environ.get(TESTERKIT_USE_AUTO_ANSWERS)
     config.stash[_PROJECT_ROOT_TOKEN] = set_project_root(
         find_project_root(config.rootpath) or find_project_root(Path(config.invocation_params.dir))
     )
@@ -733,13 +734,19 @@ def pytest_configure(config):
         config.stash[_TERMINAL_SCOPE_KEY] = set_terminal_scope(terminal.scope)
     if config.getoption("--part"):
         raise pytest.UsageError("--part is now --uut-part-number (the run column name)")
-    if config.getoption("auto_confirm", default=False):
+    if config.getoption("--auto-confirm"):
+        raise pytest.UsageError("--auto-confirm is now --use-auto-answers")
+    with _config_errors_as_usage():
+        # A word the variable does not know ends the launch here, before anything connects,
+        # also when the option below replaces it.
+        auto_answers_mode_of(inherited_auto_answers)
+    if config.getoption("use_auto_answers", default=False):
         # The flag is the same switch as the env var and wins over it; site workers inherit it.
         # The run puts the variable back as it found it, so a later in-process run is not
         # switched on by this one.
-        before = os.environ.get(TESTERKIT_AUTO_CONFIRM)
-        os.environ[TESTERKIT_AUTO_CONFIRM] = "confirm"
-        config.add_cleanup(lambda: _restore_env(TESTERKIT_AUTO_CONFIRM, before))
+        before = os.environ.get(TESTERKIT_USE_AUTO_ANSWERS)
+        os.environ[TESTERKIT_USE_AUTO_ANSWERS] = "1"
+        config.add_cleanup(lambda: _restore_env(TESTERKIT_USE_AUTO_ANSWERS, before))
     for marker in (
         "testerkit_params(**kwargs): Give values to the test's own arguments "
         "(a constant per argument); same meaning as a sequence step's `params:`.",
@@ -773,9 +780,9 @@ def pytest_configure(config):
         "each kwarg is `name=PromptConfig-shaped dict`. The `prompt` "
         "fixture resolves them by name (or implicitly when only one is "
         "in scope).",
-        "testerkit_auto_answers(**kwargs): CI stand-in answers for the test's "
+        "testerkit_auto_answers(**kwargs): auto answers for the test's "
         "prompts, `<prompt name>=<value>` (the code form of a test step's "
-        "`auto_answers:`; the sequence's wins). Used only under --auto-confirm; a "
+        "`auto_answers:`; the sequence's wins). Used only under --use-auto-answers; a "
         'value may be `{"param": <name>}` from the test\'s own params.',
         "testerkit_mocks([{target: <fixture.attr>, **patch_kwargs}, ...]): "
         "Install mocks for the duration of a test. The payload is a list "
@@ -792,11 +799,11 @@ def pytest_configure(config):
         config.stash[PROJECT_KEY] = load_project_defaults()
         config.stash[PROJECT_FILE_KEY] = project_file()
         _install_profile_checks(config)
-        _refuse_agent_auto_confirm(config, inherited_auto_confirm)
-    # A setting read at launch holds for the whole run: auto-confirm, once the flag and the
+        _refuse_agent_auto_answers(config, inherited_auto_answers)
+    # A setting read at launch holds for the whole run: auto answers, once the flag and the
     # profile above have set it.
-    hold_auto_confirm()
-    config.add_cleanup(release_auto_confirm)
+    hold_auto_answers()
+    config.add_cleanup(release_auto_answers)
 
     # Auto-register instrument role fixtures from station config
     with _config_errors_as_usage():
@@ -874,11 +881,11 @@ def pytest_configure(config):
     config.pluginmanager.register(fixtures_module, fixtures_module.__name__)
 
 
-def _refuse_agent_auto_confirm(config: pytest.Config, inherited: str | None) -> None:
-    """Stop a run an agent started that turns auto-confirm on with real instruments (E5).
+def _refuse_agent_auto_answers(config: pytest.Config, inherited: str | None) -> None:
+    """Stop a run an agent started that turns auto answers on with real instruments (E5).
 
     The launch sets ``_TESTERKIT_STARTED_BY`` for an agent's run and refuses what it can see;
-    this applies the same rule (:func:`agent_auto_confirm_refusal`) to the settings as pytest
+    this applies the same rule (:func:`agent_auto_answers_refusal`) to the settings as pytest
     resolved them, ini ``addopts`` included, before anything connects or is reserved. The
     orchestrator of a multi-site run checks once, before it starts any site; a site worker
     does not repeat it. A run a person started is never checked.
@@ -893,15 +900,15 @@ def _refuse_agent_auto_confirm(config: pytest.Config, inherited: str | None) -> 
         *_tokens(config.getini("addopts")),
         *shlex.split(os.environ.get("PYTEST_ADDOPTS", "")),
     ]
-    addopts_flag = "--auto-confirm" in addopts
+    addopts_flag = "--use-auto-answers" in addopts
     profile = get_active_profile()
-    error = agent_auto_confirm_refusal(
+    error = agent_auto_answers_refusal(
         mocked=mocks_active(config),
-        request_flag=bool(config.getoption("auto_confirm", default=False)) and not addopts_flag,
-        env_name=TESTERKIT_AUTO_CONFIRM if auto_confirm_mode_of(inherited) else None,
+        request_flag=bool(config.getoption("use_auto_answers", default=False)) and not addopts_flag,
+        env_name=TESTERKIT_USE_AUTO_ANSWERS if auto_answers_mode_of(inherited) else None,
         addopts_flag=addopts_flag,
         profile_name=get_active_profile_name(),
-        profile_auto_confirm=bool(profile and profile.auto_confirm),
+        profile_use_auto_answers=bool(profile and profile.use_auto_answers),
     )
     if error is not None:
         raise error
@@ -927,11 +934,13 @@ def _install_profile_checks(config) -> None:
         get_active_profile_name() or "",
         "--test-profile" if config.getoption("--test-profile", default=None) else "default_profile",
     )
-    if profile.auto_confirm and not os.environ.get(TESTERKIT_AUTO_CONFIRM):
+    if profile.use_auto_answers and not auto_answers_is_set(
+        os.environ.get(TESTERKIT_USE_AUTO_ANSWERS)
+    ):
         # The profile's switch comes after the flag and the env var, which win when set.
-        before = os.environ.get(TESTERKIT_AUTO_CONFIRM)
-        os.environ[TESTERKIT_AUTO_CONFIRM] = "confirm"
-        config.add_cleanup(lambda: _restore_env(TESTERKIT_AUTO_CONFIRM, before))
+        before = os.environ.get(TESTERKIT_USE_AUTO_ANSWERS)
+        os.environ[TESTERKIT_USE_AUTO_ANSWERS] = "1"
+        config.add_cleanup(lambda: _restore_env(TESTERKIT_USE_AUTO_ANSWERS, before))
     if not profile.steps or select_sequence(config) is not None:
         return
     check_discovered_steps(get_active_profile_name() or "", profile)
@@ -1100,7 +1109,7 @@ def _open_session_for_pytest(session) -> None:
 
     session.stash[SESSION_SCOPE_KEY] = scope
     session.stash[SESSION_ID_KEY] = session_id
-    set_session_scope(scope)  # prompts at session start emit their dialog events into it
+    set_session_scope(scope)  # prompts at session start emit their prompt events into it
     session.stash[_RUNS_DIR_KEY] = runs_dir
 
 
@@ -1118,7 +1127,7 @@ def pytest_sessionstart(session):
             _check_station_wiring(config)  # no identity is asked in a listing
 
     # Open the correlation-root session before anything that can emit events or ask
-    # the operator (identity prompts go through the dialog system). Collect-only runs
+    # the operator (identity prompts go through the prompt system). Collect-only runs
     # produce no data, so they open no session.
     if not config.getoption("--collect-only", default=False):
         try:
@@ -2324,11 +2333,7 @@ def _check_profile_keys(config: pytest.Config) -> None:
     name = get_active_profile_name() or ""
     try:
         for key, nodes in ambiguous_keys(profile, seen.tests).items():
-            raise ConfigError(
-                field=f"steps.{key}",
-                problem=f"profile {name!r}: `steps.{key}` matches {len(nodes)} tests",
-                fix=f"use a node id instead: {', '.join(nodes)}",
-            )
+            raise ambiguous_key_error(name, key, nodes)
         missing = unmatched_keys(profile, seen.tests)
         if missing and command_line_test_paths(config):
             elsewhere = static_tests(
@@ -2341,12 +2346,7 @@ def _check_profile_keys(config: pytest.Config) -> None:
             )
             missing = unmatched_keys(profile, [*seen.tests, *elsewhere])
         if missing:
-            raise ConfigError(
-                field=f"steps.{missing[0]}",
-                problem=f"profile {name!r}: `steps.{missing[0]}` matches no test",
-                fix="use a test name, `Class/method`, or a pytest node id; remove the entry "
-                "if the test is gone",
-            )
+            raise no_test_error(name, missing[0])
     except ConfigError as exc:
         raise pytest.UsageError(str(exc)) from exc
 
@@ -2750,6 +2750,9 @@ def pytest_addoption(parser):
     )
     group.addoption("--part", default=None, help=argparse.SUPPRESS)
     group.addoption(
+        "--auto-confirm", action="store_true", dest="old_auto_confirm", help=argparse.SUPPRESS
+    )
+    group.addoption(
         "--mock-instruments",
         action="store_true",
         default=None,
@@ -2759,13 +2762,13 @@ def pytest_addoption(parser):
         "the profile's `mock_instruments:` > testerkit.yaml `mock_instruments:` > false.",
     )
     group.addoption(
-        "--auto-confirm",
+        "--use-auto-answers",
         action="store_true",
         default=False,
-        dest="auto_confirm",
+        dest="use_auto_answers",
         help="Do not ask the operator: press Continue on confirms and answer every other "
-        "prompt with its stand-in (`auto_answer:` / `auto_answers:`). Same switch as the "
-        "TESTERKIT_AUTO_CONFIRM env var; the flag wins. Only a run in development starts "
+        "prompt with its auto answer (`auto_answer:` / `auto_answers:`). Same switch as the "
+        "TESTERKIT_USE_AUTO_ANSWERS env var; the flag wins. Only a run in development starts "
         "with it.",
     )
     group.addoption(
@@ -3844,7 +3847,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
                 if outcome_obj is not None:
                     _stamp_step_from_report(item, logger_inst, outcome_obj, report)
                     if outcome_obj.excinfo is not None and issubclass(
-                        outcome_obj.excinfo[0], PromptCancelledError
+                        outcome_obj.excinfo[0], PromptStoppedError
                     ):
                         # The operator stopped the run at a prompt: finish this step, run
                         # teardown, start nothing else.
@@ -4003,7 +4006,7 @@ _XFAIL_NOT_RUN: pytest.StashKey[bool] = pytest.StashKey()
 _UNRECORDED: pytest.StashKey[list[tuple[pytest.Item, Outcome, str]]] = pytest.StashKey()
 
 # What a stop raises: it is never an expected failure.
-_STOPS = (PromptCancelledError, StopRequested, KeyboardInterrupt)
+_STOPS = (PromptStoppedError, StopRequested, KeyboardInterrupt)
 
 
 def _expected_failure(report: pytest.TestReport) -> tuple[Outcome, str] | None:
@@ -4096,7 +4099,7 @@ def _stamp_step_from_subtest(item: pytest.Item, exc: BaseException) -> None:
     if logger_inst is None or isinstance(exc, pytest.skip.Exception | pytest.xfail.Exception):
         return
     _stamp_step_from_exception(logger_inst, exc)
-    if isinstance(exc, PromptCancelledError):
+    if isinstance(exc, PromptStoppedError):
         # The operator stopped the run at a prompt: pytest leaves the body at once (it does
         # not swallow the exception once the session is to fail).
         request_stop(item.session, _prompt_stop_reason(exc), fail=True)
@@ -4178,7 +4181,7 @@ def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
     elif isinstance(exc, AssertionError):
         new_outcome = Outcome.FAILED
         _STEP_ASSERT_FAILED.add(str(step.id))
-    elif isinstance(exc, PromptCancelledError):
+    elif isinstance(exc, PromptStoppedError):
         new_outcome = Outcome.TERMINATED
         logger_inst.record_run_message(exception_message(exc))
     elif isinstance(exc, StopRequested | KeyboardInterrupt):
@@ -4276,7 +4279,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     message = _stated_reason(call.excinfo.value)
     # A prompt stopped in a fixture (an operator Stop, a timeout, an unanswerable CI prompt)
     # stops the whole run exactly as it does in the test body (Y218 (121)).
-    stopped = issubclass(exc_type, PromptCancelledError)
+    stopped = issubclass(exc_type, PromptStoppedError)
     interrupted = issubclass(exc_type, StopRequested | KeyboardInterrupt)
     if step is not None:
         _keep_message(step, message)
@@ -4881,19 +4884,19 @@ def _prompt_step_callable(planned: _PlannedItem, values: Mapping[str, Any]) -> C
     """The body of a prompt step at one vector: ask, then record and judge the answer.
 
     The message's ``{name}`` placeholders fill from the step's params and sweep values; the
-    filled message is what the operator sees and what the dialog event records. An operator
-    Stop / cancel / timeout raises ``PromptCancelledError``, which terminates the run. A
-    ``{param: name}`` stand-in reads the sequence's params, the step's and its vector's, and
-    is resolved only when the auto-confirm switch is on.
+    filled message is what the operator sees and what the prompt event records. A stop or a
+    timeout raises ``PromptStoppedError``, which terminates the run. A ``{param: name}`` auto
+    answer reads the sequence's params, the step's and its vector's, and is resolved only when
+    the auto-answers switch is on.
     """
     step, key, instance = planned.step, planned.key, planned.instance
     config = step.prompt.model_copy(update={"message": step.prompt.message.format(**values)})
 
     def prompt_step(context: Any) -> None:
-        stand_in = NO_STAND_IN
-        if planned.stand_in is not NO_STAND_IN and auto_confirm_active():
-            stand_in = resolve_stand_in(planned.stand_in, {**planned.defaults, **values})
-        answer = ask_prompt(config, stand_in)
+        auto_answer = NO_AUTO_ANSWER
+        if planned.auto_answer is not NO_AUTO_ANSWER and auto_answers_active():
+            auto_answer = resolve_auto_answer(planned.auto_answer, {**planned.defaults, **values})
+        answer = ask_prompt(config, auto_answer)
         # Kept for a later step's ``{output: <this step>}`` before it is judged.
         store_answer(key, instance, answer)
         record_answer(step.name, config, answer, output=True, level=step.level)
@@ -5499,6 +5502,11 @@ class SequenceFile(pytest.File):
     headline_prefix: str = ""
     # By step path, the names the profile's values take out of a step's sweeps.
     replaced_by_profile: dict[str, set[str]]
+    # The run's profile over the sequence, ``None`` without one.
+    _layer: Layer | None = None
+
+    def _blaming(self, within: str = "") -> AbstractContextManager[None]:
+        return nullcontext() if self._layer is None else self._layer.blaming(within)
 
     @functools.cached_property
     def _run_parts(self) -> list[PartDefinition]:
@@ -5518,24 +5526,26 @@ class SequenceFile(pytest.File):
             profile = get_active_profile()
             profile_name = get_active_profile_name() or ""
             check_calls(sequence, self.path)
+            layer = None
             if profile is not None:
-                check_profile_steps(profile_name, profile, sequence, self.path, load_called)
-                sequence = apply_profile_interface(profile_name, profile, sequence)
-                self.replaced_by_profile = profile_replaced(sequence, profile)
-                sequence = apply_profile_steps(sequence, profile, name=profile_name)
+                layer = self._layer = Layer(profile, profile_name)
+                with layer.blaming():
+                    check_profile_steps(profile_name, profile, sequence, self.path, load_called)
+                    sequence, self.replaced_by_profile = layer.top(sequence)
             profile_roles = [dict(profile.roles)] if profile is not None and profile.roles else []
             # What the sequence and the profile say about each step's skip (Y218 (60)).
             skip_by_path = skip_choices(profile_name, profile, sequence, self.path, load_called)
-            check_declared_roles(
-                sequence,
-                get_registered_instrument_roles(),
-                resolve_station_id(config) or "",
-                self.path,
-                profile_name,
-                profile.roles if profile is not None else None,
-            )
-            check_declared_params(sequence, self.path)
-            check_requires(sequence, self.path)
+            with self._blaming():
+                check_declared_roles(
+                    sequence,
+                    get_registered_instrument_roles(),
+                    resolve_station_id(config) or "",
+                    self.path,
+                    profile_name,
+                    profile.roles if profile is not None else None,
+                )
+                check_declared_params(sequence, self.path)
+                check_requires(sequence, self.path)
             # A param the sequence itself loops never held for the whole run: each pass records it.
             looped = {name for entry in sequence_loop(sequence, self.path) for name in entry.root}
             config.stash[_SEQUENCE_RESERVE] = _reserved_roles(sequence, profile_roles, self.path)
@@ -5546,7 +5556,7 @@ class SequenceFile(pytest.File):
             callees: dict[str, _Callee] = {}
             for step in sequence.all_steps:
                 if isinstance(step, CallStep):
-                    callees[step.name] = self._load_callee(step, self.path, "", profile)
+                    callees[step.name] = self._load_callee(step, self.path, "")
                     tests.append((step, _prompt_step_body, self.path, self))
                 elif isinstance(step, PromptStep):
                     tests.append((step, _prompt_step_body, self.path, self))
@@ -5591,15 +5601,16 @@ class SequenceFile(pytest.File):
                             )
                         )
                         continue
-                    if isinstance(step, PromptStep):
-                        planned = self._plan_prompt(
-                            sequence, step, func, module_file, home, pass_row
-                        )
-                    else:
-                        planned = self._plan(
-                            sequence, step, func, module_file, home, pass_row, profile_roles
-                        )
-                        planned.file = self.path
+                    with self._blaming():
+                        if isinstance(step, PromptStep):
+                            planned = self._plan_prompt(
+                                sequence, step, func, module_file, home, pass_row
+                            )
+                        else:
+                            planned = self._plan(
+                                sequence, step, func, module_file, home, pass_row, profile_roles
+                            )
+                            planned.file = self.path
                     _place(
                         planned,
                         groups,
@@ -5611,7 +5622,8 @@ class SequenceFile(pytest.File):
                     plan.append(planned)
             for planned in plan:
                 if not isinstance(planned.step, PromptStep):
-                    self._check_arguments(planned)
+                    with self._blaming(planned.key[: planned.key.rfind("/") + 1]):
+                        self._check_arguments(planned)
                 if isinstance(planned.step, ActionStep) and "verify" in planned.arguments:
                     warn_action_once(
                         self.config,
@@ -5797,7 +5809,8 @@ class SequenceFile(pytest.File):
         node = step_node(home)
         item = item_under(node)
         try:
-            repointed = _repointed_roles(item, planned, self.path)
+            with self._blaming(planned.key[: planned.key.rfind("/") + 1]):
+                repointed = _repointed_roles(item, planned, self.path)
         except ConfigError as exc:
             raise pytest.UsageError(str(exc)) from exc
         if not repointed:
@@ -5842,7 +5855,6 @@ class SequenceFile(pytest.File):
         call: CallStep,
         file: Path,
         where: str,
-        profile: Any = None,
     ) -> _Callee:
         """A call step's callee, checked, with its steps resolved (calls inside it too).
 
@@ -5850,23 +5862,17 @@ class SequenceFile(pytest.File):
         ``<call path>/<step>``) are laid over them first.
         """
         callee, callee_path = load_called(call, file)
-        if profile is not None:
-            self.replaced_by_profile.update(
-                profile_replaced(callee, profile, f"{where}{call.name}/")
-            )
-            callee = apply_profile_steps(
-                callee,
-                profile,
-                f"{where}{call.name}/",
-                name=get_active_profile_name() or "",
-            )
         inner = f"{where}{call.name}/"
-        check_requires(callee, callee_path)
-        check_declared_params(callee, callee_path)
+        with self._blaming(inner):
+            if self._layer is not None:
+                callee, taken = self._layer.called(inner, callee)
+                self.replaced_by_profile.update(taken)
+            check_requires(callee, callee_path)
+            check_declared_params(callee, callee_path)
         steps: list[tuple[Any, Callable[..., Any], Path, Any, _Callee | None]] = []
         for child in callee.all_steps:
             if isinstance(child, CallStep):
-                nested = self._load_callee(child, callee_path, inner, profile)
+                nested = self._load_callee(child, callee_path, inner)
                 steps.append((child, _prompt_step_body, callee_path, self, nested))
             elif isinstance(child, PromptStep):
                 steps.append((child, _prompt_step_body, callee_path, self, None))
@@ -5968,22 +5974,23 @@ class SequenceFile(pytest.File):
                             )
                         )
                         continue
-                    if isinstance(child, PromptStep):
-                        planned = self._plan_prompt(
-                            row_sequence, child, func, module_file, home, pass_row
-                        )
-                    else:
-                        planned = self._plan(
-                            row_sequence,
-                            child,
-                            func,
-                            module_file,
-                            home,
-                            pass_row,
-                            role_maps,
-                            f"{path}/{child.name}",
-                        )
-                        planned.file = info.path
+                    with self._blaming(f"{path}/"):
+                        if isinstance(child, PromptStep):
+                            planned = self._plan_prompt(
+                                row_sequence, child, func, module_file, home, pass_row
+                            )
+                        else:
+                            planned = self._plan(
+                                row_sequence,
+                                child,
+                                func,
+                                module_file,
+                                home,
+                                pass_row,
+                                role_maps,
+                                f"{path}/{child.name}",
+                            )
+                            planned.file = info.path
                     _place(
                         planned,
                         groups,
@@ -6010,25 +6017,25 @@ class SequenceFile(pytest.File):
         """One prompt step in one pass: its params and the rows of its sweeps."""
         params, entries = plan_prompt_step(sequence, step, pass_row, self.path, self._run_parts)
         rows = sweep_rows(entries)
-        stand_in = NO_STAND_IN
+        auto_answer = NO_AUTO_ANSWER
         if "auto_answer" in step.model_fields_set:
-            stand_in = step.auto_answer
+            auto_answer = step.auto_answer
         elif step.name in sequence.auto_answers:
-            stand_in = sequence.auto_answers[step.name]
+            auto_answer = sequence.auto_answers[step.name]
         if (
-            auto_confirm_mode() == "confirm"
-            and stand_in is NO_STAND_IN
+            auto_answers_mode() == "on"
+            and auto_answer is NO_AUTO_ANSWER
             and step.prompt.prompt_type != "confirm"
         ):
             raise ConfigError(
                 file=self.path,
                 field=f"{step.where}",
                 problem=(
-                    f"step {step.name!r}: prompt {step.prompt.message!r} has no stand-in answer, "
-                    "and the auto-confirm switch is on"
+                    f"step {step.name!r}: prompt {step.prompt.message!r} has no auto answer, "
+                    "and the auto-answers switch is on"
                 ),
                 fix="add `auto_answer:` to the step (or the sequence's `auto_answers:`), "
-                "or run without --auto-confirm so the operator is asked",
+                "or run without --use-auto-answers so the operator is asked",
             )
         return _PlannedItem(
             step=step,
@@ -6044,7 +6051,7 @@ class SequenceFile(pytest.File):
             pass_row=pass_row,
             walks_vectors=False,
             roles={},
-            stand_in=stand_in,
+            auto_answer=auto_answer,
             defaults={**sequence.params, **pass_row},
         )
 
@@ -6155,9 +6162,9 @@ class _PlannedItem:
     levels: tuple[StepLevel, ...] = ()
     # The sequence file the step is written in.
     file: Path | None = None
-    # A prompt step's stand-in answer as configured (``NO_STAND_IN`` when it states none), and
+    # A prompt step's auto answer as configured (``NO_AUTO_ANSWER`` when it states none), and
     # the sequence's params and loop values it may take as ``{param: name}``.
-    stand_in: Any = NO_STAND_IN
+    auto_answer: Any = NO_AUTO_ANSWER
     defaults: dict[str, Any] = dataclass_field(default_factory=dict)
 
 
@@ -6296,7 +6303,7 @@ def _apply_step_config(item: SequenceStepItem, effective: Any, stated: set[str])
         removed = dict.fromkeys(effective.removed_prompts)
         item.add_marker(pytest.mark.testerkit_prompts(**removed))
     if effective.auto_answers:
-        # Appended after the test's own marker, so the config's stand-ins win.
+        # Appended after the test's own marker, so the config's auto answers win.
         item.add_marker(pytest.mark.testerkit_auto_answers(**effective.auto_answers))
 
 

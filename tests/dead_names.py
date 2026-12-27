@@ -37,4 +37,18 @@ DEAD_NAMES: dict[str, re.Pattern[str]] = {
     "removed recorded field 'instrument_resource'": re.compile(r"\binstrument_resource\b"),
     "renamed key 'specs' (now 'bands')": re.compile(r"\bspecs\["),
     "removed station key 'supported_phases'": re.compile(r"\bsupported_phases\b"),
+    "renamed 'testerkit dialogs' (now 'testerkit prompts')": re.compile(
+        r"testerkit dialogs\b|\btesterkit_dialogs\b|/api/dialogs\b|"
+        r"(?<![\w/])dialogs (?:list|answer)\b"
+    ),
+    "renamed switch of auto answers (now '--use-auto-answers')": re.compile(
+        r"--auto-confirm\b|\bTESTERKIT_AUTO_CONFIRM\b|\bauto_confirm\b|\b[Aa]uto-confirm\b"
+    ),
+    "ending a run from a prompt is 'stop', not 'cancel'": re.compile(
+        r"--cancel\b|\bPromptCancelledError\b|"
+        r"\b[Cc]ancel(?:s|ed|led|ing|ling)? (?:a |the )?(?:question|prompt)"
+    ),
+    "renamed events and fields (now 'prompt.*')": re.compile(
+        r"\bdialog\.(?:opened|responded|answer_offered)\b|\bdialog_(?:id|type)\b"
+    ),
 }

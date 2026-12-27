@@ -176,7 +176,7 @@ def _calculate_bounds(
 
     A single-sided comparator keeps its own edge: the top edge for LE / LT, the bottom edge
     for GE / GT. ``typical``, and a ``nominal`` without an accuracy, give no bounds (Y291);
-    LE / LT / GE / GT / EQ on such a ``nominal`` is an error (Y230).
+    LE / LT / GE / GT / EQ / NE on such a ``nominal`` is an error (Y230).
 
     Raises:
         ConfigError: the comparator has nothing to read in the band.
@@ -193,8 +193,16 @@ def _calculate_bounds(
         low, high = tolerance_window(band.nominal, band.accuracy)
         own = None
     else:
-        one_end = (Comparator.LE, Comparator.LT, Comparator.GE, Comparator.GT, Comparator.EQ)
-        if comparator in one_end and band.nominal is not None:
+        # every comparator but the two-ended ones
+        needs_one = (
+            Comparator.LE,
+            Comparator.LT,
+            Comparator.GE,
+            Comparator.GT,
+            Comparator.EQ,
+            Comparator.NE,
+        )
+        if comparator in needs_one and band.nominal is not None:
             raise ConfigError(
                 problem=f"comparator {comparator.value} has nothing to judge by: the band of "
                 f"{named} states only `nominal`",

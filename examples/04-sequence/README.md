@@ -76,14 +76,14 @@ that asks the operator, a number prompt judged against a limit,
 group.
 
 ```bash
-uv run pytest --sequence flow --auto-confirm
+uv run pytest --sequence flow --use-auto-answers
 ```
 
-`--auto-confirm` presses Continue on the confirm and answers the number
+`--use-auto-answers` presses Continue on the confirm and answers the number
 prompt with its `auto_answer`, so the run needs no operator. Without
-the flag the operator is asked. Stand-in answers are allowed in
+the flag the operator is asked. Auto answers are allowed in
 `development` only: in any other phase the run does not start. See
-[Automatic answers](../../docs/tests/automatic-answers.md).
+[Auto answers](../../docs/tests/automatic-answers.md).
 
 ## Classes and sequences
 
