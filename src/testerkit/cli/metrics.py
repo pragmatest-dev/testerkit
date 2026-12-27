@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date, datetime, timedelta
 
 import click
 
@@ -46,7 +47,10 @@ def _base_filters(func):
         "--until",
         "until_date",
         default=None,
-        help="Include runs started at or before this time.  Same format as --since.",
+        help=(
+            "Include runs started at or before this time; a date alone includes that day.  "
+            "Same format as --since."
+        ),
     )(func)
     func = click.option("--uut-part-number", "part", default=None, help="Part number")(func)
     func = click.option(
@@ -78,7 +82,10 @@ def _resolve_time_filters(
     until_date: str | None,
     utc_mode: bool,
 ) -> tuple[str | None, str | None]:
-    """Convert ``--since`` / ``--until`` values to UTC ISO strings for the query layer.
+    """Convert ``--since`` / ``--until`` values for the query layer.
+
+    A UTC ISO time, as ``testerkit runs`` passes. An ``--until`` that is a date alone is the
+    last moment of that day, by the same clock as ``--since``.
 
     Raises :class:`click.BadParameter` on parse failure.
     """
@@ -87,6 +94,16 @@ def _resolve_time_filters(
         until_utc = resolve_since_until(until_date, utc=utc_mode) if until_date else None
     except ValueError as exc:
         raise click.BadParameter(str(exc)) from None
+    if until_date:
+        try:
+            next_day = date.fromisoformat(until_date.strip()) + timedelta(days=1)
+        except ValueError:
+            pass  # a time of day, or how long ago
+        else:
+            midnight = datetime.fromisoformat(
+                resolve_since_until(next_day.isoformat(), utc=utc_mode)
+            )
+            until_utc = (midnight - timedelta(microseconds=1)).isoformat()
     return since_utc, until_utc
 
 
@@ -195,6 +212,7 @@ def metrics_pareto(
 ):
     """Top failures (Pareto). Group by part / step / measurement."""
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
+    nothing_to_rank = None  # why, when something failed and no row can name it
     if group_by == "step":
         from testerkit.analysis.steps_query import StepsQuery
 
@@ -210,6 +228,19 @@ def metrics_pareto(
                 since=since,
                 until=until_date,
             )
+            if not rows and store._failures_lack_value(
+                phase=phase,
+                part=part,
+                station=station,
+                lot=lot,
+                profile=profile,
+                since=since,
+                until=until_date,
+            ):
+                nothing_to_rank = (
+                    "The failed steps have no step path, so there is no step to rank. "
+                    "Use --group-by measurement."
+                )
         finally:
             store.close()
         header = "Step (step_path)"
@@ -229,6 +260,20 @@ def metrics_pareto(
                 since=since,
                 until=until_date,
             )
+            if not rows and store._failures_lack_value(
+                "uut_part_number",
+                phase=phase,
+                part=part,
+                station=station,
+                lot=lot,
+                profile=profile,
+                since=since,
+                until=until_date,
+            ):
+                nothing_to_rank = (
+                    "The failed runs have no part number, so there is no part to rank. "
+                    "Use --group-by step."
+                )
         finally:
             store.close()
         header = "Part (uut_part_number)"
@@ -251,7 +296,7 @@ def metrics_pareto(
         header = "Measurement (step: name)"
 
     if not rows:
-        click.echo("[]" if as_json else "No data found.")
+        click.echo("[]" if as_json else nothing_to_rank or "No data found.")
         return
 
     if as_json:

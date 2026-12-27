@@ -79,8 +79,9 @@ MetricsSince = Annotated[
     IsoTime | None,
     Field(
         description=(
-            "First day or time of the period, as an ISO 8601 date or time in UTC. A time "
-            "with an offset is converted to UTC."
+            "First day or time of the period, as ISO 8601; a date is the station's day. A date "
+            "with a time is compared with when the run started, and is UTC unless it has an "
+            "offset."
         )
     ),
 ]
@@ -88,8 +89,9 @@ MetricsUntil = Annotated[
     IsoTime | None,
     Field(
         description=(
-            "Last day or time of the period, itself included, as an ISO 8601 date or time "
-            "in UTC. A time with an offset is converted to UTC."
+            "Last day or time of the period, itself included, as ISO 8601; a date is the "
+            "station's day. A date with a time is compared with when the run started, and is "
+            "UTC unless it has an offset."
         )
     ),
 ]

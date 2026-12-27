@@ -2434,11 +2434,10 @@ def metrics_tool(
         profile_id: Filter by the test profile the run used.
         test_phase: Filter by test phase. With none, development is hidden only when the other
             filters leave data from another phase; 'all' = no filter.
-        since: Start date (ISO 8601 date or UTC timestamp, inclusive). The server is
-            UTC-only; date-only values (e.g. ``"2024-01-01"``) are compared against UTC
-            dates in DuckDB. Timestamps with explicit offsets are converted to UTC.
-        until: End date (ISO 8601 date or UTC timestamp, inclusive). Same UTC rules as
-            ``since``.
+        since: Start of the window, inclusive. A date (``"2024-01-01"``) is each station's
+            local day. A date with a time is compared with when the run started; it is UTC
+            unless it has an offset.
+        until: End of the window, inclusive. Read like ``since``.
         period: Time bucket — day, week, or month (default: day).
         top_n: Number of top failures for pareto (default: 10).
         min_samples: Minimum sample count for ppk (default: 10).

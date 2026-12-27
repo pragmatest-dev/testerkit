@@ -11,10 +11,10 @@ Start `testerkit serve` and open [**Metrics**](../operator-ui/metrics.md). Choos
 In the terminal, give the same phase and day:
 
 ```bash
-testerkit metrics summary --test-phase production --since 2026-12-25 --utc
+testerkit metrics summary --test-phase production --since 2026-12-25
 ```
 
-`--utc` makes the command use [the date as you typed it](metrics.md#filters). Use the same options with the `metrics` commands below, where they are left out.
+The command starts at [midnight in your time zone](metrics.md#filters). Use the same options with the `metrics` commands below, where they are left out.
 
 ## Yield
 
@@ -48,8 +48,6 @@ testerkit runs --test-phase production --outcome failed --since 2026-12-25
 testerkit runs --test-phase production --outcome errored --since 2026-12-25
 ```
 
-Without `--utc`, `runs` starts the list at midnight in your time zone.
-
 A failed run is about the board, or how it was measured: go on with [Failed units](failed-units.md). An errored run is about the bench or the test. `testerkit show` with its ID prints the error.
 
 ## Capability
@@ -71,7 +69,7 @@ A measurement with fewer than 10 readings isn't listed. Early in the day, choose
 
 **Runs without a reading aren't in the yield.** If the multimeter stops answering before the first reading, all runs error and the yield table stays as it was. The same goes for a run that is stopped that early, or whose steps all fail before a reading.
 
-Compare `Runs` in the yield table with the total of the Pareto by part, which counts all runs that have ended:
+Compare `Runs` in the yield table with the total of the Pareto by part, where the row of a part counts all its runs that have ended:
 
 ```text
 $ testerkit metrics pareto --test-phase production

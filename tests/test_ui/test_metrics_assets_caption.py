@@ -1,7 +1,8 @@
-"""The Assets tab says its Since and Until are UTC dates (docs/48, 2026-11-21).
+"""The Assets tab says what days its Since and Until are (docs/48, 2026-11-21).
 
-Every other tab reads them as station days; Assets reads UTC event timestamps. The sentence
-sits in the card caption (populated) and the empty-state text.
+Every other tab reads them as station days; Assets reads event timestamps, on the days of the
+computer that serves the page. The sentence sits in the card caption (populated) and the
+empty-state text.
 """
 
 from __future__ import annotations
@@ -13,7 +14,9 @@ import pytest
 
 from testerkit.ui.pages import metrics_page
 
-_SENTENCE = "On this tab Since and Until are UTC dates."
+_SENTENCE = (
+    "On this tab Since and Until are days in the time zone of the computer that serves this page."
+)
 
 
 @pytest.fixture
@@ -26,7 +29,7 @@ def labels(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return seen
 
 
-def test_populated_caption_names_the_utc_dates(labels: list[str]) -> None:
+def test_populated_caption_names_its_days(labels: list[str]) -> None:
     pairs: list[dict[str, Any]] = [
         {"role": "dmm", "resource_name": "TCPIP::1", "sessions": 1, "connected_s": 10.0}
     ]
@@ -34,7 +37,7 @@ def test_populated_caption_names_the_utc_dates(labels: list[str]) -> None:
     assert any(_SENTENCE in text for text in labels)
 
 
-def test_empty_state_names_the_utc_dates(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_empty_state_names_its_days(monkeypatch: pytest.MonkeyPatch) -> None:
     messages: list[str] = []
     monkeypatch.setattr(
         metrics_page,
