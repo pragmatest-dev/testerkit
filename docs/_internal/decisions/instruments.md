@@ -35,6 +35,13 @@ has none.
 **Y226 – An instrument name in both `conftest.py` and the station is an error,** before anything
 connects. *Why:* the test would silently use the other one.
 
+**Y302 – The same holds for a fixture in a test file or a test class,** also one that takes the station's
+instrument: `def dmm(dmm):`. The message shows the form that works: `def my_dmm(dmm):`. *Why (owner):*
+"sequences and config override tests and bad things happen when the test masks settings". A replacement
+hides the station's meter. A wrapper with the same name is skipped without a message when a step points
+`dmm` at another role; with its own name it sets up whichever meter it gets. *Completes Y226. Not built
+yet: #106.*
+
 **Y61, Y177, Y182 – Hardware that reports its serial is not asked about.** The unit's or fixture's
 driver connects first. A serial also given must match, or the run stops.
 
@@ -130,3 +137,8 @@ site's power.
 
 **Y228 – `context.changed` remembers a value only if the test asked about it,** and forgets it when
 the vector breaks right after the change.
+
+**Y303 – A skipped vector makes `context.changed` forget the change too,** so the next vector sets the
+value again. *Why:* the skip can come before the setting was made, and the next vectors were then
+measured at the old temperature and saved with the new one. Setting once more than needed is harmless.
+*Completes Y228. Not built yet: #107.*
