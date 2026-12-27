@@ -23,11 +23,14 @@ logger = logging.getLogger(__name__)
 
 _LXI_SERVICE_TYPE = "_lxi._tcp.local."
 
+# The web port each scanned address announced; the VISA address has no place for it.
+_web_ports: dict[str, int] = {}
+
 
 def discover_lxi(timeout: float = 3.0) -> list[str]:
     """Browse mDNS for LXI instruments.
 
-    Returns list of ``LXI::{ip}:{port}`` resource strings.
+    Returns a ``TCPIP::{ip}::INSTR`` VISA address per announced IPv4 address.
 
     Args:
         timeout: Seconds to wait for mDNS responses.
@@ -41,7 +44,7 @@ def discover_lxi(timeout: float = 3.0) -> list[str]:
     )
     import threading
 
-    from zeroconf import ServiceBrowser, ServiceListener, Zeroconf
+    from zeroconf import IPVersion, ServiceBrowser, ServiceListener, Zeroconf
 
     resources: list[str] = []
     lock = threading.Lock()
@@ -51,9 +54,12 @@ def discover_lxi(timeout: float = 3.0) -> list[str]:
             info = zc.get_service_info(type_, name)
             if info is None:
                 return
-            for addr in info.parsed_addresses():
+            for addr in info.parsed_addresses(IPVersion.V4Only):
+                resource = f"TCPIP::{addr}::INSTR"
                 with lock:
-                    resources.append(f"LXI::{addr}:{info.port}")
+                    resources.append(resource)
+                    if info.port:
+                        _web_ports[resource] = info.port
 
         def remove_service(self, zc: Zeroconf, type_: str, name: str) -> None:
             pass
@@ -71,39 +77,35 @@ def discover_lxi(timeout: float = 3.0) -> list[str]:
     return resources
 
 
-def _parse_resource(resource: str) -> tuple[str, int]:
-    """Parse ``LXI::{ip}:{port}`` into (ip, port).
+def _parse_resource(resource: str) -> str:
+    """The IP address in ``TCPIP::{ip}::INSTR``.
 
     Raises:
         ValueError: If the resource string is not in the expected format.
     """
-    if not resource.startswith("LXI::"):
+    parts = resource.split("::")
+    if len(parts) != 3 or parts[0] != "TCPIP" or parts[2] != "INSTR":
         raise ValueError(f"Invalid LXI resource string: {resource!r}")
-    rest = resource[5:]  # strip "LXI::"
-    parts = rest.rsplit(":", 1)
-    if len(parts) != 2:
-        raise ValueError(f"Invalid LXI resource string: {resource!r}")
-    ip, port_str = parts
-    return ip, int(port_str)
+    return parts[1]
 
 
 def get_info_lxi(resource: str, timeout: float = 5.0) -> InstrumentInfo | None:
     """Fetch ``/lxi/identification`` XML and parse into InstrumentInfo.
 
     Args:
-        resource: ``LXI::{ip}:{port}`` resource string.
+        resource: ``TCPIP::{ip}::INSTR`` resource string.
         timeout: HTTP request timeout in seconds.
 
     Returns:
         InstrumentInfo or None if the request or parsing fails.
     """
     try:
-        ip, port = _parse_resource(resource)
+        ip = _parse_resource(resource)
     except ValueError:
         return None
 
     try:
-        url = f"http://{ip}:{port}/lxi/identification"
+        url = f"http://{ip}:{_web_ports.get(resource, 80)}/lxi/identification"
         with urlopen(url, timeout=timeout) as resp:  # noqa: S310
             xml_bytes = resp.read()
     except (OSError, ValueError) as exc:

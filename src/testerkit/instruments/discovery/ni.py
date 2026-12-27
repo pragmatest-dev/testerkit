@@ -5,7 +5,7 @@ using the NI System Configuration API.
 
 Requires the ``nisyscfg`` package AND the NI System Configuration runtime::
 
-    pip install nisyscfg
+    pip install "testerkit[ni]"
     # Also install NI System Configuration from ni.com
 """
 

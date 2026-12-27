@@ -62,6 +62,7 @@ from testerkit.instruments.pool import (
 )
 from testerkit.instruments.route_manager import recover_switch_orphans
 from testerkit.instruments.server import InstrumentServer
+from testerkit.instruments.visa_library import connect_error_text
 from testerkit.models.instrument import (
     SERVED_IDENTITIES,
     InstrumentRecord,
@@ -1064,7 +1065,9 @@ def _run_subprocess_mode(
                     disconnect(cleanup_driver, cleanup_role)
                 if isinstance(exc, ConfigError):
                     raise  # an asset or definition problem keeps its own message
-                raise RuntimeError(f"Failed to connect shared instrument {role!r}: {exc}") from exc
+                raise RuntimeError(
+                    f"Failed to connect shared instrument {role!r}: {connect_error_text(exc)}"
+                ) from exc
 
         # A role whose identity did not match is still served: every site records the
         # mismatch and stops before step 1. The calibration gate and orphan recovery wait

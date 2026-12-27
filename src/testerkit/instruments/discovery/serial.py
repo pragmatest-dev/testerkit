@@ -22,43 +22,18 @@ def discover_serial() -> list[str]:
     """Scan for serial ports.
 
     Returns:
-        List of serial port names (e.g., ["COM1", "/dev/ttyUSB0"])
+        A VISA address per port (e.g. ["ASRL3::INSTR", "ASRL/dev/ttyUSB0::INSTR"]);
+        on Windows the number is the COM port's.
     """
     _check_pyserial()
     import serial.tools.list_ports
 
     try:
-        return [port.device for port in serial.tools.list_ports.comports()]
+        ports = [port.device for port in serial.tools.list_ports.comports()]
     except OSError as exc:
         logger.debug("Serial discovery failed: %s", exc)
         return []
-
-
-def get_info_serial(port: str) -> InstrumentInfo | None:
-    """Get serial port hardware info.
-
-    Note: This returns USB device info if available, not the connected
-    instrument's identity. For instrument identity, use a protocol-specific
-    query (e.g., SCPI *IDN? over serial).
-
-    Args:
-        port: Serial port name (e.g., "COM1", "/dev/ttyUSB0")
-
-    Returns:
-        InstrumentInfo with USB device info, or None if not found
-    """
-    _check_pyserial()
-    import serial.tools.list_ports
-
-    for p in serial.tools.list_ports.comports():
-        if p.device == port:
-            return InstrumentInfo(
-                manufacturer=p.manufacturer,
-                model=p.product or p.description,
-                serial=p.serial_number,
-                firmware=None,
-            )
-    return None
+    return [f"ASRL{port.removeprefix('COM')}::INSTR" for port in ports]
 
 
 class SerialDiscovery(InstrumentDiscovery):
@@ -70,4 +45,5 @@ class SerialDiscovery(InstrumentDiscovery):
         return discover_serial()
 
     def get_info(self, resource_name: str) -> InstrumentInfo | None:
-        return get_info_serial(resource_name)
+        """``None``: the port only knows its USB adapter, never the instrument behind it."""
+        return None

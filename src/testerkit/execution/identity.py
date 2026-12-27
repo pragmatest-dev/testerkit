@@ -23,6 +23,7 @@ from testerkit.instruments.lifecycle import (
     warn_cleanup_failed,
 )
 from testerkit.instruments.mocks import Mock
+from testerkit.instruments.visa_library import explain_connect_error
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.part import PartDefinition
 from testerkit.models.test_config import FixtureDefinition
@@ -186,10 +187,13 @@ def connect_fixture_driver(fixture: FixtureDefinition, *, mocked: bool) -> Any |
     try:
         return load_and_connect(_fixture_record(fixture))
     except Exception as exc:
+        reason, fix = explain_connect_error(
+            exc, "check the fixture's resource_name and the cabling, or run with --mock-instruments"
+        )
         raise ConfigError(
             field="driver",
-            problem=f"the fixture's driver {fixture.driver!r} could not connect: {exc}",
-            fix="check the fixture's resource_name and the cabling, or run with --mock-instruments",
+            problem=f"the fixture's driver {fixture.driver!r} could not connect: {reason}",
+            fix=fix,
         ) from exc
 
 

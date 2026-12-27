@@ -12,6 +12,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** `testerkit station check` fails a role without a driver when nothing answers `*IDN?` at its address, and exits 1 ([#135](https://github.com/pragmatest-dev/testerkit/issues/135)). Before, an address with nothing there could be called reachable. An instrument on such a role that doesn't answer `*IDN?` at all now fails the check too: give the role a `driver`.
+- With no VISA library, `testerkit discover`, `station check`, `station setup`, `fixture setup` and a run say so and how to get one ([#146](https://github.com/pragmatest-dev/testerkit/issues/146)). A role without a driver uses whichever VISA library is installed, no longer only `pyvisa-py`.
+- The LXI and serial scans give VISA addresses (`TCPIP::<ip>::INSTR`, `ASRL/dev/ttyUSB0::INSTR`), and a serial port's USB adapter is no longer reported as an instrument, so setup doesn't write it ([#147](https://github.com/pragmatest-dev/testerkit/issues/147)). `pip install "testerkit[ni]"` installs the package for the NI scan. The LXI scan lists IPv4 addresses only. Setup asks once about an address that two scans return.
+- **Breaking:** `--protocol` with an unknown name is an error that lists the known ones, with exit code 2, on `discover`, `station setup` and `fixture setup` ([#304](https://github.com/pragmatest-dev/testerkit/issues/304), [#147](https://github.com/pragmatest-dev/testerkit/issues/147)). Before, the command scanned nothing. Correct the name in scripts that pass it.
 - **Breaking:** the button that ends a run from a prompt is **Stop run**, and it asks once before it does ([#241](https://github.com/pragmatest-dev/testerkit/issues/241), Y276). Closing the window with Esc leaves the prompt open, as before. "Cancel" is no longer a word for ending a run, and the old names are not kept:
 
   | Old | New |

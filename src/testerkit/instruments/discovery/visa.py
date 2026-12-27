@@ -9,6 +9,7 @@ from testerkit.instruments.discovery._base import (
     check_import,
     parse_idn,
 )
+from testerkit.instruments.visa_library import query_idn
 from testerkit.models.instrument import InstrumentInfo
 
 logger = logging.getLogger(__name__)
@@ -72,11 +73,7 @@ def get_info_visa(
     try:
         rm = pyvisa.ResourceManager()
         inst: pyvisa.resources.MessageBasedResource = rm.open_resource(resource)  # type: ignore[assignment]
-        inst.timeout = timeout_ms
-        inst.write_termination = "\n"
-        inst.read_termination = "\n"
-
-        idn = inst.query("*IDN?").strip()
+        idn = query_idn(inst, timeout_ms)
         inst.close()
         rm.close()
 

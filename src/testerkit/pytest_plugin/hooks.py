@@ -186,6 +186,7 @@ from testerkit.execution.verify import LimitFailure, exception_message
 from testerkit.instruments.loader import check_identical_models_are_pinned
 from testerkit.instruments.locks import ReservationError, ResourceInUse
 from testerkit.instruments.pool import Held
+from testerkit.instruments.visa_library import explain_connect_error
 from testerkit.models.names_and_units import (
     find_project_root,
     reset_project_root,
@@ -1294,12 +1295,15 @@ def _connect_unit(config: pytest.Config) -> ReportedIdentity:
             mocked=mocks_active(config),
         )
     except Exception as exc:
+        reason, fix = explain_connect_error(
+            exc,
+            "check the fixture's uut_resource_name and the cabling, or run with --mock-instruments",
+        )
         raise ConfigError(
             file=choice[0],
             field="driver",
-            problem=f"the unit's driver {part.driver!r} could not connect: {exc}",
-            fix="check the fixture's uut_resource_name and the cabling, or run with "
-            "--mock-instruments",
+            problem=f"the unit's driver {part.driver!r} could not connect: {reason}",
+            fix=fix,
         ) from exc
     if driver is None:
         return ReportedIdentity()

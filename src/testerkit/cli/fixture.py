@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from testerkit.api.config_lists import list_fixtures_response
 from testerkit.cli._check import check_roles, select_fixture, select_station
 from testerkit.cli._common import argument, load_or_exit, stop_if_changed, with_base_suffix
-from testerkit.cli._setup import confirm_plan, plan_instrument_setup, scan
+from testerkit.cli._setup import confirm_plan, known_protocols, plan_instrument_setup, scan
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
 from testerkit.instruments.discovery import FixtureDiscovery
@@ -95,6 +95,7 @@ def fixture_show(name: str):
     "--protocol",
     "protocols",
     multiple=True,
+    callback=known_protocols,
     help="Scan only this instrument discovery plugin (repeatable). Default: every one.",
 )
 @click.option("--yes", "assume_yes", is_flag=True, help="Write the changes without asking.")

@@ -38,7 +38,7 @@ Some features need an extra package. You can add them at any time, with the name
 | Command | Adds |
 |---|---|
 | `pip install "testerkit[pymeasure]"` | PyMeasure, a library of instrument drivers |
-| `pip install "testerkit[ni]"` | the Python package for NI-DAQmx devices |
+| `pip install "testerkit[ni]"` | the Python packages for NI-DAQmx devices and for the NI device search |
 | `pip install "testerkit[lxi]"` | the search for LXI instruments on the network |
 | `pip install "testerkit[pdf]"` | reports as PDF |
 

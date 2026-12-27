@@ -12,6 +12,8 @@ In the project folder, on the bench's computer, run this while no test is runnin
 testerkit station setup
 ```
 
+`--protocol` limits the scan to one [backend](find-instruments.md#backends).
+
 It scans, then asks only what a scan can't know. Enter accepts the value in square brackets. This is the start, with the answers for the power supply:
 
 ```text
@@ -117,7 +119,8 @@ station: bench_01 (hostname bench-pc-1)
 The output also has a warning that `dmm` has no calibration record, left out here. `calibration config` means the date is from the asset, and `calibration none` that there is no date.
 
 - **`reachable`** means the driver connected without an error. A driver that sends nothing when it connects is `reachable` with the instrument off, so look for `identity reported` too: the instrument answered.
-- **`not reachable`** is followed by the driver's error.
+- **A role without a driver** is asked `*IDN?`, and is `reachable` only if something replies.
+- **`not reachable`** is followed by the reason: the driver's error, that nothing answered, or that no VISA library is installed.
 - **`identity mismatch`** means another model or serial number answered. With two swapped addresses, both roles report it, `psu` like this:
 
 ```text

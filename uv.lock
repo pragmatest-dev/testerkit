@@ -3886,6 +3886,7 @@ mdf4 = [
 ]
 ni = [
     { name = "nidaqmx" },
+    { name = "nisyscfg" },
 ]
 pdf = [
     { name = "weasyprint" },
@@ -3940,6 +3941,7 @@ requires-dist = [
     { name = "jinja2", specifier = ">=3.1" },
     { name = "nicegui", specifier = ">=2.0" },
     { name = "nidaqmx", marker = "extra == 'ni'", specifier = ">=0.9" },
+    { name = "nisyscfg", marker = "extra == 'ni'", specifier = ">=0.2" },
     { name = "nptdms", marker = "extra == 'tdms'", specifier = ">=1.0" },
     { name = "numpy", specifier = ">=1.24" },
     { name = "orjson", specifier = ">=3.9" },
