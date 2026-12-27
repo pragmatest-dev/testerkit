@@ -4,9 +4,8 @@ The pattern to teach in the docs, the starter project, the examples and the skil
 the least setup to the most, always with the same check: is VOUT between 3.2 V and 3.4 V? VOUT is wired
 to channel 2 of the meter.
 
-**Not built yet (#101):** a connection with an `instrument`, `pins[...]` that gives a connection, `connections[...]` without
-listing the name in a step, and `connection=` (Y295). The part file's `low`, `nominal` and `high` come
-with #89. Until then, user pages describe what the code does today.
+**Not built yet:** the part file's `low`, `nominal` and `high` in form 5 come with #89. Until then, user
+pages describe what the code does today.
 
 Forms 1 to 4 use this limit:
 

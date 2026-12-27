@@ -12,11 +12,14 @@ elsewhere.
 from __future__ import annotations
 
 import ast
+import configparser
+import fnmatch
 import functools
 import importlib
 import importlib.machinery
 import inspect
 import sys
+import tomllib
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
@@ -474,6 +477,42 @@ def read_source(path: Path) -> TestSource:
 def functions_in(path: Path) -> list[TestFunction]:
     """Every function and method of the file at *path*; raises as :func:`parse_file` does."""
     return TestSource(path).functions
+
+
+# The files pytest reads its settings from, in the order it looks.
+PYTEST_CONFIG_FILES = (
+    "pytest.toml",
+    ".pytest.toml",
+    "pytest.ini",
+    ".pytest.ini",
+    "pyproject.toml",
+    "tox.ini",
+    "setup.cfg",
+)
+
+
+def written_pytest_settings(path: Path) -> dict[str, Any]:
+    """The pytest settings that the file at *path* writes, none for a missing file."""
+    if not path.is_file():
+        return {}
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".toml":
+        data = tomllib.loads(text)
+        if path.name != "pyproject.toml":
+            return data.get("pytest", {})
+        table = data.get("tool", {}).get("pytest", {})
+        return {**table, **table.get("ini_options", {})}
+    ini = configparser.ConfigParser(interpolation=None, strict=False)
+    ini.read_string(text)
+    section = "tool:pytest" if path.name == "setup.cfg" else "pytest"
+    return dict(ini[section]) if ini.has_section(section) else {}
+
+
+def pytest_selects(pattern: str, name: str) -> bool:
+    """pytest's rule: a pattern with a glob character is a glob, any other is a prefix."""
+    if any(c in pattern for c in "*?["):
+        return fnmatch.fnmatch(name, pattern)
+    return name.startswith(pattern)
 
 
 def fixture_names(body: Iterable[ast.stmt]) -> set[str]:

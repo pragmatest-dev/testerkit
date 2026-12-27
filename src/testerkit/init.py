@@ -703,9 +703,9 @@ def _create_starter_files(path: Path) -> list[str]:
             "# (matches a pin in the active part YAML) and an instrument_role\n"
             "# (matches a key in the active station's instruments: dict).\n"
             "#\n"
-            "# Tests iterate connections via ``ctx.connections`` and call\n"
-            "# the matching instrument fixture (`dmm`, `psu`, …) with the\n"
-            "# resolved channel.\n\n"
+            "# Tests iterate ``context.connections`` and read each connection's\n"
+            "# instrument at its channel:\n"
+            "#   connection.instrument.measure_dc_voltage(connection.instrument_channel)\n\n"
         )
         fixture_file.write_text(comment_header + dump_yaml(fixture_content))
         created_files.append("fixtures/example_fixture.yaml")
@@ -742,8 +742,9 @@ the pass/fail band comes from the ``output_voltage`` characteristic in
 parts/example_part.yaml (3.3 V ± 2%), so no limit is hardcoded here.
 
 Run with: pytest  (defaults live in pyproject.toml).
-``psu`` / ``dmm`` come from the station config; ``context`` and ``verify``
-are provided by the TesterKit pytest plugin.
+``psu`` comes from the station config; ``context`` and ``verify`` are
+provided by the TesterKit pytest plugin. The fixture file says which
+instrument and channel are wired to the output.
 """
 
 import pytest
@@ -751,12 +752,13 @@ import pytest
 
 @pytest.mark.testerkit_sweeps([{"vin": [3.3, 5.0, 5.5]}])
 @pytest.mark.testerkit_limits(output_voltage={"characteristic": "output_voltage"})
-def test_output_voltage(context, psu, dmm, verify, vin: float) -> None:
+def test_output_voltage(context, psu, verify, vin: float) -> None:
     """Drive the input rail to ``vin``; confirm the 3.3 V output holds within spec."""
     psu.set_voltage(vin)
     psu.enable_output()
-    for _ in context.connections:
-        verify("output_voltage", float(dmm.measure_dc_voltage()))
+    for connection in context.connections:
+        reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
+        verify("output_voltage", float(reading))
 '''
         test_file.write_text(test_content)
         created_files.append("tests/test_example.py")

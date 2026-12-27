@@ -47,10 +47,11 @@ def test_line_regulation(verify, dmm, vin: float) -> None:
 @pytest.mark.testerkit_connections(["vout_measure"])
 @pytest.mark.testerkit_limits(v_rail={"characteristic": "rail_3v3", "tolerance_pct": 2})
 @pytest.mark.testerkit_mocks([{"target": "dmm.measure_dc_voltage", "return_value": 3.29}])
-def test_rail_at_pin(connections, verify, dmm) -> None:
+def test_rail_at_pin(connections, verify) -> None:
     """Uses the part's value for the limit, and one simulated reply."""
-    for _ in connections:
-        verify("v_rail", dmm.measure_dc_voltage())
+    for connection in connections:
+        reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
+        verify("v_rail", reading)
 ```
 
 ```text

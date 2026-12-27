@@ -47,7 +47,7 @@ Measurements:
 
 ## verify
 
-`verify(name: str, value: float | int | None, limit: Any = None, *, characteristic: str | None = None, namespace: str | None = None, unit: str | None = None) → Any`
+`verify(name: str, value: float | int | None, limit: Any = None, *, characteristic: str | None = None, namespace: str | None = None, unit: str | None = None, connection: Connection | None = None) → Any`
 
 Saves a number as a [measurement](../tests/measurements.md) and compares it with a limit.
 
@@ -59,6 +59,7 @@ Saves a number as a [measurement](../tests/measurements.md) and compares it with
 | `characteristic` | the [characteristic](../parts/characteristics.md) this reading belongs to |
 | `namespace` | a prefix: `namespace="psu"` saves `v_rail` as `psu.v_rail` |
 | `unit` | the unit, if the limit has none |
+| `connection` | the [connection](pytest-fixtures.md#connection) the reading was taken at, from `pins[...]`, `connections[...]` or a loop. The reading is saved with its pin, instrument and channel. In a loop, the loop's connection is used unless this names another. A limit from the part is only taken at its own pin |
 
 Returns the saved measurement, with `name`, `value`, `unit`, `outcome` and the limit's fields.
 
@@ -75,7 +76,7 @@ The first two are raised after the reading is saved. In a loop over `vectors`, a
 
 ## measure
 
-`measure(name: str, value: float | int | None, limit: Any = None, *, characteristic: str | None = None, namespace: str | None = None, unit: str | None = None) → Any`
+`measure(name: str, value: float | int | None, limit: Any = None, *, characteristic: str | None = None, namespace: str | None = None, unit: str | None = None, connection: Connection | None = None) → Any`
 
 Saves a number as a measurement without judging it. The outcome is `done`. The parameters are those of `verify`. A limit is saved with the reading and not compared.
 

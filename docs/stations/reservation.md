@@ -32,11 +32,12 @@ V_OUT = {"low": 3.2, "high": 3.4, "unit": "V"}
 
 
 def test_output_voltage(pins, verify):
-    channel = pins.channel("VOUT")
-    verify("v_out", pins["VOUT"].measure_dc_voltage(channel), limit=V_OUT)
+    vout = pins["VOUT"]
+    reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
+    verify("v_out", reading, limit=V_OUT, connection=vout)
 ```
 
-`pins` is a fixture from TesterKit that gives the test the instrument wired to a pin of its own board. With a stand-in for the meter that takes 1.5 s for a reading, the sites start together and one waits for the other. `site[0]` is `left`, the first in the file:
+`pins` is a fixture from TesterKit that gives the test the [connection](../fixtures/connections.md) at a pin of its own board, with the instrument wired to it. With a stand-in for the meter that takes 1.5 s for a reading, the sites start together and one waits for the other. `site[0]` is `left`, the first in the file:
 
 ```text
   site[0]: PASS  1 passed in 3.35s
@@ -47,7 +48,9 @@ def test_output_voltage(pins, verify):
 
 A test reserves every instrument it takes, before its own setup starts, and gives them back after its teardown. It keeps them for all values of a [sweep](../tests/sweeps.md) and all [retries](../tests/retries.md).
 
-"Takes" means an argument such as `dmm`, directly or through another fixture, or a connection such as `pins`. A skipped test reserves nothing.
+"Takes" means an argument such as `dmm`, directly or through another fixture. `pins` and `connections` take the instruments of all the site's connections. A test that takes `context` takes those of its step's connections. A skipped test reserves nothing.
+
+A test that takes `context` and looks up another connection, with `context.connections["load"]`, reserves that one instrument when it uses it. It doesn't wait: if another run or site has it, the test is errored. In a sequence, [`on_error`](../sequences/failures-and-errors.md) then decides whether the next steps run. An instrument that can't be connected at all stops the run, also when a connection looked it up.
 
 **An instrument that a test gets with `instrument("dmm")` isn't reserved,** so another run can use it at the same time. Take it as an argument. `instrument` is a TesterKit fixture that connects a role by its name.
 

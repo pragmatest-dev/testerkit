@@ -46,7 +46,7 @@ ERROR: station: 2 station definitions found (bench_01, bench_02) and nothing sel
 
 - **The hostname beats `default_station`.** A station file can name its computer, so all benches can share the project files. So can a [station asset](../stations/assets.md), the file of one physical bench, chosen by `--station-serial`.
 - **A part has no default setting, and a profile can't name one.** This holds even if no test uses the part. If several files have the same part number, give `--uut-part-number` and `--uut-revision`.
-- **A fixture fits** if its file allows the chosen part and station, and they have the pins and instruments it connects. If you, the profile or `default_fixture` name one, it is used even if no test needs it. Otherwise TesterKit looks for one only if a selected test asks for it, [such as with the argument `pins`](../fixtures/use-connections.md). A test that only loops over `context.connections` doesn't: name the fixture, or the step is `errored`.
+- **A fixture fits** if its file allows the chosen part and station, and they have the pins and instruments it connects. If you, the profile or `default_fixture` name one, it is used even if no test needs it. Otherwise TesterKit looks for one only if a selected test asks for it, [such as with the argument `pins` or `connections`](../fixtures/use-connections.md). A test that only loops over `context.connections` doesn't: name the fixture, or the step is `errored`.
 
 ## Instruction choices
 

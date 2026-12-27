@@ -170,8 +170,9 @@ class TestPinAccessor:
         psu.disconnect()
 
     def test_getitem(self, pin_accessor):
-        dmm = pin_accessor["VOUT"]
-        assert isinstance(dmm, FakeDMM)
+        vout = pin_accessor["VOUT"]
+        assert vout.name == "vout_measure"
+        assert isinstance(vout.instrument, FakeDMM)
 
     def test_getitem_not_found(self, pin_accessor):
         with pytest.raises(KeyError):
@@ -188,21 +189,21 @@ class TestPinAccessor:
         assert "VIN" in keys
 
     def test_get_with_default(self, pin_accessor):
-        dmm = pin_accessor.get("VOUT")
-        assert isinstance(dmm, FakeDMM)
+        vout = pin_accessor.get("VOUT")
+        assert isinstance(vout.instrument, FakeDMM)
 
         default = pin_accessor.get("NONEXISTENT", "default")
         assert default == "default"
 
     def test_measure_via_accessor(self, pin_accessor):
         """Test the full UUT-centric flow."""
-        voltage = pin_accessor["VOUT"].measure_voltage()
+        voltage = pin_accessor["VOUT"].instrument.measure_voltage()
         assert float(voltage) == pytest.approx(3.3, abs=0.001)
 
     def test_supply_via_accessor(self, pin_accessor):
         """Test setting voltage via accessor."""
         psu = pin_accessor["VIN"]
-        psu.set_voltage(5.0)
-        psu.enable_output()
+        psu.instrument.set_voltage(5.0)
+        psu.instrument.enable_output()
         # PSU is mock so just verify no exceptions
-        psu.disable_output()
+        psu.instrument.disable_output()

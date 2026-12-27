@@ -36,7 +36,7 @@ def test_rail(verify, dmm):
 ```
 
 - **Use a name that Python allows**, with letters, digits and underscores. `my-dmm` can't be an argument.
-- **Define an instrument in one place.** If a `conftest.py` file defines the same name as the station, the run doesn't start, because the test would use one instrument and the results would name the other.
+- **Define an instrument in one place.** If a `conftest.py` file, a test file or a test class defines a fixture with the same name as an instrument of the station, the run doesn't start, because the test would use one instrument and the results would name the other. A wrapper takes its own name, such as `def my_dmm(dmm):`. For a stand-in, use [mocks](mocks.md). [`testerkit validate`](../configuration/validation.md) reports it too. Without a station, a test file can define its own `dmm`.
 
 This test asks for `dmm`, and `bench_02` has no role of that name. pytest reports `fixture 'dmm' not found`, unless the role is translated.
 

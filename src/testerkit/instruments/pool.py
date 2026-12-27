@@ -7,6 +7,7 @@ This is NOT a user-facing API.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import os
 import time
@@ -625,6 +626,10 @@ class InstrumentPool:
             site=get_current_site_name() or "",
         )
 
+    def note_record(self, role: str, record: InstrumentRecord) -> None:
+        """Know *role* by its record before it connects, so that it can be reserved first."""
+        self._records.setdefault(role, record)
+
     def holds_reservation(self, role: str) -> bool:
         """True while this process holds a reservation of *role* (any number of counts).
 
@@ -932,7 +937,12 @@ class InstrumentPool:
             if observer is not None:
                 from testerkit.instruments.proxy import InstrumentProxy
 
-                proxy = InstrumentProxy(proxy, role, observer)
+                # The server's proxy takes any arguments: the driver class says which
+                # one is the channel. A driver this site can't import just isn't checked.
+                signatures = None
+                with contextlib.suppress(Exception):
+                    signatures = _resolve_driver_class(record, _resolve_definition(record))
+                proxy = InstrumentProxy(proxy, role, observer, signatures=signatures)
 
         self._active[role] = proxy
         self._records[role] = record

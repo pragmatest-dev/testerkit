@@ -94,17 +94,18 @@ def test_input_current(supply, verify):
     verify("i_in", supply.measure_current())
 
 
-def test_rail(supply, dmm, verify, context, vin):
+def test_rail(supply, verify, context, vin):
     supply.set_voltage(vin)
     supply.enable_output()
     time.sleep(0.5)  # until the rail has settled
-    for _ in context.connections:
-        verify("v_rail", dmm.measure_dc_voltage())
+    for connection in context.connections:
+        reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
+        verify("v_rail", reading)
 ```
 
-`context` is a pytest fixture from TesterKit, with facts about the run. The loop runs once here, because one wire goes to the pin. For an instrument with several channels, [pass the channel to the driver](../../fixtures/use-connections.md#connection-loop) in the loop.
+`context` is a pytest fixture from TesterKit, with facts about the run. The loop runs once here, because one wire goes to the pin. `connection.instrument` is the multimeter on that wire, and the test [passes it the channel](../../fixtures/use-connections.md#connection-loop) from the fixture file.
 
-**A test whose step has connections must use the loop.** Without it, the step is errored. `test_input_current` needs no loop, because its limit isn't linked to a characteristic.
+`test_input_current` uses `supply` directly, so its reading is saved without a pin.
 
 Run it:
 

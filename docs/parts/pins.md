@@ -90,7 +90,7 @@ A run doesn't use the type. The [System designer](../operator-ui/designer.md), t
 
 ## Pins in results
 
-A reading taken in a loop over connections is saved with the pin, as `uut_pin`. The example 05 has no fixture. With one that connects `TP_VOUT` to the multimeter, as in the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), `testerkit show <run_id> -f json` writes a report with these fields, among others:
+A reading taken in a loop over connections, or with [`connection=`](../fixtures/use-connections.md), is saved with the pin, as `uut_pin`. The example 05 has no fixture. With one that connects `TP_VOUT` to the multimeter, as in the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments), `testerkit show <run_id> -f json` writes a report with these fields, among others:
 
 ```json
 "measurement_name": "v_rail",

@@ -41,7 +41,7 @@ class Instrument:
 
 
 class DMM(Instrument):
-    def measure_dc_voltage(self):
+    def measure_dc_voltage(self, channel="1"):  # this meter has one input
         return float(self.query("MEAS:VOLT:DC?"))
 
 

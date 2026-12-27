@@ -54,9 +54,16 @@ The board already has power. The multimeter has one input and the switch selects
 
 The switch closes 101, the multimeter reads, the switch opens 101, and the same follows with 102. [`measure`](../tests/measurements.md) saves each reading with its pin.
 
-**The loop alone closes nothing.** Without the `with` block, this test also passes: it reads an open input and saves the value as that of the pin. Always use `routes` or `pins` for a connection with a route.
+**The loop alone closes nothing, and neither does `dmm`.** Without the `with` block, this test also passes: it reads an open input and saves the value as that of the pin. Take the reading from the connection's `instrument`, or use `routes`.
 
-`pins` switches by itself. `pins["VOUT"].measure_dc_voltage()` closes the route at the first call, and it stays closed until the test ends. So a test can use only one pin per instrument channel this way. The second one is an error:
+A connection's `instrument` switches by itself, whether it came from a loop, `pins["VOUT"]` or `connections["vout"]`. The route closes at the first use and stays closed until the test ends:
+
+```python
+vout = pins["VOUT"]
+measure("v_pin", vout.instrument.measure_dc_voltage(), unit="V", connection=vout)
+```
+
+So a test can use only one pin per instrument channel this way, and a loop over two such pins needs the `with` block above. The second pin is otherwise an error:
 
 ```text
 RouteConflictError: Cannot activate route for 'vin': instrument channel (dmm, None) is already routed to 'vout'
@@ -66,11 +73,11 @@ RouteConflictError: Cannot activate route for 'vin': instrument channel (dmm, No
 
 **A closed route belongs to the run that closed it.** Each run opens only its own routes, because opening all channels could cut the power of a unit at another [site](sites.md), a position on the same test fixture.
 
-A test that takes `routes` or `pins` [reserves](../stations/reservation.md) the instruments and switch channels of all its site's connections before it starts. Another run that needs one of them waits until the test has finished. Sites with their own channels can use the switch at the same time, but they still take turns with a shared multimeter.
+A test that takes `routes`, `pins` or `connections` [reserves](../stations/reservation.md) the instruments and switch channels of all its site's connections before it starts. Another run that needs one of them waits until the test has finished. Sites with their own channels can use the switch at the same time, but they still take turns with a shared multimeter.
 
 This works between runs of one user on one computer, if the switch has a `resource_name` in the station file. In any other case, two runs can operate the switch at the same time. Don't start them together.
 
-A route is opened when its `with` block ends or, with `pins`, at the end of the test, also after a failure. **If the program is killed, the relays stay as they are.** Switch off the supplies by hand before you touch the unit. If the switch has a `resource_name`, the next run that uses it opens the channels that were left closed before its first test. Without one, they stay closed.
+A route is opened when its `with` block ends or, for a route that a connection's `instrument` closed, at the end of the test, also after a failure. **If the program is killed, the relays stay as they are.** Switch off the supplies by hand before you touch the unit. If the switch has a `resource_name`, the next run that uses it opens the channels that were left closed before its first test. Without one, they stay closed.
 
 ## Settling time
 

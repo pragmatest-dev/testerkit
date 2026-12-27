@@ -53,7 +53,7 @@ Fewer bad boards pass then, and more good ones fail. A more accurate meter reduc
 
 A reading is the value at the meter's terminals. With 1 A through 40 mΩ of wires and contacts, 40 mV are lost on the way, so a rail of 3.300 V at the pin can read 3.260 V.
 
-TesterKit doesn't correct for wires. If the test uses the connections in a [fixture](../fixtures/fixtures.md) file, the pin and the connection are saved with the reading.
+TesterKit doesn't correct for wires. If the test takes the reading at a [connection](../fixtures/use-connections.md) of a fixture file, the pin and the connection are saved with it.
 
 ## Calibration
 

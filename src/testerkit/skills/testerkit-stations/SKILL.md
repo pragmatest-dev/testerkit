@@ -158,6 +158,24 @@ connections:
   vout_measure: {uut_pin: TP_VOUT, instrument_role: dmm, instrument_channel: "1"}
 ```
 
+The test then gets the connection, and passes its channel to its instrument.
+TesterKit never fills the channel in:
+
+```python
+def test_output(pins, verify):
+    vout = pins["TP_VOUT"]            # or connections["vout_measure"], or a loop
+    reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
+    verify("v_rail", reading, limit={"low": 3.2, "high": 3.4}, connection=vout)
+```
+
+Teach the forms in this order, only as far as the user needs: their own instrument
+fixture; the station's role (`dmm`); a UUT pin (`pins["TP_VOUT"]`); a wire by name
+(`connections["vout_measure"]`, also for a pin with two connections); a spec of the
+part (a sequence step with a characteristic limit and `for connection in
+connections:`). `connection=` in `verify` / `measure` saves the pin, instrument and
+channel with the reading; a loop does that by itself. Use `dmm` directly for setup,
+power and calls that read many channels at once.
+
 `uut_pin` references a pin key from the part spec — write the part
 (`testerkit-parts`) before the fixture. `parts: [..]` scopes the fixture to the
 listed parts (every `uut_pin` must exist on each); omit it for any part.

@@ -169,7 +169,14 @@ class RouteManager:
                 key = (connection.instrument_role, connection.instrument_channel)
                 self._instrument_channel_map.setdefault(key, []).append(connection_name)
 
+        # Connections a test looked up while it ran: their route is refused at once when busy.
+        self._no_wait: set[str] = set()
+
         self._recover_session_orphans()
+
+    def refuse_when_busy(self, connection_name: str) -> None:
+        """Close *connection_name*'s route at once or not at all, never waiting for a channel."""
+        self._no_wait.add(connection_name)
 
     @property
     def has_routes(self) -> bool:
@@ -278,6 +285,7 @@ class RouteManager:
         Called at test teardown (per-test) or session teardown. Opens only the
         routes this manager closed, one ``open_channels`` call each.
         """
+        self._no_wait.clear()
         failures: list[Exception] = []
         for connection_name in list(self._active_routes):
             try:
@@ -449,11 +457,19 @@ class RouteManager:
                 switch.close_channels(route.channels)
                 return
             # A switch the instrument server serves: the server owns the keys and the gate.
-            refusal = remote.close_route(
-                route.channels,
-                self._meta(route.switch_role, connection_name),
-                self._lock_timeout,
-            )
+            no_wait = connection_name in self._no_wait
+            deadline = time.monotonic() + self._lock_timeout
+            while True:
+                refusal = remote.close_route(
+                    route.channels,
+                    self._meta(route.switch_role, connection_name),
+                    0 if no_wait else self._lock_timeout,
+                )
+                # Another site's command holds the gate for a moment: that is not a busy channel.
+                gate_busy = refusal is not None and refusal.kind == "gate"
+                if not (no_wait and gate_busy and time.monotonic() < deadline):
+                    break
+                time.sleep(_RETRY_SECONDS)
             if refusal is None:
                 return
             if refusal.kind == "gate":
@@ -510,7 +526,7 @@ class RouteManager:
                 raise
             finally:
                 self._drop_keys([(gate_key(resource), gate)])
-            if time.monotonic() >= deadline:
+            if connection_name in self._no_wait or time.monotonic() >= deadline:
                 assert blocked is not None
                 channel, holder = blocked
                 raise RouteConflictError(
@@ -602,7 +618,9 @@ class RouteManager:
         verb = "is owned by" if channel else "is in use as a whole by"
         return (
             f"{self._step_prefix()}cannot close route '{connection_name}' — {what} {verb}\n"
-            f"{owner}. Waited {self._lock_timeout:g} s.\n"
+            f"{owner}."
+            + ("" if connection_name in self._no_wait else f" Waited {self._lock_timeout:g} s.")
+            + "\n"
             "Fix: wait for that step to finish, or wire the two connections to different "
             f"channels{fixture_file}."
         )
