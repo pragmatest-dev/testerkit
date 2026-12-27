@@ -92,6 +92,10 @@ On a computer that sends its data to a server with `testerkit forward`, a run is
 Kept 1 event folder(s) older than 90d: they hold events that `testerkit forward` has not sent.
 ```
 
+If `forward` can't read an event file, it sends what it can and keeps the folder. After you repair the file, `forward` sends it again, and clears it on a later pass in which the file has not changed. With `--once`, run it twice.
+
+When you copy an event file into the data directory, copy it under a temporary name, such as one that ends in `.part`, and rename it when the copy is complete. A copy under the real name that pauses for longer than one `forward` pass can be cleared before all of it has arrived.
+
 Pruning works on a folder inside the project or named by its `data_dir`. For the shared folder it stops with `Refusing to prune`. To prune it, run the command in a project whose `data_dir` is the path of the shared folder. This deletes old runs of every project that uses it.
 
 There is no command to delete a single run.

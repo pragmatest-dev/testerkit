@@ -69,19 +69,11 @@ def _result_size(result: object) -> int | None:
 
 
 def _kill_daemons(data_dir: Path) -> None:
-    from testerkit.data.channels.flight_manager import FlightDaemonManager
-    from testerkit.data.duckdb_manager import DuckDBDaemonManager
-    from testerkit.data.files.catalog_manager import FilesCatalogManager
-    from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
+    from testerkit.data._services import service_managers
 
-    for mgr in (
-        DuckDBDaemonManager(data_dir / "events"),
-        RunsDuckDBManager(data_dir / "runs"),
-        FlightDaemonManager(data_dir / "channels"),
-        FilesCatalogManager(data_dir / "files"),
-    ):
+    for name, manager in service_managers().items():
         try:
-            mgr.force_restart()
+            manager(data_dir / name).force_restart()
         except Exception:  # noqa: BLE001 — teardown is best-effort
             pass
 

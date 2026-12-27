@@ -114,7 +114,7 @@ KEPT_EVENTS_TOO_OLD = (
 KEPT_EVENTS_REJECTED = "they hold events the server rejected; waiting does not help"
 KEPT_EVENTS_UNCONFIRMED = (
     "they had a file `testerkit forward` could not read, and the server has not confirmed "
-    "it stored all of its events; if `testerkit forward` has run since, waiting does not help"
+    "it stored all of its events; if `testerkit forward` has run twice since, waiting does not help"
 )
 KEPT_EVENTS_BEING_WRITTEN = "they hold a file that is still being written"
 KEPT_EVENTS_WAITING = "they hold events that `testerkit forward` has not sent"

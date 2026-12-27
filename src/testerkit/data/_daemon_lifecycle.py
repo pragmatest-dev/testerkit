@@ -274,11 +274,14 @@ def write_state_atomic(state: Path, data: dict[str, Any]) -> None:
 
 
 def _pid_alive(pid: int) -> bool:
-    """Check if a process is alive (cross-platform)."""
+    """Check if a process is alive (cross-platform). A number that cannot be a process id
+    (a file name can carry any) is not one."""
+    if pid <= 0:
+        return False
     try:
         os.kill(pid, 0)
         return True
-    except (OSError, PermissionError):
+    except (OSError, OverflowError):
         return False
 
 
@@ -431,6 +434,19 @@ class DaemonManager:
             write_state_atomic(state, data)
 
         self._register_cleanup()
+
+    def acquire_running(self, label: str) -> str:
+        """Acquire a ref to this folder's daemon only if one is running that this client can
+        use, and return its Flight location. Raises otherwise: it starts and replaces nothing."""
+        with self._hold_lock():
+            data = self.read_state()
+            if not (self._service(data) and self._can_reuse(data)):
+                raise RuntimeError(f"no {label} service is running: {self._dir}")
+            if os.getpid() not in data.setdefault("refs", []):
+                data["refs"].append(os.getpid())
+            write_state_atomic(self._dir / self._state_name, data)
+            self._register_cleanup()
+        return wait_for_location(self, self._dir, label)
 
     def release(self) -> None:
         """No-op. The daemon prunes dead client PIDs itself via
