@@ -34,6 +34,7 @@ from collections import defaultdict
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from datetime import datetime
+from functools import reduce
 from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO
 from uuid import UUID
@@ -70,6 +71,8 @@ from testerkit.data.models import (
     TestVector,
     Waveform,
     _utcnow,
+    escalate_outcome,
+    saved_run_outcome,
 )
 from testerkit.data.ref import (
     LinkNotice,
@@ -1207,7 +1210,10 @@ def reconstruct_test_run_from_file(pq_file: Path) -> TestRun:
                     retry=vr.get("vector_retry") or 0,
                     params=params,
                     observations=observations,
-                    outcome=Outcome(vec_outcome_str) if vec_outcome_str else Outcome.PASSED,
+                    outcome=saved_run_outcome(
+                        Outcome(vec_outcome_str) if vec_outcome_str else None,
+                        ended=vr.get("vector_ended_at") is not None,
+                    ),
                     measurements=measurements,
                     started_at=vr.get("vector_started_at") or run_started_at,
                     ended_at=vr.get("vector_ended_at"),
@@ -1216,14 +1222,12 @@ def reconstruct_test_run_from_file(pq_file: Path) -> TestRun:
 
         timing = step_timing.get(sk, {})
         # Prefer the stored step_outcome column (cascade rollup written at
-        # row-build time); fall back to deriving from vector outcomes.
+        # row-build time); an ended step without one takes the worst of its vectors.
         step_outcome_str = step_row.get("step_outcome") if step_row else None
-        if step_outcome_str:
-            step_outcome = Outcome(step_outcome_str)
-        elif any(v.outcome == Outcome.FAILED for v in vectors):
-            step_outcome = Outcome.FAILED
-        else:
-            step_outcome = Outcome.PASSED
+        step_outcome = Outcome(step_outcome_str) if step_outcome_str else None
+        if step_outcome is None and timing.get("ended_at") is not None:
+            worst = reduce(escalate_outcome, (v.outcome for v in vectors), None)
+            step_outcome = saved_run_outcome(worst, ended=True)
 
         steps.append(
             TestStep(
@@ -1237,7 +1241,10 @@ def reconstruct_test_run_from_file(pq_file: Path) -> TestRun:
         )
 
     run_outcome_str = first.get("run_outcome")
-    run_outcome = Outcome(run_outcome_str) if run_outcome_str else Outcome.PASSED
+    run_outcome = saved_run_outcome(
+        Outcome(run_outcome_str) if run_outcome_str else None,
+        ended=first.get("run_ended_at") is not None,
+    )
 
     return TestRun(
         id=UUID(run_id_str),

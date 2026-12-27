@@ -14,13 +14,10 @@ import asyncio
 import json
 import socket
 import time
-from datetime import UTC, datetime
 
 import psutil
 import pytest
 
-from testerkit.analysis.runs_query import RunRow
-from testerkit.cli.runs import _echo_runs_table
 from testerkit.client import TesterKitClient
 from testerkit.data.models import Outcome
 
@@ -154,15 +151,6 @@ def test_a_finished_run_without_a_judged_reading_is_done(tmp_path, steps):
 
     assert tr.outcome == Outcome.DONE
     assert [s.outcome for s in tr.steps] == [Outcome.DONE] * len(steps)
-
-
-def test_a_run_that_ended_is_never_listed_as_running(capsys):
-    """Also one saved without an outcome, as 0.7.3 saved a run with nothing judged."""
-    now = datetime.now(UTC)
-    _echo_runs_table([RunRow(run_id="abc", started_at=now, ended_at=now)], utc_mode=True)
-
-    listed = capsys.readouterr().out
-    assert "done" in listed and "RUNNING" not in listed
 
 
 def test_start_run_stores_station_definition(tmp_path):

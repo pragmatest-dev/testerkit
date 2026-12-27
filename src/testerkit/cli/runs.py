@@ -292,8 +292,7 @@ def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
         uut = run.uut_serial_number or ""
         project = run.project_name or ""
         station = run.station_definition or ""
-        # A run that ended without an outcome had nothing checked.
-        outcome = run.outcome or ("done" if run.ended_at else "RUNNING")
+        outcome = run.outcome or "RUNNING"
         click.echo(
             f"{run_id:<14} {started:<26} {uut:<15} {project:<20} {station:<20} {outcome:<10} "
             f"{phase_label(run.test_phase, run.run_rehearsal):<16}"
@@ -398,7 +397,7 @@ def show(
     click.echo(f"Test Run: {data.run_id}")
     click.echo(f"  UUT Serial: {data.uut_serial_number}")
     click.echo(f"  Station: {data.station_definition}")
-    click.echo(f"  Outcome: {data.outcome}")
+    click.echo(f"  Outcome: {data.outcome or 'running'}")
     click.echo(f"  Phase: {data.test_phase or ''}")
     if data.run_rehearsal and data.test_phase:
         click.echo(f"  {rehearsal_line(data.test_phase)}")
@@ -421,7 +420,7 @@ def show(
         for s in steps:
             section = f" [{s.step_section}]" if with_sections and s.step_section else ""
             meas_info = f" ({s.measurement_count} measurements)" if s.measurement_count else ""
-            outcome = step_status(s, run_ended=data.ended_at is not None)
+            outcome = step_status(s, run_ended=bool(data.ended_at))
             # Default shows the concise step_name; -v shows the full
             # step_path (container/function locator).
             name = (s.step_path or s.step_name) if verbose else (s.step_name or s.step_path)

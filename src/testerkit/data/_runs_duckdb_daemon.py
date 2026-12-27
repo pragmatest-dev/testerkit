@@ -108,7 +108,7 @@ from testerkit.data.measurement_projection import (
     _occurrence_index_expr,
     io_table_select,
 )
-from testerkit.data.models import Outcome
+from testerkit.data.models import Outcome, saved_run_outcome
 from testerkit.data.read_models import (
     input_set_code_expr,
     input_set_text_expr,
@@ -1625,6 +1625,12 @@ def _bulk_insert_instrument_rows(
     conn.execute(_instrument_unnest_insert(src, file_path_expr=f"'{escaped}'"))
 
 
+def _done_when_ended_sql(outcome: str, ended_at: str) -> str:
+    """:func:`saved_run_outcome` in ingest SQL, for a saved run, step or vector."""
+    done = saved_run_outcome(None, ended=True)
+    return f"COALESCE({outcome}, CASE WHEN {ended_at} IS NOT NULL THEN '{done}' END)"
+
+
 def _bulk_insert_runs(
     conn: duckdb.DuckDBPyConnection, parquet_paths: list[str], *, staged: str | None = None
 ) -> None:
@@ -1639,10 +1645,14 @@ def _bulk_insert_runs(
     source = staged or _runs_parquet_source(parquet_paths, filename=True)
     # Projection SELECT is shared with the cloud query service (run_projection.py),
     # so the bench and the cloud can never derive a different runs shape.
+    # The outcome of a run saved without one is this index's own rule. The views copy
+    # it from here onto measurement rows as ``run_outcome``.
     conn.execute(f"""
         INSERT INTO runs_materialized BY NAME
-        {runs_projection_with_config_select(source)}
-ON CONFLICT (run_id) DO UPDATE SET
+        SELECT * REPLACE ({_done_when_ended_sql("outcome", "ended_at")} AS outcome)
+        FROM ({runs_projection_with_config_select(source)})
+        WHERE true
+        ON CONFLICT (run_id) DO UPDATE SET
             file_path = excluded.file_path,
             session_id = excluded.session_id,
             site_index = excluded.site_index,
@@ -1806,7 +1816,8 @@ def _bulk_insert_steps(
         SELECT
             g.run_id, g.step_path, g.step_retry, g.vector_outer_index,
             g.vector_outer_index_key, g.step_index, g.file_path, g.step_name,
-            g.outcome, g.started_at, g.ended_at,
+            {_done_when_ended_sql("g.outcome", "g.ended_at")} AS outcome,
+            g.started_at, g.ended_at,
             {_DURATION_S_EXPR},
             g.own_measurement_count + COALESCE(vc.vector_measurement_count, 0)
                 AS measurement_count,
@@ -1855,7 +1866,8 @@ def _bulk_insert_steps(
                 filename, run_id, step_path, COALESCE(step_retry, 0),
                 vector_outer_index, vector_index, COALESCE(vector_retry, 0)
         )
-        SELECT *, {_DURATION_S_EXPR}
+        SELECT * REPLACE ({_done_when_ended_sql("outcome", "ended_at")} AS outcome),
+            {_DURATION_S_EXPR}
         FROM grain
         ON CONFLICT (run_id, step_path, step_retry, vector_outer_index_key,
                      vector_index, vector_retry)

@@ -131,6 +131,17 @@ assert set(Outcome) == set(_OUTCOME_SEVERITY), (
 )
 
 
+def saved_run_outcome(outcome: Outcome | None, *, ended: bool) -> Outcome | None:
+    """The outcome of a saved run.
+
+    A run that ended without one had nothing judged, so it is ``done``. A run that hasn't
+    ended has none.
+    """
+    if outcome is None and ended:
+        return Outcome.DONE
+    return outcome
+
+
 def escalate_outcome(
     current: Outcome | None,
     incoming: Outcome | None,
