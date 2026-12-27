@@ -45,6 +45,8 @@ To record a value that no instrument gave you, name the channel yourself:
 station.observe("ambient_temp", 23.5, unit="degC")
 ```
 
+`station.observe` also takes a [waveform](../tests/waveforms.md), as `observe` does in a test. The channel keeps its samples, sample interval, start time, unit and attributes. A `unit=` that differs from the waveform's own unit raises `ValueError`.
+
 `channels.stream`, after `from testerkit import channels`, records a series of your own values: see [Stream a signal](../tests/stream-a-signal.md). Don't use it for readings that TesterKit already records, or each one is saved twice.
 
 A [file](../data/files.md) goes into the session of the block:

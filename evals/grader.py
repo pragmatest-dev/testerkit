@@ -82,7 +82,7 @@ class Grade:
 def _run_pytest(project: Path, args, extra_env: dict | None = None) -> tuple:
     """Run pytest in an isolated project dir; return (collected, passed, failed, errors, output)."""
     (project / "pytest.ini").write_text("[pytest]\naddopts =\n")
-    env = {**os.environ, "TESTERKIT_SKIP_DAEMON_NOTIFY": "1", **(extra_env or {})}
+    env = {**os.environ, **(extra_env or {})}
     proc = subprocess.run(
         [sys.executable, "-m", "pytest", str(project), "-p", "no:cacheprovider", *list(args)],
         cwd=str(project),

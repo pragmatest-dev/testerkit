@@ -73,6 +73,7 @@ from testerkit.execution._state import (
     get_registered_instrument_roles,
     get_selection_lines,
     set_active_instruments,
+    set_active_part_context,
     set_active_profile,
     set_collected_items,
     set_current_code_identity,
@@ -600,6 +601,8 @@ _PROJECT_ROOT_TOKEN = pytest.StashKey[Token[Path | None]]()
 
 
 _AGENT_ANSWERS_TOKEN = pytest.StashKey[Token[Callable[[], bool] | None]]()
+# The part that was active when the session started (the outer run's, in a nested run).
+_PRIOR_PART_KEY = pytest.StashKey[object]()
 _TERMINAL_SCOPE_KEY = pytest.StashKey[Callable[[], AbstractContextManager[None]]]()
 _TERMINAL_KEY = pytest.StashKey["_Terminal"]()
 _INPUTS_PENDING_KEY = pytest.StashKey[bool]()
@@ -684,7 +687,11 @@ _kept_terminals: list[_Terminal] = []
 
 
 def pytest_unconfigure(config):
-    """Hand the project root back: a nested pytest run must not leave its project set."""
+    """Hand the project root and the active part back: a nested pytest run must not leave
+    its own set."""
+    if _PRIOR_PART_KEY in config.stash:
+        set_active_part_context(config.stash[_PRIOR_PART_KEY])
+        del config.stash[_PRIOR_PART_KEY]
     previous_terminal_scope = config.stash.get(_TERMINAL_SCOPE_KEY, None)
     if previous_terminal_scope is not None:
         set_terminal_scope(previous_terminal_scope)
@@ -726,6 +733,7 @@ def pytest_configure(config):
     clear_selection_lines()
     # What the process inherited, before the flag or the profile switch auto answers on below.
     inherited_auto_answers = os.environ.get(TESTERKIT_USE_AUTO_ANSWERS)
+    config.stash[_PRIOR_PART_KEY] = get_active_part_context()
     config.stash[_PROJECT_ROOT_TOKEN] = set_project_root(
         find_project_root(config.rootpath) or find_project_root(Path(config.invocation_params.dir))
     )

@@ -7,6 +7,7 @@ import textwrap
 import pytest
 
 from testerkit.config_errors import ConfigError
+from testerkit.execution._state import get_active_part_context
 from testerkit.execution.connections import ConnectionIterator
 from testerkit.pytest_plugin.helpers import unique_fixture_files
 from tests.test_execution.inner_run import run_pytest
@@ -332,3 +333,14 @@ def test_one_fixture_id_in_two_search_roots_is_a_duplicate_error(tmp_path) -> No
 
     with pytest.raises(ConfigError, match="bench"):
         unique_fixture_files([first, second])
+
+
+def test_no_part_stays_active_after_a_session_ends(pytester: pytest.Pytester) -> None:
+    """The session that makes a part active hands back the one that was active before it."""
+    _project(pytester, _PINS, "bench")
+    before = get_active_part_context()
+
+    result = pytester.runpytest("--mock-instruments")
+
+    assert result.ret == pytest.ExitCode.OK, _output(result)
+    assert get_active_part_context() is before

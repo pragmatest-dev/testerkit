@@ -80,9 +80,8 @@ def client_with_nested_run():
     parquet_path = backend.save_test_run(run)
 
     # Notify the canonical daemon directly so the typed queries
-    # the API uses (RunsQuery / StepsQuery) can find this run.
-    # ``TESTERKIT_SKIP_DAEMON_NOTIFY`` is set in conftest for tests
-    # that don't need the daemon — these do.
+    # the API uses (RunsQuery / StepsQuery) can find this run:
+    # saving only writes the file.
     notifier = RunStore()
     try:
         notifier.notify_new_run(parquet_path)

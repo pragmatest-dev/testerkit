@@ -74,8 +74,8 @@ backend = ParquetBackend(data_dir=canonical)
 
 The forbidden patterns are enforced by `tests/test_conventions.py`,
 which fails the suite if anyone reintroduces them. `ParquetBackend(data_dir=tmp_path)`
-is fine because `TESTERKIT_SKIP_DAEMON_NOTIFY=1` (set in conftest)
-suppresses its daemon-notify hop.
+is fine for writing, because `save_test_run` only writes the files and
+starts no daemon.
 
 ## Development Guidelines
 

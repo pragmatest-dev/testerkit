@@ -2665,7 +2665,7 @@ def database_is_dead(conn: duckdb.DuckDBPyConnection) -> bool:
     """Whether DuckDB has shut this database down after an internal error of its own. Nothing
     can be read or written through any of its connections again; only a new process can."""
     try:
-        conn.execute("SELECT 1").fetchone()
+        conn.execute("SELECT 1").fetchall()
     except (duckdb.FatalException, duckdb.InternalException):
         return True
     except duckdb.Error:

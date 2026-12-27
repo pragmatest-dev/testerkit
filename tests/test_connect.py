@@ -14,16 +14,20 @@ spawn daemons.
 
 import json
 from contextvars import Context
+from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pyarrow as pa
 import pyarrow.ipc as ipc
 import pytest
 
-from testerkit import files
+from testerkit import channels, files
 from testerkit.connect import StationConnection
+from testerkit.data.channels.models import StreamKey
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.models import Waveform
 from testerkit.instruments.lifecycle import IdentityMismatch
 from testerkit.instruments.locks import ResourceInUse
 from testerkit.models.station import StationDefinition, StationInstrumentConfig
@@ -477,3 +481,79 @@ def test_stations_stopped_in_the_order_they_started_leave_no_session_behind():
             files.write("after", b"x")
 
     Context().run(check)
+
+
+class TestObserveOnAStation:
+    def test_a_waveform_is_saved_as_observe_saves_it_in_a_test(self):
+        name = f"scope.{uuid4().hex}"
+        start = datetime(2026, 6, 3, 12, 0, tzinfo=UTC)
+        wave = Waveform(t0=start, dt=1e-3, Y=[1.0, 2.0], attributes={"probe": "ch1"})
+        with StationConnection(_make_station(), data_dir=_CANONICAL_DATA, mock=True) as conn:
+            uri = conn.observe(name, wave, unit="V")
+            assert uri.startswith("channel://")
+            store = conn.channel_store
+            assert store is not None
+            saved = store.query(name)
+            assert saved.column("value")[0].as_py() == [1.0, 2.0]
+            assert saved.column("sample_interval")[0].as_py() == 1e-3
+            assert saved.column("sampled_at")[0].as_py() == start
+            assert store.channel_unit(name) == "V"
+            descriptor = store.descriptor(StreamKey(name))
+            assert descriptor is not None and descriptor.attributes == {"probe": "ch1"}
+
+    def test_a_unit_that_contradicts_the_waveforms_is_refused(self):
+        wave = Waveform(dt=1e-3, Y=[1.0], attributes={"unit": "A"})
+        with StationConnection(_make_station(), data_dir=_CANONICAL_DATA, mock=True) as conn:
+            with pytest.raises(ValueError, match="pass only one"):
+                conn.observe(f"scope.{uuid4().hex}", wave, unit="V")
+
+    def test_sample_interval_with_a_waveform_is_refused_and_says_why(self):
+        wave = Waveform(dt=1e-3, Y=[1.0])
+        with StationConnection(_make_station(), data_dir=_CANONICAL_DATA, mock=True) as conn:
+            with pytest.raises(ValueError, match="carries its own dt, so leave"):
+                conn.observe(f"scope.{uuid4().hex}", wave, sample_interval=1e-3)
+
+    @pytest.mark.parametrize("kind", ["bytes", "a file", "an image"])
+    def test_a_value_that_is_a_file_is_refused_with_what_saves_it(self, kind):
+        if kind == "an image":
+            value = pytest.importorskip("PIL.Image").new("RGB", (2, 2))
+        else:
+            value = b"\x89PNG" if kind == "bytes" else Path(__file__)
+        name = f"photo.{uuid4().hex}"
+        with StationConnection(_make_station(), data_dir=_CANONICAL_DATA, mock=True) as conn:
+            with pytest.raises(ValueError) as refused:
+                conn.observe(name, value)
+            printed = str(refused.value).split("Save it as a file: ")[1]
+            given = {"name": name, "value": value}  # nothing imported: the text brings it
+            exec(printed, given)
+            exec(f"uri = {printed.split('; ')[1]}", given)
+            assert given["uri"].startswith("file://")
+
+    @pytest.mark.parametrize("writer", ["write", "stream"])
+    def test_a_waveform_given_to_a_channel_writer_is_sent_to_observe(self, writer):
+        name = f"scope.{uuid4().hex}"
+        wave = Waveform(dt=1e-3, Y=[1.0, 2.0])
+        with StationConnection(_make_station(), data_dir=_CANONICAL_DATA, mock=True) as conn:
+            with pytest.raises(ValueError) as refused:
+                if writer == "write":
+                    channels.write(name, wave)
+                else:
+                    with channels.stream(name) as sink:
+                        sink.write(wave)
+            message = str(refused.value)
+            assert "from testerkit import observe; observe(name, value)" in message
+            assert "files" not in message
+            printed = "station.observe(name, value)"
+            assert printed in message
+            exec(f"uri = {printed}", given := {"station": conn, "name": name, "value": wave})
+            assert given["uri"].startswith("channel://")
+
+    @pytest.mark.parametrize(
+        "value",
+        [[], (), Decimal("1.5"), datetime(2026, 1, 1, tzinfo=UTC), {1, 2}, 1j],
+        ids=["list", "tuple", "decimal", "datetime", "set", "complex"],
+    )
+    def test_another_value_is_refused_without_advice_to_save_a_file(self, value):
+        with StationConnection(_make_station(), data_dir=_CANONICAL_DATA, mock=True) as conn:
+            with pytest.raises(ValueError, match=r"Use file:// refs for non-numeric data\.$"):
+                conn.observe(f"odd.{uuid4().hex}", value)
