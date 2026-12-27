@@ -68,3 +68,13 @@ hold exactly is refused, never rounded. For single values and arrays; files alre
 type. Another type still gives an error, also inside a record. *Why:* refusing the float lost every later
 reading of an instrument whose first one happened to be whole, with a single warning. *Completes Y237,
 which left this open.*
+
+**Y304 – The test number in an STDF file is calculated from the step, the reading and its sweep values,**
+as the user wrote them. Position, unit, date, run, station, limits and code don't count, so the number
+stays when they change. Each sweep condition has its own number, and the name in the file shows the
+values: `rail/v_rail vin=5`. The number only identifies; it has no order. Two different readings with the
+same number give a warning that names both. The git commit of the run goes into the revision of the
+program (`JOB_REV`). *Why:* analysis programs match a test across units by its number, and the standard
+keeps summaries, default limits and units per number. A number from the position shifts when a step is
+added. It is stable but not promised across versions; a change on purpose goes into the upgrade guide. A
+number written by the user can be added when someone needs fixed ones. *Not built yet: #109.*
