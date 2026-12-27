@@ -245,6 +245,11 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
 - 2026-12-26: corrections of Q4: the labels of a pair of fields stay on one line and the old value
   with its arrow stands on that line; a message names its field once; the list of changes writes a
   linked param as `= name` and has **↺ All**.
+- 2026-12-26: Q5, limits and sweeps in a profile: the cells, forms, paste, layers, past readings and
+  Sweep tab of the Sequence tab write to the profile of the open tab. A profile has no setting for
+  the sweeps of the whole sequence, so Whole run only shows them. Measured with 50 steps, 2
+  measurements and 3 profiles, median of 10: a typed limit 0.34 s, 20 pasted rows 0.41 s, a changed
+  sweep 0.34 s, its number of vectors 0.66 s.
 
 ## Log
 

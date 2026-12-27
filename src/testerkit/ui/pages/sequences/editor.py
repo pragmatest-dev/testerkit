@@ -176,20 +176,11 @@ class SequenceEditorPage(ProfileView):
         return next((f"s|{name}" for name in self.sequence.rows), "settings")
 
     def list_key(self) -> Any:
-        if not self.editable:  # its cells are drawn as they are; the marks are kept current
-            found = tuple(_drawn(row) for row in self.sequence.rows.values())
-            base = self.sequence.base
-            was = tuple(_drawn(row) for row in base.rows.values()) if base else ()
-            said = self.whole_said() if not self.sequence.error else ""
-            changed = tuple(sorted(self.changed_steps()))
-            return (
-                (self.layer, self.sequence.error, said, changed),
-                found,
-                was,
-                tuple(sorted(self.folded)),
-            )
         rows = tuple(_shape(row) for row in self.sequence.rows.values())
         order = tuple((key, tuple(names)) for key, names in self.sequence.names.items())
+        if not self.editable:
+            said = self.whole_said() if not self.sequence.error else ""
+            return (self.layer, self.sequence.error, said), rows, tuple(sorted(self.folded))
         return rows, order, tuple(sorted(self.folded)), tuple(sorted(self.ticked))
 
     def render(self) -> None:
@@ -489,10 +480,10 @@ class SequenceEditorPage(ProfileView):
     def _step_row(self, row: data.Row) -> None:
         key = f"s|{row.name}"
         classes = ["tk-skipped" if row.skipped else "", "tk-many" if len(row.measures) > 1 else ""]
-        if not self.editable and row.name in self.changed_steps():
-            classes.append("tk-changed")
-        cells = self._measure_cells if self.editable else self.layer_cells
         with self.row(key, " ".join(classes)) as line:
+            if not self.editable:
+                line.classes("tk-layered")
+                self._mark_changed(row.name, line)
             if self.editable:
                 zone_row(line)
                 self._pick_cell(row.name)
@@ -502,23 +493,24 @@ class SequenceEditorPage(ProfileView):
             if row.no_limits:
                 el("span", "tk-hp tk-col tk-nothing", row.no_limits)
             elif row.measures:
-                self._cells(cells, row.name, key, 0)
-            elif not self.editable:
-                el("span", "tk-hp tk-col tk-span")
+                self._measure_cells(row.name, key, 0)
             else:
                 self._no_measure_cells(row.name, key)
             self._marks(row.name, lambda: self.sequence.rows[row.name], line)
             for index in range(1, len(row.measures)):  # a line each, under the step's name
                 el("span", "tk-hp")
                 el("span", "tk-hp")
-                self._cells(cells, row.name, key, index)
+                self._measure_cells(row.name, key, index)
                 el("span", "tk-hp tk-col")
 
-    def _cells(self, draw: Any, step: str, key: str, index: int) -> None:
-        if self.editable:
-            draw(step, key, index)
-        else:
-            draw(step, index)
+    def _mark_changed(self, name: str, line: ui.element) -> None:
+        """Keep the row marked while the profile changes the step."""
+
+        def sync() -> None:
+            changed = name in self.changed_steps()
+            line.classes(add="tk-changed") if changed else line.classes(remove="tk-changed")
+
+        self.on_list(sync)
 
     def _pick_cell(self, name: str) -> None:
         """The handle to drag the step by, and its tick box."""
@@ -727,16 +719,10 @@ class SequenceEditorPage(ProfileView):
                     self._params_panel(row)
             if "swp" in bodies:
                 with bodies["swp"]:
-                    if layer:
-                        self._sweeps_shown(name)
-                    else:
-                        self._sweep_panel(name)
+                    self._sweep_panel(name)
             if "lim" in bodies:
                 with bodies["lim"]:
-                    if layer:
-                        self._limits_shown(row)
-                    else:
-                        self._limits_panel(row)
+                    self._limits_panel(row)
             if "hist" in bodies:
                 with bodies["hist"]:
                     self._history_panel(row)
@@ -1100,10 +1086,7 @@ class SequenceEditorPage(ProfileView):
         said = "swept ›" if swept else "sweep ›"
 
         def go() -> None:
-            if self.layer:  # shown there, not edited
-                self.frame.panel.select("swp")
-            else:
-                (self._sweep_open if swept else self._sweep_add)(step, name)
+            (self._sweep_open if swept else self._sweep_add)(step, name)
 
         with hit("tk-lk tk-swl", go) as link:
             ui.label(said)
@@ -1111,7 +1094,7 @@ class SequenceEditorPage(ProfileView):
 
     def _param_line(self, step: str, line: params.ParamLine) -> None:
         layer = self.layer
-        sweepable = not line.said and (not layer or line.swept)
+        sweepable = not line.said
         with el("div", "tk-arg tk-swable" if sweepable else "tk-arg"):
             with el("span", "tk-argname"):
                 el("b", "", line.name)
@@ -1264,11 +1247,6 @@ class SequenceEditorPage(ProfileView):
             ui.label("Also in the file").classes("tk-h3")
             for line in lines:
                 why(line).classes("tk-mono")
-
-
-def _drawn(row: data.Row) -> str:
-    """What of a row stands in cells that are not kept up to date."""
-    return row.model_dump_json(exclude={"chips"})
 
 
 def _shape(row: data.Row) -> tuple[Any, ...]:

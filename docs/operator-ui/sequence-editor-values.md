@@ -50,6 +50,12 @@ A step that states no `sweeps:` shows the loops of its test code. A change write
 
 On the **Whole sequence** line, **Sweep** loops over the sequence's params: every step runs again for each value. A param that isn't declared yet is declared with the first value. A param that no step uses is pointed out.
 
+## Sweeps of a profile
+
+On a [profile's tab](profile-editor.md), a step's **Sweep** tab changes the loops for that profile. The profile's file gets the whole `sweeps:` list of the step, which replaces the sequence's. Where the profile changes the loops, the line above them shows the sequence's number of vectors, or its loops, struck through, and **↺** takes the change back.
+
+A sweep added for a name that the profile gives a value removes the value. Stopping every loop writes `sweeps: []`: the step runs once in this profile.
+
 ## Related pages
 
 - [Sweeps](../tests/sweeps.md): what a sweep is.

@@ -57,6 +57,7 @@ from testerkit.ui.pages.sequences.limits import (
     Measure,
     Unwritten,
     flow,
+    layers_said,
     measures,
 )
 from testerkit.ui.pages.sequences.limits import (
@@ -497,10 +498,18 @@ class Sequence:
             note = _NO_EFFECT
         elif same:
             note = _SAME
+        if field == "limits" and (dead := self._dead(step, name)):
+            was, note = "", f"no effect: {dead}"
+            said = layers_said(self, step, name)
+            now = next(s.words for s in said if s.who == self.layer)
         label = name or _said(field)
         return Change(
             step=step, key=step, field=field, name=name, label=label, was=was, now=now, note=note
         )
+
+    def _dead(self, step: str, name: str) -> str:
+        """Why the profile's limit of a measurement has no effect, if it has none."""
+        return next((m.dead for m in self.rows[step].measures if m.name == name), "")
 
     def _swept(self, step: str) -> set[str]:
         held = self.steps[step]

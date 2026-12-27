@@ -29,7 +29,7 @@ from testerkit.ui.editor.keeping import redrawn
 from testerkit.ui.editor.values import Refused, count_text
 from testerkit.ui.pages.sequences import editor_data as data
 from testerkit.ui.pages.sequences import params, profile_edit, profile_layer
-from testerkit.ui.pages.sequences.history_ui import HistoryPage, _limit_words
+from testerkit.ui.pages.sequences.history_ui import HistoryPage
 from testerkit.ui.shared.components import config_error_card_for, push_url_state
 
 _PREFIX = "p:"
@@ -245,31 +245,6 @@ class ProfileView(HistoryPage):
             ConfigError(problem=self.sequence.error), f"profiles/{self.layer}.yaml"
         )
 
-    def _value_cell(self, classes: str, mark: str, now: str, was: str) -> None:
-        changed = now != was
-        cell = el("span", f"tk-hp tk-col tk-one tk-ro {classes}{' tk-new' if changed else ''}")
-        with cell.mark(mark):
-            if changed and was:
-                el("s", "tk-mute", was)
-            el("b" if changed else "span", "", now)
-
-    def layer_cells(self, step: str, index: int) -> None:
-        """One measurement's name, low, high and unit, as values."""
-        m = self.sequence.rows[step].measures[index]
-        before = self.base_row(step)
-        was = next((x for x in before.measures if x.name == m.name), None) if before else None
-        el("span", "tk-hp tk-col tk-one tk-ro", m.name)
-        if m.text:
-            old = "" if was is None else was.text or _limit_words(was)
-            self._value_cell("tk-span", f"{step} {m.name} text", m.text, old)
-            return
-        for column, classes in (("low", "tk-r"), ("high", "tk-r"), ("unit", "tk-un")):
-            shown = [
-                "" if x is None else x.unit if column == "unit" else x.side(getattr(x, column))
-                for x in (m, was)
-            ]
-            self._value_cell(classes, f"{step} {m.name} {column}", shown[0], shown[1])
-
     def settings(self) -> ProjectConfig | None:
         """``testerkit.yaml``; None when it does not load."""
         with self.ws.reading():
@@ -413,41 +388,12 @@ class ProfileView(HistoryPage):
         with bodies["yaml"]:
             self._entry_yaml("")
 
-    def _sweeps_shown(self, step: str | None) -> None:
+    def _sweeps_shown(self) -> None:
+        """The loops of the whole sequence, which a profile has no setting to change."""
         assert self.sequence.base is not None
-        was, now = (s.loops_said(step) or "no sweep" for s in (self.sequence.base, self.sequence))
-        if step is not None and (chip := self.count_of(step, self.sequence.rows[step])):
-            self._line("Vectors", chip.text, chip.was or None)
+        was, now = (s.loops_said(None) or "no sweep" for s in (self.sequence.base, self.sequence))
         self._line("Loops", now, was)
-        why(f"Sweeps are not edited here yet. Change them in profiles/{self.layer}.yaml.")
-
-    def _limits_shown(self, row: data.Row) -> None:
-        self._notes(row.name)
-        before = self.base_row(row.name)
-        profile = self.sequence.laid.profile
-        entry = profile.steps.get(row.name) if profile else None
-        why(f"Limits are not edited here yet. Change them in profiles/{self.layer}.yaml.")
-        if not row.measures:
-            why("The test names no measurement.")
-        for m in row.measures:
-            was = next((x for x in before.measures if x.name == m.name), None) if before else None
-            old = _limit_words(was) if was is not None else ""
-            with el("div", "tk-limit"):
-                with el("div", "tk-ln1"):
-                    el("b", "", m.name)
-                self._line("Limit", _limit_words(m), old if old != _limit_words(m) else None)
-                if entry is not None and m.name in entry.limits:
-                    with el("div", "tk-layers"):
-                        el("span", "tk-mute", f"profile {self.layer}")
-                        el("b", "tk-one tk-under", _limit_words(m))
-                        if was is not None and was.line:
-                            el("span", "tk-mute", "this step" if was.own else "below")
-                            el("s", "tk-mute tk-one tk-under", was.line.partition(": ")[2])
-                else:
-                    why(m.line)
-                self._past_block(row.name, m)
-                for note in m.notes:
-                    why(note)
+        why("A profile cannot change the sweeps of the whole sequence.")
 
     def _param(self, step: str | None, name: str, text: str) -> bool:
         raise NotImplementedError  # the page's, for a sequence and a profile alike
@@ -477,7 +423,7 @@ class ProfileView(HistoryPage):
                             bare=True,
                         )
         with bodies["swp"]:
-            self._sweeps_shown(None)
+            self._sweeps_shown()
         with bodies["yaml"]:
             self._entry_yaml("")
 
@@ -597,15 +543,11 @@ class ProfileView(HistoryPage):
         text = self.ws.text("profile", self.layer)
         if step:
             lines = text.splitlines()
-            start = next((i for i, x in enumerate(lines) if x.strip().startswith(f"{step}:")), None)
-            if start is None:
+            found = profile_edit.entry_lines(lines, step)
+            if not found:
                 why(f"{self.layer} states nothing for {step}.")
                 return
-            depth = len(lines[start]) - len(lines[start].lstrip())
-            end = start + 1
-            while end < len(lines) and len(lines[end]) - len(lines[end].lstrip()) > depth:
-                end += 1
-            text = "\n".join(["steps:", *lines[start:end]])
+            text = "\n".join(["steps:", *lines[found.start : found.stop]])
         ui.html(yaml_html(text), sanitize=False).classes("tk-diff tk-yaml")
 
 
@@ -631,9 +573,4 @@ def _no_field(change: data.Change, sequence: data.Sequence) -> bool:
         return True
     if change.field == "connections":
         return isinstance(sequence.steps[change.step].get("connections"), dict)
-    if change.field == "limits":
-        profile = sequence.laid.profile
-        entry = profile.steps.get(change.step) if profile else None
-        limit = entry.limits.get(change.name) if entry else None
-        return bool(getattr(limit, "bands", None))
     return False

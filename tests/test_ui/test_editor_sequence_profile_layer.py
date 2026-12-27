@@ -287,6 +287,17 @@ def _cell(user: User, marker: str) -> list[str]:
     return _texts(cell)
 
 
+def _typed(user: User, label: str) -> str:
+    """What the field of a cell holds."""
+    assert user.client is not None
+    (field,) = [
+        e
+        for e in user.client.elements.values()
+        if isinstance(e, ui.input) and e.props.get("aria-label") == label
+    ]
+    return field.value
+
+
 def _fields(user: User) -> list[str]:
     assert user.client is not None
     return [
@@ -323,9 +334,8 @@ async def test_changing_tabs_keeps_the_picked_step_and_the_tab_of_the_panel(page
         await user.should_see("What p changes")
         assert _selected(user)[0] == "p"
         assert limits_open(user)
-        assert _cell(user, "rail v low") == ["3", "3.2"]
-        assert _cell(user, "rail v high") == ["4", "3.4"]
-        assert not [f for f in _fields(user) if f.startswith(("rail ", "v:"))]
+        assert (_cell(user, "rail v low"), _typed(user, "rail v low")) == (["3"], "3.2")
+        assert (_cell(user, "rail v high"), _typed(user, "rail v high")) == (["4"], "3.4")
         assert "Delete" not in [b.props.get("aria-label") for b in user.find(ui.button).elements]
 
         _click_tab(user, "Sequence")
@@ -348,7 +358,7 @@ async def test_an_unsaved_change_shows_on_the_profile_tab(page) -> None:
         data.Editor(_seq(ws, "seq")).limit_value("rail", "v", "high", "7")
         _click_tab(user, "p")
         await user.should_see("What p changes")
-        assert _cell(user, "rail v high") == ["7", "3.4"]
+        assert (_cell(user, "rail v high"), _typed(user, "rail v high")) == (["7"], "3.4")
 
 
 async def test_a_profile_tab_has_a_bar_that_opens_the_list_of_changes(page) -> None:

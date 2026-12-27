@@ -17,7 +17,8 @@ Select a step. The panel has:
 - **Params:** the value each argument gets in this profile. Type a value, or a param of the sequence.
 - **Prompt**, on a prompt step: its text, kind of answer, choices and what is right. A profile states the whole prompt.
 - **Properties:** needs, on fail, on error, retry, timeout, connections, skip reason and description, as far as the kind of step takes them. When you change **Retry**, the step's delay and condition come along.
-- **Sweep** and **Limits:** shown, not edited. Change them in the profile's file.
+- **Limits:** the step's [limits](sequence-editor-limits.md#limits-of-a-profile), with the same fields and forms as on the **Sequence** tab. They can also be typed and pasted in the list.
+- **Sweep:** the step's [loops](sequence-editor-values.md#sweeps-of-a-profile), with the same controls as on the **Sequence** tab.
 
 A step that the sequence skips has **Run it in this profile**. You can't add, move, rename, replace or delete a step on a profile's tab.
 
@@ -40,7 +41,7 @@ Select **Whole run**, the first line. **Profile** has:
 
 Where the profile's phase does not run with mock instruments or auto answers, a line says so. You can still save.
 
-**Params** has the sequence's own params.
+**Params** has the sequence's own params. A profile can't change the sweeps of the whole sequence, so **Sweep** only shows them.
 
 ## Take a change back
 

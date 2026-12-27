@@ -43,7 +43,13 @@ The page reads a test's markers without running it. When it can't read all of th
 
 The list and the **Limits** tab of the **Sequence** tab show the limits of the sequence file, also where a profile sets another. A step whose limit the `default_profile` of `testerkit.yaml` changes says **Own limit:** and the profile's name, because a run with no `--test-profile` is judged by that limit.
 
-The [profile's tab](sequence-editor.md#profiles) shows the profile's limit, with the sequence's struck through, and judges past readings by it.
+On a [profile's tab](profile-editor.md), limits are typed and pasted as described above, and are written to the profile's file. A cell that the profile changes is bold, with the sequence's value struck through above it. Typing the sequence's value takes the limit out of the profile.
+
+The **Limits** tab lists what states the limit, the one that is used first and the others struck through: the profile, this step, the whole sequence, the test code and the part. **↺** beside the measurement's name takes the profile's limit out.
+
+A limit that the test hands to the call wins over the profile's too. The profile's is struck through there and says **no effect: set in the call**. A limit for a name that the test only records says **no effect: recorded with measure()**.
+
+Past readings are judged by the limit of the profile. Where the sequence has another one, the line also says how many units would fail that: **Would pass all of the last 240 units, none with the sequence's limit**.
 
 ## Past readings
 
@@ -51,7 +57,7 @@ Under each limit, and on the **History** tab, the panel shows what earlier runs 
 
 **Would fail 3 of the last 240 units** is what the limit in the field would do to the newest run of each serial number; a run with no serial number counts as a unit of its own. A swept step counts each run by its vector with the least room to the limit. Where a step was tried again, only its last attempt counts.
 
-The **History** tab lists up to five units: those that would fail, newest first, else those closest to the limit. Each serial number opens its run. After a change, **saved limit:** gives the number that the limit in the files fails, and a unit that only the new limit fails says **passed before**. With no reading it says **No readings yet. They appear after the first run.**
+The **History** tab lists up to five units: those that would fail, newest first, else those closest to the limit. Each serial number opens its run. After a change, **saved limit:** gives the number that the limit in the files fails, and a unit that only the new limit fails says **passed before**. On a profile's tab the comparison is with the sequence: **the sequence's limit:** and **passes the sequence**. With no reading it says **No readings yet. They appear after the first run.**
 
 Some readings are shown and not judged: where the limit has bands, is calculated, is set in the call or differs between parts, and where the value is only recorded. A reading recorded in another unit than the limit's is converted, drawn and not judged, because a run doesn't convert units. A reading in a unit that doesn't convert is not drawn.
 

@@ -463,6 +463,7 @@ body.tk-editor .tk-empty h3{margin:0;font:700 16px var(--disp);letter-spacing:0}
   /* a link in the text is small to look at, and as large as a finger to touch */
   body.tk-editor .tk-lk,body.tk-editor .tk-link{position:relative}
   body.tk-editor .tk-lk::after,body.tk-editor .tk-link::after{content:"";position:absolute;inset:-12px -10px}
+  body.tk-editor .tk-note .tk-link::after{bottom:-9px} /* or the page scrolls by what reaches past it */
   body.tk-editor .tk-file .q-field__control{height:38px;min-height:38px;padding:0 6px}
   body.tk-editor .tk-file .q-field__native{height:36px;min-height:36px;padding:13px 0 0;line-height:20px;font-size:16px;flex-wrap:nowrap}
   body.tk-editor .tk-inp .q-field__control{height:40px;min-height:40px}
@@ -692,15 +693,24 @@ body.tk-editor .tk-by button[aria-pressed=true]{color:var(--act);border-color:va
 /* a profile's tab: values that are shown, and what differs from the sequence */
 body.tk-editor .tk-colbox{display:contents}
 body.tk-editor .tk-steps .tk-kr.tk-changed::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--act)}
-body.tk-editor .tk-steps .tk-kr:has(.tk-ro) .tk-nm b{font-weight:400;color:var(--mute)}
+body.tk-editor .tk-steps .tk-kr.tk-layered .tk-nm b{font-weight:400;color:var(--mute)}
 body.tk-editor .tk-steps .tk-kr.tk-changed .tk-nm b{font-weight:650;color:var(--ink)}
-body.tk-editor .tk-steps .tk-ro{padding:0 4px}
-/* a changed cell says what was there above what is there, in the column's width */
-body.tk-editor .tk-steps .tk-ro.tk-new{display:flex;flex-direction:column;justify-content:center;line-height:1.15;align-self:stretch}
-body.tk-editor .tk-steps .tk-ro.tk-new>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0;max-width:100%}
-body.tk-editor .tk-steps .tk-ro.tk-new s{font-size:10.5px}
-body.tk-editor .tk-steps .tk-ro.tk-new{background:var(--actbg)}
-body.tk-editor .tk-steps .tk-ro.tk-r{text-align:right}
+/* a changed cell says what was there above what is there, in the height of the row */
+body.tk-editor .tk-steps .tk-was{order:-1;font-size:10.5px;line-height:11px;margin:0;padding:0 7px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.tk-editor .tk-steps .tk-was:has(>div:empty){display:none}
+body.tk-editor .tk-steps .tk-cel.tk-col.tk-new{flex-direction:column;justify-content:center;align-items:stretch;align-self:stretch;background:var(--actbg)}
+body.tk-editor .tk-steps .tk-cel.tk-new .tk-inp.tk-cell .q-field__control,body.tk-editor .tk-steps .tk-cel.tk-new .tk-inp.tk-cell .q-field__marginal{height:21px;min-height:21px}
+body.tk-editor .tk-steps .tk-cel.tk-new .tk-inp.tk-cell .q-field__native{height:19px;line-height:19px;min-height:19px;font-weight:650}
+body.tk-editor .tk-steps .tk-span.tk-new,body.tk-editor .tk-steps .tk-r.tk-new,body.tk-editor .tk-steps .tk-un.tk-new{display:flex;flex-direction:column;justify-content:center;align-self:stretch;line-height:1.2;background:var(--actbg)}
+body.tk-editor .tk-steps .tk-span.tk-new>div,body.tk-editor .tk-steps .tk-r.tk-new>div,body.tk-editor .tk-steps .tk-un.tk-new>div{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.tk-editor .tk-steps .tk-cel.tk-new[data-col="low"] .tk-was,body.tk-editor .tk-steps .tk-cel.tk-new[data-col="high"] .tk-was{text-align:right}
+/* the Limits tab and the Sweep tab of a profile */
+body.tk-editor .tk-layers.tk-said .tk-under{grid-column:auto}
+body.tk-editor .tk-pline:has(>.tk-byseq){display:block;line-height:18px}
+body.tk-editor .tk-pline>.tk-byseq{font-size:12px}
+body.tk-editor .tk-ln1.tk-stated>b{flex:none}
+body.tk-editor .tk-ln1.tk-stated>s{flex:1 1 0;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.tk-editor .tk-swwas{display:inline-flex;align-items:baseline;gap:6px;margin-left:auto;min-width:0}
 body.tk-editor s{text-decoration-thickness:1px;margin-right:5px;font-size:.88em}
 body.tk-editor .tk-arg.tk-ro{min-height:26px}
 body.tk-editor .tk-ro-value{min-width:0;overflow-wrap:anywhere}

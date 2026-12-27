@@ -27,6 +27,12 @@ class LimitsPage(EditorPage):
 
     sequence: data.Sequence
     id: str
+
+    @property
+    def layer(self) -> str:
+        """The profile of the tab; empty on the sequence's own."""
+        raise NotImplementedError  # the page's, with its tabs
+
     root: Path
     folded: set[str]
 
@@ -96,6 +102,18 @@ class LimitsPage(EditorPage):
         cells: dict[str, Field] = {}
         holders: list[ui.element] = []
         text = said = None
+        struck: list[ui.label] = []
+        """On a profile's tab, what the sequence has in each cell."""
+
+        def slot() -> ui.label:
+            with el("s", "tk-mute tk-one tk-was"):
+                return ui.label()
+
+        def was_slot(holder: ui.element) -> None:
+            if self.layer:
+                holder.mark(f"{step} {shown.name} {holder.props['data-col']}")
+                struck.append(slot())
+
         if shown.typed:
             for column in _COLUMNS:
                 with el("span", "tk-hp tk-col tk-cel") as holder:
@@ -118,12 +136,15 @@ class LimitsPage(EditorPage):
                         ),
                     )
                     cells[column] = field
+                    was_slot(holder)
                 holders.append(holder)
         elif shown.worded:
             text = el("span", "tk-hp tk-col tk-span tk-one")
             text.mark(f"{step} {name} text")
             with text:
                 said = ui.label()
+                if self.layer:
+                    struck.append(slot())
         else:
             for column in _COLUMNS:
                 holders.append(
@@ -132,6 +153,8 @@ class LimitsPage(EditorPage):
                 holders[-1].mark(f"{step} {name} {column}")
                 with holders[-1]:
                     ui.label()
+                    if self.layer:
+                        struck.append(slot())
 
         def sync() -> None:
             own = self.sequence.rows[step].measures[index]
@@ -159,8 +182,31 @@ class LimitsPage(EditorPage):
                 _style(text, style)
                 _title(text, m.line)
                 said.set_text(m.text)
+            if self.layer:
+                self._strike(step, m, [text] if text is not None else holders, struck)
 
         self.on_list(sync)
+
+    def _sequence_measure(self, step: str, name: str) -> data.Measure | None:
+        """A measurement as the sequence has it, without the profile of the tab."""
+        base = self.sequence.base
+        row = base.rows.get(step) if base else None
+        return next((m for m in row.measures if m.name == name), None) if row else None
+
+    def _strike(
+        self,
+        step: str,
+        m: data.Measure,
+        holders: list[ui.element],
+        struck: list[ui.label],
+    ) -> None:
+        """Strike what the sequence has beside each cell the profile changes."""
+        was = self._sequence_measure(step, m.name)
+        columns = ["text"] if m.worded and not m.typed else _COLUMNS
+        for column, holder, label in zip(columns, holders, struck):
+            now, old = ("" if x is None else _cell_text(x, column) for x in (m, was))
+            label.set_text(old if old != now else "")
+            holder.classes(add="tk-new") if old != now else holder.classes(remove="tk-new")
 
     def _no_measure_cells(self, step: str, key: str) -> None:
         """The cells of a test that records nothing the files show: its name can be typed."""
@@ -206,10 +252,13 @@ class LimitsPage(EditorPage):
 
     def _measure_block(self, step: str, m: data.Measure) -> None:
         with el("div", "tk-limit"):
-            with el("div", "tk-ln1"):
+            with el("div", "tk-ln1") as line:
                 el("b", "", m.name)
                 if m.waiting:
                     el("span", "tk-mute tk-waiting", "not written yet")
+                if self.layer and m.own:
+                    line.classes("tk-stated").mark(f"{m.name} name")
+                    self._profile_was(step, m)
                 if m.form not in ("call", "text") or m.shown_form != m.form:
                     self._form_choice(step, m)
             if m.shown_form == "part":
@@ -226,9 +275,41 @@ class LimitsPage(EditorPage):
                 line = why(note)
                 if note == m.unknown:
                     line.classes("tk-warn")
+            if self.layer:
+                self._profile_layers(step, m)
+                return
             if m.source in ("test", "sequence") and not (m.own or m.pending):
                 _shade(why(m.line), m)
             self._layers(step, m)
+
+    def _profile_was(self, step: str, m: data.Measure) -> None:
+        """What the sequence has for a limit the profile states, and the way back."""
+        was = self._sequence_measure(step, m.name)
+        if was is not None and not m.dead:
+            el("s", "tk-mute tk-one tk-under", limit_words(was))
+        with hit("tk-lk", lambda: self._change(lambda e: e.limit_reset(step, m.name))) as back:
+            ui.label("↺")
+        back.props["aria-label"] = f"{m.name}: back to the sequence"
+        back.props["title"] = "Back to the sequence"
+
+    def _profile_layers(self, step: str, m: data.Measure) -> None:
+        """Every place that states the limit, the one in force on top, the others struck."""
+        found = limits.layers_said(self.sequence, step, m.name)
+        if not found:
+            return
+        with el("div", "tk-layers tk-said") as box:
+            box.mark(f"{m.name} layers")
+            for at, layer in enumerate(found):
+                blue = "tk-from-part" if layer.from_part else ""
+                el("span", "tk-mute", layer.who)
+                if at:
+                    el("s", f"{blue or 'tk-mute'} tk-one tk-under", layer.words)
+                else:
+                    el("b", f"{blue} tk-one".strip(), layer.words)
+                if layer.dead:
+                    el("span", "tk-mute", f"no effect: {layer.dead}")
+                else:
+                    el("span", "tk-mute", "" if at else "used")
 
     def _past_block(self, step: str, m: data.Measure) -> None:
         """The strip under a limit."""
@@ -338,6 +419,20 @@ class LimitsPage(EditorPage):
                 el("span", "tk-mute", layer)
                 shade = "tk-from-part" if from_part else "tk-mute"
                 el("s", f"{shade} tk-one tk-under", words)
+
+
+def limit_words(m: data.Measure) -> str:
+    if m.form == "none" or not m.judged:
+        return "only recorded"
+    words = limits.said(m)
+    return "no limit yet" if words == "no limit" else words
+
+
+def _cell_text(m: data.Measure, column: str) -> str:
+    """What the cell of ``column`` shows of a measurement."""
+    if column == "text":
+        return m.text or limit_words(m)
+    return m.unit if column == "unit" else m.side(getattr(m, column))
 
 
 def _shade(element: ui.element, m: data.Measure) -> None:

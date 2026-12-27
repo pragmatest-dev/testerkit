@@ -41,7 +41,13 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   step timeout. Only what differs from the sequence is written to the profile, one undo step each,
   and **↺** takes a value, a step's changes or all of the profile's changes to the sequence back. **+ Profile** makes one; **Duplicate**, **Name**
   and **Delete profile** copy, rename and delete it, the last two not while it is the
-  `default_profile`. A profile's page has **Edit**. Limits and sweeps are not edited there yet.
+  `default_profile`. A profile's page has **Edit**.
+- A step's limits and sweeps are changed on a profile's tab, with the fields, forms, paste and loop
+  controls of the **Sequence** tab. A changed cell shows the sequence's value struck through; the
+  **Limits** tab lists what states each limit, the unused ones struck; a limit set in the `verify`
+  call, or for a value that is only recorded, says that the profile's has no effect; past readings
+  are compared with the sequence's limit; and the **Sweep** tab shows what the sequence has, with
+  **↺**.
 - Where a test's markers cannot be read without running it, the sequence editor says that a
   measurement's limit may be **in the test**, not that it has none.
 - The sequence editor shows past readings under each limit and on a **History** tab: how many of the last units would fail the limit being typed, and which, each linking to its run.
