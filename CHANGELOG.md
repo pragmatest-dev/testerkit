@@ -31,7 +31,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - The sequence editor has a tab for each profile that names the sequence, with the number of its
   changes. The tab shows the run as that profile has it: changed steps and values with the old ones
   struck through, skipped steps, the whole run's settings, vector counts and past readings judged
-  by its limits. Profiles are not edited there yet. The **Sequence** tab shows the file's own
+  by its limits. An entry that is the same as the sequence is listed in grey and not counted.
+  Where the window has no room for the list of changes, the line under the list opens it.
+  Profiles are not edited there yet. The **Sequence** tab shows the file's own
   values, and says where the default profile changes a step, such as **Own limit: production ›**.
 - Where a test's markers cannot be read without running it, the sequence editor says that a
   measurement's limit may be **in the test**, not that it has none.

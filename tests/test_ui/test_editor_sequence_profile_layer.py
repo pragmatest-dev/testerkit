@@ -189,6 +189,39 @@ def test_the_tabs_name_the_profiles_of_this_sequence_with_their_changes(tmp_path
     assert "wrong_key" in broken.error and not broken.rows
 
 
+def test_an_entry_that_is_the_same_as_the_sequence_is_not_counted(tmp_path: Path) -> None:
+    profile = (
+        "on_fail: continue\nsteps:\n  rail: {limits: {v: {low: 3, high: 4}}, on_error: stop}\n"
+        "  other: {params: {load: 2}, description: spare}\n"
+    )
+    ws = _board(tmp_path, profile)
+    [tab] = profile_layer.profile_tabs(ws, "seq")
+    notes = [(c[1], c[4]) for c in _changes(ws)]
+    assert [name for name, note in notes if not note] == ["load", "description"]
+    assert [name for name, note in notes if note] == ["on fail", "v", "on error"]
+    assert tab.count == 2
+
+
+def test_a_step_change_over_a_setting_of_the_whole_profile_is_a_change(tmp_path: Path) -> None:
+    ws = _board(tmp_path, "on_fail: stop\nsteps:\n  rail: {on_fail: continue}\n")
+    assert [c[4] for c in _changes(ws)] == ["", ""]
+
+
+def test_a_retry_that_drops_the_delay_is_a_change(tmp_path: Path) -> None:
+    sequence = ASKS.replace("    limits:", "    retry: {max_retries: 2, delay: 1}\n    limits:")
+    ws = _board(tmp_path, "steps:\n  rail: {retry: {max_retries: 2}}\n", sequence)
+    assert [c[4] for c in _changes(ws)] == [""]
+
+
+def test_the_sequence_tab_does_not_lay_the_default_profile_over_the_sequence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _board(tmp_path, _NARROW, **_DEFAULT)
+    monkeypatch.setattr(profile_layer, "lay", None)
+    sequence = _seq(ws, "seq")
+    assert [sequence.own_line(name) for name in sequence.rows] == ["", "Own limit: p", ""]
+
+
 @pytest.mark.parametrize(
     ("entry", "line"),
     [
@@ -316,6 +349,27 @@ async def test_an_unsaved_change_shows_on_the_profile_tab(page) -> None:
         _click_tab(user, "p")
         await user.should_see("What p changes")
         assert _cell(user, "rail v high") == ["7", "3.4"]
+
+
+async def test_a_profile_tab_has_a_bar_that_opens_the_list_of_changes(page) -> None:
+    page(_NARROW)
+    async with user_simulation(root=_root) as user:
+        ui.page("/sequences/{sequence_id}/edit")(editor.sequence_editor_page)
+        await user.open("/sequences/seq/edit")
+        await user.should_see("Whole sequence", retries=50)
+        assert not _list_bar(user)
+        _click_tab(user, "p")
+        await user.should_see("1 change in p")
+        assert _list_bar(user)
+        _click_tab(user, "Sequence")
+        await user.should_see("Whole sequence")
+        assert not _list_bar(user)
+
+
+def _list_bar(user: User) -> bool:
+    """Whether the note is the one that shows its button also beside no column."""
+    assert user.client is not None
+    return any("tk-has-list" in e.classes for e in user.client.elements.values())
 
 
 async def test_a_broken_profile_does_not_close_the_page(page) -> None:

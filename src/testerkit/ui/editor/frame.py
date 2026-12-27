@@ -226,10 +226,19 @@ class ChangeNote:
         self.clear()
 
     def set_hint(
-        self, hint: str, phone_hint: str, on_phone: Callable[[], Any] | None = None
+        self,
+        hint: str,
+        phone_hint: str,
+        on_phone: Callable[[], Any] | None = None,
+        *,
+        listed: bool = False,
     ) -> None:
-        """Another hint. With ``on_phone``, the phone's is a button."""
+        """Another hint. With ``on_phone``, the phone's is a button. With ``listed``, that
+        button opens what the column lists, so it also shows wherever there is no column."""
         self._hint, self._phone_hint, self._on_phone = hint, phone_hint, on_phone
+        self.element.classes(add="tk-has-list") if listed else self.element.classes(
+            remove="tk-has-list"
+        )
         self.clear()
 
     def clear(self) -> None:

@@ -23,7 +23,7 @@ from testerkit.ui.pages.sequences.history_ui import HistoryPage, _limit_words
 from testerkit.ui.shared.components import config_error_card_for, push_url_state
 
 _PREFIX = "p:"
-_HINT = "Shown as a run of {} has it. The file is edited in the next version of this page."
+_HINT = "Only what differs from the sequence is saved in {}."
 # the panel tab where a change of a field is seen
 _PANEL_TAB = {"limits": "lim", "params": "in", "prompts": "in", "sweeps": "swp"}
 _RUN_FIELDS = (
@@ -74,10 +74,10 @@ class ProfileView(HistoryPage):
 
     # -- the tabs ----------------------------------------------------------------
 
-    def read_tabs(self) -> None:
+    def read_tabs(self, files: dict[str, dict[str, Any]], content: dict[str, Any]) -> None:
         """The profiles to offer. One that was offered before stays while its file does, so
         that a file that no longer loads keeps its tab and says why."""
-        found = {t.name: t for t in profile_layer.profile_tabs(self.ws, self.id)}
+        found = {t.name: t for t in profile_layer.profile_tabs(self.ws, self.id, files, content)}
         for name in self._seen - set(found):
             path, _ = store.definition_path("profile", name, self.root)
             if path.exists():
@@ -126,7 +126,7 @@ class ProfileView(HistoryPage):
             return
         count = next((t.count for t in self.found_tabs if t.name == layer), 0)
         said = f"{count_text(count, 'change')} in {layer}"
-        self.frame.note.set_hint(_HINT.format(layer), said, self._change_sheet)
+        self.frame.note.set_hint(_HINT.format(layer), said, self._change_sheet, listed=True)
 
     # -- what the check found ----------------------------------------------------
 

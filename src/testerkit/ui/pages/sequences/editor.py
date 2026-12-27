@@ -35,7 +35,7 @@ from testerkit.ui.editor.keeping import redrawn
 from testerkit.ui.editor.page import open_page
 from testerkit.ui.editor.values import UNITS, as_map, count_text, fitted_name, unit_text
 from testerkit.ui.pages.sequences import editor_data as data
-from testerkit.ui.pages.sequences import library, params, question, sweeps
+from testerkit.ui.pages.sequences import library, params, profile_layer, question, sweeps
 from testerkit.ui.pages.sequences.kept import Kept
 from testerkit.ui.pages.sequences.profile_ui import ProfileView
 
@@ -100,7 +100,9 @@ class SequenceEditorPage(ProfileView):
         return [p for p in scan_sequences(project_root=self.root).problems if p.id == self.id]
 
     def read(self) -> None:
-        self.read_tabs()
+        files = profile_layer.written_profiles(self.ws)
+        content = self.ws.content("sequence", self.id)
+        self.read_tabs(files, content)
         self.sequence = data.Sequence(
             self.ws,
             self.id,
@@ -108,6 +110,8 @@ class SequenceEditorPage(ProfileView):
             layer=self.layer,
             unwritten=self.unwritten,
             recorded=self.recorded,
+            content=content,
+            files=files,
         )
         self.offers = {f"{o.kind}|{o.ref}": o for o in library.offers(self.sequence)}
         self.ticked &= set(self.sequence.steps) if self.editable else set()
@@ -524,6 +528,7 @@ class SequenceEditorPage(ProfileView):
         a few words in its place."""
         wide = el("span", "tk-hp tk-col tk-with tk-fit")
         narrow = el("span", "tk-ph")
+        drawn: list[object] = []
 
         def sync() -> None:
             found = self._found(name)
@@ -536,6 +541,10 @@ class SequenceEditorPage(ProfileView):
             if now is not None and not self.editable and (was := self.base_row(name)):
                 chips = tuple(data.layer_chips(was, now))
             own = self.sequence.own_line(name) if self.editable else ""
+            shows = (found, chips, summary, own, now.measures if now else [])
+            if drawn == [shows]:  # most rows: a change is in one of them
+                return
+            drawn[:] = [shows]
             wide.classes(remove="tk-has-own tk-long-own")
             if own:  # a line that names two fields takes both lines of the row
                 wide.classes(add="tk-has-own tk-long-own" if "," in own else "tk-has-own")

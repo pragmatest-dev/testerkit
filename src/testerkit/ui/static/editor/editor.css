@@ -612,6 +612,11 @@ body.tk-editor .tk-li .tk-used{font-size:11px;white-space:nowrap}
 body.tk-editor .tk-sheet-hd{display:flex;flex-wrap:nowrap;justify-content:space-between;align-items:center;margin-bottom:8px;width:100%}
 @media (min-width:821px){body.tk-editor .tk-dialog .q-card.tk-card .tk-addlist{max-height:55vh;overflow:auto}}
 body.tk-editor .tk-with-column{display:none}
+/* no room for the column: what it lists opens from the bar, as on a phone */
+@media (min-width:821px) and (max-width:1359px){
+  body.tk-editor .tk-note.tk-has-list .tk-phone-hint{display:block}
+  body.tk-editor .tk-note.tk-has-list .tk-desk{display:none}
+}
 @media (min-width:1360px){
   body.tk-editor .tk-frame.tk-has-column{grid-template-columns:240px minmax(0,1fr) 384px;grid-template-areas:"top top top" "tabs tabs tabs" "column list panel" "column note panel"}
   body.tk-editor .tk-column{display:flex}

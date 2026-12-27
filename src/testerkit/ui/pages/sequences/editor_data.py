@@ -72,7 +72,6 @@ from testerkit.ui.pages.sequences.references import (
 from testerkit.ui.pages.sequences.sweeps import SequenceSweepEdits
 
 _SECTIONS = {"setup": "Setup", "main": "Main", "cleanup": "Cleanup"}
-_DEFAULTS = {"on_fail": "continue", "on_error": "stop"}
 _NO_EFFECT = "no effect: the sequence sweeps it"
 _SAME = "same as the sequence"
 _OWN = {"limits": "limit", "sweeps": "sweep", "params": "param"}
@@ -255,20 +254,28 @@ class Sequence:
         layer: str = "",
         unwritten: Unwritten | None = None,
         recorded: dict[str, set[str]] | None = None,
+        content: dict[str, Any] | None = None,
+        files: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         self.ws, self.id, self.project = workspace, id, project
         self.layer = layer
         self.base: Sequence | None = None
         self.laid = profile_layer.Laid()
+        self._files = files
+        """What the profiles state, when the caller has read them."""
         if layer:
-            self.base = Sequence(workspace, id, project, recorded=recorded)
-            self.laid = profile_layer.lay(workspace, id, layer, self.base.all)
+            self.base = Sequence(workspace, id, project, recorded=recorded, content=content)
+            self.laid = profile_layer.lay(workspace, id, layer, self.base.all, files)
         self.error = self.laid.error
         self.unwritten = unwritten or Unwritten()
         self.recorded = recorded or {}
         """Past results' names, by step."""
         self.layers_of: dict[str, dict[str, list[tuple[str, Any]]]] = {}
-        self.all: dict[str, Any] = self.laid.content if layer else workspace.content("sequence", id)
+        if layer:
+            content = self.laid.content
+        elif content is None:
+            content = workspace.content("sequence", id)
+        self.all: dict[str, Any] = content
         self.word = "main" if "main" in self.all else "steps"
         self._load = source_loader(workspace.root, read=project.source)
         self._code: dict[str, CodeLayers] = {}
@@ -441,49 +448,46 @@ class Sequence:
         if base is None or profile is None:
             return []
         found = []
-        for field, value in self.laid.written.items():
-            if field in ("sequence", "description", "steps"):
-                continue
-            for name, stated in value.items() if field in ("params", "roles") else [("", value)]:
-                found.append(self._top_change(field, str(name), stated))
-        for key, entry in as_map(self.laid.written.get("steps")).items():
-            step, _, inner = str(key).partition("/")
-            for field, value in as_map(entry).items():
-                by_name = field in profile_layer.BY_NAME
-                for name, stated in as_map(value).items() if by_name else [("", value)]:
-                    if inner:  # a step inside a called sequence, which has no row here
-                        label = f"{inner}: {name or _said(field)}"
-                        found.append(Change(step=step, field=field, label=label, now=flow(stated)))
-                    elif step in base.steps:
-                        found.append(self._step_change(step, field, str(name)))
+        for key, field, name, stated in profile_layer.entries(self.laid.written):
+            step, _, inner = key.partition("/")
+            same = profile_layer.is_same(
+                base.all, self.laid.written, base._by_name, key, field, name, stated
+            )
+            if not key:
+                found.append(self._top_change(field, name, stated, same))
+            elif inner:  # a step inside a called sequence, which has no row here
+                label = f"{inner}: {name or _said(field)}"
+                found.append(Change(step=step, field=field, label=label, now=flow(stated)))
+            elif step in base.steps:
+                found.append(self._step_change(step, field, name, same))
         return found
 
-    def _top_change(self, field: str, name: str, stated: Any) -> Change:
+    def _top_change(self, field: str, name: str, stated: Any, same: bool) -> Change:
         assert self.base is not None
         note = ""
         if field == "params":
             was = _words(as_map(self.base.all.get("params")).get(name))
             if name in params.swept_keys(self.base.all.get("sweeps")):
                 note = _NO_EFFECT
-        elif field in _DEFAULTS:
-            was = str(self.base.all.get(field) or _DEFAULTS[field])
+        elif field in profile_layer.DEFAULTS:
+            was = str(self.base.all.get(field) or profile_layer.DEFAULTS[field])
         else:
             was = _words(self.base.all.get(field))
         now = _words(stated)
-        if not note and was == now:
+        if not note and same:
             note = _SAME
         return Change(
             field=field, name=name, label=name or _said(field), was=was, now=now, note=note
         )
 
-    def _step_change(self, step: str, field: str, name: str) -> Change:
+    def _step_change(self, step: str, field: str, name: str, same: bool) -> Change:
         assert self.base is not None
         was = self.base.value(step, field, name)
         now = self.value(step, field, name)
         note = ""
         if field == "params" and name in self._swept(step):
             note = _NO_EFFECT
-        elif was == now:
+        elif same:
             note = _SAME
         label = name or _said(field)
         return Change(step=step, field=field, name=name, label=label, was=was, now=now, note=note)
@@ -516,8 +520,8 @@ class Sequence:
             return "" if line is None else line.said or line.text or line.default
         if field == "retry":
             return str(as_map(held.get("retry")).get("max_retries") or "no")
-        if field in _DEFAULTS:
-            return str(held.get(field) or self.all.get(field) or _DEFAULTS[field])
+        if field in profile_layer.DEFAULTS:
+            return str(held.get(field) or self.all.get(field) or profile_layer.DEFAULTS[field])
         if field == "skip":
             skip = held.get("skip")
             return "yes" if skip is True else str(skip or "no")
@@ -528,21 +532,27 @@ class Sequence:
     def own_line(self, step: str) -> str:
         """The line of a step that the default profile changes, so that nobody takes the
         file's value for the one a run uses. Empty for a step it leaves as it is."""
-        name, laid = self._default_laid
-        if laid is None or step not in self.steps:
+        name, written = self._default_written
+        if not written or step not in self.steps:
             return ""
-        if step in _by_name(laid):
-            fields = _differing(self.steps[step], _by_name(laid)[step])
-        else:
-            return ""
-        changed = [p for p in as_map(laid.get("params")) if _param_differs(self.all, laid, p)]
-        if any(refers(self.steps[step], param) for param in changed):
-            fields.add("params")
-        profile = self.default_profile[1]
+        held = self.steps[step]
         inner = f"{step}/"
-        for key, entry in profile.steps.items() if profile else ():
-            if key.startswith(inner):
-                fields |= set(entry.model_fields_set)
+        fields = set()
+        for where, field, entry, stated in profile_layer.entries(written):
+            if where.startswith(inner):
+                fields.add(field)
+            elif where not in (step, ""):
+                continue
+            elif profile_layer.is_same(
+                self.all, written, self._by_name, where, field, entry, stated
+            ):
+                continue
+            elif where:
+                fields.add(field)
+                if field == "params" and entry in params.swept_keys(held.get("sweeps")):
+                    fields.add("sweeps")  # the value ends the sweep
+            elif field == "params" and refers(held, entry):
+                fields.add("params")
         if not fields:
             return ""
         order = ["limits", "sweeps", "params"]
@@ -551,12 +561,19 @@ class Sequence:
         return f"Own {words}: {name}"
 
     @cached_property
-    def _default_laid(self) -> tuple[str, dict[str, Any] | None]:
+    def _by_name(self) -> dict[str, dict[str, Any]]:
+        return profile_layer.steps_by_name(self.all)
+
+    @cached_property
+    def _default_written(self) -> tuple[str, dict[str, Any]]:
+        """The default profile's name and what it states, when it runs this sequence."""
         name, profile = self.default_profile
         if profile is None:
-            return name, None
-        laid = profile_layer.lay(self.ws, self.id, name, self.all)
-        return name, None if laid.error else laid.content
+            return name, {}
+        files = self._files
+        if files is None:
+            files = profile_layer.written_profiles(self.ws)
+        return name, files.get(name, {})
 
     # -- another test
 
@@ -730,7 +747,7 @@ def options(sequence: Sequence, name: str | None, key: str) -> tuple[str, dict[s
         if value and value not in offered:
             offered[value] = value
         return value, {"": f"{offered.get(default, default)} (default)", **offered}
-    in_force = above.get(key) or _DEFAULTS[key]
+    in_force = above.get(key) or profile_layer.DEFAULTS[key]
     offered = {"": f"{in_force} (default)", "continue": "continue", "stop": "stop"}
     if key not in own:
         return "", offered
@@ -749,23 +766,6 @@ def _words(value: Any) -> str:
     if isinstance(value, bool):
         return "yes" if value else "no"
     return value if isinstance(value, str) else flow(value)
-
-
-def _by_name(content: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """The steps of a file's content, by name."""
-    return {
-        str(as_map(step).get("name")): as_map(step)
-        for word in ("setup", "steps", "main", "cleanup")
-        for step in as_list(content.get(word))
-    }
-
-
-def _differing(was: dict[str, Any], now: dict[str, Any]) -> set[str]:
-    return {key for key in {*was, *now} if was.get(key) != now.get(key)}
-
-
-def _param_differs(was: dict[str, Any], now: dict[str, Any], name: str) -> bool:
-    return as_map(was.get("params")).get(name) != as_map(now.get("params")).get(name)
 
 
 class Editor(SequenceSweepEdits, LimitEdits):

@@ -24,7 +24,9 @@ from testerkit.ui.editor.values import as_list, as_map
 
 # the fields of an entry that a profile changes name by name
 BY_NAME = ("limits", "params", "prompts", "auto_answers", "roles")
-_SECTIONS = ("setup", "steps", "main", "cleanup")
+SECTIONS = ("setup", "steps", "main", "cleanup")
+DEFAULTS = {"on_fail": "continue", "on_error": "stop"}
+_CASCADE = ("on_fail", "on_error", "timeout_seconds")
 
 
 class ProfileTab(BaseModel):
@@ -53,7 +55,7 @@ class Laid(BaseModel):
     error: str = ""
 
 
-def _written(ws: Workspace) -> dict[str, dict[str, Any]]:
+def written_profiles(ws: Workspace) -> dict[str, dict[str, Any]]:
     with ws.reading():
         return folder_contents(ws, "profiles")
 
@@ -67,27 +69,88 @@ def default_name(ws: Workspace) -> str:
         return ""
 
 
-def count(written: dict[str, Any]) -> int:
-    def of(entry: dict[str, Any], skipped: tuple[str, ...] = ()) -> int:
-        return sum(
-            len(as_map(value)) if key in BY_NAME else 1
-            for key, value in entry.items()
-            if key not in skipped
-        )
-
-    steps = as_map(written.get("steps"))
-    stated = {k: v for k, v in written.items() if k in ProfileConfig.model_fields}
-    top = of(stated, ("sequence", "description", "steps"))
-    return top + sum(of(as_map(entry)) for entry in steps.values())
+def steps_by_name(content: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The steps of a sequence file's content, by name."""
+    return {
+        str(as_map(step).get("name")): as_map(step)
+        for word in SECTIONS
+        for step in as_list(content.get(word))
+    }
 
 
-def profile_tabs(ws: Workspace, sequence_id: str) -> list[ProfileTab]:
+def entries(written: dict[str, Any]) -> list[tuple[str, str, str, Any]]:
+    """What a profile's file states, one for each field or named entry: the step (empty for
+    the whole run), the field, the name and the value. The sequence it names and its
+    description are not among them."""
+    found = []
+    for field, value in written.items():
+        if field in ("sequence", "description", "steps") or field not in ProfileConfig.model_fields:
+            continue
+        for name, stated in as_map(value).items() if field in BY_NAME else [("", value)]:
+            found.append(("", field, str(name), stated))
+    for step, entry in as_map(written.get("steps")).items():
+        for field, value in as_map(entry).items():
+            for name, stated in as_map(value).items() if field in BY_NAME else [("", value)]:
+                found.append((str(step), field, str(name), stated))
+    return found
+
+
+def _nothing(value: Any) -> Any:
+    return None if value in ("", [], {}) else value
+
+
+def is_same(
+    content: dict[str, Any],
+    written: dict[str, Any],
+    steps: dict[str, dict[str, Any]],
+    step: str,
+    field: str,
+    name: str,
+    stated: Any,
+) -> bool:
+    """Whether taking the entry out of the profile leaves the run as it is: the sequence of
+    ``content`` has the same. ``steps`` is :func:`steps_by_name` of it. A step inside a
+    called sequence is never the same, as its file is not looked at."""
+    held = content if not step else steps.get(step)
+    if held is None or field == "roles" and not step:
+        return False
+    if name:
+        found = as_map(held.get(field))
+        return name in found and found[name] == stated
+    if step and field in _CASCADE:
+        # the step's own setting, else the profile's for the whole run, else the sequence's
+        above = written.get(field, content.get(field, DEFAULTS.get(field)))
+        return stated == held.get(field, above)
+    if field in _CASCADE:
+        return stated == content.get(field, DEFAULTS.get(field))
+    if step and field == "retry":
+        return _nothing(stated) == _nothing(held.get(field, content.get(field)))
+    if field == "skip":
+        return (stated or None) == (held.get(field) or None)
+    return _nothing(stated) == _nothing(held.get(field))
+
+
+def count(written: dict[str, Any], content: dict[str, Any]) -> int:
+    """The changes a profile makes to the sequence of ``content``."""
+    steps = steps_by_name(content)
+    return sum(not is_same(content, written, steps, *entry) for entry in entries(written))
+
+
+def profile_tabs(
+    ws: Workspace,
+    sequence_id: str,
+    files: dict[str, dict[str, Any]] | None = None,
+    content: dict[str, Any] | None = None,
+) -> list[ProfileTab]:
     """The profiles whose file names the sequence, by name. A file that cannot be parsed
-    names nothing."""
+    names nothing. ``files`` and ``content`` are what the profiles and the sequence state,
+    for a caller that has read them."""
     default = default_name(ws)
+    files = written_profiles(ws) if files is None else files
+    content = ws.content("sequence", sequence_id) if content is None else content
     return [
-        ProfileTab(name=name, count=count(written), default=name == default)
-        for name, written in sorted(_written(ws).items())
+        ProfileTab(name=name, count=count(written, content), default=name == default)
+        for name, written in sorted(files.items())
         if written.get("sequence") == sequence_id
     ]
 
@@ -113,10 +176,16 @@ def _dump(model: BaseModel) -> dict[str, Any]:
     return model.model_dump(mode="json", exclude_unset=True, by_alias=True)
 
 
-def lay(ws: Workspace, sequence_id: str, name: str, content: dict[str, Any]) -> Laid:
+def lay(
+    ws: Workspace,
+    sequence_id: str,
+    name: str,
+    content: dict[str, Any],
+    files: dict[str, dict[str, Any]] | None = None,
+) -> Laid:
     """The sequence, of which ``content`` is what its file states, with the profile ``name``
     over it, unsaved changes included."""
-    written = _written(ws).get(name, {})
+    written = (written_profiles(ws) if files is None else files).get(name, {})
     with ws.reading():
         try:
             path, _ = store.definition_path("profile", name, ws.root)
@@ -136,7 +205,7 @@ def lay(ws: Workspace, sequence_id: str, name: str, content: dict[str, Any]) -> 
     if top.params != sequence.params:
         was, now = _dump(sequence).get("params"), _dump(top).get("params")
         made["params"] = _over(content.get("params") or {}, was or {}, now)
-    for word in _SECTIONS:
+    for word in SECTIONS:
         if word not in content:
             continue
         section = "main" if word == "steps" else word

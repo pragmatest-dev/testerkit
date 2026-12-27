@@ -78,14 +78,14 @@ The **Sequence** tab shows the values of the sequence file, and is where you cha
 A profile's tab shows each step as a run of that profile has it, with your unsaved changes to the sequence:
 
 - A changed step has a bar at its left and a bold name. A changed value is shown with the old one struck through.
-- **What production changes**, on a wide window, lists every change. A change that leaves the value as it is says **same as the sequence**. A change that does nothing says why, such as **no effect: the sequence sweeps it**. A change to a step of a [called sequence](../sequences/sequences.md) is listed here, because that step has no row.
+- **What production changes**, on a wide window, lists every change. A change that leaves the value as it is says **same as the sequence**, and is not counted. A change that does nothing says why, such as **no effect: the sequence sweeps it**. A change to a step of a [called sequence](../sequences/sequences.md) is listed here, because that step has no row.
 - A skipped step is struck through, and so is a step that is skipped because it needs a skipped one.
 - **Whole run** takes the place of the first line, and shows what the profile sets for the whole run.
 - Past readings are judged by the limit of the open tab.
 
 The tab shows values only. To change the profile, edit `profiles/<name>.yaml`; the **YAML** tab of the panel shows what it states. You can't add, move, rename or delete steps on it.
 
-A profile that doesn't load keeps its tab and shows the problem. While the sequence has a problem, a count of vectors says **not counted: the sequence has a problem**. On a phone, the line under the list says how many changes the profile has, and selecting it lists them.
+A profile that doesn't load keeps its tab and shows the problem. While the sequence has a problem, a count of vectors says **not counted: the sequence has a problem**. On a window too narrow for that list, the line under the list says how many changes the profile has, and selecting it lists them.
 
 ## Related pages
 
