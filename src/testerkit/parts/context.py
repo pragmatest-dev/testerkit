@@ -92,7 +92,7 @@ class PartContext:
         limit_high: float | None = None,
         guardband_abs: float = 0.0,
         **conditions: Any,
-    ) -> Limit:
+    ) -> Limit | None:
         """Derive test limit from a characteristic.
 
         Args:
@@ -106,7 +106,8 @@ class PartContext:
             **conditions: Condition parameters (e.g., temperature=25, load=0.1).
 
         Returns:
-            Limit with derived low/high bounds, characteristic, and spec_ref.
+            Limit with derived low/high bounds, characteristic, and spec_ref; ``None`` when
+            the band gives nothing to judge by.
 
         Raises:
             KeyError: If characteristic not found.

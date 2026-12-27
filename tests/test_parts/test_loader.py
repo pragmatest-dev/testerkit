@@ -63,7 +63,7 @@ class TestLoadPart:
 
         band = char.get_spec_at({"temperature": 25, "load": 0.1, "input_voltage": 5.0})
         assert band is not None
-        assert band.value == 3.3
+        assert band.nominal == 3.3
         assert band.accuracy is not None
         assert band.accuracy.pct_reading == 3.0
 
@@ -74,7 +74,7 @@ class TestLoadPart:
 
         band = char.get_spec_at({"temperature": 25, "load": 0})
         assert band is not None
-        assert band.value == 0.010
+        assert band.nominal == 0.010
 
 
 class TestIntegration:
@@ -97,6 +97,7 @@ class TestIntegration:
             guardband_pct=5.0,
             char_id="rail_3v3_output",
         )
+        assert limit is not None
 
         assert limit.nominal == 3.3
         assert limit.unit == "V"

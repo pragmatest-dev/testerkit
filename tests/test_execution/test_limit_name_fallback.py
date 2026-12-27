@@ -51,7 +51,7 @@ _PART = textwrap.dedent(
         pin: TP_VOUT
         bands:
           - when: {temperature: {low: 0, high: 50}}
-            value: 3.3
+            nominal: 3.3
             accuracy: {pct_reading: 10}
     pins:
       TP_VOUT:
@@ -130,3 +130,20 @@ def test_band_gap_error_reads_as_yaml_and_names_part_and_characteristic(
 
 def test_harness_name_that_is_no_characteristic_stays_unchecked(part_context: PartContext) -> None:
     assert _harness_at(part_context, 25)._resolve_limit("not_a_characteristic") is None
+
+
+def test_the_warning_says_the_band_judges_nothing(pytester: pytest.Pytester) -> None:
+    pytester.makeini(_INI)
+    (pytester.path / "parts").mkdir()
+    part = _PART.replace("        accuracy: {pct_reading: 10}\n", "")
+    (pytester.path / "parts" / "widget.yaml").write_text(part)
+    pytester.makepyfile(
+        test_seq="import pytest\n\n"
+        "@pytest.mark.parametrize('temperature', [25])\n"
+        "def test_m(verify, temperature):\n"
+        "    verify('vout', 3.3)\n"
+    )
+    serial = f"--uut-serial=s-{uuid.uuid4().hex[:8]}"
+    result = pytester.runpytest("-p", "no:cacheprovider", "-W", "default", serial)
+    result.assert_outcomes(passed=1)
+    result.stdout.fnmatch_lines(["*states only `nominal`, which judges nothing*"])

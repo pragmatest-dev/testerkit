@@ -17,7 +17,7 @@ rail_3v3:
   pin: TP_VOUT
   datasheet_ref: "Table 1, output voltage"
   bands:
-    - value: 3.3
+    - nominal: 3.3
       accuracy: {pct_reading: 2}
 ```
 
@@ -62,13 +62,20 @@ rail_3v3:
   signals:
     voltage: {value: 3.3, unit: V}
   bands:
-    - value: 3.3
+    - nominal: 3.3
       accuracy: {pct_reading: 2}
 ```
 
-- **`accuracy` is the allowed deviation** around `value`, in percent (`pct_reading`) or as a fixed amount (`absolute`).
-- **`value` is in the `unit` of the characteristic.** A `unit` inside the band isn't used for the limit: `value: 3300` with `unit: mV` gives a limit around 3300 V.
-- **A band without a `value` gives a limit without ends,** which every reading passes. Don't write a specified minimum and maximum as `range`; [Describe a part](describe-a-part.md#characteristics) shows how to state them.
+A band takes these values, each in the `unit` of the characteristic. A `unit` inside the band isn't used for the limit: `nominal: 3300` with `unit: mV` gives a limit around 3300 V.
+
+| Key | What it is | In a limit |
+|---|---|---|
+| `low`, `high` | the minimum and maximum in the datasheet | the ends of the limit |
+| `nominal` | the value the design aims at | judges only with a tolerance in the limit, or with `accuracy` |
+| `typical` | what most units show | a note; it never judges |
+| `accuracy` | the allowed deviation around `nominal`, in percent (`pct_reading`) or as a fixed amount (`absolute`) | `nominal` ± `accuracy` |
+
+A band states `low` / `high` or `accuracy`, not both. `accuracy` needs a numeric `nominal`, and `nominal` can't lie outside the band's own `low` and `high`. A band of a part has no `value` or `range`, and a part file has no `qualifier`, also not under `signals`. A file that breaks one of these rules isn't loaded.
 
 ## Conditions
 
@@ -91,20 +98,16 @@ rail_3v3:
   pin: TP_VOUT
   bands:
     - when: {temperature: {low: 0, high: 60, unit: degC}}
-      value: 3.3
+      nominal: 3.3
       accuracy: {pct_reading: 2}
     - when: {temperature: {low: 60, high: 85, unit: degC, comparator: GTLE}}
-      value: 3.3
+      nominal: 3.3
       accuracy: {pct_reading: 3}
 ```
 
 `temperature` is a [condition name](../limits/condition-names.md), which the test step has to supply, for example with a [sweep](../tests/sweeps.md). `GTLE` means above 60 and up to 85, so 60 belongs to the first band. [Describe a part](describe-a-part.md#check) shows the resulting limits.
 
 A temperature that no band covers, such as 105, makes the step errored. The rules for overlaps and for the narrowest band are those of [limit bands](../limits/bands.md).
-
-## Qualifiers
-
-A `qualifier` in a band says how firm the datasheet's value is: `guaranteed`, `typical`, `nominal` or `supplemental`. **It is only a note.** It doesn't change a limit.
 
 ## Step characteristics
 

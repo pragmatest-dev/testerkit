@@ -48,6 +48,7 @@ class TestPartContext:
         assert char_id is not None, "Spec should have at least one characteristic with specs"
 
         limit = spec.get_limit(char_id, **conditions)
+        assert limit is not None
 
         # Verify limit structure
         assert limit.unit is not None
@@ -66,7 +67,9 @@ class TestPartContext:
             pytest.fail("No characteristic with tolerance-based limits found")
 
         limit_no_gb = spec.get_limit(char_id, guardband_pct=0.0, **conditions)
+        assert limit_no_gb is not None
         limit_with_gb = spec.get_limit(char_id, guardband_pct=10.0, **conditions)
+        assert limit_with_gb is not None
 
         # Guardband should tighten: low increases, high decreases
         if limit_no_gb.low is not None and limit_with_gb.low is not None:
@@ -128,6 +131,7 @@ class TestHarnessSpecIntegration:
 
         # Get expected limit
         expected_limit = spec.get_limit(char_id, **conditions)
+        assert expected_limit is not None
 
         harness = TestHarness(
             step_name="test_auto_limit",
@@ -188,6 +192,7 @@ class TestHarnessSpecIntegration:
             pytest.fail("No testable characteristic found")
 
         limit = spec.get_limit(char_id, **conditions)
+        assert limit is not None
 
         harness = TestHarness(
             step_name="test_pass",
@@ -218,6 +223,7 @@ class TestHarnessSpecIntegration:
             pytest.fail("No testable characteristic found")
 
         limit = spec.get_limit(char_id, **conditions)
+        assert limit is not None
 
         harness = TestHarness(
             step_name="test_fail",
@@ -280,6 +286,7 @@ class TestEndToEndWorkflow:
             pytest.fail("No testable characteristic found")
 
         limit = spec.get_limit(char_id, **conditions)
+        assert limit is not None
 
         harness = TestHarness(
             step_name="test_workflow",
@@ -316,6 +323,7 @@ class TestEndToEndWorkflow:
             pytest.fail("No testable characteristic found")
 
         limit = spec.get_limit(char_id, **conditions)
+        assert limit is not None
 
         harness = TestHarness(
             step_name="test_characteristic",
@@ -343,6 +351,7 @@ class TestEndToEndWorkflow:
             pytest.fail("No testable characteristic found")
 
         limit = spec.get_limit(char_id, **conditions)
+        assert limit is not None
 
         harness = TestHarness(
             step_name="test_observations",
@@ -375,6 +384,7 @@ class TestEndToEndWorkflow:
             pytest.fail("No testable characteristic found")
 
         limit = spec.get_limit(char_id, **conditions)
+        assert limit is not None
 
         harness = TestHarness(
             step_name="test_propagation",
@@ -418,6 +428,7 @@ class TestMinimalSpec:
         # Get first characteristic
         char_id = next(iter(spec.part.characteristics.keys()))
         limit = spec.get_limit(char_id)
+        assert limit is not None
 
         # Should have valid limit
         assert limit.unit is not None
@@ -429,6 +440,7 @@ class TestMinimalSpec:
 
         char_id = next(iter(spec.part.characteristics.keys()))
         limit = spec.get_limit(char_id)
+        assert limit is not None
 
         harness = TestHarness(step_name="test_minimal", part_context=spec)
 

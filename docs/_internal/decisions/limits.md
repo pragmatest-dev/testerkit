@@ -54,8 +54,7 @@ datasheet's column of that name.** `low` and `high` become the limit. `nominal` 
 is derived from it. `qualifier` goes away in part files: the four names say it, and with it a band could
 contradict itself. In instrument files, `value` and `qualifier` stay. *Why:* only minimum and maximum are guaranteed;
 nominal (the design target) and typical (what most units show) are different things, and which one a
-datasheet prints varies by maker and table. The number was already saved as `nominal`. *Completes Y230.
-Not built yet: #89.*
+datasheet prints varies by maker and table. The number was already saved as `nominal`. *Completes Y230.*
 
 **Y164 – A one-sided check on a part's spec uses the matching edge.** `LE` on 3.3 V ±2 % checks
 ≤ 3.366 V.

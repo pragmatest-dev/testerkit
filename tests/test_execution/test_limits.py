@@ -3,7 +3,7 @@
 import pytest
 
 from testerkit.execution.limits import derive_limit
-from testerkit.models.capability import AccuracySpec, RangeSpec, SpecBand
+from testerkit.models.capability import AccuracySpec, PartBand, RangeSpec
 from testerkit.models.enums import Comparator, Direction, MeasurementFunction
 from testerkit.models.part import PartCharacteristic
 from testerkit.models.test_config import Limit
@@ -22,28 +22,28 @@ class TestDeriveLimit:
             pin="VOUT",
             datasheet_ref="DS-001 Section 7.3",
             bands=[
-                SpecBand(
+                PartBand(
                     when={
                         "temperature": RangeSpec(low=25, high=25),
                         "load": RangeSpec(low=0.1, high=0.1),
                     },
-                    value=3.3,
+                    nominal=3.3,
                     accuracy=AccuracySpec(pct_reading=3.0),
                 ),
-                SpecBand(
+                PartBand(
                     when={
                         "temperature": RangeSpec(low=25, high=25),
                         "load": RangeSpec(low=1.0, high=1.0),
                     },
-                    value=3.3,
+                    nominal=3.3,
                     accuracy=AccuracySpec(pct_reading=5.0),
                 ),
-                SpecBand(
+                PartBand(
                     when={
                         "temperature": RangeSpec(low=85, high=85),
                         "load": RangeSpec(low=1.0, high=1.0),
                     },
-                    value=3.3,
+                    nominal=3.3,
                     accuracy=AccuracySpec(pct_reading=6.0),
                 ),
             ],
@@ -55,6 +55,7 @@ class TestDeriveLimit:
             voltage_characteristic,
             conditions={"temperature": 25, "load": 0.1},
         )
+        assert limit is not None
 
         assert isinstance(limit, Limit)
         assert limit.nominal == 3.3
@@ -71,6 +72,7 @@ class TestDeriveLimit:
             conditions={"temperature": 25, "load": 0.1},
             guardband_pct=10.0,
         )
+        assert limit is not None
 
         # Spec range: 3.201 to 3.399 (0.198 total)
         # Guardband of 10% removes 0.0099 from each side
@@ -85,6 +87,7 @@ class TestDeriveLimit:
             voltage_characteristic,
             conditions={"temperature": 85, "load": 1.0},
         )
+        assert limit is not None
 
         # 6% pct_reading: uncertainty = 3.3 * 0.06 = 0.198
         assert limit.low == pytest.approx(3.3 - 0.198)
@@ -106,9 +109,9 @@ class TestDeriveLimit:
             unit="V",
             pin="VOUT",
             bands=[
-                SpecBand(
+                PartBand(
                     when={"temperature": RangeSpec(low=25, high=25)},
-                    value=3.3,
+                    nominal=3.3,
                 ),
             ],
         )
@@ -119,6 +122,7 @@ class TestDeriveLimit:
             limit_low=3.0,
             limit_high=3.6,
         )
+        assert limit is not None
 
         assert limit.low == 3.0
         assert limit.high == 3.6
@@ -132,9 +136,9 @@ class TestDeriveLimit:
             unit="A",
             pin="VIN",
             bands=[
-                SpecBand(
+                PartBand(
                     when={"temperature": RangeSpec(low=25, high=25)},
-                    value=0.010,
+                    nominal=0.010,
                 ),
             ],
         )
@@ -145,6 +149,7 @@ class TestDeriveLimit:
             comparator=Comparator.LE,
             limit_high=0.015,
         )
+        assert limit is not None
 
         assert limit.comparator == Comparator.LE
         assert limit.high == 0.015
@@ -156,6 +161,7 @@ class TestDeriveLimit:
             voltage_characteristic,
             conditions={"temperature": 25, "load": 0.1},
         )
+        assert limit is not None
 
         assert limit.spec_ref is not None
         assert "DS-001 Section 7.3" in limit.spec_ref
@@ -169,6 +175,7 @@ class TestDeriveLimit:
             conditions={"temperature": 25, "load": 0.1},
             char_id="output_voltage",
         )
+        assert limit is not None
 
         assert limit.characteristic == "output_voltage"
 
@@ -178,6 +185,7 @@ class TestDeriveLimit:
             voltage_characteristic,
             conditions={"temperature": 25, "load": 0.1},
         )
+        assert limit is not None
 
         assert limit.characteristic is None
 
@@ -189,9 +197,9 @@ class TestDeriveLimit:
             unit="A",
             pin="VIN",
             bands=[
-                SpecBand(
+                PartBand(
                     when={"temperature": RangeSpec(low=25, high=25)},
-                    value=0.5,
+                    nominal=0.5,
                 ),
             ],
         )
@@ -203,6 +211,7 @@ class TestDeriveLimit:
             limit_high=1.0,
             guardband_pct=10.0,
         )
+        assert limit is not None
 
         # LE with 10% guardband: 1.0 - 0.1 = 0.9
         assert limit.high == 0.9
@@ -216,9 +225,9 @@ class TestDeriveLimit:
             unit="V",
             pin="VOUT",
             bands=[
-                SpecBand(
+                PartBand(
                     when={"temperature": RangeSpec(low=25, high=25)},
-                    value=5.0,
+                    nominal=5.0,
                 ),
             ],
         )
@@ -230,35 +239,34 @@ class TestDeriveLimit:
             limit_low=3.0,
             guardband_pct=10.0,
         )
+        assert limit is not None
 
         # GE with 10% guardband: 3.0 + 0.3 = 3.3
         assert limit.low == 3.3
         assert limit.comparator == Comparator.GE
 
-    def test_eq_comparator_no_guardband(self):
-        """Test that EQ comparator ignores guardband."""
+    def test_eq_on_a_nominal_alone_is_refused(self):
+        """A nominal alone cannot judge, so asking with EQ is an error (Y230)."""
         char = PartCharacteristic(
             function=MeasurementFunction.DC_VOLTAGE,
             direction=Direction.OUTPUT,
             unit="V",
             pin="VOUT",
             bands=[
-                SpecBand(
+                PartBand(
                     when={"temperature": RangeSpec(low=25, high=25)},
-                    value=3.3,
+                    nominal=3.3,
                 ),
             ],
         )
 
-        limit = derive_limit(
-            char,
-            conditions={"temperature": 25},
-            comparator=Comparator.EQ,
-            guardband_pct=10.0,
-        )
-
-        assert limit.nominal == 3.3
-        assert limit.comparator == Comparator.EQ
+        with pytest.raises(ValueError, match="states only `nominal`"):
+            derive_limit(
+                char,
+                conditions={"temperature": 25},
+                comparator=Comparator.EQ,
+                guardband_pct=10.0,
+            )
 
 
 class TestGuardbandEdgeCases:
@@ -272,9 +280,9 @@ class TestGuardbandEdgeCases:
             unit="V",
             pin="VOUT",
             bands=[
-                SpecBand(
+                PartBand(
                     when={"temperature": RangeSpec(low=25, high=25)},
-                    value=3.3,
+                    nominal=3.3,
                 ),
             ],
         )
@@ -285,6 +293,7 @@ class TestGuardbandEdgeCases:
             limit_low=3.0,
             limit_high=3.6,
         )
+        assert limit is not None
 
         assert limit.low == 3.0
         assert limit.high == 3.6
@@ -297,9 +306,9 @@ class TestGuardbandEdgeCases:
             unit="V",
             pin="VOUT",
             bands=[
-                SpecBand(
+                PartBand(
                     when={"temperature": RangeSpec(low=25, high=25)},
-                    value=3.5,
+                    nominal=3.5,
                 ),
             ],
         )
@@ -311,6 +320,7 @@ class TestGuardbandEdgeCases:
             limit_high=4.0,
             guardband_pct=50.0,
         )
+        assert limit is not None
 
         # Original range: 1.0, guardband removes 0.25 from each side
         assert limit.low == 3.25

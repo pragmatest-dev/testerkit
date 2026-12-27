@@ -827,9 +827,9 @@ class TestParamsInLimits:
                     pin: TP_VOUT
                     bands:
                       - when: {temperature: {low: 0, high: 50}}
-                        value: 3.3
+                        nominal: 3.3
                       - when: {temperature: {low: 51, high: 100}}
-                        value: 5.0
+                        nominal: 5.0
                 pins:
                   TP_VOUT:
                     designator: TP1

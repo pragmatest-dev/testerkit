@@ -74,6 +74,22 @@ psu:
 
 `validate` can name only the first problem in a file, so repeat it until it ends with `0 failed`. No command changes the files for you. If a message names no replacement, look in the changelog.
 
+## Part files
+
+From 0.8.0, a band of a [part file](../parts/characteristics.md#bands) takes `low`, `high`, `nominal` and `typical`, each copied from the datasheet's column of that name. Change each band by what its number is in the datasheet:
+
+| Before | Now |
+|---|---|
+| `value` that was a target, with `accuracy` or a tolerance in the limit | `nominal` |
+| `value` that was a maximum, checked with `comparator: LE` | `high` |
+| `value` that was a minimum, checked with `comparator: GE` | `low` |
+| `range` | `low` and `high` |
+| `qualifier`, also under `signals` | removed |
+
+**Do not rename a maximum or minimum to `nominal`.** A nominal value alone judges nothing. A limit with `LE`, `LT`, `GE`, `GT` or `EQ` on such a band stops the step with an error.
+
+Check your limits too: a limit that only names a characteristic passed exactly the `value` before. With only `nominal` or `typical` in the band, the reading is now [not judged](../limits/limits.md#unjudged-readings). Instrument files don't change.
+
 ## Editor schemas
 
 Your editor checks the YAML files against schemas, which stay as they were. Until you update them, it can mark a correct new setting as wrong:

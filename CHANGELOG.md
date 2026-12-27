@@ -18,6 +18,17 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `MeasurementsQuery.parametric` no longer fails when `group_by` names a column that is empty for a row, such as `sequence_id` for a run without a sequence: such rows are grouped under `""`.
 - The message for sweep lists of different length that change together names the two, gives their numbers of values and says how to fix it. The message for a name swept in two items of `sweeps:` uses the same words.
 - **Breaking:** a limit with a value that can never be right is refused when it is loaded: `low` above `high`, a negative `tolerance_pct` or `tolerance_abs`, both tolerances together (the second was ignored), `guardband_pct` below 0 (it widened the limit), and `guardband_pct` above 100 on a two-sided window. This covers markers, sequences, profiles, bands and `{param:}` values ([#86](https://github.com/pragmatest-dev/testerkit/issues/86)).
+- **Breaking:** a band in a part file takes `low`, `high`, `nominal` and `typical`, from the
+  datasheet's columns of those names. `value` and `range` are refused in them, and `qualifier`
+  anywhere in a part file. For `value`, write `nominal` if it was a target, and `high` or `low`
+  if it was a maximum or a minimum; for `range`, `low` and `high`. Also refused: `low` / `high`
+  with `accuracy`, a `nominal` outside its own `low` / `high`, and `accuracy` without a numeric
+  `nominal`. `LE`, `LT`, `GE`, `GT` or `EQ` on a band with only `nominal` is an error. **Verdicts change:** `nominal` or `typical` alone no longer judges. Before, a
+  limit that only named such a characteristic passed just the exact `value`, and a band with only a
+  `range` passed every reading; both are now recorded unjudged, or stop the test in a phase that
+  requires limits. `derive_limit` and `context.get_limit` return `None` for such a band.
+  Instrument files are unchanged. See [Upgrade TesterKit](docs/deployment/upgrades.md)
+  ([#89](https://github.com/pragmatest-dev/testerkit/issues/89)).
 - `name: null` under `limits:` records the value without judging it also when no other limit has that name: on a step, at the top of a sequence, in a profile over a step's own limit, and when only the part's characteristic has the name. The row carries no limit from the part either. `testerkit_limits(name=None)` on a test works in a sequence and in `testerkit validate`. The "has no limit" warning also suggests a name written as `null` ([#255](https://github.com/pragmatest-dev/testerkit/issues/255)).
 
 ### Added

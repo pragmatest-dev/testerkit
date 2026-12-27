@@ -667,7 +667,7 @@ def _create_starter_files(path: Path) -> list[str]:
                     "pin": "TP_VOUT",
                     "bands": [
                         {
-                            "value": 3.3,
+                            "nominal": 3.3,
                             "accuracy": {
                                 "pct_reading": 2.0,
                             },

@@ -53,7 +53,8 @@ The function returns a `Limit`, with `low`, `high`, `nominal`, `comparator` and 
 
 - **State the whole limit in the function.** A `unit` or `comparator` beside `callable` is ignored.
 - **With `low`, `high` or `nominal` beside `callable`, the function isn't called.** The stated values are the limit.
-- **A [guardband](guardbands.md) beside `callable` is applied** to the limit the function returns.- **If the function returns `None`, there is no limit,** and the reading is [treated as unjudged](limits.md#unjudged-readings).
+- **A [guardband](guardbands.md) beside `callable` is applied** to the limit the function returns.
+- **If the function returns `None`, there is no limit,** and the reading is [treated as unjudged](limits.md#unjudged-readings).
 
 A misspelled name is found only at the reading, not by `testerkit validate`. The step is errored, and the reading isn't saved:
 

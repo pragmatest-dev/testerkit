@@ -47,7 +47,7 @@ Measurements:
 
 If the limit is still the old one, a place that comes first in the [order](trace-a-limit.md#order-of-places) states it, or the name is misspelled.
 
-After a change in the part, check all steps that link to the characteristic. With `value: 3.35` for `rail_3v3`, the limits at 2 % move to 3.283 to 3.417, and the one in `tight` to 3.3433 to 3.3567. Then change it back.
+After a change in the part, check all steps that link to the characteristic. With `nominal: 3.35` for `rail_3v3`, the limits at 2 % move to 3.283 to 3.417, and the one in `tight` to 3.3433 to 3.3567. Then change it back.
 
 If the phase requires [committed files](../profiles/policies.md#committed-test-files), commit the change before the run.
 

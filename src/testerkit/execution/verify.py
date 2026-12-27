@@ -36,6 +36,7 @@ from testerkit.execution._state import (
     note_asked,
 )
 from testerkit.execution.phase_policy import run_requirement
+from testerkit.execution.sidecar import unjudging_band_note
 from testerkit.execution.step_timeout import StepTimeout
 from testerkit.instruments.lifecycle import IdentityMismatch
 from testerkit.models.bounds import describe_bound
@@ -195,8 +196,9 @@ def _require_limit(run_scope: Any, name: str) -> None:
     raise ConfigError(
         field=name,
         problem=(
-            f"verify({name!r}, ...) has no limit, and phase {phase!r} has {requirement.describe()}"
-        ),
+            f"verify({name!r}, ...) has no limit, and phase {phase!r} has "
+            f"{requirement.describe()}. {unjudging_band_note(name)}"
+        ).rstrip(". "),
         fix=_NO_LIMIT_FIX.format(name=name),
     )
 
@@ -216,6 +218,7 @@ def _record_unjudged(run_scope: Any, name: str, value: Any, unit: str | None) ->
         near = did_you_mean(name, [*limited, *removed])
         state = "is null" if near in removed else "has a limit"
         hint = f"Did you mean {near!r}, which {state} under limits:? " if near else ""
+        hint = unjudging_band_note(name) or hint
         warnings.warn(
             f"verify({name!r}, ...) has no limit, so it was recorded without judging. "
             f"{hint}{_NO_LIMIT_FIX.format(name=name)}",

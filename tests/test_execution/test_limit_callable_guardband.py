@@ -41,7 +41,7 @@ _PART = textwrap.dedent(
         unit: V
         pin: TP_VOUT
         bands:
-          - value: 3.0
+          - nominal: 3.0
             accuracy: {pct_reading: 10}
     pins:
       TP_VOUT:

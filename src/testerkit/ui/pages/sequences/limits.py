@@ -596,7 +596,8 @@ def _from_part(sequence: Sequence, entry: MeasurementLimitConfig, char: str) -> 
             unit = "" if values.get("text") else values.get("unit", "")
             lines.append(f"{part_id}: {numbers} {unit}".rstrip())
         else:
-            lines.append(f"{part_id}: {count_text(len(answers), 'band')}")
+            said = "no limit" if answers == {()} else count_text(len(answers), "band")
+            lines.append(f"{part_id}: {said}")
     return base | {"text": "from the part", "by_part": lines}
 
 

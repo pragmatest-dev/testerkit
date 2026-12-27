@@ -13,7 +13,7 @@ from typing import Any
 from testerkit.config_errors import ConfigError
 from testerkit.models.capability import (
     AccuracySpec,
-    SpecBand,
+    PartBand,
     describe_values,
     describe_when,
     unsupplied_when_name,
@@ -100,12 +100,12 @@ def derive_limit(
     char_id: str | None = None,
     part_id: str | None = None,
     guardband_abs: float = 0.0,
-) -> Limit:
+) -> Limit | None:
     """Derive test limit from characteristic at given conditions.
 
     This function:
     1. Finds the SpecBand matching the given conditions
-    2. Calculates bounds from value ± accuracy (or explicit limits)
+    2. Takes the band's ``low`` / ``high``, or ``nominal`` ± ``accuracy`` (or explicit limits)
     3. Applies guardband to tighten the limits
     4. Sets characteristic for structured traceability
 
@@ -122,7 +122,8 @@ def derive_limit(
         part_id: Optional part id (its file name), named in a band-gap error.
 
     Returns:
-        A Limit object with derived low/high bounds and characteristic.
+        A Limit object with derived low/high bounds and characteristic, or ``None`` when the
+        band gives nothing to judge by (a ``typical``, or a ``nominal`` without an accuracy).
 
     Raises:
         ConfigError: If no SpecBand holds the given conditions.
@@ -134,15 +135,18 @@ def derive_limit(
     if band is None:
         raise band_gap_error(char, params, char_id=char_id, part_id=part_id)
 
-    # Calculate spec bounds from SpecBand
-    spec_low, spec_high = _calculate_bounds(band, comparator, limit_low, limit_high)
+    spec_low, spec_high = _calculate_bounds(
+        band, comparator, limit_low, limit_high, char_id=char_id
+    )
+    if spec_low is None and spec_high is None:
+        return None
 
     # Apply guardband (tighten limits)
     final_low, final_high = _apply_guardband(spec_low, spec_high, guardband_pct, guardband_abs)
 
     spec_ref = _build_spec_ref(char, params)
 
-    nominal = float(band.value) if isinstance(band.value, (int, float)) else None
+    nominal = float(band.nominal) if isinstance(band.nominal, (int, float)) else None
 
     return Limit(
         low=final_low,
@@ -156,34 +160,59 @@ def derive_limit(
 
 
 def _calculate_bounds(
-    band: SpecBand,
+    band: PartBand,
     comparator: Comparator,
     limit_low: float | None,
     limit_high: float | None,
+    *,
+    char_id: str | None = None,
 ) -> tuple[float | None, float | None]:
-    """Calculate spec bounds from a SpecBand.
+    """Calculate spec bounds from a PartBand.
 
     Priority:
     1. Explicit limit_low/limit_high overrides
-    2. SpecBand.value ± SpecBand.accuracy (via total_uncertainty)
-    3. SpecBand.value alone (exact match)
+    2. PartBand.low / PartBand.high
+    3. PartBand.nominal ± PartBand.accuracy (via total_uncertainty)
 
-    A single-sided comparator keeps its own edge of that window: the top edge for LE / LT,
-    the bottom edge for GE / GT. A band with no accuracy has a window of one point, the value.
+    A single-sided comparator keeps its own edge: the top edge for LE / LT, the bottom edge
+    for GE / GT. ``typical``, and a ``nominal`` without an accuracy, give no bounds (Y291);
+    LE / LT / GE / GT / EQ on such a ``nominal`` is an error (Y230).
+
+    Raises:
+        ConfigError: the comparator has nothing to read in the band.
     """
     # Explicit limits take precedence
     if limit_low is not None or limit_high is not None:
         return limit_low, limit_high
 
-    if band.value is None or not isinstance(band.value, (int, float)):
+    named = f"characteristic {char_id!r}" if char_id else "the characteristic"
+    if band.low is not None or band.high is not None:
+        low, high = band.low, band.high
+        own = None
+    elif band.accuracy is not None and isinstance(band.nominal, (int, float)):
+        low, high = tolerance_window(band.nominal, band.accuracy)
+        own = None
+    else:
+        one_end = (Comparator.LE, Comparator.LT, Comparator.GE, Comparator.GT, Comparator.EQ)
+        if comparator in one_end and band.nominal is not None:
+            raise ConfigError(
+                problem=f"comparator {comparator.value} has nothing to judge by: the band of "
+                f"{named} states only `nominal`",
+                fix="write a maximum or minimum as `high` or `low`; else give the limit a "
+                "tolerance, or the band an `accuracy`",
+            )
         return None, None
 
-    low, high = tolerance_window(band.value, band.accuracy)
-
     if comparator in (Comparator.LE, Comparator.LT):
-        return None, high
-    if comparator in (Comparator.GE, Comparator.GT):
-        return low, None
+        low, own = None, "high"
+    elif comparator in (Comparator.GE, Comparator.GT):
+        high, own = None, "low"
+    if own is not None and low is None and high is None:
+        raise ConfigError(
+            problem=f"comparator {comparator.value} reads `{own}`, which the band of "
+            f"{named} does not state",
+            fix=f"give the band a `{own}:`, or use another comparator",
+        )
     return low, high
 
 

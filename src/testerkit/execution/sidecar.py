@@ -17,6 +17,8 @@ from typing import Any
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution._state import (
+    get_active_characteristic,
+    get_active_limits,
     get_active_part_context,
     get_active_vector_params,
     get_current_context,
@@ -152,15 +154,15 @@ def _tolerance_limit(
     band = char.get_spec_at(dict(params))
     if band is None:
         raise band_gap_error(char, dict(params), char_id=char_id, part_id=spec_ctx.part.id)
-    if not isinstance(band.value, (int, float)):
+    if not isinstance(band.nominal, (int, float)):
         raise ConfigError(
-            problem=f"the spec band of characteristic {char_id!r} states no numeric `value`, "
+            problem=f"the spec band of characteristic {char_id!r} states no numeric `nominal`, "
             "so a tolerance has nothing to apply to",
-            fix="give the band a `value:`, or state `nominal` on the limit",
+            fix="give the band a `nominal:`, or state `nominal` on the limit",
         )
     return _window_limit(
         cfg,
-        float(band.value),
+        float(band.nominal),
         unit=cfg.unit or char.unit or "",
         characteristic=char_id,
         spec_ref=char_id,
@@ -180,6 +182,29 @@ def resolve_characteristic_limit(
         return None
     _check_conditions(spec_ctx, name, params)
     return spec_ctx.get_limit(name, **dict(params))
+
+
+def unjudging_band_note(name: str) -> str:
+    """A sentence for a measurement whose part band states only ``nominal`` or ``typical``;
+    empty when that is not why it has no limit."""
+    spec_ctx = get_active_part_context()
+    if spec_ctx is None:
+        return ""
+    cfg = get_active_limits().get(name)
+    char_id = name if cfg is None else _named_characteristic(cfg, get_active_characteristic())
+    char = spec_ctx.part.characteristics.get(char_id or "")
+    band = char.get_spec_at(dict(get_active_vector_params())) if char else None
+    if band is None or not (band.low is None and band.high is None and band.accuracy is None):
+        return ""
+    states = " and ".join(
+        f"`{key}`" for key in ("nominal", "typical") if getattr(band, key) is not None
+    )
+    if not states:
+        return ""
+    return (
+        f"The band of characteristic {char_id!r} states only {states}, which judges nothing "
+        "without a tolerance or an accuracy. "
+    )
 
 
 def _inherit(parent: MeasurementLimitConfig, row: MeasurementLimitConfig) -> MeasurementLimitConfig:

@@ -119,7 +119,7 @@ def test_context_part_resolves_when_loaded(pytester: pytest.Pytester) -> None:
                 unit: V
                 pin: TP1
                 bands:
-                  - value: 3.3
+                  - nominal: 3.3
             pins:
               TP1:
                 designator: TP1

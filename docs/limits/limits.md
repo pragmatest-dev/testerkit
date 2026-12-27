@@ -98,7 +98,7 @@ This holds in a marker, a sequence, a profile and a [band](bands.md). A value re
 
 ## Unjudged readings
 
-**No limit.** When `verify` finds no limit for the name, the [phase](../profiles/phases.md), the stage of testing the product is in, decides, so the test code stays the same for a phase that has no limits yet. In `development`, the default, the reading is saved as `done`, with a warning. A phase that [requires limits](../profiles/policies.md) stops the test with an error.
+**No limit.** When `verify` finds no limit for the name, the [phase](../profiles/phases.md), the stage of testing the product is in, decides, so the test code stays the same for a phase that has no limits yet. In `development`, the default, the reading is saved as `done`, with a warning. A phase that [requires limits](../profiles/policies.md) stops the test with an error. A link to a band of the part that states only `typical`, or `nominal` without `accuracy`, [is no limit too](spec-limits.md#computed-limit).
 
 **`null`.** `null` under `limits` means "record this reading and don't judge it", in every phase. It removes a limit stated elsewhere, also the [part's](spec-limits.md):
 

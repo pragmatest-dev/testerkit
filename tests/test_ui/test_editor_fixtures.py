@@ -55,14 +55,14 @@ pins:
   VAUX: {designator: J2}
   GND: {designator: J3, type: ground}
 characteristics:
-  rail: {function: dc_voltage, direction: output, unit: V, pin: VOUT, bands: [{value: 3.3}]}
+  rail: {function: dc_voltage, direction: output, unit: V, pin: VOUT, bands: [{nominal: 3.3}]}
   aux:
     function: dc_voltage
     direction: output
     unit: V
     pin: VAUX
     signals: {voltage: {range: {low: 0, high: 500, unit: V}}}
-    bands: [{value: 3}]
+    bands: [{nominal: 3}]
 """,
     "fixtures/jig.yaml": """\
 name: Jig

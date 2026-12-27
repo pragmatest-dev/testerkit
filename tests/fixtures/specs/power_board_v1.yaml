@@ -14,19 +14,19 @@ characteristics:
     - when:
         temperature: 25
         load: 0.5
-      value: 5.0
+      nominal: 5.0
       accuracy:
         pct_reading: 5.0
     - when:
         temperature: -40
         load: 0.5
-      value: 5.0
+      nominal: 5.0
       accuracy:
         pct_reading: 7.0
     - when:
         temperature: 85
         load: 0.5
-      value: 5.0
+      nominal: 5.0
       accuracy:
         pct_reading: 6.0
   rail_3v3_output:
@@ -40,28 +40,28 @@ characteristics:
         temperature: 25
         load: 0.1
         input_voltage: 5.0
-      value: 3.3
+      nominal: 3.3
       accuracy:
         pct_reading: 3.0
     - when:
         temperature: 25
         load: 1.0
         input_voltage: 5.0
-      value: 3.3
+      nominal: 3.3
       accuracy:
         pct_reading: 4.0
     - when:
         temperature: -40
         load: 0.5
         input_voltage: 4.5
-      value: 3.3
+      nominal: 3.3
       accuracy:
         pct_reading: 5.0
     - when:
         temperature: 85
         load: 1.0
         input_voltage: 5.5
-      value: 3.3
+      nominal: 3.3
       accuracy:
         pct_reading: 6.0
   quiescent_current:
@@ -74,11 +74,11 @@ characteristics:
     - when:
         temperature: 25
         load: 0
-      value: 0.01
+      nominal: 0.01
     - when:
         temperature: 85
         load: 0
-      value: 0.015
+      nominal: 0.015
   efficiency:
     function: dc_power
     direction: output
@@ -91,11 +91,11 @@ characteristics:
     - when:
         temperature: 25
         load: 0.5
-      value: 85
+      nominal: 85
     - when:
         temperature: 25
         load: 1.0
-      value: 80
+      nominal: 80
 pins:
   VIN:
     designator: J1.1

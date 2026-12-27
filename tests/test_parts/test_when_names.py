@@ -32,7 +32,7 @@ def _char(*rows: dict) -> PartCharacteristic:
 
 
 def _row(when: dict, value: float = 3.3) -> dict:
-    return {"when": when, "value": value}
+    return {"when": when, "nominal": value}
 
 
 def _limit(*rows: dict) -> MeasurementLimitConfig:
@@ -46,7 +46,7 @@ _MIN_MAX = {"temperature": {"min": 0, "max": 25}}
     "build",
     [
         lambda: SpecBand.model_validate({"when": _MIN_MAX}),
-        lambda: _char({"when": _MIN_MAX, "value": 1}),
+        lambda: _char({"when": _MIN_MAX, "nominal": 1}),
         lambda: _limit({"when": _MIN_MAX, "low": 1, "high": 2}),
     ],
     ids=["spec-band", "part-characteristic", "limit-band"],
@@ -68,8 +68,8 @@ def test_a_bad_key_in_a_when_bound_is_one_error_not_a_union_dump() -> None:
 
 def test_any_when_name_loads_and_a_bound_unit_converts() -> None:
     char = _char(
-        {"when": {"rail_state": {"low": 1, "high": 5, "unit": "mV"}}, "value": 1},
-        {"when": {"rail_state": {"low": 10, "high": 20}}, "value": 2},
+        {"when": {"rail_state": {"low": 1, "high": 5, "unit": "mV"}}, "nominal": 1},
+        {"when": {"rail_state": {"low": 10, "high": 20}}, "nominal": 2},
     )
     assert select_band(char.bands, {"rail_state": 0.003}) is char.bands[0]
     assert select_band(char.bands, {"rail_state": 3}) is None
@@ -137,6 +137,6 @@ def test_a_near_miss_of_a_project_name_gives_one_warning_and_loads(
     (tmp_path / "testerkit.yaml").write_text("name: p\ndimensions:\n  temperature: {}\n")
     use_project_root(tmp_path)
     with pytest.warns(ConfigWarning, match="close to the project name") as record:
-        char = _char({"when": {"tempurature": 25}, "value": 1})
+        char = _char({"when": {"tempurature": 25}, "nominal": 1})
     assert len(record) == 1
     assert list(char.bands[0].when) == ["tempurature"]

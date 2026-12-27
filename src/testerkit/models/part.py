@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, computed_field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.config_errors import ConfigError
-from testerkit.models.capability import Capability, SpecBand, select_band
+from testerkit.models.capability import Capability, PartBand, select_band
 from testerkit.utils.ranges import expand_range
 
 _PIN_KEY_REPLACEMENTS = {"name": "designator", "role": "type"}
@@ -178,7 +178,7 @@ class PartCharacteristic(Capability):
             - conditions:
                 temperature: {low: 25, high: 25, unit: degC}
                 load: {low: 0.1, high: 0.1, unit: A}
-              value: 3.3
+              nominal: 3.3
               accuracy: {pct_reading: 3.0}
     """
 
@@ -210,6 +210,13 @@ class PartCharacteristic(Capability):
         ),
     )
 
+    bands: list[PartBand] = Field(  # pyright: ignore[reportIncompatibleVariableOverride]
+        default_factory=list,
+        description=(
+            "Limits, targets and accuracy, each for its conditions; a part's limits come from here."
+        ),
+    )
+
     @computed_field
     @property
     def resolved_pins(self) -> list[str]:
@@ -226,6 +233,32 @@ class PartCharacteristic(Capability):
         if self.pins:
             return expand_range(self.pins)
         return []
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_qualifier(cls, data: Any) -> Any:
+        """A part file has no ``qualifier``, under ``signals`` and the other sections too (Y291)."""
+        if not isinstance(data, dict):
+            return data
+        for section in ("signals", "conditions", "controls", "attributes"):
+            entries = data.get(section)
+            for name, entry in entries.items() if isinstance(entries, dict) else ():
+                if not isinstance(entry, dict):
+                    continue
+                bands = entry.get("bands")
+                held = [(f"{section}.{name}", entry)] + [
+                    (f"{section}.{name}.bands.{i}", band)
+                    for i, band in enumerate(bands if isinstance(bands, list) else [])
+                ]
+                for where, found in held:
+                    if isinstance(found, dict) and "qualifier" in found:
+                        raise ConfigError(
+                            field=f"{where}.qualifier",
+                            problem="`qualifier` is not a key in a part file",
+                            fix="remove it; in a band, `low`, `high`, `nominal` and "
+                            "`typical` say which value it is",
+                        )
+        return data
 
     @model_validator(mode="before")
     @classmethod
@@ -268,15 +301,15 @@ class PartCharacteristic(Capability):
             )
         return self
 
-    def get_spec_at(self, params: dict[str, float | str | bool]) -> SpecBand | None:
-        """Find the SpecBand matching the given operating point.
+    def get_spec_at(self, params: dict[str, float | str | bool]) -> PartBand | None:
+        """Find the PartBand matching the given operating point.
 
         Args:
             params: Dictionary of condition parameters (e.g., {"temperature": 25}).
                 Each value is checked against the RangeSpec in the band's ``when`` clause.
 
         Returns:
-            The innermost SpecBand whose ``when`` holds for *params*, or None if no band does.
+            The innermost PartBand whose ``when`` holds for *params*, or None if no band does.
         """
         return select_band(self.bands, params)
 
@@ -303,7 +336,7 @@ class PartDefinition(BaseModel):
             unit: V
             pin: VOUT
             bands:
-              - value: 3.3
+              - nominal: 3.3
                 accuracy: {pct_reading: 3.0}
     """
 

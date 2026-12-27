@@ -21,7 +21,7 @@ characteristics:
     unit: V
     pins: [VOUT]
     bands:
-      - value: 3.3
+      - nominal: 3.3
         accuracy: {pct_reading: 2}
 ```
 
@@ -40,7 +40,7 @@ characteristics:
     unit: V
     pins: [VOUT]
     bands:
-      - value: 3.0
+      - nominal: 3.0
         accuracy: {pct_reading: 2}
 ```
 

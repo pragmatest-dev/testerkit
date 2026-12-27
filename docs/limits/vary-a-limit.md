@@ -136,12 +136,12 @@ characteristics:
     pin: TP_VOUT
     bands:
       - when: {temperature: {high: 50}}
-        value: 0.05
+        high: 0.05
       - when: {temperature: {low: 50, high: 85, comparator: GTLE}}
-        value: 0.08
+        high: 0.08
 ```
 
-A band of a part has a `value` instead of `low` and `high`. The step says how to use it: `LE`, at most.
+The datasheet gives a maximum here, so each band states `high`. `LE`, at most, says in the step which end is checked.
 
 ```yaml
 # sequences/ripple.yaml
@@ -155,8 +155,6 @@ steps:
 ```
 
 The run prints the same limits as before. TesterKit uses the project's only part without being told.
-
-**Keep the `limits` entry on the step.** Without it, the reading has to equal the `value` exactly, and both readings fail.
 
 ## Coverage check
 

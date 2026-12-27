@@ -79,7 +79,7 @@ class TestLoadPartWiring:
             pin: TP
             bands:
               - when: {load: {linear: {start: 0.1, stop: 0.8, count: 4}}}
-                value: 3.3
+                nominal: 3.3
                 accuracy: {pct_reading: 2.0}
         """
         path = _write(tmp_path / "demo.yaml", yaml_src)
