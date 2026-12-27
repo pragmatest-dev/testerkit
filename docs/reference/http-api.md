@@ -595,8 +595,8 @@ Top failure modes.
 | <a id="get-apimetricspareto-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricspareto-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricspareto-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
-| <a id="get-apimetricspareto-since"></a>`since` | query | string |  |  | First day or time of the period, as an ISO 8601 date or time in UTC. |
-| <a id="get-apimetricspareto-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as an ISO 8601 date or time in UTC. |
+| <a id="get-apimetricspareto-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
+| <a id="get-apimetricspareto-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="top_n"></a>`top_n` | query | integer | `10` |  | How many of the most frequent failures are listed. |
 
 Returns: an object with `data`.
@@ -612,8 +612,8 @@ Process performance.
 | <a id="get-apimetricsppk-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricsppk-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricsppk-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
-| <a id="get-apimetricsppk-since"></a>`since` | query | string |  |  | First day or time of the period, as an ISO 8601 date or time in UTC. |
-| <a id="get-apimetricsppk-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as an ISO 8601 date or time in UTC. |
+| <a id="get-apimetricsppk-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
+| <a id="get-apimetricsppk-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="min_samples"></a>`min_samples` | query | integer | `10` |  | How many readings a measurement must have to be listed. |
 
 Returns: an object with `data`.
@@ -629,8 +629,8 @@ Retest rates.
 | <a id="get-apimetricsretest-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricsretest-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricsretest-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
-| <a id="get-apimetricsretest-since"></a>`since` | query | string |  |  | First day or time of the period, as an ISO 8601 date or time in UTC. |
-| <a id="get-apimetricsretest-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as an ISO 8601 date or time in UTC. |
+| <a id="get-apimetricsretest-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
+| <a id="get-apimetricsretest-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="period"></a>`period` | query | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
 
 Returns: an object with `data`.
@@ -659,8 +659,8 @@ Yield summary — FPY, final yield, RTY, DPMO, DPPM per (part, station, phase, p
 | <a id="get-apimetricssummary-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricssummary-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricssummary-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
-| <a id="get-apimetricssummary-since"></a>`since` | query | string |  |  | First day or time of the period, as an ISO 8601 date or time in UTC. |
-| <a id="get-apimetricssummary-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as an ISO 8601 date or time in UTC. |
+| <a id="get-apimetricssummary-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
+| <a id="get-apimetricssummary-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricssummary-period"></a>`period` | query | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
 
 Returns: an object with `data`.
@@ -676,8 +676,8 @@ Time lost to failures/errors.
 | <a id="get-apimetricstime-loss-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricstime-loss-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricstime-loss-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
-| <a id="get-apimetricstime-loss-since"></a>`since` | query | string |  |  | First day or time of the period, as an ISO 8601 date or time in UTC. |
-| <a id="get-apimetricstime-loss-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as an ISO 8601 date or time in UTC. |
+| <a id="get-apimetricstime-loss-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
+| <a id="get-apimetricstime-loss-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricstime-loss-period"></a>`period` | query | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
 
 Returns: an object with `data`.
@@ -693,8 +693,8 @@ Yield trend.
 | <a id="get-apimetricstrend-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricstrend-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricstrend-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
-| <a id="get-apimetricstrend-since"></a>`since` | query | string |  |  | First day or time of the period, as an ISO 8601 date or time in UTC. |
-| <a id="get-apimetricstrend-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as an ISO 8601 date or time in UTC. |
+| <a id="get-apimetricstrend-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
+| <a id="get-apimetricstrend-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricstrend-period"></a>`period` | query | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
 
 Returns: an object with `data`.

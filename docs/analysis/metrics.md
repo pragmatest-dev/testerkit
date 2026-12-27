@@ -41,15 +41,13 @@ Every command takes these options. They compare with what the run saved, not wit
 | `--station-hostname` | the name of the station's computer; `*` and `?` are wildcards |
 | `--uut-lot-number` | the lot, written exactly |
 | `--profile-id` | the [profile](../profiles/profiles.md) the run used |
-| `--since`, `--until` | the days on which runs started, both included |
+| `--since`, `--until` | the runs that started from, and up to, a time |
 
 Wildcards don't work in `pareto` by part or by step.
 
-`--period` sets the length of time in one row of `summary`, `trend`, `retest` and `time-loss`: `day`, the default, `week` or `month`. A week starts on Monday. **With `week` or `month`, give the first day of one as `--since`.** A week that began before `--since` is left out completely, and one that began by `--until` is counted completely.
+**`--since` and `--until` take a date, a date with a time, or how long ago,** such as `4h` or `7d`. Dates and times are read in this computer's time zone, or as UTC with `--utc`. They select the same runs as in `testerkit runs`, with one exception: `--until 2026-12-25`, a date alone, includes the runs of that day. `testerkit runs` leaves them out.
 
-**Only whole days are compared.** The day is the station's local date when the run started. `--since 4h` doesn't mean the last four hours.
-
-**Add `--utc` when you give a date.** The date is then used as you typed it. Without it, the date is first converted from your time zone to UTC, and in a zone east of UTC the range starts and ends a day early.
+`--period` sets the length of time in one row of `summary`, `trend`, `retest` and `time-loss`: `day`, the default, `week` or `month`. A week starts on Monday. A row's day, week or month is that of the station's local date when the run started. A week or month that `--since` or `--until` cuts holds only the runs inside.
 
 ## Counted runs
 
@@ -82,7 +80,7 @@ A unit is a part number and a serial number together. A run without a serial num
 
 - **[Metrics screen](../operator-ui/metrics.md):** it opens with the last 30 days, while the commands use all days. Its Phase filter lists only `all`, `development`, `validation`, `characterization` and `production`. For another phase, use the command.
 - **Command line:** `summary`, `trend`, `retest` and `time-loss` print a row for each part, station, phase and period. `--json` has the columns that the tables leave out.
-- **[HTTP API](../reference/http-api.md):** `GET /api/metrics/summary` and the other command names.
+- **[HTTP API](../reference/http-api.md):** `GET /api/metrics/summary` and the other command names. Here, in the MCP tool and on the screen, a date in `since` or `until` is the station's day, itself included.
 - **[MCP tools](../reference/mcp-tools.md), for AI agents:** `testerkit_metrics`.
 
 ## Related pages

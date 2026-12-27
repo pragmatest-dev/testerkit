@@ -429,10 +429,31 @@ async def metrics_page(
         handler refreshes the URL, the chip and the tab)."""
         phase_filter.value = _include_development()
 
+    # One load at a time per page. What is asked for while one runs is done in one more pass.
+    loads = {"running": False, "wanted": False, "read_again": False}
+
+    async def _load(*, read_again: bool) -> None:
+        loads["wanted"] = True
+        loads["read_again"] = loads["read_again"] or read_again
+        if loads["running"]:
+            return
+        loads["running"] = True
+        try:
+            while loads["wanted"]:
+                loads["wanted"] = False
+                if loads["read_again"]:
+                    loads["read_again"] = False
+                    loaded_tabs.clear()
+                    day_label_cache["key"] = None
+                    await _update_development_chip()
+                await _load_active_tab()
+        finally:
+            loads["running"] = False
+
     async def _do_refresh() -> None:
         update_url()
-        await _update_development_chip()
-        await _load_active_tab()
+        # Read again, also with unchanged filters (the Refresh button, a finished run).
+        await _load(read_again=True)
 
     # Event handlers — async def so NiceGUI preserves client/slot context.
     # Passing lambda-returning-coroutine to on_change causes NiceGUI to
@@ -445,11 +466,11 @@ async def metrics_page(
     async def _on_tab_change(_: Any) -> None:
         update_url()
         _apply_development_banner()
-        await _load_active_tab()
+        await _load(read_again=False)
 
     async def _first_load() -> None:
         await _update_development_chip()
-        await _load_active_tab()
+        await _load(read_again=False)
 
     # ---------------------------------------------------------------------------
     # Build chrome. Container variables are assigned here; closures above
@@ -611,10 +632,11 @@ async def metrics_page(
     drawn_at = datetime.now(UTC)  # before the first load, for the subscribe below
     ui.timer(0.0, _first_load, once=True)
 
-    # Live updates: only run.ended matters — aggregations are over completed runs.
+    # Live updates: ``run.materialized`` says the index holds a finished run. ``run.ended`` comes
+    # before that, so a reload on it can miss the run.
     try:
         event_store = EventStore.get_shared(resolve_data_dir())
-        subscribe_with_refresh(event_store, ["run.ended"], _do_refresh, drawn_at=drawn_at)
+        subscribe_with_refresh(event_store, ["run.materialized"], _do_refresh, drawn_at=drawn_at)
     except (ConfigError, FlightQueryError, OSError, RuntimeError) as exc:
         logger.warning("Live updates unavailable: %s", exc)
 
@@ -916,23 +938,32 @@ def _safe_metric_query(
         return []
 
 
+def _local_midnight(day: str, *, days_later: int = 0) -> datetime:
+    """The instant ``day`` (``YYYY-MM-DD``) starts in this computer's time zone, in UTC."""
+    start = datetime.fromisoformat(day) + timedelta(days=days_later)
+    return start.astimezone(UTC)  # a naive time is read as local time
+
+
 def _compute_instrument_utilization(
     data_dir: str,
     since: str | None,
     until: str | None,
 ) -> list[dict]:
-    """Pair connect/disconnect events into per-instrument utilization rows."""
+    """Pair connect/disconnect events into per-instrument utilization rows.
+
+    ``since`` and ``until`` are days of this computer's time zone, both included: a connection
+    still open when ``until``'s day ends counts up to then.
+    """
     from datetime import datetime as _dt
 
     base = resolve_data_dir(data_dir)
     if not (base / "events").exists():
         return []
-    since_dt = _dt.fromisoformat(since).replace(tzinfo=UTC) if since else None
+    since_dt = _local_midnight(since) if since else None
+    until_end = _local_midnight(until, days_later=1) if until else None
     store = EventStore.get_shared(base)
     connects = store.events(event_type="fixture.instrument_connected", since=since_dt)
     disconnects = store.events(event_type="fixture.instrument_disconnected", since=since_dt)
-
-    until_dt = _dt.fromisoformat(until).replace(tzinfo=UTC) if until else None
 
     disconnect_idx: dict[tuple[str, str], list[_dt]] = {}
     for ev in disconnects:
@@ -945,10 +976,12 @@ def _compute_instrument_utilization(
         if isinstance(ts, _dt):
             disconnect_idx.setdefault(key, []).append(ts)
 
-    accum: dict[tuple[str, str], dict[str, Any]] = {}
+    # One connection can be reported more than once (when it connects, and again as a run
+    # starts): reports that end at the same disconnect are one, from the earliest of them.
+    started: dict[tuple[str, str, str, _dt | None], _dt] = {}
     for ev in connects:
         if not ev.get("connected"):
-            continue  # the run-start declaration, not a real connect
+            continue  # named for the run but not connected
         role = str(ev.get("role") or ev.get("instrument_role") or "")
         resource = str(ev.get("resource_name") or "")
         sid = str(ev.get("session_id") or "")
@@ -958,9 +991,16 @@ def _compute_instrument_utilization(
         if not isinstance(ts, _dt):
             continue
         matches = disconnect_idx.get((sid, role)) or []
-        end = next((d for d in matches if d > ts), None)
-        if end is None:
-            end = until_dt or _dt.now(tz=UTC)
+        connection = (sid, role, resource, min((d for d in matches if d > ts), default=None))
+        started[connection] = min(ts, started.get(connection, ts))
+
+    accum: dict[tuple[str, str], dict[str, Any]] = {}
+    for (sid, role, resource, end), ts in started.items():
+        if until_end is not None and ts >= until_end:
+            continue
+        end = end or _dt.now(tz=UTC)
+        if until_end is not None:
+            end = min(end, until_end)
         duration = max(0.0, (end - ts).total_seconds())
         key = (role, resource)
         bucket = accum.setdefault(
@@ -1450,7 +1490,8 @@ def _render_assets_body(container: Any, pairs: list[dict[str, Any]]) -> None:
             container,
             "Asset utilization",
             "No instrument lifecycle events recorded in the selected window. "
-            "On this tab Since and Until are UTC dates. "
+            "On this tab Since and Until are days in the time zone of the computer that serves "
+            "this page. "
             "Pages that drive instruments emit ``InstrumentConnected`` / "
             "``InstrumentDisconnected`` events automatically.",
         )
@@ -1461,7 +1502,8 @@ def _render_assets_body(container: Any, pairs: list[dict[str, Any]]) -> None:
             ui.label("Asset utilization").classes("font-semibold")
             ui.label(
                 "Instrument time-connected over the selected window. "
-                "On this tab Since and Until are UTC dates. "
+                "On this tab Since and Until are days in the time zone of the computer that serves "
+                "this page. "
                 "Filters Phase / Part / Station / Lot don't apply here — "
                 "instruments are keyed by role + resource name, not by run context."
             ).classes("text-xs text-slate-500")
