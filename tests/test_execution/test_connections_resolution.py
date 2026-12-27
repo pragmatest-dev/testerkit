@@ -244,8 +244,8 @@ def test_multi_pin_characteristic_iterates_all_connections(pytester: pytest.Pyte
     result.assert_outcomes(passed=1)
 
 
-def test_unconsumed_connections_iterator_fails_loudly(pytester: pytest.Pytester) -> None:
-    """Declaring connections but skipping ``ctx.connections`` iteration → test fails."""
+def test_unused_listed_connections_warn(pytester: pytest.Pytester) -> None:
+    """A listed connection the test never uses → a warning, the outcome unchanged."""
     pytester.makeini(_INI)
     _write_part(pytester)
     _write_fixture(pytester)
@@ -254,7 +254,7 @@ def test_unconsumed_connections_iterator_fails_loudly(pytester: pytest.Pytester)
         test_seq=textwrap.dedent(
             """
             def test_rail(verify):
-                pass  # connections declared but ctx.connections not iterated
+                pass  # connections declared but never used
             """
         )
     )
@@ -271,17 +271,20 @@ def test_unconsumed_connections_iterator_fails_loudly(pytester: pytest.Pytester)
         ),
     )
     result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
-    result.assert_outcomes(passed=1, errors=1)
+    result.assert_outcomes(passed=1)
+    result.stdout.fnmatch_lines(
+        ["*The step lists connections: [[]vout_measure], but the test used none*"]
+    )
 
 
-def test_no_markers_ctx_connections_is_none(pytester: pytest.Pytester) -> None:
-    """Without spec/connections markers, ``ctx.connections`` stays ``None``; test runs normally."""
+def test_no_markers_ctx_connections_is_empty(pytester: pytest.Pytester) -> None:
+    """Without spec/connections markers, a loop visits nothing; test runs normally."""
     pytester.makeini(_INI)
     pytester.makepyfile(
         test_seq=textwrap.dedent(
             """
             def test_rail(context, verify):
-                assert context.connections is None
+                assert len(context.connections) == 0
                 verify("v_rail", 3.30)
             """
         )

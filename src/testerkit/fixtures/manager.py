@@ -4,17 +4,16 @@ The FixtureManager provides runtime resolution from UUT pin names to
 instrument instances. This enables UUT-centric test code:
 
     def test_output_voltage(pins):
-        pins["VIN"].set_voltage(5.0)
-        pins["VIN"].enable_output()
-        assert pins["VOUT"].measure_voltage() > 3.0
+        vout = pins["VOUT"]
+        assert vout.instrument.measure_voltage(vout.instrument_channel) > 3.0
 
 Resolution Flow:
     pins["VOUT"]
         → PinAccessor.__getitem__("VOUT")
-        → FixtureManager.get_instrument_for_connection("VOUT")
-        → FixtureConnection: instrument="dmm_main", channel="1"
+        → Connection: instrument_role="dmm_main", instrument_channel="1"
+    .instrument
+        → connection_instrument(...)
         → instruments["dmm_main"] (actual DMM instance)
-        → .measure_voltage() on the DMM
 """
 
 from __future__ import annotations
@@ -23,7 +22,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from testerkit.config_errors import ConfigError
+from testerkit.execution._state import mark_connection_used
+from testerkit.execution.connections import Connection
 from testerkit.instruments.base import Instrument
+from testerkit.instruments.proxy import wired
 from testerkit.models.test_config import FixtureConnection, FixtureDefinition
 
 
@@ -91,8 +93,8 @@ class FixtureManager:
             raise ConfigError(
                 field=f"fixture {self.fixture_config.id!r}",
                 problem=f"{noun} `{key}` is served by more than one connection ({listed})",
-                fix="reach it by connection name, or add `function:` so each pin and "
-                "function has one connection",
+                fix="use the one you mean by name: "
+                + " or ".join(f'connections["{name}"]' for name in names),
             )
         return names[0]
 
@@ -266,37 +268,39 @@ class FixtureManager:
         self, connection_name: str, connection: FixtureConnection
     ) -> Instrument:
         """Resolve a fixture connection to its instrument, wrapping if routed."""
-        if connection.instrument_role not in self.instruments:
-            raise KeyError(
-                f"Instrument '{connection.instrument_role}' for connection "
-                f"'{connection_name}' not found"
-            )
-        inst = self.instruments[connection.instrument_role]
-        return self._maybe_wrap_routed(inst, connection_name, connection)
+        return self.instrument_of(connection)
 
-    def _maybe_wrap_routed(
-        self,
-        inst: Any,
-        connection_name: str,
-        connection: FixtureConnection,
-    ) -> Instrument:
-        """Wrap instrument in RoutedProxy if the connection has a switch route."""
-        if connection.route is not None and self._route_manager is not None:
-            from testerkit.instruments.routed_proxy import RoutedProxy
+    def instrument_of(self, connection: FixtureConnection) -> Instrument:
+        """The instrument of *connection* (see :func:`connection_instrument`)."""
+        return connection_instrument(connection, self.instruments, self._route_manager)
 
-            return RoutedProxy(inst, connection_name, self._route_manager)  # type: ignore[return-value]
-        return inst
+
+def connection_instrument(
+    connection: FixtureConnection, instruments: Mapping[str, Any], route_manager: Any = None
+) -> Any:
+    """The instrument *connection* leads to, as a test gets it.
+
+    It knows the wired channel, to warn when a driver call uses another, and a connection with
+    a switch route is wrapped so that the route closes at the first use.
+    """
+    if connection.instrument_role not in instruments:
+        raise KeyError(
+            f"Instrument '{connection.instrument_role}' for connection "
+            f"'{connection.name}' not found"
+        )
+    inst = wired(instruments[connection.instrument_role], connection)
+    if connection.route is not None and route_manager is not None:
+        from testerkit.instruments.routed_proxy import RoutedProxy
+
+        return RoutedProxy(inst, connection.name, route_manager)
+    return inst
 
 
 class PinAccessor:
-    """Dictionary-like accessor for UUT-centric test code.
+    """Dictionary-like accessor of connections by UUT pin.
 
-    Provides syntactic sugar for accessing instruments via UUT pin names:
-
-        pins["VOUT"].measure_voltage()
-        pins["VIN"].set_voltage(5.0)
-
-    The accessor resolves pin names to instruments at access time.
+    vout = pins["VOUT"]
+    vout.instrument.measure_dc_voltage(vout.instrument_channel)
     """
 
     def __init__(self, manager: FixtureManager):
@@ -307,16 +311,19 @@ class PinAccessor:
         """
         self._manager = manager
 
-    def __getitem__(self, pin_name: str) -> Instrument:
-        """Get instrument for a UUT pin.
+    def __getitem__(self, pin_name: str) -> Connection:
+        """The connection at a UUT pin.
 
         Args:
             pin_name: UUT pin name (e.g., "VOUT")
 
-        Returns:
-            Instrument instance connected to this pin
+        Raises:
+            KeyError: If no connection binds to this pin
+            ConfigError: If several do
         """
-        return self._manager.get_instrument_for_pin(pin_name)
+        definition = self._manager.get_connection_for_pin(pin_name)
+        mark_connection_used(definition.name)
+        return Connection(definition, self._manager.instrument_of)
 
     def __contains__(self, pin_name: str) -> bool:
         """Check if a pin has a fixture connection."""
@@ -334,36 +341,22 @@ class PinAccessor:
         """Return all available pin names."""
         return self._manager.list_pins()
 
-    def values(self) -> list[Instrument]:
-        """Return all instruments mapped to pins."""
-        return [self._manager.get_instrument_for_pin(p) for p in self._manager.list_pins()]
+    def values(self) -> list[Connection]:
+        """Return the connection of every pin."""
+        return [self[p] for p in self._manager.list_pins()]
 
-    def items(self) -> list[tuple[str, Instrument]]:
-        """Return (pin_name, instrument) pairs."""
-        return [(p, self._manager.get_instrument_for_pin(p)) for p in self._manager.list_pins()]
+    def items(self) -> list[tuple[str, Connection]]:
+        """Return (pin_name, connection) pairs."""
+        return [(p, self[p]) for p in self._manager.list_pins()]
 
-    def get(self, pin_name: str, default: Any = None) -> Instrument | Any:
-        """Get instrument for a pin, with default.
+    def get(self, pin_name: str, default: Any = None) -> Connection | Any:
+        """The connection at a pin, or *default* when the pin has none.
 
         Args:
             pin_name: UUT pin name
             default: Value to return if pin not found
-
-        Returns:
-            Instrument instance or default
         """
         try:
-            return self._manager.get_instrument_for_pin(pin_name)
+            return self[pin_name]
         except KeyError:
             return default
-
-    def channel(self, pin_name: str) -> str | None:
-        """Get the instrument channel for a pin.
-
-        Args:
-            pin_name: UUT pin name
-
-        Returns:
-            Channel identifier, or None if not specified
-        """
-        return self._manager.get_channel_for_pin(pin_name)

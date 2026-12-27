@@ -16,19 +16,21 @@ import pytest
 
 
 @pytest.mark.testerkit_characteristics(["rail_3v3"])
-def test_rail_within_spec(verify, observe, psu, dmm, context) -> None:
+def test_rail_within_spec(verify, observe, psu, context) -> None:
     psu.set_voltage(5.0)
-    for _ in context.connections:
+    for connection in context.connections:
         # observe inside the connections loop → uut_pin auto-stamped from the active pin
         observe("rail_current", psu.measure_current(), unit="A")
-        verify("v_rail", dmm.measure_dc_voltage())
+        reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
+        verify("v_rail", reading)
 
 
 @pytest.mark.testerkit_characteristics(["rail_3v3"])
-def test_rail_holds_across_input(verify, psu, dmm, context, vin: float) -> None:
+def test_rail_holds_across_input(verify, psu, context, vin: float) -> None:
     psu.set_voltage(vin)
-    for _ in context.connections:
-        verify("v_rail", dmm.measure_dc_voltage())
+    for connection in context.connections:
+        reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
+        verify("v_rail", reading)
 
 
 @pytest.mark.testerkit_characteristics(["rail_3v3", "idle_current"])
@@ -37,10 +39,12 @@ def test_rail_holds_across_input(verify, psu, dmm, context, vin: float) -> None:
     i_idle={"characteristic": "idle_current", "tolerance_pct": 20},
 )
 class TestIdle:
-    def test_idle_current(self, verify, psu, context) -> None:
-        for _ in context.connections.for_characteristic("idle_current"):
-            verify("i_idle", psu.measure_current())
+    def test_idle_current(self, verify, context) -> None:
+        for connection in context.connections.for_characteristic("idle_current"):
+            reading = connection.instrument.measure_current(connection.instrument_channel)
+            verify("i_idle", reading)
 
-    def test_no_load_voltage(self, verify, dmm, context) -> None:
-        for _ in context.connections.for_characteristic("rail_3v3"):
-            verify("v_rail", dmm.measure_dc_voltage())
+    def test_no_load_voltage(self, verify, context) -> None:
+        for connection in context.connections.for_characteristic("rail_3v3"):
+            reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
+            verify("v_rail", reading)

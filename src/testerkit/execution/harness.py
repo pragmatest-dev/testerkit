@@ -52,6 +52,7 @@ from testerkit.execution._state import (
     resolve_session_id,
     set_current_run_scope,
 )
+from testerkit.execution.connections import Connection
 from testerkit.execution.run_scope import _auto_traceability, _resolve_measurement_limit
 from testerkit.execution.sidecar import resolve_characteristic_limit, resolve_limit_config
 from testerkit.execution.vectors import Vector, expand_vectors
@@ -307,6 +308,8 @@ class Context:
         """
         child = Context(parent=self, harness=self._harness, channel_store=self._channel_store)
         child._changes = self._changes
+        if self.connections is not None:
+            child.connections = self.connections.fresh()
         return child
 
     # -------------------------------------------------------------------------
@@ -973,6 +976,7 @@ class Context:
         characteristic: str | None = None,
         namespace: str | None = None,
         unit: str | None = None,
+        connection: Connection | None = None,
     ) -> Any:
         """Record + judge a measurement (→ measurement row).
 
@@ -1001,6 +1005,9 @@ class Context:
                 see :meth:`observe` docstring for the canonical
                 description.
 
+            connection: The connection the reading was taken at, from ``pins[...]``,
+                ``connections[...]`` or a loop. It is saved with the reading.
+
         Returns:
             The recorded :class:`Measurement`.
 
@@ -1018,6 +1025,7 @@ class Context:
             characteristic=characteristic,
             namespace=namespace,
             unit=unit,
+            connection=connection,
         )
 
     def changed(self, key: str) -> bool:
@@ -1334,6 +1342,7 @@ class Context:
         characteristic: str | None = None,
         namespace: str | None = None,
         unit: str | None = None,
+        connection: Connection | None = None,
     ) -> Measurement:
         """Record a measurement without judging it (→ measurement row).
 
@@ -1362,6 +1371,9 @@ class Context:
                 becomes ``"{namespace}.{name}"``. Same rule across
                 observe / verify / measure.
 
+            connection: The connection the reading was taken at, from ``pins[...]``,
+                ``connections[...]`` or a loop. It is saved with the reading.
+
         Returns:
             The recorded :class:`Measurement` (``Outcome.DONE``).
 
@@ -1377,6 +1389,7 @@ class Context:
             characteristic=characteristic,
             namespace=namespace,
             unit=unit,
+            connection=connection,
         )
 
 

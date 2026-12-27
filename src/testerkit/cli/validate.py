@@ -175,7 +175,7 @@ def _validate_project(
     kept: ProfilesRun | None,
 ) -> ValidationReport:
     from testerkit.cli.validate_profiles import check_profile_file, skip_lines
-    from testerkit.execution.role_clashes import conftest_clashes
+    from testerkit.execution.role_clashes import project_clashes
     from testerkit.execution.sequence import check_sequence
     from testerkit.pytest_plugin.step_code import code_layers, import_step_test
     from testerkit.store import (
@@ -370,7 +370,7 @@ def _validate_project(
                 errors = [exc]
             else:
                 roles = load_station(f).instruments
-                errors = list(conftest_clashes(root, f, roles))
+                errors = list(project_clashes(root, f, roles))
         if not errors:
             errors = [
                 err for err in project_errors.get(f.resolve(), []) if not _belongs_elsewhere(err, f)

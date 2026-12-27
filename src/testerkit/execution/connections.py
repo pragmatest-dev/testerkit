@@ -16,7 +16,7 @@ registration. The pytest fixture wrapping this resolver
 
 from __future__ import annotations
 
-from collections.abc import KeysView, Sequence, ValuesView
+from collections.abc import Callable, KeysView, Sequence, ValuesView
 from contextvars import Token
 from typing import TYPE_CHECKING, Any
 
@@ -24,6 +24,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.execution._state import (
     get_active_characteristic,
     get_active_connection,
+    mark_connection_used,
     push_active_characteristic,
     push_active_connection,
     reset_active_characteristic,
@@ -44,30 +45,154 @@ class ConnectionResolutionError(Exception):
     """
 
 
-class ConnectionIterator:
-    """Iterable + name-addressable view over the bound :class:`FixtureConnection` list.
+class Connection:
+    """A fixture connection as a test holds it: its wiring and its live ``instrument``.
 
-    Built by ``_testerkit_resolve_connections`` from a test's spec/connections markers.
-    The instance is iterable (drives the ``_active_connection_var``
-    ContextVar so drivers can route to the *current* connection) and
-    also supports ``__getitem__`` / ``keys()`` / ``values()`` /
-    ``__contains__`` for passive name lookup. Iteration is single-use
-    and follows insertion order; lookup never pushes the ContextVar.
+    ``pins[...]``, ``connections[...]`` and a loop over the connections all give one. It is
+    built over the fixture file's model and adds the instrument; it has none of the
+    instrument's methods.
+    """
+
+    __slots__ = ("_definition", "_resolve", "_failed")
+
+    _definition: FixtureConnection
+    _resolve: Callable[[FixtureConnection], Any] | None
+    _failed: AttributeError | None
+
+    def __init__(
+        self,
+        definition: FixtureConnection,
+        resolve: Callable[[FixtureConnection], Any] | None = None,
+    ) -> None:
+        object.__setattr__(self, "_definition", definition)
+        object.__setattr__(self, "_resolve", resolve)
+        object.__setattr__(self, "_failed", None)
+
+    @property
+    def definition(self) -> FixtureConnection:
+        """The connection as the fixture file states it."""
+        return self._definition
+
+    @property
+    def instrument(self) -> Any:
+        """The instrument wired here. The test passes ``instrument_channel`` to it."""
+        mark_connection_used(self._definition.name)
+        if self._resolve is None:
+            raise RuntimeError(f"connection {self._definition.name!r} has no instruments")
+        try:
+            return self._resolve(self._definition)
+        except AttributeError as exc:
+            object.__setattr__(self, "_failed", exc)  # ``__getattr__`` raises it again
+            raise
+
+    @property
+    def name(self) -> str:
+        return self._definition.name
+
+    @property
+    def instrument_role(self) -> str:
+        return self._definition.instrument_role
+
+    @property
+    def instrument_channel(self) -> str | None:
+        return self._definition.instrument_channel
+
+    @property
+    def instrument_terminal(self) -> str | None:
+        return self._definition.instrument_terminal
+
+    @property
+    def uut_pin(self) -> str | None:
+        return self._definition.uut_pin
+
+    @property
+    def net(self) -> str | None:
+        return self._definition.net
+
+    @property
+    def function(self) -> Any:
+        return self._definition.function
+
+    @property
+    def route(self) -> Any:
+        return self._definition.route
+
+    @property
+    def description(self) -> str | None:
+        return self._definition.description
+
+    def _not_the_instrument(self, attr: str) -> AttributeError:
+        channel = (
+            ", and pass `connection.instrument_channel` where the method takes the channel"
+            if self.instrument_channel
+            else ""
+        )
+        return AttributeError(
+            f"connection {self.name!r} is not the instrument, so it has no {attr!r}. "
+            f"Use `connection.instrument`{channel}."
+        )
+
+    def __copy__(self) -> Connection:
+        return Connection(self._definition, self._resolve)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> Connection:
+        return Connection(self._definition.model_copy(deep=True), self._resolve)
+
+    def __reduce__(self) -> Any:
+        raise TypeError(
+            f"connection {self.name!r} leads to a live instrument and cannot be pickled. "
+            "Keep its fields instead, such as its name."
+        )
+
+    def __getattr__(self, attr: str) -> Any:
+        if attr.startswith("_"):
+            raise AttributeError(attr)
+        if attr == "instrument" and self._failed is not None:
+            raise self._failed  # the driver's own, which sent Python here
+        raise self._not_the_instrument(attr)
+
+    def __setattr__(self, attr: str, value: Any) -> None:
+        raise self._not_the_instrument(attr)
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Connection):
+            return NotImplemented
+        return self._definition == other._definition
+
+    def __hash__(self) -> int:
+        return hash(self._definition.name)
+
+    def __repr__(self) -> str:
+        return (
+            f"<Connection {self.name!r}: {self.uut_pin or self.net or '-'} -> "
+            f"{self.instrument_role} channel {self.instrument_channel or '-'}>"
+        )
+
+
+class ConnectionIterator:
+    """The test's connections: a loop visits the step's, a name finds any of the fixture's.
+
+    Built by ``_testerkit_resolve_connections`` for each test. A loop visits
+    the step's connections (from its spec/connections markers), pushes the
+    active-connection ContextVar for each, follows insertion order and is
+    single-use. ``[name]`` finds any connection of the site's fixture, listed
+    in the step or not, and never pushes the ContextVar.
     """
 
     def __init__(
         self,
         connections: list[FixtureConnection],
         conn_to_chars: dict[str, list[str]] | None = None,
-        _parent: ConnectionIterator | None = None,
         *,
-        no_fixture_for: Sequence[str] = (),
+        no_fixture_for: Sequence[str] | None = None,
         characteristics: Sequence[str] = (),
+        resolve: Callable[[FixtureConnection], Any] | None = None,
+        fixture: Callable[[], FixtureDefinition | None] | None = None,
     ) -> None:
         self._connections = connections
         # Characteristics in scope while no fixture is selected: iterating would loop
         # zero times and look like a pass, so iteration is an error instead.
-        self._no_fixture_for = list(no_fixture_for)
+        self._no_fixture_for = list(no_fixture_for or ())
         # What the loop is for, named when it has no connection to visit.
         self._characteristics = list(characteristics)
         self._by_name: dict[str, FixtureConnection] = {c.name: c for c in connections}
@@ -77,18 +202,28 @@ class ConnectionIterator:
         # Chars that share a connection are all listed; the plain loop
         # pushes the first.
         self._conn_to_chars: dict[str, list[str]] = conn_to_chars or {}
-        # Parent iterator (for ``for_characteristic`` sub-iterators) so
-        # iterating the child also marks the parent ``started`` —
-        # actual iteration, not iterator construction, is what the
-        # consumption guard cares about.
-        self._parent: ConnectionIterator | None = _parent
+        self._resolve = resolve
+        self._fixture = fixture
         # What was active before the test: ``cleanup`` puts it back, however
         # loops were nested and left.
         self._before = (get_active_connection(), get_active_characteristic())
         self._idx = 0
         self._conn_token: Token[FixtureConnection | None] | None = None
         self._char_token: Token[str | None] | None = None
-        self.started = False
+
+    def fresh(self) -> ConnectionIterator:
+        """The same connections with a loop that has not started."""
+        return ConnectionIterator(
+            self._connections,
+            self._conn_to_chars,
+            no_fixture_for=self._no_fixture_for,
+            characteristics=self._characteristics,
+            resolve=self._resolve,
+            fixture=self._fixture,
+        )
+
+    def _wrap(self, definition: FixtureConnection) -> Connection:
+        return Connection(definition, self._resolve)
 
     def __iter__(self) -> ConnectionIterator:
         if self._no_fixture_for:
@@ -99,20 +234,23 @@ class ConnectionIterator:
                     f"{', '.join(self._no_fixture_for)} but no fixture is selected"
                 ),
                 fix="pass --fixture <id> or set default_fixture in testerkit.yaml, or have "
-                "the test take the `pins` fixture so the fixture that fits is chosen",
+                "the test take the `pins` or `connections` fixture so the fixture that fits "
+                "is chosen",
             )
         if not self._connections:
-            # The body did use its connections: this error is the only one to show.
-            self.started = True
-            if self._parent is not None:
-                self._parent.started = True
+            if self._fixture is not None and self._fixture() is None:
+                raise ConfigError(
+                    field="fixture",
+                    problem="this test iterates `context.connections` but no fixture is selected",
+                    fix="pass --fixture <id> or set default_fixture in testerkit.yaml",
+                )
             raise ConfigError(
                 field="connections",
                 problem="this loop has no connection to visit, so its checks would be skipped: "
                 + (
                     f"none is in this step for {', '.join(self._characteristics)}"
                     if self._characteristics
-                    else "the step's `connections:` selects none"
+                    else "the step lists no `characteristics:` or `connections:` that select one"
                 ),
                 fix="check the name; list it in the step's `characteristics:`, or give it a limit; "
                 "state its `pin:` or `pins:` in the part; and connect that pin in the fixture, "
@@ -120,28 +258,44 @@ class ConnectionIterator:
             )
         return self
 
-    def __next__(self) -> FixtureConnection:
+    def __next__(self) -> Connection:
         self._reset_tokens()
         if self._idx >= len(self._connections):
             raise StopIteration
         connection = self._connections[self._idx]
         self._idx += 1
-        self.started = True
-        if self._parent is not None:
-            self._parent.started = True
+        mark_connection_used(connection.name)
         self._conn_token = push_active_connection(connection)
         chars = self._conn_to_chars.get(connection.name)
         if chars:
             self._char_token = push_active_characteristic(chars[0])
-        return connection
+        return self._wrap(connection)
 
     def __len__(self) -> int:
         return len(self._connections)
 
-    def __getitem__(self, key: str | int) -> FixtureConnection:
+    def __getitem__(self, key: str | int) -> Connection:
         if isinstance(key, int):
-            return self._connections[key]
-        return self._by_name[key]
+            definition = self._connections[key]
+        else:
+            definition = self._by_name.get(key) or self._from_fixture(key)
+        mark_connection_used(definition.name)
+        return self._wrap(definition)
+
+    def _from_fixture(self, name: str) -> FixtureConnection:
+        """A connection the step does not list, from the site's fixture."""
+        fixture = self._fixture() if self._fixture is not None else None
+        if fixture is None:
+            raise ConfigError(
+                field="fixture",
+                problem=f"`connections[{name!r}]` needs a fixture and none is selected",
+                fix="pass --fixture <id>, set default_fixture in testerkit.yaml, or have "
+                "the test take the `connections` fixture so the fixture that fits is chosen",
+            )
+        if name not in fixture.connections:
+            have = ", ".join(sorted(fixture.connections)) or "none"
+            raise KeyError(f"No fixture connection named {name!r} (the fixture has: {have})")
+        return fixture.connections[name]
 
     def __contains__(self, key: object) -> bool:
         return key in self._by_name
@@ -149,21 +303,16 @@ class ConnectionIterator:
     def keys(self) -> KeysView[str]:
         return self._by_name.keys()
 
-    def values(self) -> ValuesView[FixtureConnection]:
-        return self._by_name.values()
+    def values(self) -> ValuesView[Connection]:
+        return {name: self._wrap(c) for name, c in self._by_name.items()}.values()
 
     def for_characteristic(self, char_id: str) -> ConnectionIterator:
         """Return a fresh iterator over the connections ``char_id`` is measured at.
 
         A connection shared with other characteristics is included. With
         none, starting the loop is a ``ConfigError``. Each ``__next__``
-        pushes the active-char ContextVar
-        to ``char_id`` (so ``verify`` stamps the right
-        ``characteristic``) AND marks the parent iterator
-        ``started`` — so the consumption guard in
-        ``_testerkit_resolve_connections`` sees real iteration, not just
-        iterator construction. Building a sub-iterator and never
-        iterating it does NOT count as consumption.
+        pushes the active-char ContextVar to ``char_id``, so ``verify``
+        stamps the right ``characteristic``.
         """
         subset = [
             conn for conn in self._connections if char_id in self._conn_to_chars.get(conn.name, ())
@@ -171,9 +320,10 @@ class ConnectionIterator:
         return ConnectionIterator(
             subset,
             {c.name: [char_id] for c in subset},
-            _parent=self,
             no_fixture_for=self._no_fixture_for,
             characteristics=[char_id],
+            resolve=self._resolve,
+            fixture=self._fixture,
         )
 
     def _reset_tokens(self) -> None:

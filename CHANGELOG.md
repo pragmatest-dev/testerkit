@@ -16,6 +16,29 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - With no VISA library, `testerkit discover`, `station check`, `station setup`, `fixture setup` and a run say so and how to get one ([#146](https://github.com/pragmatest-dev/testerkit/issues/146)). A role without a driver uses whichever VISA library is installed, no longer only `pyvisa-py`.
 - The LXI and serial scans give VISA addresses (`TCPIP::<ip>::INSTR`, `ASRL/dev/ttyUSB0::INSTR`), and a serial port's USB adapter is no longer reported as an instrument, so setup doesn't write it ([#147](https://github.com/pragmatest-dev/testerkit/issues/147)). `pip install "testerkit[ni]"` installs the package for the NI scan. The LXI scan lists IPv4 addresses only. Setup asks once about an address that two scans return.
 - **Breaking:** `--protocol` with an unknown name is an error that lists the known ones, with exit code 2, on `discover`, `station setup` and `fixture setup` ([#304](https://github.com/pragmatest-dev/testerkit/issues/304), [#147](https://github.com/pragmatest-dev/testerkit/issues/147)). Before, the command scanned nothing. Correct the name in scripts that pass it.
+- **Breaking:** `pins["VOUT"]` now gives the connection at the pin, not the instrument, and `pins.channel()` is gone ([#101](https://github.com/pragmatest-dev/testerkit/issues/101), Y293). Calling a driver method on it is an error that shows the new form:
+
+  ```python
+  # Before
+  pins["VOUT"].measure_dc_voltage(pins.channel("VOUT"))
+
+  # Now
+  vout = pins["VOUT"]
+  vout.instrument.measure_dc_voltage(vout.instrument_channel)
+  ```
+
+  `connections["vout_measure"]` and a loop over `connections` or `context.connections` give the same object, with `instrument` and `instrument_channel`. A name works without listing it in the step. `context.connections` is no longer `None` in a test without connections. TesterKit warns when a driver method with a `channel` argument used another channel than the wired one; before, the reading was saved under the wired channel without a word. An instrument that a test reaches through `pins`, `connections` or a connection its step lists, also one that comes from a characteristic, is now connected and reserved before the test; one that a test looks up with `context.connections["load"]` without listing it is at the lookup. A test that checked `context.connections is not None` before a loop should drop the check: a loop with nothing to visit is an error.
+
+- **Breaking:** taking the `connections` argument now asks for wiring, as taking `pins` does, so a run that started before may not start, or may ask which fixture: where no `--fixture`, profile or `default_fixture` names one, the only fixture that fits is chosen, none that fits is an error, and several are an error or a question ([#101](https://github.com/pragmatest-dev/testerkit/issues/101)). Name the fixture with `--fixture` or `default_fixture`. A test whose `testerkit_connections` gives channels, such as `dmm=["1"]`, needs none.
+
+- **Breaking:** the `connections` argument takes the instruments of all the site's connections, so one that is offline or can't be connected stops the run, also when the test doesn't use it, and one that another run holds is waited for ([#101](https://github.com/pragmatest-dev/testerkit/issues/101)). Connect it, mock it with `mock: true`, or take `context` and use `context.connections`, which takes only those of the step. The same holds for the instruments of a step's characteristics in a test that takes `context`.
+
+- `verify` and `measure` take `connection=`, so a reading outside a loop is saved with its pin, instrument and channel ([#101](https://github.com/pragmatest-dev/testerkit/issues/101), Y295).
+
+- A step or marker that lists `connections` or `characteristics`, with a test that uses none of their connections, now gives a warning; before, the step was errored ([#155](https://github.com/pragmatest-dev/testerkit/issues/155), Y296). A limit that names a characteristic asks for nothing.
+
+- **Breaking:** a fixture in a test file or test class with the name of an instrument of the station is now an error, as in `conftest.py`, also a wrapper such as `def dmm(dmm):`, and `testerkit validate` fails it; before, it replaced the instrument without a word ([#106](https://github.com/pragmatest-dev/testerkit/issues/106), Y302). Give it its own name, such as `def my_dmm(dmm):`.
+
 - **Breaking:** the button that ends a run from a prompt is **Stop run**, and it asks once before it does ([#241](https://github.com/pragmatest-dev/testerkit/issues/241), Y276). Closing the window with Esc leaves the prompt open, as before. "Cancel" is no longer a word for ending a run, and the old names are not kept:
 
   | Old | New |

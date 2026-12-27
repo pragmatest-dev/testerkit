@@ -35,6 +35,7 @@ or session fixture its attempt set up without a teardown.
 
 from __future__ import annotations
 
+import inspect
 import sys
 from collections.abc import Collection
 from pathlib import Path
@@ -81,6 +82,43 @@ def conftest_definition(node: pytest.Collector | pytest.Item, name: str) -> str 
             if any(held is function for function in functions):
                 return file
     return None
+
+
+def user_asks_for(item: pytest.Item, name: str) -> bool:
+    """True when the test or a fixture that isn't TesterKit's asks for fixture *name*; one
+    that only TesterKit's own fixtures pull in is not. True when pytest cannot be asked."""
+    function = getattr(item, "function", None)
+    closure = getattr(item, "fixturenames", ())
+    if function is None:
+        return name in closure
+    arguments = inspect.signature(function).parameters
+    if name in arguments or any(name in m.args for m in item.iter_markers("usefixtures")):
+        return True
+    for other in closure:
+        definitions = _definitions(item, other)
+        if definitions and not _is_testerkits(definitions[-1]) and name in definitions[-1].argnames:
+            return True
+    return False
+
+
+def test_file_definition(item: pytest.Item, name: str) -> tuple[str, str | None] | None:
+    """The test file, and the test class if in one, that gives *item* its own fixture *name*
+    beside TesterKit's: written there or imported there."""
+    module = item.getparent(pytest.Module)
+    if module is None:
+        return None
+    for definition in _definitions(item, name) or ():
+        if _is_testerkits(definition):
+            continue
+        baseid = str(getattr(definition, "baseid", ""))
+        if baseid == module.nodeid or baseid.startswith(f"{module.nodeid}::"):
+            inside = baseid[len(module.nodeid) :].lstrip(":")
+            return str(module.path), inside or None
+    return None
+
+
+# Not a test, whatever its name says to pytest.
+test_file_definition.__test__ = False  # type: ignore[attr-defined]
 
 
 def wider_requesters(item: pytest.Function, name: str) -> list[str]:

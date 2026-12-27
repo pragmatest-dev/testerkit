@@ -104,7 +104,7 @@ Each run saves every role of the station once, with its address and driver. For 
 testerkit show <run id> -f json
 ```
 
-A measurement names its instrument when the test takes it in a loop over the [connections](../fixtures/use-connections.md) of a fixture file, which say how the board is wired. The measurement in the test above names none.
+A measurement names its instrument when the test takes it at a [connection](../fixtures/use-connections.md) of a fixture file, which says how the board is wired: in a loop over the connections, or with `connection=`. The measurement in the test above names none.
 
 TesterKit also saves readings and settings made through the driver, including those the test doesn't judge: see [Recorded driver calls](recorded-calls.md).
 

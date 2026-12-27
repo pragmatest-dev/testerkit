@@ -830,16 +830,15 @@ def routes(request) -> Generator[RouteManager | None, None, None]:
 
 @pytest.fixture(scope="session")
 def pins(request, fixture_config, _route_manager) -> PinAccessor:
-    """UUT-centric pin accessor for tests.
+    """The connections of UUT pins.
 
-    Resolves UUT pin names to instrument instances. When fixture points
-    have switch routes, instruments are wrapped in RoutedProxy for
-    transparent route activation on first use.
+    ``pins["VOUT"]`` is the connection at that pin, with its ``instrument`` and
+    ``instrument_channel``. A switch route closes at the instrument's first use.
 
-        def test_output(pins):
-            pins["VIN"].set_voltage(5.0)
-            pins["VIN"].enable_output()
-            assert pins["VOUT"].measure_voltage() > 3.0
+        def test_output(pins, verify):
+            vout = pins["VOUT"]
+            reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
+            verify("v_out", reading, connection=vout)
 
     Raises:
         pytest.UsageError: If no fixture config or instruments available.
@@ -998,28 +997,59 @@ def observe(context: Context) -> Callable[..., None]:
 def connections(
     _testerkit_resolve_connections: None,  # noqa: F811  # pytest fixture-ordering dep
     context: Context,
-) -> ConnectionIterator | None:
-    """Active fixture connections for the current test.
+) -> _CurrentConnections:
+    """The test's fixture connections, those of ``context.connections``.
 
-    Returns the :class:`ConnectionIterator` resolved from
-    ``testerkit_characteristics`` / ``testerkit_connections`` markers, or ``None`` when
-    no markers are declared. Symmetric with ``pins``: tests that take
-    fixture connections use this fixture instead of reaching through
-    ``context.connections``.
+    ``connections["vout_measure"]`` finds any connection of the site's fixture. A loop visits
+    the step's connections, from ``testerkit_characteristics`` / ``testerkit_connections``
+    and limits that name a characteristic::
 
-    Iterator semantics are unchanged from ``ctx.connections``::
-
-        def test_foo(connections, dmm):
-            for conn in connections:        # drives _active_connection_var
-                v = dmm.measure_voltage()
-
-    Mapping access is also available::
-
-        def test_named(connections, dmm):
-            with connections["vout"]:        # (future: switch lifecycle)
-                v = dmm.measure_voltage()
+        def test_foo(connections, verify):
+            for connection in connections:
+                reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
+                verify("v_out", reading)
     """
-    return getattr(context, "connections", None)
+    return _CurrentConnections(context)
+
+
+class _CurrentConnections:
+    """``context.connections`` as it is at each use: a ``vectors`` loop gives every vector a
+    loop of its own."""
+
+    def __init__(self, context: Context) -> None:
+        self._context = context
+        assert context.connections is not None  # set for every test
+        self._given: ConnectionIterator = context.connections
+
+    @property
+    def _now(self) -> ConnectionIterator:
+        # A thread the test starts has no current context: it gets the test's own.
+        now = self._context.connections
+        return self._given if now is None else now
+
+    def __iter__(self) -> Iterator[Any]:
+        return iter(self._now)
+
+    def __next__(self) -> Any:
+        return next(self._now)
+
+    def __len__(self) -> int:
+        return len(self._now)
+
+    def __getitem__(self, key: str | int) -> Any:
+        return self._now[key]
+
+    def __contains__(self, key: object) -> bool:
+        return key in self._now
+
+    def keys(self) -> Any:
+        return self._now.keys()
+
+    def values(self) -> Any:
+        return self._now.values()
+
+    def for_characteristic(self, char_id: str) -> ConnectionIterator:
+        return self._now.for_characteristic(char_id)
 
 
 @pytest.fixture

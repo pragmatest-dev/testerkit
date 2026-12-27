@@ -39,8 +39,7 @@ connects. *Why:* the test would silently use the other one.
 instrument: `def dmm(dmm):`. The message shows the form that works: `def my_dmm(dmm):`. *Why (owner):*
 "sequences and config override tests and bad things happen when the test masks settings". A replacement
 hides the station's meter. A wrapper with the same name is skipped without a message when a step points
-`dmm` at another role; with its own name it sets up whichever meter it gets. *Completes Y226. Not built
-yet: #106.*
+`dmm` at another role; with its own name it sets up whichever meter it gets. *Completes Y226.*
 
 **Y61, Y177, Y182 – Hardware that reports its serial is not asked about.** The unit's or fixture's
 driver connects first. A serial also given must match, or the run stops.
@@ -83,21 +82,20 @@ the wired one. *Why (owner):* "They're all different ways of thinking about the 
 levels of setup and station/sequence/test coupling". With one object, going from one way to the next
 changes how the wire is found, not the line that measures. An exception to Y49, which leaves changes to
 test code for later: it breaks tests, so it comes before 0.8.0. The five forms, for teaching:
-[ways to reach an instrument](../teaching/ways-to-reach-an-instrument.md). *Not built yet: #101.*
+[ways to reach an instrument](../teaching/ways-to-reach-an-instrument.md).
 
 **Y295 – A reading names its connection with `connection=`,** in `verify` and `measure`:
 `verify("v_out", reading, connection=vout)`. It is then saved with the pin, instrument and channel, as in a
 loop. It is optional; without it, a reading outside a loop is saved without a pin. In a loop, the loop's
 connection is used unless the call names another. *Why:* the call gets only a number, and taking the
-connection looked up last would save the wrong pin as soon as a test looks up two. *Completes Y293.
-Not built yet: #101.*
+connection looked up last would save the wrong pin as soon as a test looks up two. *Completes Y293.*
 
 **Y296 – A listed connection that the test never uses gives a warning; the outcome is unchanged.** It
 counts for `connections:` and `characteristics:` on a step or a marker. A loop, a lookup by pin or name,
 and `connection=` count as using it. A limit linked to the part asks for no connection (Y139). *Why:* the
 error came after the readings were taken and judged, adding a fixture file broke working tests, and
 people wrote empty loops to avoid it. Same rule as an unused limit (Y288). Accepted: a test that reads
-one of a characteristic's eight pins with the instrument itself gets no message. *Not built yet: #155.*
+one of a characteristic's eight pins with the instrument itself gets no message.
 
 **Y123 – A wiring check is an ordinary step.** *Why (owner):* "anyone can write a step and not rely on
 magic".

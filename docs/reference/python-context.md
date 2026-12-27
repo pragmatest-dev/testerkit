@@ -156,7 +156,7 @@ The ids of the [characteristics](../parts/characteristics.md) this test measures
 
 ### `context.connections`
 
-The same as the [`connections`](pytest-fixtures.md#connections) fixture.
+The same as the [`connections`](pytest-fixtures.md#connections) fixture. `context.connections["vout_measure"]` finds any connection of the fixture, also one the step doesn't list.
 
 ### `context.child`
 

@@ -2,7 +2,7 @@
 
 A connection says that one pin of the unit under test (UUT) is wired to one instrument. For example, the test point `TP_VOUT` is wired to channel 1 of the multimeter.
 
-Tests use connections to find the instrument for a pin. While a test loops over them, each reading is saved with its pin, instrument and channel, so you can see later where it was taken. A test that doesn't need this can use the instrument directly.
+Tests use connections to find the instrument for a pin. A reading taken in a loop over them, or one that names its connection, is saved with its pin, instrument and channel, so you can see later where it was taken. A test that doesn't need this can use the instrument directly.
 
 ## Connection
 
@@ -41,25 +41,39 @@ fixtures/dup.yaml: connections.b: connections `a` and `b` both wire pin `VOUT` w
   Fix: add `function:` to tell them apart (for example dc_voltage and ac_voltage), or delete one
 ```
 
-With one connection per function, a loop picks the right one. A lookup with `pins`, described below, can't tell them apart and stops with an error.
+With one connection per function, a loop picks the right one. A lookup with `pins`, described below, can't tell them apart and stops with an error that lists them. Use `connections["<name>"]` then.
 
 ## Connection lookup
 
-A test gets at the wiring in two ways:
+A test gets a connection in three ways:
 
-- **`context.connections`** holds the connections of the test's step, and the test loops over them. [`context`](../tests/context.md) is an argument from TesterKit. The argument `connections` gives the same ones directly.
-- **`pins`** looks up a pin by name. `pins["TP_VOUT"]` is the instrument wired to it.
+- **A loop** over `context.connections` visits the connections of the test's step. [`context`](../tests/context.md) is an argument from TesterKit. The argument `connections` gives the same ones directly.
+- **By name,** `connections["vout_measure"]`, for any connection of the fixture, also one the step doesn't list.
+- **By pin,** `pins["TP_VOUT"]`, for the one connection at that pin.
+
+All three give the same kind of object. It has the fields of the fixture file, such as `instrument_channel` and `uut_pin`, and `instrument`, your driver for the instrument on that wire:
 
 ```python
 # tests/test_output.py
-def test_output(context, dmm, verify):
-    for connection in context.connections:
-        verify("v_out", dmm.measure_dc_voltage(connection.instrument_channel))
+def test_output(connections, verify):
+    for connection in connections:
+        reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
+        verify("v_out", reading)
 ```
 
-`dmm` is the multimeter from the station file, and `measure_dc_voltage` is a method of your own driver. The board already has power.
+`measure_dc_voltage` is a method of your own driver. The board already has power.
 
-**The loop doesn't operate the instrument.** It selects no channel and closes no switch. The test passes the channel to the driver, as here, and closes a [route](routes.md#automatic-switching) itself.
+**Pass the channel to the driver.** TesterKit never fills it in. A connection isn't the instrument, so `pins["TP_VOUT"].measure_dc_voltage()` is an error that names `connection.instrument`.
+
+TesterKit warns when a driver used another channel than the wired one, also when a loop calls `dmm` directly:
+
+```text
+ConfigWarning: TP_VOUT is wired to channel 2 of dmm, but measure_dc_voltage used channel 1.
+```
+
+To read another pin on purpose inside a loop, take the reading from that connection's `instrument`, such as `vin.instrument`, which gives no warning. It warns only when it is sure. It says nothing for a channel written in another form, such as `"(@2)"` or `"1,2"`. It sees a channel only for a driver method with an argument named `channel`. It can't see it for a [mock](../stations/mocks.md), a driver whose argument has another name, or a driver with a property for each channel.
+
+A switch [route](routes.md) of the connection closes when you first use its `instrument`.
 
 ## Derived connections
 
@@ -73,11 +87,15 @@ If both the characteristic and the connection have a `function`, they have to ag
 
 A step can also name connections itself, with `connections: [vout_measure]`. That works without a part file. If the step lists characteristics too, a connection at another pin is an error.
 
-**A loop never skips a check silently.** A loop with no connection to visit stops the test with an error, because its checks would be missing from the results without a sign. A test whose step has connections and that never loops over them is an error too. [Use connections in a test](use-connections.md) shows the messages.
+**A loop with no connection to visit stops the test with an error,** because its checks would be missing from the results without a sign.
+
+**A second loop over the same connections visits nothing, without an error,** within one [vector](../tests/sweeps.md) or in a test without them. To go over them more than once, keep them in a list before the first loop, `wired = list(context.connections)`, and loop over `wired`. A loop over that list doesn't make a connection the active one, so name it with `connection=` in each `verify` or `measure`.
+
+A step that lists `connections` or `characteristics`, with a test that passes and uses none of their connections, gives a warning. The outcome is unchanged. A loop, a lookup by pin or name, and `connection=` count as using one. A limit that names a characteristic lists nothing, so it never gives this warning. [Use connections in a test](use-connections.md) shows the messages.
 
 ## Pins in results
 
-Inside the loop, each measurement is saved with the connection it was taken at:
+In a loop, or with `connection=` in [`verify` or `measure`](../reference/python-verbs.md#verify), a measurement is saved with its connection:
 
 | Field | Value |
 |---|---|
@@ -86,7 +104,13 @@ Inside the loop, each measurement is saved with the connection it was taken at:
 | `instrument_role` | `dmm` |
 | `instrument_channel` | `1` |
 
-**Outside a loop, these fields are empty,** also when the instrument came from `pins`. The exception is a measurement with the same name as a characteristic: it gets that characteristic's connection, whatever the test really measured. Choose another name, such as `v_rail` for `rail_3v3`.
+```python
+vout = pins["TP_VOUT"]
+reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
+verify("v_rail", reading, limit={"low": 3.2, "high": 3.4}, connection=vout)
+```
+
+In a loop, the loop's connection is used unless the call names another. **Outside a loop and without `connection=`, these fields are empty,** also when the reading came from `pins`. The exception is a measurement with the same name as a characteristic: it gets that characteristic's connection, whatever the test really measured. Choose another name, such as `v_rail` for `rail_3v3`.
 
 TesterKit saves what the file says. It can't tell if a wire is in the wrong place.
 

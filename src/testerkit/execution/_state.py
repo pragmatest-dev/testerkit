@@ -569,6 +569,60 @@ def reset_active_connection(token: Token[FixtureConnection | None]) -> None:
     _active_connection_var.reset(token)
 
 
+# The names of the connections the running test has used; ``None`` outside a test.
+_used_connections_var: ContextVar[set[str] | None] = ContextVar(
+    "testerkit_used_connections", default=None
+)
+# While a reading names its connection with ``connection=``: the ``characteristic=`` of that
+# call, the only one then taken as given by the pin check. ``None`` when no reading does.
+_named_reading_var: ContextVar[tuple[str | None] | None] = ContextVar(
+    "testerkit_named_reading", default=None
+)
+
+
+def track_used_connections() -> set[str]:
+    """Start a test's record of the connections it uses, and return it."""
+    used: set[str] = set()
+    _used_connections_var.set(used)
+    return used
+
+
+def mark_connection_used(name: str) -> None:
+    """Note that the test used the connection *name* (a loop, a lookup or ``connection=``)."""
+    used = _used_connections_var.get()
+    if used is not None:
+        used.add(name)
+
+
+def characteristic_taken_as_given() -> str | None:
+    """The characteristic the pin check accepts wherever it is read: the one the test named
+    in the call, or, without ``connection=``, the active one."""
+    named = _named_reading_var.get()
+    return get_active_characteristic() if named is None else named[0]
+
+
+def names_its_connection() -> bool:
+    """True while a reading is taken at a connection its ``connection=`` named."""
+    return _named_reading_var.get() is not None
+
+
+@contextmanager
+def reading_at(connection: FixtureConnection, characteristic: str | None) -> Iterator[None]:
+    """Take one reading at *connection*, which the call named with ``connection=``."""
+    mark_connection_used(connection.name)
+    active = get_active_connection()
+    if active is not None and active.name == connection.name:
+        yield
+        return
+    connection_token = push_active_connection(connection)
+    named_token = _named_reading_var.set((characteristic,))
+    try:
+        yield
+    finally:
+        _named_reading_var.reset(named_token)
+        reset_active_connection(connection_token)
+
+
 def get_session_scope() -> Any:
     """Return the open producer session's scope (its id and event log), or None.
 

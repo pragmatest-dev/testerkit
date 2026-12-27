@@ -39,6 +39,7 @@ from testerkit.data.models import (
     escalate_outcome,
 )
 from testerkit.execution._state import (
+    characteristic_taken_as_given,
     get_active_characteristic,
     get_active_connection,
     get_active_limits,
@@ -50,6 +51,7 @@ from testerkit.execution._state import (
     get_current_step,
     get_current_vector,
     get_removed_limits,
+    names_its_connection,
     push_current_step,
     push_current_vector,
     reset_current_step,
@@ -277,7 +279,7 @@ def _refuse_another_pin(name: str, characteristic: str | None) -> None:
     test names itself (``verify(..., characteristic=)``, ``for_characteristic``) is taken as given
     when it is the limit's own.
     """
-    if characteristic == get_active_characteristic():
+    if characteristic == characteristic_taken_as_given():
         return
     connection, spec = get_active_connection(), get_active_part_context()
     if connection is None or spec is None or characteristic is None:
@@ -295,13 +297,20 @@ def _refuse_another_pin(name: str, characteristic: str | None) -> None:
     if owner.net in here or any(pin in pins and pins[pin].net in here for pin in own):
         return
     where = f"pin {', '.join(own)}" if own else f"net {owner.net}"
+    if names_its_connection():
+        at = f"but `connection=` names {connection.name!r}, on {place}"
+        fix = f"name the connection at {where}, or leave this limit's measurement off it"
+    else:
+        at = f"but connection {connection.name!r}, on {place}, is the active one"
+        fix = (
+            f"loop over `context.connections.for_characteristic({characteristic!r})`, or keep "
+            "the limits of other characteristics off this step. A loop left by `break` keeps its "
+            "connection active: take the check inside its own loop"
+        )
     raise ConfigError(
         field=name,
-        problem=f"characteristic {characteristic!r} is on {where}, "
-        f"but connection {connection.name!r}, on {place}, is the active one",
-        fix=f"loop over `context.connections.for_characteristic({characteristic!r})`, or keep "
-        "the limits of other characteristics off this step. A loop left by `break` keeps its "
-        "connection active: take the check inside its own loop",
+        problem=f"characteristic {characteristic!r} is on {where}, {at}",
+        fix=fix,
     )
 
 

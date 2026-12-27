@@ -187,7 +187,7 @@ from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import LimitFailure, exception_message
 from testerkit.instruments.loader import check_identical_models_are_pinned
 from testerkit.instruments.locks import ReservationError, ResourceInUse
-from testerkit.instruments.pool import Held
+from testerkit.instruments.pool import Held, served_roles
 from testerkit.instruments.visa_library import explain_connect_error
 from testerkit.models.names_and_units import (
     find_project_root,
@@ -198,6 +198,7 @@ from testerkit.models.part import PartDefinition
 from testerkit.models.project import DEVELOPMENT
 from testerkit.models.sequence import CODE_STEPS, ActionStep, CallStep, CodeStep, PromptStep
 from testerkit.models.test_config import (
+    FixtureConnection,
     RetryConfig,
     SweepEntry,
     TestEntry,
@@ -228,6 +229,7 @@ from testerkit.prompts.core import (
 )
 from testerkit.pytest_plugin import nesting, run_records, xdist_workers
 from testerkit.pytest_plugin.autouse import (
+    CALL_PASSED,
     end_item_vector,
     limits_of,
     note_break,
@@ -240,6 +242,7 @@ from testerkit.pytest_plugin.helpers import (
     PROJECT_KEY,
     RAN_KEY,
     RUN_POOL_KEY,
+    RUN_RECORDS_KEY,
     SESSION_ID_KEY,
     SESSION_SCOPE_KEY,
     STEP_INHERITED_MARKS,
@@ -303,6 +306,7 @@ from testerkit.pytest_plugin.pytest_internals import (
     make_output_tolerant,
     merge_suspended_finalizers,
     restore_suspended_finalizers,
+    test_file_definition,
     wider_requesters,
 )
 from testerkit.pytest_plugin.reservation import (
@@ -321,7 +325,11 @@ from testerkit.pytest_plugin.retry import (
     new_attempt,
     retry_config_to_flaky_kwargs,
 )
-from testerkit.pytest_plugin.run_instruments import RunRoles, connect_before_step_one
+from testerkit.pytest_plugin.run_instruments import (
+    RunRoles,
+    connect_before_step_one,
+    connect_role,
+)
 from testerkit.pytest_plugin.sequence_cleanup import (
     CLEANUP_PLUGIN,
     SequenceCleanup,
@@ -1663,7 +1671,7 @@ def _start_after_collection(session: pytest.Session) -> None:
     """Check the launch, ask what is still open and connect, before the run opens."""
     config = session.config
     # First: before anything connects or a serial number is asked for.
-    _refuse_conftest_instruments(session)
+    _refuse_masked_instruments(session)
     with _config_errors_as_usage():
         if decide_implicit_fixture(config, session.items) is not None:
             _resolve_and_install_site(config)
@@ -1692,8 +1700,9 @@ def _start_after_collection(session: pytest.Session) -> None:
         open_skipped_run(session)
 
 
-def _refuse_conftest_instruments(session: pytest.Session) -> None:
-    """Stop the run when a ``conftest.py`` defines a fixture a station instrument is named for."""
+def _refuse_masked_instruments(session: pytest.Session) -> None:
+    """Stop the run when a ``conftest.py``, a test file or a test class defines a fixture a
+    station instrument is named for."""
     choice = select_station(session.config)
     station = load_run_station(session.config) if choice else None
     if choice is None or station is None:
@@ -1701,9 +1710,12 @@ def _refuse_conftest_instruments(session: pytest.Session) -> None:
     clashes: list[str] = []
     for role in sorted(station.instruments or {}):
         for item in session.items:
-            conftest = conftest_definition(item, role)
-            if conftest is not None:
+            if (conftest := conftest_definition(item, role)) is not None:
                 clashes.append(str(role_clash(role, Path(conftest), choice[0])))
+                break
+            if (defined := test_file_definition(item, role)) is not None:
+                file, class_name = defined
+                clashes.append(str(role_clash(role, Path(file), choice[0], class_name)))
                 break
     if clashes:
         raise pytest.UsageError("\n".join(clashes))
@@ -3162,6 +3174,56 @@ def _reserve_step(
         )
 
 
+def reserve_looked_up(item: pytest.Item, connection: FixtureConnection, route_manager: Any) -> None:
+    """Reserve what a connection the test looked up leads to and the test did not reserve
+    before it started: its instrument and, with a *route_manager*, the channels of its route.
+    At once or not at all, before the instrument is contacted (Y294), and kept until the step
+    ends."""
+    pool = _run_pool(item.config)
+    if pool is None:
+        return
+    records = item.config.stash.get(RUN_RECORDS_KEY, {})
+    wanted: list[tuple[str, tuple[str, ...]]] = [(connection.instrument_role, ())]
+    if route_manager is not None and connection.route is not None:
+        channels = tuple(sorted(set(connection.route.channels)))
+        wanted.append((connection.route.switch_role, channels))
+    for role, channels in wanted:
+        record = records.get(role)
+        if record is None:
+            continue  # no such role: connecting it says so
+        if role in served_roles() and not record.mocked:
+            connect_role(item.config, role)  # asks the server, which holds the instrument
+        else:
+            pool.note_record(role, record)
+        if channels:
+            if all(pool.holds_channel(role, channel) for channel in channels):
+                continue
+        elif pool.holds_reservation(role):
+            continue
+        hold = _lookup_hold(item)
+        if channels:
+            pool.reserve_channels(role, channels, timeout=0)
+            route_manager.refuse_when_busy(connection.name)  # also a route closed by a script
+        else:
+            pool.reserve(role, step_index=hold.step_index, step_retry=hold.step_retry)
+        hold.held.taken.append((role, channels))
+
+
+def _lookup_hold(item: pytest.Item) -> _StepHold:
+    """The step's hold, started here when the step reserved nothing before it."""
+    hold = item.session.stash.get(_STEP_HOLD, None)
+    if hold is None:
+        step_idx, _vec_idx, _inputs = _step_vector_for_item(item)
+        hold = item.session.stash[_STEP_HOLD] = _StepHold(
+            item.stash.get(_MANIFEST_INDEX, None),
+            Take(),
+            Held(),
+            step_idx,
+            getattr(item, "execution_count", 1) - 1,
+        )
+    return hold
+
+
 def _end_step_hold(session: pytest.Session) -> None:
     """Give back the step hold, once its last run is over."""
     hold = session.stash.get(_STEP_HOLD, None)
@@ -4201,6 +4263,8 @@ def pytest_runtest_makereport_retry(item: pytest.Item, call: Any) -> Iterator[No
     report = yield
     if report.when == "setup":
         new_attempt(item)
+    elif report.when == "call" and report.passed:
+        item.stash[CALL_PASSED] = True
     step = get_current_step() if report.when == "call" else None
     judge_report(item, call, report, step.outcome if step is not None else None)
     return report

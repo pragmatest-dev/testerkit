@@ -94,7 +94,7 @@ With a one-sided [comparator](comparators.md), the limit uses the matching end:
 
 A [fixture](../fixtures/fixtures.md) file describes how the part's pins are wired to the instruments. **A spec limit doesn't need one.** The example has none, and its readings are saved without a pin.
 
-If you select a fixture that wires the characteristic's pin, a test that only calls `verify` is errored after its reading. It has to [loop over the connections](../fixtures/use-connections.md).
+A fixture that wires the characteristic's pin changes nothing for a test that only calls `verify`. To save the pin with the reading, [loop over the connections](../fixtures/use-connections.md) or name the connection with `connection=`.
 
 ## Related pages
 

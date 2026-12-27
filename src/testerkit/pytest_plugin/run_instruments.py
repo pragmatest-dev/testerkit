@@ -56,6 +56,7 @@ from testerkit.pytest_plugin.helpers import (
     select_station,
 )
 from testerkit.pytest_plugin.markers import field_markers, mock_entries
+from testerkit.pytest_plugin.pytest_internals import user_asks_for
 from testerkit.pytest_plugin.sequence_cleanup import request_stop
 from testerkit.store import declaring_file
 
@@ -134,7 +135,7 @@ def item_roles(item: pytest.Item) -> set[str]:
 
 
 # The fixtures that reach every connection of the site (their routes and instruments).
-WIRING_FIXTURES = frozenset({"pins", "routes", "fixture_manager"})
+WIRING_FIXTURES = frozenset({"pins", "connections", "routes", "fixture_manager"})
 
 
 def site_connection_sets(
@@ -155,8 +156,10 @@ def item_connections(
     item: pytest.Item, fixture: FixtureDefinition | None, connections: dict[str, FixtureConnection]
 ) -> list[FixtureConnection]:
     """The connections *item* takes among a site's *connections*: all of them when it takes
-    ``pins``, ``routes`` or ``fixture_manager``, plus the ones its ``testerkit_connections``
-    marker names (a name the fixture does not have is reported by the resolver at the step)."""
+    ``pins``, ``connections``, ``routes`` or ``fixture_manager``, plus the ones its
+    ``testerkit_connections`` marker names (a name the fixture does not have is reported by
+    the resolver at the step), or, for a test that takes ``context``, the ones its step's
+    characteristics lead to."""
     taken: dict[str, FixtureConnection] = {}
     if WIRING_FIXTURES & set(fixturenames(item)):
         taken.update(connections)
@@ -168,6 +171,11 @@ def item_connections(
         except ConnectionResolutionError:
             named = []
         taken.update({connection.name: connection for connection in named})
+    elif fixture is not None and user_asks_for(item, "context"):
+        from testerkit.pytest_plugin.autouse import characteristic_connections  # cycle
+
+        flat = fixture.model_copy(update={"connections": connections, "sites": []})
+        taken.update({c.name: c for c in characteristic_connections(item, flat)})
     return list(taken.values())
 
 

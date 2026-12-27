@@ -24,12 +24,14 @@ from __future__ import annotations
 import inspect
 import warnings
 from collections.abc import Mapping
+from contextlib import AbstractContextManager, nullcontext
 from types import TracebackType
 from typing import Any, Protocol
 
 from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure, did_you_mean
 from testerkit.data.models import Measurement, Outcome
-from testerkit.execution._state import get_active_limits, get_removed_limits
+from testerkit.execution._state import get_active_limits, get_removed_limits, reading_at
+from testerkit.execution.connections import Connection
 from testerkit.execution.phase_policy import run_requirement
 from testerkit.execution.step_timeout import StepTimeout
 from testerkit.instruments.lifecycle import IdentityMismatch
@@ -66,6 +68,7 @@ class VerifyFn(Protocol):
         characteristic: str | None = ...,
         namespace: str | None = ...,
         unit: str | None = ...,
+        connection: Connection | None = ...,
     ) -> Measurement: ...
 
 
@@ -86,6 +89,7 @@ class MeasureFn(Protocol):
         characteristic: str | None = ...,
         namespace: str | None = ...,
         unit: str | None = ...,
+        connection: Connection | None = ...,
     ) -> Measurement: ...
 
 
@@ -292,6 +296,20 @@ def _warn_unknown_unit(verb: str, name: str, unit: str | None) -> None:
         )
 
 
+def _at_connection(
+    verb: str, name: str, connection: Connection | None, characteristic: str | None
+) -> AbstractContextManager[None]:
+    """What a reading taken with ``connection=`` runs under; nothing without one."""
+    if connection is None:
+        return nullcontext()
+    if not isinstance(connection, Connection):
+        raise TypeError(
+            f"{verb}({name!r}): connection= takes a connection, from pins[...], "
+            f"connections[...] or a loop over them, not {type(connection).__name__}."
+        )
+    return reading_at(connection.definition, characteristic)
+
+
 def _perform_verify(
     name: str,
     value: float | int | None,
@@ -299,6 +317,7 @@ def _perform_verify(
     characteristic: str | None = None,
     namespace: str | None = None,
     unit: str | None = None,
+    connection: Connection | None = None,
 ) -> Measurement:
     """The actual verify implementation. Called by both
     :meth:`Context.verify` (the method form) and the bare ``verify``
@@ -339,7 +358,6 @@ def _perform_verify(
     # key) is "{namespace}.{name}". Pure opt-in.
     if namespace:
         name = f"{namespace}.{name}"
-    from contextlib import nullcontext
 
     from testerkit.execution._state import (
         get_active_vector_params,
@@ -401,7 +419,7 @@ def _perform_verify(
         else nullcontext()
     )
 
-    with char_ctx:
+    with char_ctx, _at_connection("verify", name, connection, characteristic):
         effective_limit = None
         removed = limit_obj is None and name in get_removed_limits()
         if not removed:
@@ -489,6 +507,7 @@ def _perform_measure(
     characteristic: str | None = None,
     namespace: str | None = None,
     unit: str | None = None,
+    connection: Connection | None = None,
 ) -> Measurement:
     """The actual measure implementation — ``verify`` minus the judgment.
 
@@ -508,8 +527,6 @@ def _perform_measure(
     # namespace= prefix sugar — same rule as verify / observe.
     if namespace:
         name = f"{namespace}.{name}"
-    from contextlib import nullcontext
-
     from testerkit.execution._state import (
         get_current_run_scope,
         pushed_active_characteristic,
@@ -530,7 +547,7 @@ def _perform_measure(
         if characteristic is not None
         else nullcontext()
     )
-    with char_ctx:
+    with char_ctx, _at_connection("measure", name, connection, characteristic):
         return run_scope.measure(name, value, limit=limit_obj, unit=unit)
 
 

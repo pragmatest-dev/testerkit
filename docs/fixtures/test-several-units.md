@@ -11,13 +11,13 @@ import pytest
 
 @pytest.mark.testerkit_connections(["vout"])
 @pytest.mark.testerkit_limits(v_out={"low": 3.2, "high": 3.4, "unit": "V"})
-def test_output_voltage(context, dmm, verify):
+def test_output_voltage(context, verify):
     for connection in context.connections:
-        channel = connection.instrument_channel
-        verify("v_out", dmm.measure_dc_voltage(channel))
+        reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
+        verify("v_out", reading)
 ```
 
-`vout` is a [connection](connections.md) in the fixture file. `dmm` is the multimeter from the station file, and its driver takes the channel as an argument. The boards already have power.
+`vout` is a [connection](connections.md) in the fixture file. `connection.instrument` is the multimeter from the station file, and its driver takes the channel as an argument. The boards already have power.
 
 **Check that your test passes the channel on.** A test that calls `measure_dc_voltage()` without it measures the same board at every site.
 

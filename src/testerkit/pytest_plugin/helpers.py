@@ -891,18 +891,20 @@ def load_chosen_fixture(config) -> FixtureDefinition | None:
 def item_needs_fixture(item: pytest.Item) -> bool:
     """Whether the step's test asks for wiring (Y139).
 
-    True when it takes the ``pins`` or ``fixture_manager`` fixture, or carries
+    True when it takes the ``pins``, ``connections`` or ``fixture_manager`` fixture (``connections``
+    not beside explicit channels, which need no fixture), or carries
     ``testerkit_connections`` in a form that needs a fixture: a list of connection names,
     or an instrument with ``"all"`` channels. Explicit channels and a limit that names a
     characteristic need none; a part never forces a fixture, so neither does the
     ``testerkit_characteristics`` marker.
     """
-    if {"pins", "fixture_manager"} & set(getattr(item, "fixturenames", ())):
+    marks = list(field_markers(item, "testerkit_connections"))
+    if any(mark.args or "all" in mark.kwargs.values() for mark in marks):
         return True
-    for mark in field_markers(item, "testerkit_connections"):
-        if mark.args or any(value == "all" for value in mark.kwargs.values()):
-            return True
-    return False
+    wiring = {"pins", "fixture_manager"}
+    if not marks:
+        wiring.add("connections")
+    return bool(wiring & set(getattr(item, "fixturenames", ())))
 
 
 def decide_implicit_fixture(config, items: list[pytest.Item]) -> tuple[Path, str] | None:
