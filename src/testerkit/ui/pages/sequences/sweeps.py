@@ -8,7 +8,7 @@ from collections.abc import Sequence as Listed
 from typing import TYPE_CHECKING, Any
 
 from testerkit.editing import Edit
-from testerkit.execution.sequence import StepVectors
+from testerkit.execution.sequence import StepVectors, without_names
 from testerkit.ui.editor.sweeps import SweepEdits, SweepPlace, Swept, swept
 from testerkit.ui.editor.values import as_map, count_text
 from testerkit.ui.pages.sequences import params
@@ -77,8 +77,11 @@ def place(sequence: Sequence, step: str | None) -> SweepPlace:
         return SweepPlace((), sequence.all)
     held = sequence.steps[step]
     code = sequence.layers(held) if "sequence" not in held else None
-    fallback = [dict(entry.root) for entry in code.sweeps] if code else []
-    return SweepPlace(sequence.paths[step], held, fallback)
+    given = {n for n, v in as_map(held.get("params")).items() if v is not None}
+    unread = code is not None and "sweeps" in code.unread  # testerkit_sweeps, not parametrize
+    # loops read from some of the markers are not shown as all of them
+    read = without_names(code.sweeps, given) if code and not unread else []
+    return SweepPlace(sequence.paths[step], held, [dict(e.root) for e in read], unread=unread)
 
 
 def loops(sequence: Sequence, step: str | None) -> list[list[Swept]]:

@@ -113,16 +113,16 @@ from testerkit.execution.phase_policy import (
 )
 from testerkit.execution.profile_steps import (
     REPLACED_WHOLE,
+    Layer,
+    ambiguous_key_error,
     ambiguous_keys,
-    apply_profile_interface,
-    apply_profile_steps,
     check_discovered_steps,
     check_profile_steps,
     discovered_entry,
     discovered_removals,
     discovered_replaced,
     discovered_skip,
-    profile_replaced,
+    no_test_error,
     skip_choices,
     static_tests,
     unmatched_keys,
@@ -2316,11 +2316,7 @@ def _check_profile_keys(config: pytest.Config) -> None:
     name = get_active_profile_name() or ""
     try:
         for key, nodes in ambiguous_keys(profile, seen.tests).items():
-            raise ConfigError(
-                field=f"steps.{key}",
-                problem=f"profile {name!r}: `steps.{key}` matches {len(nodes)} tests",
-                fix=f"use a node id instead: {', '.join(nodes)}",
-            )
+            raise ambiguous_key_error(name, key, nodes)
         missing = unmatched_keys(profile, seen.tests)
         if missing and command_line_test_paths(config):
             elsewhere = static_tests(
@@ -2333,12 +2329,7 @@ def _check_profile_keys(config: pytest.Config) -> None:
             )
             missing = unmatched_keys(profile, [*seen.tests, *elsewhere])
         if missing:
-            raise ConfigError(
-                field=f"steps.{missing[0]}",
-                problem=f"profile {name!r}: `steps.{missing[0]}` matches no test",
-                fix="use a test name, `Class/method`, or a pytest node id; remove the entry "
-                "if the test is gone",
-            )
+            raise no_test_error(name, missing[0])
     except ConfigError as exc:
         raise pytest.UsageError(str(exc)) from exc
 
@@ -5477,6 +5468,11 @@ class SequenceFile(pytest.File):
     headline_prefix: str = ""
     # By step path, the names the profile's values take out of a step's sweeps.
     replaced_by_profile: dict[str, set[str]]
+    # The run's profile over the sequence, ``None`` without one.
+    _layer: Layer | None = None
+
+    def _blaming(self, within: str = "") -> AbstractContextManager[None]:
+        return nullcontext() if self._layer is None else self._layer.blaming(within)
 
     @functools.cached_property
     def _run_parts(self) -> list[PartDefinition]:
@@ -5496,24 +5492,26 @@ class SequenceFile(pytest.File):
             profile = get_active_profile()
             profile_name = get_active_profile_name() or ""
             check_calls(sequence, self.path)
+            layer = None
             if profile is not None:
-                check_profile_steps(profile_name, profile, sequence, self.path, load_called)
-                sequence = apply_profile_interface(profile_name, profile, sequence)
-                self.replaced_by_profile = profile_replaced(sequence, profile)
-                sequence = apply_profile_steps(sequence, profile, name=profile_name)
+                layer = self._layer = Layer(profile, profile_name)
+                with layer.blaming():
+                    check_profile_steps(profile_name, profile, sequence, self.path, load_called)
+                    sequence, self.replaced_by_profile = layer.top(sequence)
             profile_roles = [dict(profile.roles)] if profile is not None and profile.roles else []
             # What the sequence and the profile say about each step's skip (Y218 (60)).
             skip_by_path = skip_choices(profile_name, profile, sequence, self.path, load_called)
-            check_declared_roles(
-                sequence,
-                get_registered_instrument_roles(),
-                resolve_station_id(config) or "",
-                self.path,
-                profile_name,
-                profile.roles if profile is not None else None,
-            )
-            check_declared_params(sequence, self.path)
-            check_requires(sequence, self.path)
+            with self._blaming():
+                check_declared_roles(
+                    sequence,
+                    get_registered_instrument_roles(),
+                    resolve_station_id(config) or "",
+                    self.path,
+                    profile_name,
+                    profile.roles if profile is not None else None,
+                )
+                check_declared_params(sequence, self.path)
+                check_requires(sequence, self.path)
             # A param the sequence itself loops never held for the whole run: each pass records it.
             looped = {name for entry in sequence_loop(sequence, self.path) for name in entry.root}
             config.stash[_SEQUENCE_RESERVE] = _reserved_roles(sequence, profile_roles, self.path)
@@ -5524,7 +5522,7 @@ class SequenceFile(pytest.File):
             callees: dict[str, _Callee] = {}
             for step in sequence.all_steps:
                 if isinstance(step, CallStep):
-                    callees[step.name] = self._load_callee(step, self.path, "", profile)
+                    callees[step.name] = self._load_callee(step, self.path, "")
                     tests.append((step, _prompt_step_body, self.path, self))
                 elif isinstance(step, PromptStep):
                     tests.append((step, _prompt_step_body, self.path, self))
@@ -5569,14 +5567,15 @@ class SequenceFile(pytest.File):
                             )
                         )
                         continue
-                    if isinstance(step, PromptStep):
-                        planned = self._plan_prompt(
-                            sequence, step, func, module_file, home, pass_row
-                        )
-                    else:
-                        planned = self._plan(
-                            sequence, step, func, module_file, home, pass_row, profile_roles
-                        )
+                    with self._blaming():
+                        if isinstance(step, PromptStep):
+                            planned = self._plan_prompt(
+                                sequence, step, func, module_file, home, pass_row
+                            )
+                        else:
+                            planned = self._plan(
+                                sequence, step, func, module_file, home, pass_row, profile_roles
+                            )
                     _place(
                         planned,
                         groups,
@@ -5588,7 +5587,8 @@ class SequenceFile(pytest.File):
                     plan.append(planned)
             for planned in plan:
                 if not isinstance(planned.step, PromptStep):
-                    self._check_arguments(planned)
+                    with self._blaming(planned.key[: planned.key.rfind("/") + 1]):
+                        self._check_arguments(planned)
                 if isinstance(planned.step, ActionStep) and "verify" in planned.arguments:
                     warn_action_once(
                         self.config,
@@ -5773,7 +5773,8 @@ class SequenceFile(pytest.File):
         node = step_node(home)
         item = item_under(node)
         try:
-            repointed = _repointed_roles(item, planned, self.path)
+            with self._blaming(planned.key[: planned.key.rfind("/") + 1]):
+                repointed = _repointed_roles(item, planned, self.path)
         except ConfigError as exc:
             raise pytest.UsageError(str(exc)) from exc
         if not repointed:
@@ -5818,7 +5819,6 @@ class SequenceFile(pytest.File):
         call: CallStep,
         file: Path,
         where: str,
-        profile: Any = None,
     ) -> _Callee:
         """A call step's callee, checked, with its steps resolved (calls inside it too).
 
@@ -5826,23 +5826,17 @@ class SequenceFile(pytest.File):
         ``<call path>/<step>``) are laid over them first.
         """
         callee, callee_path = load_called(call, file)
-        if profile is not None:
-            self.replaced_by_profile.update(
-                profile_replaced(callee, profile, f"{where}{call.name}/")
-            )
-            callee = apply_profile_steps(
-                callee,
-                profile,
-                f"{where}{call.name}/",
-                name=get_active_profile_name() or "",
-            )
         inner = f"{where}{call.name}/"
-        check_requires(callee, callee_path)
-        check_declared_params(callee, callee_path)
+        with self._blaming(inner):
+            if self._layer is not None:
+                callee, taken = self._layer.called(inner, callee)
+                self.replaced_by_profile.update(taken)
+            check_requires(callee, callee_path)
+            check_declared_params(callee, callee_path)
         steps: list[tuple[Any, Callable[..., Any], Path, Any, _Callee | None]] = []
         for child in callee.all_steps:
             if isinstance(child, CallStep):
-                nested = self._load_callee(child, callee_path, inner, profile)
+                nested = self._load_callee(child, callee_path, inner)
                 steps.append((child, _prompt_step_body, callee_path, self, nested))
             elif isinstance(child, PromptStep):
                 steps.append((child, _prompt_step_body, callee_path, self, None))
@@ -5944,21 +5938,22 @@ class SequenceFile(pytest.File):
                             )
                         )
                         continue
-                    if isinstance(child, PromptStep):
-                        planned = self._plan_prompt(
-                            row_sequence, child, func, module_file, home, pass_row
-                        )
-                    else:
-                        planned = self._plan(
-                            row_sequence,
-                            child,
-                            func,
-                            module_file,
-                            home,
-                            pass_row,
-                            role_maps,
-                            f"{path}/{child.name}",
-                        )
+                    with self._blaming(f"{path}/"):
+                        if isinstance(child, PromptStep):
+                            planned = self._plan_prompt(
+                                row_sequence, child, func, module_file, home, pass_row
+                            )
+                        else:
+                            planned = self._plan(
+                                row_sequence,
+                                child,
+                                func,
+                                module_file,
+                                home,
+                                pass_row,
+                                role_maps,
+                                f"{path}/{child.name}",
+                            )
                     _place(
                         planned,
                         groups,

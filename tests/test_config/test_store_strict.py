@@ -342,7 +342,7 @@ class TestEveryProfileIsChecked:
         with pytest.raises(ConfigError) as err:
             load_project(tmp_path / "testerkit.yaml")
         assert err.value.file == profile
-        assert err.value.field == "steps.test_x.marks.marks"
+        assert err.value.field == "steps.test_x.marks"
         assert USEFIXTURES_PROBLEM in str(err.value)
         assert USEFIXTURES_FIX in str(err.value)
 
@@ -412,7 +412,7 @@ class TestBrowsingScans:
             ("extends: nope\n", "extends", "no longer a profile key"),
             (
                 "steps:\n  t:\n    marks:\n      - usefixtures: [dmm]\n",
-                "steps.t.marks.marks",
+                "steps.t.marks",
                 "can't be added from config",
             ),
         ],

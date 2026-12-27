@@ -58,6 +58,13 @@ _SAVE_CLICK = """() => {
   emit(typed);
 }"""
 
+# the open tab may be past the edge of a narrow screen
+_SHOW_TAB = """
+requestAnimationFrame(() =>
+  document.querySelector(".tk-tabs [aria-selected=true]")
+    ?.scrollIntoView({block: "nearest", inline: "nearest"}));
+"""
+
 _SHOW_PICKED = f"""
 requestAnimationFrame(() => {{
   if (window.innerWidth > {_PHONE}) return;
@@ -88,6 +95,14 @@ class Tab(BaseModel):
     key: str
     label: str
     count: int | None = None
+    mark: str = ""
+    """A word after the count, such as ``default``."""
+    lead: str = ""
+    """A word before this tab, for the group it starts."""
+    action: bool = False
+    """It does something and is never the open one."""
+    end: bool = False
+    """It stands at the right end of the row."""
 
 
 class PanelTab(BaseModel):
@@ -209,8 +224,25 @@ class ChangeNote:
     ) -> None:
         self._hint, self._phone_hint = hint, phone_hint
         self._on_undo, self._on_new = on_undo, on_new
+        self._on_phone: Callable[[], Any] | None = None
         self.element = ui.element("div").classes("tk-note")
         self.element.props["role"] = "status"
+        self.clear()
+
+    def set_hint(
+        self,
+        hint: str,
+        phone_hint: str,
+        on_phone: Callable[[], Any] | None = None,
+        *,
+        listed: bool = False,
+    ) -> None:
+        """Another hint. With ``on_phone``, the phone's is a button. With ``listed``, that
+        button opens what the column lists, so it also shows wherever there is no column."""
+        self._hint, self._phone_hint, self._on_phone = hint, phone_hint, on_phone
+        self.element.classes(add="tk-has-list") if listed else self.element.classes(
+            remove="tk-has-list"
+        )
         self.clear()
 
     def clear(self) -> None:
@@ -219,8 +251,15 @@ class ChangeNote:
         with redrawn(self.element):
             ui.label(self._hint).classes("tk-note-text tk-faint tk-desk")
             with ui.element("div").classes("tk-note-text tk-faint tk-phone-hint"):
-                ui.label(self._phone_hint).classes("inline")
-                if self._on_new is not None:
+                if self._on_phone is not None:
+                    bar = ui.element("button").classes("tk-link")
+                    bar.props["type"] = "button"
+                    bar.on("click", lambda _: self._on_phone() if self._on_phone else None)
+                    with bar:
+                        ui.label(self._phone_hint)
+                else:
+                    ui.label(self._phone_hint).classes("inline")
+                if self._on_new is not None and self._on_phone is None:
                     link = ui.element("button").classes("tk-link ml-1")
                     link.props["type"] = "button"
                     link.on("click", lambda _: self._on_new() if self._on_new else None)
@@ -387,19 +426,29 @@ class EditorFrame:
         self._tab_buttons: dict[str, ui.element] = {}
         with redrawn(self._tab_bar):
             for tab in tabs:
+                if tab.lead:
+                    ui.label(tab.lead).classes("tk-tabs-note tk-mute tk-desk")
                 element = ui.element("button").classes("tk-tab")
                 element.props["type"] = "button"
-                element.props["role"] = "tab"
-                element.props["aria-selected"] = "true" if tab.key == self.tab else "false"
+                if tab.action:
+                    element.classes("tk-tabadd")
+                else:
+                    element.props["role"] = "tab"
+                    element.props["aria-selected"] = "true" if tab.key == self.tab else "false"
+                if tab.end:
+                    element.classes("tk-tabend")
                 element.on("click", lambda _, key=tab.key: self._pick_tab(key))
                 with element:
                     ui.label(tab.label).classes("inline")
                     if tab.count:
                         with ui.element("i"):
                             ui.label(str(tab.count))
+                    if tab.mark:
+                        ui.label(tab.mark).classes("tk-tab-mark")
                 self._tab_buttons[tab.key] = element
             if note:
                 ui.label(note).classes("tk-tabs-note tk-mute tk-one")
+        ui.run_javascript(_SHOW_TAB)
 
     def set_files(self, files: Sequence[str], file: str) -> None:
         """Change the files offered and the one picked."""

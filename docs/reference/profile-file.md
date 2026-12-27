@@ -2,6 +2,8 @@
 
 Every key of a profile file, `profiles/<name>.yaml`.
 
+Under `steps:`, an entry of `limits`, `params`, `prompts`, `auto_answers` or `roles` replaces the step's entry of the same name, and the others stay. `name: null` under `limits`, `params`, `prompts` or `roles` removes one. Every other key replaces the step's setting whole. See [Setting precedence](../configuration/setting-precedence.md#named-entries).
+
 <!-- GENERATED:profile-file-example:start -->
 ```yaml
 # examples/07-profiles/profiles/production.yaml
@@ -63,7 +65,7 @@ Which keys a step takes depends on its kind.
 | <a id="prompts"></a>`prompts` | map of name to [prompt keys](sequence-file.md#prompt-keys) | `{}` |  | Questions that the test asks the operator, by name, in place of those of the sequence; `null` removes one. |
 | <a id="requires"></a>`requires` | list of text | `[]` |  | Names of the steps that must have ended as passed or done before this one runs; otherwise it is skipped. |
 | <a id="retry"></a>`retry` | [retry keys](sequence-file.md#retry-keys) |  |  | How often and when the step is tried again. |
-| <a id="step-overrides-roles"></a>`roles` | map of name to text | `{}` |  | Which instrument of the station the step uses for a role that the test names. |
+| <a id="step-overrides-roles"></a>`roles` | map of name to text | `{}` |  | Which instrument of the station the step uses for a role that the test names; `null` removes the one that the sequence sets. |
 | <a id="skip"></a>`skip` | true or false or text |  |  | `true` or a reason skips the step; `false` runs a step that the sequence skips. |
 | <a id="sweeps"></a>`sweeps` | list of [sweep entry](sequence-file.md#sweep-entries) | `[]` |  | Values that the step is repeated with; every combination is one vector. |
 | <a id="step-overrides-timeout_seconds"></a>`timeout_seconds` | number |  |  | Seconds that the step may take before it is stopped; waiting for an operator doesn't count. |

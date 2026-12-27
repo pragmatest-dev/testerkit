@@ -1,6 +1,6 @@
 # Sequence editor
 
-The sequence editor changes a [sequence file](../sequences/sequences.md). Open it at `/sequences/<sequence>/edit`, with a click on a row of the [Sequences](sequences.md) screen, or with **New**, which makes a sequence with no steps. [Editing files](editing.md) covers saving, undo and renaming. Renaming the file is refused while a profile, a call step of another sequence or `default_sequence` names it.
+The sequence editor changes a [sequence file](../sequences/sequences.md) and shows what each [profile](#profiles) makes of it. Open it at `/sequences/<sequence>/edit`, with a click on a row of the [Sequences](sequences.md) screen, or with **New**, which makes a sequence with no steps. [Editing files](editing.md) covers saving, undo and renaming. Renaming the file is refused while a profile, a call step of another sequence or `default_sequence` names it.
 
 ## List of steps
 
@@ -63,14 +63,40 @@ A prompt with no text, a choice prompt with no choices, and a judged prompt with
 | A step | Needs (earlier steps only), on fail, on error, retry, timeout per vector, connections, skip reason, description. A step offers only what its kind takes. |
 | Whole sequence | Name, description, on fail, on error, retry and timeout for every step that doesn't set its own, instrument roles, and the roles reserved for the whole sequence. |
 
-Choosing **default** takes the setting out of the file and names the value then in force. Connections come from the project's fixtures, and roles from its stations. What the file states and the panel has no field for is listed under **Also in the file**. A text under **Skip reason** skips the step and records the text.
+Choosing **default** takes the setting out of the file and names the value then in force. Connections come from the project's fixtures, and roles from its stations. Where a marker of the test gives a step a delay or condition of retry, a number chosen under **Retry** keeps them (unless [the page can't read the marker](#a-marker-the-page-cant-read)), and removing every connection writes `connections: []` over the marker's. What the file states and the panel has no field for is listed under **Also in the file**. A text under **Skip reason** skips the step and records the text.
+
+## A marker the page can't read
+
+The page reads a test's markers without running the test, so it reads only values written in the marker. A marker can get its value elsewhere, such as from a constant, a function, a base class or another file. A `flaky` marker is also not read. **Retry**, **Connections**, **Sweep** and a limit then say **in the test**, and the panel names the file and line.
+
+A value you set there is saved like any other. A retry chosen over a marker the page can't read replaces the whole marker: its delay and condition are not kept, and the panel says so. **no** under **Retry**, **No connections** and **No sweep** are saved too. A run of a sequence uses no `parametrize` of a module or class, so the page shows none.
 
 ## Vectors and notes
 
 The counts and notes are those of [`testerkit validate`](../configuration/validation.md) over your unsaved changes. A count is greyed while it is worked out. A swept step is counted once a problem in the file is corrected, and a step whose code can't be read in full says **not counted**. A warning is a note on its step and doesn't stop **Save**; a problem does.
 
+## Profiles
+
+A [profile](../profiles/profiles.md) is a second file that changes a sequence for one situation, such as `production`. When a profile names the sequence with `sequence:`, a row of tabs appears above the list: **Sequence**, then one tab for each such profile, with the number of its changes. **default** marks the `default_profile` of `testerkit.yaml`. When that profile doesn't exist or doesn't load, a line at the bottom of the page says so. The address holds the open profile (`?profile=production`), and changing tabs keeps the picked step. **Compare**, at the right end of the row, [shows every profile side by side](profile-editor.md#compare-the-profiles).
+
+The **Sequence** tab shows the values of the sequence file, and is where you change them. Where the default profile changes a step, the step's row and panel say so, such as **Own limit: production ›** or **Own sweep: production ›**. A run with no `--test-profile` uses the profile's value. Selecting the line opens the profile's tab.
+
+A profile's tab shows each step as a run of that profile has it, with your unsaved changes to the sequence:
+
+- A changed step has a bar at its left and a bold name. A changed value is shown with the old one struck through.
+- **What production changes**, on a wide window, lists every change. A change that leaves the value as it is says **same as the sequence**, and is not counted. A change that does nothing says why, such as **no effect: the sequence sweeps it**. A change to a step of a [called sequence](../sequences/sequences.md) is listed here, because that step has no row.
+- A skipped step is struck through, and so is a step that is skipped because it needs a skipped one.
+- **Whole run** takes the place of the first line, and shows what the profile sets for the whole run.
+- Past readings are judged by the limit of the open tab.
+
+The list shows values only. You change the profile in the panel: see [Profile editor](profile-editor.md).
+
+A profile that doesn't load keeps its tab and shows the problem. While the sequence has a problem, a count of vectors says **not counted: the sequence has a problem**. On a window too narrow for that list, the line under the list says how many changes the profile has, and selecting it lists them.
+
 ## Related pages
 
-- [Limits in the sequence editor](sequence-editor-limits.md): limits, the default profile and past readings.
+- [Profile editor](profile-editor.md): change a profile.
+- [Limits in the sequence editor](sequence-editor-limits.md): limits and past readings.
+- [Profiles](../profiles/profiles.md): the profile file.
 - [Write a sequence](../sequences/write-a-sequence.md): the file and how to check it.
 - [Editing files](editing.md): saving, undo and unsaved changes.

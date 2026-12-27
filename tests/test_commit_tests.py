@@ -28,9 +28,21 @@ def test_a_changed_test_file_runs_itself() -> None:
     assert commit_tests.chosen_tests(["tests/test_other.py"], _TESTS) == ["tests/test_other.py"]
 
 
-def test_shared_test_setup_or_dependencies_run_everything() -> None:
-    for shared in ("tests/conftest.py", "tests/test_data/live_streams.py", "uv.lock"):
-        assert commit_tests.chosen_tests([shared], _TESTS) is None
+def test_a_changed_package_runs_only_the_tests_that_name_the_package_itself() -> None:
+    chosen = commit_tests.chosen_tests(["src/testerkit/data/__init__.py"], _TESTS)
+    assert chosen == ["tests/test_pkg.py"]
+
+
+def test_a_changed_test_helper_runs_the_tests_that_name_it() -> None:
+    tests = {**_TESTS, "tests/test_live.py": "from tests.test_data.live_streams import a_stream\n"}
+    changed = ["tests/test_data/live_streams.py"]
+    assert commit_tests.chosen_tests(changed, tests) == ["tests/test_live.py"]
+
+
+def test_shared_test_setup_or_dependencies_never_run_everything() -> None:
+    """Only the merge into main runs the full suite."""
+    shared = ["tests/conftest.py", "tests/test_ui/conftest.py", "pyproject.toml", "uv.lock"]
+    assert commit_tests.chosen_tests(shared, _TESTS) == []
 
 
 def test_a_changed_script_runs_the_tests_that_name_its_file() -> None:

@@ -823,6 +823,7 @@ def page_header(
     actions: list[tuple[str, str, Callable[[], Any]]] | None = None,
     problems: HeaderProblems | None = None,
     testid: str | None = None,
+    unusable: str = "",
 ) -> None:
     """TesterKit design-system page-header strip.
 
@@ -831,7 +832,7 @@ def page_header(
     buttons on the right. Same shape across the site so users
     learn the pattern once. ``problems`` renders the "N with problems" chip between the
     title and the actions (nothing when the count is 0); ``testid`` sets the strip's
-    ``data-testid``.
+    ``data-testid``. With ``unusable``, the actions are disabled and it says why beside them.
     """
     actions = actions or []
     strip = ui.row().classes("items-center justify-between w-full")
@@ -848,10 +849,12 @@ def page_header(
             problems_chip(problems.total, active=problems.active, on_click=problems.on_click)
         if actions:
             with ui.row().classes("items-center gap-2"):
+                if unusable:
+                    ui.label(unusable).classes("text-sm text-slate-500")
                 for label, action_icon, on_click in actions:
-                    ui.button(label, icon=action_icon, on_click=on_click).props(
-                        "color=primary dense"
-                    )
+                    button = ui.button(label, icon=action_icon, on_click=on_click)
+                    button.props("color=primary dense")
+                    button.set_enabled(not unusable)
 
 
 def stat_card(value: str, label: str, color_class: str = "text-slate-700") -> None:

@@ -36,7 +36,8 @@ def test_limits_that_cannot_be_read_are_not_called_none(tmp_path: Path) -> None:
     rows = {m.name: m for m in _sequence(ws).rows["rail"].measures}
     unread = rows["v_rail"]
     assert (unread.text, unread.line, unread.typed) == ("in the test", "v_rail: in the test", False)
-    assert unread.notes == ["The test sets limits which cannot be read without running it."]
+    note = "The test sets limits which cannot be read without running it, at tests/test_rail.py:6."
+    assert unread.notes == [note]
     assert unread.bound is None and unread.unread
     assert (rows["v_set"].low, rows["v_set"].typed) == ("3", True)
     assert rows["temp"].text == "recorded, not judged"  # `measure` never judges

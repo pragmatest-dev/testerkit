@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -14,19 +15,19 @@ from pydantic import BaseModel, Field
 from testerkit.cli._common import argument
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError, with_file
-from testerkit.execution.profile_steps import skip_effects
-from testerkit.execution.sequence import StepVectors, StepWarning, load_called, swept_names
+from testerkit.execution.sequence import StepVectors, StepWarning, swept_names
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.models.names_and_units import reset_project_root, set_project_root
 from testerkit.schema_export import FileType
 from testerkit.utils import pending
 
 if TYPE_CHECKING:
+    from testerkit.cli.validate_kept import ProfilesRun
     from testerkit.execution.sequence import CodeLayers
     from testerkit.models.asset import Asset
     from testerkit.models.part import PartDefinition
-    from testerkit.models.project import ProfileConfig
-    from testerkit.models.sequence import CodeStep, SequenceConfig
+    from testerkit.models.project import ProfileConfig, ProjectConfig
+    from testerkit.models.sequence import CodeStep
     from testerkit.models.station import StationDefinition
 
     LoadTest = Callable[[CodeStep], tuple[Callable[..., object] | None, CodeLayers]]
@@ -147,16 +148,18 @@ def validate_project(
     file_type: FileType | None = None,
     load_test: LoadTest | None = None,
     find_driver: FindDriver | None = None,
+    kept: ProfilesRun | None = None,
 ) -> ValidationReport:
     """Validate *paths* (relative ones against *root*), or the project's standard folders.
 
     The project is *root*: nothing reads or changes the working directory. *load_test* finds
     a sequence step's test, as ``check_sequence`` takes it, and *find_driver* a station
-    role's driver class; without them the project's code is imported.
+    role's driver class; without them the project's code is imported. *kept* answers for a
+    profile that nothing it reads has changed since.
     """
     token = set_project_root(root)
     try:
-        return _validate_project(root, paths, file_type, load_test, find_driver)
+        return _validate_project(root, paths, file_type, load_test, find_driver, kept)
     finally:
         reset_project_root(token)
 
@@ -167,8 +170,9 @@ def _validate_project(
     file_type: FileType | None,
     load_test: LoadTest | None,
     find_driver: FindDriver | None,
+    kept: ProfilesRun | None,
 ) -> ValidationReport:
-    from testerkit.execution.profile_steps import check_discovered_steps, check_profile
+    from testerkit.cli.validate_profiles import check_profile_file, skip_lines
     from testerkit.execution.role_clashes import conftest_clashes
     from testerkit.execution.sequence import check_sequence
     from testerkit.pytest_plugin.step_code import code_layers, import_step_test
@@ -256,14 +260,23 @@ def _validate_project(
             blamed = (exc.file or project_yaml).resolve()
             project_errors.setdefault(blamed, []).append(exc)
 
-    if scanning:
+    # its own file alone too: what it names is looked for, without reading the other files
+    if scanning or project_yaml.resolve() in [p.resolve() for p in paths]:
         _check_default_sequence(root, project_errors)
+        _check_default_profile(root, project_errors)
     stations = _selectable_stations(root)
+    connections = _fixture_connections(root)
     templates = _station_template_files(root)
 
     report = ValidationReport()
 
-    for f in files:
+    kinds = [file_type or detect_file_type(f, project_root=root) for f in files]
+    results: dict[int, FileResult] = {}
+    sequences_failed: dict[Path, bool] = {}
+    project = _project_config(root) if "profile" in kinds else None
+    # Profiles last: what one says depends on what its sequence says.
+    for index in sorted(range(len(files)), key=lambda i: kinds[i] == "profile"):
+        f, kind = files[index], kinds[index]
         rel = _relative(f, root)
         # An error that opens with another file's path is that file's to report.
         errors = [
@@ -271,7 +284,6 @@ def _validate_project(
             for err in yaml_errors(f, file_type=file_type, project_root=root)
             if not _belongs_elsewhere(err, f)
         ]
-        kind = file_type or detect_file_type(f, project_root=root)
         previews: list[str] = []
         vectors: list[StepVectors] = []
         warnings: list[StepWarning] = []
@@ -298,24 +310,38 @@ def _validate_project(
                         given,
                         warned,
                         _limits_of_profile(profile, f.stem),
+                        connections=connections,
                     )
                     warnings = list(dict.fromkeys([*warnings, *warned]))
                     # One station's preview stands for all; a warning of any of them counts.
                     added = [n for n in lines if n.startswith("warning:") and n not in previews]
                     previews = [*previews, *added] if previews else lines
                     vectors = vectors or counted
-                previews = [*previews, *_skip_lines("", None, sequence, f)]
+                previews = [*previews, *skip_lines("", None, sequence, f)]
             except ValueError as exc:
                 errors = [exc]
         if not errors and kind == "profile":
             try:
                 profile = load_profile(f)
-                checked = check_profile(f.stem, profile, root)
-                if checked is not None:
-                    previews = _skip_lines(f.stem, profile, *checked)
-                if not profile.sequence and profile.steps:
-                    # No sequence of its own: the run is a plain pytest run (Y201).
-                    check_discovered_steps(f.stem, profile)
+                check = partial(
+                    check_profile_file,
+                    root,
+                    f,
+                    profile,
+                    load_test or _test_loader(root, import_step_test, code_layers),
+                    [(station, chain) for _, station, chain in stations],
+                    sequences_failed,
+                    project,
+                    connections=connections,
+                )
+                if kept is None:
+                    of_profile = check()
+                else:
+                    failed = _sequence_failed(root, profile, sequences_failed)
+                    of_profile = kept.answer(root, f, profile, failed, check)
+                errors = of_profile.errors
+                vectors, warnings = of_profile.vectors, of_profile.warnings
+                previews = of_profile.previews
             except ConfigError as exc:
                 errors = [with_file(exc, f)]
             except ValueError as exc:
@@ -337,32 +363,46 @@ def _validate_project(
             errors = [
                 err for err in project_errors.get(f.resolve(), []) if not _belongs_elsewhere(err, f)
             ]
+        if kind == "sequence":
+            sequences_failed[f.resolve()] = bool(errors)
         if errors:
-            report.files.append(FileResult.failure(rel, f, errors))
+            results[index] = FileResult.failure(rel, f, errors)
             report.failed += 1
         else:
-            report.files.append(
-                FileResult(
-                    file=str(rel),
-                    status="OK",
-                    previews=previews,
-                    vectors=vectors,
-                    warnings=warnings,
-                )
+            results[index] = FileResult(
+                file=str(rel),
+                status="OK",
+                previews=previews,
+                vectors=vectors,
+                warnings=warnings,
             )
             report.passed += 1
+    report.files = [results[index] for index in range(len(files))]
     return report
 
 
-def _skip_lines(
-    name: str, profile: ProfileConfig | None, sequence: SequenceConfig, file: Path
-) -> list[str]:
-    """One line per step the skips knock out at run time, with its cause (Y218 (76), (77))."""
-    effects = skip_effects(name, profile, sequence, file, load_called)
-    return [
-        *(f"{path}: skipped, {knock.why}" for path, knock in effects.knock_on.items()),
-        *(f"{path}: not run, {why}" for path, why in effects.contained.items()),
-    ]
+def _project_config(root: Path) -> ProjectConfig | None:
+    """``testerkit.yaml`` with the profiles; ``None`` when one of them does not load, which its
+    own file reports."""
+    from testerkit.store import load_project_config
+
+    try:
+        return load_project_config(root)
+    except ValueError:
+        return None
+
+
+def _sequence_failed(
+    root: Path, profile: ProfileConfig, sequences_failed: dict[Path, bool]
+) -> bool | None:
+    """What this validation says of the sequence *profile* names; ``None`` when it says
+    nothing."""
+    from testerkit.store import find_sequence_file
+
+    if not profile.sequence:
+        return None
+    file = find_sequence_file(profile.sequence, project_root=root)
+    return None if file is None else sequences_failed.get(file.resolve())
 
 
 def _relative(path: Path, root: Path) -> Path:
@@ -524,13 +564,16 @@ def run_profile(root: Path) -> tuple[str, ProfileConfig | None]:
     )
     from testerkit.store import load_project_config
 
-    project = load_project_config(root)
+    try:
+        project = load_project_config(root)
+    except ValueError:
+        return "", None  # a profile that does not load is reported on its own file
     try:
         name, profile = resolve_active_profile(
             resolve_default_profile(None, False, project), project
         )
     except ProfileError:
-        return "", None  # a `default_profile` naming no profile is the project file's to report
+        return "", None  # reported on testerkit.yaml
     return (name or ""), profile
 
 
@@ -588,6 +631,48 @@ def _test_loader(root, import_step_test, code_layers):
         return func, code
 
     return load
+
+
+def _check_default_profile(root, project_errors):
+    """``default_profile`` in ``testerkit.yaml`` names a profile file."""
+    from testerkit.execution.profiles import ProfileError, resolve_active_profile
+    from testerkit.store import load_project_config
+
+    try:
+        project = load_project_config(root)
+    except ValueError:
+        return  # the project file itself does not load; validating testerkit.yaml reports that
+    try:
+        resolve_active_profile(project.default_profile, project)
+    except ProfileError as exc:
+        name = project.default_profile
+        if any(p.stem == name for p in pending.rglob(root / "profiles", "*.yaml")):
+            return  # its own file says why it does not load
+        error = ConfigError(
+            file=root / "testerkit.yaml",
+            field="default_profile",
+            problem=str(exc),
+            fix=f"name an existing profile, add profiles/{name}.yaml or remove `default_profile:`",
+        )
+        project_errors.setdefault((root / "testerkit.yaml").resolve(), []).append(error)
+
+
+def _fixture_connections(root: Path) -> set[str] | None:
+    """The names the fixtures give a connection; ``None`` when one of them does not load."""
+    from testerkit.store import scan_fixtures
+
+    scan = scan_fixtures(project_root=root)
+    if scan.problems:
+        return None
+    try:
+        return {
+            name
+            for fixture in scan.items
+            for site in range(len(fixture.sites) or 1)
+            for name in fixture.site_connections(site)
+        }
+    except ConfigError:
+        return None
 
 
 def _check_default_sequence(root, project_errors):

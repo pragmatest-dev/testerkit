@@ -46,9 +46,15 @@ The values of the picked name are given in one of four ways:
 
 The values that come out are drawn and written under the fields; a long list shows the first 30. There is no upper limit on the number of values. An empty list, names that change together with lists of different length, a step that doesn't land on the stop, and a name that the test doesn't have hold **Save**, with the message of [`testerkit validate`](../configuration/validation.md).
 
-A step that states no `sweeps:` shows the loops of its test code. A change writes the step's own `sweeps:`, which replace them. Loops made with `pytest.mark.parametrize` are not changed here.
+A step that states no `sweeps:` shows the loops of its test code. A change writes the step's own `sweeps:`, which replace them. Stopping every loop of such a step writes `sweeps: []`. Loops made with `pytest.mark.parametrize` are not changed here.
 
 On the **Whole sequence** line, **Sweep** loops over the sequence's params: every step runs again for each value. A param that isn't declared yet is declared with the first value. A param that no step uses is pointed out.
+
+## Sweeps of a profile
+
+On a [profile's tab](profile-editor.md), a step's **Sweep** tab changes the loops for that profile. The profile's file gets the whole `sweeps:` list of the step, which replaces the sequence's. Where the profile changes the loops, the line above them shows the sequence's number of vectors, or its loops, struck through, and **↺** takes the change back.
+
+A sweep added for a name that the profile gives a value removes the value. Stopping every loop writes `sweeps: []`: the step runs once in this profile.
 
 ## Related pages
 

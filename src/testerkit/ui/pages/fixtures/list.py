@@ -5,6 +5,7 @@ from typing import Any
 from nicegui import ui
 
 from testerkit.store import scan_fixtures, scan_parts
+from testerkit.ui.editor.values import count_text
 from testerkit.ui.pages.fixtures.editor import open_new_fixture
 from testerkit.ui.shared.components import (
     HeaderProblems,
@@ -54,7 +55,7 @@ def fixtures_page(filter: str = "All", status: str = ""):
         page_header(
             "Test Fixtures",
             icon="hub",
-            badge=f"{len(rows_data)} fixtures",
+            badge=count_text(len(rows_data), "fixture"),
             actions=[("New", "add", open_new_fixture)],
             problems=HeaderProblems(len(scan.problems), problems_only, lambda: _toggle_problems()),
         )

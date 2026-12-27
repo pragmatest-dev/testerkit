@@ -59,8 +59,10 @@ class SweepTab:
         counts: Callable[[], list[str | None]],
         outer_text: Callable[[int], str],
         refused: Callable[[str], Any],
+        was: Callable[[], None] | None = None,
     ) -> None:
         self.shown, self.act, self.pick, self.item = shown, act, pick, item
+        self._was = was  # what to draw beside the count, also when there is no loop
         self.add, self.remove, self.refused = add, remove, refused
         self._head, self._counts, self._outer_text = head, counts, outer_text
         self._cells: list[list[tuple[ui.element, ui.label]]] = []
@@ -69,6 +71,8 @@ class SweepTab:
         self._said: ui.label | None = None
         loops = shown.loops
         if not loops:
+            if was is not None:
+                self._headline = el("div", "tk-swt")
             why(f"{'Pick a parameter. ' if shown.free else ''}{shown.empty}")
             if shown.free:
                 self._add_line("Sweep")
@@ -86,6 +90,12 @@ class SweepTab:
     def sync(self) -> None:
         if self._headline is None:
             return
+        if not self.shown.loops:
+            self._headline.clear()
+            with self._headline:
+                if self._was is not None:
+                    self._was()
+            return
         big, small, warn = self._head()
         self._headline.clear()
         with self._headline:
@@ -95,6 +105,8 @@ class SweepTab:
                 el("b", "tk-big", big)
                 el("span", "tk-mute", small)
                 el("span", "tk-mute tk-runorder", "run order →")
+            if self._was is not None:
+                self._was()
         for index, (cells, counted) in enumerate(zip(self._cells, self._counts())):
             lengths = {len(s.values) for s in self.shown.loops[index] if s.values is not None}
             for (cell, label), name in zip(cells, self.shown.loops[index]):

@@ -127,10 +127,11 @@ class ProfileStep(Clearable):
             "runs; otherwise it is skipped."
         ),
     )
-    roles: dict[str, str] = Field(
+    roles: dict[str, str | None] = Field(
         default_factory=dict,
         description=(
-            "Which instrument of the station the step uses for a role that the test names."
+            "Which instrument of the station the step uses for a role that the test names; "
+            "`null` removes the one that the sequence sets."
         ),
     )
     description: str | None = Field(default=None, description="What the step does, as free text.")
