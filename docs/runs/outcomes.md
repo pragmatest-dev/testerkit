@@ -48,6 +48,8 @@ These outcomes come from a limit or a Python `assert`.
 
 **A failure you told pytest to expect with its [`xfail` marker](https://docs.pytest.org/en/stable/how-to/skipping.html#xfail-mark-test-functions-as-expected-to-fail) is `passed`.** The reading stays `failed`.
 
+**Without a sequence, a [`unittest.TestCase`](https://docs.python.org/3/library/unittest.html) test is saved like this.** A false `self.assertEqual` is `failed`, another error is `errored`, `skipTest` is `skipped`, and a failure marked `@unittest.expectedFailure` is `passed`. A true `self.assertEqual` is not counted as judging: the test is `done`, not `passed`, unless something else in it judged.
+
 ## Unjudged outcomes
 
 | Outcome | Meaning | Example | Effect on the run |

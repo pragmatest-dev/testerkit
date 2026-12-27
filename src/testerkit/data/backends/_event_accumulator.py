@@ -276,8 +276,10 @@ class EventAccumulator:
         self._step_span_start: dict[tuple[str, int, int | None], Any] = {}
         self._step_span_end: dict[tuple[str, int, int | None], Any] = {}
         # Every call's verdict per key, so the fused step's outcome is the worst
-        # across all calls (the severity ladder), not the last call's.
-        self._step_call_outcomes: dict[tuple[str, int, int | None], list[str]] = {}
+        # across all calls (the severity ladder), not the last call's. Each with its message.
+        self._step_call_outcomes: dict[
+            tuple[str, int, int | None], list[tuple[str, str | None]]
+        ] = {}
         # In-body loop vectors (Mode 2) keyed by (step_path, vector_outer_index,
         # vector_index, retry). Present ONLY when VectorStarted/VectorEnded were
         # emitted; their presence is the Mode-2 signal that produces ``vector`` rows.
@@ -389,7 +391,7 @@ class EventAccumulator:
             if self._open_steps.get(slot) == key:
                 del self._open_steps[slot]
             if event.outcome is not None:
-                self._step_call_outcomes.setdefault(key, []).append(event.outcome)
+                self._step_call_outcomes.setdefault(key, []).append((event.outcome, event.message))
             prev = self._step_span_end.get(key)
             if prev is None or event.occurred_at > prev:
                 self._step_span_end[key] = event.occurred_at
@@ -830,7 +832,17 @@ class EventAccumulator:
         call outcome on the severity ladder (the rule the container rollup applies)."""
         if end is None:
             return None
-        return worst_outcome(self._step_call_outcomes.get(_step_key(end), ()), end.outcome)
+        raws = [raw for raw, _ in self._step_call_outcomes.get(_step_key(end), ())]
+        return worst_outcome(raws, end.outcome)
+
+    def _step_message_of(self, end: Any) -> str | None:
+        """Why the step ended as it did: the reason of the call that gave
+        :meth:`_step_outcome_of`, so another call's skip reason never stands for it (Y147)."""
+        if end is None:
+            return None
+        outcome = self._step_outcome_of(end)
+        calls = self._step_call_outcomes.get(_step_key(end), [(end.outcome, end.message)])
+        return next((said for raw, said in reversed(calls) if raw == outcome and said), None)
 
     def _markers_for(self, step_path: str, step_target: str | None) -> str | None:
         """Markers recorded at collection for the step ``(step_path, step_target)``."""
@@ -1285,7 +1297,7 @@ class EventAccumulator:
                 if ended_at is not None
                 else self._cut_off_outcome(start) or self._step_outcome_of(end)
             ),
-            message=end.message if end else None,
+            message=self._step_message_of(end),
             started_at=self._span_started_at(start),
             ended_at=ended_at,
             vector_index=None,

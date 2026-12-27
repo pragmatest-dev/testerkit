@@ -21,6 +21,7 @@ from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import (
     DEFAULTS,
     run_sequence,
+    write_default_profile,
     write_project,
 )
 
@@ -731,3 +732,91 @@ def test_a_param_with_no_default_that_a_loop_fills_is_valid(tmp_path: Path) -> N
     )
     assert result.exit_code == 0, result.output
     assert "rail: 8 vectors = 3 (top=2) + 5 (top=4)" in result.output
+
+
+def test_a_steps_own_param_is_saved_in_place_of_the_sequences_sweep(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(
+        pytester,
+        """
+params:
+  temp: 25
+sweeps:
+  - {temp: [25, 85]}
+setup:
+  - name: before
+    test: tests/test_rail.py::test_t
+    params: {temp: 0}
+steps:
+  - name: during
+    test: tests/test_rail.py::test_t
+    params: {temp: {param: temp}}
+""",
+        test_src=textwrap.dedent(
+            """
+            def test_t(verify, temp):
+                verify("t_seen", float(temp), limit={"low": -100, "high": 200, "unit": "degC"})
+            """
+        ),
+    )
+    result, run, _ = run_sequence(pytester, "--sequence", "buck", want=2)
+    result.assert_outcomes(passed=4)
+    assert run.run_id
+    shown = CliRunner().invoke(main, ["show", run.run_id]).output
+    lines = re.findall(r"t_seen: (\S+) degC .* at temp=(\S+)", shown)
+    assert sorted(lines) == sorted([("0", "0"), ("0", "0"), ("25", "25"), ("85", "85")])
+    own = [v.inputs["temp"] for v in _vectors(run.run_id) if v.step_path == "before"]
+    assert own == [0, 0]
+
+
+def test_bands_are_checked_against_the_steps_own_param_not_the_sequences_sweep(
+    tmp_path: Path,
+) -> None:
+    band = "{bands: [{when: {temp: 0}, low: 0, high: 1, unit: V}]}"
+    path = tmp_path / "buck.yaml"
+    path.write_text(
+        f"""
+params: {{temp: 25}}
+sweeps:
+  - {{temp: [25, 85]}}
+setup:
+  - name: before
+    test: tests/test_rail.py::test_t
+    params: {{temp: 0}}
+    limits: {{v: {band}}}
+  - name: ask
+    prompt: {{message: "Read it", prompt_type: number, limit: {band}}}
+    params: {{temp: 0}}
+steps: []
+"""
+    )
+    check_sequence(load_sequence(path), path)
+
+
+@pytest.mark.parametrize("from_profile", [False, True])
+def test_a_step_sweep_of_a_name_the_sequence_sweeps_is_saved(
+    pytester: pytest.Pytester, from_profile: bool
+) -> None:
+    own = "    sweeps:\n      - {temp: [1, 2]}\n"
+    write_project(
+        pytester,
+        "params:\n  temp: 25\nsweeps:\n  - {temp: [25, 85]}\nsteps:\n  - name: during\n"
+        "    test: tests/test_rail.py::test_t\n" + ("" if from_profile else own),
+        test_src="def test_t(verify, temp):\n    verify('t', float(temp), limit={'low': 0, "
+        "'high': 100, 'unit': 'degC'})\n",
+    )
+    args = ["--sequence", "buck"]
+    if from_profile:
+        args = []
+        write_default_profile(
+            pytester, "sequence: buck\nsteps:\n  during:\n" + textwrap.indent(own, "  ")
+        )
+    result, run, _ = run_sequence(pytester, *args, want=1)
+    result.assert_outcomes(passed=4)
+    assert run.run_id
+    # ``buck`` is the sequence's own record, with its two passes.
+    saved = [v.inputs["temp"] for v in _vectors(run.run_id) if v.step_path != "buck"]
+    assert sorted(saved) == [1, 1, 2, 2]
+    shown = CliRunner().invoke(main, ["show", run.run_id]).output
+    assert "not started" not in shown, shown

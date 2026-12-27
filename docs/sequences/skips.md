@@ -79,9 +79,7 @@ A test can also be skipped in its code, in the ways [pytest offers](https://docs
 |---|---|---|
 | `@pytest.mark.skip(reason="...")` on the test function | `skipped`, with the reason | yes |
 | `pytest.skip("...")` inside the test | `skipped`, with the reason | no |
-| `@pytest.mark.skipif(condition, reason="...")` | `never_ran`, without the reason | no |
-
-In a sequence, a step skipped by `skipif` is shown with the text `not started: the run ended before it started`, although the run went on. pytest's own output has the reason, with `pytest -rs`.
+| `@pytest.mark.skipif(condition, reason="...")` | `skipped`, with the reason | no |
 
 ## Recorded reason
 

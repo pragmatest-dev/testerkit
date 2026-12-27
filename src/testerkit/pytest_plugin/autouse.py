@@ -54,10 +54,8 @@ from testerkit.models.test_config import (
     MockEntry,
 )
 from testerkit.pytest_plugin.helpers import (
-    STEP_PARAMS,
-    item_vector_params,
+    item_conditions,
     load_chosen_fixture,
-    resolve_answers,
     safe_get_session_fixture,
     select_part,
     state_node,
@@ -311,10 +309,7 @@ def _testerkit_push_params(request: pytest.FixtureRequest) -> Iterator[None]:
     """
     ctx: Context = request.getfixturevalue("context")
 
-    conditions = {
-        **resolve_answers(request.node.stash.get(STEP_PARAMS, {}), missing_ok=True),
-        **item_vector_params(request.node),
-    }
+    conditions = item_conditions(request.node)
     extras = {k: v for k, v in conditions.items() if not k.startswith("_")}
     if extras:
         ctx.set_params(extras)

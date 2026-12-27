@@ -600,7 +600,7 @@ def test_a_broken_profile_fails_alone_and_the_others_still_apply(tmp_path, monke
     code, output = _validate(tmp_path, monkeypatch)
 
     assert _fails(output) == ["profiles/bad.yaml"], output
-    assert output.count("limitz") == 1
+    assert output.count("steps.a.limitz") == 1
 
 
 @pytest.mark.parametrize(

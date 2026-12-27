@@ -270,6 +270,7 @@ from testerkit.pytest_plugin.helpers import (
     fixture_owned_roles,
     given_fixture_serial,
     identity_prompts_allowed,
+    item_conditions,
     item_vector_params,
     join_marker_names,
     load_chosen_fixture,
@@ -351,6 +352,7 @@ from testerkit.pytest_plugin.step_code import (
     code_layers,
     entries_from_marks,
     marks_of,
+    refuse_class,
     step_file,
 )
 from testerkit.pytest_plugin.stop_signals import (
@@ -2575,7 +2577,12 @@ def _end_session(session: pytest.Session, *, disconnect: bool = True) -> None:
         open_skipped_run,
     )
 
-    if session.stash.get(_UNRECORDED, []):
+    waiting = session.stash.get(_UNRECORDED, [])
+    # Skips made before any fixture are recorded in a run, but do not make one by themselves.
+    if waiting and (
+        _RUN_SCOPE_KEY in session.stash
+        or any(_PYTEST_SKIP not in item.stash for item, _, _ in waiting)
+    ):
         # No test set up, so no run was opened for the steps pytest did not run.
         if _RUN_SCOPE_KEY not in session.stash:
             open_skipped_run(session)
@@ -3838,11 +3845,18 @@ def _start_item_step(
 def _item_step_inputs(
     item: pytest.Item,
 ) -> tuple[int | None, int | None, dict[str, Any]]:
-    """``(step_index, vector_index, inputs)`` for an item's record: its vector's values, and
-    a sequence step's params, which are recorded as the step's inputs."""
-    step_idx, vec_idx, inputs = _step_vector_for_item(item)
-    params = resolve_answers(item.stash.get(STEP_PARAMS, {}), missing_ok=True)
-    return step_idx, vec_idx, {**params, **inputs}
+    """``(step_index, vector_index, inputs)`` for an item's record: the values its test gets,
+    which are recorded as the step's inputs."""
+    step_idx, vec_idx, _inputs = _step_vector_for_item(item)
+    return step_idx, vec_idx, item_conditions(item)
+
+
+def _own_inputs(item: pytest.Item, inputs: dict[str, Any]) -> dict[str, Any]:
+    """The *inputs* that are the item's own, not the value of a sequence around it."""
+    outer = dict(_outer_values_for(item))
+    # A name the step sweeps is its own, the sequence sweeping it too or not.
+    vector = item.stash.get(STEP_VECTOR, {})
+    return {k: v for k, v in inputs.items() if k in vector or k not in outer or v != outer[k]}
 
 
 # The class hold taken for an item whose class container is about to open; the container
@@ -3874,12 +3888,16 @@ def _record_setup_failure_step(
         _ensure_class_container(logger_inst, item)
     _start_item_step(logger_inst, item, func, func_name, step_idx, _item_retry(item))
     step = logger_inst.test_run.steps[-1]
-    if inputs.keys() - {k for k, _ in _outer_values_for(item)}:
+    vector: TestVector | None = None
+    if _own_inputs(item, inputs):
         # Which vector this was, so a retry of it that passes replaces this record.
         index = vec_idx if vec_idx is not None else 0
-        step.vectors.append(TestVector(index=index, params=dict(inputs), outcome=outcome))
+        vector = TestVector(index=index, params=dict(inputs), outcome=outcome, message=message)
+        logger_inst.begin_outer_vector(vector)
     _keep_message(step, message)
     step.outcome = escalate_outcome(step.outcome, outcome)
+    if vector is not None:
+        logger_inst.end_outer_vector(vector)
     logger_inst.end_step()
 
 
@@ -3919,10 +3937,8 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         step_retry = getattr(item, "execution_count", 1) - 1
         _ensure_class_container(logger_inst, item)
         _start_item_step(logger_inst, item, func, func_name, step_idx, step_retry)
-        outer_keys = frozenset(k for k, _ in _outer_values_for(item))
-        inner_inputs = {k: v for k, v in inputs.items() if k not in outer_keys}
         outer_vec: TestVector | None = None
-        if inner_inputs:
+        if _own_inputs(item, inputs):
             outer_vec = TestVector(index=vec_idx if vec_idx is not None else 0, params=dict(inputs))
             logger_inst.begin_outer_vector(outer_vec)
         item.stash[_BODY_RUNNING] = True
@@ -3939,12 +3955,16 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             try:
                 if outcome_obj is not None:
                     _stamp_step_from_report(item, logger_inst, outcome_obj, report)
-                    if outcome_obj.excinfo is not None and issubclass(
-                        outcome_obj.excinfo[0], PromptStoppedError
-                    ):
+                    # A ``TestCase`` keeps what it raised from the call.
+                    raised = (
+                        outcome_obj.excinfo[1]
+                        if outcome_obj.excinfo is not None
+                        else item.stash.get(_KEPT_ASIDE, None)
+                    )
+                    if isinstance(raised, PromptStoppedError):
                         # The operator stopped the run at a prompt: finish this step, run
                         # teardown, start nothing else.
-                        request_stop(item.session, _prompt_stop_reason(outcome_obj.excinfo[1]))
+                        request_stop(item.session, _prompt_stop_reason(raised))
             finally:
                 # What is typed at the debugger's prompt belongs to this step.
                 if at_prompt:
@@ -4107,7 +4127,10 @@ def _close_after_prompt(node: pytest.Item | pytest.Collector) -> None:
 # pytest did not run the test (``xfail(run=False)``).
 _XFAIL_NOT_RUN: pytest.StashKey[bool] = pytest.StashKey()
 # Steps pytest reported as expected failures before the run opened: (item, outcome, message).
-_UNRECORDED: pytest.StashKey[list[tuple[pytest.Item, Outcome, str]]] = pytest.StashKey()
+_UNRECORDED: pytest.StashKey[list[tuple[pytest.Item, Outcome, str | None]]] = pytest.StashKey()
+
+# pytest skipped the test in its setup.
+_PYTEST_SKIP: pytest.StashKey[bool] = pytest.StashKey()
 
 # What a stop raises: it is never an expected failure.
 _STOPS = (PromptStoppedError, StopRequested, KeyboardInterrupt)
@@ -4122,6 +4145,10 @@ def _expected_failure(report: pytest.TestReport) -> tuple[Outcome, str] | None:
     if reason.startswith("[NOTRUN] "):
         return Outcome.SKIPPED, reason
     return Outcome.PASSED, f"expected failure: {reason}" if reason else "expected failure"
+
+
+# What pytest's report of the call raised, when the call itself may not have.
+_KEPT_ASIDE: pytest.StashKey[BaseException | None] = pytest.StashKey()
 
 
 def _stamp_step_from_report(
@@ -4150,7 +4177,13 @@ def _stamp_step_from_report(
                 vector.message = vector.message or message
             step.message = message
         else:
-            _stamp_step_from_call_outcome(logger_inst, outcome_obj)
+            # A ``unittest.TestCase`` keeps its failure from the call; pytest has it at the
+            # report only.
+            kept = item.stash.get(_KEPT_ASIDE, None) if exc is None else None
+            if kept is None:
+                _stamp_step_from_call_outcome(logger_inst, outcome_obj)
+            else:
+                _stamp_step_from_exception(logger_inst, kept)
             if report is not None and exc is None:
                 if report.passed and hasattr(report, "wasxfail"):
                     verdict = Outcome.PASSED
@@ -4167,9 +4200,9 @@ def _stamp_step_from_report(
 
 
 def _record_unrun_step(
-    item: pytest.Item, outcome: Outcome, message: str, logger_inst: Any | None
+    item: pytest.Item, outcome: Outcome, message: str | None, logger_inst: Any | None
 ) -> None:
-    """Record a step pytest reported as xfailed without reaching its test body."""
+    """Record a step pytest reported as xfailed or skipped without reaching its test body."""
     if logger_inst is None:
         item.session.stash.setdefault(_UNRECORDED, []).append((item, outcome, message))
     else:
@@ -4351,6 +4384,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     finish = item.stash.get(_OPEN_CALL, None)
     if call.when == "call" and finish is not None:
         del item.stash[_OPEN_CALL]
+        item.stash[_KEPT_ASIDE] = call.excinfo.value if call.excinfo is not None else None
         finish(report, at_prompt=_opens_debugger(item, call, report))
         return report
     if call.excinfo is None:
@@ -4365,6 +4399,23 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     if call.when == "call":
         return report
     logger_inst = get_current_run_scope()
+    cleanup = item.config.pluginmanager.get_plugin(CLEANUP_PLUGIN)
+    # A setup that skips (``skip``, ``skipif``, a skip in a fixture) never reaches the call, so
+    # each such item gets its record here. A sequence's or profile's ``skip:`` does not need one,
+    # and a step that a stop passes over was not run.
+    found = _find_step_for_item(logger_inst, item) if logger_inst is not None else None
+    if (
+        call.when == "setup"
+        and isinstance(call.excinfo.value, pytest.skip.Exception)
+        and _CONFIG_SKIP not in item.stash
+        and not (cleanup is not None and cleanup.active and cleanup.passes_over(item))
+        # Another vector's record, or an earlier attempt's, is not this one's.
+        and (found is None or found._item_id != item.nodeid or found.retry != _item_retry(item))
+    ):
+        reason = stated_reason(call.excinfo.value)
+        item.stash[_PYTEST_SKIP] = True
+        _record_unrun_step(item, Outcome.SKIPPED, reason, logger_inst)
+        return report
     if logger_inst is None:
         return report
     exc_type = call.excinfo.type
@@ -5061,6 +5112,13 @@ class SequenceStepItem(pytest.Function):
         self._instance = getattr(func, "__self__", None)
         return func
 
+    @property
+    def id(self) -> Any:
+        """pytest 9.2's structured node id, read from the node id string as pytest reads one
+        from its cache: a vector's ``[...]`` is the id's parameters. Without this ``--lf``
+        does not find a failed vector. Older pytest compares the strings and never reads it."""
+        return type(super().id).parse(self.nodeid)
+
     def reportinfo(self) -> tuple[os.PathLike[str] | str, int | None, str]:
         """The test's file and line, under the step's own name (the failure headline)."""
         path, line, _ = super().reportinfo()
@@ -5233,7 +5291,7 @@ def _step_home(
 
 
 def _resolve_step_test(
-    config: pytest.Config, ref: str
+    config: pytest.Config, ref: str, *, action: bool = False
 ) -> tuple[Callable[..., Any], Path, pytest.Collector]:
     """Resolve ``path/to/file.py::name``, ``path/to/file.py::Class::method`` or the dotted form.
 
@@ -5256,6 +5314,8 @@ def _resolve_step_test(
     if len(names) != 1:
         raise LookupError(f"{target} has no test named {rest!r}")
     func = getattr(owner, names[0], None)
+    if not action:
+        refuse_class(ref, func)
     if not callable(func):
         raise LookupError(f"{target} has no function {rest!r}")
     return func, file, home
@@ -5301,6 +5361,19 @@ def _item_names(plan: list[_PlannedItem]) -> list[list[str]]:
         return f"{base[:-1]}-{seen[base] - 1}]"
 
     return [[numbered(base) for base in names] for names in bases]
+
+
+# The test paths given that no step of the sequence runs.
+_UNUSED_PATHS: pytest.StashKey[list[str]] = pytest.StashKey()
+
+
+def _without_the_sequence(config: pytest.Config) -> str:
+    """How to run a test the sequence does not use (Y219)."""
+    return (
+        "--no-sequence"
+        if phase_rules(config).rules_phase == DEVELOPMENT
+        else "--test-phase development: this run's phase does not allow steps left out"
+    )
 
 
 def _named_steps(
@@ -5363,6 +5436,8 @@ def _named_steps(
             items.add(step)
             one_vector = True
         named.update(p.key for p in hits)
+        if not hits:
+            config.stash.setdefault(_UNUSED_PATHS, []).append(arg)
     if not named and by_default:
         raise ConfigError(
             field="test path",
@@ -5370,13 +5445,8 @@ def _named_steps(
                 f"{', '.join(given)} names no step of sequence {sequence_file.stem!r}, "
                 "which this run follows (default_sequence)"
             ),
-            fix="add a step for the test, or run it without the sequence ("
-            + (
-                "--no-sequence"
-                if phase_rules(config).rules_phase == DEVELOPMENT
-                else "--test-phase development: this run's phase does not allow steps left out"
-            )
-            + ")",
+            fix="add a step for the test, or run it without the sequence "
+            f"({_without_the_sequence(config)})",
         )
     return named, items if one_vector else None
 
@@ -5973,13 +6043,17 @@ class SequenceFile(pytest.File):
     ) -> tuple[Callable[..., Any], Path, pytest.Collector]:
         """A test step's function, file and the node its items hang under."""
         try:
-            return _resolve_step_test(self.config, step.test)
+            return _resolve_step_test(self.config, step.test, action=isinstance(step, ActionStep))
         except (LookupError, ImportError) as exc:
             raise ConfigError(
                 file=self.path,
                 field=f"{step.list_word}.{where}{step.name}.test",
                 problem=f"step {step.name!r} runs {step.test!r}, which does not resolve ({exc})",
-                fix="use `path/to/file.py::function` or `package.module::function`",
+                fix=getattr(
+                    exc,
+                    "fix",
+                    "use `path/to/file.py::function` or `package.module::function`",
+                ),
             ) from exc
 
     def _load_callee(
@@ -6376,6 +6450,9 @@ def _stamp_step_item(
     # Every step as collected, before a plugin such as --lf filters them away.
     item.config.stash.setdefault(_ALL_STEP_ITEMS, []).append(item)
     item.stash[_STEP_KIND] = kind
+    # `-k` finds a step by the name of its test too, not only by its own name.
+    if kind != "prompt":
+        item.extra_keyword_matches.add(test.rpartition("::")[2])
     item.stash[_STEP_SWEEP_LAYERS] = sweeps or []
     if key is not None:
         item.stash[_STEP_KEY] = key
@@ -6535,6 +6612,11 @@ class _SequenceNarrowing:
 
     def __init__(self) -> None:
         self._deselected: list[SequenceStepItem] = []
+        # What to say when the narrowing leaves no step.
+        self._nothing_left: list[str] = []
+
+    def pytest_report_collectionfinish(self) -> list[str]:
+        return self._nothing_left
 
     def pytest_deselected(self, items: list[pytest.Item]) -> None:
         self._deselected.extend(i for i in items if isinstance(i, SequenceStepItem))
@@ -6612,6 +6694,21 @@ class _SequenceNarrowing:
             old.stash.setdefault(_SKIP_REASON, reason)
             skipped.append(old)
         self._deselected.clear()
+        chosen = sequence_narrowing(config)
+        if chosen and not restored and all(i in by_path for i in items):
+            steps = dict.fromkeys(
+                _step_key(i) for i in sorted(everything, key=lambda i: i.stash[_STEP_POSITION])
+            )
+            sequence = select_sequence(config)
+            self._nothing_left = [
+                f"sequence {sequence[0].stem if sequence else ''!r}: `{chosen}` leaves none of its "
+                f"steps, which are {', '.join(steps)}. Name a step or its test."
+            ]
+            if unused := config.stash.get(_UNUSED_PATHS, []):
+                self._nothing_left.append(
+                    f"No step of the sequence runs {', '.join(unused)}: add one, or run it "
+                    f"without the sequence ({_without_the_sequence(config)})."
+                )
         came_back = set(restored)
         unreported = [*by_path, *(i for i in left_out if i not in came_back)]
         if unreported:

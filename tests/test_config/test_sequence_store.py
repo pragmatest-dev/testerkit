@@ -6,10 +6,13 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
+from pydantic import ValidationError
 
 from testerkit.cli.validate import validate
 from testerkit.config_errors import ConfigError
-from testerkit.models.sequence import PromptStep
+from testerkit.models.config_problem import config_error_from_validation
+from testerkit.models.project import ProfileConfig
+from testerkit.models.sequence import PromptStep, SequenceConfig
 from testerkit.models.test_config import GeneratorCall, ParamRef
 from testerkit.schema_export import GLOB_MAP, SCHEMA_MAP
 from testerkit.store import (
@@ -163,6 +166,20 @@ def test_validate_reports_a_test_that_does_not_resolve(project: Path, monkeypatc
     assert "steps.a.test" in out
 
 
+def test_validate_refuses_a_step_that_names_a_class(project: Path, monkeypatch):
+    (project / "tests" / "test_cls.py").write_text(
+        "class TestGroup:\n    def test_bad(self):\n        pass\n"
+    )
+    (project / "sequences" / "bad.yaml").write_text(
+        "steps:\n  - name: group\n    test: tests/test_cls.py::TestGroup\n"
+    )
+    out = _validate(project, monkeypatch, "sequences/bad.yaml")
+    assert "FAIL" in out
+    assert "steps.group.test" in out
+    assert "is a class, not a test" in out
+    assert "tests/test_cls.py::TestGroup::test_bad" in out
+
+
 def test_validate_reports_requires_naming_no_step(project: Path, monkeypatch):
     (project / "sequences" / "bad.yaml").write_text(
         "steps:\n  - name: a\n    test: tests/test_rail.py::test_rail\n    requires: [ghost]\n"
@@ -235,3 +252,44 @@ def test_the_design_prompt_example_with_a_lux_unit_loads(tmp_path: Path):
     assert lux.prompt.unit == "lx"
     assert lux.prompt.limit is not None
     assert lux.prompt.limit.unit == "lx"
+
+
+@pytest.mark.parametrize(
+    ("model", "content", "field", "nearest", "takes"),
+    [
+        (SequenceConfig, {"retry": {"max_retrys": 2}}, "retry.max_retrys", "max_retries", "retry"),
+        (SequenceConfig, {"limits": {"v": {"lo": 1}}}, "limits.v.lo", "low", "limits.v"),
+        (
+            SequenceConfig,
+            {"prompts": {"p": {"message": "go", "timeot_seconds": 1}}},
+            "prompts.p.timeot_seconds",
+            "timeout_seconds",
+            "prompts.p",
+        ),
+        (SequenceConfig, {"discription": "x"}, "discription", "description", None),
+        (ProfileConfig, {"discription": "x"}, "discription", "description", None),
+        (
+            ProfileConfig,
+            {"steps": {"a": {"retry": {"max_retrys": 2}}}},
+            "steps.a.retry.max_retrys",
+            "max_retries",
+            "steps.a.retry",
+        ),
+        (ProfileConfig, {"steps": {"a": {"parms": {}}}}, "steps.a.parms", "params", "steps.a"),
+    ],
+)
+def test_an_unknown_key_outside_a_step_names_the_nearest_key(
+    model, content: dict, field: str, nearest: str, takes: str | None
+):
+    base = {"id": "s", "steps": []} if model is SequenceConfig else {}
+    with pytest.raises(ValidationError) as refused:
+        model.model_validate({**base, **content})
+    error = config_error_from_validation(refused.value, None)
+    owner = (
+        f"`{takes}:`"
+        if takes
+        else {SequenceConfig: "a sequence", ProfileConfig: "a profile"}[model]
+    )
+    assert error.field == field
+    assert f"did you mean '{nearest}'?" in (error.fix or "")
+    assert f"{owner} takes: " in (error.fix or "")

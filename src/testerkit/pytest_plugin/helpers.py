@@ -171,6 +171,18 @@ def item_vector_params(item: pytest.Item) -> dict[str, Any]:
     return {**params, **item.stash.get(STEP_OUTER, {}), **item.stash.get(STEP_VECTOR, {})}
 
 
+def item_conditions(item: pytest.Item) -> dict[str, Any]:
+    """The values the item's test gets: the sequence's sweep values, under the step's own
+    params, under the step's vector. A param that sets a name the sequence sweeps wins."""
+    callspec = getattr(item, "callspec", None)
+    return {
+        **(dict(callspec.params) if callspec is not None else {}),
+        **item.stash.get(STEP_OUTER, {}),
+        **resolve_answers(item.stash.get(STEP_PARAMS, {}), missing_ok=True),
+        **item.stash.get(STEP_VECTOR, {}),
+    }
+
+
 def config_search_roots(config) -> list[Path]:
     """Project search roots derived from the active pytest config."""
     return [config.rootpath, Path(config.invocation_params.dir)]

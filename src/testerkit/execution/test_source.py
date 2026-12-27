@@ -28,7 +28,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
 from testerkit.execution.sequence import CODE_FIELDS, UNREAD_MARK, CodeLayers
-from testerkit.models.sequence import CodeStep
+from testerkit.models.sequence import ActionStep, CodeStep
 
 __all__ = [
     "Argument",
@@ -368,6 +368,24 @@ def parse_file(path: Path) -> ast.Module:
     return ast.parse(path.read_bytes())
 
 
+class ClassNotATest(LookupError):
+    """A step's target names a class, which pytest does not call."""
+
+    def __init__(self, ref: str, method: str | None) -> None:
+        """*method* is a test of the class, when one is known."""
+        super().__init__(f"{ref} is a class, not a test")
+        names = ref.partition("::")[2].split("::")
+        if len(names) > 1:
+            self.fix = (
+                f"a step cannot name a test of a nested class: move `{names[-1]}` to the top "
+                "level of the file and name one of its tests"
+            )
+        elif method is None:
+            self.fix = "name a test function, or one test method of a class"
+        else:
+            self.fix = f"name one test of the class, as in `{ref}::{method}`"
+
+
 class TestSource:
     """One test file as read."""
 
@@ -451,6 +469,15 @@ class TestSource:
             raise LookupError(f"{target} has no test named {rest!r}")
         node, sure = scope.found(names[0], FunctionNode)
         if node is None:
+            cls, only = scope.found(names[0], ast.ClassDef)
+            if cls is not None and only and certain:
+                body = _Scope(cls.body)
+                methods = (
+                    n
+                    for n in body.names
+                    if n.startswith("test") and body.found(n, FunctionNode)[0] is not None
+                )
+                raise ClassNotATest(f"{target}::{rest}", next(methods, None))
             if names[0] in scope.names or scope.dynamic or inherits:
                 return None, False
             raise LookupError(f"{target} has no function {rest!r}")
@@ -838,7 +865,12 @@ def source_loader(
                 how = "does not import" if by_path else None
                 problem = f"{target} {how}" if how else f"no module {target}"
                 raise LookupError(f"{problem}: {exc}") from exc
-        function, certain = source.find(target, rest)
+        try:
+            function, certain = source.find(target, rest)
+        except ClassNotATest:
+            if not isinstance(step, ActionStep):
+                raise
+            return None, _nothing_read()  # an action may call a class
         if function is None or not certain:
             return None, _nothing_read()
         markers, shared = function.markers, function.node_markers

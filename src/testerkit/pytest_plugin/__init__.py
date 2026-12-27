@@ -79,13 +79,12 @@ from testerkit.pytest_plugin.helpers import (
     RUN_RECORDS_KEY,
     SESSION_ID_KEY,
     SESSION_SCOPE_KEY,
-    STEP_PARAMS,
     STEP_PINNED,
     UNIT_DRIVER_KEY,
     UNIT_IDENTITY_KEY,
     UnitIdentity,
     current_test_phase,
-    item_vector_params,
+    item_conditions,
     markers_by_precedence,
     phase_rules,
     resolve_answers,
@@ -1342,10 +1341,7 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
         answer = unanswerable = not_asked = None
         try:
             if name in auto_answers:
-                values = {
-                    **request.node.stash.get(STEP_PARAMS, {}),
-                    **item_vector_params(request.node),
-                }
+                values = item_conditions(request.node)
                 auto_answer = resolve_auto_answer(auto_answers[name], values)
             answer = ask_prompt(entry, auto_answer)
         except ConfigError as exc:

@@ -48,7 +48,7 @@ These options of pytest help too:
 
 | Option | Effect |
 |---|---|
-| `--lf` | runs only the steps that failed when they last ran; it doesn't find steps with a [sweep](sweeps.md) |
+| `--lf` | runs only the steps that failed when they last ran; of a step with a [sweep](sweeps.md), the vectors that failed |
 | `--maxfail=2` | stops the run after two failures; the cleanup steps still run |
 | `--tb=short`, `--tb=line`, `--tb=no` | prints less about each failure |
 
