@@ -147,6 +147,12 @@ and instruments that accept one connection only. *Not built yet: #259, #150.*
 own routes. Whoever talks to the switch protects it. *Why:* opening everything would cut another
 site's power.
 
+**Y316 – An instrument that the fixture routes through is a switch, also without `type: switch`.** A test
+that uses it directly follows the rules of Y48 and Y199, as routes already do without the word:
+`open_all()` is refused while another run has a route closed, and taking the whole switch waits for other
+runs' routes. *Why:* the fixture already says what the instrument is, so nobody has to say it twice.
+*Not built yet: #116.*
+
 **Y228 – `context.changed` remembers a value only if the test asked about it,** and forgets it when
 the vector breaks right after the change.
 
