@@ -13,3 +13,9 @@ knows that it is the same unit. Not built yet: #272.
 
 **Y309 – A person chooses a session from a list of recent ones,** each shown by its start time and what
 started it, never by typing an id. *Why:* a person can recognize those. Not built yet: #170.
+
+**Y312 – In a window of 1180 pixels or less the sidebar closes, on every page,** and a menu button in the
+header opens it. On a phone, the Measurements tab of a run is a list with one line for each value: its
+outcome, its name, where it lies between its limits, and the value. A tap on the line shows the limits,
+the step and what was saved. *Why:* the menu and wide tables left too little room for the results in a
+narrow VS Code tab and on a phone.
