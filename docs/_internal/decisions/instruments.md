@@ -88,7 +88,27 @@ magic".
 
 **Y218 (184), Y218 (189) – A step reserves what it takes, for the whole step, and never waits in the
 middle of a test.** A sequence keeps what its `reserve:` names until its cleanup ends.
-*Why:* two sites waiting for each other would hang.
+*Why:* two sites waiting for each other would hang. *Amended by Y294: a lookup waits if the test gives
+it a `timeout`.*
+
+**Y294 – Nothing talks to an instrument unless it holds the reservation, and that includes connecting.**
+- At run start each instrument is reserved, connected, identified and released, one at a time. A run
+  waits for a busy one and says who has it.
+- What a test takes as arguments is reserved before the test starts and kept for the whole step.
+  `instruments` reserves the whole station.
+- `instrument("dmm")`, in a test or a script, reserves only that instrument and stops at once if it is
+  busy. In a test it is kept until the step ends, in a script until it disconnects. `timeout=30` waits up
+  to 30 seconds and says for whom. `reserve=False` works outside the lock, at the program's own risk.
+  Only a script may wait without a limit.
+- A run stops, and says so, when the program that started it holds an instrument it needs.
+- Connecting to a switch does not block another run's routes.
+
+*Why:* in a trial with real processes on a simulated instrument with one reply buffer, a run that started
+read and disturbed another run's measurement, and `instrument("dmm")` gave both runs wrong numbers with
+no error. A lookup reserves one instrument, not the station, because only what is needed is limited
+(Y218 (42)). Multi-site runs whose sites share instruments still refuse tests that take `instrument` or
+`instruments`. Open: disconnecting at run end, how a run recognises that its starter holds an instrument,
+and instruments that accept one connection only. *Not built yet: #259, #150.*
 
 **Y48, Y199 – A closed route belongs to the run that closed it.** Others wait; each run opens only its
 own routes. Whoever talks to the switch protects it. *Why:* opening everything would cut another
