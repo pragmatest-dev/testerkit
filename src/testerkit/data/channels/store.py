@@ -1025,7 +1025,10 @@ class ChannelStore:
                     for i, (row, sample) in enumerate(zip(rows, samples, strict=True)):
                         stored = {name: columns[name][i] for name in names}
                         row.update(stored)
-                        sample.value = {k: stored.get(k, v) for k, v in sample.value.items()}
+                        if isinstance(sample.value, dict):
+                            sample.value = {k: stored.get(k, v) for k, v in sample.value.items()}
+                        else:
+                            sample.value = stored["value"]
             except ValueError as exc:
                 raise ValueError(f"Channel '{channel_id}': {exc}") from exc
             key = self._register(
@@ -1215,9 +1218,13 @@ class ChannelStore:
             payload = normalized.get("value")
             if isinstance(payload, list) and "sample_interval" in normalized:
                 value_type = _value_type_for(payload)
+                # The live sample carries the list and its spacing apart, as a query
+                # reads them back.
+                sample_value = payload
+                sample_interval = normalized["sample_interval"]
             else:
                 value_type = "struct"
-            sample_value = normalized
+                sample_value = normalized
         elif isinstance(normalized, (bool, int, float, str)):
             # Per build item 14, leaf type is preserved on the row's
             # ``value`` column (no more int → float cast). The order

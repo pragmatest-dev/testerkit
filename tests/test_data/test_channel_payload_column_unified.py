@@ -161,8 +161,9 @@ class TestArrayWritesLandInValueColumn:
 
 
 class TestSubscriptionPayloadShape:
-    def test_array_subscription_dict_uses_value_key(self, tmp_path: Path) -> None:
-        """Live subscription's normalized payload dict uses ``value`` key."""
+    def test_array_subscription_gives_the_list_and_its_spacing(self, tmp_path: Path) -> None:
+        """A live sample holds the list in ``value`` and the spacing in ``sample_interval``,
+        as a query reads them."""
         from testerkit.data.channels.models import ChannelSample
 
         store = _make_store(tmp_path)
@@ -172,7 +173,7 @@ class TestSubscriptionPayloadShape:
         store.write("scope.ch1", ([1.0, 2.0, 3.0], 1e-5))
 
         assert len(received) == 1
-        assert received[0].value == {"value": [1.0, 2.0, 3.0], "sample_interval": 1e-5}
+        assert (received[0].value, received[0].sample_interval) == ([1.0, 2.0, 3.0], 1e-5)
         store.close()
 
 
