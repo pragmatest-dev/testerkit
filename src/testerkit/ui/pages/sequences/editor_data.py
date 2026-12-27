@@ -95,7 +95,15 @@ _CALL_KEYS = frozenset(
 )  # fmt: skip
 # the fields of a step with no control of their own
 _ALSO = ("mocks", "marks", "prompts", "characteristics", "auto_answers", "roles")
-_ALSO_LIMIT = ("bands", "callable", "guardband_pct", "comparator", "spec_ref", "tolerance_abs")
+_ALSO_LIMIT = (
+    "bands",
+    "callable",
+    "guardband_pct",
+    "guardband_abs",
+    "comparator",
+    "spec_ref",
+    "tolerance_abs",
+)
 _ALSO_SEQUENCE = ("limits", "mocks", "marks", "prompts", "auto_answers")
 
 

@@ -90,6 +90,7 @@ class PartContext:
         comparator: Comparator | None = None,
         limit_low: float | None = None,
         limit_high: float | None = None,
+        guardband_abs: float = 0.0,
         **conditions: Any,
     ) -> Limit:
         """Derive test limit from a characteristic.
@@ -97,6 +98,8 @@ class PartContext:
         Args:
             char_id: PartCharacteristic ID (e.g., "output_voltage").
             guardband_pct: Percentage to tighten the limit by.
+            guardband_abs: Amount to tighten each end by, in the characteristic's unit;
+                not together with ``guardband_pct``.
             comparator: Override comparator (defaults to GELE).
             limit_low: Explicit low limit override.
             limit_high: Explicit high limit override.
@@ -125,6 +128,7 @@ class PartContext:
             char,
             conditions=conditions if conditions else None,
             guardband_pct=guardband_pct,
+            guardband_abs=guardband_abs,
             comparator=cmp,
             limit_low=limit_low,
             limit_high=limit_high,

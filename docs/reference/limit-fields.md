@@ -25,7 +25,8 @@ See [Tolerances](../limits/tolerances.md).
 
 | Key | Type | Default | Allowed | In `verify` | Meaning |
 |---|---|---|---|---|---|
-| <a id="guardband_pct"></a>`guardband_pct` | number |  |  | no | How much the limit is tightened, in %: of the distance between two ends, or of the end itself when `comparator` is `LE` or `GE`. |
+| <a id="guardband_abs"></a>`guardband_abs` | number |  |  | no | How much each end of the limit is tightened, in the unit of the limit; not together with `guardband_pct`. |
+| <a id="guardband_pct"></a>`guardband_pct` | number |  |  | no | How much the limit is tightened, in %: of the distance between two ends, half off each, or of the end itself when the limit has one end. |
 | <a id="tolerance_abs"></a>`tolerance_abs` | number |  |  | no | Allowed distance from `nominal`, in the unit of the limit. |
 | <a id="tolerance_pct"></a>`tolerance_pct` | number |  |  | no | Allowed distance from `nominal`, in % of it. |
 

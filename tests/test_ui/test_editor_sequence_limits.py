@@ -274,6 +274,9 @@ _FORMS = {
     "absolute": "{nominal: 3.3, tolerance_abs: 0.1, unit: V}",
     "compared": "{high: 3.6, comparator: LT, unit: V}",
     "guarded": "{low: 3, high: 4, guardband_pct: 5, unit: V}",
+    "guarded_amount": "{low: 3, high: 4, guardband_abs: 0.1, unit: V}",
+    "one_side_guarded": "{high: 3.6, guardband_pct: 5, unit: V}",
+    "spec_by_amount": "{characteristic: rail, guardband_abs: 0.01}",
     "recorded": "null",
 }
 

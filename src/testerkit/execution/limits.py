@@ -6,6 +6,7 @@ evaluates ``callable:`` limits.
 """
 
 import importlib
+import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -98,6 +99,7 @@ def derive_limit(
     limit_high: float | None = None,
     char_id: str | None = None,
     part_id: str | None = None,
+    guardband_abs: float = 0.0,
 ) -> Limit:
     """Derive test limit from characteristic at given conditions.
 
@@ -111,6 +113,8 @@ def derive_limit(
         char: The part characteristic containing spec values.
         conditions: Operating point parameters (e.g., {"temperature": 25}).
         guardband_pct: Percentage to tighten limits (0-100).
+        guardband_abs: Amount to tighten each end by, in the characteristic's unit;
+            not together with ``guardband_pct``.
         comparator: How to compare measured value against limits.
         limit_low: Explicit low limit override.
         limit_high: Explicit high limit override.
@@ -134,7 +138,7 @@ def derive_limit(
     spec_low, spec_high = _calculate_bounds(band, comparator, limit_low, limit_high)
 
     # Apply guardband (tighten limits)
-    final_low, final_high = _apply_guardband(spec_low, spec_high, guardband_pct, comparator.value)
+    final_low, final_high = _apply_guardband(spec_low, spec_high, guardband_pct, guardband_abs)
 
     spec_ref = _build_spec_ref(char, params)
 
@@ -186,32 +190,60 @@ def _calculate_bounds(
 def _apply_guardband(
     spec_low: float | None,
     spec_high: float | None,
-    guardband_pct: float,
-    comparator: str,
+    guardband_pct: float | None = None,
+    guardband_abs: float | None = None,
 ) -> tuple[float | None, float | None]:
-    """Apply guardband to tighten spec limits.
+    """Move the ends of a limit inward by its margin (Y290).
 
-    Guardband reduces the acceptable range by moving limits inward.
+    An amount comes off each end whole. A percentage is, with two ends, of the distance
+    between them, half off each; with one end, of that end's value without its sign.
+
+    Raises:
+        ConfigError: both margins are given, or the margin leaves nothing between two ends.
     """
-    if guardband_pct == 0.0:
+    if guardband_pct and guardband_abs:
+        raise both_guardbands_error()
+    if not guardband_pct and not guardband_abs:
         return spec_low, spec_high
 
-    range_comparators = {"GELE", "GELT", "GTLE", "GTLT"}
+    def off(of: float) -> float:
+        return guardband_abs or abs(of) * (guardband_pct or 0.0) / 100.0
 
-    if comparator in range_comparators and spec_low is not None and spec_high is not None:
-        range_size = spec_high - spec_low
-        guardband_amount = range_size * guardband_pct / 100.0 / 2.0
-        return spec_low + guardband_amount, spec_high - guardband_amount
+    if spec_low is not None and spec_high is not None:
+        amount = off(spec_high - spec_low) if guardband_abs else off(spec_high - spec_low) / 2.0
+        low, high = spec_low + amount, spec_high - amount
+        if low > high:
+            if not math.isclose(low, high):
+                raise empty_guardband_error(spec_low, spec_high, guardband_pct, guardband_abs)
+            high = low  # the ends meet; only float error put them past each other
+        return low, high
+    if spec_high is not None:
+        return None, spec_high - off(spec_high)
+    if spec_low is not None:
+        return spec_low + off(spec_low), None
+    return None, None
 
-    if comparator in {"LE", "LT"} and spec_high is not None:
-        guardband_amount = abs(spec_high) * guardband_pct / 100.0
-        return spec_low, spec_high - guardband_amount
 
-    if comparator in {"GE", "GT"} and spec_low is not None:
-        guardband_amount = abs(spec_low) * guardband_pct / 100.0
-        return spec_low + guardband_amount, spec_high
+def both_guardbands_error() -> ConfigError:
+    """A limit with both kinds of margin, as a load and a run say it."""
+    return ConfigError(
+        field="guardband_abs",
+        problem="`guardband_pct` and `guardband_abs` are both set; only one can apply",
+        fix="keep one of them",
+    )
 
-    return spec_low, spec_high
+
+def empty_guardband_error(
+    low: float, high: float, guardband_pct: float | None, guardband_abs: float | None
+) -> ConfigError:
+    """A margin so large that the low end of the limit passes its high end."""
+    field = "guardband_abs" if guardband_abs else "guardband_pct"
+    size = guardband_abs or guardband_pct
+    return ConfigError(
+        field=field,
+        problem=f"`{field}` is {size}; it leaves nothing between {low:g} and {high:g}",
+        fix="use a smaller margin",
+    )
 
 
 def _build_spec_ref(char: PartCharacteristic, conditions: dict[str, Any]) -> str:

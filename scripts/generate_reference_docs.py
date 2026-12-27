@@ -671,7 +671,10 @@ _SPLIT_KEYS: dict[str, dict[str, tuple[str, tuple[str, ...]]]] = {
     },
     "MeasurementLimitConfig": {
         "Bounds": ("limits/comparators", ("comparator", "high", "low", "nominal", "unit")),
-        "Tolerance": ("limits/tolerances", ("guardband_pct", "tolerance_abs", "tolerance_pct")),
+        "Tolerance": (
+            "limits/tolerances",
+            ("guardband_abs", "guardband_pct", "tolerance_abs", "tolerance_pct"),
+        ),
         "Bands": ("limits/bands", ("bands", "when")),
         "Spec link": ("limits/spec-limits", ("characteristic", "spec_ref")),
         "Function": ("limits/limit-functions", ("callable",)),

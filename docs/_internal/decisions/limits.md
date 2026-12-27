@@ -46,7 +46,7 @@ comparator is written: `{high: 5, guardband_pct: 20}` accepts up to 4. With two 
 distance and half of it comes off each end; an amount comes off each end whole. *Why:* a dropped margin
 passes units that should fail, and conformity guides subtract the measurement uncertainty, an amount,
 from a one-sided limit (UKAS LAB 48, Sandia SAND2021-8069); a factor on the limit is in use too
-(NASA-HDBK-8739.19-4, 5.3.2). *Completes Y82. Not built yet: #87.*
+(NASA-HDBK-8739.19-4, 5.3.2). *Completes Y82.*
 
 **Y291 – A band in a part file takes `low`, `high`, `nominal` and `typical`, each copied from the
 datasheet's column of that name.** `low` and `high` become the limit. `nominal` is the target and replaces

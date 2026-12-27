@@ -153,6 +153,8 @@ limits:
 - direct `{low, high, unit}` — test-owned, unrelated to the spec.
 - `{characteristic: X, guardband_pct: N}` (or `tolerance_pct` / `tolerance_abs`) —
   derived off the spec nominal, tighter → use this for "tighter than datasheet".
+- `guardband_abs: N` in place of `guardband_pct` is a margin in the limit's unit, off each
+  end (a known measurement uncertainty); one limit takes only one of the two.
 - reference the characteristic with no band → inherits the spec band 1:1.
 - in a sequence, `low`, `high`, `nominal` and `characteristic:` can be
   `{param: name}`, reading a param declared under the sequence's `params:`

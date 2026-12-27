@@ -1300,7 +1300,7 @@ class MeasurementLimitConfig(BaseModel):
       * **Callable** — ``callable: "pkg.module.function"`` — dotted
         path returning a :class:`Limit` per active vector params.
 
-    ``guardband_pct`` tightens whichever limit the entry resolves to.
+    ``guardband_pct`` or ``guardband_abs`` tightens whichever limit the entry resolves to.
 
     ``when`` matches against the active vector params using the same
     rule as :class:`SpecBand.when` (every key must match; empty
@@ -1349,8 +1349,15 @@ class MeasurementLimitConfig(BaseModel):
     guardband_pct: float | None = Field(
         default=None,
         description=(
-            "How much the limit is tightened, in %: of the distance between two ends, or of "
-            "the end itself when `comparator` is `LE` or `GE`."
+            "How much the limit is tightened, in %: of the distance between two ends, half "
+            "off each, or of the end itself when the limit has one end."
+        ),
+    )
+    guardband_abs: float | None = Field(
+        default=None,
+        description=(
+            "How much each end of the limit is tightened, in the unit of the limit; not "
+            "together with `guardband_pct`."
         ),
     )
     comparator: Comparator | None = Field(
@@ -1413,12 +1420,13 @@ class MeasurementLimitConfig(BaseModel):
         has_tolerance = self.tolerance_pct is not None or self.tolerance_abs is not None
         if isinstance(self.nominal, str):
             _check_text_nominal(self.nominal, self.comparator)
-            if has_edge or has_tolerance or self.guardband_pct is not None or self.callable:
+            has_guardband = self.guardband_pct is not None or self.guardband_abs is not None
+            if has_edge or has_tolerance or has_guardband or self.callable:
                 raise ConfigError(
                     field="nominal",
                     problem=f"a text nominal ({self.nominal!r}) is compared as stated; "
                     "it has no window",
-                    fix="drop `low` / `high`, `tolerance_*`, `guardband_pct` and `callable`",
+                    fix="drop `low` / `high`, `tolerance_*`, `guardband_*` and `callable`",
                 )
         if has_edge and has_tolerance:
             raise ConfigError(
@@ -1467,9 +1475,39 @@ class MeasurementLimitConfig(BaseModel):
                 problem="`tolerance_pct` and `tolerance_abs` are both set; only one can apply",
                 fix="keep one of them",
             )
+        if self.guardband_pct is not None and self.guardband_abs is not None:
+            raise ConfigError(
+                field="guardband_abs",
+                problem="`guardband_pct` and `guardband_abs` are both set; only one can apply",
+                fix="keep one of them",
+            )
+        if self.guardband_abs is not None:
+            self._check_guardband_abs(self.guardband_abs)
         if self.guardband_pct is not None:
             self._check_guardband(self.guardband_pct)
         return self
+
+    def _check_guardband_abs(self, guardband_abs: float) -> None:
+        if guardband_abs < 0:
+            raise ConfigError(
+                field="guardband_abs",
+                problem=f"`guardband_abs` is {guardband_abs}; a margin below 0 widens the limit",
+                fix="use 0 or more",
+            )
+        # Ends worked out from a tolerance, a part or a function are checked as they are.
+        low, high = self.low, self.high
+        if (
+            isinstance(low, float)
+            and isinstance(high, float)
+            and low + guardband_abs > high - guardband_abs
+            and not math.isclose(low + guardband_abs, high - guardband_abs)
+        ):
+            raise ConfigError(
+                field="guardband_abs",
+                problem=f"`guardband_abs` is {guardband_abs}; it leaves nothing between "
+                f"{_said(low)} and {_said(high)}",
+                fix="use a smaller margin",
+            )
 
     def _check_guardband(self, guardband_pct: float) -> None:
         if guardband_pct < 0:

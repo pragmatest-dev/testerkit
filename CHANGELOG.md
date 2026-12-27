@@ -22,6 +22,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- `guardband_abs`, a margin as an amount in the limit's unit, which comes off each end. It goes wherever `guardband_pct` goes; both on one limit are refused. `derive_limit` and `PartContext.get_limit` take it too ([#87](https://github.com/pragmatest-dev/testerkit/issues/87)).
 - A warning when a limit that a sequence or profile states on a step was never asked for by `verify`, such as `v_rial` for `v_rail`. It names the limit and what the step measured, and changes no outcome ([#98](https://github.com/pragmatest-dev/testerkit/issues/98)).
 - Every key, option, parameter, field and value has a description. The reference pages, `--help` (also for arguments), the MCP tools, `/api/docs` and the schemas from `testerkit schema export` show it ([#298](https://github.com/pragmatest-dev/testerkit/issues/298)).
 - `testerkit docs show`, MCP `testerkit_project(action="read", path="docs:<page>")` and the `/docs` pages of the operator UI accept the old address of a page that has moved and show the new page.
@@ -74,6 +75,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** `guardband_pct` on a limit with one end is applied without a `comparator` too. Until now it was ignored there, without a message, so a unit near such a limit can now fail ([#87](https://github.com/pragmatest-dev/testerkit/issues/87)).
 - **Breaking:** a `limit=` in a `verify` call is a default. A limit for the same measurement at the top of a sequence, on a step or in a profile now applies over it, and `null` there records the reading without judging it. Before, the limit in the call applied over every file, so a run can now fail where it passed, or pass where it failed. To keep the numbers of the call, take the limit out of the file. The sequence editor lets you type over a limit set in the call ([#99](https://github.com/pragmatest-dev/testerkit/issues/99)).
 - A run that waits for an answer without a terminal prints the whole command that answers it, for example `testerkit dialogs answer <id> --confirm`.
 - The operator UI no longer runs a project's test files to check an edit: it reads them. `testerkit validate` still imports them.

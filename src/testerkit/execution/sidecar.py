@@ -49,7 +49,7 @@ def _window_limit(
     characteristic: str | None,
     spec_ref: str | None,
 ) -> Limit:
-    """``nominal`` +/- the entry's tolerance, guardbanded by the entry's own ``guardband_pct``.
+    """``nominal`` +/- the entry's tolerance, guardbanded by the entry's own margin.
 
     A one-sided comparator keeps only its own edge of the window.
     """
@@ -65,7 +65,7 @@ def _window_limit(
         low = None
     elif comparator in (Comparator.GT, Comparator.GE):
         high = None
-    low, high = _apply_guardband(low, high, cfg.guardband_pct or 0.0, comparator.value)
+    low, high = _apply_guardband(low, high, cfg.guardband_pct, cfg.guardband_abs)
     return Limit(
         low=low,
         high=high,
@@ -254,7 +254,7 @@ def _resolve_single(
     without a numeric value, and a tolerance with nothing to apply to are each a
     :class:`ConfigError` of their own.
 
-    The entry's own ``guardband_pct`` tightens whatever it resolves to.
+    The entry's own ``guardband_pct`` or ``guardband_abs`` tightens whatever it resolves to.
     """
     states_edge = cfg.low is not None or cfg.high is not None
     states_tolerance = cfg.tolerance_pct is not None or cfg.tolerance_abs is not None
@@ -281,6 +281,7 @@ def _resolve_single(
         return spec_ctx.get_limit(
             char_id,
             guardband_pct=cfg.guardband_pct or 0.0,
+            guardband_abs=cfg.guardband_abs or 0.0,
             comparator=cfg.comparator,
             **dict(params),
         )
@@ -291,9 +292,9 @@ def _resolve_single(
     else:
         return None
 
-    if limit is None or not cfg.guardband_pct:
+    if limit is None or not (cfg.guardband_pct or cfg.guardband_abs):
         return limit
-    low, high = _apply_guardband(limit.low, limit.high, cfg.guardband_pct, limit.comparator.value)
+    low, high = _apply_guardband(limit.low, limit.high, cfg.guardband_pct, cfg.guardband_abs)
     return limit.model_copy(update={"low": low, "high": high})
 
 

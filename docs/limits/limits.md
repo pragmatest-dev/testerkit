@@ -85,6 +85,9 @@ A limit that can never be right stops the run before the test that has it, and [
 | both tolerances together | `tolerance_abs` |
 | `guardband_pct` below 0 | `guardband_pct` |
 | `guardband_pct` above 100 on a limit with two ends | `guardband_pct` |
+| `guardband_abs` below 0 | `guardband_abs` |
+| `guardband_abs` of more than half the distance between two ends | `guardband_abs` |
+| both margins together | `guardband_abs` |
 
 ```text
 sequences/rail.yaml: steps.a.limits.v_rail.low: `low` (3.4) is above `high` (3.2)

@@ -51,7 +51,7 @@ _LAYERS = {"test": "test code", "call": "test code", "sequence": "whole sequence
 _SOURCE_SAID = {"test": "in the test", "sequence": "whole sequence"}
 _DIRECT = {"low", "high", "unit", "spec_ref", "characteristic", "comparator"}
 # what a part spec's limit is tightened or widened by, shown beside it as text
-_OVERRIDES = ("tolerance_pct", "tolerance_abs", "guardband_pct")
+_OVERRIDES = ("tolerance_pct", "tolerance_abs", "guardband_pct", "guardband_abs")
 
 Source = Literal["", "part", "test", "sequence", "profile"]
 
@@ -470,7 +470,7 @@ def _describe(sequence: Sequence, raw: Any, test_char: str | None, name: str) ->
             return {"text": text, "form": "text", "written": written, **source}
     from_part = all(v is None for v in stated)
     compared = entry.comparator not in (None, Comparator.GELE)
-    tightened = entry.guardband_pct is not None
+    tightened = entry.guardband_pct is not None or entry.guardband_abs is not None
     if from_part:
         spec = str(entry.characteristic or test_char or name)
         return _from_part(sequence, entry, spec) | {"written": written}
@@ -509,6 +509,8 @@ def _entry_words(entry: MeasurementLimitConfig, unit: str) -> str:
         said += f", {entry.comparator.value}"
     if entry.guardband_pct is not None:
         said += f", guardband {_num(entry.guardband_pct)} %"
+    if entry.guardband_abs is not None:
+        said += f", guardband {_num(entry.guardband_abs)} {unit}".rstrip()
     return said
 
 
@@ -568,7 +570,11 @@ def _from_part(sequence: Sequence, entry: MeasurementLimitConfig, char: str) -> 
         "form": "part", "source": "part", "spec": char, "beside": beside, "raw_unit": unit
     }  # fmt: skip
     # a guardband or another comparator is changed in the file, not over its numbers
-    locked = entry.guardband_pct is not None or entry.comparator not in (None, Comparator.GELE)
+    locked = (
+        entry.guardband_pct is not None
+        or entry.guardband_abs is not None
+        or entry.comparator not in (None, Comparator.GELE)
+    )
     different = {answer for answers in found.values() for answer in answers}
     if len(different) == 1 and () not in different:
         answer = different.pop()
