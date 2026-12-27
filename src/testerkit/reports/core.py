@@ -64,6 +64,7 @@ class ReportData:
     operator_id: str = ""
     project_name: str = ""
     test_phase: str = ""
+    run_rehearsal: bool = False
     git_commit: str = ""
     git_branch: str = ""
     git_remote: str = ""
@@ -171,6 +172,7 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
         operator_id=extras.get("operator_id", ""),
         project_name=extras.get("project_name", ""),
         test_phase=run_view.test_phase or "",
+        run_rehearsal=bool(run_view.run_rehearsal),
         git_commit=extras.get("git_commit", ""),
         git_branch=extras.get("git_branch", ""),
         git_remote=extras.get("git_remote", ""),
@@ -425,6 +427,7 @@ def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
         "operator_id": data.operator_id,
         "project_name": data.project_name,
         "test_phase": data.test_phase,
+        "run_rehearsal": data.run_rehearsal,
         "git_commit": data.git_commit,
         "git_branch": data.git_branch,
         "git_remote": data.git_remote,

@@ -70,6 +70,8 @@ If you choose no phase, `development` runs are left out as soon as the data you 
 
 So if PB-100 has production runs and PB-200 only development runs, PB-200 is missing until you select it alone or use `--test-phase all`.
 
+**A [rehearsal](../profiles/rehearsals.md) is never counted,** whatever phase you choose. It is saved under the phase it rehearsed, marked as a rehearsal.
+
 ## Unit of counting
 
 First-pass yield, final yield and the retest rate count units. DPPM and the yield trend count runs, DPMO and Ppk readings.

@@ -1272,7 +1272,7 @@ _SESSION_HEADER = [
         "Python 3.13",
     ),
     ("testerkit: phase '<phase>'", "every run that is not a rehearsal"),
-    ("testerkit: Rehearsal of <phase>, saved as development", "`--rehearse`"),
+    ("testerkit: Rehearsal of <phase>", "`--rehearse`"),
     ("testerkit: requires <requirement> (<source>)", "once for each requirement in force"),
     (
         "testerkit: <requirement> is off for '<phase>' (phases.<phase>.<requirement>)",

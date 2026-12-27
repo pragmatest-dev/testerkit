@@ -91,6 +91,7 @@ RUN_CONTEXT: dict[str, str] = {
             "fixture_manufacturer",
             "fixture_model",
             "test_phase",
+            "run_rehearsal",
             "sequence_id",
             "profile_id",
             "part_definition",

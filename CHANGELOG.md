@@ -289,9 +289,14 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   retest, diagnosis and the run page treat each run with no serial as a unit of its own.
 - Metrics filter by test profile: a Profile filter on `/metrics`, `--profile-id` on `testerkit metrics`,
   `profile_id` on `/api/metrics/*` and `testerkit_metrics`, and `profile=` on the query methods.
-- STDF export writes `MODE_COD` `D` for a `development` run (was always `P`).
+- STDF export writes `MODE_COD` `D` for a `development` run and for a rehearsal (was always `P`).
 - `--rehearse` (and `rehearse` on the launch request, MCP `testerkit_run` and the launch page) holds
-  a run to its phase's rules and records it as `development`.
+  a run to its phase's rules and saves it in that phase with `run_rehearsal: true`
+  ([#313](https://github.com/pragmatest-dev/testerkit/issues/313), Y292). A run counts only when it
+  is neither a rehearsal nor in `development`: metrics leave rehearsals out, also under a phase
+  filter. Programs that read Parquet, exports or Grafana queries themselves must check `run_rehearsal`
+  (`run_rehearsal IS NOT TRUE`). The failure history of a rehearsal's reading compares it with the
+  runs that count. Lists of runs show `Rehearsal of <phase>`.
 - The results client records `development` when no phase is passed, and warns on a phase name that
   `testerkit.yaml` does not declare.
 - `testerkit runs` and `testerkit show` print each run's phase. `required_inputs:` are asked after the

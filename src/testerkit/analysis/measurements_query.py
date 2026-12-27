@@ -71,6 +71,8 @@ from testerkit.data.read_models import (
     station_day_label,
     station_local_expr,
 )
+from testerkit.data.run_counts import counts_sql
+from testerkit.models.project import DEVELOPMENT
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -136,6 +138,7 @@ _FIXED_COLUMNS: frozenset[str] = frozenset(
         "uut_revision",
         "uut_lot_number",
         "test_phase",
+        "run_rehearsal",
         "step_name",
         "step_path",
         "step_section",
@@ -339,6 +342,8 @@ def _filters_excluding(filters: FilterSet | None, column: str) -> FilterSet | No
     )
 
 
+_PHASE_EXPR = "COALESCE(test_phase, 'unknown')"
+
 logger = logging.getLogger(__name__)
 
 
@@ -379,15 +384,14 @@ def _build_filter_clauses(
     clauses: list[str] = []
     phase_values = _coerce_filter_values(phase)
     if phase_values and "all" in phase_values:
-        # 'all' is a sentinel meaning "no phase filter" — match
-        # historical single-value behavior even when bundled in a
-        # list (e.g. ['all', 'production'] disables filtering).
-        pass
+        # 'all' is a sentinel meaning "no phase filter", also when bundled in a
+        # list (e.g. ['all', 'production']).
+        clauses.append(counts_sql(None))
     elif phase_values:
-        clauses.append(_in_or_eq(phase_expr, phase_values))
+        clauses.extend([counts_sql(None), _in_or_eq(phase_expr, phase_values)])
     else:
         # Default: hide development phase from analytics
-        clauses.append(f"{phase_expr} != 'development'")
+        clauses.append(counts_sql(phase_expr))
     part_values = _coerce_filter_values(part)
     if part_values:
         clauses.append(_in_or_eq(part_expr, part_values, wildcards=True))
@@ -541,7 +545,7 @@ def _build_and_clauses(
         # in ``ui/shared/services.py``). ``station_name`` is admin-
         # facing — never used as a filter target.
         station_expr="COALESCE(station_hostname, 'unknown')",
-        phase_expr="COALESCE(test_phase, 'unknown')",
+        phase_expr=_PHASE_EXPR,
         date_expr=_STATION_DAY,
     )
     # Coarse bounds the scan can prune on; the station-day filter above stays exact.
@@ -571,7 +575,7 @@ def other_phase_in_view(
     )
     rows = query_dicts(
         "SELECT EXISTS (SELECT 1 FROM measurement_facts "
-        f"WHERE COALESCE(test_phase, 'unknown') != 'development'{other_filters}) AS has_other"
+        f"WHERE {counts_sql(_PHASE_EXPR)}{other_filters}) AS has_other"
     )
     return bool(rows and rows[0]["has_other"])
 
@@ -648,6 +652,7 @@ _YIELD_SQL = """
 WITH runs AS (
     SELECT DISTINCT ON (run_id)
         run_id,
+        run_rehearsal,
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
@@ -792,6 +797,7 @@ _YIELD_OVERALL_SQL = """
 WITH runs AS (
     SELECT DISTINCT ON (run_id)
         run_id,
+        run_rehearsal,
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
@@ -908,7 +914,7 @@ SELECT
     ROUND(COUNT(*) FILTER (WHERE measurement_outcome = 'failed') * 100.0
           / NULLIF(COUNT(*), 0), 2) AS fail_rate
 FROM measurements
-WHERE TRUE
+WHERE true
     {and_clauses}
 GROUP BY part, station, step_name, measurement_name
 HAVING COUNT(*) FILTER (WHERE measurement_outcome = 'failed') > 0
@@ -954,6 +960,7 @@ _TREND_SQL = """
 WITH runs AS (
     SELECT DISTINCT ON (run_id)
         run_id,
+        run_rehearsal,
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
@@ -983,21 +990,22 @@ _RETEST_SQL = """
 WITH runs AS (
     SELECT DISTINCT ON (run_id)
         run_id,
+        run_rehearsal,
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
         COALESCE(NULLIF(uut_serial_number, ''), CAST(run_id AS VARCHAR)) AS unit,
         {period_expr} AS period_day
     FROM measurement_facts
-    WHERE TRUE
+    WHERE true
         {lot_and}
     ORDER BY run_id
 ),
 serial_counts AS (
-    SELECT part, station, phase, period_day,
+    SELECT part, station, phase, period_day, run_rehearsal,
            unit, COUNT(*) AS executions
     FROM runs
-    GROUP BY part, station, phase, period_day, unit
+    GROUP BY part, station, phase, period_day, unit, run_rehearsal
 )
 SELECT
     part,
@@ -1019,6 +1027,7 @@ _TIME_LOSS_SQL = """
 WITH runs AS (
     SELECT DISTINCT ON (run_id)
         run_id,
+        run_rehearsal,
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
@@ -1168,7 +1177,7 @@ class MeasurementsQuery:
         )
         rows = self._query_dicts(
             "SELECT EXISTS (SELECT 1 FROM measurement_facts "
-            f"WHERE COALESCE(test_phase, 'unknown') = 'development'{other_filters}) AS has_dev"
+            f"WHERE {_PHASE_EXPR} = '{DEVELOPMENT}'{other_filters}) AS has_dev"
         )
         return bool(rows and rows[0]["has_dev"])
 
@@ -1808,7 +1817,9 @@ class MeasurementsQuery:
         vt = rows[0]["value_type"] if rows else None
         return str(vt) if vt else None
 
-    def input_set_values(self, request: InputSetValuesRequest) -> list[InputSetValueRow]:
+    def input_set_values(
+        self, request: InputSetValuesRequest, *, with_run_id: str | None = None
+    ) -> list[InputSetValueRow]:
         """The raw measurement rows of one input set (``request.input_set_code``).
 
         The rows behind one cell of :meth:`input_set_cells` (its input set, outcome and limit
@@ -1818,7 +1829,8 @@ class MeasurementsQuery:
         ``retried``. Finalized runs only.
         ``request.include`` adds each named input / output value of the row's vector to the
         row's ``inputs`` / ``outputs`` (the typed ``inputs`` / ``outputs`` tables, joined per
-        field like :meth:`parametric`)."""
+        field like :meth:`parametric`). Rehearsals are left out; ``with_run_id`` names a run
+        whose rows come back even when it is one."""
         joins = _EAVJoins()
         included: list[tuple[str, FieldRef]] = []  # (result column, ref)
         select = ""
@@ -1833,7 +1845,7 @@ class MeasurementsQuery:
             select += f", {expr} AS {column}"
             included.append((column, ref))
         sql = local_input_set_values_select(
-            request, extra_select=select, extra_joins=joins.join_sql()
+            request, extra_select=select, extra_joins=joins.join_sql(), with_run_id=with_run_id
         )
         rows: list[InputSetValueRow] = []
         for raw in self._query_dicts(sql):

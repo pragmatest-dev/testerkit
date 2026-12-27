@@ -730,6 +730,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="measurement_unit"></a>`measurement_unit` | str or None |  | Unit of the readings. |
 | <a id="n"></a>`n` | int | required | Number of readings that have a number; the statistics cover only these. |
 | <a id="row_count"></a>`row_count` | int | required | Number of readings, also those without a usable number. |
+| <a id="run_rehearsal"></a>`run_rehearsal` | bool or None |  | True for a rehearsal; empty for every other run. |
 | <a id="sequence_id"></a>`sequence_id` | str or None |  | Sequence of the runs; empty for runs without one. |
 | <a id="inputsetcell-station_hostname"></a>`station_hostname` | str or None |  | Name of the station's computer. |
 | <a id="step_path"></a>`step_path` | str or None |  | Path of the step that has the measurement, such as `rail/check`. |
@@ -809,7 +810,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="no_sequence"></a>`no_sequence` | bool | `false` | `true` runs without a sequence, also when the project has a `default_sequence`. |
 | <a id="no_test_profile"></a>`no_test_profile` | bool | `false` | `true` runs without a profile, also when the project has a `default_profile`. |
 | <a id="operator_id"></a>`operator_id` | str or None |  | Who runs the test, such as a login name or badge number. |
-| <a id="rehearse"></a>`rehearse` | bool | `false` | `true` asks for all that the phase asks for, but saves the run in `development`. |
+| <a id="rehearse"></a>`rehearse` | bool | `false` | `true` asks for all that the phase asks for, and saves the run as a rehearsal, which does not count. |
 | <a id="launchrequest-sequence"></a>`sequence` | str or None |  | Sequence that runs: its file name in `sequences/` without `.yaml`; left out, the project's `default_sequence`. |
 | <a id="launchrequest-site"></a>`site` | str or None |  | Only this site, by its number from 0 or its name. |
 | <a id="started_by"></a>`started_by` | `operator` or `agent` | `operator` | Who starts the run: `operator` for a person, `agent` for an AI agent. |

@@ -295,7 +295,7 @@ def _refuse_mocked_role(config: pytest.Config, role: str, record: InstrumentReco
     """A role looked up by name is first seen here: a phase with rules does not run it mocked."""
     if not record.mocked:
         return
-    phase = phase_rules(config).rules_phase
+    phase = phase_rules(config).phase
     if not allows_stand_ins(phase):
         raise ConfigError(
             file=role_file(config, role),
@@ -401,7 +401,7 @@ def _judge_calibration(
             if not records[role].mocked and role not in served
         },
         requirement,
-        phase_rules(config).rules_phase,
+        phase_rules(config).phase,
     )
 
 

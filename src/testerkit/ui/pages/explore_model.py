@@ -23,6 +23,7 @@ from testerkit.data.read_models import (
     StatsPart,
     merge_stats,
 )
+from testerkit.data.run_counts import run_counts
 
 # A chart draws at most this many cells; past it the page asks the viewer to narrow (D26,
 # measured in the D28 P0 gate: about 0.14 s to draw).
@@ -569,7 +570,7 @@ def development_view(
     phases = set(phases_in_view)
     if not phases:
         return "none"
-    return "only" if phases == {"development"} else "hidden"
+    return "hidden" if any(run_counts(phase, None) for phase in phases) else "only"
 
 
 def drop_development(rows: Iterable[Any], view: DevelopmentView) -> list[Any]:
@@ -577,7 +578,7 @@ def drop_development(rows: Iterable[Any], view: DevelopmentView) -> list[Any]:
     with no phase stays."""
     if view != "hidden":
         return list(rows)
-    return [r for r in rows if r.test_phase != "development"]
+    return [r for r in rows if run_counts(r.test_phase, r.run_rehearsal)]
 
 
 # ---------------------------------------------------------------------------

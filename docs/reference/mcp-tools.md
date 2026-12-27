@@ -113,7 +113,7 @@ Start a run and return at once with `{run_id, status}`.
 | <a id="no_test_profile"></a>`no_test_profile` | boolean | `false` |  | `true` runs without a profile, also when the project has a `default_profile`. |
 | <a id="operator_id"></a>`operator_id` | string |  |  | Who runs the test, such as a login name or badge number. |
 | <a id="testerkit_run-project"></a>`project` | string | required |  | Folder of the project, as `testerkit_project(action="init")` returned it. |
-| <a id="rehearse"></a>`rehearse` | boolean | `false` |  | `true` asks for all that the phase asks for, but saves the run in `development`. |
+| <a id="rehearse"></a>`rehearse` | boolean | `false` |  | `true` asks for all that the phase asks for, and saves the run as a rehearsal, which does not count. |
 | <a id="testerkit_run-sequence"></a>`sequence` | string |  |  | Sequence that runs: its file name in `sequences/` without `.yaml`; left out, the project's `default_sequence`. |
 | <a id="site"></a>`site` | string |  |  | Only this site, by its number from 0 or its name. |
 | <a id="testerkit_run-station_definition"></a>`station_definition` | string |  |  | Station that the run uses: its file name in `stations/` without `.yaml`. |

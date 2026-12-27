@@ -357,7 +357,7 @@ def launch_page(
                     ui.select(
                         options={
                             "": "The profile's phase",
-                            "rehearse": "Rehearsal (the phase's rules, saved as development)",
+                            "rehearse": "Rehearsal (the phase's policies, does not count)",
                             "development": "Development",
                         },
                     ).bind_value(form, "run_as").on_value_change(

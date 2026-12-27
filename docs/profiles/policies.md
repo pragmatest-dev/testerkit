@@ -117,5 +117,5 @@ If you ask for either one outside `development`, the run doesn't start. This isn
 ## Related pages
 
 - [Set up a phase](set-up-a-phase.md): declare a phase and turn its policies on and off.
-- [Rehearsals](rehearsals.md): check whether a run meets the policies, without saving it in that phase.
+- [Rehearsals](rehearsals.md): check whether a run meets the policies, with a run that doesn't count.
 - [Phases](phases.md): the stages of testing, and why each run has one.

@@ -246,6 +246,9 @@ class RunView(BaseModel):
     test_phase: str | None = Field(
         default=None, description="Phase of the run, such as `development` or `production`."
     )
+    run_rehearsal: bool | None = Field(
+        default=None, description="True for a rehearsal; empty for every other run."
+    )
     started_at: datetime | None = Field(default=None, description="When the run started, in UTC.")
     ended_at: datetime | None = Field(
         default=None, description="When the run ended, in UTC; empty until then."
@@ -453,6 +456,7 @@ def build_run_view(
         sequence_id=run.sequence_id,
         profile_id=run.profile_id,
         test_phase=run.test_phase,
+        run_rehearsal=run.run_rehearsal,
         started_at=run.started_at,
         ended_at=run.ended_at,
         outcome=run.outcome,

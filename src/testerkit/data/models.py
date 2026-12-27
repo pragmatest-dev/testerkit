@@ -470,6 +470,7 @@ class RunSummary(BaseModel):
     station_hostname: str | None = None
     fixture_definition: str | None = None
     test_phase: str | None = None
+    run_rehearsal: bool | None = None
     operator: str | None = None
     outcome: str | None = None
     total_measurements: int = 0
@@ -546,6 +547,7 @@ class TestRun(BaseModel):
 
     # Phase / profile traceability
     test_phase: str | None = None
+    run_rehearsal: bool | None = None
     sequence_id: str | None = None  # the sequence the run followed; None on a bare run
     profile: str | None = None  # active --test-profile name, if any
     # Resolved required_inputs at session start (serial_number, operator, etc.).

@@ -1450,6 +1450,7 @@ def _run_row_to_summary(row: Any) -> RunSummary:
         station_hostname=row.station_hostname,
         fixture_definition=row.fixture_definition,
         test_phase=row.test_phase,
+        run_rehearsal=row.run_rehearsal,
         project_name=row.project_name,
         operator=row.operator_id,
         outcome=row.outcome,

@@ -195,7 +195,7 @@ Cells of one measurement identity over a window of station days.
 
 #### `MeasurementsQuery.input_set_values`
 
-`MeasurementsQuery.input_set_values(request: InputSetValuesRequest) → list[InputSetValueRow]`
+`MeasurementsQuery.input_set_values(request: InputSetValuesRequest, *, with_run_id: str | None = None) → list[InputSetValueRow]`
 
 The raw measurement rows of one input set (`request.input_set_code`).
 

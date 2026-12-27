@@ -366,6 +366,7 @@ class RunParquetRow(BaseModel):
 
     # Test context
     test_phase: str | None = None
+    run_rehearsal: bool | None = None
     sequence_id: str | None = None
     profile_id: str | None = None
     project_name: str | None = None
@@ -546,6 +547,7 @@ def build_run_metadata(test_run: TestRun) -> dict[str, Any]:
         "fixture_definition": test_run.fixture_definition,
         # Test context
         "test_phase": test_run.test_phase,
+        "run_rehearsal": test_run.run_rehearsal,
         "sequence_id": test_run.sequence_id,
         "profile_id": test_run.profile,
         "project_name": test_run.project_name,
@@ -624,6 +626,7 @@ def run_context_from_run_started(
             "fixture_manufacturer": None,
             "fixture_model": None,
             "test_phase": None,
+            "run_rehearsal": None,
             "sequence_id": None,
             "profile_id": None,
             "project_name": None,
@@ -665,6 +668,7 @@ def run_context_from_run_started(
             "fixture_manufacturer": run_started.fixture_manufacturer,
             "fixture_model": run_started.fixture_model,
             "test_phase": run_started.test_phase,
+            "run_rehearsal": run_started.run_rehearsal,
             "sequence_id": run_started.sequence_id,
             "profile_id": run_started.profile_id,
             "project_name": run_started.project_name,

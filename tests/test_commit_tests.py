@@ -165,6 +165,17 @@ def test_a_changed_page_skill_or_agent_brief_runs_the_docs_test() -> None:
         assert commit_tests.chosen_tests([path], tests) == sorted(commit_tests.DOCS_TESTS)
 
 
+def test_a_changed_reader_runs_the_counts_scan() -> None:
+    tests = {**_TESTS, **dict.fromkeys(commit_tests.COUNTS_TESTS, "a counts test\n")}
+    for path in (
+        "src/testerkit/analysis/metrics.py",
+        "src/testerkit/data/exporters/stdf.py",
+        "src/testerkit/ui/pages/explore_model.py",
+        "src/testerkit/grafana/dashboards/station_comparison.json",
+    ):
+        assert commit_tests.chosen_tests([path], tests) == sorted(commit_tests.COUNTS_TESTS)
+
+
 def test_a_change_no_test_names_runs_nothing() -> None:
     assert commit_tests.chosen_tests(["README.md", "src/testerkit/ui/app.py"], _TESTS) == []
 

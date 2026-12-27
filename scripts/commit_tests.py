@@ -44,6 +44,20 @@ DOCS_READ = (
     "tests/dead_names.py",
 )
 
+# Where code decides whether a run counts (Y292): any change there runs the scan for readers that
+# decide it without the one helper.
+COUNTS_TESTS = {"tests/test_run_counts.py"}
+COUNTS_READ = (
+    "src/testerkit/analysis/",
+    "src/testerkit/data/read_models.py",
+    "src/testerkit/data/_sql_helpers.py",
+    "src/testerkit/data/run_counts.py",
+    "src/testerkit/data/exporters/",
+    "src/testerkit/mcp/",
+    "src/testerkit/ui/pages/",
+    "src/testerkit/grafana/dashboards/",
+)
+
 
 def _git(*args: str) -> str:
     return subprocess.run(["git", *args], capture_output=True, text=True, check=False).stdout
@@ -184,6 +198,8 @@ def chosen_tests(
                 helpers.add(name.stem)
         if path.startswith(DOCS_READ):
             chosen |= DOCS_TESTS
+        if path.startswith(COUNTS_READ):
+            chosen |= COUNTS_TESTS
         module = _module_of(path)
         if module is not None:
             package = name.name == "__init__.py"

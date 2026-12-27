@@ -507,7 +507,12 @@ class StepsQuery:
             )
 
         run_filters.extend(
-            phase_clauses("runs.test_phase", phase, other_phase_exists=other_phase_exists)
+            phase_clauses(
+                "runs.test_phase",
+                phase,
+                other_phase_exists=other_phase_exists,
+                run_rehearsal_column="runs.run_rehearsal",
+            )
         )
         return run_filters
 

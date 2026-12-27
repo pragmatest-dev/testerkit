@@ -1045,7 +1045,7 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
     )
     if config.getoption("--collect-only", default=False):
         return None
-    if phase_rules(config).rules_phase == DEVELOPMENT:
+    if phase_rules(config).phase == DEVELOPMENT:
         raise error
     try:
         answer = ask(
@@ -1207,12 +1207,12 @@ def _decide_phase_rules(config: pytest.Config) -> PhaseRules:
         return PhaseRules.model_validate_json(passed)
 
     requested = requested_test_phase(config)
-    rules_phase = requested or DEVELOPMENT
+    phase = requested or DEVELOPMENT
     project = config.stash.get(PROJECT_KEY, None) or load_project_defaults()
     file = config.stash.get(PROJECT_FILE_KEY, None)
-    check_phase_name(rules_phase, project)
-    saved = rules_phase
-    if config.getoption("--rehearse", default=False):
+    check_phase_name(phase, project)
+    run_rehearsal = bool(config.getoption("--rehearse", default=False))
+    if run_rehearsal:
         if typed_option(config, "--rehearse") is None:
             raise ConfigError(
                 field="--rehearse",
@@ -1226,18 +1226,17 @@ def _decide_phase_rules(config: pytest.Config) -> PhaseRules:
                 "drops them",
                 fix="give one of them",
             )
-        if rules_phase == DEVELOPMENT:
+        if phase == DEVELOPMENT:
             raise ConfigError(
                 field="--rehearse",
                 problem="there is nothing to rehearse: this run is in development",
                 fix="pick a profile or --test-phase for the phase to rehearse, or drop --rehearse",
             )
-        saved = DEVELOPMENT
     return PhaseRules(
         requested=requested,
-        rules_phase=rules_phase,
-        phase=saved,
-        requirements=requirements_for(rules_phase, project, file),
+        phase=phase,
+        run_rehearsal=run_rehearsal,
+        requirements=requirements_for(phase, project, file),
     )
 
 
@@ -1261,8 +1260,8 @@ def current_test_phase(config: pytest.Config) -> str:
 def phase_line(config: pytest.Config) -> str:
     """One line saying which phase the run is going to."""
     rules = phase_rules(config)
-    if rules.rehearsal:
-        return f"testerkit: {rehearsal_line(rules.rules_phase)}"
+    if rules.run_rehearsal:
+        return f"testerkit: {rehearsal_line(rules.phase)}"
     return f"testerkit: phase {rules.phase!r}"
 
 
@@ -1338,7 +1337,7 @@ def identity_prompts_allowed(config: pytest.Config) -> bool:
     return (
         not config.getoption("--collect-only", default=False)
         and not is_worker_mode()
-        and phase_rules(config).rules_phase != DEVELOPMENT
+        and phase_rules(config).phase != DEVELOPMENT
     )
 
 

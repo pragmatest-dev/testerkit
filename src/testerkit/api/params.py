@@ -71,7 +71,8 @@ MetricsPhase = Annotated[
     Field(
         description=(
             "Only runs of this phase, or `all` for every phase. Left out, development "
-            "runs are hidden when the other filters leave runs of another phase."
+            "runs are hidden when the other filters leave runs of another phase. "
+            "Rehearsals are never counted."
         )
     ),
 ]

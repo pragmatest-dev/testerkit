@@ -1,10 +1,9 @@
 """A launch is held to its phase's rules before anything connects, and a rehearsal is held to
-the same rules while it is saved in development (phases design rules 2, 5, 7, 8 and 9)."""
+the same rules, saved in that phase and marked a rehearsal (phases design rules 2, 5, 7, 8, 9)."""
 
 from __future__ import annotations
 
 import json
-import os
 import textwrap
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -14,7 +13,6 @@ from click.testing import CliRunner
 
 from testerkit.cli import main
 from testerkit.data.data_dir import resolve_data_dir
-from testerkit.execution.run_config import read_rehearsal
 from tests.test_api.test_match_api import _BANDED_INSTRUMENT
 from tests.test_execution.inner_run import INI, run_pytest
 from tests.test_execution.test_bands_covered import _GAP_PART
@@ -143,13 +141,17 @@ def test_every_problem_known_at_launch_is_listed_together(pytester: pytest.Pytes
     )
     station = pytester.path / "stations" / "bench.yaml"
     station.write_text(station.read_text() + "    mock: true\n")
-    _write(pytester, "test_rail.py", "def test_volts(dmm):\n    pass\n")
+    _write(
+        pytester,
+        "test_rail.py",
+        "def test_volts(dmm):\n    pass\n\ndef test_ripple(dmm):\n    pass\n",
+    )
     _write(
         pytester,
         "sequences/seq.yaml",
         "steps:\n  - name: volts\n    test: test_rail.py::test_volts\n"
         "    mocks:\n      - {target: dmm.serial, return_value: x}\n"
-        "  - name: other\n    test: test_rail.py::test_volts\n",
+        "  - name: other\n    test: test_rail.py::test_ripple\n",
     )
     result, text = _rehearse(
         pytester, "--sequence=seq", "--station=bench", "--use-auto-answers", "-k", "volts"
@@ -213,7 +215,7 @@ def test_a_required_input_is_asked_for_in_a_rehearsal(pytester: pytest.Pytester)
     _refused(result, text, "required input 'wafer_id'", "required_inputs_recorded")
 
 
-def test_a_rehearsal_is_judged_as_its_phase_and_saved_in_development(
+def test_a_rehearsal_is_judged_as_its_phase_and_saved_as_one(
     pytester: pytest.Pytester,
 ) -> None:
     _project(pytester, "measurements_linked_to_spec: true;instruments_in_calibration: true")
@@ -223,25 +225,49 @@ def test_a_rehearsal_is_judged_as_its_phase_and_saved_in_development(
     result.assert_outcomes(failed=2)
     assert "has no limit, and phase 'production'" in text
     assert "'scratch' name neither a characteristic nor a uut_pin" in text
-    assert "testerkit: Rehearsal of production, saved as development" in text
+    assert "testerkit: Rehearsal of production" in text
 
     run, steps = read_back(serial, want=2)
-    assert run.test_phase == "development"
-    assert read_rehearsal(str(run.run_id)) == "Rehearsal of production, saved as development"
-    relative = os.path.relpath(resolve_data_dir())  # as ``show --data-dir data`` passes it
-    assert read_rehearsal(str(run.run_id), data_dir=relative) is not None
+    assert (run.test_phase, run.run_rehearsal) == ("production", True)
     assert [s.outcome for s in steps] == ["errored", "failed"]
     [manifest] = [
         json.loads(f.read_text())
         for f in (resolve_data_dir() / "files").glob(f"*/{run.session_id}/run_config*.json")
         if not f.name.endswith(".meta.json")
     ]
-    assert manifest["phase"] == {"requested": "production", "phase": "development", "reasons": []}
+    assert manifest["phase"] == {"requested": "production", "phase": "production", "reasons": []}
     [project] = [s for s in manifest["sections"] if s["kind"] == "project"]
     digest = project["content_hash"]
     saved = resolve_data_dir() / "files" / "_sections" / digest[:2] / f"{digest}.json"
     production = json.loads(saved.read_text())["phases"]["production"]
     assert None not in production.values() and production["files_committed"] is True
+
+
+def test_show_marks_a_rehearsal_whatever_files_the_run_holds(pytester: pytest.Pytester) -> None:
+    """#197: more than 50 files, and one whose name looks like the config record's."""
+    _project(pytester)
+    _write(
+        pytester,
+        "test_rail.py",
+        "from testerkit import files\n\n\ndef test_many_files():\n"
+        '    files.write("run_config_notes", b"plain text")\n'
+        "    for i in range(60):\n"
+        '        files.write(f"capture_{i}", b"x")\n',
+    )
+    serial = uuid.uuid4().hex
+    result, text = _rehearse(pytester, f"--uut-serial={serial}")
+    assert result.ret == 0, text
+    run, _ = read_back(serial, want=1)
+
+    shown = CliRunner().invoke(
+        main, ["show", str(run.run_id), "--data-dir", str(resolve_data_dir())]
+    )
+    assert shown.exit_code == 0, shown.output
+    assert "Rehearsal of production" in shown.output
+    listed = CliRunner().invoke(
+        main, ["runs", "--uut-serial-number", serial, "--data-dir", str(resolve_data_dir())]
+    )
+    assert "Rehearsal of production" in listed.output, listed.output
 
 
 def test_every_site_of_a_rehearsal_is_held_to_the_phase(pytester: pytest.Pytester) -> None:
@@ -252,10 +278,10 @@ def test_every_site_of_a_rehearsal_is_held_to_the_phase(pytester: pytest.Pyteste
     _, text = _rehearse(
         pytester, "--station=bench", "--fixture=duo", f"--uut-serials=a={first},b={second}"
     )
-    assert "testerkit: Rehearsal of production, saved as development" in text
+    assert "testerkit: Rehearsal of production" in text
     for serial in (first, second):
         run, steps = read_back(serial, want=3)
-        assert run.test_phase == "development"
+        assert (run.test_phase, run.run_rehearsal) == ("production", True)
         assert steps[0].outcome == "errored"
         assert "phase 'production'" in (steps[0].message or "")
 
@@ -483,7 +509,6 @@ def test_use_auto_answers_switched_on_during_a_run_answers_nothing(
         "test_rail.py",
         textwrap.dedent(
             """
-            import os
 
             from testerkit.models.test_config import PromptConfig
             from testerkit.prompts import ask

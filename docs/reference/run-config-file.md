@@ -84,4 +84,4 @@ A definition with a [base](../configuration/base-definitions.md) is `committed` 
 | `phase` | the phase the run is saved in |
 | `reasons` | empty; older versions of TesterKit wrote here why the two differ |
 
-They differ for a [rehearsal](../profiles/rehearsals.md), a run that is held to the policies of a phase but saved as `development`.
+A [rehearsal](../profiles/rehearsals.md) is saved in the phase you asked for, so the two are the same; the run's column `run_rehearsal` marks it.

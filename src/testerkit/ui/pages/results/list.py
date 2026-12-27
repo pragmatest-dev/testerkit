@@ -11,6 +11,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import display_data_dir, resolve_data_dir
 from testerkit.data.refused_runs import TryAddingAgainResult
+from testerkit.execution.phase_policy import phase_label
 from testerkit.ui.shared.components import (
     attach_status_chip,
     data_table,
@@ -323,7 +324,7 @@ def _row_for_run(r: Any, prompt_count_by_run: dict[str, int]) -> dict[str, Any]:
         "part_number": r.uut_part_number or "",
         "hostname": r.station_hostname or "",
         "project": r.project_name or "",
-        "phase": r.test_phase or "",
+        "phase": phase_label(r.test_phase, r.run_rehearsal),
         "started": format_datetime(r.started_at),
         "ended": format_datetime(r.ended_at),
         "steps": r.total_steps,

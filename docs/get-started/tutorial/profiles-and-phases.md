@@ -114,7 +114,7 @@ Measurements:
 
 The same option runs the five voltages of `characterization`.
 
-A [rehearsal](../../profiles/rehearsals.md), with `--rehearse`, goes further: it applies production's policies too, and is saved as `development`. It needs real instruments, so it has to wait for the [next lesson](real-instruments.md).
+A [rehearsal](../../profiles/rehearsals.md), with `--rehearse`, goes further: it applies production's policies too, and still doesn't count. It needs real instruments, so it has to wait for the [next lesson](real-instruments.md).
 
 ## Related pages
 
