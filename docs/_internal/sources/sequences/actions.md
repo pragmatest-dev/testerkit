@@ -1,5 +1,5 @@
 # sequences/actions
-Checked: 9edc7f8b
+Checked: d23454b9
 Code:
 - src/testerkit/models/sequence.py
 - src/testerkit/execution/sequence.py

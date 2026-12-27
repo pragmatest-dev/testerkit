@@ -7,7 +7,7 @@ import json
 import click
 
 from testerkit.api.config_lists import list_parts_response
-from testerkit.cli._common import with_base_suffix
+from testerkit.cli._common import argument, with_base_suffix
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
 from testerkit.store import authoring_dump, base_chain_comment, get_part, scan_parts
@@ -45,7 +45,7 @@ def part_list(as_json: bool):
 
 
 @part.command("show")
-@click.argument("name")
+@argument("name", help="Name of the file in parts/ without .yaml.")
 def part_show(name: str):
     """Show a resolved part definition as YAML.
 

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import click
 
+from testerkit.cli._common import argument
 from testerkit.cli.root import main
 
 
@@ -95,7 +96,7 @@ def daemon_status() -> None:
 
 
 @daemon_group.command("restart")
-@click.argument("targets", nargs=-1)
+@argument("targets", nargs=-1, help="Daemons to restart, such as runs, events or channels.")
 @click.option("--all", "all_flag", is_flag=True, help="Restart every daemon under the project")
 def daemon_restart(targets: tuple[str, ...], all_flag: bool) -> None:
     """Restart selected daemons (SIGTERM the running process; respawn on next access).
@@ -123,7 +124,7 @@ def daemon_restart(targets: tuple[str, ...], all_flag: bool) -> None:
 
 
 @daemon_group.command("stop")
-@click.argument("targets", nargs=-1)
+@argument("targets", nargs=-1, help="Daemons to stop, such as runs, events or channels.")
 @click.option("--all", "all_flag", is_flag=True, help="Stop every daemon under the project")
 def daemon_stop(targets: tuple[str, ...], all_flag: bool) -> None:
     """Stop selected daemons without respawning.

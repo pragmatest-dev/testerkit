@@ -7,7 +7,7 @@ import socket
 import click
 
 from testerkit.cli._check import check_roles, select_station
-from testerkit.cli._common import load_or_exit, stop_if_changed, with_base_suffix
+from testerkit.cli._common import argument, load_or_exit, stop_if_changed, with_base_suffix
 from testerkit.cli._setup import (
     confirm_plan,
     load_asset_for_setup,
@@ -67,7 +67,7 @@ def station_list():
 
 
 @station.command("show")
-@click.argument("name")
+@argument("name", help="Name of the file in stations/ without .yaml.")
 def station_show(name: str):
     """Show a resolved station definition as YAML.
 
@@ -194,7 +194,13 @@ def _new_copy(station_id: str, host: str, copies: list[StationAsset]) -> Station
 
 
 @station.command("check")
-@click.argument("name", required=False)
+@argument(
+    "name",
+    required=False,
+    help=(
+        "Name of the file in stations/ without .yaml; left out, the station that a run would use."
+    ),
+)
 @click.option("--station", default=None, help="The station to check, as pytest's --station.")
 @click.option("--station-serial", default=None, help="Check the station copy with this serial.")
 def station_check(name: str | None, station: str | None, station_serial: str | None):

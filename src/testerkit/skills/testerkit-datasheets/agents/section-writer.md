@@ -41,7 +41,7 @@ For each inventory row, ask: **"What is this quantity DOING here?"**
 
 ### Placement Rules
 
-1. **Accuracy** (±% rdg + % range + offset) → `signals.X.accuracy` or `signals.X.specs[]`, NEVER flat attribute
+1. **Accuracy** (±% rdg + % range + offset) → `signals.X.accuracy` or `signals.X.bands[]`, NEVER flat attribute
 2. **Resolution** (digits, bits, increment) → `signals.X.resolution`, NEVER flat attribute
 3. **Min/max range** → `conditions.X.range`, `controls.X.range`, or `attributes.X.range`, NEVER flat `_min`/`_max` attribute pairs
 4. **Value varies by condition** → SpecBand on signal or attribute, NEVER flat per-condition attributes
@@ -54,7 +54,7 @@ For each inventory row, ask: **"What is this quantity DOING here?"**
 
 NEVER encode conditions in attribute names. This is the #1 most common error. Examples:
 
-| WRONG (name-encoded) | RIGHT (use specs) |
+| WRONG (name-encoded) | RIGHT (use bands) |
 |---|---|
 | `test_current_100ohm`, `test_current_10kohm` | `test_current` with `bands: [{when: {range: 100}, value: ...}]` |
 | `warmup_stability_5min`, `warmup_stability_15min` | `warmup_stability` with `bands: [{when: {warmup_time: 5}, value: ...}]` |
@@ -63,7 +63,7 @@ NEVER encode conditions in attribute names. This is the #1 most common error. Ex
 | `distortion_int_8p5_to_20ghz`, `distortion_ext_above_20ghz` | `distortion` with `bands: [{when: {modulation_source: "internal", carrier_frequency: {low: ...}}, value: ...}]` |
 | `evm_5g_nr_fr2_100mhz`, `evm_5g_nr_fr2_400mhz` | `evm_5g_nr_fr2` with `bands: [{when: {modulation_bandwidth: 100000000}, value: ...}]` |
 
-**Rule of thumb:** If you're about to create two or more attributes that differ only by a suffix (number, unit, mode name), STOP — use ONE attribute with `specs[]` instead.
+**Rule of thumb:** If you're about to create two or more attributes that differ only by a suffix (number, unit, mode name), STOP — use ONE attribute with `bands[]` instead.
 
 ### SpecBand `when` Value Types
 
@@ -97,9 +97,9 @@ Add `qualifier` when the datasheet indicates confidence level:
 
 Place qualifier on the signal, attribute, or individual SpecBand — whichever matches the datasheet's scope. Qualifier must always be explicit — no implied default.
 
-### Control Resolution and Specs
+### Control Resolution and Bands
 
-Controls support `resolution` (step size) and `specs` (condition-dependent overrides):
+Controls support `resolution` (step size) and `bands` (condition-dependent overrides):
 
 ```yaml
 controls:
@@ -121,7 +121,7 @@ If there's only ONE accuracy across the whole range, just use top-level accuracy
 
 - **No comments in YAML** — no header comments, no inline comments
 - No spec data in comments — every inventory row goes into a schema field
-- **No `note` fields** — NEVER add `note:` on any model. Encode data structurally (qualifier, specs, attributes) or omit prose descriptions entirely
+- **No `note` fields** — NEVER add `note:` on any model. Encode data structurally (qualifier, bands, attributes) or omit prose descriptions entirely
 - **Quote YAML boolean strings** — always quote `"on"`, `"off"`, `"yes"`, `"no"`, `"true"`, `"false"` when used as string values (YAML parses bare `on`/`off` as booleans)
 - The orchestrator runs `testerkit.store.format_file_inplace()` after writing to enforce consistent formatting
 
@@ -150,7 +150,7 @@ Read the inventory. List every table and non-table spec section. For each one, d
 | Table/Spec | Capability | Schema Target | Notes |
 |------------|------------|---------------|-------|
 | TABLE 1: "Output parameters" | rf_cw:output | signals.power.range, attributes | |
-| TABLE 2: "Max output power" | rf_cw:output | signals.power.specs[] | SpecBands by freq |
+| TABLE 2: "Max output power" | rf_cw:output | signals.power.bands[] | SpecBands by freq |
 | NON-TABLE row 3 | rf_cw:output | attributes.max_reverse_power | |
 
 This plan is your checklist. You will work through it table by table.

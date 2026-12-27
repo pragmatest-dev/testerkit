@@ -1,5 +1,5 @@
 # runs/answer-a-prompt
-Checked: 9edc7f8b
+Checked: d23454b9
 Code:
 - src/testerkit/prompts/core.py
 - src/testerkit/prompts/relay.py

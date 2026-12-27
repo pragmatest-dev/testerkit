@@ -21,7 +21,7 @@ steps:
 sequences/rail.yaml: steps.within_spec.limits.v_rail: 'min' is not a limit key. Did you mean 'low'?
 ```
 
-The messages on this page are shortened: TesterKit prints the full path of the file. For a sequence, pytest prints a long traceback, and the message is on the last line that starts with `E`.
+The messages on this page are shortened: TesterKit prints the full path of the file. For a sequence, pytest prints a long traceback, and the message is on the last lines that start with `E`.
 
 A run also reads files that it doesn't use. A mistake in any profile stops it, and one in another station, part or asset file can too.
 
@@ -69,9 +69,8 @@ Besides the settings, it checks what the files refer to. For example:
 
 A file that [builds on](base-definitions.md) a wrong file fails too. For a station or fixture, the message names the file with the mistake. For an instrument definition or part, it can name the file that builds on it, so correct the base first.
 
-A wrong setting in `testerkit.yaml` ends the check there, because the other files depend on it. The output says that they were not checked. After a mistake in an asset, only that message is printed, without the results of the other files.
-
-If a file fails, the command exits with code 1, so a script can stop on it. `--json` prints the result for a program to read, except after a mistake in an asset.
+A wrong setting in `testerkit.yaml` ends the check there, because the other files depend on it. The output says that they were not checked.
+If a file fails, the command exits with code 1, so a script can stop on it. `--json` prints the result for a program to read.
 
 **A run can still stop on a file that is OK.** The command doesn't find a `default_station` without a station file, for example, or a limit that refers to a missing characteristic (a specified value of the part).
 
@@ -110,7 +109,7 @@ stations/bench_01.yaml:13: name: duplicate key
 
 A step of a sequence is named, as in `steps.within_spec.test`. In another list, the field has a number that starts at 0.
 
-`Extra inputs are not permitted` means that the setting is unknown, often because it is misspelled. `(and 2 more)` at the end means that the file has further mistakes, which appear once you correct the first. A file that isn't valid YAML gets the YAML reader's own message, which names the line but not the field. For a station or part file, `testerkit validate` stops with a traceback that ends with this message and doesn't name the file. `testerkit station list` or `testerkit part list` names it.
+`Extra inputs are not permitted` means that the setting is unknown, often because it is misspelled. In a step of a sequence, the fix names the setting with the nearest spelling, if there is one, and lists those that the step or entry takes. `(and 2 more)` at the end means that the file has further mistakes, which appear once you correct the first. For a file that isn't valid YAML, the message names the line, as in `line 2 is not valid YAML`, but not the field.
 
 ## Retired keys
 

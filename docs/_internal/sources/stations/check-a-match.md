@@ -1,5 +1,5 @@
 # stations/check-a-match
-Checked: daebbc7a
+Checked: f58d46fe
 Code:
 - src/testerkit/ui/pages/parts/detail.py
 - src/testerkit/ui/pages/parts/stations.py

@@ -20,7 +20,7 @@ from fastapi.responses import (
     StreamingResponse,
 )
 from fastapi.routing import APIRoute
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from testerkit import __version__ as _testerkit_version_str
@@ -45,7 +45,51 @@ from testerkit.api.models import (
     RunStatus,
     SaveRequest,
 )
-from testerkit.api.params import FileUri, IsoTime, Period, UuidText
+from testerkit.api.params import (
+    BaseUrl,
+    ChannelId,
+    ChannelInstrumentChannel,
+    ChannelKind,
+    ChannelPin,
+    ChannelRole,
+    ChannelSession,
+    ChannelSite,
+    DaySince,
+    DayUntil,
+    EventRole,
+    EventSession,
+    EventSince,
+    EventType,
+    FileRun,
+    FileSession,
+    FileUri,
+    FileUriFilter,
+    HistoryMeasurement,
+    HostnameFilter,
+    IdentityHostname,
+    IdentityPart,
+    IncludeIncomplete,
+    IsoTime,
+    LastN,
+    Limit,
+    LotFilter,
+    MaxPoints,
+    MetricsPeriod,
+    MetricsPhase,
+    MetricsSince,
+    MetricsUntil,
+    MinSamples,
+    OpenId,
+    OpenType,
+    PartFilter,
+    PhaseFilter,
+    ProfileFilter,
+    RunId,
+    ServedProject,
+    StationFilter,
+    TopN,
+    UuidText,
+)
 from testerkit.api.responses import (
     ActiveRunsResponse,
     AssetRow,
@@ -529,14 +573,16 @@ def create_api_router() -> APIRouter:
 
     @router.get("/runs", response_model=RunsListResponse)
     def list_runs(
-        limit: int = 50,
-        uut_serial_number: str | None = None,
-        uut_part_number: str | None = None,
-        uut_lot_number: str | None = None,
-        station_definition: str | None = None,
-        station_hostname: str | None = None,
-        test_phase: str | None = None,
-        outcome: Outcome | None = None,
+        limit: Limit = 50,
+        uut_serial_number: Annotated[
+            str | None, Field(description="Only runs of this unit.")
+        ] = None,
+        uut_part_number: PartFilter = None,
+        uut_lot_number: LotFilter = None,
+        station_definition: StationFilter = None,
+        station_hostname: HostnameFilter = None,
+        test_phase: PhaseFilter = None,
+        outcome: Annotated[Outcome | None, Field(description="Only runs with this result.")] = None,
     ):
         """List recent test runs, newest first. Each filter is a run column, matched exactly.
 
@@ -577,7 +623,10 @@ def create_api_router() -> APIRouter:
         return try_adding_refused_runs_again(data_dir=data_dir)
 
     @router.get("/runs/{run_id}", response_model=RunView)
-    def get_run(run_id: str, include_incomplete: bool = False):
+    def get_run(
+        run_id: RunId,
+        include_incomplete: IncludeIncomplete = False,
+    ):
         """Get a specific test run with steps, instruments, and measurements.
 
         ``include_incomplete`` also returns the steps that are running, waiting or never ran."""
@@ -587,7 +636,10 @@ def create_api_router() -> APIRouter:
         return view
 
     @router.get("/runs/{run_id}/history", response_model=RunHistory)
-    def get_history(run_id: str, measurement_name: str | None = None):
+    def get_history(
+        run_id: RunId,
+        measurement_name: HistoryMeasurement = None,
+    ):
         """The evidence for why a reading failed: every reading like it, side by side.
 
         Every failed reading of the run, or with ``measurement_name`` that measurement at every
@@ -601,7 +653,9 @@ def create_api_router() -> APIRouter:
         "/runs/{run_id}/measurements",
         response_model=MeasurementsListResponse,
     )
-    def get_measurements(run_id: str):
+    def get_measurements(
+        run_id: RunId,
+    ):
         """Get measurements for a test run."""
         run = backend.get_run(run_id)
         if run is None:
@@ -618,7 +672,10 @@ def create_api_router() -> APIRouter:
         "/runs/{run_id}/steps",
         response_model=StepsListResponse,
     )
-    def get_steps(run_id: str, include_incomplete: bool = False):
+    def get_steps(
+        run_id: RunId,
+        include_incomplete: IncludeIncomplete = False,
+    ):
         """List steps for a run, ordered by step_index.
 
         ``include_incomplete`` also returns the steps that are running, waiting or never ran."""
@@ -631,7 +688,10 @@ def create_api_router() -> APIRouter:
         "/runs/{run_id}/steps/tree",
         response_model=StepsTreeResponse,
     )
-    def get_steps_tree(run_id: str, include_incomplete: bool = False):
+    def get_steps_tree(
+        run_id: RunId,
+        include_incomplete: IncludeIncomplete = False,
+    ):
         """Hierarchical step tree built from ``step_path``.
 
         ``include_incomplete`` also returns the steps and vectors that are running, waiting or
@@ -644,7 +704,18 @@ def create_api_router() -> APIRouter:
         return {"tree": [n.model_dump(mode="json") for n in tree]}
 
     @router.get("/runs/{run_id}/ref")
-    def get_ref(run_id: str, uri: str):
+    def get_ref(
+        run_id: RunId,
+        uri: Annotated[
+            str,
+            Field(
+                description=(
+                    "Address of the saved file or recording, exactly as an output of the run "
+                    "gives it."
+                )
+            ),
+        ],
+    ):
         """Materialize a measurement-output ref URI to its underlying data.
 
         Clients pass the URI from any ``out_*`` column verbatim. Three
@@ -699,10 +770,10 @@ def create_api_router() -> APIRouter:
         response_model=FilesCatalogResponse,
     )
     def list_files(
-        uri: str | None = None,
-        session_id: str | None = None,
-        run_id: str | None = None,
-        limit: int = 50,
+        uri: FileUriFilter = None,
+        session_id: FileSession = None,
+        run_id: FileRun = None,
+        limit: Limit = 50,
     ):
         """List FileStore artifacts from the catalog (MCP-parity with ``testerkit_files``)."""
         from testerkit.mcp.tools import files_query
@@ -716,7 +787,13 @@ def create_api_router() -> APIRouter:
         )
 
     @router.get("/files")
-    def get_file(uri: FileUri, request: Request) -> Response:
+    def get_file(
+        uri: Annotated[
+            FileUri,
+            Field(description="Address of the file, as `file://<date>/<session id>/<file name>`."),
+        ],
+        request: Request,
+    ) -> Response:
         """Serve a FileStore artifact directly by ``file://`` URI.
 
         Companion to :func:`get_ref` for the case where there's no
@@ -801,7 +878,9 @@ def create_api_router() -> APIRouter:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     @router.get("/runs/{run_id}/status", response_model=RunStatus)
-    def get_run_status(run_id: str):
+    def get_run_status(
+        run_id: RunId,
+    ):
         """Status of any run in the project this server serves, however it was started."""
         status = status_of_run(
             run_id,
@@ -830,11 +909,11 @@ def create_api_router() -> APIRouter:
 
     @router.get("/events", response_model=EventsResponse)
     def list_events(
-        session_id: UuidText | None = None,
-        event_type: str | None = None,
-        role: str | None = None,
-        since: IsoTime | None = None,
-        limit: int = 100,
+        session_id: EventSession = None,
+        event_type: EventType = None,
+        role: EventRole = None,
+        since: EventSince = None,
+        limit: Limit = 100,
     ):
         """Query events from the event store."""
         from testerkit.mcp.tools import events_query
@@ -859,7 +938,9 @@ def create_api_router() -> APIRouter:
         "/sessions/{session_id}",
         response_model=SessionDetailResponse,
     )
-    def get_session(session_id: UuidText):
+    def get_session(
+        session_id: Annotated[UuidText, Field(description="Full id of the session.")],
+    ):
         """Get events for a specific session."""
         from testerkit.mcp.tools import session_detail_query
 
@@ -883,7 +964,11 @@ def create_api_router() -> APIRouter:
         "/channels/_recent",
         response_model=ChannelsRecentResponse,
     )
-    def list_channels_recent(last_n: int = 50):
+    def list_channels_recent(
+        last_n: Annotated[
+            int, Field(description="How many of the newest samples of each channel are given.")
+        ] = 50,
+    ):
         """Channel registry + recent samples per channel.
 
         Used by the operator UI to render sparkline cells and live-
@@ -900,17 +985,33 @@ def create_api_router() -> APIRouter:
         response_model_exclude_unset=True,
     )
     def get_channel_data(
-        channel_id: str,
-        session_id: str | None = None,
-        since: IsoTime | None = None,
-        until: IsoTime | None = None,
-        last_n: int | None = None,
-        max_points: int | None = None,
-        instrument_role: str | None = None,
-        instrument_channel: str | None = None,
-        uut_pin: str | None = None,
-        site: str | None = None,
-        kind: str | None = None,
+        channel_id: ChannelId,
+        session_id: ChannelSession = None,
+        since: Annotated[
+            IsoTime | None,
+            Field(
+                description=(
+                    "Only samples from this time on, as an ISO 8601 time. A time without an "
+                    "offset is UTC."
+                )
+            ),
+        ] = None,
+        until: Annotated[
+            IsoTime | None,
+            Field(
+                description=(
+                    "Only samples up to this time, as an ISO 8601 time. A time without an offset "
+                    "is UTC."
+                )
+            ),
+        ] = None,
+        last_n: LastN = None,
+        max_points: MaxPoints = None,
+        instrument_role: ChannelRole = None,
+        instrument_channel: ChannelInstrumentChannel = None,
+        uut_pin: ChannelPin = None,
+        site: ChannelSite = None,
+        kind: ChannelKind = None,
     ):
         """Query channel data.
 
@@ -949,7 +1050,9 @@ def create_api_router() -> APIRouter:
         return list_parts_response()
 
     @router.get("/parts/{part_id}", response_model=PartResponse)
-    def get_part(part_id: str):
+    def get_part(
+        part_id: Annotated[str, Field(description="Name of the file in `parts/` without `.yaml`.")],
+    ):
         """Get a part specification by ID."""
         from testerkit.store import get_part as store_get_part
 
@@ -963,7 +1066,9 @@ def create_api_router() -> APIRouter:
         "/parts/{part_id}/requirements",
         response_model=PartRequirementsResponse,
     )
-    def get_part_requirements(part_id: str):
+    def get_part_requirements(
+        part_id: Annotated[str, Field(description="Name of the file in `parts/` without `.yaml`.")],
+    ):
         """Get required capabilities for a part."""
         from testerkit.matching.service import get_required_capabilities
         from testerkit.store import get_part as store_get_part
@@ -990,7 +1095,11 @@ def create_api_router() -> APIRouter:
         return list_sequences_response()
 
     @router.get("/sequences/{name}", response_model=SequenceResponse)
-    def get_sequence(name: str):
+    def get_sequence(
+        name: Annotated[
+            str, Field(description="Name of the file in `sequences/` without `.yaml`.")
+        ],
+    ):
         """Get a sequence by id."""
         from testerkit.store import get_sequence as store_get_sequence
 
@@ -1006,7 +1115,11 @@ def create_api_router() -> APIRouter:
         return list_fixtures_response()
 
     @router.get("/fixtures/{fixture_id}", response_model=FixtureResponse)
-    def get_fixture(fixture_id: str):
+    def get_fixture(
+        fixture_id: Annotated[
+            str, Field(description="Name of the file in `fixtures/` without `.yaml`.")
+        ],
+    ):
         """Get a fixture by id."""
         from testerkit.store import get_fixture as store_get_fixture
 
@@ -1017,7 +1130,12 @@ def create_api_router() -> APIRouter:
             return definition_response(FixtureResponse, "fixture", fixture, version=version)
 
     @router.get("/profiles", response_model=ProfilesListResponse)
-    def list_all_profiles(test_phase: str | None = None, sequence: str | None = None):
+    def list_all_profiles(
+        test_phase: Annotated[str | None, Field(description="Only profiles of this phase.")] = None,
+        sequence: Annotated[
+            str | None, Field(description="Only profiles for this sequence.")
+        ] = None,
+    ):
         """List every profile: the profiles that loaded and the ones that did not.
 
         ``test_phase`` and ``sequence`` keep only the profiles with that phase / sequence.
@@ -1025,7 +1143,11 @@ def create_api_router() -> APIRouter:
         return list_profiles_response(test_phase=test_phase, sequence=sequence)
 
     @router.get("/profiles/{profile_id}", response_model=ProfileDetail)
-    def get_profile(profile_id: str):
+    def get_profile(
+        profile_id: Annotated[
+            str, Field(description="Name of the file in `profiles/` without `.yaml`.")
+        ],
+    ):
         """Get a profile by id, with its sequence's steps resolved."""
         entry = profile_detail(profile_id)
         if not entry:
@@ -1038,7 +1160,11 @@ def create_api_router() -> APIRouter:
         return list_stations_response()
 
     @router.get("/stations/{station_id}", response_model=StationResponse)
-    def get_station(station_id: str):
+    def get_station(
+        station_id: Annotated[
+            str, Field(description="Name of the file in `stations/` without `.yaml`.")
+        ],
+    ):
         """Get a station configuration by ID."""
         from testerkit.store import get_station as store_get_station
 
@@ -1052,7 +1178,11 @@ def create_api_router() -> APIRouter:
         "/stations/{station_id}/capabilities",
         response_model=StationCapabilitiesResponse,
     )
-    def get_station_capabilities(station_id: str):
+    def get_station_capabilities(
+        station_id: Annotated[
+            str, Field(description="Name of the file in `stations/` without `.yaml`.")
+        ],
+    ):
         """Get capabilities provided by a station."""
         from testerkit.matching.service import (
             get_station_capabilities as service_get_capabilities,
@@ -1082,7 +1212,20 @@ def create_api_router() -> APIRouter:
         "/match",
         response_model=MatchSingleResponse | MatchAllResponse,
     )
-    def match_capabilities(part_definition: str, station_definition: str | None = None):
+    def match_capabilities(
+        part_definition: Annotated[
+            str, Field(description="Part to check: its file name in `parts/` without `.yaml`.")
+        ],
+        station_definition: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Check only this station, in detail: its file name in `stations/` without "
+                    "`.yaml`."
+                )
+            ),
+        ] = None,
+    ):
         """Match part requirements to station capabilities.
 
         If station_definition is provided, returns detailed match for that station.
@@ -1111,7 +1254,17 @@ def create_api_router() -> APIRouter:
         return {"instrument_types": sorted(types), "problems": scan.problems}
 
     @router.get("/instruments/{id}", response_model=InstrumentResponse)
-    def get_catalog_entry(id: str):
+    def get_catalog_entry(
+        id: Annotated[
+            str,
+            Field(
+                description=(
+                    "Name of the file in `instruments/` without `.yaml`, or a kind of instrument "
+                    "such as `dmm`."
+                )
+            ),
+        ],
+    ):
         """Get an instrument definition by type or ID."""
         from testerkit.store import get_catalog_entry as store_get_catalog_entry
 
@@ -1130,7 +1283,17 @@ def create_api_router() -> APIRouter:
         return list_assets_response()
 
     @router.get("/assets/{asset_id}", response_model=AssetRow)
-    def get_asset(asset_id: str):
+    def get_asset(
+        asset_id: Annotated[
+            str,
+            Field(
+                description=(
+                    "Name of the file in `assets/` without `.yaml`, or a serial number that only "
+                    "one asset has."
+                )
+            ),
+        ],
+    ):
         """Get an asset by file name, or by serial number when only one asset has it."""
         # An ambiguous serial, or an asset that does not load, raises a ConfigError: the
         # route class answers it with the 422 problem object.
@@ -1150,14 +1313,14 @@ def create_api_router() -> APIRouter:
         response_model=MetricsResponse,
     )
     def metrics_summary(
-        uut_part_number: str | None = None,
-        station_hostname: str | None = None,
-        uut_lot_number: str | None = None,
-        profile_id: str | None = None,
-        test_phase: str | None = None,
-        since: IsoTime | None = None,
-        until: IsoTime | None = None,
-        period: Period = "day",
+        uut_part_number: PartFilter = None,
+        station_hostname: HostnameFilter = None,
+        uut_lot_number: LotFilter = None,
+        profile_id: ProfileFilter = None,
+        test_phase: MetricsPhase = None,
+        since: MetricsSince = None,
+        until: MetricsUntil = None,
+        period: MetricsPeriod = "day",
     ):
         """Yield summary — FPY, final yield, RTY, DPMO, DPPM per (part, station, phase, period)."""
         with _measurements_query() as q:
@@ -1182,14 +1345,14 @@ def create_api_router() -> APIRouter:
         response_model=MetricsResponse,
     )
     def metrics_pareto(
-        uut_part_number: str | None = None,
-        station_hostname: str | None = None,
-        uut_lot_number: str | None = None,
-        profile_id: str | None = None,
-        test_phase: str | None = None,
-        since: IsoTime | None = None,
-        until: IsoTime | None = None,
-        top_n: int = 10,
+        uut_part_number: PartFilter = None,
+        station_hostname: HostnameFilter = None,
+        uut_lot_number: LotFilter = None,
+        profile_id: ProfileFilter = None,
+        test_phase: MetricsPhase = None,
+        since: MetricsSince = None,
+        until: MetricsUntil = None,
+        top_n: TopN = 10,
     ):
         """Top failure modes (DuckDB SQL)."""
         with _measurements_query() as q:
@@ -1214,14 +1377,14 @@ def create_api_router() -> APIRouter:
         response_model=MetricsResponse,
     )
     def metrics_ppk(
-        uut_part_number: str | None = None,
-        station_hostname: str | None = None,
-        uut_lot_number: str | None = None,
-        profile_id: str | None = None,
-        test_phase: str | None = None,
-        since: IsoTime | None = None,
-        until: IsoTime | None = None,
-        min_samples: int = 10,
+        uut_part_number: PartFilter = None,
+        station_hostname: HostnameFilter = None,
+        uut_lot_number: LotFilter = None,
+        profile_id: ProfileFilter = None,
+        test_phase: MetricsPhase = None,
+        since: MetricsSince = None,
+        until: MetricsUntil = None,
+        min_samples: MinSamples = 10,
     ):
         """Process performance (DuckDB SQL)."""
         with _measurements_query() as q:
@@ -1246,14 +1409,14 @@ def create_api_router() -> APIRouter:
         response_model=MetricsResponse,
     )
     def metrics_trend(
-        uut_part_number: str | None = None,
-        station_hostname: str | None = None,
-        uut_lot_number: str | None = None,
-        profile_id: str | None = None,
-        test_phase: str | None = None,
-        since: IsoTime | None = None,
-        until: IsoTime | None = None,
-        period: Period = "day",
+        uut_part_number: PartFilter = None,
+        station_hostname: HostnameFilter = None,
+        uut_lot_number: LotFilter = None,
+        profile_id: ProfileFilter = None,
+        test_phase: MetricsPhase = None,
+        since: MetricsSince = None,
+        until: MetricsUntil = None,
+        period: MetricsPeriod = "day",
     ):
         """Yield trend (DuckDB SQL)."""
         with _measurements_query() as q:
@@ -1278,14 +1441,14 @@ def create_api_router() -> APIRouter:
         response_model=MetricsResponse,
     )
     def metrics_retest(
-        uut_part_number: str | None = None,
-        station_hostname: str | None = None,
-        uut_lot_number: str | None = None,
-        profile_id: str | None = None,
-        test_phase: str | None = None,
-        since: IsoTime | None = None,
-        until: IsoTime | None = None,
-        period: Period = "day",
+        uut_part_number: PartFilter = None,
+        station_hostname: HostnameFilter = None,
+        uut_lot_number: LotFilter = None,
+        profile_id: ProfileFilter = None,
+        test_phase: MetricsPhase = None,
+        since: MetricsSince = None,
+        until: MetricsUntil = None,
+        period: MetricsPeriod = "day",
     ):
         """Retest rates (DuckDB SQL)."""
         with _measurements_query() as q:
@@ -1387,7 +1550,8 @@ def create_api_router() -> APIRouter:
         response_model=MeasurementIdentitiesResponse,
     )
     def metrics_measurement_identities(
-        uut_part_number: str | None = None, station_hostname: str | None = None
+        uut_part_number: IdentityPart = None,
+        station_hostname: IdentityHostname = None,
     ):
         """The measurement identities (step, name, characteristic ID, pin) seen on each part
         and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given."""
@@ -1400,10 +1564,20 @@ def create_api_router() -> APIRouter:
         response_model=StationDayLabelResponse,
     )
     def metrics_station_day_label(
-        uut_part_number: Annotated[list[str] | None, Query()] = None,
-        station_hostname: Annotated[list[str] | None, Query()] = None,
-        since: IsoTime | None = None,
-        until: IsoTime | None = None,
+        uut_part_number: Annotated[
+            list[str] | None,
+            Query(description="Only runs of this part number; repeat it for several."),
+        ] = None,
+        station_hostname: Annotated[
+            list[str] | None,
+            Query(
+                description=(
+                    "Only runs on the station with this computer name; repeat it for several."
+                )
+            ),
+        ] = None,
+        since: DaySince = None,
+        until: DayUntil = None,
     ):
         """The label for the station days of the runs of ``uut_part_number`` and
         ``station_hostname`` (each repeatable, as ``?station_hostname=a&station_hostname=b``;
@@ -1453,14 +1627,14 @@ def create_api_router() -> APIRouter:
         response_model=MetricsResponse,
     )
     def metrics_time_loss(
-        uut_part_number: str | None = None,
-        station_hostname: str | None = None,
-        uut_lot_number: str | None = None,
-        profile_id: str | None = None,
-        test_phase: str | None = None,
-        since: IsoTime | None = None,
-        until: IsoTime | None = None,
-        period: Period = "day",
+        uut_part_number: PartFilter = None,
+        station_hostname: HostnameFilter = None,
+        uut_lot_number: LotFilter = None,
+        profile_id: ProfileFilter = None,
+        test_phase: MetricsPhase = None,
+        since: MetricsSince = None,
+        until: MetricsUntil = None,
+        period: MetricsPeriod = "day",
     ):
         """Time lost to failures/errors (DuckDB SQL)."""
         with _measurements_query() as q:
@@ -1485,7 +1659,17 @@ def create_api_router() -> APIRouter:
     # -------------------------------------------------------------------------
 
     @router.get("/discover", response_model=DiscoverResponse)
-    def discover_instruments(protocols: Annotated[list[str] | None, Query()] = None):
+    def discover_instruments(
+        protocols: Annotated[
+            list[str] | None,
+            Query(
+                description=(
+                    "Kind of connection to search, such as `visa`; repeat it for several, left "
+                    "out all are searched."
+                )
+            ),
+        ] = None,
+    ):
         """Scan for connected instruments across all protocols.
 
         HTTP equivalent of the testerkit_discover MCP tool.
@@ -1495,7 +1679,11 @@ def create_api_router() -> APIRouter:
         return _tool_reply(discover_tool(protocols))
 
     @router.get("/open", response_model=OpenEntityResponse)
-    def open_entity(type: str, id: str, base_url: str = "http://localhost:8000"):
+    def open_entity(
+        type: OpenType,
+        id: OpenId,
+        base_url: BaseUrl = "http://localhost:8000",
+    ):
         """Get URL to view an entity in the browser UI.
 
         HTTP equivalent of the testerkit_open MCP tool.
@@ -1505,7 +1693,12 @@ def create_api_router() -> APIRouter:
         return _tool_reply(open_tool(type, id, base_url))
 
     @router.get("/schema/{yaml_type}", response_model=YamlSchemaResponse)
-    def get_yaml_schema(yaml_type: str):
+    def get_yaml_schema(
+        yaml_type: Annotated[
+            str,
+            Field(description="Kind of file, such as `station`, `part`, `sequence` or `project`."),
+        ],
+    ):
         """Get JSON Schema for a TesterKit YAML file type.
 
         HTTP equivalent of the testerkit_schema MCP tool.
@@ -1519,7 +1712,13 @@ def create_api_router() -> APIRouter:
         response_model=SaveResponse,
         response_model_exclude_unset=True,
     )
-    def save_entity(entity_type: str, entity_id: str, request: SaveRequest):
+    def save_entity(
+        entity_type: Annotated[
+            str, Field(description="Kind of file, such as `station`, `part` or `sequence`.")
+        ],
+        entity_id: Annotated[str, Field(description="Name of the file without `.yaml`.")],
+        request: SaveRequest,
+    ):
         """Create or update an entity (station, part, sequence, fixture, etc.).
 
         HTTP equivalent of testerkit_project(action='save', ...) MCP tool action.
@@ -1554,7 +1753,17 @@ def create_api_router() -> APIRouter:
         response_model=ReadTemplateResponse | ReadDirectoryResponse | ReadFileResponse,
         response_model_exclude_unset=True,
     )
-    def read_file(path: str, project: str | None = None):
+    def read_file(
+        path: Annotated[
+            str,
+            Field(
+                description=(
+                    "File to read, from the project folder, or `template:<name>` or `docs:<page>`."
+                )
+            ),
+        ],
+        project: ServedProject = None,
+    ):
         """Read a project file or template.
 
         HTTP equivalent of testerkit_project(action='read', ...) MCP tool action.
@@ -1566,7 +1775,10 @@ def create_api_router() -> APIRouter:
         return _tool_reply(result)
 
     @router.post("/new/{entity_type}", response_model=NewEntityResponse)
-    def new_entity(entity_type: str, request: NewRequest):
+    def new_entity(
+        entity_type: Annotated[str, Field(description="Kind of file to create: `instrument`.")],
+        request: NewRequest,
+    ):
         """Create an entity from a shipped template (an instrument definition).
 
         HTTP equivalent of testerkit_project(action='new', ...) MCP tool action.
@@ -1584,7 +1796,12 @@ def create_api_router() -> APIRouter:
         )
 
     @router.get("/validate", response_model=ValidateResponse, response_model_exclude_unset=True)
-    def validate_file(path: str | None = None, project: str | None = None):
+    def validate_file(
+        path: Annotated[
+            str | None, Field(description="File or folder to check; left out, the whole project.")
+        ] = None,
+        project: ServedProject = None,
+    ):
         """Validate a project file or folder, or the whole project when `path` is left out,
         as ``testerkit validate --json`` does.
 
@@ -1599,7 +1816,9 @@ def create_api_router() -> APIRouter:
     @router.get(
         "/enum/{abbrev}", response_model=EnumLookupResponse, response_model_exclude_unset=True
     )
-    def lookup_enum(abbrev: str):
+    def lookup_enum(
+        abbrev: Annotated[str, Field(description="Abbreviation from a datasheet, such as `FRES`.")],
+    ):
         """Resolve a datasheet abbreviation to its MeasurementFunction enum value(s).
 
         HTTP equivalent of testerkit_project(action='lookup_enum', id=abbrev) MCP tool action.

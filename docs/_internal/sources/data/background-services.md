@@ -1,5 +1,5 @@
 # data/background-services
-Checked: 9edc7f8b
+Checked: f58d46fe
 Code:
 - src/testerkit/cli/daemon.py
 - src/testerkit/data/_daemon_lifecycle.py

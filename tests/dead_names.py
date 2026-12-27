@@ -35,5 +35,6 @@ DEAD_NAMES: dict[str, re.Pattern[str]] = {
         r"\bcharacteristic_id\b"
     ),
     "removed recorded field 'instrument_resource'": re.compile(r"\binstrument_resource\b"),
+    "renamed key 'specs' (now 'bands')": re.compile(r"\bspecs\["),
     "removed station key 'supported_phases'": re.compile(r"\bsupported_phases\b"),
 }

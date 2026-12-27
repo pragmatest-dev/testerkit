@@ -8,7 +8,7 @@ from datetime import date
 import click
 
 from testerkit.api.config_lists import asset_row, list_assets_response
-from testerkit.cli._common import load_or_exit
+from testerkit.cli._common import argument, load_or_exit
 from testerkit.cli.root import main
 from testerkit.models.asset import FixtureAsset, InstrumentAsset, asset_definition, kind_of_asset
 from testerkit.models.instrument import CalibrationInfo
@@ -84,7 +84,7 @@ def _echo_calibration(asset: InstrumentAsset | FixtureAsset) -> None:
 
 
 @asset_group.command("show")
-@click.argument("asset_ref")
+@argument("asset_ref", help="File name of the asset without .yaml, or its serial number.")
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
 def asset_show(asset_ref: str, as_json: bool):
     """Show an asset, by file name or by serial number.
@@ -123,7 +123,7 @@ def asset_show(asset_ref: str, as_json: bool):
 
 
 @asset_group.command("cal")
-@click.argument("asset_ref")
+@argument("asset_ref", help="File name of the asset without .yaml, or its serial number.")
 @click.option("--due", "due_date", help="Calibration due date (YYYY-MM-DD)")
 @click.option("--last", "last_cal", help="Last calibration date (YYYY-MM-DD)")
 @click.option("--cert", "certificate", help="Certificate number")

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Literal
 import click
 from pydantic import BaseModel, Field
 
+from testerkit.cli._common import argument
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError, with_file
 from testerkit.execution.profile_steps import skip_effects
@@ -34,7 +35,12 @@ if TYPE_CHECKING:
 
 
 @main.command()
-@click.argument("paths", nargs=-1, type=click.Path(exists=True))
+@argument(
+    "paths",
+    nargs=-1,
+    type=click.Path(exists=True),
+    help="Files or folders to check; left out, the usual folders of the project.",
+)
 @click.option(
     "--type",
     "-t",

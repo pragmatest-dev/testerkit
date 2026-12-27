@@ -1,11 +1,11 @@
 ---
 name: testerkit-parts
-description: Use when a user wants to spec the DUT — capture its documented characteristics (nominal + accuracy band), pin map, or a datasheet limit as reusable part YAML.
+description: Use when a user wants to spec a part, the product under test — capture its documented characteristics (nominal + accuracy band), pin map, or a datasheet limit as reusable part YAML.
 ---
 
 # Specing a part
 
-A part is `parts/<id>.yaml` — the DUT's documented characteristics (what a
+A part is `parts/<id>.yaml` — the product's documented characteristics (what a
 `dc_voltage` output is nominally, with what accuracy, at which pin) plus its
 pin map. It exists so a limit and a pin mapping live once and get referenced
 by name from every test, instead of retyped per test file.
@@ -17,7 +17,7 @@ spec value without touching test code.
 
 ## 1. The boundary (read this before writing anything)
 
-A **characteristic** is the DUT's documented spec — the datasheet nominal and
+A **characteristic** is the part's documented spec — the datasheet nominal and
 its accuracy band. A **test limit** is what a test actually checks a
 measurement against, and is usually *tighter* than the characteristic via a
 guardband. **Defining** the characteristic is this skill. **Using** it —
@@ -41,7 +41,7 @@ pins:
 characteristics:
   rail_3v3:
     function: dc_voltage      # MeasurementFunction enum
-    direction: output          # the DUT provides this; input = DUT receives it
+    direction: output          # the UUT provides this; input = UUT receives it
     unit: V
     pin: TP_VOUT
     bands:
@@ -62,6 +62,17 @@ one wholly inside the others) wins. Bands that overlap must be nested, so two
 rows meeting at an edge need `comparator: GELT` on one of them (as above). A
 band with no `when:` holds everywhere. A vector that falls in no band errors the
 step.
+
+**Limits come from `bands:`, stations are compared by `signals:`.**
+`testerkit_match` reads no value from `bands:`: without `signals:` only
+`function` and `direction` count, so a 50 V rail matches a 10 V meter. To
+compare stations, state the value there too:
+
+```yaml
+# parts/buck_3v3.yaml (under characteristics.rail_3v3:)
+signals:
+  voltage: {value: 3.3, unit: V}   # or range: {low: 0, high: 5, unit: V}
+```
 
 ## 3. Selecting the active part
 

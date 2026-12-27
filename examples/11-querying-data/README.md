@@ -58,9 +58,9 @@ programmatic half:
 ```python
 from testerkit.queries import RunsQuery
 
-with RunsQuery(_data_dir="data") as q:
+with RunsQuery() as q:
     for run in q.list_recent(limit=20):
-        print(run.uut_serial, run.outcome)
+        print(run.uut_serial_number, run.outcome)
 ```
 
 For the UI half, run `uv run testerkit serve --reload` and navigate:

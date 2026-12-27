@@ -1,5 +1,5 @@
 # get-started/testerkit-vs-opentap
-Checked: d3a8a21b
+Checked: d23454b9
 Code:
 - src/testerkit/models/sequence.py
 - src/testerkit/pytest_plugin/hooks.py

@@ -385,9 +385,9 @@ Reference to a named field, identified by (role, name).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `name` | str | required |  |
-| `role` | `input` or `output` or `measurement` | required |  |
-| `value_type` | str or None |  |  |
+| `name` | str | required | Name of the value. |
+| `role` | `input` or `output` or `measurement` | required | What the value is: an `input`, an `output` or a `measurement`. |
+| `value_type` | str or None |  | Type of the value, needed only when one name has values of several types. |
 
 #### `FieldRef.input`
 
@@ -421,6 +421,6 @@ Return type of `MeasurementsQuery.describe_columns()`.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `fields` | list[object] | required |  |
-| `fixed` | list[object] | required |  |
+| `fields` | list[object] | required | Inputs, outputs and measurements that the runs have. |
+| `fixed` | list[object] | required | Columns that every measurement has. |
 <!-- GENERATED:python-queries:end -->

@@ -239,9 +239,8 @@ def _render_click_param(param: Any) -> tuple[str, str, str]:
     else:
         type_str = getattr(pt, "name", "")
 
-    help_text = ""
+    help_text = _sentence((getattr(param, "help", None) or "").replace("\b", ""))
     if isinstance(param, click.Option):
-        help_text = _sentence((param.help or "").replace("\b", ""))
         if (
             param.default is not None
             and not param.is_flag
@@ -1834,21 +1833,30 @@ _HTTP_PAGE_SECTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 _HTTP_CONVENTIONS = [
-    "Every route is under `/api` and reads and writes JSON.",
+    "Every route is under `/api`. It reads and writes JSON, except a route that sends a saved file "
+    "or a web page.",
     "A query parameter the route does not list is refused with `400`.",
     "A list that takes `limit` returns at most that many rows.",
     "Every error is an `application/problem+json` body (RFC 9457).",
 ]
 
 _HTTP_STATUSES = [
-    ("400", "a query parameter the route does not take"),
+    ("400", "a query parameter or a type that the route does not take"),
     ("404", "what the request addresses does not exist"),
+    (
+        "409",
+        "a definition file that changed since it was read, or a channel read that mixes kinds "
+        "of sample",
+    ),
+    ("415", "a saved value of a kind that cannot be sent"),
+    ("416", "a `Range` header outside the file"),
     (
         "422",
         "the request is understood and its content cannot be used, or a definition file "
         "did not load",
     ),
     ("500", "an unexpected failure"),
+    ("502", "a saved value that could not be read"),
     ("503", "a launch that could not be started"),
 ]
 
@@ -1865,6 +1873,7 @@ def _body_models(model: type[BaseModel]) -> list[type[BaseModel]]:
     """A request body and the models it holds that no file page lists."""
     found = [model]
     for current in found:
+        current.model_rebuild()  # a field may name a model that is defined after this one
         for field in current.model_fields.values():
             for nested in _nested_models(field.annotation):
                 if nested.__name__ not in _MODEL_HOMES and nested not in found:
@@ -1930,7 +1939,7 @@ def _http_body(router: Any) -> str:
                         kind,
                         _schema_default(param["schema"], param.get("required", False)),
                         allowed,
-                        _sentence(param.get("description")),
+                        _sentence(param.get("description") or param["schema"].get("description")),
                     ]
                 )
             if rows:

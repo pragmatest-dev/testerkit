@@ -61,22 +61,59 @@ class InstrumentDefinition(BaseModel):
     model_config = {"extra": "forbid"}
 
     id: SkipJsonSchema[str] = Field(exclude=True)
-    manufacturer: str
-    model: str
-    name: str | None = None  # Defaults to "{manufacturer} {model}" in loader
-    description: str | None = None
-    type: str  # an InstrumentType name (advisory); a synonym is stored canonical
-    base: str | None = None  # Variant inheritance: resolved at load time by store.py
-    # The manufacturer's datasheet (a path or URL), when the definition was checked against one.
-    datasheet: str | None = None
-    # The datasheet / hardware revision this definition describes.
-    revision: str | None = None
-    driver: str | None = None  # e.g. "pymeasure.instruments.keithley.Keithley2400"
-    interfaces: list[str] = Field(default_factory=list)
-    form_factor: str | None = None
-    channels: dict[str, ChannelTopology] = Field(default_factory=dict)
-    attributes: dict[str, Attribute] = Field(default_factory=dict)
-    capabilities: list[InstrumentCapability] = Field(default_factory=list)
+    manufacturer: str = Field(description="Manufacturer of the instrument.")
+    model: str = Field(
+        description="Model of the instrument; the connected instrument must report this model."
+    )
+    name: str | None = Field(
+        default=None, description="Name shown to people; left out, the manufacturer and the model."
+    )
+    description: str | None = Field(
+        default=None, description="What the instrument is, as free text."
+    )
+    type: str = Field(
+        description="Kind of instrument, such as `dmm` or `psu`; a kind of your own is allowed."
+    )
+    base: str | None = Field(
+        default=None,
+        description=(
+            "Instrument definition that this one builds on: it takes over everything that "
+            "this file doesn't change."
+        ),
+    )
+    datasheet: str | None = Field(default=None, description="Path or web address of the datasheet.")
+    revision: str | None = Field(
+        default=None, description="Revision of the datasheet or hardware that this file describes."
+    )
+    driver: str | None = Field(
+        default=None,
+        description=(
+            "Driver used for a role that names none, as a Python import path such as "
+            "`drivers.my_dmm.MyDMM`."
+        ),
+    )
+    interfaces: list[str] = Field(
+        default_factory=list,
+        description="Connections that the instrument has, such as `usb` or `lan`, as a note.",
+    )
+    form_factor: str | None = Field(
+        default=None, description="Build of the instrument, such as `bench` or `pxi`, as a note."
+    )
+    channels: dict[str, ChannelTopology] = Field(
+        default_factory=dict,
+        description="Channels of the instrument, by the name that its driver uses.",
+    )
+    attributes: dict[str, Attribute] = Field(
+        default_factory=dict,
+        description=(
+            "Fixed properties from the datasheet, such as a bandwidth, by name; nothing "
+            "compares them."
+        ),
+    )
+    capabilities: list[InstrumentCapability] = Field(
+        default_factory=list,
+        description=("What the instrument can measure or supply, to check whether it fits a part."),
+    )
 
     @model_validator(mode="before")
     @classmethod

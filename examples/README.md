@@ -90,5 +90,8 @@ are stage-agnostic:
   running a full example stage first.
 - **`interactive_station.py`** (+ `static/station.css`) — a NiceGUI
   monitor that streams live channel data and session events from a
-  running test, in any process. Run it, then run `pytest` in another
-  terminal against any example to see it update live.
+  running test, in any process. Run it in the folder of an example with
+  a station (`cd examples/06-station-instruments`, then `uv run python
+  ../interactive_station.py`), then run `uv run
+  pytest --auto-confirm` in the same folder in another terminal to see
+  it update live.
