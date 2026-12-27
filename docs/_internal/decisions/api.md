@@ -1,5 +1,11 @@
 # API
 
+**Y305 – A saved yes/no value is the past participle when it says what happened to a thing, and a
+noun when it says what kind of thing it is; never `is_` or `has_`.** `mocked`, `connected`;
+`run_rehearsal`. The rehearsal column of Y292 is `run_rehearsal`, by the column rule (Y66, Y80).
+*Why:* "rehearsed" reads two ways (is a rehearsal, or was practised before), and two forms with a
+reason each keep a third from appearing. Not built yet: #313.
+
 **Y279 – TesterKit's own names follow one page of rules, `docs/_internal/naming.md`,** and tests fail when
 a name breaks them. It has the rule for each kind of name, the word list with the words no longer used,
 and the exceptions with their reasons. Whoever needs a new name reads it first; a new kind of name needs
