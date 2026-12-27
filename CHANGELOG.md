@@ -324,8 +324,6 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `testerkit data prune` says how many event date folders older than the cutoff it kept, why, and which file keeps each, and when waiting will not help. It said only `Nothing to prune.` while every folder with events `testerkit forward` had not sent stayed on disk.
 - An instrument is never refused because of a guess about its driver. TesterKit wraps drivers from any library, and one whose `query` isn't SCPI, whose `manufacturer`, `model` or `serial` is something other than an identity, or that raises its library's own error when asked, now runs on the station file, with a warning when a declared model or serial number could not be checked. Before, some of these ended the run with a traceback, and an unusual or incomplete answer could count as a wrong instrument. A clear difference still stops the run in every phase: the driver gives a manufacturer and a model, or `*IDN?` answers with the four standard fields. Any other answer can confirm what the station file declares but never stops the run. A serial number of `0` means "none" (IEEE 488.2). When the serial number came from the station file, the run records it and says so (`identity_source: config`).
 - A driver whose `disconnect()` or `close()` raises its library's own error (a VISA error) no longer stops the other instruments from being disconnected or leaves the run unfinished. The failure is a warning naming the role. `testerkit station check` and `fixture check` print such an error on its role's line instead of ending in a traceback.
-- Security: a file address with `..` in it (`GET /api/files`, `GET /api/runs/{run_id}/ref`), or a path in an older `_ref/` reference, could read a file outside TesterKit's data folder, and `GET /api/read` could read from a folder beside the project whose name starts with the project's. Such an address now reads as not found (`/api/read`: refused).
-- Security: `GET /api/read`, `GET /api/validate`, `POST /api/save` and `POST /api/new` work only on the project the server was started in. `project` can be left out, and naming another folder is refused (422); before, any folder on the machine could be named. MCP still takes `project`. A definition saved with a path in its id (`../x`) is refused too. `testerkit serve` listens only on this machine unless you give `--host`, whose help now says what that opens up.
 - Stopping a station that a web page's server started no longer fails before its event log and stores are closed (`was created in a different Context`).
 - A step's `timeout_seconds` does not count while a debugger is attached (VS Code, PyCharm, `breakpoint()`). Pausing longer than the limit used to hang the run on Continue, and its cleanup never ran. A step that really hangs under a debugger needs a Stop.
 - "View Waveform" on a run's results opens the plot. It failed for every stored `Waveform` and `XYData`. A waveform kept in a channel is plotted too; it had only a download link.
@@ -462,6 +460,20 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 ### Fixed
 
 - TesterKit no longer stops a program that is not its own. A background service that died left its process number behind; once the system gave that number to another program, opening the project or `testerkit daemon stop` stopped that program. TesterKit now checks that the process is its own service for that folder. A service also stops counting a finished client whose number was reused, which kept it running. `psutil` is now a dependency, so `testerkit benchmark` always reports CPU and memory ([#276](https://github.com/pragmatest-dev/testerkit/issues/276)).
+
+## [0.7.3] - 2026-12-25
+
+### Security
+
+- A file address with `..` in it (`GET /api/files`, `GET /api/runs/{run_id}/ref`), or a path in an
+  older `_ref/` reference, could read a file outside TesterKit's data folder, and `GET /api/read`
+  could read from a folder beside the project whose name starts with the project's. Such an address
+  now reads as not found (`/api/read`: refused).
+- `GET /api/read`, `GET /api/validate`, `POST /api/save` and `POST /api/new` work only on the project
+  the server was started in. `project` can be left out, and naming another folder is refused (422);
+  before, any folder on the machine could be named. MCP still takes `project`. A definition saved
+  with a path in its id (`../x`) is refused too. `testerkit serve` listens only on this machine
+  unless you give `--host`, whose help now says what that opens up.
 
 ## [0.7.2] - 2026-12-19
 
@@ -2147,6 +2159,7 @@ Initial public release on PyPI as `testerkit`.
 
 [Unreleased]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.4...HEAD
 [0.7.4]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.3...v0.7.4
+[0.7.3]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/pragmatest-dev/testerkit/compare/v0.6.0...v0.7.0
