@@ -32,7 +32,7 @@ The upgrade doesn't change or delete saved runs. A version lists only runs in th
 Restarting RunsDuckDBManager daemon (running instance is incompatible with this client)
 Reading the run files into a new index...
 No test runs found.
-1 run in data was written by an older TesterKit (data format 0.1) and is not shown. They are still on disk. See the upgrade notes.
+1 run in data was written by an older TesterKit (data format 0.1) and is not shown. It is still on disk. See the upgrade notes.
 ```
 
 The first two lines are normal after an upgrade: TesterKit restarts the background service that lists the runs. "The upgrade notes" are this page.

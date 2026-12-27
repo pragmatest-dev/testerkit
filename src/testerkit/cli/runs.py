@@ -15,7 +15,9 @@ from testerkit.cli.root import main
 from testerkit.data.data_dir import display_data_dir
 from testerkit.data.measurement_text import (
     conditions_text,
+    last_attempts,
     limit_text,
+    never_ran_vectors,
     number_text,
     observed_lines,
 )
@@ -368,6 +370,8 @@ def show(
         click.echo(f"Report generated: {result}")
         return
 
+    from testerkit.analysis.steps_query import StepsQuery
+
     # Terminal display mode
 
     try:
@@ -375,6 +379,17 @@ def show(
     except FileNotFoundError:
         click.echo(f"Run {run_id} not found.", err=True)
         raise SystemExit(1)
+
+    # Step results from the daemon's steps view — the same per-step source
+    # the UI and API use (StepsQuery). Resolving the run already goes through
+    # the daemon (RunsQuery, via load_run_data above), so this adds no new
+    # dependency and uses the one blessed per-(step, vector) grouping.
+    # include_incomplete=True keeps collected-but-never-ran steps (ended_at
+    # NULL) visible. step_path already carries the function identity, so no
+    # separate file/function location suffix is shown.
+    with StepsQuery(_data_dir=data_dir) as q:
+        steps = q.list_for_run(run_id, include_incomplete=True)
+        vectors = q.list_vectors_for_run(run_id, include_incomplete=True)
 
     click.echo(f"Test Run: {data.run_id}")
     click.echo(f"  UUT Serial: {data.uut_serial_number}")
@@ -386,44 +401,33 @@ def show(
         click.echo(f"  {rehearsal}")
     click.echo(f"  Started: {format_ts(data.started_at, utc=utc_mode)}")
     click.echo(f"  Ended:   {format_ts(data.ended_at, utc=utc_mode)}")
-    click.echo(f"  Steps: {len(data.step_names)}")
+    click.echo(f"  Steps: {len(last_attempts(steps))}")
     click.echo(f"  Measurements: {data.total_measurements} ({data.failed_measurements} failed)")
 
-    # Step results from the daemon's steps view — the same per-step source
-    # the UI and API use (StepsQuery). Resolving the run already goes through
-    # the daemon (RunsQuery, via load_run_data above), so this adds no new
-    # dependency and uses the one blessed per-(step, vector) grouping.
-    # include_incomplete=True keeps collected-but-never-ran steps (ended_at
-    # NULL) visible. step_path already carries the function identity, so no
-    # separate file/function location suffix is shown.
-    if not env:
-        from testerkit.analysis.steps_query import StepsQuery
-
-        with StepsQuery(_data_dir=data_dir) as q:
-            steps = q.list_for_run(run_id, include_incomplete=True)
-            vectors = q.list_vectors_for_run(run_id, include_incomplete=True)
-        if steps:
-            click.echo("\nStep Results:")
-            if verbose and steps[0].file_path:
-                click.echo(f"  file: {steps[0].file_path}")
-            # The section (setup, main, cleanup) is shown only when the run has setup or
-            # cleanup steps, as the run page does.
-            with_sections = any(s.step_section in ("setup", "cleanup") for s in steps)
-            for s in steps:
-                section = f" [{s.step_section}]" if with_sections and s.step_section else ""
-                meas_info = f" ({s.measurement_count} measurements)" if s.measurement_count else ""
-                outcome = s.outcome or "never_ran"
-                # Default shows the concise step_name; -v shows the full
-                # step_path (container/function locator).
-                name = (s.step_path or s.step_name) if verbose else (s.step_name or s.step_path)
-                click.echo(
-                    f"  {(s.step_index or 0):>2}. {name or ''}{section}: {outcome}{meas_info}"
-                )
-                # The stated reason: an error's text, a skip reason, a fail message.
-                for text in (s.message or "").splitlines():
-                    click.echo(f"      {text}")
-                for line in observed_lines(s, steps, vectors):
-                    click.echo(f"      observed {line}")
+    if not env and steps:
+        click.echo("\nStep Results:")
+        if verbose and steps[0].file_path:
+            click.echo(f"  file: {steps[0].file_path}")
+        # The section (setup, main, cleanup) is shown only when the run has setup or
+        # cleanup steps, as the run page does.
+        with_sections = any(s.step_section in ("setup", "cleanup") for s in steps)
+        for s in steps:
+            section = f" [{s.step_section}]" if with_sections and s.step_section else ""
+            meas_info = f" ({s.measurement_count} measurements)" if s.measurement_count else ""
+            outcome = s.outcome or "never_ran"
+            # Default shows the concise step_name; -v shows the full
+            # step_path (container/function locator).
+            name = (s.step_path or s.step_name) if verbose else (s.step_name or s.step_path)
+            click.echo(f"  {(s.step_index or 0):>2}. {name or ''}{section}: {outcome}{meas_info}")
+            # The stated reason: an error's text, a skip reason, a fail message.
+            for text in (s.message or "").splitlines():
+                click.echo(f"      {text}")
+            for line in observed_lines(s, steps, vectors):
+                click.echo(f"      observed {line}")
+            for vector in never_ran_vectors(s, steps, vectors):
+                at = conditions_text(vector.inputs)
+                where = f" at {at}" if at else ""
+                click.echo(f"      never_ran{where}: {vector.message or ''}")
 
     if data.measurements and not env:
         click.echo("\nMeasurements:")

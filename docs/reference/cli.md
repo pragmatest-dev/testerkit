@@ -1046,7 +1046,7 @@ Start the operator UI server.
 | Argument / option | Type | Description |
 |---|---|---|
 | `--host` | `text` | Address to listen on.  *(default: `127.0.0.1`)* |
-| `--port` | `integer` | Port to bind to  *(default: `8000`)* |
+| `--port` | `integer range` | Port to bind to  *(default: `8000`)* |
 | `--reload` | `flag` | Enable auto-reload for development. |
 
 See [Overview](../operator-ui/tour.md).

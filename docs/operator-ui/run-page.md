@@ -10,7 +10,7 @@ The top has the outcome, part number, serial number, computer, project and times
 
 | Tab | Content |
 |---|---|
-| **Overview** | Counts of steps and measurements. |
+| **Overview** | Counts of measurements, and of steps by [outcome](../runs/outcomes.md). A retried step counts once, by its last attempt. The pass rate of steps counts only those that passed or failed. |
 | **Steps** | Every [step](../data/step-records.md), also those that never ran, with its message, inputs and outputs. |
 | **Measurements** | Each value with its limits. A step with a [sweep](../tests/sweeps.md) has one row for each vector; its inputs are on the **Steps** tab. **Saved** counts the files and captures of the same step. |
 | **Files** | Pictures, logs and data the steps saved. |

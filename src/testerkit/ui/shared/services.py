@@ -3,6 +3,7 @@
 NO direct YAML parsing or Path I/O here — all persistence goes through testerkit.store.
 """
 
+from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,6 +28,7 @@ from testerkit.data.channels.models import (
 )
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
+from testerkit.data.measurement_text import last_attempts
 from testerkit.data.models import RunSummary
 from testerkit.data.ref import LinkNotice
 from testerkit.data.refused_runs import TryAddingAgainResult, try_adding_refused_runs_again
@@ -1630,12 +1632,13 @@ def aggregate_run_stats(steps: list, measurements: list[dict]) -> dict[str, Any]
     """Compute run-level stats from typed steps + flat measurement rows.
 
     ``steps`` is the typed ``list[StepRow]`` from the daemon's
-    ``steps`` table — total_steps and failed_steps come straight
+    ``steps`` table — the step counts come straight
     from there so measurement-less runs render correct counts.
     Measurement counts come from the flat measurement parquet rows.
 
     Returned keys: total_measurements, passed_measurements,
-    failed_measurements, total_steps, failed_steps.
+    failed_measurements, total_steps, steps_by_outcome
+    (``running`` and ``not_run`` beside the outcomes).
     """
     # Measurement rows key their outcome as ``measurement_outcome`` (the
     # ``measurements`` view column) — the same key the flat Measurements tab reads.
@@ -1644,15 +1647,21 @@ def aggregate_run_stats(steps: list, measurements: list[dict]) -> dict[str, Any]
     failed_measurements = sum(1 for m in measurements if m.get("measurement_outcome") == "failed")
     passed_measurements = sum(1 for m in measurements if m.get("measurement_outcome") == "passed")
 
-    total_steps = len(steps)
-    failed_steps = sum(1 for s in steps if s.outcome == "failed")
+    last = last_attempts(steps)
+    # An aborted run cut its step off: that one has no end time and isn't running.
+    steps_by_outcome = Counter(
+        "running"
+        if s.started_at and not s.ended_at and s.outcome != "aborted"
+        else s.outcome or "not_run"
+        for s in last
+    )
 
     return {
         "total_measurements": total_measurements,
         "passed_measurements": passed_measurements,
         "failed_measurements": failed_measurements,
-        "total_steps": total_steps,
-        "failed_steps": failed_steps,
+        "total_steps": len(last),
+        "steps_by_outcome": steps_by_outcome,
     }
 
 

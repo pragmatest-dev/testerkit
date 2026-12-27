@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from functools import partial
 from typing import Any, NamedTuple
@@ -17,6 +17,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
+from testerkit.data.measurement_text import never_ran_vectors
 from testerkit.data.models import RunSummary
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
 from testerkit.execution.run_config import read_rehearsal
@@ -148,7 +149,7 @@ async def result_detail_page(
             rows: list[dict] = []
             for d in state["data"]:
                 own = _build_step_rows(
-                    d.steps,
+                    d.step_records(),
                     parent_ended_at=d.run.ended_at,
                     show=state["show"],
                     expanded=state["expanded"],
@@ -281,7 +282,7 @@ async def result_detail_page(
             )
             _render_overview_tab(
                 stats["total_steps"],
-                stats["failed_steps"],
+                stats["steps_by_outcome"],
                 stats["total_measurements"],
                 stats["passed_measurements"],
                 stats["failed_measurements"],
@@ -749,20 +750,28 @@ def _saved(steps: list, vectors: list) -> _Saved:
 
 
 class _RunData(NamedTuple):
-    """One of the runs on the page: its summary, step rows, measurements and saved files."""
+    """One of the runs on the page: its summary, step rows, measurements, saved files and the
+    vectors that never ran."""
 
     run: RunSummary
     steps: list
     measurements: list
     saved: _Saved
+    unrun: list | tuple = ()
+
+    def step_records(self) -> list:
+        """The steps, each followed by its vectors that never ran."""
+        return [r for s in self.steps for r in (s, *never_ran_vectors(s, self.steps, self.unrun))]
 
 
 def _load_runs(runs: list[RunSummary]) -> list[_RunData]:
     loaded = []
     for r in runs:
         summary, steps, measurements, _ = get_run_detail(r.test_run_id)
-        saved = _saved(steps, get_run_vectors(r.test_run_id))
-        loaded.append(_RunData(summary or r, steps, measurements, saved))
+        vectors = get_run_vectors(r.test_run_id)
+        saved = _saved(steps, vectors)
+        unrun = [v for v in vectors if _did_not_run(v)]
+        loaded.append(_RunData(summary or r, steps, measurements, saved, unrun))
     return loaded
 
 
@@ -1160,10 +1169,25 @@ def _render_saved(
 
 # ── Overview tab ──────────────────────────────────────────────────────────────
 
+# The step counts beside "Steps": by outcome, with its label and color.
+_STEP_COUNTS = (
+    ("passed", "Passed", "text-emerald-600"),
+    ("failed", "Failed", "text-red-600"),
+    ("errored", "Errored", "text-amber-600"),
+    ("not_run", "Not Run", "text-slate-500"),
+    ("skipped", "Skipped", "text-slate-500"),
+    ("done", "Done", "text-slate-700"),
+    ("running", "Running", "text-blue-600"),
+    ("terminated", "Terminated", "text-amber-600"),
+    ("aborted", "Aborted", "text-red-600"),
+)
+# Shown also when zero.
+_ALWAYS_COUNTED = frozenset({"passed", "failed", "errored", "not_run"})
+
 
 def _render_overview_tab(
     total_steps: int,
-    failed_steps: int,
+    steps_by_outcome: Mapping[str, int],
     total_meas: int,
     passed_meas: int,
     failed_meas: int,
@@ -1173,21 +1197,30 @@ def _render_overview_tab(
 ) -> None:
     clickable = "cursor-pointer hover:shadow-md transition-shadow"
     with ui.row().classes("w-full gap-4 items-stretch"):
-        with ui.card().classes(f"flex-1 {clickable}").on("click", lambda _: on_show_steps()):
+        with (
+            ui.card().classes(f"flex-1 min-w-72 {clickable}").on("click", lambda _: on_show_steps())
+        ):
             with ui.card_section():
                 with ui.row().classes("items-center justify-between"):
                     ui.label("Test Statistics").classes("font-semibold")
                     ui.icon("arrow_forward").classes("text-slate-400 text-sm")
             with ui.card_section():
-                with ui.row().classes("gap-8"):
+                with ui.row().classes("flex-wrap gap-x-8 gap-y-2"):
                     stat_card(str(total_steps), "Steps", "text-slate-700")
-                    stat_card(str(total_steps - failed_steps), "Passed", "text-emerald-600")
-                    stat_card(str(failed_steps), "Failed", "text-red-600")
-                    if total_steps > 0:
-                        pct = int(((total_steps - failed_steps) / total_steps) * 100)
-                        stat_card(f"{pct}%", "Pass Rate", "text-blue-600")
+                    for outcome, label, color in _STEP_COUNTS:
+                        count = steps_by_outcome.get(outcome, 0)
+                        if count or outcome in _ALWAYS_COUNTED:
+                            stat_card(str(count), label, color)
+                    # Only a passed or failed step has a verdict.
+                    passed = steps_by_outcome.get("passed", 0)
+                    if judged := passed + steps_by_outcome.get("failed", 0):
+                        stat_card(f"{int(passed / judged * 100)}%", "Pass Rate", "text-blue-600")
 
-        with ui.card().classes(f"flex-1 {clickable}").on("click", lambda _: on_show_measurements()):
+        with (
+            ui.card()
+            .classes(f"flex-1 min-w-72 {clickable}")
+            .on("click", lambda _: on_show_measurements())
+        ):
             with ui.card_section():
                 with ui.row().classes("items-center justify-between"):
                     ui.label("Measurement Statistics").classes("font-semibold")

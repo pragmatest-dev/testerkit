@@ -29,7 +29,7 @@ Claims:
 - "A test that takes vectors runs once per vector of its sequence": src/testerkit/pytest_plugin/hooks.py, pytest_generate_tests; runs below
 - "An error or false assert ends the loop": Y193, Y218 (190, 201); runs below
 - "Vectors left over by an early stop are in the results as not started", "a query from Python can list them": src/testerkit/analysis/steps_query.py, StepsQuery.list_vectors_for_run (include_incomplete); Y149
-- "show and the run's page, a browser screen, leave them out": src/testerkit/cli/runs.py, show; src/testerkit/ui/pages/results/detail.py; issue 128
+- "show, the run's page and the HTML and PDF reports list them with their values and the reason": src/testerkit/data/measurement_text.py, never_ran_vectors; src/testerkit/cli/runs.py, show; src/testerkit/ui/pages/results/detail.py, _RunData.step_records; src/testerkit/reports/core.py, _load_step_notes
 - "in alphabetical order": src/testerkit/data/measurement_text.py, conditions_text
 - "A class and its tests multiply": src/testerkit/pytest_plugin/hooks.py, pytest_generate_tests; run below
 - "as do a sequence and its steps": Y12; run below
@@ -57,4 +57,4 @@ Runs (copy of examples/02-verify with the eload fixture):
 - a swept class and a test with vectors and a sweep of its own, as a step of a sequence: runs once, vectors holds the combinations of both sweeps (src/testerkit/pytest_plugin/step_code.py, code_layers)
 - a false assert at the second of three vectors in a sequence: the loop ends, or the third vector runs when pytest loops; the next step runs
 - a profile with a sweep for the step: replaces the step's sweep
-- a sweep stopped by a missed limit with on_fail: stop, and by an error: the vector that never ran is in list_vectors_for_run with its value and the reason, and is missing from show and the Steps tab
+- a sweep stopped by a missed limit with on_fail: stop, and by an error: the vector that never ran is in list_vectors_for_run with its value and the reason

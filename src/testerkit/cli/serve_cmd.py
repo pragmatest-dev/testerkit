@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import errno
 import signal
+import socket
+import sys
 from pathlib import Path
 
 import click
@@ -23,7 +26,7 @@ _PKG_ROOT = Path(__file__).resolve().parent.parent
         "change the project and start runs, so use another address only on a network you trust."
     ),
 )
-@click.option("--port", default=8000, help="Port to bind to")
+@click.option("--port", type=click.IntRange(0, 65535), default=8000, help="Port to bind to")
 @click.option(
     "--reload",
     is_flag=True,
@@ -35,6 +38,8 @@ def serve(host: str, port: int, reload: bool):
 
     Stopping it stops the runs it started and waits for their cleanup.
     """
+    # Before anything is written or said: the server itself fails only after "ready to go".
+    _check_port(host, port)
     # Launches read this file to link a run's live page; it goes when the server does.
     write_serve_state(host, port)
     # Said here, once, though --reload starts a process of its own for the server.
@@ -43,6 +48,43 @@ def serve(host: str, port: int, reload: bool):
         _run_server(host, port, reload)
     finally:
         clear_serve_state()
+
+
+def _check_port(host: str, port: int) -> None:
+    """End the command when the server cannot listen on *host* and *port*."""
+    try:
+        found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise click.ClickException(
+            f"Cannot listen on {host}: {exc.strerror}. Give another address with --host."
+        ) from None
+    usable, not_here = False, None
+    for family, kind, proto, _, address in found:
+        try:
+            with socket.socket(family, kind, proto) as probe:
+                # As the server binds: a port that a stopped server just left is free. On
+                # Windows the option would take a port that is in use.
+                if sys.platform != "win32":
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                if family == socket.AF_INET6:
+                    probe.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                probe.bind(address)
+            usable = True
+        except OSError as exc:
+            # The server leaves out an address this computer doesn't have, such as the IPv6
+            # one of localhost, and listens on the others.
+            if exc.errno in (errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT):
+                not_here = exc
+                continue
+            if exc.errno == errno.EADDRINUSE:
+                problem = f"Port {port} on {host} is in use"
+            else:
+                problem = f"Cannot listen on {host} port {port}: {exc.strerror}"
+            raise click.ClickException(f"{problem}. Give another port with --port.") from None
+    if not_here and not usable:
+        raise click.ClickException(
+            f"Cannot listen on {host}: {not_here.strerror}. Give another address with --host."
+        )
 
 
 def _run_server(host: str, port: int, reload: bool) -> None:
