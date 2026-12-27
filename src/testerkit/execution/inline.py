@@ -42,7 +42,7 @@ def check_inline_sequence(sequence: SequenceConfig) -> None:
     for section, index, step in sequence.listed_steps():
         if isinstance(step, CallStep):
             raise ConfigError(
-                field=f"inline_sequence.{section}.{index}.sequence",
+                field=f"inline_sequence.{sequence.keyed_word(section)}.{index}.sequence",
                 problem=(
                     f"step {step.name!r} calls sequence {step.sequence!r}; an inline sequence "
                     "cannot call another sequence (a call resolves beside the calling file)"
@@ -65,7 +65,10 @@ def check_inline_marks(
     places: list[tuple[str, object]] = []
     if sequence is not None:
         places.append(("inline_sequence", sequence))
-        places += [(f"inline_sequence.{sec}.{i}", s) for sec, i, s in sequence.listed_steps()]
+        places += [
+            (f"inline_sequence.{sequence.keyed_word(sec)}.{i}", s)
+            for sec, i, s in sequence.listed_steps()
+        ]
     if profile is not None:
         places += [(f"inline_profile.steps.{k}", s) for k, s in profile.steps.items()]
     for field, place in places:
@@ -109,7 +112,7 @@ def check_inline_limits(
     if sequence is not None:
         places.append(("inline_sequence", sequence.limits))
         places += [
-            (f"inline_sequence.{sec}.{i}", s.limits)
+            (f"inline_sequence.{sequence.keyed_word(sec)}.{i}", s.limits)
             for sec, i, s in sequence.listed_steps()
             if isinstance(s, CODE_STEPS)
         ]

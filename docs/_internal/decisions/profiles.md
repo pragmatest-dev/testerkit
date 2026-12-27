@@ -52,6 +52,11 @@ per product in the part.
 
 **Y127 – Every profile is a file in `profiles/`,** never inside `testerkit.yaml`.
 
+**Y286 – New on the Profiles page asks which sequence the profile is for,** then opens it on that
+sequence's page. Tests without a sequence join that choice when their editor is built. *Why:* a profile
+is edited on top of its sequence, and someone who looks at the list must find how to make one. *Not
+built yet: #190.*
+
 **Y130 – No pytest options in TesterKit files,** except `marks:` on a step or a sequence. Project-wide
 options go in pytest's own config, options for one run on the command line. *Why:* a profile's pytest
 options were read too late to work. *Replaces Y92, Y128 and Y129.*

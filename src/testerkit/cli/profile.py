@@ -7,6 +7,7 @@ import json
 import click
 
 from testerkit.api.config_lists import list_profiles_response, profile_detail
+from testerkit.cli._common import argument
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
 from testerkit.store import authoring_dump
@@ -51,7 +52,7 @@ def profile_list(test_phase: str | None, sequence_id: str | None, as_json: bool)
 
 
 @profile.command("show")
-@click.argument("name")
+@argument("name", help="Name of the file in profiles/ without .yaml.")
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
 def profile_show(name: str, as_json: bool):
     """Show a profile as written (authoring syntax).

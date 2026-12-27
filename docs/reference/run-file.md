@@ -37,8 +37,8 @@ These have the same value on every row of the file. A column without a type is t
 | `uut_serial_number`, `uut_part_number`, `uut_revision`, `uut_lot_number` | the [unit](../runs/unit-identity.md) |
 | `uut_identity_source` | where its identity came from, such as `entered` |
 | `part_definition`, `part_name`, `part_revision` | the [part](../parts/parts.md) file |
-| `station_definition`, `station_name`, `station_location` | the [station](../stations/stations.md) file |
-| `station_serial_number`, `station_manufacturer`, `station_model` | the station's [asset](../stations/assets.md) |
+| `station_definition`, `station_name`, `station_location`, `station_manufacturer`, `station_model` | the [station](../stations/stations.md) file |
+| `station_serial_number` | the station's [asset](../stations/assets.md) |
 | `station_hostname`, `machine_id` | the computer: its name, and a random ID that TesterKit makes once for each computer and keeps outside the data directory |
 | `station_timezone`, `station_utc_offset_minutes` (int32) | its [time zone](../data/time-zones.md) |
 | `fixture_definition`, `fixture_serial_number`, `fixture_manufacturer`, `fixture_model` | the [test fixture](../fixtures/fixtures.md) |
@@ -54,7 +54,7 @@ These have the same value on every row of the file. A column without a type is t
 |---|---|
 | `step_name`, `step_index` (int64), `step_path` | the name, the position from 0, and the path through [called sequences](../sequences/called-sequences.md) |
 | `step_type`, `step_target` | the type of step and what it ran |
-| `step_section` | `setup`, `steps` or `cleanup` |
+| `step_section` | the list of the sequence: `setup`, `main` (the `steps` list) or `cleanup` |
 | `step_markers` | the [marks](../sequences/marks.md) |
 | `step_retry` (int64) | the attempt, from 0 |
 | `step_started_at`, `step_ended_at` | start and end (time in UTC) |

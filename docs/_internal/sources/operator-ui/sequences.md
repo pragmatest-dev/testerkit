@@ -4,7 +4,7 @@ Code:
 - src/testerkit/ui/pages/sequences/list.py
 Decisions: Y218 (12), (14), (15), (35)
 Claims:
-- the rows open nothing: sequences/list.py, no on_row_click
+- a row opens the editor and New makes a sequence: sequences/list.py
 Runs (copies of examples/07-profiles and examples/10-artifacts-and-byte-streams with their own data, simulated instruments, screens opened in a browser):
 - one sequence listed; a click changes nothing
 - a file with an error: row Error

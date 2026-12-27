@@ -89,7 +89,7 @@ def test_an_edit_changes_only_its_own_lines(tmp_path: Path) -> None:
     path = tmp_path / "sequences" / "rail.yaml"
     path.write_text(_SEQUENCE)
     sequence = load_sequence(path)
-    power, sweep, idle = sequence.steps
+    power, sweep, idle = sequence.main
 
     swept = sweep.model_dump(exclude_defaults=True)
     swept["sweeps"][0]["vin"] = [3.3, 5.5]
@@ -117,7 +117,7 @@ def test_an_edit_changes_only_its_own_lines(tmp_path: Path) -> None:
     assert "    # first: power\n    - name: power\n" in text
     assert text.index("# third") < text.index("# first") < text.index('name: "off"')
     assert "# second" not in text
-    assert [s.name for s in load_sequence(path).steps] == ["idle", "power", "off"]
+    assert [s.name for s in load_sequence(path).main] == ["idle", "power", "off"]
     print(text)
 
 
@@ -228,7 +228,7 @@ def test_comments_stay_with_their_entry(tmp_path: Path) -> None:
     assert reordered.startswith("steps:\n" + _STEP_B + "\n" + _STEP_A)
     added = edit(_STEPS, lambda d: d["steps"].extend([new, {"name": "d", "test": "t::d"}]))
     assert added.count("# about b") == added.count("# end of steps") == 1
-    assert added.index('"d"') < added.index("# end of steps")
+    assert added.index("name: d") < added.index("# end of steps")
 
     # A renamed step is the same step: its comments, key order and number forms stay.
     renamed = (
@@ -302,7 +302,7 @@ def test_ordinary_changes_are_written(tmp_path: Path) -> None:
     # A quoted key added to a flow mapping keeps its quotes; a long text fills an empty value.
     assert save({"mock_config": {"1": 2, "2": 3}}) == text.replace("2}}", '2, "2": 3}}')
     long = "word " * 60 + "end"
-    assert f'description: "{long}"\n' in save(description=long)
+    assert f"description: {long}\n" in save(description=long)
 
     # A removed field with a default removes it, and does not write the default.
     assert "mock: " not in save({"mock": None}).replace("mock_config", "")

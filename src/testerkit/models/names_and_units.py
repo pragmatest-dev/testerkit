@@ -17,10 +17,11 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import AfterValidator, BaseModel, ValidationError, model_validator
+from pydantic import AfterValidator, BaseModel, Field, ValidationError, model_validator
 
 from testerkit.config_errors import ConfigError, ConfigWarning, did_you_mean
 from testerkit.models.config_problem import config_error_from_validation
+from testerkit.utils import pending
 
 # SI prefix symbol -> power of ten. A unit takes a prefix only when its ``si_prefix`` is true.
 SI_PREFIX_EXPONENTS: dict[str, int] = {
@@ -40,7 +41,9 @@ class ConditionName(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    description: str | None = None
+    description: str | None = Field(
+        default=None, description="What the condition is, as free text."
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -54,8 +57,13 @@ class Unit(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    quantity: str
-    si_prefix: bool = False
+    quantity: str = Field(
+        description="What the unit measures: a quantity from the units list, such as `voltage`."
+    )
+    si_prefix: bool = Field(
+        default=False,
+        description="Only for TesterKit's own units: `true` is refused for a unit of yours.",
+    )
 
 
 class NamesAndUnits(BaseModel):
@@ -247,7 +255,7 @@ def find_project_root(start: Path) -> Path | None:
     """The nearest folder at or above *start* that holds a ``testerkit.yaml``."""
     start = start.resolve()
     for folder in (start, *start.parents):
-        if (folder / "testerkit.yaml").is_file():
+        if pending.is_file(folder / "testerkit.yaml"):
             return folder
     return None
 
@@ -283,14 +291,19 @@ def _project_file() -> tuple[NamesAndUnits, dict[str, ConditionName]]:
     if root is None:
         return shipped, {}
     path = root / "testerkit.yaml"
-    try:
-        stat = path.stat()
-    except OSError:
+    # Unsaved text has no file time: nothing kept is served for it, and it is not kept.
+    key = None
+    if not pending.is_pending(path):
+        try:
+            stat = path.stat()
+        except OSError:
+            return shipped, {}
+        key = (str(path), stat.st_mtime_ns, stat.st_size)
+        hit = _project_names.get(key)
+        if hit is not None:
+            return hit
+    elif not pending.is_file(path):
         return shipped, {}
-    key = (str(path), stat.st_mtime_ns, stat.st_size)
-    hit = _project_names.get(key)
-    if hit is not None:
-        return hit
     data = read_yaml(path)
     try:
         project = _ProjectNames.model_validate(
@@ -299,8 +312,9 @@ def _project_file() -> tuple[NamesAndUnits, dict[str, ConditionName]]:
     except ValidationError as exc:
         raise config_error_from_validation(exc, path) from exc
     entry = (merge_names_and_units(shipped, project.units, file=path), project.dimensions)
-    _project_names.clear()
-    _project_names[key] = entry
+    if key is not None:
+        _project_names.clear()
+        _project_names[key] = entry
     return entry
 
 

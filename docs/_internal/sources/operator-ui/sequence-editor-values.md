@@ -1,0 +1,12 @@
+# operator-ui/sequence-editor-values
+Checked: 222d109c
+Code:
+- src/testerkit/ui/pages/sequences/params.py
+- src/testerkit/ui/pages/sequences/sweeps.py
+- src/testerkit/ui/pages/sequences/sweeps_ui.py
+Decisions: none
+Claims:
+- the typed values and the loops: sequences/params.py, sweeps.py
+- the page is carried over from the reference page of the editor branch
+Runs:
+- tests/test_ui/test_editor_sequence_params.py, test_editor_sequence_sweeps.py

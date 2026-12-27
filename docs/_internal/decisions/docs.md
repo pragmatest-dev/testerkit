@@ -20,3 +20,7 @@ what happens now, the options with an example, a recommendation, what it blocks.
 other work. The owner goes through them one at a time.
 
 **Y271 – A mistake that got through is fixed together with a check that would have found it.**
+
+**Y281 – The description of a setting is written in the code, right beside the setting,** and the
+reference tables, the schemas for editors and the AI tools take it from there. A test refuses a setting
+without one. *Why:* one place for each text, in front of whoever changes the setting.

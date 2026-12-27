@@ -9,11 +9,12 @@ description: The procedure for every issue in this repository, from picking a re
 
 1. **Take an issue** with the label `ready`. Mark it:
    `gh issue edit <number> --add-label in-progress --remove-label ready`
+   An issue is ready only when nothing a user can see is left to choose: the names of commands, options and settings, the texts on screens, and whether something is refused, warned about or accepted. If something is, go to "When you have a question".
 2. **Read the decisions of its area on `main`:** `git show main:docs/_internal/decisions/<area>.md`. The `README.md` there says where to look for an area that has no file yet. Cite the numbers you follow in the commit message.
 3. **Check that the fault still exists** on the newest `main`, with the steps in the issue. If it is gone, say so in the issue with the commit you checked, close it and take another.
 4. **Make your own worktree and branch** from `main`:
    `git worktree add .claude/worktrees/<name> -b <branch> main`
-5. **Make the change:** code, tests, docs, examples and changelog in one commit, until every line under "Done when" is true. Name the issue in the commit message. For a part that stays as it is, add the line from "What a Commit Needs" in `CONTRIBUTING.md`.
+5. **Make the change.** Before you make up a name, read `docs/_internal/naming.md`; if no rule there fits, it is a question for the owner. Put code, tests, docs, examples and changelog in one commit, until every line under "Done when" is true. Name the issue in the commit message. For a part that stays as it is, add the line from "What a Commit Needs" in `CONTRIBUTING.md`.
 6. **Commit.** The commit hook runs the tests of what you changed. Leave the full suite to the merge into `main`.
 7. **Hand the branch over for review.** Name the commit, what you checked and what is still open. Fix what the review finds in a new commit.
 8. **Merge into `main` and push `main`** only after the owner said yes to this merge. A yes to an earlier merge doesn't count.
@@ -32,7 +33,7 @@ description: The procedure for every issue in this repository, from picking a re
 
 1. Search all issues, the closed ones too: `gh issue list --state all --search "<words>"`
 2. Confirm the fault in the code and by running it.
-3. File it in the form of `.github/ISSUE_TEMPLATE/bug_report.md`, with a severity and an area label. Add `ready` if nothing has to be decided, otherwise `needs-decision` with the question.
+3. File it in the form of `.github/ISSUE_TEMPLATE/bug_report.md`, with a severity and an area label. Add `ready` if nothing a user can see is left to choose (step 1 above), otherwise `needs-decision` with the question.
 
 ## When you find a security problem
 

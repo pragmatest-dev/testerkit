@@ -170,13 +170,22 @@ Operator UI
   operator-ui/events: Events
   operator-ui/channels: Channels
   operator-ui/files: Files
+  operator-ui/editing: Editing files
   operator-ui/stations: Stations
+    operator-ui/station-editor: Station editor
   operator-ui/parts: Parts
+    operator-ui/part-editor: Part editor
   operator-ui/fixtures: Fixtures
+    operator-ui/fixture-editor: Fixture editor
   operator-ui/instruments: Instruments
+    operator-ui/instrument-editor: Instrument definition editor
+    operator-ui/asset-editor: Asset editor
   operator-ui/uuts: UUTs
   operator-ui/tests: Tests
   operator-ui/sequences: Sequences
+    operator-ui/sequence-editor: Sequence editor
+    operator-ui/sequence-editor-values: Params and sweeps
+    operator-ui/sequence-editor-limits: Limits in the editor
   operator-ui/profiles: Profiles
   operator-ui/designer: System designer
   operator-ui/custom-pages: Custom pages

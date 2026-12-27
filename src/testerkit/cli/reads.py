@@ -16,8 +16,10 @@ from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
 import click
 from pydantic import TypeAdapter, ValidationError
+from pydantic.fields import FieldInfo
 from pydantic_core import to_jsonable_python
 
+from testerkit.cli._common import Argument
 from testerkit.cli._time import format_ts, resolve_since_until
 from testerkit.cli.root import main
 from testerkit.cli.runs import _wait_for_index
@@ -122,22 +124,17 @@ _TABLES: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 
-def _parse_doc(function: Callable[..., Any]) -> tuple[str, dict[str, str]]:
-    """The docstring's description and its ``Args:`` text by parameter name."""
-    doc = inspect.getdoc(function) or ""
-    # Markdown marks, which a terminal shows as they are.
-    doc = re.sub(r"^ *```.*\n", "", doc, flags=re.MULTILINE).replace("``", "").replace("`", "")
-    description, _, rest = doc.partition("\nArgs:\n")
-    arguments: dict[str, str] = {}
-    name = None
-    for line in rest.split("\n\n")[0].splitlines():
-        entry = re.match(r"    (\w+): (.*)", line)
-        if entry:
-            name = entry[1]
-            arguments[name] = entry[2].strip()
-        elif name:
-            arguments[name] += " " + line.strip()
-    return description.strip(), arguments
+def _plain(text: str) -> str:
+    """*text* without its Markdown marks, which a terminal shows as they are."""
+    return re.sub(r"^ *```.*\n", "", text, flags=re.MULTILINE).replace("``", "").replace("`", "")
+
+
+def _help_of(annotation: Any) -> str:
+    """The description of a parameter, from its annotation."""
+    for extra in get_args(annotation)[1:] if get_origin(annotation) is Annotated else ():
+        if isinstance(extra, FieldInfo) and extra.description:
+            return _plain(extra.description)
+    return ""
 
 
 def _help_text(description: str) -> str:
@@ -150,7 +147,9 @@ def _help_text(description: str) -> str:
 
 
 def _value_type(annotation: Any) -> Any:
-    """*annotation* without its ``None`` and its validator."""
+    """*annotation* without its description, its ``None`` and its validator."""
+    if get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
     if get_origin(annotation) in (Union, types.UnionType):
         kinds = [kind for kind in get_args(annotation) if kind is not type(None)]
         # ``str | list[str]``: the list form takes one value too.
@@ -193,7 +192,7 @@ def _parameter(
             raise click.BadParameter(exc.errors()[0]["msg"], param_hint=flag) from None
 
     if required and name in _ARGUMENTS:
-        return click.Argument([name]), read
+        return Argument([name], help=help_text), read
     options: dict[str, Any] = {"help": help_text, "required": required}
     if kind is bool:
         options.update(is_flag=True, default=default)
@@ -212,7 +211,7 @@ def _parameter(
 
 def _command(tool: str, function: Callable[..., Any]) -> click.Command:
     name = tool.removeprefix("testerkit_").replace("_", "-")
-    description, help_texts = _parse_doc(function)
+    description = _plain(inspect.getdoc(function) or "").partition("\nReturns:\n")[0].strip()
     signature = inspect.signature(function, eval_str=True)
     # ``match`` takes a project root, where its stations and parts are; the other tools take a
     # project only to find its data folder, which the command line names with ``--data-dir``.
@@ -224,7 +223,7 @@ def _command(tool: str, function: Callable[..., Any]) -> click.Command:
         if parameter.name == "project" and reads_data:
             params.append(click.Option(["--data-dir", "data_dir"], help="Results directory"))
             continue
-        help_text = help_texts.get(parameter.name, "")
+        help_text = _help_of(parameter.annotation)
         instant = (name, parameter.name) in _INSTANTS
         param, readers[parameter.name] = _parameter(
             name, parameter, _INSTANT_HELP if instant else help_text

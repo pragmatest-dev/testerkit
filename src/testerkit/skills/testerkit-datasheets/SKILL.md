@@ -6,7 +6,7 @@ description: Use ONLY when the user has an instrument or part datasheet PDF to i
 # Datasheet import
 
 Turn a datasheet PDF into TesterKit config: an **instrument** datasheet becomes a
-catalog entry, a **part/DUT** datasheet becomes a part spec plus a test. This is
+catalog entry, a **part** datasheet becomes a part spec plus a test. This is
 a deliberate, gated, multi-phase procedure — run it because the user asked to
 import a datasheet, never as a reflex to "write me a test." If there's no PDF in
 hand, you're in the wrong skill (see `testerkit-tests`).
@@ -16,7 +16,7 @@ hand, you're in the wrong skill (see `testerkit-tests`).
 | The user has… | Pipeline | Reference |
 |---|---|---|
 | An **instrument** datasheet PDF (DMM, PSU, scope, load…) — need exact specs, channels, accuracy | catalog pipeline | `references/catalog-pipeline.md` |
-| A **part/DUT** datasheet PDF — need characteristics, pins, and a test that exercises them | test pipeline | `references/test-pipeline.md` |
+| A **part** datasheet PDF — need characteristics, pins, and a test that exercises them | test pipeline | `references/test-pipeline.md` |
 | A **well-known instrument, no PDF** (Keysight, Tektronix, Rigol, Fluke…) — fast approximate entry | quick entry | `references/quick-entry.md` |
 | A **batch** of pending PDFs already queued in `instruments/QUEUE.md` | queue processor | `references/process-queue.md` |
 
@@ -40,7 +40,7 @@ one that hasn't fired.
 The output is a catalog YAML entry — the same shape a station's
 `definition:` resolves against (see `testerkit-stations`).
 
-## 3. Part/DUT datasheet → part spec + test
+## 3. Part datasheet → part spec + test
 
 Read `references/test-pipeline.md` and follow it exactly, phase by phase. This
 pipeline is collaborative — it gates on user approval at every phase (part spec,

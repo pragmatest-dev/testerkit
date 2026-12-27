@@ -49,6 +49,7 @@ from testerkit.execution._state import (
     get_current_site_name,
     get_current_step,
     get_current_vector,
+    get_removed_limits,
     push_current_step,
     push_current_vector,
     reset_current_step,
@@ -261,6 +262,9 @@ def _resolve_measurement_limit(
         # (vector params, spec context) at measurement
         # time, including band matching with sibling-as-catch-all fallback.
         return resolve_limit(cfg, test_char=get_active_characteristic(), name=name)
+
+    if name in get_removed_limits():  # ``null``: the part's limit does not apply either
+        return None
 
     return resolve_characteristic_limit(get_active_part_context(), name, get_active_vector_params())
 

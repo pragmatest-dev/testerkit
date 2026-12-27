@@ -1,6 +1,6 @@
 # Sequences
 
-The Sequences screen lists the project's sequences, so you can see which there are and what each one takes. Open it at `/sequences`.
+The Sequences screen lists the project's sequences, so you can see which there are and what each one takes, and open one to change it. Open it at `/sequences`.
 
 ![The Sequences table with bench_check and rail, each with its interface, number of steps and description](../_assets/operator-ui/sequences.png)
 
@@ -17,7 +17,7 @@ A file that doesn't load has the status [**Error**](tour.md#file-status).
 
 ## Actions
 
-The rows don't open anything. To see the steps, print the file:
+Click a row to open the sequence in the [sequence editor](sequence-editor.md), or **New** to make one. To print the file in a terminal:
 
 ```bash
 testerkit sequence show rail
@@ -29,7 +29,7 @@ To run a sequence, choose it under **Sequence** on the [Launch](launch.md) scree
 
 ## Empty state
 
-"No sequences configured." asks you to add a file in `sequences/`.
+"No sequences configured." asks you to press **New** or to add a file in `sequences/`.
 
 ## Related pages
 

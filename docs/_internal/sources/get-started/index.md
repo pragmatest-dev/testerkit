@@ -1,5 +1,5 @@
 # get-started/index
-Checked: 7ae39de0
+Checked: f58d46fe
 Code:
 - LICENSE
 - .github/workflows/ci.yml

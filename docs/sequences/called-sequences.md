@@ -83,9 +83,9 @@ The call is a step with an outcome of its own, the [most severe](../runs/outcome
 ```text
 Step Results:
    0. power_up [setup]: failed
-   1. power_on [steps]: done
-   2. input_current [steps]: failed (1 measurements)
-   3. rail_3v3 [steps]: skipped
+   1. power_on [main]: done
+   2. input_current [main]: failed (1 measurements)
+   3. rail_3v3 [main]: skipped
       step 'rail_3v3' not run: setup step 'power_up' failed
    4. power_off [cleanup]: done
 ```
@@ -106,9 +106,9 @@ A step inside a call has the call's name before its own: `power_up/input_current
 
 ```text
    0. power_up [setup]: passed
-   1. power_up/power_on [steps]: done
-   2. power_up/input_current [steps]: passed (1 measurements)
-   3. rail_3v3 [steps]: passed (1 measurements)
+   1. power_up/power_on [main]: done
+   2. power_up/input_current [main]: passed (1 measurements)
+   3. rail_3v3 [main]: passed (1 measurements)
    4. power_off [cleanup]: done
 ```
 

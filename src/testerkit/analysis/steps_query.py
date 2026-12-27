@@ -116,50 +116,103 @@ class StepRow(BaseModel):
     ``_query_dicts`` output.
     """
 
-    file_path: str | None = None
-    run_id: str | None = None
-    session_id: str | None = None
+    file_path: str | None = Field(default=None, description="Path of the run's file.")
+    run_id: str | None = Field(default=None, description="Id of the run.")
+    session_id: str | None = Field(
+        default=None, description="Id of the session that the run belongs to."
+    )
     # Optional to tolerate the pre-RunStarted-correlation in-flight row
     # (see ``_row_helpers.py``'s placeholder branch); persisted/correlated
     # rows always carry 0+.
-    site_index: int | None = None
-    site_name: str | None = None
-    step_index: int | None = None
-    step_name: str | None = None
-    step_path: str | None = None
-    parent_path: str | None = None
+    site_index: int | None = Field(default=None, description="Number of the site, counted from 0.")
+    site_name: str | None = Field(
+        default=None, description="Name of the site, if the fixture gives one."
+    )
+    step_index: int | None = Field(
+        default=None, description="Position of the step in the run, counted from 0."
+    )
+    step_name: str | None = Field(default=None, description="Name of the step.")
+    step_path: str | None = Field(
+        default=None,
+        description=(
+            "Path of the step: the names of the steps around it and its own, joined with `/`."
+        ),
+    )
+    parent_path: str | None = Field(
+        default=None, description="Path of the step that this one belongs to."
+    )
     # vector_index: NULL for step rows; 0..N-1 for vector rows (own position
     # within the sweep). vector_outer_index: NULL at top level; the enclosing
     # outer (class) vector index for method steps nested inside a swept class.
-    vector_index: int | None = None
-    vector_outer_index: int | None = None
-    # The vector's own 0-based in-body retry; NULL on a logical-step row.
-    vector_retry: int | None = None
-    outcome: str | None = None
-    # Any explicitly stated reason the record ended as it did (skip reason, error text,
-    # termination cause, ``fail("…")`` text); None when none was stated.
-    message: str | None = None
-    started_at: datetime | None = None
-    ended_at: datetime | None = None
-    duration_s: Number | None = None
-    measurement_count: int | None = None
+    vector_index: int | None = Field(
+        default=None,
+        description=(
+            "Number of the vector within the step, counted from 0; empty for the step itself."
+        ),
+    )
+    vector_outer_index: int | None = Field(
+        default=None,
+        description=(
+            "Number of the enclosing step's vector, when that step is repeated with several values."
+        ),
+    )
+    vector_retry: int | None = Field(
+        default=None,
+        description="Attempt of the vector: 0 for the first one, 1 for the first retry.",
+    )
+    outcome: str | None = Field(default=None, description="Result of the step or vector.")
+    message: str | None = Field(
+        default=None,
+        description=(
+            "Reason for the result, such as the text of an error or why the step was "
+            "skipped; empty when there is none."
+        ),
+    )
+    started_at: datetime | None = Field(default=None, description="When it started, in UTC.")
+    ended_at: datetime | None = Field(
+        default=None, description="When it ended, in UTC; empty until then."
+    )
+    duration_s: Number | None = Field(default=None, description="Duration in seconds.")
+    measurement_count: int | None = Field(
+        default=None, description="Number of measurements in the step or vector."
+    )
     # 0-based outer (item) retry — pytest-rerunfailures rerun count of this
     # step. ``0`` for the first attempt; ``N`` for the Nth rerun. Each
     # execution is its own row, so ``WHERE step_retry > 0`` finds reruns.
-    step_retry: int | None = None
-    markers: str | None = None
-    step_type: str | None = None
-    # Which list of its sequence the step sat in: ``setup``, ``steps`` or ``cleanup``; None for
-    # a plain pytest run and for a run recorded before the column existed.
-    step_section: str | None = None
-    step_target: str | None = None
-    uut_serial_number: str | None = None
-    station_definition: str | None = None
-    # Per-vector commanded inputs and recorded outputs — decoded from the
-    # query-time inputs_map/outputs_map (see _STEP_IO_JOINS) into a dict per
-    # (step, vector). Empty for steps with no inputs/outputs rows.
-    inputs: Annotated[dict[str, Any], SPELLED] = Field(default_factory=dict)
-    outputs: Annotated[dict[str, Any], SPELLED] = Field(default_factory=dict)
+    step_retry: int | None = Field(
+        default=None, description="Attempt of the step: 0 for the first one, 1 for the first retry."
+    )
+    markers: str | None = Field(
+        default=None, description="Names of the `pytest` marks on the test."
+    )
+    step_type: str | None = Field(
+        default=None, description="Kind of step: `test`, `action`, `prompt` or `sequence`."
+    )
+    step_section: str | None = Field(
+        default=None,
+        description=(
+            "Part of the sequence that the step belongs to: `setup`, `main` (the `steps` "
+            "list) or `cleanup`; empty without a sequence."
+        ),
+    )
+    step_target: str | None = Field(
+        default=None,
+        description="What the step runs: a test function, a sequence or the text of a prompt.",
+    )
+    uut_serial_number: str | None = Field(default=None, description="Serial number of the unit.")
+    station_definition: str | None = Field(
+        default=None,
+        description=(
+            "Station definition that the run used: its file name in `stations/` without `.yaml`."
+        ),
+    )
+    inputs: Annotated[dict[str, Any], SPELLED] = Field(
+        default_factory=dict, description="Conditions and other inputs, by name."
+    )
+    outputs: Annotated[dict[str, Any], SPELLED] = Field(
+        default_factory=dict,
+        description="Values that the test recorded without judging them, by name.",
+    )
 
     @property
     def is_final(self) -> bool:
@@ -181,9 +234,13 @@ class StepNode(BaseModel):
     step), never siblings/children in the tree.
     """
 
-    step: StepRow
-    vectors: list[StepRow] = Field(default_factory=list)
-    children: list[StepNode] = Field(default_factory=list)
+    step: StepRow = Field(description="The step itself.")
+    vectors: list[StepRow] = Field(
+        default_factory=list, description="Vectors of the step, in order."
+    )
+    children: list[StepNode] = Field(
+        default_factory=list, description="Steps that belong to this one."
+    )
 
 
 class StepsQuery:
@@ -263,7 +320,7 @@ class StepsQuery:
             include_incomplete: Default ``False`` — only finalized
                 steps: ended, or skipped from the plan, or running when the run was
                 aborted. UI live views pass ``True`` to surface in-flight steps.
-            step_section: Only steps of this section (``setup``, ``steps`` or
+            step_section: Only steps of this section (``setup``, ``main`` or
                 ``cleanup``), or of any of a list of them.
         """
         this_run = in_run(run_id, self._query_dicts)

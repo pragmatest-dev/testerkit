@@ -9,12 +9,12 @@ free; the identity of an asset is its definition and serial number.
 from __future__ import annotations
 
 from datetime import date
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, Discriminator, Field, RootModel, Tag, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, ImpossibleValue
 
 AssetKind = Literal["instrument", "fixture", "station"]
 ASSET_KINDS: tuple[AssetKind, ...] = ("instrument", "fixture", "station")
@@ -106,13 +106,34 @@ def _check_serial(data: Any, where: str = "") -> None:
             )
 
 
+def _check_calibration_dates(cal_last: date | None, cal_due: date | None) -> None:
+    if cal_last is not None and cal_due is not None and cal_due < cal_last:
+        raise ImpossibleValue(
+            field="cal_due",
+            problem=f"calibration is due on {cal_due}, before it was last done on {cal_last}",
+            fix="write a `cal_due:` on or after `cal_last:`, or correct `cal_last:`",
+        )
+
+
 class AssetRole(BaseModel):
     """One role's per-copy facts in a station or fixture asset."""
 
     model_config = {"extra": "forbid"}
 
-    resource_name: str | None = None
-    serial_number: str | None = None
+    resource_name: str | None = Field(
+        default=None,
+        description=(
+            "Address of this role's instrument on this item, used in place of the one in "
+            "the definition."
+        ),
+    )
+    serial_number: str | None = Field(
+        default=None,
+        description=(
+            "Serial number of the unit that this role must find on this item, used in "
+            "place of the one in the definition."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -135,8 +156,12 @@ class _AssetBase(BaseModel):
 
     # The file name stem; identity is the definition and the serial.
     id: SkipJsonSchema[str] = Field(exclude=True)
-    serial_number: str
-    location: str | None = None
+    serial_number: str = Field(
+        description="Serial number on the item's label, as text; put a number in quotes."
+    )
+    location: str | None = Field(
+        default=None, description="Where the item is, as free text such as a room or a shelf."
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -148,11 +173,27 @@ class _AssetBase(BaseModel):
 class InstrumentAsset(_AssetBase):
     """A physical copy of an instrument: its serial and calibration."""
 
-    instrument: str
-    cal_due: date | None = None
-    cal_last: date | None = None
-    cal_certificate: str | None = None
-    cal_lab: str | None = None
+    instrument: str = Field(
+        description=(
+            "Instrument definition that this unit is a copy of: its file name in "
+            "`instruments/` without `.yaml`."
+        )
+    )
+    cal_due: date | None = Field(
+        default=None, description="Date on which the calibration expires (`YYYY-MM-DD`)."
+    )
+    cal_last: date | None = Field(
+        default=None, description="Date of the last calibration (`YYYY-MM-DD`)."
+    )
+    cal_certificate: str | None = Field(
+        default=None, description="Number or name of the calibration certificate."
+    )
+    cal_lab: str | None = Field(default=None, description="Laboratory that did the calibration.")
+
+    @model_validator(mode="after")
+    def _due_after_last(self) -> Self:
+        _check_calibration_dates(self.cal_last, self.cal_due)
+        return self
 
     @model_validator(mode="before")
     @classmethod
@@ -168,9 +209,26 @@ class InstrumentAsset(_AssetBase):
 class StationAsset(_AssetBase):
     """A physical copy of a station: its machine and its instruments' connection strings."""
 
-    station: str
-    hostname: str | None = None
-    instruments: dict[str, AssetRole] = Field(default_factory=dict)
+    station: str = Field(
+        description=(
+            "Station definition that this station is a copy of: its file name in "
+            "`stations/` without `.yaml`."
+        )
+    )
+    hostname: str | None = Field(
+        default=None,
+        description=(
+            "Network name of the station's computer; a run on that computer picks this "
+            "station when no option names another."
+        ),
+    )
+    instruments: dict[str, AssetRole] = Field(
+        default_factory=dict,
+        description=(
+            "Values that differ on this station, by role: the address or the serial "
+            "number of the instrument."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -188,23 +246,59 @@ class FixtureAssetSite(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    uut_resource_name: str | None = None
+    uut_resource_name: str | None = Field(
+        default=None,
+        description=(
+            "Address of the unit at this site on this copy, used in place of the one in "
+            "the definition."
+        ),
+    )
 
 
 class FixtureAsset(_AssetBase):
     """A physical copy of a fixture."""
 
-    fixture: str
-    uut_resource_name: str | None = None
-    # Per-site values, keyed by the site's name in the definition.
-    sites: dict[str, FixtureAssetSite] = Field(default_factory=dict)
-    # The driver address of an active fixture, and its built-in instruments.
-    resource_name: str | None = None
-    instruments: dict[str, AssetRole] = Field(default_factory=dict)
-    cal_due: date | None = None
-    cal_last: date | None = None
-    cal_certificate: str | None = None
-    cal_lab: str | None = None
+    fixture: str = Field(
+        description=(
+            "Fixture definition that this fixture is a copy of: its file name in "
+            "`fixtures/` without `.yaml`."
+        )
+    )
+    uut_resource_name: str | None = Field(
+        default=None,
+        description=(
+            "Address of the unit on this copy, used in place of the one in the definition."
+        ),
+    )
+    sites: dict[str, FixtureAssetSite] = Field(
+        default_factory=dict,
+        description="Values that differ on this copy, by the name of the site.",
+    )
+    resource_name: str | None = Field(
+        default=None, description="Address of this copy's controller, for a fixture with a driver."
+    )
+    instruments: dict[str, AssetRole] = Field(
+        default_factory=dict,
+        description=(
+            "Values of the built-in instruments that differ on this copy, by role: the "
+            "address or the serial number."
+        ),
+    )
+    cal_due: date | None = Field(
+        default=None, description="Date on which the calibration expires (`YYYY-MM-DD`)."
+    )
+    cal_last: date | None = Field(
+        default=None, description="Date of the last calibration (`YYYY-MM-DD`)."
+    )
+    cal_certificate: str | None = Field(
+        default=None, description="Number or name of the calibration certificate."
+    )
+    cal_lab: str | None = Field(default=None, description="Laboratory that did the calibration.")
+
+    @model_validator(mode="after")
+    def _due_after_last(self) -> Self:
+        _check_calibration_dates(self.cal_last, self.cal_due)
+        return self
 
     @model_validator(mode="before")
     @classmethod

@@ -3,6 +3,7 @@
 # Import pages to register routes
 from testerkit.ui.pages.parts import (  # noqa: F401
     detail,
+    editor,
     list,
     requirements,
     stations,

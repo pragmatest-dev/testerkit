@@ -29,12 +29,12 @@ phase fits none of them.
 **Y266 – An editor suggests the names a test measures,** read from its code (a name written directly in
 `verify` or `measure`) and from past results. Any name can be typed; an unknown one gets a note, not a
 refusal. *Why:* a mistyped name gives a limit that checks nothing, and a list the test author must keep
-goes out of date. *Not built yet: #190.*
+goes out of date.
 
 **Y268 – An editor shows numbers for a limit from the part only when all parts with that spec agree.**
 Otherwise it says "from the part" and lists each part's numbers in the panel. The file holds the link to
 the spec, never copied numbers. *Why:* a sequence names no part, so one part's numbers could be read as
-true for all. *Not built yet: #190.*
+true for all.
 
 ## Bands
 

@@ -109,6 +109,19 @@ def test_validate_type_choices_use_the_kind_names():
     ]
 
 
+def test_validate_of_the_project_root_checks_the_project_not_its_venv(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "parts/p.yaml", "name: P\n")
+    _write(tmp_path, ".venv/lib/pkg/broken.yaml", "key: [unclosed\n")
+
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(validate, ["."])
+
+    assert result.exit_code == 0, result.output
+    assert "2 passed, 0 failed" in result.output
+    assert ".venv" not in result.output
+
+
 def test_profile_file_with_unknown_parent_fails(tmp_path, monkeypatch):
     _write(tmp_path, "testerkit.yaml", "name: demo\n")
     _write(tmp_path, "profiles/dev.yaml", "extends: nope\n")
@@ -501,3 +514,15 @@ def test_validate_does_not_leave_the_projects_driver_modules_imported(tmp_path, 
     assert code == 0, output
     assert "benchdrivers_validate_probe" not in sys.modules
     assert str(tmp_path) not in sys.path
+
+
+def test_a_fixture_for_another_station_is_not_checked_against_this_one(tmp_path, monkeypatch):
+    jig = "stations: [other]\nconnections:\n  rail: {instrument_role: supply}\n"
+    _write(tmp_path, "stations/bench.yaml", "name: bench\n")
+    supply = "  supply: {type: psu, mock: true}\n"
+    _write(tmp_path, "stations/other.yaml", f"name: other\ninstruments:\n{supply}")
+    _write(tmp_path, "fixtures/jig.yaml", jig)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output

@@ -8,7 +8,7 @@ from pathlib import Path
 import click
 
 from testerkit.api.config_lists import list_instruments_response
-from testerkit.cli._common import with_base_suffix
+from testerkit.cli._common import argument, with_base_suffix
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
 from testerkit.store import (
@@ -57,7 +57,9 @@ def instrument_list(as_json: bool):
 
 
 @instrument_group.command("show")
-@click.argument("name")
+@argument(
+    "name", help="Name of the file in instruments/ without .yaml, or of a shipped definition."
+)
 def instrument_show(name: str):
     """Show a resolved instrument definition as YAML.
 
@@ -84,7 +86,9 @@ def instrument_show(name: str):
 
 
 @instrument_group.command("new")
-@click.argument("name", required=False)
+@argument(
+    "name", required=False, help="Name of the new definition; left out, the name of the template."
+)
 @click.option(
     "--from",
     "template",
@@ -93,8 +97,6 @@ def instrument_show(name: str):
 )
 def instrument_new(name: str | None, template: str):
     """Copy a shipped generic definition into instruments/ as a starting point.
-
-    NAME is the new definition id (default: the template's id).
 
     Example:
         testerkit instrument new bench_dmm --from generic_dmm
@@ -108,7 +110,11 @@ def instrument_new(name: str | None, template: str):
 
 
 @instrument_group.command("datasheet")
-@click.argument("yaml_path", type=click.Path(exists=True))
+@argument(
+    "yaml_path",
+    type=click.Path(exists=True),
+    help="Instrument definition to print as a datasheet, as a path.",
+)
 @click.option(
     "-f",
     "--format",

@@ -56,7 +56,7 @@ def launched(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         call: dict[str, Any] = {"cmd": cmd, "env": env}
         # The inline files live only while the process runs: read them here, as it would.
         if sequence := env.get(INLINE_SEQUENCE_ENV):
-            call["steps"] = [s.name for s in load_sequence(Path(sequence)).steps]
+            call["steps"] = [s.name for s in load_sequence(Path(sequence)).main]
             folder = Path(sequence).parent
             call["modes"] = {
                 p.relative_to(folder).as_posix(): p.stat().st_mode & 0o777
@@ -105,7 +105,7 @@ class TestRequest:
             inline_profile={"mock_instruments": True, "steps": {"second": {"skip": True}}},
         )
         assert request.inline_sequence and request.inline_profile
-        assert [s.name for s in request.inline_sequence.steps] == ["first", "second"]
+        assert [s.name for s in request.inline_sequence.main] == ["first", "second"]
         assert request.inline_profile.mock_instruments is True
 
     def test_a_bad_body_is_refused_by_its_schema(self) -> None:

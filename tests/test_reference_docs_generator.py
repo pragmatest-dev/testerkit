@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -108,3 +110,75 @@ def test_a_new_route_appears() -> None:
 
     assert "### `GET /api/runs/rack`\n\nList the rack's runs.\n" in body
     assert "`slot` | query | integer | `1` |" in body
+
+
+def _settings_without_meaning(page: str) -> Iterator[str]:
+    """Each setting of *page* whose cell for the description is empty, with its heading."""
+    heading, header = "", None
+    for line in page.splitlines():
+        if line.startswith("#"):
+            heading = line.lstrip("# ")
+        if not line.startswith("|"):
+            header = None
+            continue
+        cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", line)[1:-1]]
+        if header is None:
+            header = cells
+        elif not set(line) <= set("|-: "):
+            row = dict(zip(header, cells))
+            meaning = row.get("Meaning", row.get("Description", "-"))
+            if not meaning or meaning.startswith("*(default"):
+                yield f"{heading}: {re.sub('<a[^>]*></a>', '', cells[0])}"
+
+
+@pytest.fixture
+def generated(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """Every generated page by name, from the code as it is and not from ``docs/``."""
+    pages: dict[str, str] = {}
+
+    def keep(path: Path, new_content: str, *, check: bool) -> bool:
+        pages[path.name] = new_content
+        return True
+
+    monkeypatch.setattr(_MODULE, "_write_or_check", keep)
+    for generate in _MODULE.GENERATORS.values():
+        generate(check=True)
+    return pages
+
+
+def test_every_setting_has_a_description(generated: dict[str, str]) -> None:
+    """A key, option, parameter, field or value is described where it is defined: the
+    ``description=`` of a field or parameter, the ``help=`` of an option or argument, the
+    comment behind an enum's value."""
+    missing = [
+        f"{page}: {setting}"
+        for page, content in sorted(generated.items())
+        for setting in _settings_without_meaning(content)
+    ]
+
+    assert not missing, "no description in the code:\n" + "\n".join(missing)
+
+
+def test_every_key_in_the_file_schemas_has_a_description() -> None:
+    """An editor shows the schema's text beside a key, also for a key the pages leave out."""
+    from testerkit.schema_export import SCHEMA_MAP
+
+    missing = []
+    for kind, model in SCHEMA_MAP.items():
+        schema = model.model_json_schema()
+        for name, entry in {kind: schema, **schema.get("$defs", {})}.items():
+            for key, value in entry.get("properties", {}).items():
+                if not value.get("description"):
+                    missing.append(f"{kind}.yaml, {name}: {key}")
+
+    assert not missing, "no description in the code:\n" + "\n".join(missing)
+
+
+def test_a_setting_without_a_description_is_named() -> None:
+    from testerkit.models.station import StationDefinition
+
+    grown = create_model("StationDefinition", __base__=StationDefinition, rack=(str | None, None))
+
+    body = _MODULE._file_page_body("station-file", [grown], ["Station keys", "Instrument keys"])
+
+    assert "Station keys: `rack`" in _settings_without_meaning(body)

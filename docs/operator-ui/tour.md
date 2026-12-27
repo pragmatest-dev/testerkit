@@ -44,6 +44,8 @@ Ctrl+C in that terminal stops the server and the runs started from it.
 
 **DOCUMENTATION**: these pages.
 
+The sidebar marks the section of the page you are on. Many files can be [changed in the browser](editing.md).
+
 ## File status
 
 The lists under **CONFIGURATION** use the same words:

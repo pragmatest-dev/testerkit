@@ -19,7 +19,7 @@ pytest already [finds the test functions](../tests/tests.md) in your files and r
 
 ## Setup, steps, cleanup
 
-A sequence can have three lists. `setup` runs first, then `steps`, then `cleanup`:
+A sequence can have three lists. `setup` runs first, then `steps`, then `cleanup`. `main` means the same as `steps`: write `steps` when it is the only list, and `main` beside `setup` or `cleanup`. A file with both is refused. The results name the list `main` either way:
 
 ```yaml
 # sequences/power_board.yaml
@@ -81,9 +81,9 @@ Step Results:
    0. connect_uut [setup]: done
       observed connect_uut=True
    1. power_on [setup]: done
-   2. rail_3v3 [steps]: errored
+   2. rail_3v3 [main]: errored
       OSError: simulated VISA timeout
-   3. rail_5v [steps]: never_ran
+   3. rail_5v [main]: never_ran
       not started: run stopped after `rail_3v3` errored (on_error: stop)
    4. power_off [cleanup]: done
 ```

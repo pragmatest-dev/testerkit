@@ -56,16 +56,32 @@ class ChannelOptions(BaseModel):
 
     model_config = {"extra": "forbid", "frozen": True}
 
-    # Sink-side batching (``channels.stream``): coalesce buffered samples into
-    # one columnar block at this row count OR after this interval.
-    sink_flush_rows: int = Field(default=1000, gt=0)
-    sink_flush_interval: float = Field(default=0.005, gt=0)
+    sink_flush_rows: int = Field(
+        default=1000,
+        gt=0,
+        description=(
+            "How many samples `testerkit.channels.stream` collects before it passes them on."
+        ),
+    )
+    sink_flush_interval: float = Field(
+        default=0.005,
+        gt=0,
+        description=(
+            "Longest time in seconds that `testerkit.channels.stream` holds samples "
+            "before it passes them on."
+        ),
+    )
 
-    # Durable segment writer: flush/rotate the Arrow-IPC segment at this row
-    # count OR after this idle interval (idle flush bounds visibility for
-    # low-rate streams).
-    writer_flush_threshold: int = Field(default=100, gt=0)
-    writer_flush_interval: float = Field(default=1.0, gt=0)
+    writer_flush_threshold: int = Field(
+        default=100,
+        gt=0,
+        description="How many samples are collected before they are written to disk.",
+    )
+    writer_flush_interval: float = Field(
+        default=1.0,
+        gt=0,
+        description="Longest time in seconds that samples wait before they are written to disk.",
+    )
 
     # Producer push relay: coalesce up to this many rows OR this long before one
     # do_put; bounded queue, drop-oldest on overflow (live = from-now). The wait
@@ -75,9 +91,28 @@ class ChannelOptions(BaseModel):
     # measured knee: 4-writer scalar ingest ~14k->27k samp/s (factor 0.48->0.84)
     # vs 5ms, at a 50ms live lag (imperceptible for monitoring). Lower it for a
     # tighter live feed; raise it for higher concurrent ingest.
-    push_max_rows: int = Field(default=1000, gt=0)
-    push_max_wait: float = Field(default=0.05, gt=0)
-    push_queue_max: int = Field(default=10_000, gt=0)
+    push_max_rows: int = Field(
+        default=1000,
+        gt=0,
+        description="How many samples are collected before they are sent to the live charts.",
+    )
+    push_max_wait: float = Field(
+        default=0.05,
+        gt=0,
+        description=(
+            "Longest time in seconds that samples wait before they are sent to the live "
+            "charts; a shorter time makes the charts react faster but costs speed when "
+            "several programs record at once."
+        ),
+    )
+    push_queue_max: int = Field(
+        default=10_000,
+        gt=0,
+        description=(
+            "How many samples may wait to be sent to the live charts; when more wait, the "
+            "oldest are left out of the live chart but stay in the saved data."
+        ),
+    )
 
     # Display reduction (docs/48 D25/D26). Channels are always stored raw; a window
     # shown in the operator UI is reduced with M4 only when it holds more rows than
@@ -86,7 +121,14 @@ class ChannelOptions(BaseModel):
     # the pixel columns of any screen, so the reduction above it is visually lossless.
     # Same default as the cloud's TK_CHANNELS_DISPLAY_MAX_POINTS. Raise it if windows
     # reduce too often; lower it if the page gets slow to load or draw.
-    display_max_points: int = Field(default=20_000, gt=0)
+    display_max_points: int = Field(
+        default=20_000,
+        gt=0,
+        description=(
+            "Most samples that a chart draws as they are; a longer recording is reduced "
+            "for the chart, never in the saved data."
+        ),
+    )
 
 
 class SessionOptions(BaseModel):
@@ -105,16 +147,25 @@ class SessionOptions(BaseModel):
 
     model_config = {"extra": "forbid", "frozen": True}
 
-    # No durable spine event tagged this session_id for this long → the reaper
-    # treats the session as suspect. A session outlives its runs, so this must
-    # never be shorter than the run orphan-timeout (the platform default anchors
-    # to it).
-    idle_lease_seconds: float = Field(default=900.0, gt=0)
-    # After the lease, a late event / reconnect still rescues the session for
-    # this long before the derived ``SessionEnded`` is emitted.
-    abandon_grace_seconds: float = Field(default=300.0, ge=0)
-    # Stamped onto the derived ``SessionEnded.reason`` when the reaper closes it.
-    abandon_reason: str = "abandoned"
+    idle_lease_seconds: float = Field(
+        default=900.0,
+        gt=0,
+        description=(
+            "Seconds without a sign of life after which a session on another computer "
+            "counts as lost, at least 900."
+        ),
+    )
+    abandon_grace_seconds: float = Field(
+        default=300.0,
+        ge=0,
+        description="Further seconds that TesterKit waits before it closes a lost session.",
+    )
+    abandon_reason: str = Field(
+        default="abandoned",
+        description=(
+            "Reason that is saved with a session that TesterKit closed because it was lost."
+        ),
+    )
 
     @model_validator(mode="after")
     def _lease_outlives_runs(self) -> SessionOptions:
@@ -142,10 +193,14 @@ class StreamTuning(BaseModel):
 
     model_config = {"extra": "forbid", "frozen": True}
 
-    # ``None`` → derive ``idle_lease_seconds / 3`` producer-side (DDS
-    # assertions_per_lease_duration = 3). Must resolve to ``< idle_lease_seconds``
-    # so a live stream always asserts within the lease window.
-    checkpoint_cadence: float | None = Field(default=None, gt=0)
+    checkpoint_cadence: float | None = Field(
+        default=None,
+        gt=0,
+        description=(
+            "Seconds between the signs of life of a long recording, less than "
+            "`idle_lease_seconds`; left out, a third of it."
+        ),
+    )
 
     def resolve_cadence(self, idle_lease_seconds: float) -> float:
         """Resolve the checkpoint cadence against a session's lease.
@@ -171,14 +226,20 @@ class FileOptions(BaseModel):
 
     model_config = {"extra": "forbid", "frozen": True}
 
-    # Blob-backend root URI for FileStore artifacts. Unset keeps blobs under
-    # ``{data_dir}/files``; an ``s3://`` / ``gcs://`` URI stores them in an
-    # object store — only this changes, no code does. (``TESTERKIT_FILES_BACKEND``
-    # env overrides this.)
-    backend: str | None = None
+    backend: str | None = Field(
+        default=None,
+        description=(
+            "Where saved files such as pictures and waveforms are kept: a folder or an "
+            "address such as `s3://bucket/folder`; left out, they are in the data folder."
+        ),
+    )
 
-    # Streaming frame push relay: coalesce up to this many frames OR this long
-    # before one do_put; bounded queue, drop-oldest on overflow (live = from-now).
-    frame_push_max_rows: int = Field(default=256, gt=0)
-    frame_push_max_wait: float = Field(default=0.05, gt=0)
-    frame_push_queue_max: int = Field(default=1024, gt=0)
+    frame_push_max_rows: int = Field(
+        default=256, gt=0, description="Accepted, but has no effect in this version."
+    )
+    frame_push_max_wait: float = Field(
+        default=0.05, gt=0, description="Accepted, but has no effect in this version."
+    )
+    frame_push_queue_max: int = Field(
+        default=1024, gt=0, description="Accepted, but has no effect in this version."
+    )

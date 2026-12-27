@@ -8,7 +8,7 @@ from pathlib import Path
 
 import click
 
-from testerkit.cli._common import _discover_instruments
+from testerkit.cli._common import _discover_instruments, argument
 from testerkit.cli.root import main
 from testerkit.cli.setup_cmd import (
     setup_claude_code,
@@ -28,7 +28,11 @@ def _noninteractive() -> bool:
 
 
 @main.command()
-@click.argument("name", required=False)
+@argument(
+    "name",
+    required=False,
+    help="Folder to create for the project; left out, the current folder is set up.",
+)
 @click.option("--no-git", is_flag=True, help="Skip git initialization")
 @click.option("--discover", is_flag=True, help="Auto-discover instruments and create station file")
 @click.option(
@@ -237,7 +241,7 @@ def init(
 
 
 @main.command("new-test")
-@click.argument("name")
+@argument("name", help="Name of the test; the file is tests/test_<name>.py.")
 def new_test(name: str):
     """Scaffold a new test file.
 

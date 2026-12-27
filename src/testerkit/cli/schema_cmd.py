@@ -8,6 +8,7 @@ from typing import Any
 
 import click
 
+from testerkit.cli._common import argument
 from testerkit.cli.root import main
 from testerkit.models.config_problem import is_problem
 
@@ -89,7 +90,9 @@ def schema_refresh(project_dir: str):
 
 
 @schema.command("show")
-@click.argument("yaml_type", required=False)
+@argument(
+    "yaml_type", required=False, help="Kind of file, such as part; left out, the kinds are listed."
+)
 def schema_show(yaml_type: str | None) -> None:
     """Print the JSON Schema of one YAML type; with none, list the types.
 
@@ -104,7 +107,11 @@ def schema_show(yaml_type: str | None) -> None:
 
 
 @schema.command("enums")
-@click.argument("term", required=False)
+@argument(
+    "term",
+    required=False,
+    help="Abbreviation from a datasheet, such as FRES; left out, all of them are shown.",
+)
 def schema_enums(term: str | None) -> None:
     """Look up the enum value for a datasheet abbreviation; with no TERM, the whole table.
 

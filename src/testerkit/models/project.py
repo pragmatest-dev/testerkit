@@ -79,27 +79,102 @@ class ProfileStep(Clearable):
 
     model_config = ConfigDict(extra="forbid")
 
-    limits: dict[str, SequenceLimit | None] = Field(default_factory=dict)
-    params: dict[str, Any] = Field(default_factory=dict)
-    sweeps: list[SequenceSweepEntry] = Field(default_factory=list)
-    mocks: list[MockEntry] = Field(default_factory=list)
-    retry: RetryConfig | None = None
-    prompts: dict[str, PromptConfig | None] = Field(default_factory=dict)
-    characteristics: list[str] = Field(default_factory=list)
-    connections: list[str] | dict[str, Any] | None = None
-    requires: list[str] = Field(default_factory=list)
-    roles: dict[str, str] = Field(default_factory=dict)
-    description: str | None = None
-    auto_answers: dict[str, Any] = Field(default_factory=dict)
-    marks: list[dict[str, Any]] = Field(default_factory=list)
-    on_fail: Literal["continue", "stop"] | None = None
-    on_error: Literal["continue", "stop"] | None = None
-    timeout_seconds: TimeoutSeconds = None
-    # true or "<reason>" skips the step; false un-skips one a lower layer skips (Y218 (60)).
-    skip: SkipValue = None
-    # A prompt step's dialog, replaced whole; and its CI stand-in answer.
-    prompt: PromptConfig | None = None
-    auto_answer: Any = None
+    limits: dict[str, SequenceLimit | None] = Field(
+        default_factory=dict,
+        description=(
+            "Limits of the step's measurements, by name, in place of those of the "
+            "sequence; `null` records the value without judging it."
+        ),
+    )
+    params: dict[str, Any] = Field(
+        default_factory=dict, description="Values that the test receives as arguments, by name."
+    )
+    sweeps: list[SequenceSweepEntry] = Field(
+        default_factory=list,
+        description="Values that the step is repeated with; every combination is one vector.",
+    )
+    mocks: list[MockEntry] = Field(
+        default_factory=list, description="What is mocked in this step, and what the mock returns."
+    )
+    retry: RetryConfig | None = Field(
+        default=None, description="How often and when the step is tried again."
+    )
+    prompts: dict[str, PromptConfig | None] = Field(
+        default_factory=dict,
+        description=(
+            "Questions that the test asks the operator, by name, in place of those of the "
+            "sequence; `null` removes one."
+        ),
+    )
+    characteristics: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Characteristics of the part that the step tests, by name; the step uses the "
+            "connections at their pins."
+        ),
+    )
+    connections: list[str] | dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Connections that the step uses: a list of names from the fixture, or the "
+            "channels of each instrument role."
+        ),
+    )
+    requires: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Names of the steps that must have ended as passed or done before this one "
+            "runs; otherwise it is skipped."
+        ),
+    )
+    roles: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "Which instrument of the station the step uses for a role that the test names."
+        ),
+    )
+    description: str | None = Field(default=None, description="What the step does, as free text.")
+    auto_answers: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "Answers that TesterKit gives by itself, by the name of the prompt, when a "
+            "run answers prompts automatically."
+        ),
+    )
+    marks: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="`pytest` marks of plugins, such as `flaky`, each with its value.",
+    )
+    on_fail: Literal["continue", "stop"] | None = Field(
+        default=None, description="What happens after the step failed: `continue` or `stop`."
+    )
+    on_error: Literal["continue", "stop"] | None = Field(
+        default=None, description="What happens after an error in the step: `continue` or `stop`."
+    )
+    timeout_seconds: TimeoutSeconds = Field(
+        default=None,
+        description=(
+            "Seconds that the step may take before it is stopped; waiting for an operator "
+            "doesn't count."
+        ),
+    )
+    skip: SkipValue = Field(
+        default=None,
+        description=(
+            "`true` or a reason skips the step; `false` runs a step that the sequence skips."
+        ),
+    )
+    prompt: PromptConfig | None = Field(
+        default=None,
+        description="Question of a prompt step, in place of the whole one in the sequence.",
+    )
+    auto_answer: Any = Field(
+        default=None,
+        description=(
+            "Answer of a prompt step that TesterKit gives by itself when a run answers "
+            "prompts automatically."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -127,27 +202,81 @@ class ProfileConfig(Clearable):
 
     model_config = ConfigDict(extra="forbid")
 
-    description: str | None = None
-    test_phase: str | None = None
-    sequence: str | None = None
-    params: dict[str, Any] = Field(default_factory=dict)
-    roles: dict[str, str] = Field(default_factory=dict)
-    steps: dict[str, ProfileStep] = Field(default_factory=dict)
-    # Station definitions this profile runs on. A check, not a selector: the
-    # chosen station (or a definition it builds on with ``base:``) must be
-    # listed. Omitted = any station; an empty list is a load error.
-    stations: list[str] | None = None
-    # Bind a fixture by id. Resolution chain: ``--fixture`` → this
-    # field → ``ProjectConfig.default_fixture``. CLI wins; explicit
-    # beats declarative.
-    fixture: str | None = None
-    mock_instruments: bool | None = None
-    auto_confirm: bool | None = None
-    # The run's default for a step with no ``on_fail`` / ``on_error`` / ``timeout_seconds`` of
-    # its own.
-    on_fail: Literal["continue", "stop"] | None = None
-    on_error: Literal["continue", "stop"] | None = None
-    timeout_seconds: TimeoutSeconds = None
+    description: str | None = Field(
+        default=None, description="What the profile is for, as free text."
+    )
+    test_phase: str | None = Field(
+        default=None,
+        description=(
+            "Phase that the run belongs to when no option names one, such as `production`."
+        ),
+    )
+    sequence: str | None = Field(
+        default=None,
+        description=(
+            "Sequence that the profile runs: its file name in `sequences/` without `.yaml`."
+        ),
+    )
+    params: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Values for the params of the sequence, by name; needs `sequence`.",
+    )
+    roles: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "Which instrument of the station the sequence uses for each of its roles; "
+            "needs `sequence`."
+        ),
+    )
+    steps: dict[str, ProfileStep] = Field(
+        default_factory=dict,
+        description="Settings that the profile changes, by the name of the step.",
+    )
+    stations: list[str] | None = Field(
+        default=None,
+        description=(
+            "Stations that the profile may run on, by file name; a run on another one "
+            "doesn't start."
+        ),
+    )
+    fixture: str | None = Field(
+        default=None,
+        description=(
+            "Fixture that the run uses when no option names one: its file name in "
+            "`fixtures/` without `.yaml`."
+        ),
+    )
+    mock_instruments: bool | None = Field(
+        default=None,
+        description=(
+            "`true` runs with mocks in place of the instruments, `false` with real ones; "
+            "left out, the setting of the project."
+        ),
+    )
+    auto_confirm: bool | None = Field(
+        default=None, description="`true` answers the prompts automatically."
+    )
+    on_fail: Literal["continue", "stop"] | None = Field(
+        default=None,
+        description=(
+            "What happens after a step failed: `continue` or `stop`, where a step doesn't "
+            "say otherwise."
+        ),
+    )
+    on_error: Literal["continue", "stop"] | None = Field(
+        default=None,
+        description=(
+            "What happens after an error in a step: `continue` or `stop`, where a step "
+            "doesn't say otherwise."
+        ),
+    )
+    timeout_seconds: TimeoutSeconds = Field(
+        default=None,
+        description=(
+            "Seconds that each step may take before it is stopped, where a step doesn't "
+            "say otherwise."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -196,9 +325,13 @@ class MultiSiteConfig(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    # After Ctrl-\ (SIGQUIT): seconds each site has to disconnect before it is killed. A stop
-    # (Ctrl-C, SIGTERM) waits for cleanup without a limit.
-    child_grace_seconds: float = 5.0
+    child_grace_seconds: float = Field(
+        default=5.0,
+        description=(
+            "Seconds that each site has to disconnect its instruments after Ctrl-\\, "
+            "before it is ended by force."
+        ),
+    )
 
 
 Requirement = Literal[
@@ -239,15 +372,45 @@ class PhasePolicy(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    verify_limit_configured: bool | None = None
-    unit_serial_recorded: bool | None = None
-    required_inputs_recorded: bool | None = None
-    files_committed: bool | None = None
-    all_steps_selected: bool | None = None
-    fixture_serial_recorded: bool | None = None
-    instruments_in_calibration: bool | None = None
-    measurements_linked_to_spec: bool | None = None
-    bands_covered: bool | None = None
+    verify_limit_configured: bool | None = Field(
+        default=None,
+        description="Each `verify` must have a limit; without one the step ends with an error.",
+    )
+    unit_serial_recorded: bool | None = Field(
+        default=None, description="The run must have the serial number of the unit."
+    )
+    required_inputs_recorded: bool | None = Field(
+        default=None, description="Each of the `required_inputs` must have a value."
+    )
+    files_committed: bool | None = Field(
+        default=None, description="The files that the run uses must be committed to git."
+    )
+    all_steps_selected: bool | None = Field(
+        default=None, description="The run must contain all steps of its sequence."
+    )
+    fixture_serial_recorded: bool | None = Field(
+        default=None,
+        description=(
+            "The run must have the serial number of the fixture, when the fixture is `serialized`."
+        ),
+    )
+    instruments_in_calibration: bool | None = Field(
+        default=None,
+        description=(
+            "The calibration of each real instrument must not have expired, or the run "
+            "doesn't start."
+        ),
+    )
+    measurements_linked_to_spec: bool | None = Field(
+        default=None,
+        description=(
+            "Each measurement must name a characteristic or a pin of the part, or the step fails."
+        ),
+    )
+    bands_covered: bool | None = Field(
+        default=None,
+        description="The instruments must state their accuracy for all conditions of the part.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -319,7 +482,13 @@ class ServerConfig(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    url: str | None = None
+    url: str | None = Field(
+        default=None,
+        description=(
+            "Address of the server that `testerkit connect` and `testerkit forward` use "
+            "when no option or environment variable names one."
+        ),
+    )
 
 
 # Keys `required_inputs:` may not declare (Y202, Y218 (41)): every run column and every
@@ -417,38 +586,84 @@ class ProjectConfig(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    name: str
-    data_dir: str | None = None
-    server: ServerConfig = Field(default_factory=ServerConfig)
-    # Producer-local data options (buffering / push tuning + the files blob
-    # backend; session liveness / will defaults).
-    channels: ChannelOptions = Field(default_factory=ChannelOptions)
-    files: FileOptions = Field(default_factory=FileOptions)
-    session: SessionOptions = Field(default_factory=SessionOptions)
-    stream: StreamTuning = Field(default_factory=StreamTuning)
-    # Optional fallback station id when no ``--station`` is passed
-    # and hostname auto-match doesn't fire.
-    # Set this to a real station id in your project; leaving it
-    # unset means session-start expects an explicit ``--station=<id>``
-    # or a hostname match.
-    default_station: str | None = None
-    default_fixture: str | None = None
-    # Sequence run when nothing else names one. Test paths narrow it; ``--no-sequence``
-    # turns it off for one run.
-    default_sequence: str | None = None
-    default_profile: str | None = None
-    mock_instruments: bool = False
+    name: str = Field(description="Name of the project, saved with each run.")
+    data_dir: str | None = Field(
+        default=None,
+        description=(
+            "Folder where runs and recordings are saved; left out, a folder for your user account."
+        ),
+    )
+    server: ServerConfig = Field(
+        default_factory=ServerConfig, description="Server that receives the results."
+    )
+    channels: ChannelOptions = Field(
+        default_factory=ChannelOptions, description="Settings for recording channels."
+    )
+    files: FileOptions = Field(
+        default_factory=FileOptions,
+        description="Settings for saved files such as pictures and waveforms.",
+    )
+    session: SessionOptions = Field(
+        default_factory=SessionOptions, description="Settings for closing sessions that were lost."
+    )
+    stream: StreamTuning = Field(
+        default_factory=StreamTuning, description="Settings for long recordings."
+    )
+    default_station: str | None = Field(
+        default=None,
+        description=(
+            "Station that a run uses when neither an option nor the name of the computer picks one."
+        ),
+    )
+    default_fixture: str | None = Field(
+        default=None,
+        description="Fixture that a run uses when neither an option nor the profile names one.",
+    )
+    default_sequence: str | None = Field(
+        default=None,
+        description="Sequence that a run uses when neither an option nor the profile names one.",
+    )
+    default_profile: str | None = Field(
+        default=None, description="Profile that a run uses when no option names one."
+    )
+    mock_instruments: bool = Field(
+        default=False,
+        description=(
+            "`true` runs with mocks in place of the instruments, when neither an option "
+            "nor the profile says otherwise."
+        ),
+    )
     # Filled from ``profiles/<name>.yaml`` only; a ``profiles:`` key here is a load error.
-    profiles: dict[str, ProfileConfig] = Field(default_factory=dict)
-    required_inputs: dict[str, PromptConfig] = Field(default_factory=dict)
-    multi_site: MultiSiteConfig = Field(default_factory=MultiSiteConfig)
-    # Condition names the project uses (opt-in, for typo warnings and shared analytics names)
-    # and units added to the shipped list; a clash with a shipped unit is a load error.
-    dimensions: dict[str, ConditionName] = Field(default_factory=dict)
-    units: dict[str, Unit] = Field(default_factory=dict)
-    # The phases besides ``development``, each with what it requires, once for the whole repo
-    # (``execution/phase_policy.py``).
-    phases: dict[str, PhasePolicy] = Field(default_factory=dict)
+    profiles: dict[str, ProfileConfig] = Field(
+        default_factory=dict,
+        description="Not a key of this file: each profile is a file of its own in `profiles/`.",
+    )
+    required_inputs: dict[str, PromptConfig] = Field(
+        default_factory=dict,
+        description=(
+            "Questions that are asked when a run starts, by name, such as an order "
+            "number; the answers are saved with the run."
+        ),
+    )
+    multi_site: MultiSiteConfig = Field(
+        default_factory=MultiSiteConfig,
+        description="Settings for testing several units at the same time.",
+    )
+    dimensions: dict[str, ConditionName] = Field(
+        default_factory=dict,
+        description=(
+            "Names of the conditions that the project uses; TesterKit warns about a name "
+            "that isn't listed."
+        ),
+    )
+    units: dict[str, Unit] = Field(
+        default_factory=dict,
+        description="Units of your own, by symbol, besides the ones that TesterKit knows.",
+    )
+    phases: dict[str, PhasePolicy] = Field(
+        default_factory=dict,
+        description="Phases besides `development`, by name, each with what it asks of a run.",
+    )
 
     @model_validator(mode="before")
     @classmethod

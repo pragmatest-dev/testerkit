@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import click
 
-from testerkit.cli._common import _get_data_dir
+from testerkit.cli._common import _get_data_dir, argument
 from testerkit.cli._time import format_ts, resolve_since_until
 from testerkit.cli.root import main
 from testerkit.data.data_dir import display_data_dir
@@ -295,7 +295,7 @@ def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
 
 
 @main.command()
-@click.argument("run_id")
+@argument("run_id", help="The run's id, or a start of it that only one run has.")
 @click.option("--data-dir", default=None, help="Results directory")
 @click.option(
     "-f",
@@ -406,7 +406,7 @@ def show(
             click.echo("\nStep Results:")
             if verbose and steps[0].file_path:
                 click.echo(f"  file: {steps[0].file_path}")
-            # The section (setup, steps, cleanup) is shown only when the run has setup or
+            # The section (setup, main, cleanup) is shown only when the run has setup or
             # cleanup steps, as the run page does.
             with_sections = any(s.step_section in ("setup", "cleanup") for s in steps)
             for s in steps:
@@ -506,7 +506,7 @@ def _read_events_by_id(
 
 
 @main.command()
-@click.argument("id")
+@argument("id", help="Id of a run or session, or the start of one.")
 @click.option(
     "-f",
     "--format",
@@ -524,8 +524,7 @@ def export(
 ):
     """Export a test run or session to a different format via event replay.
 
-    ID is a run's or a session's id, or the start of one; runs are looked up
-    first. A start that several runs have is an error.
+    Runs are looked up before sessions. A start that several runs have is an error.
 
     Examples:
 
@@ -585,7 +584,7 @@ def _list_export_formats() -> list[str]:
 
 
 @main.command()
-@click.argument("run_id")
+@argument("run_id", help="The run's id, or a start of it that only one run has.")
 @click.option("--data-dir", default=None, help="Results directory")
 @click.option("-o", "--output", default=None, help="Output file (default: stdout)")
 def sbom(run_id: str, data_dir: str | None, output: str | None):

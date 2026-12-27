@@ -11,3 +11,9 @@ a new rule from the owner. Names that users give their phases, steps or parts ar
 sequence and `test_phase` (Y35). An old name is an error that gives the new one. Options of `pytest`
 may stay shorter (Y36). *Why:* the name you see in a result is the name you filter by. Not built yet:
 #229, #230, #236.
+
+**Y282 – An agent that starts a run lists the values it only passes on:** `"relayed": ["uut_serial_number"]`,
+by the names in the request. Those are saved as `agent_relayed`, every other value it sends as `agent`
+(Y280). The list is required as soon as the agent sends such a value, and it can be empty; without it the
+start is refused, and the message says what to add. *Why:* a forgotten mark must never claim that a
+person gave a value. Not built yet: #250.

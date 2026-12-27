@@ -1,6 +1,6 @@
 ---
 name: testerkit-stations
-description: Use when a user wants to set up the bench — work out which instruments a part needs, plan and check the connections, declare a station's instruments and roles, wire in a bring-your-own driver, discover connected hardware, or route DUT pins to instrument channels with a fixture.
+description: Use when a user wants to set up the bench — work out which instruments a part needs, plan and check the connections, declare a station's instruments and roles, wire in a bring-your-own driver, discover connected hardware, or route UUT pins to instrument channels with a fixture.
 ---
 
 # Setting up a station
@@ -59,8 +59,8 @@ in a definition that lists no capabilities.
 | The user wants to… | write |
 |---|---|
 | declare what's on the bench (a PSU, a DMM, at these addresses) | `stations/<id>.yaml` — this skill |
-| map a specific DUT pin to a specific instrument channel | `fixtures/<name>.yaml` — §4 below |
-| spec what the DUT itself measures/tolerates | `testerkit-parts` |
+| map a specific UUT pin to a specific instrument channel | `fixtures/<name>.yaml` — §4 below |
+| spec what the UUT itself measures/tolerates | `testerkit-parts` |
 | swap real instruments for canned returns at run time | `--mock-instruments` / `testerkit-mocks` |
 
 ## 2. Write the station YAML
@@ -144,9 +144,9 @@ the same design; `--station-serial S` names it. A bench instrument belongs in th
 station's `instruments:`; one that leaves with a fixture belongs in the fixture's
 (roles share one namespace; a duplicate is a load error).
 
-## 4. Wire pins to instruments — a fixture (only past one bench/one DUT)
+## 4. Wire pins to instruments — a fixture (only past one bench/one UUT)
 
-Skip this for a single DUT on a single bench remembered by hand — the
+Skip this for a single UUT on a single bench remembered by hand — the
 per-role `psu`/`dmm` fixtures from §2 are enough. Reach for a fixture once a
 part runs on more than one bench, or a bench runs more than one part:
 
@@ -280,6 +280,6 @@ testerkit docs show stations/bring-a-driver
 testerkit docs show stations/stations
 testerkit docs show fixtures/fixtures
 ```
-Sibling skills: `testerkit-tests` (verbs, right-sizing), `testerkit-parts` (DUT pins +
+Sibling skills: `testerkit-tests` (verbs, right-sizing), `testerkit-parts` (UUT pins +
 characteristics), `testerkit-mocks` (per-test mock overrides), `testerkit-sites`
 (multi-UUT fixtures, `--site`).

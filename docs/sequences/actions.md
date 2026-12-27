@@ -73,9 +73,9 @@ Step Results:
       observed connect_uut=True
    1. power_on [setup]: errored
       OSError: no reply
-   2. rail_3v3 [steps]: skipped
+   2. rail_3v3 [main]: skipped
       step 'rail_3v3' not run: setup step 'power_on' errored
-   3. rail_5v [steps]: skipped
+   3. rail_5v [main]: skipped
       step 'rail_5v' not run: setup step 'power_on' errored
    4. power_off [cleanup]: done
 ```

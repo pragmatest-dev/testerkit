@@ -1,5 +1,5 @@
 # tests/ask-the-operator
-Checked: 9edc7f8b
+Checked: d23454b9
 Code:
 - examples/04-sequence/testerkit.yaml
 - examples/04-sequence/conftest.py

@@ -18,6 +18,7 @@ Claims:
 - defaults after a failure and an error: src/testerkit/pytest_plugin/hooks.py, StepPolicy, _policy_of
 - "TesterKit never picks a sequence by itself": Y30; src/testerkit/pytest_plugin/helpers.py, select_sequence, no_sequence_tip
 Runs (a project with the page's sequence, its two simulated instruments, and an input_current step):
+- testerkit show of a sequence with setup: and steps: prints [setup] and [main]
 - the sequence: passed; a wrong limit in rail_3v3: failed, the run goes on
 - an OSError in rail_3v3 (without input_current): the output on the page
 - a setup step that failed, and one that errored: rest of setup and steps skipped, cleanup done

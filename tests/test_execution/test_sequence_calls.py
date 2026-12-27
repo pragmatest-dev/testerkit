@@ -714,7 +714,7 @@ class TestCallRoles:
         callee = SequenceConfig.model_validate(
             {"id": "c", "steps": [{"name": "rail", "test": "t.py::t"}]}
         )
-        step = callee.steps[0]
+        step = callee.main[0]
         assert effective_step(callee, step, role_maps=[{"dmm": "dmm_b"}]).roles == {  # type: ignore[arg-type]
             "dmm": "dmm_b"
         }

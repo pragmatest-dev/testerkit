@@ -32,12 +32,10 @@ from __future__ import annotations
 import copy
 import os
 import re
-import textwrap
 import time
 import warnings
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext, suppress
-from contextvars import ContextVar
 from io import StringIO
 from pathlib import Path
 from typing import Any, Literal, Protocol, TypeVar
@@ -51,6 +49,7 @@ from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from testerkit.config_errors import (
     ConfigError,
+    ImpossibleValue,
 )
 from testerkit.models.asset import (
     Asset,
@@ -62,7 +61,7 @@ from testerkit.models.asset import (
     asset_kind,
     kind_of_asset,
 )
-from testerkit.models.capability import band_nesting_notes
+from testerkit.models.capability import ChannelTopology, band_nesting_notes
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import (
     ConfigProblem,
@@ -80,9 +79,10 @@ from testerkit.models.names_and_units import (
 )
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProjectConfig
-from testerkit.models.sequence import CLEARABLE_KEYS, SequenceConfig
+from testerkit.models.sequence import CLEARABLE_KEYS, SECTIONS, SequenceConfig
 from testerkit.models.station import StationDefinition, StationInstrumentConfig
 from testerkit.models.test_config import FixtureDefinition, is_param_ref
+from testerkit.utils import pending
 from testerkit.utils.generators import GENERATORS, OLD_GENERATOR_FIXES, generate
 from testerkit.utils.paths import (
     _resolve_root,
@@ -92,18 +92,25 @@ from testerkit.utils.paths import (
     get_sequence_paths,
     get_station_paths,
 )
+from testerkit.utils.pending import pending_texts
 from testerkit.yaml_save import (
     NEW_FILE,
     StaleVersionError,
     UnwritableChangeError,
     YamlText,
     check_definition_id,
+    check_version,
     check_writable,
+    comment_texts,
     dump_facts,
     file_version,
+    move_link_and_write,
     patch_yaml,
+    rename_key,
     save_text,
+    text_diff,
     version_of,
+    with_line_endings,
     write_atomic,
     write_differences,
 )
@@ -120,6 +127,8 @@ _YAML_LOAD_ERRORS = (yaml.YAMLError, ValidationError, OSError, ValueError)
 
 
 _M = TypeVar("_M", bound=BaseModel)
+_E = TypeVar("_E", bound=ConfigError)
+_L = TypeVar("_L")
 
 
 def id_key_error(entity_id: str, file: Path | None = None) -> ConfigError:
@@ -175,6 +184,10 @@ __all__ = [
     "save_catalog_entry",
     # Fixture
     "check_fixture_fit",
+    "channel_problem",
+    "fixture_channel_errors",
+    "selectable_stations",
+    "fixture_fits_station",
     "fixture_parts_to_check",
     "get_fixture",
     "list_fixtures",
@@ -225,6 +238,7 @@ __all__ = [
     "NEW_FILE",
     "StaleVersionError",
     "check_writable",
+    "version_of",
     "definition_file",
     "save_target",
     "definition_snapshot",
@@ -248,6 +262,20 @@ __all__ = [
     "merged_definition_files",
     "kind_yaml_files",
     "check_instrument_types",
+    # A file's own text (testerkit.editing)
+    "pending_texts",
+    "check_definition_loads",
+    "check_version",
+    "definition_diff",
+    "definition_path",
+    "definition_text",
+    "delete_definition_file",
+    "merged_content",
+    "new_definition_text",
+    "parse_definition_text",
+    "patched_definition_text",
+    "read_definition_bytes",
+    "write_definition_text",
 ]
 
 # =============================================================================
@@ -292,42 +320,41 @@ def _load_yaml_text(text: str, file: Path) -> Any:
         loader.dispose()
 
 
-# The text a save is about to write: the loaders read it in place of the file's, so it is
-# validated under the file's own path (its id, its project, its `base:`) before it is there.
-_PENDING: ContextVar[tuple[Path, str] | None] = ContextVar("_PENDING", default=None)
-
-
-@contextmanager
-def _pending_text(path: Path, text: str) -> Iterator[None]:
-    token = _PENDING.set((path, text))
-    try:
-        yield
-    finally:
-        _PENDING.reset(token)
-
-
 def _file_text(path: Path) -> str:
-    pending = _PENDING.get()
-    if pending is not None and pending[0] == path:
-        return pending[1]
-    return path.read_text()
+    if not pending.is_pending(path):
+        return path.read_text()
+    text = pending.pending_text(path)
+    if text is None:
+        raise FileNotFoundError(f"No such file: {path}")
+    return text
 
 
 @contextmanager
 def _one_read(path: Path) -> Iterator[str]:
     """Read *path* once: its version, with the loaders reading those very bytes inside.
 
-    Text already pending for *path* stays. A file that cannot be decoded is left to the
-    loader, which names it in its error.
+    Text already pending for *path* stays; the version is the file's on disk, or the text's
+    when there is no file yet. A file that cannot be decoded is left to the loader, which
+    names it in its error.
     """
+    if pending.is_pending(path):
+        yield file_version(path) or version_of(_file_text(path).encode("utf-8"))
+        return
     data = path.read_bytes()
-    pending = _PENDING.get()
     text = None
-    if pending is None or pending[0] != path:
-        with suppress(UnicodeDecodeError):
-            text = data.decode("utf-8").replace("\r\n", "\n")
-    with _pending_text(path, text) if text is not None else nullcontext():
+    with suppress(UnicodeDecodeError):
+        text = data.decode("utf-8").replace("\r\n", "\n")
+    with pending_texts({path: text}) if text is not None else nullcontext():
         yield version_of(data)
+
+
+def _not_readable(exc: Exception, path: Path) -> ConfigError:
+    """The error for text that is not YAML (or not text): the line, not the parser's words."""
+    mark = getattr(exc, "problem_mark", None)
+    if mark is None:
+        return ConfigError(file=path, problem=str(exc))
+    line = mark.line + 1
+    return ConfigError(file=path, line=line, problem=f"line {line} is not valid YAML")
 
 
 def read_yaml(path: Path, *, hold_sweeps: bool = False) -> dict[str, Any]:
@@ -339,7 +366,10 @@ def read_yaml(path: Path, *, hold_sweeps: bool = False) -> dict[str, Any]:
     with ``hold_sweeps`` the ones under a ``sweeps`` key stay as written.
     See :func:`expand_ranges` below for the supported keys.
     """
-    loaded = _load_yaml_text(_file_text(path), path) or {}
+    try:
+        loaded = _load_yaml_text(_file_text(path), path) or {}
+    except (yaml.YAMLError, UnicodeDecodeError) as exc:
+        raise _not_readable(exc, path) from exc
     return expand_ranges(loaded, path, hold_sweeps=hold_sweeps)
 
 
@@ -401,9 +431,9 @@ def kind_yaml_files(kind_dir: Path) -> Iterator[Path]:
     The one walk behind every list, get, scan, run lookup and ``validate``.
     Yields nothing if *kind_dir* does not exist.
     """
-    if not kind_dir.is_dir():
+    if not pending.is_dir(kind_dir):
         return
-    if kind_dir.name == "stations" and any((kind_dir / "types").glob("*.yaml")):
+    if kind_dir.name == "stations" and pending.glob(kind_dir / "types", "*.yaml"):
         raise ConfigError(
             file=kind_dir / "types",
             problem="station types were removed",
@@ -412,7 +442,7 @@ def kind_yaml_files(kind_dir: Path) -> Iterator[Path]:
                 "delete stations/types/"
             ),
         )
-    for yaml_file in sorted(kind_dir.rglob("*.yaml")):
+    for yaml_file in pending.rglob(kind_dir, "*.yaml"):
         if not _is_skipped(yaml_file.relative_to(kind_dir).parts):
             yield yaml_file
 
@@ -425,7 +455,7 @@ def definition_files(directory: Path, *, project_root: Path | None = None) -> li
     """
     root = _resolve_root(project_root).resolve()
     files: list[Path] = []
-    for yaml_file in sorted(directory.rglob("*.yaml")):
+    for yaml_file in pending.rglob(directory, "*.yaml"):
         try:
             parts = yaml_file.resolve().relative_to(root).parts
         except ValueError:
@@ -479,7 +509,7 @@ def _resolve_save_path(
 
     # 2. Use first existing directory
     for search_dir in search_paths:
-        if search_dir.exists():
+        if pending.exists(search_dir):
             return search_dir / f"{entity_id}.yaml"
 
     # 3. The default directory
@@ -508,8 +538,9 @@ def _keep_all_clears(model: SequenceConfig | ProfileConfig, data: dict[str, Any]
         for key, entry in model.steps.items():
             _keep_clears(entry, data["steps"][key])
     else:
-        for section in ("setup", "steps", "cleanup"):
-            for step, written in zip(getattr(model, section), data.get(section, []), strict=True):
+        for section in SECTIONS:
+            written_list = data.get(model.keyed_word(section), [])
+            for step, written in zip(getattr(model, section), written_list, strict=True):
                 _keep_clears(step, written)
 
 
@@ -522,7 +553,7 @@ def _keep_clears(model: BaseModel, written: dict[str, Any]) -> None:
 _DUPLICATE_FIX = "rename one of the files, the file name is the id"
 
 
-def load_strict(loader: Callable[[Path], _T], path: Path) -> _T:
+def load_strict(loader: Callable[[Path], _L], path: Path) -> _L:
     """Load one definition file; any failure is a ``ConfigError`` naming the file."""
     try:
         return loader(path)
@@ -694,7 +725,7 @@ def load_project_file(project_root: Path) -> ProjectConfig:
         ConfigError: ``testerkit.yaml`` itself does not load.
     """
     path = project_root / "testerkit.yaml"
-    if not path.exists():
+    if not pending.exists(path):
         return ProjectConfig(name="testerkit")
     return _validate_yaml_file(ProjectConfig, path)
 
@@ -715,7 +746,7 @@ def load_project_config(project_root: Path | None = None) -> ProjectConfig:
         if ``testerkit.yaml`` is not present in the resolved root.
     """
     path = _resolve_root(project_root) / "testerkit.yaml"
-    if not path.exists():
+    if not pending.exists(path):
         return ProjectConfig(name="testerkit")
     return load_project(path)
 
@@ -729,7 +760,7 @@ def load_local_state(project_root: Path) -> LocalState:
     Tool state, not a definition: no file kind, no schema entry.
     """
     path = project_root / LOCAL_STATE_FILE
-    if not path.is_file():
+    if not pending.is_file(path):
         return LocalState()
     return _validate_yaml_file(LocalState, path)
 
@@ -773,7 +804,7 @@ def load_global_config(path: Path) -> GlobalConfig:
     the global home, mirroring the low-level ``load_*(path)`` carve-out
     documented above.
     """
-    if not path.exists():
+    if not pending.exists(path):
         return GlobalConfig()
     return _validate_yaml_file(GlobalConfig, path)
 
@@ -801,7 +832,8 @@ def merge_definition(
 
     Each key in *keyed_maps* merges by entry name: the same name replaces the
     inherited entry whole, a new name adds, and ``name: null`` removes (removing
-    a name the base lacks is a ``ConfigError``). Every other key the variant
+    a name the base lacks is a ``ConfigError``, except under ``limits``, where ``null``
+    also means "do not judge" and needs nothing to remove, Y124). Every other key the variant
     states — plain values and lists — replaces the base's whole; keys it does
     not state are inherited. A keyed map the variant writes as something other
     than a mapping is left for the model to reject.
@@ -818,7 +850,7 @@ def merge_definition(
                 entries[name] = copy.deepcopy(entry)
             elif name in entries:
                 del entries[name]
-            else:
+            elif key != "limits":
                 raise ConfigError(
                     field=f"{key}.{name}",
                     problem=f"`{name}: null` removes an entry but the base has no {name!r}",
@@ -933,9 +965,7 @@ def _fill_role_types(data: dict[str, Any], path: Path) -> None:
         config["type"] = definition.type
 
 
-def _blame_base_file(
-    path: Path, exc: ConfigError, folder_name: str, keyed_maps: tuple[str, ...]
-) -> ConfigError:
+def _blame_base_file(path: Path, exc: _E, folder_name: str, keyed_maps: tuple[str, ...]) -> _E:
     """Re-point *exc* from the variant *path* to the nearest file in its chain that holds the field.
 
     The merged data is validated, so a mistake inherited from a base file surfaces against
@@ -960,9 +990,7 @@ def _blame_base_file(
         if base_path is None:
             break
         current = base_path
-    return ConfigError(
-        file=current, line=exc.line, field=exc.field, problem=exc.problem, fix=exc.fix
-    )
+    return exc.relocated(file=current)
 
 
 def station_base_chain(path: Path) -> list[str]:
@@ -997,6 +1025,8 @@ _BASE_LINE = re.compile(r"""^base:[ \t]*["']?([^\s"'#]+)""", re.MULTILINE)
 def declared_bases(path: Path) -> list[str]:
     """The `base:` a definition file that does not load declares, read from its text."""
     try:
+        if pending.is_pending(path):
+            return _BASE_LINE.findall(_file_text(path))
         return _BASE_LINE.findall(path.read_text(errors="replace"))
     except OSError:
         return []
@@ -1135,7 +1165,7 @@ def _sparse_definition_data(
     Raises:
         ConfigError: *inherited* is ``None``; the file's ``base:`` names no definition.
     """
-    own: dict[str, Any] = read_yaml(target_file) if target_file.exists() else {}
+    own: dict[str, Any] = read_yaml(target_file) if pending.exists(target_file) else {}
     if inherited is None:
         raise _base_not_found(target_file, new.get("base") or own.get("base"))
     base_data = dump_facts(inherited, exclude=exclude)
@@ -1170,36 +1200,11 @@ def _sparse_definition_data(
     return own
 
 
-def _render_block(data: Any, key: str | None, offset: int) -> str:
-    """*data*, a one-key mapping or a list, as TesterKit writes it, at column 0."""
-    ry = YAML()
-    ry.Representer = _Representer
-    ry.default_flow_style = False
-    ry.width = 120
-    ry.indent(mapping=2, sequence=2 + offset, offset=offset)
-    styled = _fmt_apply_style(data, key=key)
-    styled.fa.set_block_style()
-    buf = StringIO()
-    ry.dump(styled, buf)
-    return textwrap.dedent(buf.getvalue())
-
-
 def _parses_as(snippet: str, data: Any) -> bool:
     try:
         return yaml.safe_load(snippet) == data
     except yaml.YAMLError:
         return False
-
-
-_YAML_TEXT = YamlText(
-    load=_load_yaml_text,
-    parses_as=_parses_as,
-    dump_scalar=lambda value: (
-        yaml.safe_dump([value], default_flow_style=True, width=10**6).strip()[1:-1]
-    ),
-    dump_block=_render_block,
-    dump_document=lambda data: dump_yaml(data),
-)
 
 
 @contextmanager
@@ -1285,30 +1290,33 @@ def _save_definition(
     """
 
     def change(before: str) -> str:
-        with _pending_text(path, before):
+        with pending_texts({path: before}):
             current = load_strict(loader, path)
         doc: dict[str, Any] = _load_yaml_text(before, path) or {}
-        if keyed_maps and getattr(model, "base", None) != doc.get("base"):
+        new = model
+        if isinstance(new, SequenceConfig):
+            new = new.with_main_word_of(current)  # a save keeps the file's word
+        if keyed_maps and getattr(new, "base", None) != doc.get("base"):
             doc = _rebased_data(
-                path, doc, current, model, load_base, keyed_maps=keyed_maps, exclude=exclude
+                path, doc, current, new, load_base, keyed_maps=keyed_maps, exclude=exclude
             )
         else:
             write_differences(
                 doc,
                 _facts(current, exclude),
-                _facts(model, exclude),
+                _facts(new, exclude),
                 keyed_maps=keyed_maps,
                 base=_base_facts(doc.get("base"), load_base, path) if load_base else None,
-                full=dump_facts(model, exclude_unset=True, exclude=exclude),
+                full=dump_facts(new, exclude_unset=True, exclude=exclude),
             )
-        if isinstance(model, (StationDefinition, PartDefinition)) and not doc.get("base"):
+        if isinstance(new, (StationDefinition, PartDefinition)) and not doc.get("base"):
             # Only a label that just went back to its default: a stated one stays.
             stated = [x for x in _DEFAULT_LABELS if getattr(current, x, path.stem) == path.stem]
             _drop_default_labels(doc, path.stem, keep=stated)
         return patch_yaml(before, doc, path, _YAML_TEXT)
 
     def check(after: str) -> None:
-        with _pending_text(path, after):
+        with pending_texts({path: after}):
             load_strict(loader, path)
 
     return save_text(
@@ -1522,12 +1530,136 @@ def load_fixture(path: Path) -> FixtureDefinition:
         raise _blame_base_file(path, exc, "fixtures", _FIXTURE_KEYED_MAPS) from exc
 
 
+def fixture_fits_station(fixture: FixtureDefinition, station_chain: Sequence[str]) -> bool:
+    """Whether *fixture* is for the station with this ``base:`` chain: it lists no stations,
+    or one of the chain."""
+    return fixture.stations is None or any(name in fixture.stations for name in station_chain)
+
+
+def channel_problem(
+    role: str,
+    definition: str,
+    channels: Mapping[str, ChannelTopology],
+    *,
+    channel: str | None = None,
+    terminal: str | None = None,
+) -> tuple[str, str] | None:
+    """What an instrument of *definition* lacks: the channel, or the terminal of the channel
+    (of any channel, when none is named). Returns ``(problem, fix)``, or ``None`` when it has
+    them or the definition states none to compare with."""
+    if not channels:
+        return None
+    what = f"`{role}` ({definition})"
+    if channel is not None and channel not in channels:
+        has = ", ".join(channels)
+        return f"{what} has no channel {channel!r}; it has {has}", f"write one of: {has}"
+    if terminal is None:
+        return None
+    looked = [channels[channel]] if channel is not None else list(channels.values())
+    found = list(dict.fromkeys(str(t) for topology in looked for t in topology.terminals))
+    if not found or terminal in found:
+        return None
+    where = f"channel {channel!r} of {what}" if channel is not None else what
+    has = ", ".join(found)
+    return f"{where} has no terminal {terminal!r}; it has {has}", f"write one of: {has}"
+
+
+def fixture_channel_errors(
+    fixture: FixtureDefinition,
+    station: StationDefinition | None = None,
+    *,
+    project_root: Path | None = None,
+    path: Path | None = None,
+) -> list[ImpossibleValue]:
+    """Each switch channel, instrument channel and terminal the fixture names that the
+    instrument does not have, when its definition is loaded and states them.
+
+    The roles are the station's and the fixture's own. *path* is the fixture's file, found
+    by its id when not given; an inherited connection names the file that states it.
+    """
+    roles = (
+        station_with_fixture(station, fixture).instruments
+        if station is not None
+        else fixture.instruments
+    )
+    definitions: dict[str, InstrumentDefinition | None] = {}
+
+    def channels_of(role: str) -> tuple[str, Mapping[str, ChannelTopology]]:
+        config = roles.get(role)
+        name = config.definition if config is not None else None
+        if not name:
+            return "", {}
+        if name not in definitions:
+            try:
+                definitions[name] = resolve_catalog_ref(name, project_root=project_root)
+            except ValueError:
+                definitions[name] = None  # its own load reports it
+        found = definitions[name]
+        return name, found.channels if found is not None else {}
+
+    if path is None:
+        path = _unique_hit(get_fixture_paths(project_root), fixture.id, "fixture")
+    errors: dict[tuple[str, str], ImpossibleValue] = {}
+
+    def add(field: str, found: tuple[str, str] | None) -> None:
+        if found is None:
+            return
+        error = ImpossibleValue(file=path, field=field, problem=found[0], fix=found[1])
+        if path is not None and pending.is_file(path):
+            error = _blame_base_file(path, error, "fixtures", _FIXTURE_KEYED_MAPS)
+        errors.setdefault((field, found[0]), error)
+
+    for site_index in range(len(fixture.sites) or 1):
+        own = fixture.sites[site_index].connections if fixture.sites else {}
+        for key, connection in fixture.site_connections(site_index).items():
+            at = f"sites.{site_index}.connections.{key}" if key in own else f"connections.{key}"
+            role = connection.instrument_role
+            name, channels = channels_of(role)
+            channel = connection.instrument_channel
+            add(f"{at}.instrument_channel", channel_problem(role, name, channels, channel=channel))
+            if channel is None or channel in channels:
+                terminal = connection.instrument_terminal
+                add(
+                    f"{at}.instrument_terminal",
+                    channel_problem(role, name, channels, channel=channel, terminal=terminal),
+                )
+            if connection.route is None:
+                continue
+            switch = connection.route.switch_role
+            name, channels = channels_of(switch)
+            for one in connection.route.channels:
+                add(f"{at}.route.channels", channel_problem(switch, name, channels, channel=one))
+    found = list(errors.values())
+    if found:
+        found[0].every = list(found)
+    return found
+
+
+def selectable_stations(
+    project_root: Path | None = None,
+) -> list[tuple[StationDefinition, list[str]]]:
+    """Each station that loads and a run could select, with its ``base:`` chain."""
+    files = definition_files(_resolve_root(project_root) / "stations", project_root=project_root)
+    loaded: dict[Path, StationDefinition] = {}
+    for path in files:
+        with suppress(ValueError):
+            loaded[path] = load_station(path)
+    assets = scan_assets(project_root=project_root, skip_broken_definitions=True).items
+    templates = station_templates(list(loaded), assets=assets, project_root=project_root)
+    return [
+        (station, station_base_chain(path))
+        for path, station in loaded.items()
+        if path not in templates
+    ]
+
+
 def check_fixture_fit(
     fixture: FixtureDefinition,
     parts: Sequence[PartDefinition],
     station: StationDefinition | None = None,
     *,
     part_chain: Sequence[str] | None = None,
+    project_root: Path | None = None,
 ) -> None:
     """Raise a ``ConfigError`` when *fixture* does not fit the parts and the station (Y69, Y100).
 
@@ -1535,6 +1667,8 @@ def check_fixture_fit(
       pins include those inherited through ``base:``). A connection wired by ``net``
       alone has no pin to check.
     - Every ``instrument_role`` and ``switch_role`` exists on *station*.
+    - Every channel and terminal named is one the instrument definition states, where it
+      states any (:func:`fixture_channel_errors`).
     - When the fixture lists ``parts:`` and *part_chain* (the chosen part's id followed by
       each definition it builds on) is given, one of them must be listed.
 
@@ -1580,6 +1714,9 @@ def check_fixture_fit(
                         ),
                         fix="use one of the station's roles, or add the role to the station",
                     )
+    errors = fixture_channel_errors(fixture, station, project_root=project_root)
+    if errors:
+        raise errors[0]
 
 
 def fixture_parts_to_check(
@@ -1605,6 +1742,20 @@ def fixture_parts_to_check(
             )
         loaded.append(part)
     return loaded
+
+
+def check_fixture_against(
+    fixture: FixtureDefinition,
+    selectable: Sequence[tuple[StationDefinition, Sequence[str]]],
+    *,
+    project_root: Path | None = None,
+) -> None:
+    """Raise a ``ConfigError`` when *fixture* does not fit its parts and the stations a run could
+    select, each with its ``base:`` chain."""
+    parts = fixture_parts_to_check(fixture, None, project_root=project_root)
+    fitting = [station for station, chain in selectable if fixture_fits_station(fixture, chain)]
+    for station in fitting or [None]:
+        check_fixture_fit(fixture, parts, station, project_root=project_root)
 
 
 def part_base_chain(path: Path, *, files: list[Path] | None = None) -> list[str]:
@@ -1654,6 +1805,17 @@ def save_fixture(
         "fixtures",
         project_root,
     )
+    fitting = [
+        station
+        for station, chain in selectable_stations(project_root)
+        if fixture_fits_station(fixture, chain)
+    ]
+    for station in fitting or [None]:
+        errors = fixture_channel_errors(
+            fixture, station, project_root=project_root, path=target_file
+        )
+        if errors:
+            raise errors[0]
 
     def load_base(ref: str) -> FixtureDefinition | None:
         return get_fixture(ref, project_root=project_root)
@@ -1691,6 +1853,7 @@ def _load_with_inheritance(
     merge: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]],
     seen: list[str],
     files: list[Path] | None = None,
+    read: Callable[[Path], Any] | None = None,
 ) -> dict[str, Any]:
     """Recursive ``base:``-resolving YAML loader.
 
@@ -1703,7 +1866,7 @@ def _load_with_inheritance(
     ``base:`` that loops back is a ``ConfigError`` naming the chain. *files*, when given,
     collects each file visited, the definition first.
     """
-    data = read_yaml(path)
+    data = (read or read_yaml)(path)
     _require_mapping(data, path)
     entity_id = path.stem
     base_ref = data.get("base")
@@ -1740,6 +1903,7 @@ def _load_with_inheritance(
             merge=merge,
             seen=seen,
             files=files,
+            read=read,
         )
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
         # Name the base: the caller only knows the file that builds on it.
@@ -1776,7 +1940,10 @@ def load_part(path: Path, parts_dir: Path | None = None) -> PartDefinition:
         merge=lambda base, variant: merge_definition(base, variant, _PART_KEYED_MAPS),
         seen=[],
     )
-    return _validate_with_filename_id(PartDefinition, data, path)
+    try:
+        return _validate_with_filename_id(PartDefinition, data, path)
+    except ImpossibleValue as exc:  # one inherited through `base:` names the file to edit
+        raise _blame_base_file(path, exc, "parts", _PART_KEYED_MAPS) from exc
 
 
 _PART_KEYED_MAPS = ("pins", "signal_groups", "characteristics")
@@ -1953,7 +2120,10 @@ def load_catalog_entry(
 ) -> InstrumentDefinition:
     """Load a single catalog entry from a YAML file, resolving inheritance."""
     data = _read_catalog_data(path, catalog_dir)
-    return _validate_with_filename_id(InstrumentDefinition, _with_catalog_defaults(data), path)
+    try:
+        return _validate_with_filename_id(InstrumentDefinition, _with_catalog_defaults(data), path)
+    except ImpossibleValue as exc:  # one inherited through `base:` names the file to edit
+        raise _blame_base_file(path, exc, "instruments", ("channels", "attributes")) from exc
 
 
 def _read_catalog_data(
@@ -2010,7 +2180,7 @@ def _iter_loaded_catalog_entries(
     check duplicate ids with ``_unique_or_raise`` when they need to.
     """
     for cat_dir in cat_dirs:
-        if not cat_dir.exists():
+        if not pending.exists(cat_dir):
             continue
         for path in _iter_catalog_files(cat_dir):
             yield _load_catalog_file(path, cat_dir), path
@@ -2036,9 +2206,9 @@ def _iter_catalog_files(cat_dir: Path) -> Iterator[Path]:
     Yields nothing if *cat_dir* does not exist. Folders below *cat_dir* that
     hold Python code (an ``__init__.py``) are not descended into.
     """
-    if not cat_dir.exists():
+    if not pending.exists(cat_dir):
         return
-    for path in sorted(cat_dir.rglob("*.yaml")):
+    for path in pending.rglob(cat_dir, "*.yaml"):
         if _skip_catalog_file(path):
             continue
         folders = path.relative_to(cat_dir).parents
@@ -2051,7 +2221,7 @@ def _find_catalog_variants(base_path: Path) -> list[Path]:
     """Find catalog YAML files that inherit from the given base entry."""
     base_id = base_path.stem
     variants = []
-    for candidate in sorted(base_path.parent.glob("*.yaml")):
+    for candidate in pending.glob(base_path.parent, "*.yaml"):
         if candidate == base_path or ".variants." in candidate.name:
             continue
         try:
@@ -2071,7 +2241,7 @@ def find_catalog_dirs(*, project_root: Path | None = None) -> list[Path]:
     shipped in the package are templates, copied into a project, never looked up here.
     """
     catalog_dir = _resolve_root(project_root) / "instruments"
-    return [catalog_dir] if catalog_dir.is_dir() else []
+    return [catalog_dir] if pending.is_dir(catalog_dir) else []
 
 
 def _catalog_file_candidates(cat_dir: Path, name: str) -> list[Path]:
@@ -2084,11 +2254,11 @@ def _catalog_file_candidates(cat_dir: Path, name: str) -> list[Path]:
     results: list[Path] = []
 
     direct = cat_dir / f"{name}.yaml"
-    if direct.exists():
+    if pending.exists(direct):
         seen.add(direct.resolve())
         results.append(direct)
 
-    for path in cat_dir.rglob(f"{name}.yaml"):
+    for path in pending.rglob(cat_dir, f"{name}.yaml"):
         if _skip_catalog_file(path):
             continue
         if path.resolve() not in seen:
@@ -2287,7 +2457,7 @@ def save_catalog_entry(
 # Assets: load / get / list / save / cross-file checks
 # =============================================================================
 
-_ASSET_MODELS: dict[str, type[Asset]] = {
+ASSET_MODELS: dict[str, type[Asset]] = {
     "instrument": InstrumentAsset,
     "fixture": FixtureAsset,
     "station": StationAsset,
@@ -2302,7 +2472,7 @@ def load_asset(path: Path) -> Asset:
         kind = asset_kind(data)
     except ConfigError as exc:
         raise ConfigError(file=path, field=exc.field, problem=exc.problem, fix=exc.fix) from exc
-    return _validate_with_filename_id(_ASSET_MODELS[kind], data, path)
+    return _validate_with_filename_id(ASSET_MODELS[kind], data, path)
 
 
 def same_serial(a: str, b: str) -> bool:
@@ -2433,6 +2603,15 @@ def _asset_definition_error(
             problem=f"{unknown[0]!r} is not a role of fixture {asset.fixture!r}",
             fix=f"an asset cannot add a role; the roles are {sorted(roles)}",
         )
+    known = sorted(site.name for site in definition.sites if site.name is not None)
+    unknown = [site for site in asset.sites if site not in known]
+    if unknown:
+        return ConfigError(
+            file=path,
+            field=f"sites.{unknown[0]}",
+            problem=f"{unknown[0]!r} is not a site of fixture {asset.fixture!r}",
+            fix=f"use one of its site names: {', '.join(known) or 'none'}",
+        )
     return None
 
 
@@ -2470,6 +2649,10 @@ def _asset_signature(project_root: Path | None) -> tuple[tuple[str, int, int], .
 
 def _checked_assets(project_root: Path | None) -> _AssetSet:
     """Every asset with its file, and the cross-file errors; a broken file raises."""
+    if pending.any_pending():
+        # Unsaved text has no file time: nothing kept is served, and nothing is kept.
+        pairs = _load_asset_pairs(project_root)
+        return pairs, _asset_cross_errors(pairs, project_root)
     key = _resolve_root(project_root).resolve()
     signature = _asset_signature(project_root)
     cached = _ASSET_CACHE.get(key)
@@ -2870,6 +3053,171 @@ def format_file_inplace(path: Path) -> bool:
 
 
 # =============================================================================
+# A file's own text, for the editors (testerkit.editing)
+# =============================================================================
+
+_KIND_DIRS = {kind: folder for folder, kind in _KIND_FOLDERS.items()}
+
+_BASED_KINDS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "part": ("Part", _PART_KEYED_MAPS),
+    "station": ("Station", _STATION_KEYED_MAPS),
+    "fixture": ("Fixture", _FIXTURE_KEYED_MAPS),
+    "instrument": ("Instrument definition", _CATALOG_KEYED_MAPS),
+}
+
+
+def definition_path(kind: str, entity_id: str, project_root: Path) -> tuple[Path, bool]:
+    """The file of a definition of *kind* (or the project file) and whether it exists;
+    without one, where a new file goes.
+
+    Raises:
+        UnwritableChangeError: *entity_id* cannot name a file of this kind.
+        ConfigError: two files have the id.
+    """
+    check_definition_id(entity_id)
+    if kind == "project":
+        if entity_id != "testerkit":
+            raise UnwritableChangeError(
+                problem=f"the project file's id is 'testerkit', not {entity_id!r}",
+                fix="open ('project', 'testerkit')",
+            )
+        path = project_root / "testerkit.yaml"
+        return path, pending.is_file(path)
+    folder = project_root / _KIND_DIRS[kind]
+    found = find_definition_file(folder, entity_id)
+    return found or folder / f"{entity_id}.yaml", found is not None
+
+
+def read_definition_bytes(path: Path) -> bytes | None:
+    """A file's bytes, ``None`` when there is none."""
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def definition_text(data: bytes, path: Path) -> str:
+    """A file's bytes as text with LF line ends, the form pending and patched text takes."""
+    try:
+        return data.decode("utf-8").replace("\r\n", "\n")
+    except UnicodeDecodeError as exc:
+        raise ConfigError(problem=str(exc), file=path) from exc
+
+
+def parse_definition_text(text: str, path: Path) -> dict[str, Any]:
+    """What *text* itself states: no ``base:`` merged, generators as written."""
+    try:
+        data = _load_yaml_text(text, path) or {}
+    except yaml.YAMLError as exc:
+        raise _not_readable(exc, path) from exc
+    _require_mapping(data, path)
+    return data
+
+
+def merged_content(kind: str, path: Path) -> dict[str, Any]:
+    """What the file at *path* states with its ``base:`` chain merged, generators as written."""
+
+    def read(file: Path) -> dict[str, Any]:
+        return parse_definition_text(_file_text(file), file)
+
+    if kind not in _BASED_KINDS:
+        return read(path)
+    label, keyed_maps = _BASED_KINDS[kind]
+    folder = _kind_folder(path, _KIND_DIRS[kind])
+    find_base = (
+        _catalog_base_finder(folder)
+        if kind == "instrument"
+        else lambda ref, _: find_definition_file(folder, ref)
+    )
+    return _load_with_inheritance(
+        path,
+        label=label,
+        find_base=find_base,
+        merge=lambda base, variant: merge_definition(base, variant, keyed_maps),
+        seen=[],
+        read=read,
+    )
+
+
+def new_definition_text(content: dict[str, Any]) -> str:
+    """The text of a new file holding *content*."""
+    return dump_yaml(content) if content else ""
+
+
+def definition_comments(text: str) -> list[str]:
+    """The comments of a definition's *text*, in order."""
+    return comment_texts(text)
+
+
+def patched_definition_text(text: str, content: dict[str, Any], path: Path) -> str:
+    """*text* changed only where it must be to state *content*; see :func:`patch_yaml`."""
+    return patch_yaml(text, content, path, _YAML_TEXT)
+
+
+def renamed_key_text(text: str, key_path: Sequence[str | int], name: str, path: Path) -> str:
+    """*text* with the key at *key_path* written as *name*; see :func:`rename_key`."""
+    return rename_key(text, key_path, name, path, _YAML_TEXT)
+
+
+def check_definition_loads(kind: str, path: Path) -> None:
+    """Load the file at *path* as a save of *kind* does; the project file is read alone, not
+    its profiles.
+
+    Raises:
+        ConfigError: it does not load.
+    """
+    if kind == "project":
+        load_strict(lambda file: _validate_yaml_file(ProjectConfig, file), path)
+    else:
+        load_strict(FILE_LOADERS[kind], path)
+
+
+def write_renamed_definition(
+    path: Path, text: str, source_path: Path, source: bytes, *, moved: bool
+) -> bytes:
+    """Write a renamed file, which must not exist, as the file it was: with the line ends of
+    *source*, the bytes it was read as (text that did not change is those bytes), with the
+    permissions of *source_path*. When that one is a link and is *moved* (not staying as
+    another file), the link itself takes the new name and *source_path* is gone."""
+    same = definition_text(source, path) == text
+    data = source if same else with_line_endings(source.decode("utf-8"), text).encode("utf-8")
+    if moved and source_path.is_symlink():
+        move_link_and_write(path, data, source_path, source)
+    else:
+        write_atomic(path, data, create=True, like=source_path)
+    return data
+
+
+def definition_diff(path: Path, before: str, after: str) -> str:
+    """The change to *path* as a unified diff, as a save preview shows it."""
+    return text_diff(path, before, after)
+
+
+def write_definition_text(path: Path, text: str, *, original: bytes | None) -> bytes:
+    """Write *text* to *path* in one step and return the bytes written.
+
+    *original* is what the caller read: a file that differs or is gone is not written, and
+    its line ends are kept. ``None`` for a new file, which must not exist.
+
+    Raises:
+        StaleVersionError, UnwritableChangeError, OSError
+    """
+    if original is None:
+        data = text.encode("utf-8")
+        write_atomic(path, data, create=True)
+    else:
+        data = with_line_endings(original.decode("utf-8"), text).encode("utf-8")
+        write_atomic(path, data, version=version_of(original))
+    return data
+
+
+def delete_definition_file(path: Path, *, version: str) -> None:
+    """Delete *path*, unless it is no longer at *version*."""
+    check_version(path, version)
+    path.unlink()
+
+
+# =============================================================================
 # Loader registry (single source of truth for validation.py)
 # =============================================================================
 
@@ -2999,6 +3347,7 @@ _FMT_BLOCK_KEYS = {
     "vectors",
     "limits",
     # Steps (execution grain)
+    "main",
     "steps",
     # Station / fixture
     "instruments",
@@ -3135,6 +3484,17 @@ def dump_yaml(
     buf = StringIO()
     ry.dump(styled, buf)
     return buf.getvalue()
+
+
+_YAML_TEXT = YamlText(
+    load=_load_yaml_text,
+    parses_as=_parses_as,
+    dump_scalar=lambda value: (
+        yaml.safe_dump([value], default_flow_style=True, width=10**6).strip()[1:-1]
+    ),
+    block_keys=frozenset(_FMT_BLOCK_KEYS),
+    dump_document=lambda data: dump_yaml(data),
+)
 
 
 def _has_path(data: Any, path: tuple[str | int, ...]) -> bool:

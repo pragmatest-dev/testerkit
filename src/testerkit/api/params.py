@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator
+from pydantic import AfterValidator, Field
 from pydantic_core import PydanticCustomError
 
 # The forms the store can compare: Python also reads 20260131, 2026-W05 and 2026-01-31T14.
@@ -51,3 +51,194 @@ IsoTime = Annotated[str, AfterValidator(_iso_time)]
 UuidText = Annotated[str, AfterValidator(_uuid_text)]
 FileUri = Annotated[str, AfterValidator(_file_uri)]
 Period = Literal["day", "week", "month"]
+
+# The parameters that more than one route or tool takes. The description is what the API
+# description, an agent and the reference pages show, so it is written once.
+RunId = Annotated[str, Field(description="The run's id, or a start of it that only one run has.")]
+PartFilter = Annotated[str | None, Field(description="Only runs of this part number.")]
+LotFilter = Annotated[str | None, Field(description="Only runs of this lot.")]
+StationFilter = Annotated[
+    str | None,
+    Field(description="Only runs on this station definition, by its file name without `.yaml`."),
+]
+HostnameFilter = Annotated[
+    str | None, Field(description="Only runs on the station with this computer name.")
+]
+ProfileFilter = Annotated[str | None, Field(description="Only runs with this test profile.")]
+PhaseFilter = Annotated[str | None, Field(description="Only runs of this phase.")]
+MetricsPhase = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only runs of this phase, or `all` for every phase. Left out, development "
+            "runs are hidden when the other filters leave runs of another phase."
+        )
+    ),
+]
+MetricsSince = Annotated[
+    IsoTime | None,
+    Field(
+        description=(
+            "First day or time of the period, as an ISO 8601 date or time in UTC. A time "
+            "with an offset is converted to UTC."
+        )
+    ),
+]
+MetricsUntil = Annotated[
+    IsoTime | None,
+    Field(
+        description=(
+            "Last day or time of the period, itself included, as an ISO 8601 date or time "
+            "in UTC. A time with an offset is converted to UTC."
+        )
+    ),
+]
+MetricsPeriod = Annotated[
+    Period, Field(description="Length of time that one row of the answer covers.")
+]
+TopN = Annotated[int, Field(description="How many of the most frequent failures are listed.")]
+MinSamples = Annotated[
+    int, Field(description="How many readings a measurement must have to be listed.")
+]
+DaySince = Annotated[
+    IsoTime | None,
+    Field(description="First station day, `YYYY-MM-DD`: the calendar date at the station."),
+]
+DayUntil = Annotated[
+    IsoTime | None, Field(description="Last station day, `YYYY-MM-DD`, itself included.")
+]
+PartNumbers = Annotated[
+    str | list[str] | None,
+    Field(description="Only runs of this part number, or of one in a list; left out, every part."),
+]
+Hostnames = Annotated[
+    str | list[str] | None,
+    Field(
+        description=(
+            "Only runs on the station with this computer name, or on one in a list; left "
+            "out, every station."
+        )
+    ),
+]
+IdentityPart = Annotated[str | None, Field(description="Only measurements of this part number.")]
+IdentityHostname = Annotated[
+    str | None, Field(description="Only measurements from the station with this computer name.")
+]
+IncludeIncomplete = Annotated[
+    bool,
+    Field(
+        description=(
+            "Also gives the steps that are running, waiting or never ran. A step "
+            "with no `started_at` and no outcome is waiting, or never ran once the run "
+            "has ended. One that has started and not ended is running, until the run has "
+            "ended."
+        )
+    ),
+]
+HistoryMeasurement = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Look at this measurement at every condition, passed or failed; left out, at "
+            "every failed reading of the run."
+        )
+    ),
+]
+EventSession = Annotated[
+    UuidText | None, Field(description="Only events of this session, by its full id.")
+]
+EventType = Annotated[
+    str | None, Field(description="Only events of this type, such as `session.started`.")
+]
+EventRole = Annotated[
+    str | None, Field(description="Only events of the instrument with this role.")
+]
+EventSince = Annotated[
+    IsoTime | None,
+    Field(
+        description=(
+            "Only events after this time, as an ISO 8601 time. A time without an offset is UTC."
+        )
+    ),
+]
+ChannelId = Annotated[str, Field(description="Name of the channel, such as `scope.ch1_waveform`.")]
+ChannelSession = Annotated[str | None, Field(description="Only samples of this session.")]
+LastN = Annotated[int | None, Field(description="Only the newest samples, at most this many.")]
+MaxPoints = Annotated[
+    int | None,
+    Field(
+        description=(
+            "Reduce the answer to at most this many samples that keep the shape of the curve."
+        )
+    ),
+]
+ChannelRole = Annotated[
+    str | None, Field(description="Only samples that the instrument with this role read.")
+]
+ChannelInstrumentChannel = Annotated[
+    str | None, Field(description="Only samples from this channel of the instrument.")
+]
+ChannelPin = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only samples read at this pin of the unit; an empty text selects samples "
+            "without a pin."
+        )
+    ),
+]
+ChannelSite = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only samples of this site in a run with several sites; an empty text selects "
+            "samples from outside one."
+        )
+    ),
+]
+ChannelKind = Annotated[
+    str | None,
+    Field(description="Only samples of one kind: `number`, `bool`, `text`, `array` or `record`."),
+]
+FileUriFilter = Annotated[
+    str | None, Field(description="Only the file with this `file://` address.")
+]
+FileSession = Annotated[str | None, Field(description="Only files that this session saved.")]
+FileRun = Annotated[str | None, Field(description="Only files of this run.")]
+Limit = Annotated[
+    int, Field(description="How many entries the answer has at most; the newest ones are given.")
+]
+DialogId = Annotated[UuidText, Field(description="Id of the prompt.")]
+DialogRun = Annotated[
+    UuidText | None, Field(description="Only prompts of this run, by its full id.")
+]
+DialogSession = Annotated[
+    UuidText | None, Field(description="Only prompts of this session, by its full id.")
+]
+OpenType = Annotated[str, Field(description="What to open: `part`, `station`, `run` or `fixture`.")]
+OpenId = Annotated[
+    str, Field(description="Id of the run, or the name of the file without `.yaml`.")
+]
+BaseUrl = Annotated[str, Field(description="Address of the operator interface.")]
+Protocols = Annotated[
+    list[str] | None,
+    Field(
+        description=(
+            "Kinds of connection to search, such as `visa`, `ni` or `serial`; left out, "
+            "all of them."
+        )
+    ),
+]
+ProjectFolder = Annotated[
+    str | None,
+    Field(description="Folder of the project; left out, the project of the working folder."),
+]
+ServedProject = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Folder of the project; only the one that the server was started in is accepted, so "
+            "it can be left out."
+        )
+    ),
+]

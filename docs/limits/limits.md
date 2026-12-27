@@ -74,11 +74,30 @@ You can write a limit in these places:
 
 [Set a limit](set-a-limit.md) shows the call, the marker, the sequence and the profile. If several places have one, a single limit applies, whole; [Setting precedence](../configuration/setting-precedence.md) has the order.
 
+## Refused limits
+
+A limit that can never be right stops the run before the test that has it, and [`testerkit validate`](../configuration/validation.md) reports it for the files it reads. The message names the file or test, the measurement and the key:
+
+| Refused | Key named |
+|---|---|
+| `low` above `high` (equal ends are allowed) | `low` |
+| a negative [`tolerance_pct` or `tolerance_abs`](tolerances.md) | that key |
+| both tolerances together | `tolerance_abs` |
+| `guardband_pct` below 0 | `guardband_pct` |
+| `guardband_pct` above 100 on a limit with two ends | `guardband_pct` |
+
+```text
+sequences/rail.yaml: steps.a.limits.v_rail.low: `low` (3.4) is above `high` (3.2)
+  Fix: swap them, or correct the one that is wrong
+```
+
+This holds in a marker, a sequence, a profile and a [band](bands.md). A value read with `{param: name}` is checked once it is read. `testerkit validate` reads a test's markers when a sequence uses the test. A `limit=` in a `verify` call and the bands of a part file are not checked for these.
+
 ## Unjudged readings
 
 **No limit.** When `verify` finds no limit for the name, the [phase](../profiles/phases.md), the stage of testing the product is in, decides, so the test code stays the same for a phase that has no limits yet. In `development`, the default, the reading is saved as `done`, with a warning. A phase that [requires limits](../profiles/policies.md) stops the test with an error.
 
-**`null`.** In a sequence or profile, `null` removes a limit stated elsewhere. The reading is saved without being judged, in every phase:
+**`null`.** `null` under `limits` means "record this reading and don't judge it", in every phase. It removes a limit stated elsewhere, also the [part's](spec-limits.md):
 
 ```yaml
 # profiles/open.yaml
@@ -94,7 +113,7 @@ Measurements:
   v_rail: 3.31 [done]
 ```
 
-It needs a limit [at the top of the sequence or on the test](../configuration/setting-precedence.md#setting-removal) to remove. If only the step states one, as in the first example, the run stops before the first test. `null` doesn't remove a limit in the `verify` call.
+No limit has to be there to remove. `null` also works when only the step states one, as in the first example, at the top of a sequence, and in the [marker](../configuration/settings-on-a-test.md#marker-form) `testerkit_limits(v_rail=None)`. `null` doesn't remove a limit in the `verify` call.
 
 ## Saved limit
 

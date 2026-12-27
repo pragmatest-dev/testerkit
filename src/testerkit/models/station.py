@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, ImpossibleValue
 from testerkit.models.enums import canonical_instrument_type
 
 _ROLE_KEY_REPLACEMENTS = {
@@ -44,15 +44,49 @@ class StationInstrumentConfig(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    # Advisory instrument class; left out, it is filled from the role's definition at load.
-    type: str | None = None
-    driver: str | None = None  # Optional: a real role may take it from its definition
-    resource_name: str | None = None
-    definition: str | None = None
-    serial_number: str | None = None
-    mock: bool = False
-    description: str | None = None
-    mock_config: dict[str, Any] = Field(default_factory=dict)
+    type: str | None = Field(
+        default=None,
+        description=(
+            "Kind of instrument, such as `dmm`; left out, it is taken from the definition."
+        ),
+    )
+    driver: str | None = Field(
+        default=None,
+        description=(
+            "Driver of the instrument, as a Python import path such as "
+            "`drivers.my_dmm.MyDMM`; left out, it is taken from the definition."
+        ),
+    )
+    resource_name: str | None = Field(
+        default=None, description="Address of the instrument, such as `TCPIP::192.168.1.10::INSTR`."
+    )
+    definition: str | None = Field(
+        default=None,
+        description=(
+            "Instrument definition of the role: its file name in `instruments/` without "
+            "`.yaml`; it gives the kind, the driver and the capabilities."
+        ),
+    )
+    serial_number: str | None = Field(
+        default=None,
+        description=(
+            "Serial number of the unit that must answer at the address; a run doesn't "
+            "start when another unit answers."
+        ),
+    )
+    mock: bool = Field(
+        default=False,
+        description=(
+            "`true` uses a mock in place of this instrument, also when the run uses real hardware."
+        ),
+    )
+    description: str | None = Field(
+        default=None, description="What the instrument does on this station, as free text."
+    )
+    mock_config: dict[str, Any] = Field(
+        default_factory=dict,
+        description="What the mock returns: the name of a driver method and its value.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -64,6 +98,23 @@ class StationInstrumentConfig(BaseModel):
     @classmethod
     def _canonical_type(cls, value: str | None) -> str | None:
         return None if value is None else canonical_instrument_type(value)
+
+    @model_validator(mode="after")
+    def _spread_is_not_negative(self) -> Self:
+        for method, answer in self.mock_config.items():
+            if not (isinstance(answer, dict) and "nominal" in answer):
+                continue
+            sigma = answer.get("sigma")
+            if isinstance(sigma, int | float) and sigma < 0:
+                raise ImpossibleValue(
+                    field=f"mock_config.{method}.sigma",
+                    problem=(
+                        f"`sigma: {sigma:g}` is below zero; the spread of a simulated reading "
+                        "is 0 or more"
+                    ),
+                    fix=f"write `sigma: {-sigma:g}`, or remove it for the same answer every time",
+                )
+        return self
 
     @model_validator(mode="after")
     def type_or_definition_required(self) -> Self:
@@ -99,28 +150,49 @@ class StationDefinition(BaseModel):
     model_config = {"extra": "forbid"}
 
     id: SkipJsonSchema[str] = Field(exclude=True)
-    # A readable label; defaults to the id (the file name).
-    name: str | None = None
-    # The station definition this one builds on (``base:``): its roles and plain values are
-    # inherited, the variant adds, replaces or removes roles.
-    base: str | None = None
-    # Hostname of the bench machine running this station. When set,
-    # the session-start resolver auto-matches against
-    # ``socket.gethostname()`` so operators don't need to pass
-    # ``--station=<id>`` on the matching machine.
-    hostname: str | None = None
-    location: str | None = None
-    # The station as a product: recorded on every run as ``station_manufacturer`` and
-    # ``station_model``; ``revision`` labels the design.
-    manufacturer: str | None = None
-    model: str | None = None
-    revision: str | None = None
-    # IANA zone name (e.g. "America/Los_Angeles") of the station's site. When set, new runs
-    # take their local-time offset and zone name from it instead of from the machine's clock
-    # settings (a container or CI machine on UTC). Affects runs started after the edit only.
-    timezone: str | None = None
-    description: str | None = None
-    instruments: dict[str, StationInstrumentConfig] = Field(default_factory=dict)
+    name: str | None = Field(
+        default=None, description="Name shown to people; left out, the file name."
+    )
+    base: str | None = Field(
+        default=None,
+        description=(
+            "Station definition that this one builds on: it takes over the roles and "
+            "values that this file doesn't change."
+        ),
+    )
+    hostname: str | None = Field(
+        default=None,
+        description=(
+            "Network name of the station's computer; a run on that computer picks this "
+            "station when no option names another."
+        ),
+    )
+    location: str | None = Field(default=None, description="Where the station is, as free text.")
+    manufacturer: str | None = Field(
+        default=None, description="Manufacturer of the station, saved with each run."
+    )
+    model: str | None = Field(
+        default=None, description="Model of the station, saved with each run."
+    )
+    revision: str | None = Field(
+        default=None, description="Revision of the station's design, as a note."
+    )
+    timezone: str | None = Field(
+        default=None,
+        description=(
+            "Time zone of the station, such as `America/Los_Angeles`, for the local time "
+            "of its runs; left out, the time zone of the computer."
+        ),
+    )
+    description: str | None = Field(
+        default=None, description="What the station is for, as free text."
+    )
+    instruments: dict[str, StationInstrumentConfig] = Field(
+        default_factory=dict,
+        description=(
+            "Instruments of the station, by role: the name that tests use, such as `dmm`."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod

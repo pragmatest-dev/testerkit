@@ -112,7 +112,7 @@ Check that 5 V and 0.5 A suit your board. `test_rail_within_spec` is the example
 Run it from the project folder with `pytest --sequence final`. `testerkit show <run id>` prints, among other lines (the file's address is shortened):
 
 ```text
-   1. program [steps]: passed
+   1. program [main]: passed
       observed flash_log=file://…/flash_log.log, firmware_version=1.4.2 at image=firmware/power_board.bin, version=1.4.2
 ```
 

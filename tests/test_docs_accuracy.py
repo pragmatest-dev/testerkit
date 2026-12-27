@@ -596,6 +596,29 @@ def _check_dead_names(label: str, path: Path) -> list[Problem]:
     return problems
 
 
+# The word is UUT. The comparison pages name the other tool's word, as the text of a link to it.
+_OTHER_WORD_FOR_UUT = re.compile(r"\bDUTs?\b(?!\]\()")
+
+
+def test_the_unit_under_test_is_called_uut() -> None:
+    """Pages, skills and examples say "UUT", never "DUT" (#167)."""
+    examples = _REPO / "examples"
+    files = [*_user_pages(), *_SKILLS.rglob("*.md")]
+    for path in examples.rglob("*"):
+        if (
+            path.suffix in {".md", ".py", ".yaml"}
+            and "data" not in path.relative_to(examples).parts
+        ):
+            files.append(path)
+    found = [
+        f"{path.relative_to(_REPO)}:{number}: {line.strip()}"
+        for path in files
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if _OTHER_WORD_FOR_UUT.search(line)
+    ]
+    assert not found, 'write "UUT":\n' + "\n".join(found)
+
+
 # ── Check: links, anchors and cited paths ───────────────────────────────────────
 
 

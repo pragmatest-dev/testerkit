@@ -15,6 +15,7 @@ Claims:
 - only the tightened limit is saved: src/testerkit/execution/sidecar.py, _window_limit returns the new ends; no guardband field under src/testerkit/data
 - no limit is tightened by itself: src/testerkit/execution/limits.py, derive_limit (guardband_pct 0); every use of _apply_guardband takes the entry's own guardband_pct
 Runs (copies of the examples, instruments simulated):
+- guardband_pct 150 on a two-sided limit: testerkit validate refuses it
 - 3.3, 2 %, guardband 10: 3.2406 to 3.3594; 3.31 passes, 3.362 fails with the message on the page
 - 3.2 to 3.4 with 10: 3.21 to 3.39; high 0.3 with LE: 0.27; low 3.2 with GE: 3.52; high 0.3 alone: 0.3; the tolerance with LE: 3.0294
 - 150 and -10: as on the page

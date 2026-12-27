@@ -50,11 +50,11 @@ class TestTheThreeLists:
         assert [s.name for s in seq.all_steps] == ["power_on", "rail", "power_off"]
         assert [(sec, i) for sec, i, _ in seq.listed_steps()] == [
             ("setup", 0),
-            ("steps", 0),
+            ("main", 0),
             ("cleanup", 0),
         ]
         assert seq.section_of("power_on") == "setup"
-        assert seq.section_of("rail") == "steps"
+        assert seq.section_of("rail") == "main"
         assert seq.section_of("power_off") == "cleanup"
 
     def test_a_step_name_is_unique_across_the_three_lists(self) -> None:
@@ -64,7 +64,7 @@ class TestTheThreeLists:
 
     def test_the_json_schema_has_the_lists_and_the_action_key(self) -> None:
         schema = SCHEMA_MAP["sequence"].model_json_schema()
-        assert {"setup", "steps", "cleanup"} <= set(schema["properties"])
+        assert {"setup", "main", "steps", "cleanup"} <= set(schema["properties"])
         action = schema["$defs"]["ActionStep"]
         assert "action" in action["properties"]
         assert "limits" not in action["properties"]
@@ -132,7 +132,7 @@ class TestAction:
 
     def test_limits_on_an_action_are_refused_as_an_unsupported_key(self) -> None:
         error = _refused(steps=[{"name": "go", "action": T, "limits": {"v": {"low": 1}}}])
-        assert error.field == "steps.0.limits"
+        assert error.field == "steps.go.limits"
         assert "takes no `limits:`" in error.problem
         assert "use `test:`" in (error.fix or "")
 
@@ -145,6 +145,67 @@ class TestAction:
         error = _refused(steps=[{"name": "go", "test": T, "action": T}])
         assert "more than one of (test, action)" in error.problem
         assert "`action:`" in (error.fix or "")
+
+
+class TestUnknownKeys:
+    @pytest.mark.parametrize(
+        ("step", "field", "takes", "nearest"),
+        [
+            (
+                {"test": T, "retry": {"max_attempts": 3}},
+                "retry.max_attempts",
+                "`retry:` takes: `max_retries`, `delay`, `when`",
+                "max_retries",
+            ),
+            (
+                {"action": T, "retry": {"bogus": 3}},
+                "retry.bogus",
+                "`retry:` takes: `max_retries`, `delay`, `when`",
+                None,
+            ),
+            (
+                {"test": T, "limits": {"vout": {"hihg": 5}}},
+                "limits.vout.hihg",
+                "`limits.vout:` takes: `when`, `bands`, `low`, `high`,",
+                "high",
+            ),
+            (
+                {"test": T, "limits": {"vout": {"bands": [{"hihg": 5}]}}},
+                "limits.vout.bands.0.hihg",
+                "`limits.vout.bands.0:` takes: `when`, `bands`, `low`, `high`,",
+                "high",
+            ),
+            (
+                {"test": T, "prompts": {"ask": {"message": "Ok?", "choises": ["a"]}}},
+                "prompts.ask.choises",
+                "`prompts.ask:` takes: `message`, `prompt_type`, `choices`,",
+                "choices",
+            ),
+            (
+                {"prompt": {"message": "Ok?", "choises": ["a"]}},
+                "prompt.choises",
+                "`prompt:` takes: `message`, `prompt_type`, `choices`,",
+                "choices",
+            ),
+        ],
+    )
+    def test_an_unknown_key_in_a_nested_entry_lists_what_that_entry_takes(
+        self, step: dict[str, Any], field: str, takes: str, nearest: str | None
+    ) -> None:
+        error = _refused(steps=[{"name": "go"} | step])
+        assert error.field == f"steps.go.{field}"
+        fix = error.fix or ""
+        assert takes in fix
+        assert "step takes" not in fix
+        if nearest is None:
+            assert "did you mean" not in fix
+        else:
+            assert f"did you mean {nearest!r}?" in fix
+
+    def test_an_unknown_step_key_suggests_the_nearest_step_key(self) -> None:
+        error = _refused(steps=[{"name": "go", "test": T, "limit": {}}])
+        assert "did you mean 'limits'?" in (error.fix or "")
+        assert "a test step takes:" in (error.fix or "")
 
 
 def test_a_step_named_like_a_yaml_boolean_says_to_quote_it(tmp_path: Path) -> None:

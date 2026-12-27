@@ -65,7 +65,7 @@ Measurements:
 
 `testerkit_limits(<name>=<limit>, ...)`
 
-One keyword for each measurement name. The value is a dictionary with the keys in [Limit fields](limit-fields.md). A wrong key stops pytest with an `INTERNALERROR` and a long traceback; its last lines name the key. See [Limits](../limits/limits.md).
+One keyword for each measurement name. The value is a dictionary with the keys in [Limit fields](limit-fields.md), or `None`, which records the value without judging it. A wrong key stops pytest with an `INTERNALERROR` and a long traceback; its last lines name the key. See [Limits](../limits/limits.md).
 
 ### `testerkit_sweeps`
 
@@ -74,7 +74,8 @@ One keyword for each measurement name. The value is a dictionary with the keys i
 A list of dictionaries, each with the names and values of one level. The first is the outer loop, and every combination of the levels runs. Names in the same dictionary step together, so their lists need the same length:
 
 ```text
-tests/test_zip.py::test_a: testerkit_sweeps: keys in one sweep layer step together and must have equal lengths: vin has 2, load has 1. Put them in separate layers to multiply them.
+tests/test_zip.py::test_a: testerkit_sweeps: load: `load` and `vin` change together, so they need the same number of values: `load` has 1, `vin` has 2
+  Fix: give both the same number of values, or write them as separate items under `sweeps:`
 ```
 
 It takes no keywords: `testerkit_sweeps(vin=[1, 2])` is an error. See [Sweeps](../tests/sweeps.md).

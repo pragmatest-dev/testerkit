@@ -91,8 +91,8 @@ Change it back to 3.2.
 A misspelled setting stops the run before the first test. With `limit:` in place of `limits:`, the message near the end of the output, with its path shortened, starts:
 
 ```text
-sequences/power_board.yaml: steps.0.limit: Extra inputs are not permitted
-  Fix: remove `limit:` (or fix its spelling); a test step takes: `name`, `test`, `limits`, ...
+sequences/power_board.yaml: steps.rail.limit: Extra inputs are not permitted
+  Fix: did you mean 'limits'? remove `limit:` (or fix its spelling); a test step takes: `name`, ...
 ```
 
 `testerkit validate` checks the files without a run.

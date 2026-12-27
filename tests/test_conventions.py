@@ -357,6 +357,71 @@ def test_inflight_schemas_carry_materialized_data_columns():
         )
 
 
+# What a column of the saved run data can describe. A column starts with one of these
+# (docs/_internal/naming.md, Y66 and Y80).
+_COLUMN_PREFIXES = (
+    "record",
+    "session",
+    "run",
+    "site",
+    "step",
+    "vector",
+    "operator",
+    "uut",
+    "part",
+    "station",
+    "machine",
+    "config",
+    "fixture",
+    "sequence",
+    "profile",
+    "project",
+    "git",
+    "python",
+    "testerkit",
+    "env",
+)
+_COLUMNS_WITHOUT_PREFIX = {
+    "test_phase": "`phase` alone is already a measurement function (Y35)",
+    "inputs": "a list; its entries hold the fields (Y52, Y53)",
+    "outputs": "a list; its entries hold the fields (Y52, Y53)",
+    "measurements": "a list; its entries hold the fields (Y52)",
+    "instruments": "a list; its entries hold the fields (Y52)",
+}
+
+
+def _columns_that_break_the_prefix_rule(columns: list[str]) -> list[str]:
+    prefixes = tuple(f"{prefix}_" for prefix in _COLUMN_PREFIXES)
+    return [
+        column
+        for column in columns
+        if not column.startswith(prefixes) and column not in _COLUMNS_WITHOUT_PREFIX
+    ]
+
+
+def test_saved_run_columns_start_with_the_thing_they_describe():
+    """Every column of the saved run data follows the prefix rule (Y279)."""
+    from testerkit.data.schemas import RUN_ROW_SCHEMA
+
+    wrong = _columns_that_break_the_prefix_rule(RUN_ROW_SCHEMA.names)
+    assert not wrong, (
+        f"These columns of the saved run data don't start with the thing they describe: {wrong}. "
+        "Rename them as docs/_internal/naming.md says. A new prefix or exception needs a "
+        "decision by the owner."
+    )
+    gone = sorted(set(_COLUMNS_WITHOUT_PREFIX) - set(RUN_ROW_SCHEMA.names))
+    assert not gone, f"Exceptions for columns that no longer exist: {gone}. Remove them."
+
+
+def test_the_column_prefix_check_flags_a_wrong_column():
+    columns = ["uut_serial_number", "test_phase", "serial_number", "phase", "test_station"]
+    assert _columns_that_break_the_prefix_rule(columns) == [
+        "serial_number",
+        "phase",
+        "test_station",
+    ]
+
+
 _SCAFFOLD_RUNNERS = re.compile(r"\binit_project\(|which\(\"testerkit\"\)")
 _RUNS_TESTERKIT = re.compile(r"subprocess\.run|sys\.executable")
 
@@ -519,7 +584,9 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "sbom.py": "reads one run file by path",
     "pytest_plugin/run_records.py": "lists the machine lock directory's run records, not data",
     "data/_session_members.py": "lists the sessions' member lock files, not data",
+    "editing.py": "stamps the project's config and code files; skips the data folder",
     "execution/role_clashes.py": "finds the project's conftest.py files; skips the data folder",
+    "execution/test_source.py": "lists the installed source files that define fixtures, not data",
     "execution/dead_output.py": "lists this process's open file descriptors, not data",
     # Forwarder: reads the window of recent date folders (looked up by name from a
     # per-store watermark); the first pass, with no watermark, reconciles once.
@@ -531,8 +598,10 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "benchmark/runner.py": "benchmark storage footprint",
     # Not data folders: configuration, documentation, skills, dashboards, locks.
     "store.py": "YAML configuration folders",
+    "utils/pending.py": "YAML configuration folders, with unsaved changes over them",
     "init.py": "project scaffolding",
     "execution/profile_steps.py": "test source files, read to match profile keys",
+    "ui/pages/sequences/library.py": "test source files, listed for what a sequence can add",
     "cli/validate.py": "YAML sequences",
     "cli/docs_cmd.py": "shipped docs",
     "cli/setup_cmd.py": "shipped skills",

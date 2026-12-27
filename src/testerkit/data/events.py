@@ -120,24 +120,39 @@ class EventBase(BaseModel):
     # reads back as no value). Free-form fields are handled by testerkit.data._event_json.
     model_config = ConfigDict(ser_json_inf_nan="strings")
 
-    id: UUID = Field(default_factory=uuid4)
-    occurred_at: datetime = Field(default_factory=_utcnow)
-    received_at: datetime | None = None  # Set by EventLog.emit()
-    session_id: UUID = Field(default_factory=uuid4)
-    run_id: UUID | None = None
+    id: UUID = Field(default_factory=uuid4, description="Id of the event.")
+    occurred_at: datetime = Field(default_factory=_utcnow, description="When it happened, in UTC.")
+    received_at: datetime | None = Field(
+        default=None, description="When the event was saved, in UTC."
+    )
+    session_id: UUID = Field(
+        default_factory=uuid4, description="Id of the session that the event belongs to."
+    )
+    run_id: UUID | None = Field(
+        default=None,
+        description="Id of the run that the event belongs to; empty for an event outside a run.",
+    )
     # ``True`` for events the spine itself derives (the reaper's synthetic closes,
     # a materializer's ``RunMaterialized``) vs. a producer observation. The
     # terminal fence rejects post-seal PRODUCER writes (revival) but lets derived
     # completions through — so a run's async ``RunMaterialized`` still lands after
     # its session has sealed. Producers never set it.
-    derived: bool = False
+    derived: bool = Field(
+        default=False,
+        description=(
+            "True for an event that TesterKit added afterwards, such as the end of a "
+            "session whose program died."
+        ),
+    )
     # ``True`` for events arriving via the replication path — already fenced at
     # their source daemon and re-ingested here (re-ingest / replay after outage).
     # The terminal fence exempts them for the same reason as ``derived``: both are
     # trusted, non-producer origin, not post-seal revival. Stamped by the
     # replication ingest primitive (GH-65); local producers never set it. JSON-only
     # (no typed column) so the events DDL / projection fingerprint is unchanged.
-    replicated: bool = False
+    replicated: bool = Field(
+        default=False, description="True for an event that was copied from another computer."
+    )
 
     def typed_payload_values(self) -> dict[str, str | None]:
         """Return promoted column values for this event as ``{col: str | None}``.
@@ -175,13 +190,23 @@ class SessionStarted(EventBase):
     """
 
     event_type: Literal["session.started"] = "session.started"
-    session_type: str = "test_run"
+    session_type: str = Field(
+        default="test_run",
+        description=(
+            "What opened the session: `test_run` for a run, `interactive` for a "
+            "connection from a script."
+        ),
+    )
 
     # Station — id is None for bringup tier (no station YAML loaded)
-    station_definition: str | None = None
-    station_name: str | None = None
-    station_location: str | None = None
-    station_hostname: str | None = None
+    station_definition: str | None = Field(
+        default=None, description="Station definition of the session; empty without a station file."
+    )
+    station_name: str | None = Field(default=None, description="Name of the station.")
+    station_location: str | None = Field(default=None, description="Where the station is.")
+    station_hostname: str | None = Field(
+        default=None, description="Network name of the station's computer."
+    )
 
     # Machine — a random uuid4 identifying the physical controller (one per
     # machine, shared across every project on it), sourced from
@@ -192,30 +217,55 @@ class SessionStarted(EventBase):
     # executing), so ``RunStarted.machine_id`` and the denormalized
     # ``channels``/``files`` columns all trace back to this event rather than
     # to run-level stamping.
-    machine_id: str | None = None
+    machine_id: str | None = Field(
+        default=None, description="Random id of the computer, the same for all its projects."
+    )
 
     # Process
-    pid: int | None = None
-    client: str = Field(default_factory=_detect_client)
+    pid: int | None = Field(default=None, description="Process number of the program.")
+    client: str = Field(
+        default_factory=_detect_client, description="Program that opened the session."
+    )
 
     # Operator
-    operator_id: str | None = None
-    operator_name: str | None = None
+    operator_id: str | None = Field(
+        default=None, description="Who ran the test, such as a login name or badge number."
+    )
+    operator_name: str | None = Field(default=None, description="Name of the operator.")
 
     # Fixture & site
-    fixture_definition: str | None = None
-    site_count: int = 1
-    site_names: list[str | None] = Field(default_factory=list)
+    fixture_definition: str | None = Field(
+        default=None, description="Fixture definition of the session."
+    )
+    site_count: int = Field(
+        default=1, description="Number of sites that are tested at the same time."
+    )
+    site_names: list[str | None] = Field(
+        default_factory=list, description="Names of the sites, in order."
+    )
 
     # The will — the owner's liveness policy, read by the reaper off this event
     # (never config). ``process_uuid`` pairs with pid + station_hostname as the
     # producer identity (disambiguates a recycled pid). ``idle_lease_seconds`` /
     # ``abandon_grace_seconds`` / ``abandon_reason`` are resolved producer-side
     # from ``SessionOptions`` and stamped here at open.
-    process_uuid: str | None = None
-    idle_lease_seconds: float | None = None
-    abandon_grace_seconds: float | None = None
-    abandon_reason: str | None = None
+    process_uuid: str | None = Field(
+        default=None,
+        description=(
+            "Random id of the process, because an operating system uses process numbers again."
+        ),
+    )
+    idle_lease_seconds: float | None = Field(
+        default=None,
+        description="Seconds without a sign of life after which the session counts as lost.",
+    )
+    abandon_grace_seconds: float | None = Field(
+        default=None, description="Further seconds before a lost session is closed."
+    )
+    abandon_reason: str | None = Field(
+        default=None,
+        description="Reason that is saved when the session is closed because it was lost.",
+    )
 
     @model_validator(mode="after")
     def _reject_run_id(self) -> SessionStarted:
@@ -290,7 +340,9 @@ class SessionEnded(EventBase):
     """
 
     event_type: Literal["session.ended"] = "session.ended"
-    reason: str | None = None
+    reason: str | None = Field(
+        default=None, description="Why TesterKit closed the session; empty for a normal end."
+    )
 
     @model_validator(mode="after")
     def _reject_run_id(self) -> SessionEnded:
@@ -314,90 +366,178 @@ class RunStarted(EventBase):
     event_type: Literal["run.started"] = "run.started"
 
     # Station — id is None for bringup tier (no station YAML loaded)
-    station_definition: str | None = None
-    station_name: str | None = None
-    station_location: str | None = None
-    station_hostname: str | None = None
-    station_serial_number: str | None = None
-    station_manufacturer: str | None = None
-    station_model: str | None = None
-    site_index: int = 0
-    site_name: str | None = None
+    station_definition: str | None = Field(
+        default=None,
+        description="Station definition that the run used; empty without a station file.",
+    )
+    station_name: str | None = Field(default=None, description="Name of the station.")
+    station_location: str | None = Field(default=None, description="Where the station is.")
+    station_hostname: str | None = Field(
+        default=None, description="Network name of the station's computer."
+    )
+    station_serial_number: str | None = Field(
+        default=None, description="Serial number of the station."
+    )
+    station_manufacturer: str | None = Field(
+        default=None, description="Manufacturer of the station."
+    )
+    station_model: str | None = Field(default=None, description="Model of the station.")
+    site_index: int = Field(default=0, description="Number of the site, counted from 0.")
+    site_name: str | None = Field(
+        default=None, description="Name of the site, if the fixture gives one."
+    )
 
     # Station local time at the run's start. The offset is minutes EAST of UTC (local = UTC +
     # offset; Los Angeles in summer is -420, Nepal +345) and decides the run's summary day;
     # the IANA name is a label only. Both None when not recorded (the run counts on its UTC
     # day). Run-scoped: a session with no run has no day.
-    station_utc_offset_minutes: int | None = Field(default=None, ge=-720, le=840)
-    station_timezone: str | None = None
+    station_utc_offset_minutes: int | None = Field(
+        default=None,
+        ge=-720,
+        le=840,
+        description=(
+            "Local time of the station at the start of the run, in minutes ahead of UTC; "
+            "negative west of it."
+        ),
+    )
+    station_timezone: str | None = Field(
+        default=None, description="Name of the station's time zone, such as `America/Los_Angeles`."
+    )
 
     # Machine — a random uuid4 identifying the physical controller (one per
     # machine, shared across every project on it), sourced from
     # ``get_or_create_machine_id()``. Distinct from ``station_definition`` (the
     # config-assigned test-station identity) and from the OS/systemd
     # machine-id.
-    machine_id: str | None = None
+    machine_id: str | None = Field(
+        default=None, description="Random id of the computer, the same for all its projects."
+    )
 
-    # SHA-256 of the run's config manifest (the config sections the run used). ``None`` when
-    # no manifest was written. Run-scoped.
-    config_hash: str | None = None
+    config_hash: str | None = Field(
+        default=None,
+        description=(
+            "Checksum of the configuration that the run used; two runs with the same one "
+            "had the same configuration."
+        ),
+    )
 
     # Process
-    pid: int | None = None
-    client: str = Field(default_factory=_detect_client)
+    pid: int | None = Field(default=None, description="Process number of the program.")
+    client: str = Field(default_factory=_detect_client, description="Program that started the run.")
 
     # UUT
-    uut_serial_number: str = ""
-    uut_part_number: str | None = None
-    uut_revision: str | None = None
-    uut_lot_number: str | None = None
-    uut_identity_source: str | None = None
+    uut_serial_number: str = Field(default="", description="Serial number of the unit.")
+    uut_part_number: str | None = Field(default=None, description="Part number of the unit.")
+    uut_revision: str | None = Field(default=None, description="Revision of the unit.")
+    uut_lot_number: str | None = Field(default=None, description="Lot number of the unit.")
+    uut_identity_source: str | None = Field(
+        default=None,
+        description=(
+            "Where the serial number and part number came from: `reported` by the unit, "
+            "`entered` by a person or `config`."
+        ),
+    )
 
     # Part
-    part_definition: str | None = None
-    part_name: str | None = None
-    part_revision: str | None = None
+    part_definition: str | None = Field(
+        default=None,
+        description=(
+            "Part definition that the run used: its file name in `parts/` without `.yaml`."
+        ),
+    )
+    part_name: str | None = Field(default=None, description="Name of the part.")
+    part_revision: str | None = Field(default=None, description="Revision in the part's file.")
 
     # Operator
-    operator_id: str | None = None
-    operator_name: str | None = None
+    operator_id: str | None = Field(
+        default=None, description="Who ran the test, such as a login name or badge number."
+    )
+    operator_name: str | None = Field(default=None, description="Name of the operator.")
 
     # Test context
-    fixture_definition: str | None = None
-    fixture_serial_number: str | None = None
-    fixture_manufacturer: str | None = None
-    fixture_model: str | None = None
-    test_phase: str | None = None
-    sequence_id: str | None = None
-    profile_id: str | None = None
-    project_name: str | None = None
-    git_commit: str | None = None
-    git_branch: str | None = None
-    git_remote: str | None = None
+    fixture_definition: str | None = Field(
+        default=None,
+        description=(
+            "Fixture definition that the run used: its file name in `fixtures/` without `.yaml`."
+        ),
+    )
+    fixture_serial_number: str | None = Field(
+        default=None, description="Serial number of the fixture."
+    )
+    fixture_manufacturer: str | None = Field(
+        default=None, description="Manufacturer of the fixture."
+    )
+    fixture_model: str | None = Field(default=None, description="Model of the fixture.")
+    test_phase: str | None = Field(
+        default=None, description="Phase of the run, such as `development` or `production`."
+    )
+    sequence_id: str | None = Field(
+        default=None, description="Sequence that the run used; empty without one."
+    )
+    profile_id: str | None = Field(
+        default=None, description="Profile that the run used; empty without one."
+    )
+    project_name: str | None = Field(default=None, description="Name of the project.")
+    git_commit: str | None = Field(
+        default=None,
+        description=(
+            "Git commit of the project; `-dirty` at the end means that files had changes "
+            "that were not committed."
+        ),
+    )
+    git_branch: str | None = Field(default=None, description="Git branch of the project.")
+    git_remote: str | None = Field(
+        default=None, description="Address of the project's git repository."
+    )
 
     # Environment snapshot (small — python/testerkit versions + fingerprint)
-    environment_json: str | None = None
+    environment_json: str | None = Field(
+        default=None,
+        description=(
+            "Versions of Python and TesterKit and the checksum of the installed packages, as JSON."
+        ),
+    )
 
 
 class RunEnded(EventBase):
     """Emitted at the end of a test run."""
 
     event_type: Literal["run.ended"] = "run.ended"
-    outcome: str | None = None
-    # Why the run ended abnormally (operator Stop, Ctrl-C, a crash outside any step); NULL
-    # for a run that ended normally.
-    message: str | None = None
+    outcome: str | None = Field(default=None, description="Result of the run.")
+    message: str | None = Field(
+        default=None, description="Why the run ended early; empty for a normal end."
+    )
     # The run's own recorded values, shaped like ``StepEnded``'s: inputs and outputs by name,
     # with optional unit / pin per name. They fill the run row's ``inputs`` / ``outputs``.
-    inputs: dict[str, Any] = Field(default_factory=dict)
-    outputs: dict[str, Any] = Field(default_factory=dict)
-    input_units: dict[str, str] = Field(default_factory=dict)
-    output_units: dict[str, str] = Field(default_factory=dict)
-    output_pins: dict[str, str] = Field(default_factory=dict)
-    # How each value was captured (``operator``, ``stand_in``, ``code``); a name not listed
-    # here was written by code.
-    input_source_methods: dict[str, str] = Field(default_factory=dict)
-    output_source_methods: dict[str, str] = Field(default_factory=dict)
+    inputs: dict[str, Any] = Field(
+        default_factory=dict, description="Inputs of the run as a whole, by name."
+    )
+    outputs: dict[str, Any] = Field(
+        default_factory=dict, description="Outputs of the run as a whole, by name."
+    )
+    input_units: dict[str, str] = Field(
+        default_factory=dict, description="Units of the inputs, by name."
+    )
+    output_units: dict[str, str] = Field(
+        default_factory=dict, description="Units of the outputs, by name."
+    )
+    output_pins: dict[str, str] = Field(
+        default_factory=dict, description="Pins of the unit where the outputs were read, by name."
+    )
+    input_source_methods: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "How each input was recorded, by name: `operator` for an answer, `stand_in` "
+            "for one that TesterKit gave; code wrote those that are not listed."
+        ),
+    )
+    output_source_methods: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "How each output was recorded, by name: `operator` for an answer, `stand_in` "
+            "for one that TesterKit gave; code wrote those that are not listed."
+        ),
+    )
 
 
 class RunMaterialized(EventBase):
@@ -426,10 +566,16 @@ class RunMaterialized(EventBase):
     """
 
     event_type: Literal["run.materialized"] = "run.materialized"
-    materializer: str
-    destination: str
-    materialized_at: datetime = Field(default_factory=_utcnow)
-    row_counts: dict[str, int] | None = None
+    materializer: str = Field(
+        description="Format of the run's file, `parquet`, or why no file was written."
+    )
+    destination: str = Field(description="Where the run's file is; empty when none was written.")
+    materialized_at: datetime = Field(
+        default_factory=_utcnow, description="When the run's file was written, in UTC."
+    )
+    row_counts: dict[str, int] | None = Field(
+        default=None, description="Number of rows in the file, by kind of record; not filled today."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -441,34 +587,40 @@ class SiteStarted(EventBase):
     """Emitted when a UUT site begins execution."""
 
     event_type: Literal["site.started"] = "site.started"
-    site_index: int
-    site_name: str | None = None
-    uut_serial_number: str
+    site_index: int = Field(description="Number of the site, counted from 0.")
+    site_name: str | None = Field(
+        default=None, description="Name of the site, if the fixture gives one."
+    )
+    uut_serial_number: str = Field(description="Serial number of the unit.")
 
 
 class SiteCompleted(EventBase):
     """Emitted when a UUT site finishes execution."""
 
     event_type: Literal["site.completed"] = "site.completed"
-    site_index: int
-    site_name: str | None = None
-    outcome: str  # "passed", "failed", "errored", etc — see Outcome
-    error_message: str | None = None
+    site_index: int = Field(description="Number of the site, counted from 0.")
+    site_name: str | None = Field(
+        default=None, description="Name of the site, if the fixture gives one."
+    )
+    outcome: str = Field(description="Result of the site's run.")
+    error_message: str | None = Field(
+        default=None, description="Why the site ended without a normal result."
+    )
 
 
 class SyncArrived(EventBase):
     """Nothing emits this any more; it exists only to read older event logs."""
 
     event_type: Literal["sync.arrived"] = "sync.arrived"
-    site_index: int
-    name: str  # Sync point name (e.g., "thermal_soak")
+    site_index: int = Field(description="Number of the site, counted from 0.")
+    name: str = Field(description="Name of the point where the sites waited for each other.")
 
 
 class SyncRelease(EventBase):
     """Nothing emits this any more; it exists only to read older event logs."""
 
     event_type: Literal["sync.release"] = "sync.release"
-    name: str  # Sync point name
+    name: str = Field(description="Name of the point where the sites waited for each other.")
 
 
 # ---------------------------------------------------------------------------
@@ -481,60 +633,90 @@ class InstrumentConnected(EventBase):
 
     event_type: Literal["fixture.instrument_connected"] = "fixture.instrument_connected"
 
-    role: str
-    definition: str | None = None
-    driver: str | None = None
-    resource_name: str
-    protocol: str = "visa"
-    manufacturer: str | None = None
-    model: str | None = None
-    serial_number: str | None = None
-    firmware: str | None = None
-    cal_due: str | None = None
-    cal_last: str | None = None
-    cal_certificate: str | None = None
-    cal_lab: str | None = None
-    # Where the identity / calibration date came from: the driver ("reported"), the
-    # station role's pin or an asset record ("config"), or nowhere ("none").
-    identity_source: Literal["reported", "config", "none"] | None = None
-    cal_source: Literal["reported", "config", "none"] | None = None
-    mocked: bool = False
-    # False on the run-start emission (declared from the station); True on the
-    # pool's real connect.
-    connected: bool = False
+    role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
+    definition: str | None = Field(default=None, description="Instrument definition of the role.")
+    driver: str | None = Field(default=None, description="Import path of the driver.")
+    resource_name: str = Field(description="Address of the instrument.")
+    protocol: str = Field(
+        default="visa", description="How the instrument is connected, such as `visa` or `serial`."
+    )
+    manufacturer: str | None = Field(default=None, description="Manufacturer of the instrument.")
+    model: str | None = Field(default=None, description="Model of the instrument.")
+    serial_number: str | None = Field(default=None, description="Serial number of the instrument.")
+    firmware: str | None = Field(default=None, description="Firmware version of the instrument.")
+    cal_due: str | None = Field(default=None, description="Date on which the calibration expires.")
+    cal_last: str | None = Field(default=None, description="Date of the last calibration.")
+    cal_certificate: str | None = Field(
+        default=None, description="Number or name of the calibration certificate."
+    )
+    cal_lab: str | None = Field(default=None, description="Laboratory that did the calibration.")
+    identity_source: Literal["reported", "config", "none"] | None = Field(
+        default=None,
+        description=(
+            "Where the serial number came from: `reported` by the instrument, `config` or `none`."
+        ),
+    )
+    cal_source: Literal["reported", "config", "none"] | None = Field(
+        default=None,
+        description=(
+            "Where the calibration date came from: `reported` by the instrument, `config` "
+            "or `none`."
+        ),
+    )
+    mocked: bool = Field(
+        default=False, description="True when a mock was used in place of the instrument."
+    )
+    connected: bool = Field(
+        default=False,
+        description=(
+            "True after the instrument was connected; false for the entry at the start of the run."
+        ),
+    )
 
 
 class IdentityVerified(EventBase):
     event_type: Literal["fixture.identity_verified"] = "fixture.identity_verified"
-    role: str
-    expected: dict[str, Any] = Field(default_factory=dict)
-    actual: dict[str, Any] = Field(default_factory=dict)
-    matches: bool = True
-    mismatches: list[str] = Field(default_factory=list)
+    role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
+    expected: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Manufacturer, model and serial number that were expected.",
+    )
+    actual: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Manufacturer, model and serial number that the instrument reported.",
+    )
+    matches: bool = Field(default=True, description="True when the instrument is the expected one.")
+    mismatches: list[str] = Field(
+        default_factory=list, description="What differs, one text for each difference."
+    )
 
 
 class CalibrationWarning(EventBase):
     event_type: Literal["fixture.calibration_warning"] = "fixture.calibration_warning"
-    role: str
-    definition: str | None = None
-    serial_number: str | None = None
-    days_until_due: int | None = None
-    message: str = ""
+    role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
+    definition: str | None = Field(default=None, description="Instrument definition of the role.")
+    serial_number: str | None = Field(default=None, description="Serial number of the instrument.")
+    days_until_due: int | None = Field(
+        default=None, description="Days until the calibration expires; negative after it."
+    )
+    message: str = Field(default="", description="Text of the warning.")
 
 
 class UutScanned(EventBase):
     event_type: Literal["fixture.uut_scanned"] = "fixture.uut_scanned"
-    uut_serial_number: str
-    scan_source: str | None = None
+    uut_serial_number: str = Field(description="Serial number of the unit.")
+    scan_source: str | None = Field(
+        default=None, description="Where the serial number was scanned."
+    )
 
 
 class InstrumentDisconnected(EventBase):
     """Emitted when an instrument is disconnected during teardown."""
 
     event_type: Literal["fixture.instrument_disconnected"] = "fixture.instrument_disconnected"
-    role: str
-    definition: str | None = None
-    serial_number: str | None = None
+    role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
+    definition: str | None = Field(default=None, description="Instrument definition of the role.")
+    serial_number: str | None = Field(default=None, description="Serial number of the instrument.")
 
 
 # ---------------------------------------------------------------------------
@@ -544,10 +726,15 @@ class InstrumentDisconnected(EventBase):
 
 class StepStarted(EventBase):
     event_type: Literal["test.step_started"] = "test.step_started"
-    step_name: str
-    step_index: int
-    step_path: str = ""
-    description: str | None = None
+    step_name: str = Field(description="Name of the step.")
+    step_index: int = Field(description="Position of the step in the run, counted from 0.")
+    step_path: str = Field(
+        default="",
+        description=(
+            "Path of the step: the names of the steps around it and its own, joined with `/`."
+        ),
+    )
+    description: str | None = Field(default=None, description="Description of the step.")
 
     # A step has NO own vector_index — canonically NULL, matching the at-rest
     # step row. The ENCLOSING sweep condition (the class-level vector this step
@@ -555,23 +742,42 @@ class StepStarted(EventBase):
     # the enclosing condition's commanded parameters. (A step's own sweep points
     # are separate ``VectorStarted`` events, which DO carry their own
     # ``vector_index`` 0..N.)
-    vector_index: int | None = None
-    # The vector_index of the outer (class-level) vector this step runs
-    # inside; NULL when the step is not nested under a sweep.
-    vector_outer_index: int | None = None
+    vector_index: int | None = Field(
+        default=None, description="Always empty: a step has no number of its own."
+    )
+    vector_outer_index: int | None = Field(
+        default=None,
+        description=(
+            "Number of the enclosing step's vector, when that step is repeated with several values."
+        ),
+    )
     # 0-based retry of this execution. 0 for first run, N for the Nth retry.
     # Meaningful for the Mode-1 fused step-execution≡vector boundary (parametrize
     # item rerun, or class-container re-execution).
-    retry: int = 0
-    inputs: dict[str, Any] = Field(default_factory=dict)
-    # Optional engineering unit per input name (``{"vin": "V"}``) — rides into
-    # the IO entry's ``unit`` field → the EAV ``unit`` column.
-    input_units: dict[str, str] = Field(default_factory=dict)
+    retry: int = Field(
+        default=0, description="Attempt of the step: 0 for the first one, 1 for the first retry."
+    )
+    inputs: dict[str, Any] = Field(
+        default_factory=dict, description="Conditions under which the step runs, by name."
+    )
+    input_units: dict[str, str] = Field(
+        default_factory=dict, description="Units of the inputs, by name."
+    )
 
-    step_type: str | None = None
-    # "setup", "steps" or "cleanup": the list of its sequence the step sat in; None outside one.
-    step_section: str | None = None
-    step_target: str | None = None
+    step_type: str | None = Field(
+        default=None, description="Kind of step: `test`, `action`, `prompt` or `sequence`."
+    )
+    step_section: str | None = Field(
+        default=None,
+        description=(
+            "Part of the sequence that the step belongs to: `setup`, `main` (the `steps` "
+            "list) or `cleanup`; empty without a sequence."
+        ),
+    )
+    step_target: str | None = Field(
+        default=None,
+        description="What the step runs: a test function, a sequence or the text of a prompt.",
+    )
 
 
 class MeasurementRecorded(EventBase):
@@ -585,43 +791,85 @@ class MeasurementRecorded(EventBase):
     event_type: Literal["test.measurement"] = "test.measurement"
 
     # Step/vector context
-    step_name: str
-    step_index: int
-    step_path: str = ""
+    step_name: str = Field(description="Name of the step.")
+    step_index: int = Field(description="Position of the step in the run, counted from 0.")
+    step_path: str = Field(
+        default="",
+        description=(
+            "Path of the step: the names of the steps around it and its own, joined with `/`."
+        ),
+    )
     # NULL ⟺ an ambient / step-scope measurement (no owning condition point);
     # 0..N ⟺ the owning vector's index. The enclosing outer condition rides
     # ``vector_outer_index``. Defaults to None (ambient) — a measurement with no
     # known vector is step-scope, NOT a fake vector 0; defaulting to 0 would let
     # an un-stamped ambient measurement collide with the in-body loop's real
     # vector 0. The live path (``run_scope.log_measurement``) sets it explicitly.
-    vector_index: int | None = None
-    vector_outer_index: int | None = None
-    step_retry: int = 0  # outer item-attempt axis (de-fuse identity)
-    retry: int = 0  # inner vector retry — 0 for first execution, N for Nth
+    vector_index: int | None = Field(
+        default=None,
+        description=(
+            "Number of the vector within the step, counted from 0; empty for a "
+            "measurement outside a vector."
+        ),
+    )
+    vector_outer_index: int | None = Field(
+        default=None,
+        description=(
+            "Number of the enclosing step's vector, when that step is repeated with several values."
+        ),
+    )
+    step_retry: int = Field(
+        default=0, description="Attempt of the step: 0 for the first one, 1 for the first retry."
+    )
+    retry: int = Field(
+        default=0, description="Attempt of the vector: 0 for the first one, 1 for the first retry."
+    )
 
     # Measurement fields
-    measurement_name: str
-    measurement_timestamp: datetime | None = None
-    value: float | None = None
-    unit: str | None = None
-    outcome: str | None = None
-    limit_low: float | None = None
-    limit_high: float | None = None
-    limit_nominal: float | None = None
-    limit_comparator: str | None = None
-    characteristic: str | None = None
-    spec_ref: str | None = None
+    measurement_name: str = Field(description="Name of the measurement.")
+    measurement_timestamp: datetime | None = Field(
+        default=None, description="When the value was read, in UTC."
+    )
+    value: float | None = Field(default=None, description="Value that was read.")
+    unit: str | None = Field(default=None, description="Unit of the value.")
+    outcome: str | None = Field(
+        default=None,
+        description="Result of the measurement; `done` means that no limit was checked.",
+    )
+    limit_low: float | None = Field(default=None, description="Lowest value that passes.")
+    limit_high: float | None = Field(default=None, description="Highest value that passes.")
+    limit_nominal: float | None = Field(default=None, description="Expected value.")
+    limit_comparator: str | None = Field(
+        default=None, description="How the value is compared with the limit, such as `GELE`."
+    )
+    characteristic: str | None = Field(
+        default=None, description="Characteristic of the part that was measured."
+    )
+    spec_ref: str | None = Field(
+        default=None, description="Where the limit stands in the specification."
+    )
 
     # Signal path
-    uut_pin: str | None = None
-    fixture_connection: str | None = None
-    instrument_role: str | None = None
-    instrument_channel: str | None = None
+    uut_pin: str | None = Field(
+        default=None, description="Pin of the unit where the value was read."
+    )
+    fixture_connection: str | None = Field(
+        default=None, description="Connection of the fixture that was used."
+    )
+    instrument_role: str | None = Field(
+        default=None, description="Role of the instrument on the station, such as `dmm`."
+    )
+    instrument_channel: str | None = Field(default=None, description="Channel of the instrument.")
 
     # Carried by in-flight events (live daemon path). At rest, parquet
     # reconstruction reads conditions from the enclosing vector record.
-    inputs: dict[str, Any] = Field(default_factory=dict)
-    outputs: dict[str, Any] = Field(default_factory=dict)
+    inputs: dict[str, Any] = Field(
+        default_factory=dict, description="Conditions under which the value was read, by name."
+    )
+    outputs: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Values that the test had recorded without judging them, by name.",
+    )
 
 
 class Observation(EventBase):
@@ -642,61 +890,134 @@ class Observation(EventBase):
     # defaults to None (ambient / step-scope) — an observation with no owning
     # condition point must not default to a fake vector 0 (it would key into
     # ``obs_by_key`` at vector 0 and collide with the loop's real vector 0).
-    step_name: str = ""
-    step_index: int = 0
-    step_path: str = ""
-    vector_index: int | None = None
-    retry: int = 0
+    step_name: str = Field(default="", description="Name of the step.")
+    step_index: int = Field(
+        default=0, description="Position of the step in the run, counted from 0."
+    )
+    step_path: str = Field(
+        default="",
+        description=(
+            "Path of the step: the names of the steps around it and its own, joined with `/`."
+        ),
+    )
+    vector_index: int | None = Field(
+        default=None,
+        description=(
+            "Number of the vector within the step, counted from 0; empty for an output "
+            "outside a vector."
+        ),
+    )
+    retry: int = Field(
+        default=0, description="Attempt: 0 for the first one, 1 for the first retry."
+    )
 
     # Observation
-    name: str
-    value: Any = None
-    unit: str | None = None
-    uut_pin: str | None = None
-    # How the value was captured (``operator``, ``stand_in``); NULL = written by code.
-    source_method: str | None = None
-    # ``"run"`` for a value written with ``level="run"``: it belongs to the run record, not to
-    # the step it was emitted from (whose path the event still carries).
-    level: Literal["run"] | None = None
+    name: str = Field(description="Name of the output.")
+    value: Any = Field(default=None, description="Value of the output.")
+    unit: str | None = Field(default=None, description="Unit of the value.")
+    uut_pin: str | None = Field(
+        default=None, description="Pin of the unit where the value was read."
+    )
+    source_method: str | None = Field(
+        default=None,
+        description=(
+            "How the value was recorded: `operator` for an answer, `stand_in` for one "
+            "that TesterKit gave; empty when code wrote it."
+        ),
+    )
+    level: Literal["run"] | None = Field(
+        default=None,
+        description="`run` for an output of the run as a whole; empty for one of the step.",
+    )
 
 
 class StepEnded(EventBase):
     event_type: Literal["test.step_ended"] = "test.step_ended"
-    step_name: str
-    step_index: int
-    step_path: str = ""
+    step_name: str = Field(description="Name of the step.")
+    step_index: int = Field(description="Position of the step in the run, counted from 0.")
+    step_path: str = Field(
+        default="",
+        description=(
+            "Path of the step: the names of the steps around it and its own, joined with `/`."
+        ),
+    )
     # ``None`` is a valid value: a step that opened but never recorded
     # a measurement (and never had an outcome cascaded into it) ends
     # with no outcome stamped. The unified parquet preserves that signal —
     # measurement rows, by construction, only exist for steps that recorded
     # measurements; step-summary rows fill the gap.
-    outcome: str | None = None
-    # Any explicitly stated reason the step ended as it did (skip reason, error text,
-    # termination cause, ``fail("…")`` text); NULL when none was stated.
-    message: str | None = None
+    outcome: str | None = Field(
+        default=None, description="Result of the step; empty when the step recorded none."
+    )
+    message: str | None = Field(
+        default=None,
+        description=(
+            "Reason for the result, such as the text of an error; empty when there is none."
+        ),
+    )
 
     # A step has NO own vector_index — canonically NULL (see StepStarted). The
     # enclosing sweep condition lives in ``vector_outer_index``. ``outputs``
     # carries step-level observations not tied to a specific measurement.
-    vector_index: int | None = None
-    vector_outer_index: int | None = None
+    vector_index: int | None = Field(
+        default=None, description="Always empty: a step has no number of its own."
+    )
+    vector_outer_index: int | None = Field(
+        default=None,
+        description=(
+            "Number of the enclosing step's vector, when that step is repeated with several values."
+        ),
+    )
     # 0-based retry of this execution (Mode-1 fused boundary). Companion to
     # ``StepStarted.retry``.
-    retry: int = 0
-    inputs: dict[str, Any] = Field(default_factory=dict)
-    outputs: dict[str, Any] = Field(default_factory=dict)
-    # Optional engineering unit / pin per input / output name → the IO entry fields.
-    input_units: dict[str, str] = Field(default_factory=dict)
-    output_units: dict[str, str] = Field(default_factory=dict)
-    output_pins: dict[str, str] = Field(default_factory=dict)
-    # How each value was captured; a name not listed was written by code.
-    input_source_methods: dict[str, str] = Field(default_factory=dict)
-    output_source_methods: dict[str, str] = Field(default_factory=dict)
+    retry: int = Field(
+        default=0, description="Attempt of the step: 0 for the first one, 1 for the first retry."
+    )
+    inputs: dict[str, Any] = Field(
+        default_factory=dict, description="Conditions under which the step ran, by name."
+    )
+    outputs: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Values that the test recorded without judging them, by name.",
+    )
+    input_units: dict[str, str] = Field(
+        default_factory=dict, description="Units of the inputs, by name."
+    )
+    output_units: dict[str, str] = Field(
+        default_factory=dict, description="Units of the outputs, by name."
+    )
+    output_pins: dict[str, str] = Field(
+        default_factory=dict, description="Pins of the unit where the outputs were read, by name."
+    )
+    input_source_methods: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "How each input was recorded, by name: `operator` for an answer, `stand_in` "
+            "for one that TesterKit gave; code wrote those that are not listed."
+        ),
+    )
+    output_source_methods: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "How each output was recorded, by name: `operator` for an answer, `stand_in` "
+            "for one that TesterKit gave; code wrote those that are not listed."
+        ),
+    )
 
-    step_type: str | None = None
-    # "setup", "steps" or "cleanup": the list of its sequence the step sat in; None outside one.
-    step_section: str | None = None
-    step_target: str | None = None
+    step_type: str | None = Field(
+        default=None, description="Kind of step: `test`, `action`, `prompt` or `sequence`."
+    )
+    step_section: str | None = Field(
+        default=None,
+        description=(
+            "Part of the sequence that the step belongs to: `setup`, `main` (the `steps` "
+            "list) or `cleanup`; empty without a sequence."
+        ),
+    )
+    step_target: str | None = Field(
+        default=None,
+        description="What the step runs: a test function, a sequence or the text of a prompt.",
+    )
 
 
 class VectorStarted(EventBase):
@@ -713,18 +1034,39 @@ class VectorStarted(EventBase):
     """
 
     event_type: Literal["test.vector_started"] = "test.vector_started"
-    step_name: str
-    step_index: int
-    step_path: str = ""
-    vector_index: int = 0
-    # The vector_index of the outer (class-level) vector this vector's step
-    # runs inside; NULL when the step is at the top level.
-    vector_outer_index: int | None = None
-    retry: int = 0
-    step_retry: int = 0
-    inputs: dict[str, Any] = Field(default_factory=dict)
-    input_units: dict[str, str] = Field(default_factory=dict)
-    step_target: str | None = None
+    step_name: str = Field(description="Name of the step.")
+    step_index: int = Field(description="Position of the step in the run, counted from 0.")
+    step_path: str = Field(
+        default="",
+        description=(
+            "Path of the step: the names of the steps around it and its own, joined with `/`."
+        ),
+    )
+    vector_index: int = Field(
+        default=0, description="Number of the vector within the step, counted from 0."
+    )
+    vector_outer_index: int | None = Field(
+        default=None,
+        description=(
+            "Number of the enclosing step's vector, when that step is repeated with several values."
+        ),
+    )
+    retry: int = Field(
+        default=0, description="Attempt of the vector: 0 for the first one, 1 for the first retry."
+    )
+    step_retry: int = Field(
+        default=0, description="Attempt of the step: 0 for the first one, 1 for the first retry."
+    )
+    inputs: dict[str, Any] = Field(
+        default_factory=dict, description="Values of the vector, by name."
+    )
+    input_units: dict[str, str] = Field(
+        default_factory=dict, description="Units of the inputs, by name."
+    )
+    step_target: str | None = Field(
+        default=None,
+        description="What the step runs: a test function, a sequence or the text of a prompt.",
+    )
 
 
 class VectorEnded(EventBase):
@@ -733,25 +1075,70 @@ class VectorEnded(EventBase):
     """
 
     event_type: Literal["test.vector_ended"] = "test.vector_ended"
-    step_name: str
-    step_index: int
-    step_path: str = ""
-    vector_index: int = 0
-    vector_outer_index: int | None = None
-    retry: int = 0
-    step_retry: int = 0
-    outcome: str | None = None
-    # Any explicitly stated reason the vector ended as it did; NULL when none was stated.
-    message: str | None = None
-    inputs: dict[str, Any] = Field(default_factory=dict)
-    outputs: dict[str, Any] = Field(default_factory=dict)
-    input_units: dict[str, str] = Field(default_factory=dict)
-    output_units: dict[str, str] = Field(default_factory=dict)
-    output_pins: dict[str, str] = Field(default_factory=dict)
-    # How each value was captured; a name not listed was written by code.
-    input_source_methods: dict[str, str] = Field(default_factory=dict)
-    output_source_methods: dict[str, str] = Field(default_factory=dict)
-    step_target: str | None = None
+    step_name: str = Field(description="Name of the step.")
+    step_index: int = Field(description="Position of the step in the run, counted from 0.")
+    step_path: str = Field(
+        default="",
+        description=(
+            "Path of the step: the names of the steps around it and its own, joined with `/`."
+        ),
+    )
+    vector_index: int = Field(
+        default=0, description="Number of the vector within the step, counted from 0."
+    )
+    vector_outer_index: int | None = Field(
+        default=None,
+        description=(
+            "Number of the enclosing step's vector, when that step is repeated with several values."
+        ),
+    )
+    retry: int = Field(
+        default=0, description="Attempt of the vector: 0 for the first one, 1 for the first retry."
+    )
+    step_retry: int = Field(
+        default=0, description="Attempt of the step: 0 for the first one, 1 for the first retry."
+    )
+    outcome: str | None = Field(default=None, description="Result of the vector.")
+    message: str | None = Field(
+        default=None,
+        description=(
+            "Reason for the result, such as the text of an error; empty when there is none."
+        ),
+    )
+    inputs: dict[str, Any] = Field(
+        default_factory=dict, description="Values of the vector, by name."
+    )
+    outputs: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Values that the test recorded without judging them, by name.",
+    )
+    input_units: dict[str, str] = Field(
+        default_factory=dict, description="Units of the inputs, by name."
+    )
+    output_units: dict[str, str] = Field(
+        default_factory=dict, description="Units of the outputs, by name."
+    )
+    output_pins: dict[str, str] = Field(
+        default_factory=dict, description="Pins of the unit where the outputs were read, by name."
+    )
+    input_source_methods: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "How each input was recorded, by name: `operator` for an answer, `stand_in` "
+            "for one that TesterKit gave; code wrote those that are not listed."
+        ),
+    )
+    output_source_methods: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "How each output was recorded, by name: `operator` for an answer, `stand_in` "
+            "for one that TesterKit gave; code wrote those that are not listed."
+        ),
+    )
+    step_target: str | None = Field(
+        default=None,
+        description="What the step runs: a test function, a sequence or the text of a prompt.",
+    )
 
 
 class StepsDiscovered(EventBase):
@@ -770,7 +1157,12 @@ class StepsDiscovered(EventBase):
     event_type: Literal["test.steps_discovered"] = "test.steps_discovered"
     # Strings for step_target, step_path, step_type, step_section and markers; ints for
     # step_index and vector_count_planned; nested lists for the sweep definitions.
-    items: list[dict[str, JsonValue]] = Field(default_factory=list)
+    items: list[dict[str, JsonValue]] = Field(
+        default_factory=list,
+        description=(
+            "Steps that the run is going to run, in order, with their kind and number of vectors."
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -780,16 +1172,20 @@ class StepsDiscovered(EventBase):
 
 class DiagnosticWarning(EventBase):
     event_type: Literal["diagnostic.warning"] = "diagnostic.warning"
-    source: str = ""
-    message: str = ""
-    details: dict[str, Any] = Field(default_factory=dict)
+    source: str = Field(default="", description="Part of TesterKit that wrote the message.")
+    message: str = Field(default="", description="Text of the message.")
+    details: dict[str, Any] = Field(
+        default_factory=dict, description="Further information, by name."
+    )
 
 
 class DiagnosticError(EventBase):
     event_type: Literal["diagnostic.error"] = "diagnostic.error"
-    source: str = ""
-    message: str = ""
-    details: dict[str, Any] = Field(default_factory=dict)
+    source: str = Field(default="", description="Part of TesterKit that wrote the message.")
+    message: str = Field(default="", description="Text of the message.")
+    details: dict[str, Any] = Field(
+        default_factory=dict, description="Further information, by name."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -801,18 +1197,22 @@ class RouteClosed(EventBase):
     """Emitted when switch channels are closed to activate a route."""
 
     event_type: Literal["route.closed"] = "route.closed"
-    connection_name: str
-    switch_role: str
-    channels: list[str]
+    connection_name: str = Field(
+        description="Connection of the fixture that the channels belong to."
+    )
+    switch_role: str = Field(description="Role of the switch on the station.")
+    channels: list[str] = Field(description="Channels of the switch that were closed.")
 
 
 class RouteOpened(EventBase):
     """Emitted when switch channels are opened to deactivate a route."""
 
     event_type: Literal["route.opened"] = "route.opened"
-    connection_name: str
-    switch_role: str
-    channels: list[str]
+    connection_name: str = Field(
+        description="Connection of the fixture that the channels belong to."
+    )
+    switch_role: str = Field(description="Role of the switch on the station.")
+    channels: list[str] = Field(description="Channels of the switch that were opened.")
 
 
 # ---------------------------------------------------------------------------
@@ -836,17 +1236,30 @@ class ChannelStarted(EventBase):
     """
 
     event_type: Literal["channel.started"] = "channel.started"
-    channel_id: str
-    unit: str | None = None
+    channel_id: str = Field(description="Name of the channel.")
+    unit: str | None = Field(default=None, description="Unit of the samples.")
     # Instrument source fields — populated for observer.read; null otherwise.
-    instrument_role: str | None = None
-    source_method: str | None = None
-    instrument_resource_name: str | None = None
+    instrument_role: str | None = Field(
+        default=None,
+        description=(
+            "Role of the instrument that the samples come from; empty when a script wrote them."
+        ),
+    )
+    source_method: str | None = Field(
+        default=None, description="Method of the driver that read the samples."
+    )
+    instrument_resource_name: str | None = Field(
+        default=None, description="Address of the instrument."
+    )
     # Signal path of a wired port (Y169): same fields a measurement carries.
-    instrument_channel: str | None = None
-    uut_pin: str | None = None
-    # The producing site of a multi-site launch (its name, else its index); null elsewhere.
-    site: str | None = None
+    instrument_channel: str | None = Field(default=None, description="Channel of the instrument.")
+    uut_pin: str | None = Field(
+        default=None, description="Pin of the unit where the samples were read."
+    )
+    site: str | None = Field(
+        default=None,
+        description="Site that recorded the channel, by name or number; empty with one site.",
+    )
 
 
 class ChannelEnded(EventBase):
@@ -863,10 +1276,12 @@ class ChannelEnded(EventBase):
     """
 
     event_type: Literal["channel.ended"] = "channel.ended"
-    channel_id: str
-    # The producing site of a multi-site launch; null elsewhere (see ChannelStarted).
-    site: str | None = None
-    reason: str  # e.g., "session_ended" | "retention_prune"
+    channel_id: str = Field(description="Name of the channel.")
+    site: str | None = Field(
+        default=None,
+        description="Site that recorded the channel, by name or number; empty with one site.",
+    )
+    reason: str = Field(description="Why the recording ended.")
 
 
 class ChannelCheckpoint(EventBase):
@@ -884,30 +1299,36 @@ class ChannelCheckpoint(EventBase):
     """
 
     event_type: Literal["channel.checkpoint"] = "channel.checkpoint"
-    uri: str
-    sample_offset: int = 0
+    uri: str = Field(description="Address of the recording.")
+    sample_offset: int = Field(default=0, description="Number of samples that are saved so far.")
 
 
 class InstrumentSet(EventBase):
     """Emitted when a driver set method is called via proxy."""
 
     event_type: Literal["instrument.set"] = "instrument.set"
-    instrument_role: str
-    channel_id: str
-    attribute: str
-    value: Any = None
-    unit: str | None = None
-    resource_name: str = ""
+    instrument_role: str = Field(
+        description="Role of the instrument on the station, such as `dmm`."
+    )
+    channel_id: str = Field(description="Channel name under which the setting is recorded.")
+    attribute: str = Field(description="Setting that was changed.")
+    value: Any = Field(default=None, description="New value.")
+    unit: str | None = Field(default=None, description="Unit of the value.")
+    resource_name: str = Field(default="", description="Address of the instrument.")
 
 
 class InstrumentConfigure(EventBase):
     """Emitted when a driver configure method is called via proxy."""
 
     event_type: Literal["instrument.configure"] = "instrument.configure"
-    instrument_role: str
-    method: str
-    parameters: dict[str, Any] = Field(default_factory=dict)
-    resource_name: str = ""
+    instrument_role: str = Field(
+        description="Role of the instrument on the station, such as `dmm`."
+    )
+    method: str = Field(description="Method of the driver that was called.")
+    parameters: dict[str, Any] = Field(
+        default_factory=dict, description="Arguments of the call, by name."
+    )
+    resource_name: str = Field(default="", description="Address of the instrument.")
 
 
 # ---------------------------------------------------------------------------
@@ -924,21 +1345,31 @@ class InstrumentReserved(EventBase):
     """
 
     event_type: Literal["instrument.reserved"] = "instrument.reserved"
-    role: str
-    resource_name: str
-    waited_ms: float
-    step_index: int | None = None
-    step_retry: int | None = None
+    role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
+    resource_name: str = Field(description="Address of the instrument.")
+    waited_ms: float = Field(
+        description="Milliseconds that the step waited until the instrument was free."
+    )
+    step_index: int | None = Field(
+        default=None, description="Position of the step in the run, counted from 0."
+    )
+    step_retry: int | None = Field(
+        default=None, description="Attempt of the step: 0 for the first one, 1 for the first retry."
+    )
 
 
 class InstrumentReleased(EventBase):
     """Emitted by the pool when an instrument reservation is released."""
 
     event_type: Literal["instrument.released"] = "instrument.released"
-    role: str
-    resource_name: str
-    step_index: int | None = None
-    step_retry: int | None = None
+    role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
+    resource_name: str = Field(description="Address of the instrument.")
+    step_index: int | None = Field(
+        default=None, description="Position of the step in the run, counted from 0."
+    )
+    step_retry: int | None = Field(
+        default=None, description="Attempt of the step: 0 for the first one, 1 for the first retry."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -963,9 +1394,9 @@ class FileStarted(EventBase):
     """
 
     event_type: Literal["file.started"] = "file.started"
-    file_id: UUID
-    name: str = ""
-    format: str = ""
+    file_id: UUID = Field(description="Id of the file.")
+    name: str = Field(default="", description="Name of the file.")
+    format: str = Field(default="", description="Format of the file, such as `png`.")
 
 
 class FileEnded(EventBase):
@@ -978,9 +1409,9 @@ class FileEnded(EventBase):
     """
 
     event_type: Literal["file.ended"] = "file.ended"
-    file_id: UUID
-    uri: str | None = None
-    size_bytes: int | None = None
+    file_id: UUID = Field(description="Id of the file.")
+    uri: str | None = Field(default=None, description="Address of the file.")
+    size_bytes: int | None = Field(default=None, description="Size of the file in bytes.")
 
 
 class FileCheckpoint(EventBase):
@@ -998,8 +1429,8 @@ class FileCheckpoint(EventBase):
     """
 
     event_type: Literal["file.checkpoint"] = "file.checkpoint"
-    uri: str
-    byte_offset: int = 0
+    uri: str = Field(description="Address of the file.")
+    byte_offset: int = Field(default=0, description="Number of bytes that are saved so far.")
 
 
 # ---------------------------------------------------------------------------
@@ -1011,26 +1442,31 @@ class DialogOpened(EventBase):
     """Emitted when an operator dialog is shown, pausing test execution."""
 
     event_type: Literal["dialog.opened"] = "dialog.opened"
-    dialog_id: UUID
-    dialog_type: str  # "confirm", "choice", "input", "image"
-    title: str
-    message: str
-    step_name: str | None = None
-    blocking: bool = True
-    # What an answerer in another process needs to show and answer the question (Y218 (107)).
-    choices: list[str] | None = None  # a choice dialog's options, in order
-    input_type: str | None = None  # an input dialog's value: "text" or "number"
-    agent_answers_allowed: bool | None = None  # whether an agent's own answer is accepted
-    suggestions: list[str] | None = None  # an input dialog's recent values, newest first
+    dialog_id: UUID = Field(description="Id of the prompt.")
+    dialog_type: str = Field(description="Kind of prompt: `confirm`, `choice` or `input`.")
+    title: str = Field(description="Title of the prompt.")
+    message: str = Field(description="Text that the operator reads.")
+    step_name: str | None = Field(default=None, description="Name of the step that asks.")
+    blocking: bool = Field(default=True, description="True when the run waits for the answer.")
+    choices: list[str] | None = Field(default=None, description="Answers to choose from, in order.")
+    input_type: str | None = Field(default=None, description="What is entered: `text` or `number`.")
+    agent_answers_allowed: bool | None = Field(
+        default=None, description="True when an AI agent may give an answer of its own."
+    )
+    suggestions: list[str] | None = Field(
+        default=None, description="Values that were entered for this prompt before, newest first."
+    )
 
 
 class DialogAnswer(BaseModel):
     """An answer to an operator dialog, in the terms the dialog asks in."""
 
-    confirmed: bool = False  # a confirm dialog: continue
-    choice: int | None = None  # a choice dialog: index into ``choices``
-    value: str | None = None  # an input dialog: the text or number typed
-    cancelled: bool = False  # cancel the dialog (ends the run)
+    confirmed: bool = Field(default=False, description="True to continue, for a confirm prompt.")
+    choice: int | None = Field(
+        default=None, description="Position of the chosen answer in `choices`, counted from 0."
+    )
+    value: str | None = Field(default=None, description="Text or number that was entered.")
+    cancelled: bool = Field(default=False, description="True to stop the run.")
 
 
 class DialogAnswerOffered(EventBase):
@@ -1039,21 +1475,30 @@ class DialogAnswerOffered(EventBase):
     stays in the log as an unmatched offer."""
 
     event_type: Literal["dialog.answer_offered"] = "dialog.answer_offered"
-    dialog_id: UUID
-    answer: DialogAnswer
-    answered_by: Literal["operator", "agent"] = "operator"  # an agent's own answer is `agent`
+    dialog_id: UUID = Field(description="Id of the prompt.")
+    answer: DialogAnswer = Field(description="Answer that was given.")
+    answered_by: Literal["operator", "agent"] = Field(
+        default="operator", description="Who chose the answer: `operator` or `agent`."
+    )
 
 
 class DialogResponded(EventBase):
     """Emitted when an operator dialog receives a response."""
 
     event_type: Literal["dialog.responded"] = "dialog.responded"
-    dialog_id: UUID
-    dialog_type: str
-    response_type: str  # "answered", "auto_answered", "agent_answered", "cancelled", "timed_out"
-    duration_seconds: float
-    value: str | None = None
-    choice: int | None = None
+    dialog_id: UUID = Field(description="Id of the prompt.")
+    dialog_type: str = Field(description="Kind of prompt: `confirm`, `choice` or `input`.")
+    response_type: str = Field(
+        description=(
+            "How the prompt ended: `answered`, `auto_answered`, `agent_answered`, "
+            "`cancelled` or `timed_out`."
+        )
+    )
+    duration_seconds: float = Field(description="Seconds that the prompt was open.")
+    value: str | None = Field(default=None, description="Text or number that was entered.")
+    choice: int | None = Field(
+        default=None, description="Position of the chosen answer in `choices`, counted from 0."
+    )
 
 
 # ---------------------------------------------------------------------------
