@@ -2,6 +2,7 @@
 Checked: 9edc7f8b
 Code:
 - src/testerkit/data/files/store.py
+- src/testerkit/data/_catalog_keys.py
 - src/testerkit/data/files/serializers.py
 - src/testerkit/data/files/streaming.py
 - src/testerkit/data/files/models.py
@@ -11,6 +12,7 @@ Code:
 - src/testerkit/execution/harness.py
 Decisions: none (no recorded reason for the files store; asked of the owner)
 Claims:
+- "`_` for a character that isn't possible in a file name": src/testerkit/data/_catalog_keys.py, file_name_part; src/testerkit/data/files/store.py, FileStore._claim_key
 - "The type of the value decides the format of the file": src/testerkit/data/files/serializers.py, _register_builtins; src/testerkit/data/ref.py, classify_value; src/testerkit/execution/harness.py, Context.observe
 - "saved with Python's `pickle`", "a warning that names the type": src/testerkit/data/files/serializers.py, find_serializer
 - "A saved file is not overwritten": src/testerkit/data/files/store.py, FileStore._unique_filename

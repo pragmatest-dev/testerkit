@@ -24,6 +24,9 @@ TESTS = textwrap.dedent(
     import time
     import pytest
 
+    def time_runs_out():
+        signal.raise_signal(signal.SIGALRM)  # as the step's clock does, at a certain place
+
     @pytest.fixture
     def slow_fixture():
         time.sleep(1.5)
@@ -44,6 +47,7 @@ TESTS = textwrap.dedent(
 
     def test_ramps_down_slowly(context):
         try:
+            time_runs_out()
             time.sleep(60)
         finally:
             time.sleep(1.5)  # outlasts the limit
@@ -76,7 +80,8 @@ TESTS = textwrap.dedent(
             os.kill(os.getpid(), signal.SIGINT)
             time.sleep(5)
         finally:
-            time.sleep(1.0)
+            if signal.getitimer(signal.ITIMER_REAL)[0]:  # the clock still runs: time is up
+                time_runs_out()
 
     def test_records_until_it_times_out(context, verify):
         while True:
@@ -88,6 +93,7 @@ TESTS = textwrap.dedent(
 
     def test_times_out_then_is_stopped_in_finally(context):
         try:
+            time_runs_out()
             time.sleep(60)
         finally:
             os.kill(os.getpid(), signal.SIGINT)
@@ -97,6 +103,7 @@ TESTS = textwrap.dedent(
     def test_hangs_the_first_time(context, verify):
         if not os.path.exists("tried"):
             open("tried", "w").write("x")
+            time_runs_out()
             time.sleep(60)
         verify("v_rail", 3.3)
 
@@ -112,6 +119,7 @@ TESTS = textwrap.dedent(
     def test_xfail_hangs_the_first_time(context, verify, rig):
         if not os.path.exists("tried_xfail"):
             open("tried_xfail", "w").write("x")
+            time_runs_out()
             time.sleep(60)
         verify("v_rail", 3.3)
 
@@ -119,6 +127,7 @@ TESTS = textwrap.dedent(
         with open("tried", "a") as tries:
             tries.write("x")
         if os.path.getsize("tried") == 1:
+            time_runs_out()
             time.sleep(60)
         try:
             os.kill(os.getpid(), signal.SIGINT)
@@ -224,7 +233,7 @@ def test_a_test_is_interrupted_once_so_its_ramp_down_in_a_finally_runs_to_the_en
     write(
         pytester,
         """
-  - {name: a, test: "tests/test_rail.py::test_ramps_down_slowly", timeout_seconds: 1,
+  - {name: a, test: "tests/test_rail.py::test_ramps_down_slowly", timeout_seconds: 60,
      on_error: continue}
 """,
     )
@@ -356,7 +365,7 @@ def test_a_stop_while_the_body_unwinds_is_not_replaced_by_the_timeout(
         """
   - name: a
     test: tests/test_rail.py::test_stop_in_finally
-    timeout_seconds: 0.5
+    timeout_seconds: 60
     on_error: continue
   - {name: b, test: "tests/test_rail.py::test_ok"}
 """,
@@ -375,7 +384,7 @@ def test_a_ctrl_c_after_the_timeout_does_not_interrupt_the_test_again(
         """
   - name: a
     test: tests/test_rail.py::test_times_out_then_is_stopped_in_finally
-    timeout_seconds: 0.3
+    timeout_seconds: 60
     on_error: continue
   - {name: b, test: "tests/test_rail.py::test_ok"}
 """,
@@ -419,6 +428,41 @@ def test_a_self_looping_vectors_test_times_out_on_the_value_that_hangs(
     )
     _, _, rows = run(pytester, want=1)
     assert outcomes(rows) == {"a": "errored"}
+
+
+def test_an_interruption_between_two_lines_still_gets_its_report(
+    pytester: pytest.Pytester,
+) -> None:
+    """A signal can land where Python has no line number; pytest's report must not crash on it."""
+    pytester.makepyfile(
+        test_between="""
+        from testerkit.execution.step_timeout import StepTimeout
+
+        def interrupted():
+            raise StepTimeout("ran past its limit")
+
+        units = len(interrupted.__code__.co_code) // 2
+        no_line = bytes([0xF8 | 7]) * (units // 8)  # up to 8 instructions "without a location"
+        if units % 8:
+            no_line += bytes([0xF8 | (units % 8 - 1)])
+        interrupted.__code__ = interrupted.__code__.replace(co_linetable=no_line)
+
+        def test_direct():
+            interrupted()
+
+        def test_as_the_context_of_another():
+            try:
+                interrupted()
+            finally:
+                raise ValueError("in the finally")
+
+        def test_after():
+            pass
+        """
+    )
+    result = pytester.runpytest_inprocess("-p", "no:randomly", "-p", "no:xdist")
+    assert "INTERNALERROR" not in result.stdout.str()
+    result.assert_outcomes(failed=2, passed=1)
 
 
 def test_a_timeout_inside_the_recording_leaves_the_next_steps_whole(
@@ -489,12 +533,12 @@ def test_a_step_that_ran_out_of_time_is_retried(pytester: pytest.Pytester) -> No
         """
   - name: a
     test: tests/test_rail.py::test_hangs_the_first_time
-    timeout_seconds: 0.5
+    timeout_seconds: 60
     retry: {max_retries: 1}
   - {name: b, test: "tests/test_rail.py::test_ok"}
   - name: c
     test: tests/test_rail.py::test_xfail_hangs_the_first_time
-    timeout_seconds: 0.5
+    timeout_seconds: 60
     retry: {max_retries: 1}
 """,
     )
@@ -519,7 +563,7 @@ def test_a_ctrl_c_stops_the_retry_of_a_step_that_ran_out_of_time(
         f"""\
   - name: a
     test: tests/test_rail.py::test_hangs_the_first_time_then_is_stopped
-    timeout_seconds: 1
+    timeout_seconds: 60
     retry: {{max_retries: 2}}
 {section if cleanup else ""}
 """,

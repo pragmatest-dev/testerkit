@@ -1,5 +1,5 @@
 # parts/uut-drivers
-Checked: f1fa48c8
+Checked: 9ca1bf40
 Code:
 - src/testerkit/execution/identity.py
 - src/testerkit/pytest_plugin/hooks.py

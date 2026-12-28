@@ -42,7 +42,7 @@ from testerkit.instruments.loader import check_identical_models_are_pinned
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.models.data_options import SessionOptions, StreamTuning
 from testerkit.models.instrument import InstrumentRecord
-from testerkit.models.names_and_units import find_project_root
+from testerkit.models.names_and_units import project_folder
 from testerkit.models.project import ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import is_switch
@@ -260,17 +260,16 @@ class StationConnection:
         if self._pool:
             self._pool.disconnect_all()
 
-        # End the session via the primitive: emit SessionEnded (the close of the session
-        # — connect is the sole producer of its session), then close stores. The
-        # ChannelStore closes BEFORE the event log so its subscribers flush first.
-        if self._scope is not None:
-            self._scope.emit_ended()
-
+        # End the session via the primitive: close the ChannelStore, emit SessionEnded (the
+        # close of the session — connect is the sole producer of its session), then close
+        # stores. The ChannelStore closes BEFORE the end: closing emits ``channel.ended``,
+        # and an event after the session's end is dropped.
         if self._channel_store:
             self._channel_store.close()
             self._channel_store = None
 
         if self._scope is not None:
+            self._scope.emit_ended()
             # Resets both store ContextVar tokens (restoring any outer session's
             # bindings) + closes the owned EventStore.
             self._scope.close_stores()
@@ -594,7 +593,7 @@ class StationConnection:
 
 
 def _find_project_config() -> tuple[Path, ProjectConfig] | None:
-    """Find testerkit.yaml in CWD ancestors. Returns (project_root, ProjectConfig) or None.
+    """The project's testerkit.yaml. Returns (project_root, ProjectConfig) or None.
 
     Reads ``testerkit.yaml`` alone (never the ``profiles/`` folder), as the data folder does: a
     broken profile, station or part elsewhere in the project changes none of its settings.
@@ -602,7 +601,7 @@ def _find_project_config() -> tuple[Path, ProjectConfig] | None:
     Raises:
         ConfigError: the ``testerkit.yaml`` found does not load (nothing is guessed from it).
     """
-    root = find_project_root(Path.cwd())
+    root = project_folder()
     return (root, load_project_file(root)) if root is not None else None
 
 

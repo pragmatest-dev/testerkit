@@ -13,7 +13,6 @@ and ``with`` are optional.
 from __future__ import annotations
 
 import logging
-import warnings
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +20,7 @@ import pyarrow as pa
 import pyarrow.flight as flight
 import pyarrow.parquet as pq
 
+from testerkit.config_errors import warn
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient, call_options
 from testerkit.data._run_refusals import UNSAVED_PREFIX
@@ -336,11 +336,11 @@ class RunStore:
         try:
             self._flight.close()
         except Exception as exc:
-            warnings.warn(f"FlightQueryClient close failed: {exc}", stacklevel=2)
+            warn(f"FlightQueryClient close failed: {exc}", stacklevel=2)
         try:
             runs_duckdb_manager.release(self._runs_dir)
         except Exception as exc:
-            warnings.warn(f"runs_duckdb_manager.release failed: {exc}", stacklevel=2)
+            warn(f"runs_duckdb_manager.release failed: {exc}", stacklevel=2)
 
     def __enter__(self) -> RunStore:
         return self
@@ -402,7 +402,7 @@ def announce_run_file(data_dir: Path, parquet_path: Path) -> None:
         with flight.connect(location) as client:
             _put_run_file(client, parquet_path, call_options(_ANNOUNCE_TIMEOUT_S))
     except Exception as exc:
-        warnings.warn(
+        warn(
             f"The run is saved at {parquet_path}, but the running runs service was not told "
             f"of it ({exc}); it lists the run after it restarts.",
             stacklevel=2,

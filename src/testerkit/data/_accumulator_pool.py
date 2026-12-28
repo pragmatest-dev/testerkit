@@ -59,7 +59,11 @@ logger = logging.getLogger(__name__)
 
 class OpenRun(NamedTuple):
     """One open run as seen by the orphan sweep: its accumulator plus the
-    producer identity (pid + host + uuid) and the source-time inactivity clock."""
+    producer identity (pid + host + uuid) and the source-time inactivity clock.
+
+    ``session_open`` is whether this daemon saw the session start and not end. When it did
+    not, the pid may belong to another process by now: a dead one still settles that the
+    producer is gone, a live one settles nothing."""
 
     run_id: str
     acc: EventAccumulator
@@ -67,6 +71,7 @@ class OpenRun(NamedTuple):
     station_hostname: str | None
     process_uuid: str | None
     last_event_at: datetime | None
+    session_open: bool = True
 
 
 class OverlayDelta(NamedTuple):
@@ -279,17 +284,13 @@ class AccumulatorPool:
                 if not acc._run_started or acc._run_ended is not None:
                     continue
                 session_id = self._run_session.get(run_id)
-                # The run's own process (a site's run is not the session owner's), trusted
-                # only while the session is open here: after it ended, or after a restart of
-                # this daemon, the number may belong to another process by now.
-                pid = host = None
-                if session_id in self._session_pid:
-                    started = acc._run_started
-                    pid = started.pid or self._session_pid[session_id]
-                    host = started.station_hostname or self._session_host.get(session_id)
-                uuid = self._session_uuid.get(session_id) if session_id else None
+                # The run's own process: a site's run is not the session owner's.
+                started, sid = acc._run_started, session_id or ""
+                pid = started.pid or self._session_pid.get(sid)
+                host = started.station_hostname or self._session_host.get(sid)
+                uuid = self._session_uuid.get(sid)
                 last = self._last_event_at.get(run_id)
-                out.append(OpenRun(run_id, acc, pid, host, uuid, last))
+                out.append(OpenRun(run_id, acc, pid, host, uuid, last, sid in self._session_pid))
         return out
 
     def mark_session_ended(self, session_id: str) -> None:

@@ -63,7 +63,7 @@ See [Data directory](../data/data-directory.md).
 
 | Option | Type | Default | Environment variable | Meaning |
 |---|---|---|---|---|
-| <a id="--data-dir"></a>`--data-dir` | text | `data_dir` of testerkit.yaml |  | Directory for Parquet results (default: platform data dir) |
+| <a id="--data-dir"></a>`--data-dir` | text | `data_dir` of testerkit.yaml |  | Directory for Parquet results (default: the project's data_dir, else the platform data dir) |
 | <a id="--operator"></a>`--operator` | text |  |  | Operator id (badge or login). |
 
 Each key under `required_inputs:` in testerkit.yaml adds an option of its name, with dashes: `--<key>`.

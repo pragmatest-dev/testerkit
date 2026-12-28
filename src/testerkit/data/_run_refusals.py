@@ -346,7 +346,11 @@ _IDENTITY_COLUMNS = ("run_id", "started_at", "uut_serial_number", "project_name"
 
 
 def identity_from_file_name(path: str | Path) -> RunIdentity:
-    """Start time, run-id prefix and serial from ``{timestamp}_{run_id8}[_{serial}].parquet``."""
+    """Start time, run-id prefix and serial from ``{timestamp}_{run_id8}[_{serial}].parquet``.
+
+    The serial is as the file name has it: characters a file name cannot hold are replaced
+    there, so it can differ from the serial inside the file.
+    """
     match = _NAME_PATTERN.match(Path(path).stem)
     if match is None:
         return RunIdentity()

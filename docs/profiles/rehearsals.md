@@ -97,7 +97,7 @@ TesterKit's yield and other [metrics](../analysis/metrics.md) always leave rehea
 
 `testerkit show` and the run's page say `Rehearsal of production`. A list of runs shows `Rehearsal of production` in the phase column; a filter on `production` lists rehearsals too. The failure history of a rehearsal's reading compares it with the runs that count; other rehearsals are left out.
 
-**Programs that read your results without TesterKit have to check `run_rehearsal` as well as the phase.** This applies to your own reads of the [run files](../reference/run-file.md) (Parquet), to [exported files](../reference/export-formats.md) and to your own Grafana queries. In SQL, write `run_rehearsal IS NOT TRUE`; `NOT run_rehearsal` also drops every run where the column is empty.
+**Programs that read your results without TesterKit have to check `run_rehearsal` as well as the phase.** This applies to your own reads of the [run files](../reference/run-file.md) (Parquet), to [exported files](../reference/export-formats.md) (CSV, JSON, HDF5, TDMS) and to your own Grafana queries. In SQL, write `run_rehearsal IS NOT TRUE`; `NOT run_rehearsal` also drops every run where the column is empty.
 
 The rehearsal stays on record under the unit's serial number. This matters for first-pass yield, the share of units that passed the first time they were tested. **Rehearsing a unit that fails until it passes, and then running it in the phase, hides its first failure from first-pass yield.**
 

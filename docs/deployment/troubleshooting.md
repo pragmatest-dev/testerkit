@@ -38,7 +38,7 @@ The driver method returned nothing. Check that it has a `return`. For a mock, ad
 pytest has one word for all of them. `errored` means something broke, and `terminated` that the run was stopped. [Outcomes](../runs/outcomes.md) explains each.
 
 **The run used mock instruments, or real ones, against your intention**
-Start `pytest` in the project folder. In `tests/`, `mock_instruments: true` is ignored. [Mocks](../stations/mocks.md#whole-bench) lists the settings in their order.
+[Mocks](../stations/mocks.md#whole-bench) lists the settings that turn them on, in their order.
 
 **The run used another bench's station**
 Read the `station:` line at the start of the run, which gives the reason. Then [give the bench its computer's name](station-pc.md#station-check).
@@ -50,7 +50,7 @@ Check in this order:
 1. **The project.** `testerkit runs` lists the runs in the data folder of the project you are in. Projects without `data_dir` share one folder, so their runs are listed together. The line `testerkit: results →` at the start of a run names the [folder](../data/data-directory.md) it was saved in.
 2. **The length of the list.** It has the 20 newest runs. Use `testerkit runs --limit 200` or `--uut-serial-number SN001`.
 3. **Refused runs.** `testerkit runs --refused` lists runs that TesterKit [can't show](../data/refused-runs.md), with the reason.
-4. **A crash or a power cut.** Start `testerkit serve` and wait. If only the run's process ended, the run usually [appears as `aborted`](../data/data-stores.md#crash-behavior) within a minute. If the computer went off, it takes a little over 15 minutes from the run's last event.
+4. **A crash or a power cut.** Start `testerkit serve` and wait. If only the run's process ended, the run usually [appears as `aborted`](../data/data-stores.md#crash-behavior) within a minute, also after the computer went off. In rare cases it takes a little over 15 minutes from the run's last event.
 
 ## Stuck run
 

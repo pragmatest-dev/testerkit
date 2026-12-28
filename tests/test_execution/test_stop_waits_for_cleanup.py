@@ -1633,6 +1633,25 @@ os._exit(0)
             )
         assert seen.read_text() == "xxx"
 
+    def test_a_stop_that_comes_while_one_is_forwarded_is_forwarded_too(self, monkeypatch) -> None:
+        runner = SiteRunner([ResolvedSite(site_index=0)], {0: UUT(serial="A")})
+        done = threading.Event()
+        site = threading.Thread(target=done.wait, args=(10,), daemon=True)
+        forwarded: list[int] = []
+
+        def forward(reason: str | None = None) -> None:
+            forwarded.append(runner._stops)
+            if len(forwarded) == 1:
+                runner._stops += 1  # the second press
+            else:
+                done.set()
+
+        monkeypatch.setattr(runner, "_propagate_termination", forward)
+        runner._stops = 1
+        site.start()
+        runner._wait_for_sites([site], {}, lambda text: None)
+        assert forwarded == [1, 2]
+
 
 class TestPausedOutput:
     def test_ctrl_backslash_ends_the_wait_though_the_output_is_blocked(self, tmp_path) -> None:

@@ -21,6 +21,8 @@ One program saves for each [test site](../fixtures/sites.md).
 | 2 | 23.2 |
 | 4 | 29.2 |
 
+Each run in this table sends 100 measurements while it runs and saves a file with 1500.
+
 If a Python program starts others that save runs, start them with `multiprocessing.get_context("spawn")`. With `fork`, the default on Linux before Python 3.14, they can hang.
 
 `testerkit runs` lists 20 runs and `RunsQuery().list_recent()` returns 50 unless you set a limit. `MeasurementsQuery().parametric()` returns 5000 points unless you do, [without a message when there are more](../analysis/query-from-python.md#measurements).
@@ -40,7 +42,7 @@ Each measurement is an [event](../data/events.md).
 
 ## Channels
 
-- **Waveforms:** 4.47 million points per second, or 0.44 ms for one block.
+- **Waveforms:** 0.44 ms to save a waveform of 1000 points. With 10,000 points in each, 4.47 million points per second.
 - **Wait before samples are on disk:** until there are 100, or for 1 second.
 - **Live view:** when a screen can't keep up, the oldest waiting samples are left out of it. The saved [channel](../data/channels.md) has them all.
 - **Charts:** a chart draws up to 20,000 samples of a channel and is reduced above that.

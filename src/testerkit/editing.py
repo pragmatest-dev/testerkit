@@ -634,6 +634,18 @@ class Workspace:
             )
         return results
 
+    def sides(self) -> dict[Path, tuple[str, str]]:
+        """The text each file of :meth:`preview` had and would have, by its path."""
+        renames = self._renames()
+        return {
+            doc.path: (
+                (renames[key][1] if key in renames else doc).original or "",
+                doc.text or "",
+            )
+            for key, doc in list(self._docs.items())
+            if doc.change != "unchanged"
+        }
+
     def save(self) -> list[SaveResult]:
         """Write the changed files and delete the deleted ones.
 

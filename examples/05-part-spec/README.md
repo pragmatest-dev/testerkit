@@ -49,6 +49,6 @@ Instrument fixtures still come from `conftest.py`, and the test code
 has to know whether to call `psu.measure_current` vs.
 `dmm.measure_dc_voltage` per measurement. Stage 6 swaps the conftest
 for a station YAML (instruments declared once), adds a fixture YAML
-(pin↔channel routing), and introduces `ctx.connections` iteration so
+(pin↔channel routing), and introduces `context.connections` iteration so
 the test body asks "what's the next thing to measure on this
 characteristic" instead of naming the instrument explicitly.

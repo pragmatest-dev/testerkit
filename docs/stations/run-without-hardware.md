@@ -24,7 +24,7 @@ testerkit: phase 'development'
 
 `--use-auto-answers` gives [auto answers](../tests/automatic-answers.md), because one step asks the operator a question. **Don't use `--use-auto-answers` with real instruments:** it answers the operator's questions, including those about safety.
 
-To leave out the option, write `mock_instruments: true` in `testerkit.yaml`, as the example does. Start `pytest` in the project folder: from `tests/`, this setting isn't read, and without another mock option the real instruments are contacted. On the bench, `--no-mock-instruments` connects to them.
+To leave out the option, write `mock_instruments: true` in `testerkit.yaml`, as the example does. On the bench, `--no-mock-instruments` connects to them.
 
 ## Mock values
 

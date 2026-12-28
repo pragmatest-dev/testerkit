@@ -42,10 +42,25 @@ The first part of the type is its group:
 | `file` | the start and end of a file written during the test |
 | `prompt` | a [question to the operator](../tests/prompts.md) and its answer |
 | `site` | the start and end of each [site](../fixtures/sites.md) when units are tested at the same time |
+| `warning` | a [warning of TesterKit](#warnings) during a run |
 
 The `fixture` group is about the instruments, not about pytest fixtures. [Events](../reference/event-types.md) in the reference lists every type with its fields.
 
 The samples of a channel are not events. `channel.started` is recorded once for each signal in a session, however many samples follow.
+
+## Warnings
+
+Each warning that TesterKit gives in a `pytest` run, such as an instrument past its calibration date or a limit that no measurement used, is saved as a `warning.raised` event. It has the text in `message` and the step in `step_path` and `step_index`.
+
+- A warning of a test belongs to the test's step, also when it comes from the setup or teardown of a fixture. A fixture that serves a whole class or file warns in the step of the first test for its setup, and of the last for its teardown.
+- A warning has no step when its test got no step record, or when it comes from outside the tests, such as while files are read or when the instruments are disconnected after the last test.
+- The same text is saved once for a step, whatever the number of its vectors or attempts.
+- A warning that `filterwarnings` or `-W` filters out is neither shown nor saved. The same holds for one that a test takes itself with `pytest.warns`.
+- Warnings of other libraries, and those your code raises itself, are not saved.
+- A warning from before the run began, such as one about a file that was read, is saved when the run starts. With several sites, each site's run also has the warnings the starting process gave before it started the sites; one it gives later, or one too long to hand to the sites, is saved once in the session, without a run, and shows on the [Events screen](../operator-ui/events.md) and in `testerkit events`.
+- A warning changes no outcome.
+
+The [run page](../operator-ui/run-page.md) and the [Live run](../operator-ui/live.md) screen show the number of warnings. `testerkit show`, the [reports](../analysis/reports.md), the HTTP API and the agent tool `testerkit_runs` list their texts with their steps.
 
 ## Events and runs
 

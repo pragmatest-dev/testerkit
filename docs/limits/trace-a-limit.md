@@ -50,7 +50,7 @@ no_load_voltage    v_rail (step): +/-2% from rail_3v3
 
 `no_load_voltage` is another step that measures the rail. `testerkit profile show tight --json` prints the same; the field `origin` names the place.
 
-So the limit of `rail_within_spec` is the `tolerance_pct: 1` in `profiles/tight.yaml`, applied to the `value` of `rail_3v3` in the part: 3.3 V ± 1 % is 3.267 to 3.333 V.
+So the limit of `rail_within_spec` is the `tolerance_pct: 1` in `profiles/tight.yaml`, applied to the `nominal` of `rail_3v3` in the part: 3.3 V ± 1 % is 3.267 to 3.333 V.
 
 A limit that only a marker or a `verify` call states isn't listed. For a run without a profile, `testerkit sequence show rail` prints the sequence file, without the markers.
 
