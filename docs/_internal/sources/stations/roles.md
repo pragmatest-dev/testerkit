@@ -1,5 +1,5 @@
 # stations/roles
-Checked: daebbc7a
+Checked: 9ca1bf40
 Code:
 - examples/06-station-instruments
 - src/testerkit/execution/sequence.py

@@ -1,5 +1,5 @@
 # profiles/set-up-a-phase
-Checked: 1f2d21bd
+Checked: 9ca1bf40
 Code:
 - src/testerkit/models/project.py
 - src/testerkit/execution/phase_policy.py

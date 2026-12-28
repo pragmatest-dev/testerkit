@@ -165,11 +165,10 @@ class LaunchRequest(BaseModel):
     relayed: list[str] | None = Field(
         default=None,
         description=(
-            "Only for `started_by: agent`: of the values the request sends, those that the user "
-            "named or said yes to, by their name in the request (a key of `inputs`, or a field "
-            "such as `uut_serial_number`). They are saved as `agent_relayed`, every other one as "
-            "`agent`. Required, also when empty, if the request sends `inputs`, "
-            "`uut_serial_number`, `uut_serial_numbers` or `uut_part_number`."
+            "Required with `started_by: agent`, also when empty, if the request sends `inputs`, "
+            "`uut_serial_number`, `uut_serial_numbers` or `uut_part_number`: the names of those "
+            "that the user named or said yes to. A name is a key of `inputs`, or a field such as "
+            "`uut_serial_number`. They are saved as `agent_relayed`, every other one as `agent`."
         ),
     )
 

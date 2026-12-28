@@ -727,13 +727,12 @@ def create_mcp_server() -> FastMCP:
             list[str] | None,
             Field(
                 description=(
-                    "Of the values you send, those that the user named or said yes to, by their "
-                    'name in this call: a key of `inputs` (such as "cable") or an argument (such '
-                    'as "uut_serial_number"). They are saved as `agent_relayed`; every value you '
+                    "Required when you send `inputs`, `uut_serial_number`, `uut_serial_numbers` "
+                    "or `uut_part_number`: the names of those that the user named or said yes to. "
+                    'A name is a key of `inputs` (such as "cable") or an argument (such as '
+                    '"uut_serial_number"). They are saved as `agent_relayed`; every value you '
                     "chose or worked out yourself (also from a file, a photo or an earlier run) "
-                    "is left off and saved as `agent`. Required when you send `inputs`, "
-                    "`uut_serial_number`, `uut_serial_numbers` or `uut_part_number`; send `[]` "
-                    "if you chose them all."
+                    "is left off and saved as `agent`. Send `[]` if you chose them all."
                 )
             ),
         ] = None,

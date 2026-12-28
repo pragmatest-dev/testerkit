@@ -1,5 +1,5 @@
 # reference/performance-limits
-Checked: d3a8a21b
+Checked: 80d4cc92
 Code:
 - src/testerkit/data/event_log.py
 - src/testerkit/data/_ipc_writer.py
