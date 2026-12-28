@@ -20,6 +20,7 @@ Claims:
 - STDF a swept name configured before the test's own `vectors` loop reaches the loop vectors' inputs (execution/harness.py, _emit_vector_started reads the live context)
 - STDF sweep values that are objects: data/_json_safe.py, json_safe (repr)
 - STDF 255 characters and non-ASCII: what the Semi-ATE-STDF library writes into a C*n field
+- large whole numbers: data/exporters/json_exporter.py, _jsonable; hdf5.py, _h5_attr; tdms.py, _column; tests/test_data/test_large_whole_numbers.py; Y342
 - report fields: reports/core.py, ReportData; step_notes lists every step: _load_step_notes
 - empty facts without measurements: reports/core.py, _load_extras_from_parquet
 Runs (one project: the 07-profiles example with a sequence of a sweep, a retry and simulated instruments):

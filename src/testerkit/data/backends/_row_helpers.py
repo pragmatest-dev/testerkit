@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
-from testerkit.data._json_numbers import dumps_numbers, loads_numbers
+from testerkit.data._json_numbers import dumps_numbers, fits_int64, loads_numbers
 from testerkit.data.models import Measurement, TestRun, TestVector
 from testerkit.data.ref import classify_value, is_ref
 from testerkit.environment import EnvironmentSnapshot
@@ -167,9 +167,16 @@ def _coerce_io_map_value(v: Any) -> Any:
     if v == "false":
         return False
     try:
-        return float(v)
+        number = float(v)
+        # A float rounds a whole number beyond 2**53, so that one stays an exact int.
+        # Only a text that the int gives back: "0012..." is a serial number, not that number.
+        if abs(number) >= 2**53 and v.removeprefix("-").isdigit():
+            whole = int(v)
+            if abs(whole) > 2**53 and str(whole) == v:
+                return whole
     except ValueError:
         return v
+    return number
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -203,7 +210,12 @@ def _io_entry(
     if value_type == "scalar:bool":
         entry["value_bool"] = bool(value)
     elif value_type == "scalar:int":
-        entry["value_int"] = int(value)
+        number = int(value)
+        # One that the 64-bit column can't hold is written as its digits (Y342).
+        if fits_int64(number):
+            entry["value_int"] = number
+        else:
+            entry["value_text"] = str(number)
     elif value_type == "scalar:float":
         entry["value_double"] = float(value)
     elif value_type == "scalar:datetime":
@@ -238,13 +250,21 @@ def encode_io_structs(
     ]
 
 
+def int_value(value_int: int | None, value_text: str | None) -> int | None:
+    """The whole number of a ``scalar:int`` IO entry: ``value_int``, and when that is empty, the
+    digits in ``value_text``."""
+    if value_int is not None:
+        return value_int
+    return None if value_text is None else int(value_text)
+
+
 def _io_value(entry: dict[str, Any]) -> Any:
     """Inverse of :func:`_io_entry` — read the value from its IO entry by ``value_type``."""
     value_type = entry.get("value_type")
     if value_type == "scalar:bool":
         return entry.get("value_bool")
     if value_type == "scalar:int":
-        return entry.get("value_int")
+        return int_value(entry.get("value_int"), entry.get("value_text"))
     if value_type == "scalar:float":
         return entry.get("value_double")
     if value_type == "scalar:datetime":

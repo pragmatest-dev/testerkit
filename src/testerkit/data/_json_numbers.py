@@ -1,10 +1,13 @@
-"""``NaN`` and infinity in the JSON that TesterKit sends (Y243).
+"""The numbers that JSON can't carry, in the JSON that TesterKit sends (Y243, Y342).
 
-JSON has no number for them, and ``null`` means an empty reading, so they are sent as the
-words ``"NaN"``, ``"Infinity"`` and ``"-Infinity"``. A model field that can carry a reading is
-typed with :data:`Number` or marked with :data:`SPELLED`; anything else that becomes JSON goes
-through :func:`spell_non_finite`. All of them change the JSON form only: in Python the value
-stays a float.
+JSON has no number for ``NaN`` and infinity, and ``null`` means an empty reading, so they are
+sent as the words ``"NaN"``, ``"Infinity"`` and ``"-Infinity"``. A whole number outside the signed
+64-bit range is one that many readers of JSON refuse or round, so it is sent as text with its
+digits. A model field that can carry a reading is typed with :data:`Number` or marked with
+:data:`SPELLED`; anything else that becomes JSON goes through :func:`spell_non_finite`. All of
+them change the JSON form only: in Python the value stays a number.
+
+Text that TesterKit reads back itself keeps such a whole number as a number.
 """
 
 from __future__ import annotations
@@ -25,10 +28,30 @@ def word_for(value: float) -> str:
     return "NaN" if math.isnan(value) else "Infinity" if value > 0 else "-Infinity"
 
 
-def spell_non_finite(value: Any) -> Any:
-    """``value`` with every NaN or infinite float in it, at any depth, replaced by its word."""
+def fits_int64(value: int) -> bool:
+    """Whether a whole number fits in a signed 64-bit integer."""
+    return -(2**63) <= value < 2**63
+
+
+def spell_floats(value: Any) -> Any:
+    """``value`` with every NaN or infinite float in it, at any depth, replaced by its word, and
+    whole numbers left as they are. For text that is read back or hashed."""
     if isinstance(value, float):
         return value if math.isfinite(value) else word_for(value)
+    if isinstance(value, dict):
+        return {k: spell_floats(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [spell_floats(v) for v in value]
+    return value
+
+
+def spell_non_finite(value: Any) -> Any:
+    """:func:`spell_floats`, and every whole number outside 64 bits as its digits. The form
+    of the JSON that is sent."""
+    if isinstance(value, float):  # first: the readings are floats, and there are many
+        return value if math.isfinite(value) else word_for(value)
+    if isinstance(value, int):
+        return value if fits_int64(value) else str(value)
     if isinstance(value, dict):
         return {k: spell_non_finite(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -90,7 +113,7 @@ def plain_json(text: str) -> str:
     """Stored text of a list or dict as a person reads it: the words, with no wrapping."""
     if "numberDouble" not in text:
         return text
-    return json.dumps(spell_non_finite(loads_numbers(text)), allow_nan=False)
+    return json.dumps(spell_floats(loads_numbers(text)), allow_nan=False)
 
 
 def plain_json_sql(column: str) -> str:

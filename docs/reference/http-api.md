@@ -8,6 +8,7 @@ Every HTTP route, what it takes and what it returns.
 See [Launch requests](../runs/launch-requests.md).
 
 - Every route is under `/api`. It reads and writes JSON, except a route that sends a saved file or a web page.
+- A whole number outside the signed 64-bit range, such as a register value of `18446744073709551615`, is sent as text with its digits.
 - A query parameter the route does not list is refused with `400`.
 - A list that takes `limit` returns at most that many rows.
 - Every error is an `application/problem+json` body (RFC 9457).

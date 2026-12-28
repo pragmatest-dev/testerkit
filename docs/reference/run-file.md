@@ -82,7 +82,7 @@ The columns `inputs` and `outputs` are lists of named values. Each entry has a `
 
 | `value_type` | Field |
 |---|---|
-| `scalar:int` | `value_int` |
+| `scalar:int` | `value_int`, or `value_text` for a number that doesn't fit in 64 bits |
 | `scalar:float` | `value_double` |
 | `scalar:bool` | `value_bool` |
 | `scalar:str` | `value_text` |
@@ -91,6 +91,17 @@ The columns `inputs` and `outputs` are lists of named values. Each entry has a `
 | `list`, `dict` | `value_json` |
 
 JSON has no `NaN` and no infinity. In `value_json`, such a number is `{"$numberDouble": "NaN"}`, with `"Infinity"` or `"-Infinity"` for the others.
+
+`value_int` is a signed 64-bit integer, from -2⁶³ to 2⁶³ - 1. A whole number outside that range, such as the register value `0xFFFFFFFFFFFFFFFF`, leaves `value_int` empty and is written as its decimal digits in `value_text`, still with the type `scalar:int`. So read `value_int`, and when it is empty, `value_text`:
+
+```python
+def whole_number(entry):
+    if entry["value_int"] is not None:
+        return entry["value_int"]
+    return int(entry["value_text"])
+```
+
+In `value_json`, such a number is a plain number with all its digits.
 
 The column `instruments` is a list. The `run` row has every instrument, the other rows those the step used:
 
