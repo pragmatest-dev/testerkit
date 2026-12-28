@@ -366,7 +366,7 @@ class Project {
     });
     const assistant = assistants.toSetUp(this.root);
     return assistant ? [item('Set Up AI Assistant', {  // First: at the end, a longer project hides it.
-      icon: 'sparkle', description: assistant.label, tooltip: `${assistant.label} does not have TesterKit's tools in this project.`,
+      icon: 'sparkle', description: assistant.label, tooltip: `${assistant.label} is not set up for TesterKit in this project.`,
       command: { command: 'testerkit.setupAssistant', title: 'Set Up AI Assistant' },
     }), ...kinds] : kinds;
   }
@@ -949,7 +949,14 @@ async function activate(context) {
     try { await run(folder.uri.fsPath); } catch (e) { vscode.window.showErrorMessage(e.message); }
     await check();
   };
-  const buttons = { createProject: setup.create, install: setup.install, choosePython: setup.choosePython };
+  const buttons = {
+    createProject: (root) => setup.create(root, assistants.copilotSkills(root)),
+    install: (root) => {
+      if (project?.live.size) throw new Error('A run is going. Update TesterKit when it has ended.');
+      return setup.install(root, assistants.copilotSkills(root));
+    },
+    choosePython: setup.choosePython,
+  };
   for (const [name, run] of Object.entries(buttons)) {
     context.subscriptions.push(vscode.commands.registerCommand('testerkit.' + name, button(run)));
   }

@@ -8,6 +8,7 @@ Claims:
 - own text stays: _write_instructions; other servers stay: _write_mcp_config, setup_copilot
 - skills are overwritten: _copy_skill_dirs
 - Claude Code refuses a name it has: code.claude.com/docs/en/mcp, read 2026-12-25; the message: setup_claude_code
+- --no-mcp leaves out .vscode/mcp.json: setup_copilot; the extension's own server steps aside where that file lists testerkit: editors/vscode/assistants.js copilotServers
 Runs:
 - setup claude-code --print-only: the output on the page
 - setup claude-code with a stand-in for the claude command, twice, over a CLAUDE.md with own text: text kept, a changed skill overwritten, a skill of another name kept

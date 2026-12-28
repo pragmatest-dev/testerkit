@@ -76,13 +76,15 @@ function findUv() {
 
 const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch (_) { return ''; } };
 
-/** The commands that put a new enough TesterKit in the project's Python; null: there is no Python. */
+/** The commands that put the newest TesterKit in the project's Python; null: there is no Python. */
 function installSteps(root, found, uv) {
   const own = inside(path.join(root, '.venv'), 'python');
   const usesUv = fs.existsSync(path.join(root, 'uv.lock')) || read(path.join(root, 'pyproject.toml')).includes('[tool.uv');
   const env = path.join(root, '.venv');
   const inOwn = !setting() && (!found?.own || path.dirname(found.python) === path.dirname(own));
-  if (uv && usesUv && inOwn) return [[uv, 'add', PACKAGE]];
+  // uv keeps a version that is new enough, unless it is told.
+  const newest = found?.version ? ['--upgrade-package', 'testerkit'] : [];
+  if (uv && usesUv && inOwn) return [[uv, 'add', ...newest, PACKAGE]];
   const steps = [];
   let python = found?.python;
   if (!found?.own && !setting()) {  // Never into the system's Python.
@@ -91,17 +93,20 @@ function installSteps(root, found, uv) {
     python = own;
   }
   if (!python) return null;
-  steps.push(uv ? [uv, 'pip', 'install', '--python', python, PACKAGE] : [python, '-m', 'pip', 'install', '--upgrade', PACKAGE]);
+  steps.push(uv ? [uv, 'pip', 'install', '--python', python, ...newest, PACKAGE] : [python, '-m', 'pip', 'install', '--upgrade', PACKAGE]);
   return steps;
 }
 
 const shown = (step) => step.map((word) => (/[\s>]/.test(word) ? `"${word}"` : word)).join(' ');
 
-/** Shows the commands, and runs them in a terminal one after the other once the user agrees. */
-async function runSteps(root, title, button, steps, about) {
-  const detail = `${about ? about + '\n\n' : ''}In ${root}:\n\n${steps.map(shown).join('\n')}`;
-  if (await vscode.window.showInformationMessage(title, { modal: true, detail }, button) !== button) return false;
-  for (const [command, ...args] of steps) {
+/** Shows the commands, and runs them in a terminal one after the other once the user agrees.
+ * `more` is a second button, `{button, about, steps}`, which runs its own steps after the others. */
+async function runSteps(root, title, button, steps, about, more) {
+  const lines = (list) => list.map(shown).join('\n');
+  const detail = `${about ? about + '\n\n' : ''}In ${root}:\n\n${lines(steps)}${more ? `\n\n${more.button} also runs:\n\n${lines(more.steps)}\n\n${more.about}` : ''}`;
+  const got = await vscode.window.showInformationMessage(title, { modal: true, detail }, button, ...(more ? [more.button] : []));
+  if (!got) return false;
+  for (const [command, ...args] of more && got === more.button ? [...steps, ...more.steps] : steps) {
     const name = path.basename(command).replace(/\.exe$/, '') + ' ' + args.slice(0, 3).filter((a) => !path.isAbsolute(a)).join(' ');
     const task = new vscode.Task({ type: 'testerkit', step: shown([command, ...args]) }, vscode.TaskScope.Workspace, name, 'TesterKit',
       new vscode.ProcessExecution(command, args, { cwd: root }));
@@ -128,16 +133,36 @@ async function noPython() {
   if (got) vscode.env.openExternal(vscode.Uri.parse('https://docs.astral.sh/uv/getting-started/installation/'));
 }
 
-async function install(root) {
+const program = (python) => path.join(path.dirname(python), windows ? 'testerkit.exe' : 'testerkit');
+
+/** Installs or updates TesterKit. `skills` are Copilot's, `{there, args, about}`: renewed where they are, else offered. */
+async function install(root, skills) {
   const found = await look(root);
+  if (found?.source) {
+    vscode.window.showInformationMessage('This project uses TesterKit from a source folder. Update that folder instead.');
+    return false;
+  }
   const steps = installSteps(root, found, findUv());
   if (!steps) return noPython();
-  return found?.version
-    ? runSteps(root, `Update TesterKit ${found.version} in this project?`, 'Update', steps)
-    : runSteps(root, 'Install TesterKit in this project?', 'Install', steps);
+  const python = setting() || (found?.own ? found.python : inside(path.join(root, '.venv'), 'python'));
+  const more = withSkills(skills, program(python));
+  if (skills?.there) steps.push(...more.steps);
+  if (!found?.version) return runSteps(root, 'Install TesterKit in this project?', 'Install', steps, '', offered(skills, 'Install', more));
+  const done = await runSteps(root, `Update TesterKit ${found.version} in this project?`, 'Update', steps, '', offered(skills, 'Update', more));
+  const now = done && await look(root);
+  if (now && now.version !== found.version) {  // What runs in this window is still the old one.
+    const reload = 'Reload Window';
+    if (await vscode.window.showInformationMessage(`TesterKit is now ${now.version}. Reload the window to use it.`, reload) === reload) {
+      vscode.commands.executeCommand('workbench.action.reloadWindow');
+    }
+  }
+  return done;
 }
 
-async function create(root) {
+const withSkills = (skills, command) => (skills ? { about: skills.about, steps: [[command, ...skills.args]] } : undefined);
+const offered = (skills, button, more) => (skills && !skills.there ? { button: `${button} with Copilot Skills`, ...more } : undefined);
+
+async function create(root, skills) {
   const chosen = await vscode.window.showQuickPick(TIERS, { title: `Create a TesterKit project in ${path.basename(root)}`, placeHolder: 'What to start with' });
   if (!chosen) return;
   // A new project gets its own `.venv`: the Python found may be another project's.
@@ -146,8 +171,9 @@ async function create(root) {
   if (!setting() && found && !fs.existsSync(own)) found = { ...found, own: false, version: undefined };
   const steps = stateOf(found) === 'ready' ? [] : installSteps(root, found, findUv());
   if (!steps) return noPython();
-  steps.push([path.join(path.dirname(setting() || own), windows ? 'testerkit.exe' : 'testerkit'), 'init', '--tier', chosen.tier, '--no-input']);
-  return runSteps(root, 'Create a TesterKit project in this folder?', 'Create', steps);
+  const command = program(setting() || own);
+  steps.push([command, 'init', '--tier', chosen.tier, '--no-input']);
+  return runSteps(root, 'Create a TesterKit project in this folder?', 'Create', steps, '', offered(skills, 'Create', withSkills(skills, command)));
 }
 
 /** Sets `testerkit.python` for this workspace, from the Python extension's list or a file. */

@@ -1,6 +1,6 @@
 'use strict';
-// AI assistants and TesterKit's tools. Copilot takes them from this extension; the others keep their
-// own lists, which `testerkit setup` writes.
+// AI assistants and TesterKit's tools and skills. Copilot takes the tools from this extension; the others
+// keep their own lists. `testerkit setup` writes those, and the skills.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -19,7 +19,11 @@ function claudeHas(root) {
 }
 
 const there = (id) => () => Boolean(vscode.extensions.getExtension(id));
+/** Copilot reads the skills of the other assistants too. */
+const copilotHas = (root) => ['.github', '.claude', '.agents'].some((at) => fs.existsSync(path.join(root, at, 'skills', 'testerkit-data', 'SKILL.md')));
 const ASSISTANTS = [
+  { label: 'GitHub Copilot', name: 'copilot', args: ['--no-mcp'], used: there('github.copilot-chat'), has: copilotHas,
+    detail: 'Adds skills to .github/skills and a TesterKit section to .github/copilot-instructions.md and AGENTS.md, which you can commit. The extension already gives Copilot the tools.' },
   { label: 'Claude Code', name: 'claude-code', used: there('anthropic.claude-code'), has: claudeHas,
     detail: 'Adds the tools to Claude Code, skills to .claude/skills and a TesterKit section to CLAUDE.md.' },
   { label: 'Cursor', name: 'cursor', used: () => /cursor/i.test(vscode.env.appName),
@@ -49,8 +53,16 @@ async function setUp(root, command) {
   const first = toSetUp(root);
   const options = ASSISTANTS.map((a) => ({ ...a, description: a.has(root) ? 'set up' : '' }));
   options.sort((a, b) => (b.name === first?.name) - (a.name === first?.name));
-  const got = await vscode.window.showQuickPick(options, { title: 'Give which AI assistant TesterKit\'s tools?', placeHolder: 'They can start runs and change project files' });
-  if (got) await setup.runSteps(root, `Set up ${got.label} for this project?`, 'Set Up', [[command, 'setup', got.name]], got.detail);
+  const got = await vscode.window.showQuickPick(options, { title: 'Set up TesterKit for which AI assistant?', placeHolder: 'They can start runs and change project files' });
+  if (got) await setup.runSteps(root, `Set up ${got.label} for this project?`, 'Set Up', [[command, 'setup', got.name, ...(got.args || [])]], got.detail);
+}
+
+/** What an install does about Copilot's skills: renews its own, offers them where there are none. */
+function copilotSkills(root) {
+  const copilot = ASSISTANTS[0];
+  const own = fs.existsSync(path.join(root, '.github', 'skills', 'testerkit-data', 'SKILL.md'));
+  if (!own && (!copilot.used() || copilot.has(root))) return undefined;
+  return { there: own, args: ['setup', copilot.name, ...copilot.args], about: copilot.detail };
 }
 
 /** TesterKit's tools for Copilot, unless the project lists them itself (`testerkit setup copilot`). */
@@ -62,4 +74,4 @@ function copilotServers(root, command, version) {
   return [server];
 }
 
-module.exports = { copilotServers, isSetUp, setUp, toSetUp };
+module.exports = { copilotServers, copilotSkills, isSetUp, setUp, toSetUp };

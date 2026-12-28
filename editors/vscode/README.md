@@ -26,10 +26,11 @@ program yet. If you use it there, check first that **Stop** runs your cleanup, w
 - A run's page opens in a tab beside the code.
 - **Testing view**: VS Code's own list shows the project's tests, or the steps of its default sequence. The extension turns
   on pytest for the `tests` folder in `.vscode/settings.json`, unless you chose a test setup there already. It needs the Python extension.
-- **AI assistants**: Copilot gets TesterKit's tools from the extension, in VS Code 1.101 or newer. For Claude Code, Cursor, Cline
-  and Codex, **Set Up AI Assistant** runs the matching `testerkit setup` command. It is in the Command Palette, and in the
-  Project section while the assistant in your editor does not have the tools. They can start runs and change project
-  files; whether the assistant asks first depends on its own settings.
+- **AI assistants**: Copilot gets TesterKit's tools from the extension, in VS Code 1.101 or newer. **Set Up AI Assistant** adds
+  the skills that tell it when to use them. For Claude Code, Cursor, Cline and Codex, it runs the matching
+  `testerkit setup` command. It is in the Project section's **…** menu, in the Command Palette, and in the section itself while the
+  assistant in your editor is not set up. The tools can start runs and change project files; whether the assistant
+  asks first depends on its own settings.
 
 TesterKit itself comes from your project's Python, never from the extension, so the editor, the terminal and your
 tests use the same one. The panel says what is missing and offers to fix it:
@@ -38,5 +39,6 @@ tests use the same one. The panel says what is missing and offers to fix it:
 - **Install TesterKit** when the project's Python does not have it, or **Choose Python** if another one does.
 - **Update TesterKit** when it is older than 0.8.0, which this extension needs.
 
-Each shows its commands before it runs them.
+Each shows its commands before it runs them. With Copilot in the editor, **Create** and **Install** have a second button that adds
+its skills too, and **Update** renews them. Later, **Install or Update TesterKit** and **Choose Python** are in the Project section's **…** menu.
 It uses the Python named in `testerkit.python`, then the project's `.venv`, then the interpreter chosen in the Python extension.

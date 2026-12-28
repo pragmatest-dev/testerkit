@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { afterEach, beforeEach, test } = require('node:test');
 const { state, reset } = require('./vscode');
-const { NEEDS, inside, installSteps, older, showTests, stateOf } = require('../setup');
+const { NEEDS, inside, installSteps, older, runSteps, showTests, stateOf } = require('../setup');
 
 const PACKAGE = 'testerkit>=' + NEEDS;
 const SYSTEM = { python: '/usr/bin/python3', own: false };
@@ -67,6 +67,35 @@ test('a Python chosen in the settings is the one installed into', () => {
 test('no Python: uv brings one, else there is nothing to run', () => {
   assert.equal(installSteps(root, null, undefined), null);
   assert.equal(installSteps(root, null, 'uv')[0][1], 'venv');
+});
+
+test('uv updates a version that would do', () => {
+  makeEnv();
+  const found = { python: own, own: true, version: '0.8.0' };
+  assert.deepEqual(installSteps(root, found, 'uv'), [['uv', 'pip', 'install', '--python', own, '--upgrade-package', 'testerkit', PACKAGE]]);
+  fs.writeFileSync(path.join(root, 'uv.lock'), '');
+  assert.deepEqual(installSteps(root, found, 'uv'), [['uv', 'add', '--upgrade-package', 'testerkit', PACKAGE]]);
+});
+
+test('a second button runs its own steps after the others', async () => {
+  const more = { button: 'Install with Copilot Skills', about: 'Adds skills.', steps: [['testerkit', 'setup', 'copilot', '--no-mcp']] };
+  const ran = async (answer) => {
+    state.answers = [answer];
+    state.tasks = [];
+    const done = runSteps(root, 'Install?', 'Install', [['uv', 'pip']], '', more);
+    for (let i = 0; i < 2; i++) {
+      await new Promise(setImmediate);
+      const task = state.tasks[i];
+      if (task) state.ended.fire({ execution: { task }, exitCode: 0 });
+    }
+    return [await done, state.tasks.map((t) => t.definition.step)];
+  };
+  assert.deepEqual(await ran('Install'), [true, ['uv pip']]);
+  assert.deepEqual(await ran('Install with Copilot Skills'), [true, ['uv pip', 'testerkit setup copilot --no-mcp']]);
+  assert.deepEqual(await ran(undefined), [false, []]);
+  const { buttons, options } = state.shown[0];
+  assert.deepEqual(buttons, ['Install', more.button]);
+  assert.match(options.detail, /uv pip\n\nInstall with Copilot Skills also runs:\n\ntesterkit setup copilot --no-mcp\n\nAdds skills\./);
 });
 
 test('the Testing view lists a project\'s tests without a word from the user', async () => {
