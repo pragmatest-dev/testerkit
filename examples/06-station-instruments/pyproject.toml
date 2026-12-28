@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "testerkit-example-06-station-instruments"
 version = "0.0.0"
-description = "Stage 6: station YAML + catalog + fixture connections — bench is config-driven; tests iterate ctx.connections"
+description = "Stage 6: station YAML + catalog + fixture connections — bench is config-driven; tests iterate context.connections"
 requires-python = ">=3.11"
 dependencies = ["testerkit", "pytest"]
 

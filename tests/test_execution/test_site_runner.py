@@ -194,15 +194,19 @@ class TestParentFinalLineCountsSites:
 
     @staticmethod
     def _final_line(results: dict[int, SiteResult]) -> str:
-        reporter = TerminalReporter(Config.fromdictargs({}, []))
-        session = SimpleNamespace(
-            testsfailed=0,
-            config=SimpleNamespace(
-                pluginmanager=SimpleNamespace(get_plugin=lambda _name: reporter)
-            ),
-        )
-        _report_site_results(session, results)
-        parts, _color = reporter.build_summary_stats_line()
+        config = Config.fromdictargs({}, [])
+        try:
+            reporter = TerminalReporter(config)
+            session = SimpleNamespace(
+                testsfailed=0,
+                config=SimpleNamespace(
+                    pluginmanager=SimpleNamespace(get_plugin=lambda _name: reporter)
+                ),
+            )
+            _report_site_results(session, results)
+            parts, _color = reporter.build_summary_stats_line()
+        finally:
+            config._ensure_unconfigure()  # puts back what parsing the config set
         return ", ".join(text for text, _ in parts)
 
     def test_passing_sites(self):

@@ -34,7 +34,7 @@ steps:
 - `characteristic` names the entry in the part.
 - `tolerance_pct` is the [tolerance](tolerances.md) around the part's value.
 
-You can write the link in a sequence, a [profile](../profiles/profiles.md) or the marker `testerkit_limits` on the test. **In a `verify` call, `characteristic` is only a label.** `limit={"characteristic": "rail_3v3"}` there has no ends, so [every number passes](limits.md#limit-forms).
+You can write the link in a sequence, a [profile](../profiles/profiles.md) or the marker `testerkit_limits` on the test. **In a `verify` call, `characteristic` is only a label.** `limit={"characteristic": "rail_3v3"}` there has nothing to compare with, which is [an error](limits.md#limit-forms).
 
 ## Computed limit
 

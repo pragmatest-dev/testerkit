@@ -55,7 +55,7 @@ Saves a number as a [measurement](../tests/measurements.md) and compares it with
 |---|---|
 | `name` | the measurement name, once per vector |
 | `value` | a number; `None` is an empty reading |
-| `limit` | a [`Limit`](python-types.md#limit) or a dictionary with the same keys. Left out, the limit is looked up by name; see [Limits](../limits/limits.md) |
+| `limit` | a [`Limit`](python-types.md#limit) or a dictionary with the same keys. It is a default: a limit for the same name in a sequence or a profile replaces it, and `null` there records the reading without judging it. Left out, the limit is looked up by name; see [Limits](../limits/limits.md) |
 | `characteristic` | the [characteristic](../parts/characteristics.md) this reading belongs to |
 | `namespace` | a prefix: `namespace="psu"` saves `v_rail` as `psu.v_rail` |
 | `unit` | the reading's unit; a limit that differs only in the prefix is converted to it. See [Units](../limits/units.md) |
@@ -72,13 +72,13 @@ Returns the saved measurement, with `name`, `value`, `unit`, `outcome` and the l
 | `DuplicateMeasurementError` | the name is already saved in this vector | `Measurement 'a' already recorded in step 'test_errors'. ...` |
 | `ConfigError` | no limit, in a phase that [requires one](../profiles/policies.md) | `verify('v_rail', ...) has no limit, and phase ...` |
 
-The first two are raised after the reading is saved. In a loop over `vectors`, a value outside the limit is by default raised only after the loop.
+`LimitFailure`, `EmptyReading` and the `ConfigError` about units are raised after the reading is saved. In a loop over `vectors`, a value outside the limit is by default raised only after the loop.
 
 ## measure
 
 `measure(name: str, value: float | int | None, limit: Any = None, *, characteristic: str | None = None, namespace: str | None = None, unit: str | None = None, connection: Connection | None = None) → Any`
 
-Saves a number as a measurement without judging it. The outcome is `done`. The parameters are those of `verify`. A limit is saved with the reading and not compared.
+Saves a number as a measurement without judging it. The outcome is `done`. The parameters are those of `verify`. A limit is saved with the reading and not compared. If the limit can't be used, for example because its unit is unknown or doesn't convert to the reading's, the reading is saved as `errored` and `ConfigError` is raised.
 
 Returns the saved measurement. Text that is not a number raises `ValueError`, and a list `TypeError`. Text such as `"3.3"` is saved as the number. A name used twice raises `DuplicateMeasurementError`. `None` is saved as an empty value.
 

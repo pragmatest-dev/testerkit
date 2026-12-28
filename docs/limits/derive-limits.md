@@ -84,7 +84,7 @@ Measurements:
   v_rail: 3.31 V [passed]  limit 3.234 to 3.366
 ```
 
-To see that it follows the part, change `value` to 3.35 and run again: the limit is now 3.283 to 3.417. Then change it back.
+To see that it follows the part, change `nominal` to 3.35 and run again: the limit is now 3.283 to 3.417. Then change it back.
 
 **`testerkit validate` finds a misspelled name.** With `characteristic: rail_33`, it says, among other things:
 

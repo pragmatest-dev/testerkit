@@ -1,5 +1,5 @@
 # sequences/dependencies
-Checked: 9e604928
+Checked: 9ca1bf40
 Code:
 - src/testerkit/execution/sequence.py
 - src/testerkit/models/sequence.py

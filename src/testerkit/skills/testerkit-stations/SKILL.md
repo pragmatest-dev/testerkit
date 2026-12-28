@@ -118,7 +118,7 @@ scan cannot know: the station id, a role per instrument (`skip` leaves it out; a
 already at that `resource_name` keeps its name), the type of a model with no
 definition in the project, and a calibration due date per instrument that reports a
 serial (blank skips). It lists what differs and writes only after you confirm
-(`--yes` skips the question); comments in a station file it rewrites are not kept.
+(`--yes` skips the question); comments in the station file are kept.
 It writes roles with `type`, `definition` and `resource_name`, a definition file for
 a new model, and an instrument asset (`assets/<definition>_<serial>.yaml`) for each
 due date. When the station file has no `hostname:`, it also writes this machine's name

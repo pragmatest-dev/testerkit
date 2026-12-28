@@ -1,5 +1,5 @@
 # reference/pytest-fixtures
-Checked: 644d438b
+Checked: 80d4cc92
 Code:
 - src/testerkit/pytest_plugin/__init__.py
 - src/testerkit/execution/verify.py

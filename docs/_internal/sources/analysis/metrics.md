@@ -1,5 +1,5 @@
 # analysis/metrics
-Checked: f1fa48c8
+Checked: 9ca1bf40
 Code:
 - src/testerkit/cli/metrics.py
 - src/testerkit/cli/_time.py

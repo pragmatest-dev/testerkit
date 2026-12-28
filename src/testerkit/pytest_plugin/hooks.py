@@ -186,6 +186,7 @@ from testerkit.execution.step_timeout import (
     step_timeout,
     stop_step_timeout,
     through_subtest,
+    with_line_numbers,
 )
 from testerkit.execution.uut_provider import CLIUUTProvider, UUTProviderError
 from testerkit.execution.value_sources import VALUE_SOURCES_ENV, read_value_sources
@@ -4485,6 +4486,9 @@ def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
 # Innermost, so pytest-rerunfailures sees the report as this leaves it.
 @pytest.hookimpl(specname="pytest_runtest_makereport", wrapper=True, trylast=True)
 def pytest_runtest_makereport_retry(item: pytest.Item, call: Any) -> Iterator[None]:
+    if call.excinfo is not None:
+        with_line_numbers(call.excinfo.value)
+        call.excinfo = pytest.ExceptionInfo.from_exception(call.excinfo.value)
     report = yield
     if report.when == "setup":
         new_attempt(item)

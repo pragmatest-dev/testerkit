@@ -190,6 +190,19 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
     _start_clock("the end of the session")
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
+    """A test that leaves a run's project folder set would give it to every later test of its
+    worker, which would then not see its own project's files."""
+    result = yield  # the fixtures, monkeypatch included, have put back what they set
+    if (left := os.environ.pop(PROJECT_FOLDER_ENV, None)) is not None:
+        pytest.fail(
+            f"{item.nodeid} left {PROJECT_FOLDER_ENV}={left!r} set. A pytest config it built "
+            "(Config.fromdictargs, say) needs config._ensure_unconfigure()."
+        )
+    return result
+
+
 def pytest_enter_pdb() -> None:
     """Someone at the debugger is not a hung test."""
     _stop_clock()
