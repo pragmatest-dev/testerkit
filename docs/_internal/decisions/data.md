@@ -52,6 +52,12 @@ of other libraries are not saved. The outcome doesn't change. *Why:* a rule warn
 tools stay flexible, and that only helps if somebody sees it; a person at the browser saw none. *Owner:* the
 events of a run are the place where it shows up. *Not built yet: #345.*
 
+**Y325 – The reference lists only events that can occur.** Removed, because nothing ever wrote them:
+`fixture.uut_scanned`, `fixture.calibration_warning` (now a `warning.raised`, Y324), `diagnostic.error` and the
+fields `row_counts` and `site_names`. `sync.arrived` and `sync.release` were written by 0.7.x; they stay
+readable, and the reference says so. *Why:* a program that waits for an event that never comes waits for
+ever. An event comes back together with the code that writes it. *Not built yet: #307.*
+
 **Y280 – A saved value says who or what it came from, not how it was entered,** in one of these words:
 
 - `operator`: a person. A prompt was answered, or an option or a variable was given.
