@@ -250,6 +250,8 @@ Each phase ends with: the checks the mockup had (sizes, taps, typing, random edi
   the sweeps of the whole sequence, so Whole run only shows them. Measured with 50 steps, 2
   measurements and 3 profiles, median of 10: a typed limit 0.34 s, 20 pasted rows 0.41 s, a changed
   sweep 0.34 s, its number of vectors 0.66 s.
+- 2026-12-27: the project settings editor (`ui/pages/project/`), phase 6: `testerkit.yaml` in four
+  tabs under **Project** in the sidebar; passwords in addresses aren't shown.
 
 ## Log
 

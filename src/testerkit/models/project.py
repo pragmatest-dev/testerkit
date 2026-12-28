@@ -351,6 +351,7 @@ class MultiSiteConfig(BaseModel):
 
     child_grace_seconds: float = Field(
         default=5.0,
+        ge=0,
         description=(
             "Seconds that each site has to disconnect its instruments after Ctrl-\\, "
             "before it is ended by force."
