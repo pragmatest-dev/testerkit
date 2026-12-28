@@ -380,8 +380,8 @@ class TestReservationEvents:
 
 
 def test_a_holder_note_names_the_run_also_when_reserved_before_it_opened() -> None:
-    resource = f"D-{uuid4()}::1"
-    pool = InstrumentPool(session_id=uuid4(), event_log=None, channel_store=None)
+    resource, session = f"D-{uuid4()}::1", uuid4()
+    pool = InstrumentPool(session_id=session, event_log=None, channel_store=None)
     pool.note_record("psu", _make_real_record("psu", resource))
     pool.reserve("psu")
     try:
@@ -394,6 +394,13 @@ def test_a_holder_note_names_the_run_also_when_reserved_before_it_opened() -> No
     assert before is not None and after is not None
     assert (before.run_id, after.run_id) == ("", str(run_id))
     assert after.acquired_at == before.acquired_at
+    # The next run of the same session is not taken for this one.
+    following = InstrumentPool(session_id=session, event_log=None, channel_store=None)
+    following.note_record("psu", _make_real_record("psu", resource))
+    following.reserve("psu")
+    note = lock_holder(resource)
+    following.release_reservation("psu")
+    assert note is not None and note.run_id == ""
 
 
 def test_who_a_step_waits_for_is_named_also_when_another_waiter_gets_it_first() -> None:

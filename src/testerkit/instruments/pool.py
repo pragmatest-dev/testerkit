@@ -135,6 +135,7 @@ class InstrumentPool:
         self._mock_all = mock_all
         self._station_definition = station_definition
         self._run_id = run_id
+        note_run(self._session_id, run_id)
         self._active: dict[str, Any] = {}
         self._ended = False  # the run is being ended (Ctrl-\\): nothing connects any more
         self._records: dict[str, InstrumentRecord] = {}

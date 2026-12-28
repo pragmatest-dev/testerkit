@@ -308,10 +308,14 @@ def _abandon(holder_key: tuple[str, int, UUID], lock: BaseFileLock, turn: BaseFi
 _session_runs: dict[UUID, str] = {}
 
 
-def note_run(session_id: UUID, run_id: UUID) -> None:
+def note_run(session_id: UUID, run_id: UUID | None) -> None:
     """From here on the holder notes of *session_id* in this process name the run, also those
-    of the locks it took before the run had its id."""
+    of the locks it took before the run had its id. ``None``: its run has no id yet, and an
+    earlier run's is forgotten."""
     with _registry_lock:
+        if run_id is None:
+            _session_runs.pop(session_id, None)
+            return
         _session_runs[session_id] = str(run_id)
         for key, pid, session in _registry:
             if session != session_id:
