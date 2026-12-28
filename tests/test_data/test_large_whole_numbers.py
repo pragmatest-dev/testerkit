@@ -11,10 +11,8 @@ from typing import Any, cast
 from uuid import uuid4
 
 import duckdb
-import h5py
 import pyarrow.parquet as pq
 import pytest
-from nptdms import TdmsFile  # pyright: ignore[reportMissingImports]
 
 from testerkit.analysis.history import (
     ConditionedReading,
@@ -51,9 +49,7 @@ from testerkit.data.events import (
     VectorStarted,
 )
 from testerkit.data.exporters.csv_exporter import CsvSubscriber
-from testerkit.data.exporters.hdf5 import Hdf5Subscriber
 from testerkit.data.exporters.json_exporter import JsonSubscriber
-from testerkit.data.exporters.tdms import TdmsSubscriber, _column
 from testerkit.data.files.catalog import catalog_row
 from testerkit.data.files.models import FileArtifactMetadata
 from testerkit.data.measurement_projection import io_projection_select
@@ -270,11 +266,17 @@ def _export(subscriber: Any) -> None:
     subscriber.close()
 
 
-def test_exports_keep_the_digits(tmp_path: Path) -> None:
-    for kind in (Hdf5Subscriber, TdmsSubscriber, CsvSubscriber, JsonSubscriber):
-        _export(kind(tmp_path / kind.__name__))
+def _tdms_channel(folder: Path) -> list[Any]:
+    [tdms] = folder.rglob("*.tdms")
+    return list(pytest.importorskip("nptdms").TdmsFile.read(tdms)["t"]["in_reg"][:])
 
-    [hdf5] = (tmp_path / "Hdf5Subscriber").rglob("*.hdf5")
+
+def test_hdf5_keeps_the_digits(tmp_path: Path) -> None:
+    h5py = pytest.importorskip("h5py")
+    from testerkit.data.exporters.hdf5 import Hdf5Subscriber
+
+    _export(Hdf5Subscriber(tmp_path))
+    [hdf5] = tmp_path.rglob("*.hdf5")
     with h5py.File(hdf5, "r") as f:
         assert f.attrs["run_input_top"] == str(2**64)
         assert f.attrs["run_output_small"] == 5
@@ -282,9 +284,18 @@ def test_exports_keep_the_digits(tmp_path: Path) -> None:
             attrs = f[f"steps/t/vectors/{index}"].attrs
             assert attrs["input_reg"] == (number if number in FITS else str(number))
 
-    [tdms] = (tmp_path / "TdmsSubscriber").rglob("*.tdms")
-    channel = TdmsFile.read(tdms)["t"]["in_reg"]
-    assert list(channel[:]) == [str(n) for n in ALL]
+
+def test_tdms_keeps_the_digits(tmp_path: Path) -> None:
+    pytest.importorskip("nptdms")
+    from testerkit.data.exporters.tdms import TdmsSubscriber
+
+    _export(TdmsSubscriber(tmp_path))
+    assert _tdms_channel(tmp_path) == [str(n) for n in ALL]
+
+
+def test_csv_and_json_keep_the_digits(tmp_path: Path) -> None:
+    for kind in (CsvSubscriber, JsonSubscriber):
+        _export(kind(tmp_path / kind.__name__))
 
     [table] = (tmp_path / "CsvSubscriber").rglob("*.csv")
     with table.open() as f:
@@ -298,6 +309,9 @@ def test_exports_keep_the_digits(tmp_path: Path) -> None:
 
 
 def test_tdms_channel_of_fitting_numbers_stays_numbers(tmp_path: Path) -> None:
+    pytest.importorskip("nptdms")
+    from testerkit.data.exporters.tdms import TdmsSubscriber
+
     sub = TdmsSubscriber(tmp_path)
     sub.open()
     for event in _events():
@@ -305,11 +319,13 @@ def test_tdms_channel_of_fitting_numbers_stays_numbers(tmp_path: Path) -> None:
             continue
         sub.on_event(event)
     sub.close()
-    [tdms] = tmp_path.rglob("*.tdms")
-    assert list(TdmsFile.read(tdms)["t"]["in_reg"][:]) == [float(n) for n in FITS]
+    assert _tdms_channel(tmp_path) == [float(n) for n in FITS]
 
 
 def test_a_tdms_text_channel_shortens_only_the_large_numbers() -> None:
+    pytest.importorskip("nptdms")
+    from testerkit.data.exporters.tdms import _column
+
     values = [math.nan, math.inf, -math.inf, None, "a", 5, 2**64]
     assert list(_column(values)) == ['"NaN"', '"Infinity"', '"-Infinity"', "", "a", "5", str(2**64)]
 
