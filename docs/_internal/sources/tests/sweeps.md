@@ -1,5 +1,5 @@
 # tests/sweeps
-Checked: 434a1310
+Checked: 9ca1bf40
 Code:
 - examples/02-verify/conftest.py
 - src/testerkit/expand.py

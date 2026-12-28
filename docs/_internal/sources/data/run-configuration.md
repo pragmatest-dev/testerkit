@@ -1,5 +1,5 @@
 # data/run-configuration
-Checked: 9edc7f8b
+Checked: 9ca1bf40
 Code:
 - src/testerkit/models/run_config.py
 - src/testerkit/execution/run_config.py

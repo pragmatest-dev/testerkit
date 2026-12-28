@@ -1,5 +1,5 @@
 # deployment/ci
-Checked: f1fa48c8
+Checked: 9ca1bf40
 Code:
 - src/testerkit/prompts/core.py
 - src/testerkit/pytest_plugin/phase_check.py

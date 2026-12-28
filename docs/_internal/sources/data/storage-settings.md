@@ -1,5 +1,5 @@
 # data/storage-settings
-Checked: 9edc7f8b
+Checked: 9ca1bf40
 Code:
 - src/testerkit/models/data_options.py
 - src/testerkit/models/project.py

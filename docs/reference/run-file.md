@@ -70,7 +70,7 @@ The column `measurements` is a list. Each entry is one [measurement](../tests/me
 | Field | What it holds |
 |---|---|
 | `name`, `value` (double), `unit` | the reading |
-| `outcome` | `passed`, `failed`, or `done` for a reading that wasn't judged |
+| `outcome` | `passed`, `failed`, `errored` for an empty reading or a limit that can't judge it, or `done` for a reading that wasn't judged |
 | `timestamp` | when it was taken (time in UTC) |
 | `limit_low`, `limit_high`, `limit_nominal` (double), `limit_comparator` | the [limit](../limits/limits.md) it was compared with |
 | `characteristic`, `spec_ref` | the [specified property](../parts/characteristics.md) and the reference to its source |
