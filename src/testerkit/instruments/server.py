@@ -2024,10 +2024,13 @@ def _switch_refused_error(role: str, refusal: SwitchRefusal) -> RouteConflictErr
             "process."
         )
     if refusal.owners:
-        return RouteConflictError(open_all_refused_message(refusal.resource, role, refusal.owners))
+        return RouteConflictError(
+            open_all_refused_message(refusal.resource, role, refusal.owners), refusal.owners[0]
+        )
     return RouteConflictError(
         f"switch {refusal.resource} (role '{role}') is already in use as a whole by "
-        f"{'another process' if refusal.holder is None else describe_holder(refusal.holder)}."
+        f"{'another process' if refusal.holder is None else describe_holder(refusal.holder)}.",
+        refusal.holder,
     )
 
 

@@ -14,7 +14,7 @@ from testerkit.data.events import (
     InstrumentReleased,
     InstrumentReserved,
 )
-from testerkit.instruments.locks import ResourceInUse
+from testerkit.instruments.locks import ResourceInUse, lock_holder
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.models.instrument import InstrumentRecord
 
@@ -368,3 +368,20 @@ class TestReservationEvents:
         assert "dmm" not in pool._locks
 
         pool.disconnect("dmm")
+
+
+def test_a_holder_note_names_the_run_also_when_reserved_before_it_opened() -> None:
+    resource = f"D-{uuid4()}::1"
+    pool = InstrumentPool(session_id=uuid4(), event_log=None, channel_store=None)
+    pool.note_record("psu", _make_real_record("psu", resource))
+    pool.reserve("psu")
+    try:
+        before = lock_holder(resource)
+        run_id = uuid4()
+        pool.bind_run(run_id)
+        after = lock_holder(resource)
+    finally:
+        pool.release_reservation("psu")
+    assert before is not None and after is not None
+    assert (before.run_id, after.run_id) == ("", str(run_id))
+    assert after.acquired_at == before.acquired_at

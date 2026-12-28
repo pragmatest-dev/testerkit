@@ -62,6 +62,7 @@ class ResourceMeta(BaseModel):
     role: str
     acquired_at: datetime
     site: str = ""
+    run_id: str = ""  # the holder's run; empty for a script
     connection: str = ""
     channel: str = ""
     # The lock key (``<resource_name>#ch#<n>``, ``#gate``, ``#all``). Old notes wrote
@@ -303,6 +304,19 @@ def _abandon(holder_key: tuple[str, int, UUID], lock: BaseFileLock, turn: BaseFi
     lock.release(force=True)
 
 
+def note_run(key: str, session_id: UUID, run_id: UUID) -> None:
+    """Add the run to this session's holder note of *key*, for a lock taken before the run
+    had its id."""
+    note = lock_holder(key)
+    if note is None or (note.pid, note.session_id) != (os.getpid(), session_id):
+        return
+    try:
+        named = note.model_copy(update={"run_id": str(run_id)})
+        _holder_path(key).write_text(named.model_dump_json())
+    except OSError:
+        pass
+
+
 def _write_holder(key: str, meta: ResourceMeta) -> None:
     """Write the holder note of *key*: since when the holder has it, not since it began waiting."""
     try:
@@ -459,6 +473,7 @@ def describe_holder(meta: ResourceMeta) -> str:
     facts = [
         f"station {meta.station_definition}" if meta.station_definition else "",
         f"site {meta.site}" if meta.site else "",
+        f"run {meta.run_id}" if meta.run_id else "",
         f"connection '{meta.connection}'" if meta.connection else "",
         f"since {since}",
     ]
