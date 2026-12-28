@@ -50,13 +50,13 @@ Emitted at the end of a test run.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | How each input was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | Who or what gave each input, by name: `operator`, `agent_relayed`, `agent`, `auto_answer` or `config`; code wrote those that are not listed. |
 | <a id="input_units"></a>`input_units` | dict[str, str] | `{}` | Units of the inputs, by name. |
 | <a id="inputs"></a>`inputs` | dict[str, Any] | `{}` | Inputs of the run as a whole, by name. |
 | <a id="runended-message"></a>`message` | str or None |  | Why the run ended early; empty for a normal end. |
 | <a id="outcome"></a>`outcome` | str or None |  | Result of the run. |
 | <a id="output_pins"></a>`output_pins` | dict[str, str] | `{}` | Pins of the unit where the outputs were read, by name. |
-| <a id="output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | How each output was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | Who or what gave each output, by name: `operator`, `agent_relayed`, `agent` or `auto_answer`; code wrote those that are not listed. |
 | <a id="output_units"></a>`output_units` | dict[str, str] | `{}` | Units of the outputs, by name. |
 | <a id="outputs"></a>`outputs` | dict[str, Any] | `{}` | Outputs of the run as a whole, by name. |
 
@@ -110,7 +110,7 @@ Emitted once per test run.
 | <a id="station_timezone"></a>`station_timezone` | str or None |  | Name of the station's time zone, such as `America/Los_Angeles`. |
 | <a id="station_utc_offset_minutes"></a>`station_utc_offset_minutes` | int or None |  | Local time of the station at the start of the run, in minutes ahead of UTC; negative west of it. |
 | <a id="test_phase"></a>`test_phase` | str or None |  | Phase of the run, such as `development` or `production`. |
-| <a id="uut_identity_source"></a>`uut_identity_source` | str or None |  | Where the serial number and part number came from: `reported` by the unit, `entered` by a person or `config`. |
+| <a id="uut_identity_source"></a>`uut_identity_source` | str or None |  | Where the serial number and part number came from: `reported` by the unit, `entered` by a person or `config`; in a run that an AI agent started, a number that the agent sent is `agent` or `agent_relayed` instead of `entered`. |
 | <a id="uut_lot_number"></a>`uut_lot_number` | str or None |  | Lot number of the unit. |
 | <a id="uut_part_number"></a>`uut_part_number` | str or None |  | Part number of the unit. |
 | <a id="uut_revision"></a>`uut_revision` | str or None |  | Revision of the unit. |
@@ -230,7 +230,7 @@ Emitted by `Context.observe(key, value)`.
 | <a id="level"></a>`level` | `run` or None |  | `run` for an output of the run as a whole; empty for one of the step. |
 | <a id="testobservation-name"></a>`name` | str | required | Name of the output. |
 | <a id="testobservation-retry"></a>`retry` | int | `0` | Attempt: 0 for the first one, 1 for the first retry. |
-| <a id="source_method"></a>`source_method` | str or None |  | How the value was recorded: `operator` for an answer, `auto_answer` for one that TesterKit gave; empty when code wrote it. |
+| <a id="source_method"></a>`source_method` | str or None |  | Who or what gave the value: `operator`, `agent_relayed`, `agent` or `auto_answer` for the answer of a prompt; empty when code wrote it. |
 | <a id="testobservation-step_index"></a>`step_index` | int | `0` | Position of the step in the run, counted from 0. |
 | <a id="testobservation-step_name"></a>`step_name` | str |  | Name of the step. |
 | <a id="testobservation-step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
@@ -243,13 +243,13 @@ Emitted by `Context.observe(key, value)`.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="teststep_ended-input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | How each input was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="teststep_ended-input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | Who or what gave each input, by name: `operator`, `agent_relayed`, `agent`, `auto_answer` or `config`; code wrote those that are not listed. |
 | <a id="teststep_ended-input_units"></a>`input_units` | dict[str, str] | `{}` | Units of the inputs, by name. |
 | <a id="teststep_ended-inputs"></a>`inputs` | dict[str, Any] | `{}` | Conditions under which the step ran, by name. |
 | <a id="teststep_ended-message"></a>`message` | str or None |  | Reason for the result, such as the text of an error; empty when there is none. |
 | <a id="teststep_ended-outcome"></a>`outcome` | str or None |  | Result of the step; empty when the step recorded none. |
 | <a id="teststep_ended-output_pins"></a>`output_pins` | dict[str, str] | `{}` | Pins of the unit where the outputs were read, by name. |
-| <a id="teststep_ended-output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | How each output was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="teststep_ended-output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | Who or what gave each output, by name: `operator`, `agent_relayed`, `agent` or `auto_answer`; code wrote those that are not listed. |
 | <a id="teststep_ended-output_units"></a>`output_units` | dict[str, str] | `{}` | Units of the outputs, by name. |
 | <a id="teststep_ended-outputs"></a>`outputs` | dict[str, Any] | `{}` | Values that the test recorded without judging them, by name. |
 | <a id="teststep_ended-retry"></a>`retry` | int | `0` | Attempt of the step: 0 for the first one, 1 for the first retry. |
@@ -293,13 +293,13 @@ Completion of an in-body loop vector (Mode 2).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="testvector_ended-input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | How each input was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="testvector_ended-input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | Who or what gave each input, by name: `operator`, `agent_relayed`, `agent`, `auto_answer` or `config`; code wrote those that are not listed. |
 | <a id="testvector_ended-input_units"></a>`input_units` | dict[str, str] | `{}` | Units of the inputs, by name. |
 | <a id="testvector_ended-inputs"></a>`inputs` | dict[str, Any] | `{}` | Values of the vector, by name. |
 | <a id="testvector_ended-message"></a>`message` | str or None |  | Reason for the result, such as the text of an error; empty when there is none. |
 | <a id="testvector_ended-outcome"></a>`outcome` | str or None |  | Result of the vector. |
 | <a id="testvector_ended-output_pins"></a>`output_pins` | dict[str, str] | `{}` | Pins of the unit where the outputs were read, by name. |
-| <a id="testvector_ended-output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | How each output was recorded, by name: `operator` for an answer, `auto_answer` for one that TesterKit gave; code wrote those that are not listed. |
+| <a id="testvector_ended-output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | Who or what gave each output, by name: `operator`, `agent_relayed`, `agent` or `auto_answer`; code wrote those that are not listed. |
 | <a id="testvector_ended-output_units"></a>`output_units` | dict[str, str] | `{}` | Units of the outputs, by name. |
 | <a id="testvector_ended-outputs"></a>`outputs` | dict[str, Any] | `{}` | Values that the test recorded without judging them, by name. |
 | <a id="testvector_ended-retry"></a>`retry` | int | `0` | Attempt of the vector: 0 for the first one, 1 for the first retry. |
@@ -531,7 +531,7 @@ Emitted by any process that answers an open prompt.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | <a id="answer"></a>`answer` | object | required | Answer that was given. |
-| <a id="answered_by"></a>`answered_by` | `operator` or `agent` | `operator` | Who chose the answer: `operator` or `agent`. |
+| <a id="answered_by"></a>`answered_by` | `operator` or `agent` or `agent_relayed` | `operator` | Who chose the answer: `operator`; `agent_relayed`, a person's answer that an AI agent passed on; or `agent`, an AI agent's own answer. |
 | <a id="prompt_id"></a>`prompt_id` | UUID | required | Id of the prompt. |
 
 ### `prompt.answered`

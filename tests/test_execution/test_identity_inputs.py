@@ -16,7 +16,7 @@ import pytest
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.backends._row_helpers import decode_io_structs
-from testerkit.execution._state import set_session_inputs
+from testerkit.execution._state import SessionInput, set_session_inputs
 from testerkit.execution.identity import (
     ReportedIdentity,
     check_reported_part,
@@ -309,7 +309,8 @@ def test_development_asks_a_required_input_its_requirement_names(
     (run_row,) = [r for r in records if r["record_type"] == "run"]
     assert decode_io_structs(run_row["inputs"]) == {"room_temperature": 23.4, "wafer_id": "7"}
     kept = {e["name"]: (e["unit"], e["source_method"]) for e in run_row["inputs"]}
-    assert kept == {"room_temperature": ("degC", "operator"), "wafer_id": (None, "operator")}
+    # The suite runs with ``CI`` set, so what a flag gave is the CI job's: ``config``.
+    assert kept == {"room_temperature": ("degC", "config"), "wafer_id": (None, "config")}
     assert not any(r["inputs"] for r in records if r["record_type"] != "run")
 
 
@@ -602,7 +603,7 @@ class TestFlagsPassedToWorkers:
             return self._options.get(name.lstrip("-").replace("-", "_"), default)
 
     def test_prompted_fixture_serial_part_revision_and_inputs_travel_as_flags(self) -> None:
-        set_session_inputs({"lot_number": "L7"})
+        set_session_inputs({"lot_number": SessionInput("L7", "operator")})
         try:
             config = self._Config(fixture_serial="F1", uut_part_number="PN-1", uut_revision="B")
             assert _resolved_flags(config, ["tests/"]) == [

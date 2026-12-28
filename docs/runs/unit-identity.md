@@ -84,7 +84,7 @@ A fixture can hold several units, each in its own [site](../fixtures/sites.md), 
 
 The browser shows the serial number in the list of runs and has a [list of units](../operator-ui/uuts.md).
 
-The run also saves where the identity came from: `reported` by the unit, `entered` by you, or `config` if only the part file was known.
+The run also saves where the identity came from: `reported` by the unit, `entered` by you, or `config` if only the part file was known. For a number that an AI assistant sent when it started the run, it says [`agent_relayed` or `agent`](../ai-agents/agent-runs.md#values-from-an-assistant).
 
 ## Related pages
 

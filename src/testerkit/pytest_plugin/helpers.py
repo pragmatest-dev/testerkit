@@ -52,6 +52,7 @@ from testerkit.execution.profiles import (
 )
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.sites import site_label
+from testerkit.execution.value_sources import SourceWord
 from testerkit.models.project import DEVELOPMENT, ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
@@ -380,6 +381,9 @@ class UnitIdentity(BaseModel):
 
 
 UNIT_IDENTITY_KEY: pytest.StashKey[UnitIdentity] = pytest.StashKey()
+
+# Who gave the values that reached this process as flags, when a launch or a parent run said.
+VALUE_SOURCES_KEY: pytest.StashKey[dict[str, SourceWord]] = pytest.StashKey()
 
 
 def select_part(config) -> tuple[Path, str] | None:

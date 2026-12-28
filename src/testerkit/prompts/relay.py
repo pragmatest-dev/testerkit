@@ -22,7 +22,7 @@ from uuid import UUID
 from pydantic import BaseModel, ValidationError
 
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import PromptAnswer, PromptAnswerOffered
+from testerkit.data.events import AnsweredBy, PromptAnswer, PromptAnswerOffered
 
 PROMPT_OPENED = "prompt.opened"
 PROMPT_ANSWERED = "prompt.answered"
@@ -215,7 +215,7 @@ def offer_answer(
     prompt: OpenPrompt,
     answer: PromptAnswer,
     *,
-    answered_by: Literal["operator", "agent"] = "operator",
+    answered_by: AnsweredBy = "operator",
 ) -> None:
     """Offer *answer* to the open *prompt*: emit ``PromptAnswerOffered`` and flush, so the
     asking run (another process) sees it at once. The run decides whether to take it."""
@@ -235,7 +235,7 @@ class Offer(BaseModel):
     """An offered answer the run accepted."""
 
     answer: PromptAnswer
-    answered_by: Literal["operator", "agent"]
+    answered_by: AnsweredBy
 
 
 class OfferWatch:

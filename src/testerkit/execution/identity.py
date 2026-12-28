@@ -3,8 +3,9 @@
 A unit's identity comes from, in order: what the unit's own driver reports, a flag or
 environment value, a prompt. The reported value wins when nothing else was given; a value
 given as well must match it or the run stops. ``uut_identity_source`` records the result:
-``reported`` (the unit said it), ``entered`` (flag, environment, scan or prompt) or
-``config`` (copied from the part file because the unit said nothing).
+``reported`` (the unit said it), ``entered`` (flag, environment, scan or prompt),
+``config`` (copied from the part file because the unit said nothing), or, for a value that an
+agent's launch sent, ``agent`` or ``agent_relayed`` instead of ``entered``.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from testerkit.models.part import PartDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.parts.loader import load_part_driver
 
-IdentitySource = Literal["reported", "entered", "config"]
+IdentitySource = Literal["reported", "entered", "config", "agent", "agent_relayed"]
 
 
 class ReportedIdentity(BaseModel):
