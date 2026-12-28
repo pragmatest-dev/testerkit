@@ -427,10 +427,12 @@ class CollectedItem(BaseModel):
     * ``outer_sweeps`` = the sweep layers of the groups the step runs inside (the sequence's
       own loop, a call's sweeps, a class-level sweep), outermost first. Each planned pass is
       one row of their product; its position is the pass's ``vector_outer_index``.
-    * ``params`` = the values that a fixture's ``params`` or ``pytest_generate_tests`` give
-      this run's variants of the step: by name, the distinct numbers, texts and bools. No other
-      value is kept, so a name with none of these has an empty list. Sweep names are not
-      here, nor names that start with ``_``.
+    * ``stdf_values`` = the values that count in an STDF test number, by name (Y328, Y345). A
+      name from a fixture's ``params`` or ``pytest_generate_tests`` is always here, with the
+      distinct numbers, texts and bools of this run's variants; a name that starts with ``_`` is
+      left out. A swept name is here only when one of its values doesn't count (an object,
+      bytes, a list that holds one), with the values that do; a swept name that isn't here
+      counts in full.
     * ``vector_count_planned`` = number of vectors the step plans per pass.
     * ``skip_reason`` = why the step is skipped without running (a ``skip:`` in the sequence
       or profile, a skip mark in the test's code, or narrowed away at collection); the step's
@@ -453,7 +455,7 @@ class CollectedItem(BaseModel):
     vector_count_planned: int = 1
     sweeps: list[dict[str, Any]] = Field(default_factory=list)
     outer_sweeps: list[dict[str, Any]] = Field(default_factory=list)
-    params: dict[str, list[Any]] = Field(default_factory=dict)
+    stdf_values: dict[str, list[Any]] = Field(default_factory=dict)
     skip_reason: str | None = None
 
 

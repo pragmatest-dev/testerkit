@@ -117,6 +117,18 @@ reason, joins the list of refused runs with its cause, and is tried again when t
 lost the whole run without a word. Refusing the number when it is recorded was rejected: a register reading is valid.
 The saved form can't change after the release (#343). *The list and the new try are not built yet: #343.*
 
+**Y345 – An object as a sweep value doesn't count in the STDF test number.** A sweep value counts when it is saved
+as a value: a number, text, true, false, `None`, or a list, tuple or dictionary of these. An object, bytes, or a list
+that holds one doesn't, and the export warns that readings which differ only in it share one number. *Why:* the
+number was calculated from the text Python prints for an object, which changed with every run. Readings that share a
+number are easier to live with than numbers that never match, and some of these values can be counted later.
+*Completes Y304 and Y328.*
+
+**Y346 – A character outside ASCII is written into an STDF file as its code, `<U+00B5>`,** and in a unit as its
+usual spelling: `u`, `ohm`, `degC`. The test number is calculated from the text as it was. *Why:* STDF text is
+ASCII, 5 µV was exported as 5 V, and two units could share a serial number. The code has a frame because
+`U+10B5` followed by `1` would read like `U+10B51`.
+
 **Y310 – In a run without a sequence, a test is identified by its function name and its file,** wherever
 TesterKit itself groups results: failures by step, the history of a reading, rolled yield. The step is
 still called `test_voltage`; a list adds the file where two share a name. A test moved to another file

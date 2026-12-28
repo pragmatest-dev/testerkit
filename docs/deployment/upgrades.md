@@ -133,6 +133,8 @@ From 0.8.0, a step that names a method of a `unittest.TestCase` runs it [as pyte
 
 From 0.8.0, [STDF files](../reference/export-formats.md#stdf) have other test numbers, bins and flags. Set up again the programs that read the files. Don't put old and new files into one analysis: the same test has two numbers there, and bin 1 means two different things.
 
+[Characters outside ASCII](../reference/export-formats.md#characters) are written differently: a serial number such as `SN-µ1` was `SN- 1` and is `SN-<U+00B5>1`, and the unit `µV` was `V` and is `uV`. Change what matches these texts, and export the runs again whose files hold such text.
+
 A sweep over numpy integers or `float32` values starts a new history once: older runs hold the text `np.int64(5)` where newer runs hold the number 5.
 
 ## Editor schemas

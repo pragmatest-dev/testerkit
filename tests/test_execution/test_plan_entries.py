@@ -311,11 +311,12 @@ PARAMS = textwrap.dedent(
 
 
 def test_the_plan_holds_each_simple_value_of_a_param_once(pytester: pytest.Pytester) -> None:
-    """A swept name, around the step or its own, is no param, also when a fixture has it.
-    A name with no value that counts stays, with an empty list."""
+    """A swept name, around the step or its own, is no param, also when a fixture has it, and
+    is in ``stdf_values`` only when a value of it doesn't count. A name with no value that
+    counts stays, with an empty list."""
     pytester.makeini(INI)
     pytester.makepyfile(test_params=PARAMS)
-    plan = {e["step_path"]: e["params"] for e in collect_plan_native(pytester)}
+    plan = {e["step_path"]: e["stdf_values"] for e in collect_plan_native(pytester)}
     assert plan["TestSwept/test_swept"] == {"dut": []}
     assert plan["test_values"]["vin"] == [5, 12]
     # One NaN, not two; this dump of the plan writes it as null.

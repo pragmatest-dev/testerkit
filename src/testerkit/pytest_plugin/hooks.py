@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pytest
 import yaml
+from _pytest.mark.structures import ParameterSet
 from pydantic import ValidationError
 
 from testerkit.config_errors import (
@@ -46,7 +47,7 @@ from testerkit.config_errors import (
 )
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._collection_indices import StepKey, assign_indices
-from testerkit.data._json_safe import is_simple, json_safe, value_key
+from testerkit.data._json_safe import is_simple, json_safe, keeps_value, value_key
 from testerkit.data.models import (
     CollectedItem,
     Outcome,
@@ -2113,9 +2114,14 @@ _ITEM_VECTOR_INDEX: pytest.StashKey[int] = pytest.StashKey()
 # A sweep layer is ``{name: [values]}`` or ``{name: {generator: {args}}}`` as written;
 # layers multiply, the first outermost.
 SweepLayers = list[dict[str, Any]]
+# The values of sweeps by name, as written: the objects themselves, not their JSON form.
+SweepValues = dict[str, list[Any]]
 # A native test's sweep layers by function name, on the node it hangs under: the layers of
-# the class- and module-level sweeps its passes loop over, and the layers of its own vectors.
-SWEEP_LAYERS_KEY: pytest.StashKey[dict[str, tuple[SweepLayers, SweepLayers]]] = pytest.StashKey()
+# the class- and module-level sweeps its passes loop over, the layers of its own vectors, and
+# the values of both as written.
+SWEEP_LAYERS_KEY: pytest.StashKey[dict[str, tuple[SweepLayers, SweepLayers, SweepValues]]] = (
+    pytest.StashKey()
+)
 # The selected sequence's declared params with their final values: the run's own inputs.
 SEQUENCE_PARAMS_KEY: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 # A sequence step's own sweep layers (the effective ``sweeps:``).
@@ -2241,6 +2247,7 @@ def _build_collected_items(
             # A call has its own entry: its group record derives from it.
             groups, position, call_skip = calls[at]
             group = groups[position].group
+            above = [layer for ref in groups[:position] for layer in ref.group.sweeps]
             collected.append(
                 CollectedItem(
                     step_target=group.target,
@@ -2250,12 +2257,11 @@ def _build_collected_items(
                     step_section=group.section,
                     vector_count_planned=len(sweep_layer_rows(group.sweeps)),
                     sweeps=json_safe(group.sweeps),
-                    outer_sweeps=json_safe(
-                        [dict(layer) for ref in groups[:position] for layer in ref.group.sweeps]
-                    ),
+                    outer_sweeps=json_safe([dict(layer) for layer in above]),
                     skip_reason=call_skip,
                 )
             )
+            _plan_sweep_values(collected[-1], _layer_values([*above, *group.sweeps]))
             continue
         item.stash[_GROUP_STEP_INDEX] = group_rows
         item.stash[_ITEM_VECTOR_INDEX] = vec_idx
@@ -2291,8 +2297,20 @@ def _build_collected_items(
                 skip_reason=_skipped_without_running(item) or _code_skip_reason(item),
             )
         )
+        _plan_sweep_values(collected[-1], _item_sweep_values(item))
         _plan_params(collected, entry_of[key], item, seen_params)
     return collected
+
+
+def _plan_sweep_values(entry: CollectedItem, values: SweepValues) -> None:
+    """Name in ``stdf_values`` each swept name that has a value which doesn't count in an STDF
+    test number, with the values that do (Y345). Judged on the values as written: their JSON
+    form no longer says what they were."""
+    for name, of_name in values.items():
+        counting = [v for v in of_name if keeps_value(v)]
+        if len(counting) < len(of_name):
+            stored = (json_safe(v) for v in counting)
+            entry.stdf_values[name] = list({value_key(v): v for v in stored}.values())
 
 
 def _plan_params(
@@ -2313,7 +2331,7 @@ def _plan_params(
     for name, value in callspec.params.items():
         if name in swept or name.startswith("_"):
             continue
-        values = entry.params.setdefault(name, [])
+        values = entry.stdf_values.setdefault(name, [])
         if is_simple(value):
             stored = json_safe(value)
             key = (position, name, value_key(stored))
@@ -2355,10 +2373,68 @@ def _item_sweep_layers(item: pytest.Item) -> tuple[SweepLayers, SweepLayers]:
             dict(layer) for ref in item.stash.get(_STEP_GROUPS, []) for layer in ref.group.sweeps
         ]
         return json_safe(outer), json_safe(item.stash.get(_STEP_SWEEP_LAYERS, []))
+    outer, own, _ = _native_sweeps(item)
+    return json_safe(outer), json_safe(own)
+
+
+def _native_sweeps(item: pytest.Item) -> tuple[SweepLayers, SweepLayers, SweepValues]:
+    """What :func:`_stash_sweep_layers` kept for a native test."""
     parent = item.parent
     layers = parent.stash.get(SWEEP_LAYERS_KEY, {}) if parent is not None else {}
-    outer, own = layers.get(getattr(item, "originalname", item.name), ([], []))
-    return json_safe(outer), json_safe(own)
+    return layers.get(getattr(item, "originalname", item.name), ([], [], {}))
+
+
+def _item_sweep_values(item: pytest.Item) -> SweepValues:
+    """The values of the sweeps of an item's step, those around it included, as written."""
+    if not isinstance(item, SequenceStepItem):
+        return _native_sweeps(item)[2]
+    around = [layer for ref in item.stash.get(_STEP_GROUPS, []) for layer in ref.group.sweeps]
+    return _layer_values([*around, *item.stash.get(_STEP_SWEEP_LAYERS, [])])
+
+
+def _layer_values(layers: SweepLayers) -> SweepValues:
+    """The values that sweep layers list. A generator (``{linear: ...}``) makes only numbers
+    and text, which all count."""
+    found: SweepValues = {}
+    for layer in layers:
+        for name, values in layer.items():
+            if isinstance(values, list):
+                found.setdefault(name, []).extend(values)
+    return found
+
+
+def _call_values(
+    parametrized: list[tuple[Any, list[Any], dict[str, Any]]],
+    looped: list[tuple[Any, list[Any], dict[str, Any]]],
+) -> SweepValues:
+    """The values that the test gets from parametrize calls, by name: of those that pytest
+    parametrizes, and of those that a ``vectors`` loop takes over."""
+    found: SweepValues = {}
+    for argnames, argvalues, _extra in parametrized:
+        names = parametrize_argnames(argnames)
+        # As pytest reads it: one name in a text takes each entry as its value, unless the
+        # text ends with a comma.
+        whole = False
+        if isinstance(argnames, str):
+            names = [name for name in names if name]
+            whole = len(names) == 1 and not argnames.rstrip().endswith(",")
+        for raw in argvalues:
+            if isinstance(raw, ParameterSet):  # pytest.param(...)
+                row: Any = raw.values
+            else:
+                row = (raw,) if whole else raw
+            if isinstance(row, (tuple, list)):  # pytest reports any other row itself
+                for name, value in zip(names, row, strict=False):
+                    found.setdefault(name, []).append(value)
+    for argnames, argvalues, _extra in looped:
+        try:
+            rows = parametrize_call_rows(argnames, argvalues)
+        except ValueError:
+            continue  # the loop reports it
+        for row in rows:
+            for name, value in row.items():
+                found.setdefault(name, []).append(value)
+    return found
 
 
 def _translate_retry_markers(items: list[pytest.Item]) -> None:
@@ -3727,6 +3803,9 @@ def _same_container(open_state: dict[str, Any], wanted: dict[str, Any]) -> bool:
     return (
         open_state["container"] is wanted["container"]
         and open_state["outer_values"] == wanted["outer_values"]
+        # ``1``, ``True`` and ``1.0`` are equal, and are three values of a sweep.
+        and value_key(json_safe(open_state["outer_values"]))
+        == value_key(json_safe(wanted["outer_values"]))
         and open_state.get("pass_index") == wanted["pass_index"]
     )
 
@@ -4861,9 +4940,12 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     # Profile parametrize is keyed by class.method, so all entries
     # are method-level → inner.
     inner_calls.extend(parametrize_calls_for_entry(profile_entry))
-    _stash_sweep_layers(metafunc, outer_calls, inner_calls + _parametrize_marker_calls(metafunc))
+    loops = "vectors" in metafunc.fixturenames and not is_projects_own(
+        metafunc.definition, "vectors"
+    )
+    _stash_sweep_layers(metafunc, outer_calls, inner_calls, loops)
 
-    if "vectors" in metafunc.fixturenames and not is_projects_own(metafunc.definition, "vectors"):
+    if loops:
         # Inner sweeps + function-level @parametrize feed the matrix.
         inline_rows = _consume_parametrize_markers(metafunc)
         config_rows: list[dict[str, Any]] = [{}]
@@ -4894,11 +4976,11 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
 
 
 def _parametrize_marker_calls(
-    metafunc: pytest.Metafunc,
+    marks: Iterable[pytest.Mark],
 ) -> list[tuple[Any, list[Any], dict[str, Any]]]:
-    """The ``(argnames, argvalues, {})`` of every ``@pytest.mark.parametrize`` on the test."""
+    """The ``(argnames, argvalues, {})`` of the ``@pytest.mark.parametrize`` among *marks*."""
     calls: list[tuple[Any, list[Any], dict[str, Any]]] = []
-    for mark in metafunc.definition.iter_markers("parametrize"):
+    for mark in (m for m in marks if m.name == "parametrize"):
         argnames = mark.args[0] if mark.args else mark.kwargs.get("argnames")
         argvalues = mark.args[1] if len(mark.args) > 1 else mark.kwargs.get("argvalues")
         if argnames is not None and argvalues is not None:
@@ -4923,14 +5005,29 @@ def _call_layers(calls: list[tuple[Any, list[Any], dict[str, Any]]]) -> SweepLay
 def _stash_sweep_layers(
     metafunc: pytest.Metafunc,
     outer_calls: list[tuple[Any, list[Any], dict[str, Any]]],
-    own_calls: list[tuple[Any, list[Any], dict[str, Any]]],
+    inner_calls: list[tuple[Any, list[Any], dict[str, Any]]],
+    loops: bool,
 ) -> None:
     """Keep a test's sweep layers on its node for the plan.
 
     Class-level sweeps loop the class's passes; a test outside a class has no pass to loop,
     so its outer sweeps are vectors of its own.
     """
-    outer, own = _call_layers(outer_calls), _call_layers(own_calls)
+    definition = metafunc.definition
+    mark_calls = _parametrize_marker_calls(definition.iter_markers())
+    outer, own = _call_layers(outer_calls), _call_layers(inner_calls + mark_calls)
+    # A ``vectors`` loop takes over the sweeps and the marks on the test itself; pytest
+    # parametrizes everything else, a ``{value, id}`` sweep entry as ``pytest.param``.
+    looped, parametrized = [], outer_calls + inner_calls
+    if loops:
+        on_test = definition.own_markers
+        looped = inner_calls + _parametrize_marker_calls(on_test)
+        parametrized = outer_calls
+        mark_calls = _parametrize_marker_calls(
+            m for m in definition.iter_markers() if not any(m is o for o in on_test)
+        )
+    parametrized = [(n, _normalize_parametrize_argvalues(v), e) for n, v, e in parametrized]
+    values = _call_values(parametrized + mark_calls, looped)
     if metafunc.cls is None:
         outer, own = [], outer + own
     node = metafunc.definition.parent
@@ -4938,6 +5035,7 @@ def _stash_sweep_layers(
         node.stash.setdefault(SWEEP_LAYERS_KEY, {})[metafunc.definition.originalname] = (
             outer,
             own,
+            values,
         )
 
 

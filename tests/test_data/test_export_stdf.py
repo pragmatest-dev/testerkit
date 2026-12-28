@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import struct
+import unicodedata
 import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -10,16 +11,17 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock, Mock
 from uuid import uuid4
 
 import pytest
 
 pytest.importorskip("Semi_ATE")
-from Semi_ATE.STDF import FAR, MIR, MRR, PIR, PRR, PTR  # pyright: ignore[reportMissingImports]
+from Semi_ATE.STDF import FAR, MIR, MRR, PCR, PIR, PRR, PTR  # pyright: ignore[reportMissingImports]
 from Semi_ATE.STDF.STDR import STDR  # pyright: ignore[reportMissingImports]
 
 from testerkit.cli.runs import _read_events_by_id
-from testerkit.data._json_safe import is_simple
+from testerkit.data._json_safe import is_simple, keeps_value
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import (
@@ -32,9 +34,19 @@ from testerkit.data.events import (
     VectorStarted,
 )
 from testerkit.data.exporters._stdf_test_number import _canonical_json, stdf_test_number
-from testerkit.data.exporters.stdf import StdfSubscriber, _build_ptr
+from testerkit.data.exporters.stdf import (
+    _UNIT_SPELLINGS,
+    StdfSubscriber,
+    _build_ptr,
+    _stdf_text,
+)
 from testerkit.data.models import TestRun
 from testerkit.data.subscribers import replay_to_subscriber
+from testerkit.models.names_and_units import (
+    SI_PREFIX_EXPONENTS,
+    get_names_and_units,
+    resolve_unit,
+)
 from tests.test_execution.inner_run import INI, run_pytest
 
 START = datetime(2026, 3, 4, 10, 0, 0, tzinfo=UTC)
@@ -54,6 +66,7 @@ def _read_records(path: Path) -> list[STDR]:
         (15, 10): PTR,
         (5, 20): PRR,
         (1, 20): MRR,
+        (1, 30): PCR,
     }
 
     while offset < len(data):
@@ -117,7 +130,8 @@ class TestStdfSubscriber:
         types = [r.id for r in records]
         assert types[0] == "FAR"
         assert types[1] == "MIR"
-        assert types[-2] == "PRR"
+        assert types[-3] == "PRR"
+        assert types[-2] == "PCR"
         assert types[-1] == "MRR"
 
     def test_ptr_count(
@@ -291,11 +305,11 @@ class _Run:
         path: str,
         sweeps: dict[str, list[Any]] | None = None,
         outer: dict[str, list[Any]] | None = None,
-        params: dict[str, list[Any]] | None = None,
+        stdf_values: dict[str, list[Any]] | None = None,
     ) -> None:
         self.plan.append(
             {
-                **({} if params is None else {"params": params}),
+                **({} if stdf_values is None else {"stdf_values": stdf_values}),
                 "step_path": path,
                 "step_index": len(self.plan),
                 "sweeps": [{name: values} for name, values in (sweeps or {}).items()],
@@ -973,10 +987,10 @@ def test_build_ptr_threads_site_num_for_multi_site():
 
 
 def test_a_fixtures_param_counts_as_a_sweep_value_does(tmp_path: Path):
-    """The plan holds it under ``params``. 3477078289 is the documented number of
+    """The plan holds it under ``stdf_values``. 3477078289 is the documented number of
     ``["rail","v_rail",null,{"vin":5}]``; DO NOT UPDATE THESE NUMBERS."""
     run = _Run()
-    run.step("rail", params={"vin": [5, 12]})
+    run.step("rail", stdf_values={"vin": [5, 12]})
     for index, vin in enumerate((5, 12)):
         run.reading("rail", "v_rail", conditions={"vin": vin}, vector=index)
     assert [(p.text, p.number) for p in _quietly(run, tmp_path)] == [
@@ -994,7 +1008,7 @@ def _not_counted(name: str) -> str:
 
 def test_an_object_is_left_out_and_warns_once(tmp_path: Path):
     run = _Run()
-    run.step("rail", params={"psu": [5], "dut": []})
+    run.step("rail", stdf_values={"psu": [5], "dut": []})
     values = [(5, "<Dut 1>"), ("<Supply 1>", "<Dut 2>"), ("<Supply 2>", "<Dut 3>")]
     for index, (psu, dut) in enumerate(values):
         for name in ("v_rail", "i_rail"):
@@ -1016,7 +1030,7 @@ def test_an_object_is_left_out_and_warns_once(tmp_path: Path):
 @pytest.mark.parametrize(("planned", "held"), [(1, True), (True, 1)])
 def test_true_and_1_are_not_the_same_value(planned: Any, held: Any, tmp_path: Path):
     run = _Run()
-    run.step("rail", params={"on": [planned]})
+    run.step("rail", stdf_values={"on": [planned]})
     run.reading("rail", "v_rail", conditions={"on": held})
     with pytest.warns(UserWarning, match="the value of on isn't"):
         [ptr] = _ptrs(run.write(tmp_path))
@@ -1034,7 +1048,7 @@ def test_what_counts_as_a_simple_value():
 def test_a_param_that_is_nan_matches_the_plan(tmp_path: Path):
     """It counts, and NaN has no test number: the export stops and says so."""
     run = _Run()
-    run.step("rail", params={"x": [float("nan")]})
+    run.step("rail", stdf_values={"x": [float("nan")]})
     run.reading("rail", "v_rail", conditions={"x": float("nan")})
     with pytest.raises(ValueError, match="no test number"):
         _quietly(run, tmp_path)
@@ -1042,7 +1056,7 @@ def test_a_param_that_is_nan_matches_the_plan(tmp_path: Path):
 
 def test_a_param_that_the_run_holds_no_value_of_warns(tmp_path: Path):
     run = _Run()
-    run.step("rail", params={"psu": [5]})
+    run.step("rail", stdf_values={"psu": [5]})
     run.reading("rail", "v_rail", conditions={})
     with pytest.warns(UserWarning) as caught:
         [ptr] = _ptrs(run.write(tmp_path))
@@ -1055,7 +1069,7 @@ def test_a_param_that_the_run_holds_no_value_of_warns(tmp_path: Path):
 
 def test_params_come_between_the_sweeps_around_the_step_and_its_own(tmp_path: Path):
     run = _Run()
-    run.step("TestA/test_a", sweeps={"vin": [5]}, outer={"temp": [25]}, params={"load": [1]})
+    run.step("TestA/test_a", sweeps={"vin": [5]}, outer={"temp": [25]}, stdf_values={"load": [1]})
     run.reading(
         "TestA/test_a",
         "v",
@@ -1069,7 +1083,7 @@ def test_params_come_between_the_sweeps_around_the_step_and_its_own(tmp_path: Pa
 def test_a_loop_takes_a_param_from_before_the_test_ran(tmp_path: Path):
     """Also when the test configured a value under its name, before or inside the loop."""
     run = _Run()
-    run.step("rail", sweeps={"vin": [1, 2]}, params={"psu": [3]})
+    run.step("rail", sweeps={"vin": [1, 2]}, stdf_values={"psu": [3]})
     run.looping_test({"psu": 3}, [1, 2], psu=99)
     assert [p.text for p in _quietly(run, tmp_path)] == [
         "rail/before psu=3",
@@ -1224,3 +1238,558 @@ def test_params_of_a_real_run(pytester: pytest.Pytester, tmp_path: Path):
     assert [(p.text, p.number) for p in alone] == [
         ("test_cfg/v_rail vin=12", numbers["test_cfg/v_rail vin=12"])
     ]
+
+
+# ── Objects in a sweep ───────────────────────────────────────────────
+
+
+def test_what_a_sweep_value_keeps():
+    np = pytest.importorskip("numpy")
+    circular: list[Any] = []
+    circular.append(circular)
+    shared = [1]
+    kept = [True, None, 1.5, "a", np.int64(1), np.bool_(True), [1, (2, None)], {"a": [1]}]
+    kept += [{1: "a", 2.5: "b", np.int64(3): "c"}, [shared, shared], float("nan")]
+    other = [object(), b"a", bytearray(b"a"), circular, np.zeros(2), {1}, {(1, 2): 1}]
+    other += [{None: 1}, {object(): 1}, [1, object()], {"a": [b""]}, START]
+    assert [keeps_value(v) for v in kept] == [True] * len(kept)
+    assert [keeps_value(v) for v in other] == [False] * len(other)
+
+
+def test_a_mixed_sweep_keeps_the_numbers_of_its_values(tmp_path: Path):
+    """3477078289 is the documented number of ``vin=5``: DO NOT UPDATE."""
+    run = _Run()
+    run.step("rail", sweeps={"vin": [5, "<Obj>"]}, stdf_values={"vin": [5]})
+    for index, vin in enumerate((5, "<Obj>")):
+        run.reading("rail", "v_rail", conditions={"vin": vin}, vector=index)
+    with pytest.warns(UserWarning) as caught:
+        ptrs = _ptrs(run.write(tmp_path))
+    assert [str(w.message) for w in caught] == [f"rail/v_rail: {_not_counted('vin')}"]
+    assert [p.text for p in ptrs] == ["rail/v_rail vin=5", "rail/v_rail"]
+    assert ptrs[0].number == 3477078289
+
+
+def test_a_reading_of_a_swept_class_leaves_an_object_out(tmp_path: Path):
+    run = _Run()
+    run.step("TestA/test_a", outer={"dut": ["<Dut 1>"], "vin": [5]}, stdf_values={"dut": []})
+    run.reading("TestA", "v", enclosing={"dut": "<Dut 1>", "vin": 5}, outer=0)
+    with pytest.warns(UserWarning, match="the value of dut isn't"):
+        [ptr] = _ptrs(run.write(tmp_path))
+    assert ptr.text == "TestA/v vin=5"
+
+
+OBJECTS_PROJECT = """
+import pytest
+
+
+class Obj:
+    pass
+
+
+@pytest.mark.testerkit_sweeps([{"dut": [5, Obj()]}])
+def test_marks(dut, verify):
+    verify("v_rail", 3.3, limit={"low": 3.0, "high": 3.6})
+
+
+@pytest.mark.parametrize("dut", [5, Obj()])
+def test_step(dut, verify, vin=0):
+    verify("v_rail", 3.3, limit={"low": 3.0, "high": 3.6})
+
+
+@pytest.mark.parametrize("raw", [b"a", [1, Obj()], pytest.param(Obj(), id="obj"), [1, 2]])
+def test_param(raw, verify):
+    verify("v_rail", 3.3, limit={"low": 3.0, "high": 3.6})
+
+
+@pytest.mark.parametrize("cfg,n", [(b"x", 1), (b"y", 2)])
+def test_loop(vectors, verify):
+    for _ in vectors:
+        verify("v_rail", 3.3, limit={"low": 3.0, "high": 3.6})
+
+
+@pytest.mark.testerkit_sweeps([{"site": [Obj()]}])
+class TestSwept:
+    def test_a(self, site, verify):
+        verify("v_rail", 3.3, limit={"low": 3.0, "high": 3.6})
+"""
+
+OBJECTS_TEXTS = [
+    "TestSwept/test_a",
+    "test_loop n=1",
+    "test_loop n=2",
+    "test_marks",
+    "test_marks dut=5",
+    "test_param",
+    "test_param raw=[1, 2]",
+    "test_step",
+    "test_step dut=5",
+]
+
+
+def test_objects_in_the_sweeps_of_a_real_run(pytester: pytest.Pytester, tmp_path: Path):
+    pytester.makeini(INI)
+    pytester.makepyfile(test_objects=OBJECTS_PROJECT)
+    live, saved, warned = _stdf_of_a_run(pytester, tmp_path / "all")
+    assert live == saved
+    assert sorted({p.text.replace("/v_rail", "") for p in saved}) == OBJECTS_TEXTS
+    assert sorted(warned) == sorted(
+        f"{step}/v_rail: {_not_counted(name)}"
+        for step, name in [
+            ("test_marks", "dut"),
+            ("test_step", "dut"),
+            ("test_param", "raw"),
+            ("test_loop", "cfg"),
+            ("TestSwept/test_a", "site"),
+        ]
+    )
+    numbers = {p.text: p.number for p in saved}
+    _, alone, _ = _stdf_of_a_run(pytester, tmp_path / "one", "-k", "test_marks and 5")
+    assert [(p.text, p.number) for p in alone] == [
+        ("test_marks/v_rail dut=5", numbers["test_marks/v_rail dut=5"])
+    ]
+
+
+def test_objects_in_the_sweeps_of_a_sequence_step(pytester: pytest.Pytester, tmp_path: Path):
+    pytester.makeini(INI)
+    pytester.makepyfile(test_objects=OBJECTS_PROJECT)
+    sequences = pytester.path / "sequences"
+    sequences.mkdir()
+    (sequences / "s.yaml").write_text(
+        "steps:\n- name: marks\n  test: test_objects.py::test_step\n  sweeps:\n  - {vin: [1]}\n"
+    )
+    _, saved, warned = _stdf_of_a_run(pytester, tmp_path, "--sequence=s")
+    assert sorted({p.text for p in saved}) == ["marks/v_rail dut=5 vin=1", "marks/v_rail vin=1"]
+    assert warned == [f"marks/v_rail: {_not_counted('dut')}"]
+
+
+# ── Characters outside ASCII ─────────────────────────────────────────
+
+
+_TEXT_FIELDS = (
+    "LOT_ID PART_TYP NODE_NAM JOB_NAM OPER_NAM TEST_COD JOB_REV TEST_TXT UNITS PART_ID"
+).split()
+
+
+def _written(run: _Run, out: Path) -> tuple[dict[str, Any], list[str]]:
+    """The text fields of the file, the last PTR's included, and what was warned."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        run.write(out)
+    [path] = out.rglob("*.stdf")
+    fields = {
+        name: record.get_value(name)
+        for record in _read_records(path)
+        for name in _TEXT_FIELDS
+        if name in record.fields
+    }
+    return fields, [str(w.message) for w in caught]
+
+
+@pytest.mark.parametrize(
+    ("unit", "written"),
+    [
+        ("\N{MICRO SIGN}V", "uV"),
+        ("\N{GREEK SMALL LETTER MU}A", "uA"),
+        ("\N{OHM SIGN}", "ohm"),
+        ("k\N{GREEK CAPITAL LETTER OMEGA}", "kohm"),
+        ("°C", "degC"),
+        ("°F", "degF"),
+        ("°", "deg"),
+        ("\N{DEGREE CELSIUS}", "degC"),
+        ("\N{DEGREE FAHRENHEIT}", "degF"),
+        ("m/s\N{SUPERSCRIPT TWO}", "m/s<U+00B2>"),
+    ],
+)
+def test_a_unit_has_its_ascii_spelling(unit: str, written: str, tmp_path: Path):
+    run = _Run()
+    run.reading("rail", "v", unit=unit)
+    fields, warned = _written(run, tmp_path)
+    assert fields["UNITS"] == written
+    assert warned == [
+        f"STDF text is ASCII, at most 255 characters: {unit!r} is written as {written!r}"
+    ]
+
+
+def test_no_two_known_units_have_one_spelling():
+    names = get_names_and_units()
+    prefixed = [
+        prefix + symbol
+        for symbol, unit in names.units.items()
+        for prefix in ("", *(SI_PREFIX_EXPONENTS if unit.si_prefix else ()))
+    ]
+    written = [_stdf_text(u, _UNIT_SPELLINGS) for u in prefixed]
+    assert written == prefixed  # every shipped symbol is ASCII
+    assert len(set(written)) == len(written)
+
+
+def test_every_text_field_keeps_every_character(tmp_path: Path):
+    run = _Run()
+    run.events[0] = RunStarted(
+        **run.ids,
+        occurred_at=START,
+        uut_serial_number="SN-µ1",
+        uut_lot_number="Löt",
+        uut_part_number="PΩ",
+        station_definition="bänk",
+        project_name="pr\N{GRINNING FACE}j",
+        operator_id="José",
+        test_phase="é",
+        git_commit="éc0",
+    )
+    run.step("rail", sweeps={"at": ["µ"]})
+    run.reading("rail", "café_out", conditions={"at": "µ"})
+    fields, [warned] = _written(run, tmp_path)
+    assert fields == {
+        "PART_ID": "SN-<U+00B5>1",
+        "UNITS": "",
+        "LOT_ID": "L<U+00F6>t",
+        "PART_TYP": "P<U+03A9>",
+        "NODE_NAM": "b<U+00E4>nk",
+        "JOB_NAM": "pr<U+1F600>j",
+        "OPER_NAM": "Jos<U+00E9>",
+        "TEST_COD": "<U+00E9>",
+        "JOB_REV": "<U+00E9>c0",
+        "TEST_TXT": "rail/caf<U+00E9>_out at=<U+00B5>",
+    }
+    assert "'SN-µ1' is written as 'SN-<U+00B5>1'" in warned
+
+
+def test_the_number_is_that_of_the_text_as_it_was(tmp_path: Path):
+    run = _Run()
+    run.step("rail", sweeps={"at": ["µ"]})
+    run.reading("rail", "v", conditions={"at": "µ"})
+    with pytest.warns(UserWarning, match="STDF text"):
+        assert _numbers(run.write(tmp_path)) == [stdf_test_number("rail", "v", None, {"at": "µ"})]
+
+
+def test_two_texts_never_become_one():
+    texts = ["µ", "<U+00B5>", "<U+003C>U+00B5>", chr(0x10B5) + "1", chr(0x10B51)]
+    texts += ["<µ", "a<U"]
+    assert len({_stdf_text(t) for t in texts}) == len(texts)
+    assert _stdf_text("<U+00B5>") == "<U+003C>U+00B5>"
+    assert _stdf_text("a < b") == "a < b"
+
+
+@pytest.mark.parametrize(
+    ("text", "written"),
+    [
+        ("a" * 300, "a" * 255),
+        ("a" * 248 + "µb", "a" * 248),
+        ("a" * 247 + "µb", "a" * 247 + "<U+00B5>"),
+        ("a" * 250 + "<U+", "a" * 250),
+    ],
+    ids=["long", "before-a-code", "after-a-code", "before-an-escape"],
+)
+def test_text_is_cut_before_a_code_never_in_it(text: str, written: str):
+    assert _stdf_text(text) == written
+
+
+def test_control_characters_inside_a_text_are_written_as_before():
+    assert _stdf_text("a\tb\nc\x01d") == "a\tb\nc\x01d"
+
+
+@pytest.mark.parametrize(
+    ("text", "written"),
+    [
+        ("A1 ", "A1<U+0020>"),
+        (" A1", "<U+0020>A1"),
+        ("\tA \t 1\r\n", "<U+0009>A \t 1<U+000D><U+000A>"),
+        ("\x1cA\x1d\x1e\x1f", "<U+001C>A<U+001D><U+001E><U+001F>"),
+        (" ", "<U+0020>"),
+    ],
+)
+def test_the_ends_of_a_text_are_written_as_codes(text: str, written: str, tmp_path: Path):
+    """The library removes them, and ``A1 `` and ``A1`` would be one serial number."""
+    run = _Run()
+    run.events[0] = RunStarted(**run.ids, occurred_at=START, uut_serial_number=text)
+    fields, warned = _written(run, tmp_path)
+    assert fields["PART_ID"] == written
+    assert f"{text!r} is written as {written!r}" in "".join(warned)
+
+
+def test_the_ends_of_a_unit_are_removed(tmp_path: Path):
+    run = _Run()
+    run.reading("rail", "v", unit=" V\t")
+    fields, warned = _written(run, tmp_path)
+    assert (fields["UNITS"], warned) == ("V", [])
+
+
+def test_a_written_unit_is_a_unit_of_testerkits_own_list():
+    names = get_names_and_units()
+    for text in (
+        "\N{OHM SIGN}",
+        "k\N{OHM SIGN}",
+        "M\N{GREEK CAPITAL LETTER OMEGA}",
+        "\N{MICRO SIGN}V",
+    ):
+        # The list knows the ohm sign as the Greek letter that Unicode makes of it.
+        symbol = resolve_unit(unicodedata.normalize("NFC", text), names).symbol
+        assert _stdf_text(text, _UNIT_SPELLINGS) == symbol, text
+
+
+def test_the_warning_names_serial_lot_and_part_first(tmp_path: Path):
+    run = _Run()
+    run.events[0] = RunStarted(
+        **run.ids,
+        occurred_at=START,
+        uut_serial_number="s\N{MICRO SIGN}",
+        uut_lot_number="l\N{MICRO SIGN}",
+        uut_part_number="p\N{MICRO SIGN}",
+        station_definition="b\N{MICRO SIGN}",
+    )
+    for index in range(12):
+        run.reading("rail", f"r{index}\N{MICRO SIGN}", vector=index)
+    _, [warned] = _written(run, tmp_path)
+    named = [part.split(" is written as ")[0] for part in warned.split(": ", 1)[1].split("; ")]
+    assert named[:4] == [repr(f"{c}\N{MICRO SIGN}") for c in "slpb"]
+    assert warned.count("is written as") == 13
+    assert warned.endswith("; and 3 more")
+
+
+def test_one_warning_names_ten_texts_and_counts_the_rest(tmp_path: Path):
+    run = _Run()
+    for index in range(12):
+        run.reading("rail", f"é{index}", vector=index)
+    _, [warned] = _written(run, tmp_path)
+    assert warned.count("is written as") == 10
+    assert warned.endswith("; and 2 more")
+
+
+def test_ascii_text_does_not_warn(tmp_path: Path):
+    run = _Run()
+    run.reading("rail", "v", unit="uV")
+    assert _written(run, tmp_path)[1] == []
+
+
+# ── What the test gets is what counts ────────────────────────────────
+
+
+def _number(step: str, value: Any, name: str = "v") -> int:
+    return stdf_test_number(step, "v_rail", None, {name: value})
+
+
+def _by_step(ptrs: list[_Ptr]) -> dict[str, list[int]]:
+    found: dict[str, list[int]] = {}
+    for p in ptrs:
+        found.setdefault(p.text.split("/v_rail")[0], []).append(p.number)
+    return {step: sorted(numbers) for step, numbers in found.items()}
+
+
+def test_what_a_mock_keeps():
+    for mock in (Mock(), MagicMock(), Mock(spec=int), MagicMock(spec=list), MagicMock(spec=dict)):
+        assert not is_simple(mock), mock
+        assert not keeps_value(mock), mock
+
+
+SPELLINGS_PROJECT = """
+from unittest.mock import MagicMock, Mock
+
+import pytest
+
+
+class Obj:
+    pass
+
+
+LIMIT = {"low": 3.0, "high": 3.6}
+
+
+@pytest.mark.parametrize("v", [5, MagicMock(), Mock()])
+def test_mock(v, verify):
+    verify("v_rail", 3.3, limit=LIMIT)
+
+
+@pytest.mark.testerkit_sweeps([{"v": [5, MagicMock()]}])
+def test_mock_sweep(v, verify):
+    verify("v_rail", 3.3, limit=LIMIT)
+
+
+@pytest.mark.parametrize(["v"], [(5,), (6,), (Obj(),)])
+def test_name_list(v, verify):
+    verify("v_rail", 3.3, limit=LIMIT)
+
+
+@pytest.mark.parametrize(("v",), [[5], [Obj()]])
+def test_name_tuple(v, verify):
+    verify("v_rail", 3.3, limit=LIMIT)
+
+
+@pytest.mark.parametrize("v,", [(5,), (Obj(),)])
+def test_name_comma(v, verify):
+    verify("v_rail", 3.3, limit=LIMIT)
+
+
+@pytest.mark.parametrize("v,w", [(5, 1), [6, Obj()], pytest.param(Obj(), 2, id="both")])
+def test_two_names(v, w, verify):
+    verify("v_rail", 3.3, limit=LIMIT)
+
+
+@pytest.mark.parametrize(
+    "v",
+    [
+        pytest.param(5, id="five", marks=pytest.mark.filterwarnings("default")),
+        pytest.param(Obj(), id="obj"),
+    ],
+)
+def test_param(v, verify):
+    verify("v_rail", 3.3, limit=LIMIT)
+
+
+@pytest.mark.parametrize(["v"], [pytest.param(5, id="five"), pytest.param(Obj())])
+def test_param_list(v, verify):
+    verify("v_rail", 3.3, limit=LIMIT)
+
+
+@pytest.mark.parametrize("v", [{"value": 5}, Obj()])
+def test_dict_stays_a_dict(v, verify):
+    verify("v_rail", 3.3, limit=LIMIT)
+
+
+@pytest.mark.testerkit_sweeps([{"v": [{"value": 5, "id": "five"}, {"value": Obj()}]}])
+def test_value_id(v, verify):
+    verify("v_rail", 3.3, limit=LIMIT)
+
+
+@pytest.mark.testerkit_sweeps([{"v": [{"value": 5}, 6]}])
+class TestValueId:
+    def test_a(self, v, verify):
+        verify("v_rail", 3.3, limit=LIMIT)
+"""
+
+
+def test_every_spelling_counts_the_value_the_test_gets(pytester: pytest.Pytester, tmp_path: Path):
+    pytester.makeini(INI)
+    pytester.makepyfile(test_spellings=SPELLINGS_PROJECT)
+    live, saved, _ = _stdf_of_a_run(pytester, tmp_path)
+    assert live == saved
+    found = _by_step(saved)
+
+    def numbers(step: str, *values: Any, without: int = 1) -> list[int]:
+        """Those of *values*, and *without* readings whose value doesn't count."""
+        none = stdf_test_number(step, "v_rail", None, {})
+        return sorted([*(_number(step, v) for v in values), *[none] * without])
+
+    expected = {
+        "test_mock": numbers("test_mock", 5, without=2),
+        "test_mock_sweep": numbers("test_mock_sweep", 5),
+        "test_name_list": numbers("test_name_list", 5, 6),
+        "test_name_tuple": numbers("test_name_tuple", 5),
+        "test_name_comma": numbers("test_name_comma", 5),
+        "test_param": numbers("test_param", 5),
+        "test_param_list": numbers("test_param_list", 5),
+        "test_dict_stays_a_dict": numbers("test_dict_stays_a_dict", {"value": 5}),
+        "test_value_id": numbers("test_value_id", 5),
+        "TestValueId/test_a": numbers("TestValueId/test_a", 5, 6, without=0),
+    }
+    assert {step: found[step] for step in expected} == expected
+    assert found["test_two_names"] == sorted(
+        stdf_test_number("test_two_names", "v_rail", None, values)
+        for values in ({"v": 5, "w": 1}, {"v": 6}, {"w": 2})
+    )
+
+
+LOOPS_PROJECT = """
+import pytest
+
+LIMIT = {{"low": 3.0, "high": 3.6}}
+
+
+@pytest.mark.parametrize("v", [5, pytest.param(6, id="six"){obj}])
+def test_name(vectors, verify):
+    for _ in vectors:
+        verify("v_rail", 3.3, limit=LIMIT)
+
+
+@pytest.mark.parametrize(["v"], [(5,), (6,){row}])
+def test_list(vectors, verify):
+    for _ in vectors:
+        verify("v_rail", 3.3, limit=LIMIT)
+
+
+@pytest.mark.testerkit_sweeps([{{"v": [5, 6{obj}]}}])
+def test_sweep(vectors, verify):
+    for _ in vectors:
+        verify("v_rail", 3.3, limit=LIMIT)
+"""
+
+
+def test_an_object_beside_a_value_in_a_vectors_loop_keeps_its_number(
+    pytester: pytest.Pytester, tmp_path: Path
+):
+    """A plain object stops a ``vectors`` loop, so bytes stand for one."""
+    pytester.makeini(INI)
+    pytester.makepyfile(test_loops=LOOPS_PROJECT.format(obj="", row=""))
+    _, alone, _ = _stdf_of_a_run(pytester, tmp_path / "without")
+    pytester.makepyfile(test_loops=LOOPS_PROJECT.format(obj=', b"x"', row=', (b"x",)'))
+    live, beside, _ = _stdf_of_a_run(pytester, tmp_path / "beside")
+    assert live == beside
+    kept = [(p.text, p.number) for p in beside if " v=" in p.text]
+    assert kept == [(p.text, p.number) for p in alone]
+    assert len(beside) == len(alone) + 3
+
+
+BYTES_PROJECT = """
+import pytest
+
+
+@pytest.mark.parametrize("v", [b"ab", "<bytes:2>"])
+def test_bytes(vectors, verify):
+    for _ in vectors:
+        verify("v_rail", 3.3, limit={"low": 3.0, "high": 3.6})
+"""
+
+
+def test_bytes_beside_the_text_they_are_listed_as_do_not_get_its_number(
+    pytester: pytest.Pytester, tmp_path: Path
+):
+    pytester.makeini(INI)
+    pytester.makepyfile(test_bytes=BYTES_PROJECT)
+    live, saved, warned = _stdf_of_a_run(pytester, tmp_path)
+    assert live == saved
+    assert warned == [f"test_bytes/v_rail: {_not_counted('v')}"]
+    none = stdf_test_number("test_bytes", "v_rail", None, {})
+    assert [p.number for p in saved] == [none, _number("test_bytes", "<bytes:2>")]
+
+
+ONE_AND_TRUE_PROJECT = """
+import pytest
+
+
+@pytest.mark.testerkit_sweeps([{"v": [1, True, 1.0, "1"]}])
+class TestSwept:
+    def test_a(self, v, verify):
+        verify("v_rail", 3.3, limit={"low": 3.0, "high": 3.6})
+"""
+
+
+def test_1_and_true_in_a_class_sweep_have_the_numbers_they_have_alone(
+    pytester: pytest.Pytester, tmp_path: Path
+):
+    pytester.makeini(INI)
+    pytester.makepyfile(test_one=ONE_AND_TRUE_PROJECT)
+    live, saved, _ = _stdf_of_a_run(pytester, tmp_path / "all")
+    assert live == saved
+    step = "TestSwept/test_a"
+    expected = [_number(step, v) for v in (1, True, 1.0, "1")]
+    assert [p.number for p in saved] == expected
+    for index, chosen in enumerate(("1_0", "True", "1.0", "1_1")):
+        node = f"test_one.py::TestSwept::test_a[{chosen}]"
+        _, alone, _ = _stdf_of_a_run(pytester, tmp_path / str(index), node)
+        assert [p.number for p in alone] == [expected[index]], chosen
+
+
+# ── Part count record ────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(("outcome", "good"), [("passed", 1), ("failed", 0), ("done", 0)])
+def test_one_part_count_record_for_all_sites_before_mrr(outcome: str, good: int, tmp_path: Path):
+    run = _Run()
+    run.reading("rail", "v")
+    run.write(tmp_path, outcome)
+    [path] = tmp_path.rglob("*.stdf")
+    records = _read_records(path)
+    assert [r.id for r in records][-3:] == ["PRR", "PCR", "MRR"]
+    [pcr] = [r for r in records if r.id == "PCR"]
+    missing = 2**32 - 1
+    counts = "HEAD_NUM PART_CNT RTST_CNT ABRT_CNT GOOD_CNT FUNC_CNT".split()
+    assert [pcr.get_value(n) for n in counts] == [255, 1, missing, missing, good, missing]
