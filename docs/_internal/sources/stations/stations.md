@@ -1,5 +1,5 @@
 # stations/stations
-Checked: daebbc7a
+Checked: 9ca1bf40
 Code:
 - examples/06-station-instruments (testerkit.yaml, stations)
 - src/testerkit/models/station.py

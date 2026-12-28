@@ -171,8 +171,8 @@ class SessionOptions(BaseModel):
     def _lease_outlives_runs(self) -> SessionOptions:
         if self.idle_lease_seconds < RUN_ORPHAN_TIMEOUT_SECONDS:
             raise ValueError(
-                f"idle_lease_seconds ({self.idle_lease_seconds}s) must be >= the run "
-                f"orphan-timeout ({RUN_ORPHAN_TIMEOUT_SECONDS}s) — a session outlives its runs"
+                f"`idle_lease_seconds` is {self.idle_lease_seconds:g} and must be at least "
+                f"{RUN_ORPHAN_TIMEOUT_SECONDS:g}: a session lasts at least as long as its runs"
             )
         return self
 

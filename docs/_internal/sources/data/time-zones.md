@@ -1,5 +1,5 @@
 # data/time-zones
-Checked: 9edc7f8b
+Checked: 9ca1bf40
 Code:
 - src/testerkit/cli/_time.py
 - src/testerkit/cli/runs.py

@@ -185,6 +185,7 @@ def create_sidebar() -> ui.left_drawer:
             _nav_item("/tests", "science", "Tests")
             _nav_item("/sequences", "account_tree", "Sequences")
             _nav_item("/profiles", "layers", "Profiles")
+            _nav_item("/project/edit", "tune", "Project")
 
             ui.separator().classes("bg-slate-700 my-2")
             ui.label("DOCUMENTATION").classes("text-xs text-slate-500 px-3 pt-2")

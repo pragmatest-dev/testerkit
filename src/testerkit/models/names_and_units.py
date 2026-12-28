@@ -9,6 +9,7 @@ project uses, only so a typo can be caught.
 
 from __future__ import annotations
 
+import os
 import warnings
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -280,6 +281,18 @@ def find_project_root(start: Path) -> Path | None:
     return None
 
 
+# A run keeps its project folder here: in the environment, so its threads and the processes
+# it starts read the same one.
+PROJECT_FOLDER_ENV = "_TESTERKIT_PROJECT_FOLDER"
+
+
+def project_folder() -> Path | None:
+    """The one project folder: the run's, else the nearest at or above the current folder
+    (:func:`find_project_root`); ``None`` when there is no ``testerkit.yaml``."""
+    kept = os.environ.get(PROJECT_FOLDER_ENV)
+    return Path(kept) if kept else find_project_root(Path.cwd())
+
+
 @contextmanager
 def project_root_for(path: Path) -> Iterator[None]:
     """Within the block, the project that holds *path* supplies the names and units.
@@ -300,14 +313,14 @@ def project_root_for(path: Path) -> Iterator[None]:
 def _project_file() -> tuple[NamesAndUnits, dict[str, ConditionName]]:
     """The shipped units merged with the current project's, and its declared names.
 
-    The project is the one set for this context (:func:`set_project_root`), else the one
-    that holds the working directory; the merge is cached until the file changes.
+    The project is the one set for this context (:func:`set_project_root`), else
+    :func:`project_folder`; the merge is cached until the file changes.
     ``store`` is imported inside the function because it imports the models.
     """
     from testerkit.store import read_yaml
 
     shipped = get_names_and_units()
-    root = get_project_root() or find_project_root(Path.cwd())
+    root = get_project_root() or project_folder()
     if root is None:
         return shipped, {}
     path = root / "testerkit.yaml"

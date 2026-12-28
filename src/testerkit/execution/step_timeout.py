@@ -49,6 +49,7 @@ from testerkit.signals import STOP_SIGNALS
 
 __all__ = [
     "through_subtest",
+    "with_line_numbers",
     "StepTimeout",
     "drop_step_timeout",
     "held_step_timeout",
@@ -61,6 +62,34 @@ __all__ = [
 
 class StepTimeout(BaseException):  # noqa: N818  (not an Exception on purpose)
     """A step ran past its ``timeout_seconds``."""
+
+
+def with_line_numbers(exc: BaseException) -> None:
+    """Give every entry of *exc*'s tracebacks a line number, those of its causes included.
+
+    A signal can interrupt Python between two lines, where Python has no line to name
+    (``tb_lineno`` is ``None``). pytest counts with that number, so its report of the timeout would
+    crash the session. Such an entry gets the line its function starts on."""
+    seen: set[int] = set()
+    todo: list[BaseException | None] = [exc]
+    while todo:
+        one = todo.pop()
+        if one is None or id(one) in seen:
+            continue
+        seen.add(id(one))
+        todo += [one.__cause__, one.__context__]
+        entries = []
+        entry = one.__traceback__
+        while entry is not None:
+            entries.append(entry)
+            entry = entry.tb_next
+        if all(e.tb_lineno is not None for e in entries):
+            continue
+        rebuilt: TracebackType | None = None
+        for e in reversed(entries):
+            line = e.tb_lineno if e.tb_lineno is not None else e.tb_frame.f_code.co_firstlineno
+            rebuilt = TracebackType(rebuilt, e.tb_frame, e.tb_lasti, line)
+        one.__traceback__ = rebuilt
 
 
 @contextmanager

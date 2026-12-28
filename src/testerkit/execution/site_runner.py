@@ -340,8 +340,8 @@ class SiteRunner:
             if quit_done and not any(p.poll() is None for p in self._processes.values()):
                 break  # every site is gone; output threads blocked on a paused terminal stay so
             if self._stops > pressed:
+                pressed = self._stops  # read before forwarding: a press that comes during it counts
                 self._propagate_termination()  # every press is forwarded; a repeat is harmless
-                pressed = self._stops
                 shown = ""  # a press prints the status again, changed or not
                 continue  # the sites take the signal; the next look sees what they run
             if pressed:

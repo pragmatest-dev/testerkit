@@ -31,8 +31,10 @@ sites:
 A site-only connection (a key not in the shared list) must be complete:
 `uut_pin` or `net`, plus `instrument_role`. `uut_resource_name` per site
 falls back to the fixture's. Switches shared between sites are protected
-per channel across processes: a conflicting route waits, then fails
-naming the owning site and connection.
+per channel across processes: a test that needs a channel another site has
+waits, before it starts, until that test has finished. Closing a channel the
+test didn't reserve waits for a limited time, then fails naming the owning
+site and connection.
 
 `site_index` is the 0-based position in that list (`left`=0, `right`=1);
 `site_name` is the optional label. Both are frozen on `TestRun` at run

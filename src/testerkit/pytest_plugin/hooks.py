@@ -35,7 +35,6 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pytest
 import yaml
-from _pytest.mark.structures import ParameterSet
 from pydantic import ValidationError
 
 from testerkit.config_errors import (
@@ -187,6 +186,7 @@ from testerkit.execution.step_timeout import (
     step_timeout,
     stop_step_timeout,
     through_subtest,
+    with_line_numbers,
 )
 from testerkit.execution.uut_provider import CLIUUTProvider, UUTProviderError
 from testerkit.execution.value_sources import VALUE_SOURCES_ENV, read_value_sources
@@ -202,7 +202,9 @@ from testerkit.instruments.locks import ReservationError, ResourceInUse, describ
 from testerkit.instruments.pool import Held, served_roles
 from testerkit.instruments.visa_library import explain_connect_error
 from testerkit.models.names_and_units import (
+    PROJECT_FOLDER_ENV,
     find_project_root,
+    project_folder,
     reset_project_root,
     set_project_root,
 )
@@ -295,6 +297,7 @@ from testerkit.pytest_plugin.helpers import (
     resolve_part_choice,
     resolve_station_id,
     role_not_chosen,
+    run_folder,
     select_fixture,
     select_part,
     select_sequence,
@@ -617,9 +620,6 @@ def _config_errors_as_usage() -> Iterator[None]:
         raise pytest.UsageError(str(exc)) from exc
 
 
-_PROJECT_ROOT_TOKEN = pytest.StashKey[Token[Path | None]]()
-
-
 _AGENT_ANSWERS_TOKEN = pytest.StashKey[Token[Callable[[], bool] | None]]()
 # The part that was active when the session started (the outer run's, in a nested run).
 _PRIOR_PART_KEY = pytest.StashKey[object]()
@@ -707,7 +707,7 @@ _kept_terminals: list[_Terminal] = []
 
 
 def pytest_unconfigure(config):
-    """Hand the project root and the active part back: a nested pytest run must not leave
+    """Hand the active part back: a nested pytest run must not leave
     its own set."""
     if _PRIOR_PART_KEY in config.stash:
         set_active_part_context(config.stash[_PRIOR_PART_KEY])
@@ -724,10 +724,6 @@ def pytest_unconfigure(config):
     if agent_token is not None:
         reset_agent_answers_allowed(agent_token)
         del config.stash[_AGENT_ANSWERS_TOKEN]
-    token = config.stash.get(_PROJECT_ROOT_TOKEN, None)
-    if token is not None:
-        reset_project_root(token)
-        del config.stash[_PROJECT_ROOT_TOKEN]
 
 
 def _restore_env(name: str, value: str | None) -> None:
@@ -750,14 +746,13 @@ def _agent_answers_allowed(config: pytest.Config) -> bool:
 
 def pytest_configure(config):
     """Register TesterKit markers and auto-register instrument role fixtures."""
+    # A plugin that a conftest.py loads (`pytest_plugins`) is too late for the hook that does it.
+    _keep_project_folder(config)
     clear_selection_lines()
     # What the process inherited, before the flag or the profile switch auto answers on below.
     inherited_auto_answers = os.environ.get(TESTERKIT_USE_AUTO_ANSWERS)
     config.stash[_PRIOR_PART_KEY] = get_active_part_context()
     config.stash[VALUE_SOURCES_KEY] = read_value_sources()
-    config.stash[_PROJECT_ROOT_TOKEN] = set_project_root(
-        find_project_root(config.rootpath) or find_project_root(Path(config.invocation_params.dir))
-    )
     # The run's prompts are relayed on the event log: an agent may answer one itself only with
     # mock instruments (E5).
     config.stash[_AGENT_ANSWERS_TOKEN] = set_agent_answers_allowed(
@@ -833,7 +828,7 @@ def pytest_configure(config):
     ):
         config.addinivalue_line("markers", marker)
     with _config_errors_as_usage(), _profile_errors_as_usage():
-        for root in dict.fromkeys(config_search_roots(config)):
+        for root in config_search_roots(config):
             check_definition_ids(root)
         install_active_profile(config)
         config.stash[PROJECT_KEY] = load_project_defaults()
@@ -995,7 +990,7 @@ def pytest_report_header(config):
 
     data_dir = config.getoption("--data-dir", default=None)
     resolved = resolve_data_dir(data_dir)
-    if data_dir:
+    if data_dir or load_project_defaults().data_dir:
         lines = [
             f"testerkit: results → {resolved}"
             " (local — remove data_dir from testerkit.yaml for global storage)"
@@ -2403,6 +2398,10 @@ def _layer_values(layers: SweepLayers) -> SweepValues:
     return found
 
 
+# The class of what ``pytest.param`` returns; pytest has no public name for it.
+_PARAM_TYPE = type(pytest.param())
+
+
 def _call_values(
     parametrized: list[tuple[Any, list[Any], dict[str, Any]]],
     looped: list[tuple[Any, list[Any], dict[str, Any]]],
@@ -2419,7 +2418,7 @@ def _call_values(
             names = [name for name in names if name]
             whole = len(names) == 1 and not argnames.rstrip().endswith(",")
         for raw in argvalues:
-            if isinstance(raw, ParameterSet):  # pytest.param(...)
+            if isinstance(raw, _PARAM_TYPE):  # pytest.param(...)
                 row: Any = raw.values
             else:
                 row = (raw,) if whole else raw
@@ -2524,9 +2523,12 @@ def _check_profile_keys(config: pytest.Config) -> None:
         for key, nodes in ambiguous_keys(profile, seen.tests).items():
             raise ambiguous_key_error(name, key, nodes)
         missing = unmatched_keys(profile, seen.tests)
-        if missing and command_line_test_paths(config):
+        # Test paths, and a start below the project folder, both collect only a part.
+        started = Path(config.invocation_params.dir).resolve()
+        below = (folder := project_folder()) is not None and folder.resolve() in started.parents
+        if missing and (below or command_line_test_paths(config)):
             elsewhere = static_tests(
-                config.rootpath,
+                run_folder(config),
                 scan=[config.rootpath / path for path in config.getini("testpaths")] or None,
                 files=config.getini("python_files"),
                 functions=config.getini("python_functions"),
@@ -2658,7 +2660,7 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
         )
         if entry.limits:
             step = ".".join(filter(None, (cls_name, func_name or item.name)))
-            file = profile_file(item.config.rootpath, get_active_profile_name() or "")
+            file = profile_file(run_folder(item.config), get_active_profile_name() or "")
             watch_step_limits(
                 item,
                 (item.nodeid.partition("[")[0], step),
@@ -2801,8 +2803,38 @@ def _end_session(session: pytest.Session, *, disconnect: bool = True) -> None:
     _STEP_ASSERT_FAILED.clear()
 
 
+_FOLDER_KEPT: pytest.StashKey[bool] = pytest.StashKey()
+
+
+def _keep_project_folder(config: pytest.Config) -> None:
+    """Find the run's one project folder and keep it for everything the run does (Y284).
+
+    The nearest ``testerkit.yaml`` at or above the folder pytest was started in, else at or
+    above pytest's root folder. Two different projects stop the run. Both are put back when
+    pytest is done with *config*, also after a start that failed. A second call does nothing.
+    """
+    if config.stash.get(_FOLDER_KEPT, False):
+        return
+    started = find_project_root(Path(config.invocation_params.dir))
+    rooted = find_project_root(config.rootpath)
+    if started is not None and rooted is not None and started != rooted:
+        raise pytest.UsageError(
+            f"Two projects: pytest was started in the project {started}, and its root folder "
+            f"{config.rootpath} belongs to the project {rooted}. Start pytest inside one project."
+        )
+    folder = started or rooted
+    before = os.environ.get(PROJECT_FOLDER_ENV)
+    config.add_cleanup(lambda: _restore_env(PROJECT_FOLDER_ENV, before))
+    _restore_env(PROJECT_FOLDER_ENV, None if folder is None else str(folder))
+    token = set_project_root(folder)
+    config.add_cleanup(lambda: reset_project_root(token))
+    config.stash[_FOLDER_KEPT] = True
+
+
+@pytest.hookimpl(tryfirst=True)
 def pytest_load_initial_conftests(early_config, parser, args):
-    """Force-on the assertion-pass hook.
+    """Keep the run's project folder, before any ``conftest.py`` can ask for it, and force on
+    the assertion-pass hook.
 
     ``enable_assertion_pass_hook`` is an INI option that pytest's
     assertion rewriter consults to decide whether to fire
@@ -2831,6 +2863,7 @@ def pytest_load_initial_conftests(early_config, parser, args):
     rewriter's bytecode hash so toggling the flag busts the cache.
     """
     _ = parser
+    _keep_project_folder(early_config)
     # pytest has no public way to do this (Y218 (196)). If a release drops this private name,
     # a project can still set the option itself; without it results would be recorded wrong.
     with suppress(AttributeError, TypeError):
@@ -2879,7 +2912,8 @@ def _enable_hook_in_rewriter_cache_key() -> None:
 def pytest_addoption(parser):
     """Add TesterKit command-line options."""
     with _config_errors_as_usage():
-        project = load_project_defaults()
+        # Looked up here: a variable inherited from another run is not this run's project.
+        project = load_project_defaults(find_project_root(Path.cwd()) or Path.cwd())
     _kept_terminals.append(_Terminal())
     group = parser.getgroup("testerkit")
     group.addoption("--uut-serial", default=None, help="UUT serial number")
@@ -2941,8 +2975,9 @@ def pytest_addoption(parser):
     )
     group.addoption(
         "--data-dir",
-        default=project.data_dir,
-        help="Directory for Parquet results (default: platform data dir)",
+        default=None,
+        help="Directory for Parquet results (default: the project's data_dir, else the "
+        "platform data dir)",
     )
     group.addoption("--part", default=None, help=argparse.SUPPRESS)
     group.addoption(
@@ -4533,6 +4568,9 @@ def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
 # Innermost, so pytest-rerunfailures sees the report as this leaves it.
 @pytest.hookimpl(specname="pytest_runtest_makereport", wrapper=True, trylast=True)
 def pytest_runtest_makereport_retry(item: pytest.Item, call: Any) -> Iterator[None]:
+    if call.excinfo is not None:
+        with_line_numbers(call.excinfo.value)
+        call.excinfo = pytest.ExceptionInfo.from_exception(call.excinfo.value)
     report = yield
     if report.when == "setup":
         new_attempt(item)
@@ -5496,7 +5534,7 @@ def _sequence_step_files(config: pytest.Config, sequence_path: Path) -> dict[Pat
     for ref in _sequence_test_refs(sequence_path):
         target, _, rest = ref.partition("::")
         try:
-            file = step_file(target, config.rootpath)
+            file = step_file(target, run_folder(config))
         except (LookupError, ImportError, ValueError):
             continue  # the step's own resolution reports it
         classes = files.setdefault(file, set())
@@ -5541,7 +5579,7 @@ def _resolve_step_test(
     """
     target, _, rest = ref.partition("::")
     names = rest.split("::") if rest else []
-    file = step_file(target, config.rootpath)
+    file = step_file(target, run_folder(config))
     home = _step_home(config, file)
     owner: Any = home.obj  # type: ignore[attr-defined]
     if len(names) == 2:
@@ -6784,7 +6822,7 @@ def _watch_step_limits(item: pytest.Item, planned: _PlannedItem, sequence_file: 
     written_in = planned.file or sequence_file
     profile_path = written_in
     if of_profile:
-        profile_path = profile_file(item.config.rootpath, get_active_profile_name() or "")
+        profile_path = profile_file(run_folder(item.config), get_active_profile_name() or "")
     watch_step_limits(
         item,
         (str(sequence_file), planned.key),

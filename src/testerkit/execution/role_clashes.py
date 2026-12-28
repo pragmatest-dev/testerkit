@@ -25,7 +25,7 @@ from testerkit.execution.test_source import (
     pytest_selects,
     written_pytest_settings,
 )
-from testerkit.models.names_and_units import find_project_root
+from testerkit.models.names_and_units import project_folder
 from testerkit.store import (
     declaring_file,
     find_definition_file,
@@ -90,7 +90,7 @@ def project_clashes(root: Path, station_file: Path, roles: Collection[str]) -> l
 def station_save_warnings(station_id: str, project_root: Path | None = None) -> list[str]:
     """The warnings for the station just saved as *station_id*: its clashes with the project's
     fixtures."""
-    root = project_root or find_project_root(Path.cwd())
+    root = project_root or project_folder()
     path = find_definition_file(root / "stations", station_id) if root else None
     if root is None or path is None:
         return []

@@ -14,7 +14,6 @@ Key concepts:
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -924,22 +923,16 @@ def recommend_from_catalog(
     Args:
         requirements: List of dicts with keys: function, direction,
             low, high, unit (all optional except function/direction).
-        project: Project root for locating catalog dirs. Defaults to cwd.
+        project: Project root for locating catalog dirs. Defaults to the project folder.
 
     Returns:
         Dict with requirements, recommendations (sorted by coverage), and
         coverage summary.
     """
-    old_cwd = os.getcwd() if project else None
-    if project:
-        os.chdir(project)
-
-    try:
-        # Load all catalog entries
-        all_entries: dict[str, Any] = {entry.id: entry for entry in list_catalog_entries()}
-    finally:
-        if old_cwd:
-            os.chdir(old_cwd)
+    # Load all catalog entries
+    all_entries: dict[str, Any] = {
+        entry.id: entry for entry in list_catalog_entries(project_root=project)
+    }
 
     # Convert simplified dicts to CapabilityRequirement objects
     cap_reqs, depths = _parse_requirements(requirements)

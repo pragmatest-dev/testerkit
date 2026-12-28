@@ -34,7 +34,11 @@ from typing import TextIO
 
 import pytest
 
-from testerkit.models.names_and_units import reset_project_root, set_project_root
+from testerkit.models.names_and_units import (
+    PROJECT_FOLDER_ENV,
+    reset_project_root,
+    set_project_root,
+)
 from testerkit.prompts import core as prompts_core
 from testerkit.prompts.core import set_terminal_scope
 from tests import session_lock
@@ -155,6 +159,8 @@ def _guard_watch() -> None:
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
+    # This run keeps the repo as its project folder; a test chooses its own by where it works.
+    os.environ.pop(PROJECT_FOLDER_ENV, None)
     threading.Thread(target=_guard_watch, name="testerkit-guard", daemon=True).start()
     # The xdist controller collects nothing: its clock would run through the whole session.
     if not _is_xdist_controller(session.config):
@@ -182,6 +188,19 @@ def pytest_runtest_protocol(item: pytest.Item) -> Iterator[None]:
 def pytest_sessionfinish(session: pytest.Session) -> None:
     # Never stopped: a process that cannot exit (a thread that is never joined) ends too.
     _start_clock("the end of the session")
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
+    """A test that leaves a run's project folder set would give it to every later test of its
+    worker, which would then not see its own project's files."""
+    result = yield  # the fixtures, monkeypatch included, have put back what they set
+    if (left := os.environ.pop(PROJECT_FOLDER_ENV, None)) is not None:
+        pytest.fail(
+            f"{item.nodeid} left {PROJECT_FOLDER_ENV}={left!r} set. A pytest config it built "
+            "(Config.fromdictargs, say) needs config._ensure_unconfigure()."
+        )
+    return result
 
 
 def pytest_enter_pdb() -> None:

@@ -7,11 +7,11 @@ not physical things); the observed side doesn't fit cleanly there and
 is intentionally not surfaced.
 """
 
-from pathlib import Path
 from typing import Any
 
 from nicegui import ui
 
+from testerkit.api.runner import served_project_root
 from testerkit.models.asset import Asset
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import DefinitionScan
@@ -91,7 +91,7 @@ def instruments_page(filter: str = "All", status: str = ""):
 
 
 def _new_instrument() -> None:
-    new_instrument(session.workspace(Path.cwd()), Path.cwd())
+    new_instrument(session.workspace(served_project_root()), served_project_root())
 
 
 def _render_catalog_tab(scan: DefinitionScan[InstrumentDefinition], problems_only: bool):

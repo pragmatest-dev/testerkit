@@ -23,7 +23,7 @@ from testerkit.instruments.loader import (
 from testerkit.instruments.pool import InstrumentPool, has_driver
 from testerkit.instruments.switch import SwitchGuard
 from testerkit.instruments.visa_library import answers_idn, connect_error_text
-from testerkit.models.names_and_units import find_project_root
+from testerkit.models.names_and_units import project_folder
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import (
@@ -70,7 +70,7 @@ def check_roles(
         station_definition=station.id,
     )
     results: list[RoleCheck] = []
-    root = find_project_root(Path.cwd()) or Path.cwd()
+    root = project_folder() or Path.cwd()
     with project_drivers(root):
         try:
             for role, record in records.items():

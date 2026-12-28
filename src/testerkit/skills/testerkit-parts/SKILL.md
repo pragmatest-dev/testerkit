@@ -60,8 +60,9 @@ more than one is set. `bands:` is unordered: the band whose `when:` holds for
 the active vector params wins, and when several hold the innermost one (the
 one wholly inside the others) wins. Bands that overlap must be nested, so two
 rows meeting at an edge need `comparator: GELT` on one of them (as above). A
-band with no `when:` holds everywhere. A vector that falls in no band errors the
-step.
+band with no `when:` holds everywhere. In a sequence, a
+sweep value that falls in no band stops the run before the first test; without a
+sequence, it errors the step.
 
 A band takes `low`, `high`, `nominal` and `typical`, each copied from the datasheet's column
 of that name. `low` and `high` are the limit; one alone is a limit with one end. `nominal` judges

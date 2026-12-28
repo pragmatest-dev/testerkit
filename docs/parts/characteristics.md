@@ -107,7 +107,7 @@ rail_3v3:
 
 `temperature` is a [condition name](../limits/condition-names.md), which the test step has to supply, for example with a [sweep](../tests/sweeps.md). `GTLE` means above 60 and up to 85, so 60 belongs to the first band. [Describe a part](describe-a-part.md#check) shows the resulting limits.
 
-A temperature that no band covers, such as 105, makes the step errored. The rules for overlaps and for the narrowest band are those of [limit bands](../limits/bands.md).
+If a step of a sequence sweeps a temperature that no band covers, such as 105, the run stops before the first test, and `testerkit validate` reports it. Without a sequence, the step is errored when the reading is judged. The rules for overlaps and for the narrowest band are those of [limit bands](../limits/bands.md).
 
 ## Step characteristics
 
