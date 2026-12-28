@@ -58,7 +58,7 @@ Measurements:
   i_in: 0.042 A [passed]  limit <= 0.3
 ```
 
-A one-sided limit accepts everything on its open side. Here a reading of -0.2 A passes too. Add `low: 0` if a negative current is a fault. Many instruments send [9.91E37](../tests/measurements.md#empty-readings) when they have no valid reading. With only `low`, it passes. Add a `high`.
+A one-sided limit accepts everything on its open side. Here a reading of -0.2 A passes too. Add `low: 0` if a negative current is a fault. Many instruments send [9.91E37](../tests/measurements.md#empty-readings) when they have no valid reading. With only `low`, it passes. Add a `high` if such a number would be wrong, and leave it out where "open" is a good result, as in an isolation test.
 
 `LT` and `LE` accept only `high`, and `GT` and `GE` only `low`. The other end is an error. `{low: 0, high: 5, comparator: LE}` gives:
 

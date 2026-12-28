@@ -50,9 +50,9 @@ Tests are plain pytest functions. **Start with zero config** — the plugin alwa
 provides these verbs; no YAML, station, or part spec is required to begin. The verbs:
 
 - `observe(name, value)` — record a reading (characterization / setup readouts). Never judges.
-- `verify(name, value, limit=...)` — judge a measurement against a limit. **The limit is
-  required** — pass it inline (below), with a `testerkit_limits` marker, or supply it from a part
-  spec. A limit in the call is a default: a sequence or profile that sets one replaces it. `verify` with no resolvable limit raises.
+- `verify(name, value, limit=...)` — judge a measurement against a limit. **Give it a
+  limit** — pass it inline (below), with a `testerkit_limits` marker, or supply it from a part
+  spec. A limit in the call is a default: a sequence or profile that sets one replaces it. `verify` with no limit judges nothing: the reading is saved as `done`, with a warning, and in a phase that requires limits the step is an error.
 - `measure` / `stream` — record-only variants (bare value / streaming samples).
 
 Simplest passing test — **no config at all** (`testerkit init <name> --tier bringup` writes one
@@ -104,10 +104,10 @@ you're asking for. Reach for:
 
 ## AI Agent Integration
 
-**Prefer CLI with `--json` for tool use** — `runs`, `validate`, `discover` and `metrics summary` accept `--json` for machine-readable output (`show` takes `-f json`; other commands have no JSON mode). This is more token-efficient and reliable than MCP for local operations.
+**Prefer CLI with `--json` for tool use** — most commands that read or list something accept `--json` for machine-readable output, such as `runs`, `history`, `validate`, `discover`, `metrics summary`, `profile show` and `prompts list`; `show` takes `-f json`. This is more token-efficient and reliable than MCP for local operations.
 
 **MCP tools** (for remote/discovery use cases):
-- `testerkit_project` — CRUD on stations, parts, fixtures, instruments and assets (list also takes `run`; save also takes `test`). Profiles and catalog entries are not `testerkit_project` types
+- `testerkit_project` — CRUD on stations, parts, sequences, fixtures, instruments, assets and profiles (list also takes `run`; save also takes `test`). Catalog entries are not `testerkit_project` types
 - `testerkit_schema` — JSON Schema for a YAML type (call before generating any YAML)
 - `testerkit_open` — URL to view an entity in the browser
 - `testerkit_discover` — Discover instruments on VISA / NI / Serial / LXI buses

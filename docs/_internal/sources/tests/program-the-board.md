@@ -1,5 +1,5 @@
 # tests/program-the-board
-Checked: 9edc7f8b
+Checked: 9ca1bf40
 Code:
 - examples/04-sequence/conftest.py
 - examples/04-sequence/tests/test_rail.py

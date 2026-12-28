@@ -1,5 +1,5 @@
 # stations/find-instruments
-Checked: daebbc7a
+Checked: 9ca1bf40
 Code:
 - src/testerkit/cli/discover_cmd.py
 - src/testerkit/cli/_common.py

@@ -1,5 +1,5 @@
 # configuration/editor-support
-Checked: 9edc7f8b
+Checked: 9ca1bf40
 Code:
 - src/testerkit/cli/schema_cmd.py
 - src/testerkit/schema_export.py

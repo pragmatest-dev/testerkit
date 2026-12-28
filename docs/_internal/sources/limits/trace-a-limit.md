@@ -1,5 +1,5 @@
 # limits/trace-a-limit
-Checked: 9edc7f8b
+Checked: 9ca1bf40
 Code:
 - examples/05-part-spec
 - src/testerkit/cli/runs.py

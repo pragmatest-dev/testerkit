@@ -1,5 +1,5 @@
 # profiles/rehearsals
-Checked: 1f2d21bd
+Checked: 9ca1bf40
 Code:
 - src/testerkit/pytest_plugin/helpers.py
 - src/testerkit/pytest_plugin/hooks.py
