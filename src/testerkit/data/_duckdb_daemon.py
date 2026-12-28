@@ -25,6 +25,7 @@ import threading
 import time
 import warnings
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -244,24 +245,28 @@ _SELECT_EXPRS = (
 
 
 def _insert_sql(view: str) -> str:
-    """Vectorized ``INSERT INTO events SELECT ... FROM <view>`` statement."""
+    """Vectorized ``INSERT INTO events SELECT ... FROM <view>`` statement, returning the
+    ids it inserted."""
     return (
         f"INSERT INTO events ({_INSERT_COLUMNS}) "
         f"SELECT {_SELECT_EXPRS} FROM {view} "
-        "ON CONFLICT (id) DO NOTHING"
+        "ON CONFLICT (id) DO NOTHING RETURNING id"
     )
 
 
-def _insert_events(cur: duckdb.DuckDBPyConnection, table: pa.Table, *, attempts: int = 25) -> int:
+def _insert_events(
+    cur: duckdb.DuckDBPyConnection, table: pa.Table, *, attempts: int = 25
+) -> set[str]:
     """Register ``table`` and insert it vectorized, retrying on conflicts.
-    Returns the number of rows actually inserted (``ON CONFLICT (id) DO NOTHING``
-    excludes already-present rows from the count), so the caller can report
+    Returns the ids actually inserted (``ON CONFLICT (id) DO NOTHING`` leaves
+    already-present rows out), so the caller can report
     ``deduped = submitted - inserted``.
 
     Lock-free writes (the put-hook on a per-Flight-thread cursor and the
     ingest thread on its own cursor) append to ``events`` concurrently
     under DuckDB's MVCC; the loser of a concurrent commit raises
-    ``TransactionException``. Retry is safe and idempotent — the INSERT
+    ``TransactionException``, or ``ConstraintException`` when both insert one id (the
+    retry finds the row there). Retry is safe and idempotent — the INSERT
     is ``ON CONFLICT (id) DO NOTHING``, so re-running rows already
     committed by the prior attempt is a no-op (it only burns ``event_seq``
     values; gaps in ``event_number`` are fine — only monotonicity matters,
@@ -274,11 +279,11 @@ def _insert_events(cur: duckdb.DuckDBPyConnection, table: pa.Table, *, attempts:
         try:
             cur.register(view, table)
             try:
-                row = cur.execute(sql).fetchone()
+                rows = cur.execute(sql).fetchall()
             finally:
                 cur.unregister(view)
-            return int(row[0]) if row else 0
-        except duckdb.TransactionException:
+            return {str(r[0]) for r in rows}
+        except (duckdb.TransactionException, duckdb.ConstraintException):
             if i == attempts - 1:
                 raise
             time.sleep(0.002 * (i + 1))
@@ -508,6 +513,93 @@ def _rows_of(table: pa.Table, ids: set[str]) -> list[tuple[str, str, str, Any]]:
     return [row for row in zip(*cols, strict=True) if row[0] in ids]
 
 
+_JUDGED_SQL = (
+    "SELECT id, session_id, event_type, run_id, epoch_us(occurred_at), writer_key, "
+    "event_offset, json FROM events "
+)
+
+
+# Held by the writers that change a row already in the index: the removals and
+# ``_keep_replicated``. DuckDB does not reliably report a conflict between an update and a
+# delete of one row, which would remove a row another writer had just made never late.
+_indexed_rows_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def _removing_rows(cur: duckdb.DuckDBPyConnection) -> Iterator[None]:
+    """One transaction for a removal, one writer at a time."""
+    with _indexed_rows_lock:
+        cur.execute("BEGIN")
+        try:
+            yield
+            cur.execute("COMMIT")
+        except BaseException:
+            # A failed COMMIT has rolled back already.
+            with contextlib.suppress(duckdb.Error):
+                cur.execute("ROLLBACK")
+            raise
+
+
+def _remove_late_copies(
+    cur: duckdb.DuckDBPyConnection,
+    rows: list[tuple[str, str, str, Any]],
+    ends: dict[str, _End],
+) -> None:
+    """Remove what the index holds of the late ``rows`` of a batch. The stored row is judged
+    itself: a copy that is never late (``replicated``) stays."""
+    if not rows:
+        return
+    ids = list({r[0] for r in rows})
+    with _removing_rows(cur):
+        keep: set[str] = set()
+        for i in range(0, len(ids), _LOOKUP_CHUNK):
+            chunk = ids[i : i + _LOOKUP_CHUNK]
+            marks = ",".join("?" * len(chunk))
+            stored = cur.execute(f"{_JUDGED_SQL}WHERE id IN ({marks})", chunk).fetchall()
+            keep.update(
+                str(r[0]) for r in stored if r[1] not in ends or not _is_late(ends[r[1]], *r[4:])
+            )
+        _delete_rows(cur, [r for r in rows if r[0] not in keep])
+
+
+def _keep_replicated(cur: duckdb.DuckDBPyConnection, table: pa.Table, inserted: set[str]) -> None:
+    """Where the index holds another copy of a replicated row of ``table``, make the stored
+    row the replicated one, which is never late, whichever copy arrived first. A row that
+    another writer removed meanwhile is inserted again, and added to ``inserted``.
+
+    Raises ``TransactionException``, for the caller to try again, while that insert does
+    nothing: the index can still hold the key of the row just removed."""
+    replicated = {
+        str(i): payload
+        for i, payload in zip(_column(table, "id"), table.column("json").to_pylist(), strict=True)
+        if payload and '"replicated"' in payload and _json_is_exempt(payload)
+    }
+    if not replicated:
+        return
+    ids = list(replicated)
+
+    stored: dict[str, str | None] = {}
+    with _indexed_rows_lock:
+        for i in range(0, len(ids), _LOOKUP_CHUNK):
+            chunk = ids[i : i + _LOOKUP_CHUNK]
+            marks = ",".join("?" * len(chunk))
+            sql = f"SELECT id, json FROM events WHERE id IN ({marks})"
+            stored.update({str(k): v for k, v in cur.execute(sql, chunk).fetchall()})
+        _many(
+            cur,
+            "UPDATE events SET json = ? WHERE id = ?",
+            [[replicated[i], i] for i, payload in stored.items() if not _json_is_exempt(payload)],
+        )
+    missing = [i for i in ids if i not in stored]
+    if not missing:
+        return
+    wanted = pc.is_in(table.column("id"), value_set=pa.array(missing))  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
+    again = _insert_events(cur, table.filter(wanted))
+    inserted |= again
+    if len(again) < len(missing):
+        raise duckdb.TransactionException("a replicated event is not stored yet")
+
+
 def _remove_late_rows(cur: duckdb.DuckDBPyConnection, ends: dict[str, _End]) -> dict[str, int]:
     """Remove the indexed rows that *ends* make late; returns how many per session.
 
@@ -525,9 +617,7 @@ def _remove_late_rows(cur: duckdb.DuckDBPyConnection, ends: dict[str, _End]) -> 
             microseconds=min(ends[s].at for s in chunk)
         )
         rows = cur.execute(
-            "SELECT id, session_id, event_type, run_id, epoch_us(occurred_at), writer_key, "
-            "event_offset, json FROM events "
-            f"WHERE session_id IN ({','.join('?' * len(chunk))}) "
+            f"{_JUDGED_SQL}WHERE session_id IN ({','.join('?' * len(chunk))}) "
             f"AND occurred_at > TIMESTAMPTZ '{after.isoformat()}'",
             chunk,
         ).fetchall()
@@ -563,31 +653,36 @@ def _apply_batch(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> tuple[int, 
 
     Writers run side by side, so another cursor can save an end between the read of the
     ends and the insert here. The ends are therefore read again after the insert: either
-    that read sees the end, or the writer of the end sees these rows.
+    that read sees the end, or the writer of the end sees these rows. That needs the end
+    committed before the rows are looked for, so they are not one transaction; the removal
+    is one, and an end that arrives again removes again, for a writer interrupted between.
 
     Returns the number of rows actually inserted and the ``id``s of ``table``'s rows left out.
     """
     ends = _ends_known(cur, table)
     earlier: dict[str, _End] = {}  # ends that this batch brings or moves to an earlier one
     for sid, end in _ends_in(table).items():
-        if end is not None and (sid not in ends or end < ends[sid]):
+        if end is not None and (sid not in ends or end <= ends[sid]):
             ends[sid] = earlier[sid] = end
     kept, left_out = _fence_late(table, ends)
-    inserted = _insert_events(cur, kept) if kept.num_rows else 0
+    inserted = _insert_events(cur, kept) if kept.num_rows else set()
     # A left-out row can be in the index already, from a write that did not see the end.
     stale = _rows_of(table, set(left_out) - set(_column(kept, "id"))) if left_out else []
-    removed: dict[str, int] = {}
-    slipped: list[str] = []  # rows inserted here that another writer's end makes late
+    removed: Counter[str] = Counter()
+    slipped: list[str] = []  # rows of ``kept`` that another writer's end makes late
     for i in range(25):
         try:
+            if len(inserted) < kept.num_rows:
+                _keep_replicated(cur, kept, inserted)
             _maintain_derived_state(cur, kept)
-            _delete_rows(cur, stale)
             if earlier:
-                removed = _remove_late_rows(cur, earlier)
+                with _removing_rows(cur):
+                    found = _remove_late_rows(cur, earlier)
+                removed.update(found)
             latest = _ends_known(cur, kept)
             if any(ends.get(sid) != end for sid, end in latest.items()):
                 slipped = _fence_late(kept, latest)[1]
-                _delete_rows(cur, _rows_of(kept, set(slipped)))
+            _remove_late_copies(cur, stale + _rows_of(kept, set(slipped)), {**ends, **latest})
             break
         except (duckdb.TransactionException, duckdb.ConstraintException):
             # Two writers end one session at once: each folds the same
@@ -601,7 +696,7 @@ def _apply_batch(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> tuple[int, 
     counts.update(r[1] for r in stale)
     counts.update(r[1] for r in _rows_of(kept, set(slipped)))
     _log_late(counts)
-    return max(0, inserted - len(slipped)), left_out + slipped
+    return len(inserted - set(slipped)), left_out + slipped
 
 
 # ── Schema management ────────────────────────────────────────────────
@@ -1163,9 +1258,10 @@ def daemon_run(events_dir: Path) -> None:
     # Fully lock-free (``parallel=True``): reads AND writes run on
     # per-thread cursors under DuckDB MVCC, no Python mutex. One batch's
     # rows go in with one atomic insert (invariants rule E1); the derived
-    # state and the removal of late rows are separate statements, which
+    # state and the removal of late rows are separate transactions, which
     # ``_apply_batch`` orders so that writers side by side leave the same
-    # rows. Conflicts between sibling cursors are retried.
+    # rows; only changes to rows already indexed take ``_indexed_rows_lock``. Conflicts
+    # between sibling cursors are retried.
     srv_cell: dict[str, DuckDBFlightServer] = {}
     _put_tls = threading.local()
 

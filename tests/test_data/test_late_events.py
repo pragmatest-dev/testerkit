@@ -100,6 +100,13 @@ def _live(sid: str, arrivals: Sequence[_Row]) -> duckdb.DuckDBPyConnection:
 
 def _rebuilt(folder: Path, sid: str, rows: Sequence[_Row]) -> duckdb.DuckDBPyConnection:
     """A fresh index read from one event file for each writer, named after the writer."""
+    _write_files(folder, sid, rows)
+    conn = _index()
+    _ingest_ipc_files(conn, folder / "events", threading.Lock())
+    return conn
+
+
+def _write_files(folder: Path, sid: str, rows: Sequence[_Row]) -> None:
     day = folder / "events" / "2026-07-02"
     day.mkdir(parents=True)
     for writer in {r.writer for r in rows}:
@@ -107,9 +114,6 @@ def _rebuilt(folder: Path, sid: str, rows: Sequence[_Row]) -> duckdb.DuckDBPyCon
         with pa.OSFile(str(day / f"{sid}-{writer}.arrow"), "wb") as sink:
             with ipc.new_stream(sink, _SCHEMA) as stream:
                 stream.write_table(_table(sid, own))
-    conn = _index()
-    _ingest_ipc_files(conn, folder / "events", threading.Lock())
-    return conn
 
 
 def _check(tmp_path: Path, rows: Sequence[_Row], kept: set[str]) -> None:
@@ -338,3 +342,183 @@ def test_one_log_line_for_each_session(caplog: pytest.LogCaptureFixture) -> None
             _apply_batch(conn, _table(sid, [late]))
 
     assert len([r for r in caplog.records if sid in r.message]) == 1
+
+
+_COPY = _LATE.model_copy(update={"payload": json.dumps({"replicated": True})})
+
+
+@pytest.mark.parametrize(
+    "arrivals",
+    [
+        [[_ENDING], [_COPY], [_LATE]],
+        [[_COPY], [_ENDING], [_LATE]],
+        [[_ENDING], [_LATE], [_COPY]],
+        [[_COPY], [_LATE], [_ENDING]],
+        [[_LATE], [_ENDING], [_COPY]],
+        [[_LATE], [_COPY], [_ENDING]],
+        [[_LATE, _COPY], [_ENDING]],
+        [[_COPY, _LATE], [_ENDING]],
+        [[_LATE], [_COPY, _ENDING]],
+        [[_COPY], [_LATE, _ENDING]],
+    ],
+    ids=lambda batches: "-then-".join(
+        "+".join("copy" if r.payload != "{}" else r.id for r in batch) for batch in batches
+    ),
+)
+def test_a_replicated_copy_of_a_late_event_stays(arrivals: list[list[_Row]]) -> None:
+    sid = str(uuid4())
+    conn = _index()
+
+    for batch in arrivals:
+        _apply_batch(conn, _table(sid, batch))
+
+    assert _ids(conn) == {"end", "late"}
+    assert conn.execute("SELECT run_id FROM unmaterialized_runs").fetchall() == [("r",)]
+
+
+def _end_saved_after_the_first_read(
+    monkeypatch: pytest.MonkeyPatch, conn: duckdb.DuckDBPyConnection
+) -> None:
+    """Another writer has committed ``_ENDING``'s time and not yet looked for late rows."""
+    read_ends = daemon._ends_known
+    raced = False
+
+    def read(cur, table):  # noqa: ANN001, ANN202
+        nonlocal raced
+        ends = read_ends(cur, table)
+        if not raced:
+            raced = True
+            at = int((_START + timedelta(seconds=_ENDING.at)).timestamp() * 1_000_000)
+            sid = table.column("session_id")[0].as_py()
+            conn.cursor().execute(
+                "INSERT INTO sealed_sessions VALUES (?, ?, ?, ?)",
+                [sid, at, _ENDING.writer, _ENDING.offset],
+            )
+        return ends
+
+    monkeypatch.setattr(daemon, "_ends_known", read)
+
+
+_NEW = _Row(id="new", writer="300", offset=0, at=10)
+
+
+@pytest.mark.parametrize(
+    ("indexed", "batch", "answer", "left"),
+    [
+        ([], [_NEW, _LATE], (1, ["late"]), {"new"}),
+        ([_LATE], [_NEW, _LATE], (1, ["late"]), {"new"}),
+        ([_LATE], [_LATE], (0, ["late"]), set()),
+        ([_COPY], [_NEW, _LATE], (1, ["late"]), {"new", "late"}),
+    ],
+    ids=["new-and-late", "late-was-indexed", "only-the-indexed-row", "copy-was-indexed"],
+)
+def test_an_end_that_lands_during_a_write(
+    monkeypatch: pytest.MonkeyPatch,
+    indexed: list[_Row],
+    batch: list[_Row],
+    answer: tuple[int, list[str]],
+    left: set[str],
+) -> None:
+    sid = str(uuid4())
+    conn = _live(sid, indexed)
+    _end_saved_after_the_first_read(monkeypatch, conn)
+
+    assert _apply_batch(conn, _table(sid, batch)) == answer
+    assert _ids(conn) == left
+
+
+def test_an_end_waits_while_a_copy_takes_the_originals_place(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sid = str(uuid4())
+    conn = _live(sid, [_LATE])
+    write = daemon._many
+    ending = threading.Thread(
+        target=_apply_batch, args=(conn.cursor(), _table(sid, [_ENDING])), daemon=True
+    )
+
+    def write_with_an_end_arriving(cur, sql: str, rows) -> None:  # noqa: ANN001
+        if sql.startswith("UPDATE events"):
+            ending.start()
+            ending.join(timeout=0.5)  # it waits for this write, so this times out
+        write(cur, sql, rows)
+
+    monkeypatch.setattr(daemon, "_many", write_with_an_end_arriving)
+    _apply_batch(conn, _table(sid, [_COPY]))
+    ending.join(timeout=10)
+
+    assert _ids(conn) == {"end", "late"}
+
+
+class _Killed(BaseException):
+    """The writer stops here, past every ``except Exception``."""
+
+
+def _before_the_removal(monkeypatch: pytest.MonkeyPatch) -> None:
+    def stop(cur, ends):  # noqa: ANN001, ANN202
+        raise _Killed
+
+    monkeypatch.setattr(daemon, "_remove_late_rows", stop)
+
+
+def _within_the_removal(monkeypatch: pytest.MonkeyPatch) -> None:
+    delete = daemon._delete_rows
+
+    def stop(cur, rows):  # noqa: ANN001, ANN202
+        if not rows:
+            return delete(cur, rows)
+        cur.execute("DELETE FROM events WHERE id = ?", [rows[0][0]])
+        raise _Killed
+
+    monkeypatch.setattr(daemon, "_delete_rows", stop)
+
+
+@pytest.mark.parametrize("interrupt", [_before_the_removal, _within_the_removal])
+@pytest.mark.parametrize("again", ["sent", "read-from-file"])
+def test_an_interrupted_removal_is_finished_when_the_end_arrives_again(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    interrupt,
+    again: str,  # noqa: ANN001
+) -> None:
+    sid = str(uuid4())
+    conn = _live(sid, [_LATE])
+    _write_files(tmp_path, sid, [_ENDING])
+
+    def arrive() -> None:
+        if again == "sent":
+            _apply_batch(conn, _table(sid, [_ENDING]))
+        else:
+            _ingest_ipc_files(conn, tmp_path / "events", threading.Lock())
+
+    with monkeypatch.context() as patched:
+        interrupt(patched)
+        with pytest.raises(_Killed):
+            arrive()
+    arrive()
+
+    assert _ids(conn) == {"end"}
+    assert conn.execute("SELECT count(*) FROM unmaterialized_runs").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("conflict", [duckdb.TransactionException, duckdb.ConstraintException])
+def test_an_insert_that_loses_to_another_writer_is_tried_again(
+    conflict: type[duckdb.Error],
+) -> None:
+    """Two cursors that insert one id at once raise either of the two."""
+    conn = _index()
+    attempts = []
+
+    class _LosesOnce:
+        def execute(self, sql: str):  # noqa: ANN202
+            attempts.append(sql)
+            if len(attempts) == 1:
+                raise conflict("duplicate key")
+            return conn.execute(sql)
+
+        def __getattr__(self, name: str):  # noqa: ANN204
+            return getattr(conn, name)
+
+    _insert_events(_LosesOnce(), _table(str(uuid4()), [_NEW]))  # type: ignore[arg-type]
+
+    assert _ids(conn) == {"new"}
