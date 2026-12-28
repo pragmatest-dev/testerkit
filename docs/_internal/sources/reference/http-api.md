@@ -7,3 +7,5 @@ Code:
 - src/testerkit/api/responses.py
 - src/testerkit/api/prompts/routes.py
 - src/testerkit/models/config_problem.py
+Claims:
+- whole numbers outside 64 bits sent as text: src/testerkit/data/_json_numbers.py, spell_non_finite; scripts/generate_reference_docs.py, _HTTP_CONVENTIONS; Y342

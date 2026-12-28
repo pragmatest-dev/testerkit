@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from testerkit.data._json_numbers import spell_non_finite
+from testerkit.data._json_numbers import spell_floats
 
 # Which config entity a section is. One per operator-UI entity page.
 SectionKind = Literal["project", "profile", "station", "part", "fixture", "instrument", "sequence"]
@@ -29,7 +29,7 @@ SectionSource = Literal["committed", "modified", "inline", "env-launch", "unknow
 def canonical_json(value: Any) -> str:
     """The one JSON text a value hashes as: sorted keys, no spaces, UTF-8 characters kept."""
     return json.dumps(
-        spell_non_finite(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        spell_floats(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )
 
 
