@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
@@ -486,3 +487,10 @@ def test_a_limit_on_a_required_input_is_refused(built: bool) -> None:
     said = str(caught.value)
     assert "required_inputs.room_temp.limit" in said
     assert "in a step with `prompt:`" in said
+
+
+def test_the_schema_for_editors_refuses_a_limit_on_a_required_input() -> None:
+    check = Draft202012Validator(ProjectConfig.model_json_schema())
+    asked = {"message": "Room", "prompt_type": "number", "unit": "degC"}
+    for entry, valid in ((asked, True), ("Ready?", True), ({**asked, "limit": {"low": 15}}, False)):
+        assert check.is_valid({"name": "p", "required_inputs": {"room_temp": entry}}) is valid

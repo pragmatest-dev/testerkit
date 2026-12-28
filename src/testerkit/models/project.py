@@ -597,6 +597,12 @@ REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
 }
 
 
+def _no_limit_schema(schema: dict[str, Any]) -> None:
+    """An editor marks a ``limit`` on a required input, as loading refuses it (Y327)."""
+    no_limit = {"properties": {"limit": {"type": "null"}}}
+    schema["additionalProperties"] = {"allOf": [schema["additionalProperties"], no_limit]}
+
+
 def _refused_fix(key: str) -> str:
     """The fix line for a refused ``required_inputs:`` key: the flag and environment variable
     that set the value, when they exist (Y218 (41))."""
@@ -671,6 +677,7 @@ class ProjectConfig(BaseModel):
             "Questions that are asked when a run starts, by name, such as an order "
             "number, with every key of a prompt except `limit`; the answers are saved with the run."
         ),
+        json_schema_extra=_no_limit_schema,
     )
     multi_site: MultiSiteConfig = Field(
         default_factory=MultiSiteConfig,
