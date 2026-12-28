@@ -112,6 +112,8 @@ The server marks `testerkit_run` as a tool that needs your approval for each cal
 
 The approval shows the arguments of the call. Look at `mock_instruments` first: `true` replaces the instruments with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values, and `false` controls the real ones. If it is missing, the project's settings decide.
 
+The server marks the tools that only read, such as `testerkit_runs` and `testerkit_metrics`, so an assistant can call them without asking you. Three tools besides `testerkit_run` don't have that mark: `testerkit_project` can change files, `testerkit_prompts` can answer a prompt of a run, and `testerkit_discover` contacts instruments.
+
 ## Related pages
 
 - [Connect an agent](connect-an-agent.md): register the server.

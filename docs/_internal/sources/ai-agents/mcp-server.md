@@ -14,6 +14,7 @@ Claims:
 - a stale or missing version writes nothing: _save_definition; a test file is replaced: _save_test
 - no HTTP address for creating a project or saving a test: src/testerkit/api/app.py
 - the approval mark: src/testerkit/mcp/server.py, run
+- the tools that only read: src/testerkit/mcp/server.py, _READS; tests/test_api/test_runner_agent_launch.py
 Runs:
 - the list of tools from the running server
 - testerkit_runs, testerkit_steps, testerkit_history against their HTTP addresses: equal; one run (get): different, as on the page
