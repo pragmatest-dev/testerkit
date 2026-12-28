@@ -74,7 +74,7 @@ See [Required inputs](../runs/required-inputs.md).
 
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="required_inputs"></a>`required_inputs` | map of name to [prompt keys](sequence-file.md#prompt-keys) | `{}` |  | Questions that are asked when a run starts, by name, such as an order number; the answers are saved with the run. |
+| <a id="required_inputs"></a>`required_inputs` | map of name to [prompt keys](sequence-file.md#prompt-keys) | `{}` |  | Questions that are asked when a run starts, by name, such as an order number, with every key of a prompt except `limit`; the answers are saved with the run. |
 
 ## Names and units
 

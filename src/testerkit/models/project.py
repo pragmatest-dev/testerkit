@@ -669,7 +669,7 @@ class ProjectConfig(BaseModel):
         default_factory=dict,
         description=(
             "Questions that are asked when a run starts, by name, such as an order "
-            "number; the answers are saved with the run."
+            "number, with every key of a prompt except `limit`; the answers are saved with the run."
         ),
     )
     multi_site: MultiSiteConfig = Field(
@@ -730,12 +730,21 @@ class ProjectConfig(BaseModel):
     @classmethod
     def _check_required_input_keys(cls, data: Any) -> Any:
         if isinstance(data, dict) and isinstance(data.get("required_inputs"), dict):
-            for key in data["required_inputs"]:
+            for key, prompt in data["required_inputs"].items():
                 if key in REFUSED_INPUT_KEYS:
                     raise ConfigError(
                         field=f"required_inputs.{key}",
                         problem=f"{key} is a run value TesterKit sets itself",
                         fix=_refused_fix(key),
+                    )
+                limit = prompt.get("limit") if isinstance(prompt, dict) else None
+                if limit is not None or getattr(prompt, "limit", None) is not None:  # Y327
+                    raise ConfigError(
+                        field=f"required_inputs.{key}.limit",
+                        problem="a required input is asked before the first step and not judged, "
+                        "so a limit has no effect",
+                        fix="remove `limit:`; to judge an answer, ask for it in a step with "
+                        "`prompt:`",
                     )
         return data
 

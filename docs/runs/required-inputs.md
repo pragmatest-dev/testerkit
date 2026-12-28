@@ -70,6 +70,8 @@ The questions come before the first test, in the order of the file, except that 
 
 With `prompt_type: choice`, you pick one from the list `choices`. [Prompts](../tests/prompts.md) describes the kinds of question.
 
+A required input can't have a `limit`, because it is asked before the first step and nothing judges it. To judge an answer, such as a reading from a panel meter, ask for it in a [step with a `prompt`](../tests/prompts.md).
+
 - **The last three answers are offered,** newest first, unless the input's name contains `serial`. The terminal shows them with the question, the browser in a list, and `testerkit prompts list` as `recent values`. A choice question has them first among its choices. They are never filled in.
 - **An empty answer** to a text question [refuses the start](runs.md#refused-start): no test runs and no run is saved. A number or choice question is asked again.
 - **If the fixture holds several units,** each in its own [site](../fixtures/sites.md), or position, each question is asked once. The answer is saved with every unit's run.

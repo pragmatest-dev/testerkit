@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.read_models import RUNS_COLUMNS
@@ -473,3 +474,15 @@ def test_operator_id_and_lot_number_are_allowed(tmp_path) -> None:
     )
     project = load_project(path)
     assert set(project.required_inputs) == {"operator_id", "uut_lot_number"}
+
+
+@pytest.mark.parametrize("built", [False, True])
+def test_a_limit_on_a_required_input_is_refused(built: bool) -> None:
+    """It was accepted and never checked, so 99 passed a limit of 15 to 30 (Y327)."""
+    asked = {"message": "Room", "prompt_type": "number", "limit": {"low": 15, "high": 30}}
+    prompt = PromptConfig.model_validate(asked) if built else asked
+    with pytest.raises(ValidationError, match="asked before the first step") as caught:
+        ProjectConfig.model_validate({"name": "p", "required_inputs": {"room_temp": prompt}})
+    said = str(caught.value)
+    assert "required_inputs.room_temp.limit" in said
+    assert "in a step with `prompt:`" in said
