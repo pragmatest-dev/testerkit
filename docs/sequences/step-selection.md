@@ -32,7 +32,7 @@ You can select steps in these ways. The order stays the one in the file.
 | Name | `-k rail` | steps with `rail` in their name: `rail` and `rail_warm` |
 | Mark | `-m slow` | steps with the mark `slow`: none here, until you add it as in [Marks](marks.md#step-marks) |
 
-[`-k` and `-m`](https://docs.pytest.org/en/stable/how-to/usage.html#specifying-which-tests-to-run) are pytest's options. In a sequence, `-k` looks at the step's name and not at the test's, so `-k test_rail` selects nothing here.
+[`-k` and `-m`](https://docs.pytest.org/en/stable/how-to/usage.html#specifying-which-tests-to-run) are pytest's options. In a sequence, `-k` looks at the step's name and at the name of its test, so `-k test_rail` selects `rail` and `rail_warm`.
 
 A step id also chooses the sequence. The other ways narrow the one that [the run follows](../runs/run-selection.md): from `--sequence`, a [profile](../profiles/profiles.md) or `default_sequence` in `testerkit.yaml`. If there is none, a test path starts a plain pytest run without the sequence's settings.
 
@@ -45,7 +45,12 @@ ERROR: test path: tests/test_power_board.py::test_ripple names no step of sequen
 
 With `--no-sequence`, pytest runs the test without the sequence's limits, setup and cleanup, so the sequence doesn't switch the supply on or off.
 
-If the sequence comes from `--sequence` or a profile, there is no such message: pytest reports every step as `deselected`, and no run is saved.
+If the sequence comes from `--sequence` or a profile, the run doesn't stop with an error: pytest reports every step as `deselected`, and no run is saved. A line says which steps exist, as it does when `-k` or `-m` leaves no step:
+
+```text
+sequence 'warm_board': `tests/test_power_board.py::test_ripple` leaves none of its steps, which are power_on, rail, input_current, burn_in, rail_warm, power_off. Name a step or its test.
+No step of the sequence runs tests/test_power_board.py::test_ripple: add one, or run it without the sequence (--no-sequence).
+```
 
 ## Required steps
 

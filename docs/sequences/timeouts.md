@@ -33,6 +33,7 @@ The limit is for one attempt at one [vector](../tests/sweeps.md#vector). With a 
 Only the time in the test or action itself counts. This time doesn't:
 
 - **Fixtures.** The setup and teardown of the step's [pytest fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are) have no limit.
+- **`setUp` and `tearDown`** of a [`unittest.TestCase`](steps.md#test-target), with its cleanups. The limit is for the method alone.
 - **A wait for an instrument** that another run is using, before the step starts.
 - **A wait for a person.** While a prompt is open, the clock stands still, then goes on with the time that was left.
 - **A debugger.** While one is attached, the limit doesn't apply, so you can [stop at a breakpoint](../tests/debug-a-test.md).
@@ -59,7 +60,7 @@ A timeout is an error like any other, so by default the run stops. With [`on_err
 
 `except Exception` doesn't catch a timeout. If a bare `except:` does, the step is still `errored`.
 
-**TesterKit can interrupt only Python code.** If a call is stuck inside a vendor's library, the step ends when that call returns. On Windows, this includes any call that blocks, such as `time.sleep` or a read. Set a timeout in the driver too, so that the call returns.
+**TesterKit can interrupt only Python code.** If a call is stuck inside a vendor's library, the step ends when that call returns. On Windows, this includes any call that blocks, such as `time.sleep` or a read. Set a timeout in the driver too, so that the call returns. If the limit ends while a result is being saved, the step is interrupted right after the save.
 
 ## Timeout cleanup
 

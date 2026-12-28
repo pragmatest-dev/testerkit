@@ -6,6 +6,8 @@ Code:
 Decisions: Y203, Y204, Y216, Y218 (17), (18), (37), (38), (39), Y251
 Claims:
 - fields and what each sends: src/testerkit/ui/pages/launch.py, launch_page, submit_launch
+- required inputs: required or optional by phase, the checks, Start Test off: src/testerkit/ui/pages/launch.py, _required_input, check_inputs; src/testerkit/ui/shared/services.py, launch_rules_phase, launch_input_required, launch_field_problem, launch_input_problem
+- the reason at the top of the live page: src/testerkit/api/runner.py, TestRunner.refusal, _usage_error_in; src/testerkit/ui/pages/live.py
 - the locked sequence, the mock box following the profile: src/testerkit/ui/pages/launch.py, apply_profile, on_mock_change
 - the test path lists folders: src/testerkit/ui/shared/services.py, discover_tests
 - what the address keeps: src/testerkit/ui/pages/launch.py, _mirror_to_url

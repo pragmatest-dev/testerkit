@@ -331,3 +331,108 @@ async def test_a_launch_with_no_required_input_values_sends_none(
         user.find(content="Start Test").click()
         await _until(lambda: bool(started))
     assert started[0].inputs is None
+
+
+_INPUTS = (
+    "name: demo\nrequired_inputs:\n  humidity:\n    message: Humidity?\n    prompt_type: number\n"
+    "    unit: '%'\n  operator_id:\n    message: Operator\nphases:\n  production:\n"
+    "    all_steps_selected: false\n"
+)
+
+
+def _start(user: Any) -> ui.button:
+    return next(b for b in user.find(ui.button).elements if b.text == "Start Test")
+
+
+def _humidity(user: Any) -> ui.input:
+    return next(e for e in user.find(ui.input).elements if e.props.get("inputmode") == "decimal")
+
+
+async def test_a_missing_required_input_keeps_start_off(
+    project: Path, started: list[LaunchRequest], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("TEST_PHASE", "TEST_PROFILE", "HUMIDITY", "OPERATOR_ID"):
+        monkeypatch.delenv(f"TESTERKIT_{name}", raising=False)
+    _write(project, "testerkit.yaml", _INPUTS)
+    _write(project, "profiles/prod.yaml", "test_phase: production\n")
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch?test_profile=prod")
+        await user.should_see("Humidity? (required, %)", retries=50)
+        await user.should_see("Operator (required)")
+        assert not _start(user).enabled
+        _humidity(user).value = "40"
+        assert not _start(user).enabled
+        operator = next(
+            e for e in user.find(ui.input).elements if e.props.get("placeholder") == "Your name"
+        )
+        operator.value = "RF"
+        assert _start(user).enabled
+        user.find(content="Start Test").click()
+        await _until(lambda: bool(started))
+    assert started[0].inputs == {"humidity": "40"}
+    assert started[0].operator_id == "RF"
+
+
+async def test_a_wrong_required_input_is_refused_in_the_form(
+    project: Path, started: list[LaunchRequest], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("TEST_PHASE", "TEST_PROFILE", "HUMIDITY"):
+        monkeypatch.delenv(f"TESTERKIT_{name}", raising=False)
+    _write(project, "testerkit.yaml", _INPUTS)
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch")
+        # development requires nothing, so a blank may start; a wrong value may not
+        await user.should_see("Humidity? (optional, %)", retries=50)
+        assert _start(user).enabled
+        _humidity(user).value = "abc"
+        await user.should_see("asks for a number")
+        assert not _start(user).enabled
+        _humidity(user).value = "23.4"
+        assert _start(user).enabled
+    assert started == []
+
+
+async def test_a_number_field_keeps_what_was_typed(
+    project: Path, started: list[LaunchRequest], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("TEST_PHASE", "TEST_PROFILE", "HUMIDITY"):
+        monkeypatch.delenv(f"TESTERKIT_{name}", raising=False)
+    _write(project, "testerkit.yaml", _INPUTS)
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch")
+        await user.should_see("Humidity?", retries=50)
+        field = _humidity(user)
+        assert field.props.get("type") != "number"  # a browser turns `1,5` there into 15
+        for typed in ("1,5", "1e"):
+            field.value = typed
+            await user.should_see("asks for a number")
+            assert field.value == typed and not _start(user).enabled
+
+
+@pytest.mark.parametrize(
+    ("phase", "given", "label", "refused"),
+    [("development", "wet", "optional", True), ("production", "40", "required", False)],
+)
+async def test_a_variable_is_checked_apart_from_what_the_phase_requires(
+    project: Path,
+    started: list[LaunchRequest],
+    monkeypatch: pytest.MonkeyPatch,
+    phase: str,
+    given: str,
+    label: str,
+    refused: bool,
+) -> None:
+    for name in ("TEST_PROFILE", "OPERATOR_ID"):
+        monkeypatch.delenv(f"TESTERKIT_{name}", raising=False)
+    monkeypatch.setenv("TESTERKIT_TEST_PHASE", phase)
+    monkeypatch.setenv("TESTERKIT_HUMIDITY", given)
+    monkeypatch.setenv("TESTERKIT_OPERATOR_ID", "RF")
+    _write(project, "testerkit.yaml", _INPUTS)
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch")
+        await user.should_see(f"Humidity? ({label}, %)", retries=50)
+        if refused:
+            await user.should_see("TESTERKIT_HUMIDITY")
+        else:
+            await user.should_not_see("TESTERKIT_HUMIDITY")
+        assert _start(user).enabled is not refused

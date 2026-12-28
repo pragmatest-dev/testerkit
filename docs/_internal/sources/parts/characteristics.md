@@ -8,20 +8,17 @@ Code:
 - src/testerkit/execution/limits.py
 - src/testerkit/matching/service.py
 - src/testerkit/pytest_plugin/autouse.py
-Decisions: Y4, Y27, Y77
+Decisions: Y4, Y27, Y77, Y291
 Claims:
 - directions: src/testerkit/models/enums.py, Direction; src/testerkit/matching/service.py, _directions_compatible
 - limits read bands, matching reads signals: src/testerkit/execution/limits.py, derive_limit; src/testerkit/matching/service.py
-- unit in a band is not used, a band without a value has no ends: src/testerkit/execution/limits.py, derive_limit, _calculate_bounds (no issue yet)
+- unit in a band is not used, a band with only typical, or nominal without accuracy, judges nothing: src/testerkit/execution/limits.py, derive_limit, _calculate_bounds; low/high with accuracy, and value, range and qualifier, are refused: src/testerkit/models/capability.py, PartBand
 - controls and attributes of a part are not compared: src/testerkit/matching/service.py, CapabilityRequirement
-- qualifier is only a note: src/testerkit/models/capability.py, SpecQualifier; no reader in limits or matching
 - datasheet_ref: src/testerkit/execution/limits.py, _build_spec_ref
 - characteristics on a step: src/testerkit/pytest_plugin/autouse.py, _scope_characteristics
 Runs (a copy of examples/06-station-instruments, instruments simulated):
 - temperature 25, 85: the limits on the page; 105: errored
 - only signals, no bands, and a linked limit: errored
-- value 3300 with unit mV: limit 3234 to 3366 V
-- a band with only a range: a limit without ends, passed
-- qualifier typical: the same limit
+- nominal 3300 with unit mV: limit 3234 to 3366 V
 - characteristics on a step with low and high in the limit: no characteristic saved; a limit of an unlisted characteristic: errored
 - the output of the two bands is on describe-a-part

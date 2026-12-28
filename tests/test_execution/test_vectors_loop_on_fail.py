@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.test_execution.inner_run import run_inner
+from tests.test_execution.inner_run import INI, Recorded, run_inner, run_pytest
 
 pytest_plugins = ["pytester"]
 
@@ -121,6 +121,61 @@ steps:
     assert recorded.vectors == {
         "goes_on": ["passed", "failed", "passed", "failed"],
         "stops": ["passed", "failed"],
+    }
+
+
+_HOW_A_VECTOR_ENDS = """
+@sweep
+def test_error(vectors, verify):
+    for v in vectors:
+        verify("v_rail", 3, limit=LIMIT)
+        if v["vin"] == 5:
+            raise OSError("meter gone")
+
+@sweep
+def test_assert(vectors, verify):
+    for v in vectors:
+        verify("v_rail", 3, limit=LIMIT)
+        assert v["vin"] != 5
+
+@sweep
+def test_caught_inside(vectors, verify):
+    for v in vectors:
+        verify("v_rail", 3, limit=LIMIT)
+        try:
+            raise OSError("meter gone")
+        except OSError:
+            pass
+
+@sweep
+def test_left_then_error(vectors, verify):
+    for v in vectors:
+        verify("v_rail", 3, limit=LIMIT)
+        if v["vin"] == 5:
+            break
+    raise OSError("after the loop")
+
+@sweep
+def test_stopped(vectors, verify):
+    for v in vectors:
+        verify("v_rail", 3, limit=LIMIT)
+        if v["vin"] == 5:
+            raise KeyboardInterrupt
+"""
+
+
+def test_a_vector_is_saved_with_what_ended_it(pytester: pytest.Pytester) -> None:
+    pytester.makeini(INI)
+    pytester.makepyfile(test_inner=_LOOP.split("@sweep")[0] + _HOW_A_VECTOR_ENDS)
+    recorded = Recorded()
+    with pytest.raises(KeyboardInterrupt):
+        run_pytest(pytester, plugins=[recorded])
+    assert recorded.vectors == {
+        "test_error": ["passed", "errored"],
+        "test_assert": ["passed", "failed"],
+        "test_caught_inside": ["passed"] * 4,
+        "test_left_then_error": ["passed", "passed"],
+        "test_stopped": ["passed", "terminated"],
     }
 
 

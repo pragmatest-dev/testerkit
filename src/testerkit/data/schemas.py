@@ -212,6 +212,7 @@ RUN_ROW_SCHEMA = pa.schema(
         ("fixture_model", pa.string()),
         # Test context
         ("test_phase", pa.string()),
+        ("run_rehearsal", pa.bool_()),
         ("sequence_id", pa.string()),
         ("profile_id", pa.string()),
         ("project_name", pa.string()),
@@ -267,6 +268,7 @@ ADDITIVE_RUN_COLUMNS: tuple[str, ...] = (
     "vector_message",
     "run_message",
     "step_section",
+    "run_rehearsal",
 )
 
 

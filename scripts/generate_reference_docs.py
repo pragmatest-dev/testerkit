@@ -27,14 +27,6 @@ runs that form so source / docs drift fails the commit.
 
 from __future__ import annotations
 
-# Keep the daemon-notify hop from firing when this script imports
-# testerkit.api.app (ParquetBackend) or testerkit.mcp.server — the script
-# just walks routes / tools, it does not run a session. Must run
-# BEFORE any testerkit import.
-import os as _os
-
-_os.environ.setdefault("TESTERKIT_SKIP_DAEMON_NOTIFY", "1")
-
 import argparse
 import ast
 import functools
@@ -622,10 +614,8 @@ _MODEL_HOMES: dict[str, list[_Home]] = {
     "ResolutionSpec": [
         ("instrument-file", "Ranges and accuracy", "Resolution keys", "stations/capabilities")
     ],
-    "SpecBand": [
-        ("instrument-file", "Bands", "Band keys", "limits/bands"),
-        ("part-file", "Bands", "Band keys", "limits/bands"),
-    ],
+    "SpecBand": [("instrument-file", "Bands", "Band keys", "limits/bands")],
+    "PartBand": [("part-file", "Bands", "Band keys", "limits/bands")],
     "PointSpec": [
         ("instrument-file", "Bands", "Single value keys", "limits/bands"),
         ("part-file", "Bands", "Single value keys", "limits/bands"),
@@ -671,7 +661,10 @@ _SPLIT_KEYS: dict[str, dict[str, tuple[str, tuple[str, ...]]]] = {
     },
     "MeasurementLimitConfig": {
         "Bounds": ("limits/comparators", ("comparator", "high", "low", "nominal", "unit")),
-        "Tolerance": ("limits/tolerances", ("guardband_pct", "tolerance_abs", "tolerance_pct")),
+        "Tolerance": (
+            "limits/tolerances",
+            ("guardband_abs", "guardband_pct", "tolerance_abs", "tolerance_pct"),
+        ),
         "Bands": ("limits/bands", ("bands", "when")),
         "Spec link": ("limits/spec-limits", ("characteristic", "spec_ref")),
         "Function": ("limits/limit-functions", ("callable",)),
@@ -688,7 +681,7 @@ _FILLED_DEFAULTS: dict[tuple[str, str], str] = {
     ("PartDefinition", "name"): "the file name",
     ("PartDefinition", "part_number"): "the file name",
     ("InstrumentDefinition", "name"): "`manufacturer` and `model`",
-    ("MeasurementLimitConfig", "comparator"): "`GELE`; `EQ` for `nominal` alone",
+    ("MeasurementLimitConfig", "comparator"): "`GELE`; `EQ` for a text `nominal` alone",
     ("StreamTuning", "checkpoint_cadence"): "a third of the session's idle lease",
 }
 
@@ -702,6 +695,8 @@ _GROUP_NOTES: dict[str, str] = {
     "FixtureConnectionOverride": "A site entry with a shared connection's name states only "
     "what differs.",
     "SpecBand": "A `when` entry is a value, a list of values, or a mapping of range, single "
+    "value or value list keys.",
+    "PartBand": "A `when` entry is a value, a list of values, or a mapping of range, single "
     "value or value list keys.",
     "MeasurementLimitConfig": "In a sequence or profile, `low`, `high`, `nominal` and "
     "`characteristic` also take `{param: name}`.",
@@ -1272,7 +1267,7 @@ _SESSION_HEADER = [
         "Python 3.13",
     ),
     ("testerkit: phase '<phase>'", "every run that is not a rehearsal"),
-    ("testerkit: Rehearsal of <phase>, saved as development", "`--rehearse`"),
+    ("testerkit: Rehearsal of <phase>", "`--rehearse`"),
     ("testerkit: requires <requirement> (<source>)", "once for each requirement in force"),
     (
         "testerkit: <requirement> is off for '<phase>' (phases.<phase>.<requirement>)",
@@ -1835,6 +1830,8 @@ _HTTP_PAGE_SECTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
 _HTTP_CONVENTIONS = [
     "Every route is under `/api`. It reads and writes JSON, except a route that sends a saved file "
     "or a web page.",
+    "A whole number outside the signed 64-bit range, such as a register value of "
+    "`18446744073709551615`, is sent as text with its digits.",
     "A query parameter the route does not list is refused with `400`.",
     "A list that takes `limit` returns at most that many rows.",
     "Every error is an `application/problem+json` body (RFC 9457).",

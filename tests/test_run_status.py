@@ -25,7 +25,7 @@ from testerkit.analysis.runs_query import RunRow, RunsQuery
 from testerkit.api.app import create_api_router
 from testerkit.api.models import LaunchRequest, RunStatus
 from testerkit.api.run_status import run_status, status_of_run
-from testerkit.api.runner import RunInfo, TestRunner, _launch_ended_message
+from testerkit.api.runner import RunInfo, TestRunner, _launch_ended_message, _usage_error_in
 from testerkit.data._flight_errors import FlightTransientError
 from testerkit.data._session_members import any_running, recorded_members
 from testerkit.data.data_dir import resolve_data_dir
@@ -440,6 +440,9 @@ def test_a_launch_rolls_up_running_while_any_site_runs(monkeypatch: pytest.Monke
             return self
 
         def __exit__(self, *_: object) -> None: ...
+        def get(self, *_: Any) -> None:
+            return None
+
         def list_for_session(self, *_: Any, **__: Any) -> list[RunRow]:
             return rows
 
@@ -743,3 +746,27 @@ def test_a_runs_end_and_start_are_read_by_their_own_clocks_not_the_order_they_ar
     assert status.ended_at == datetime(2026, 12, 7, 10, 5, tzinfo=UTC)
     assert status.started_at == datetime(2026, 12, 7, 9, 59, tzinfo=UTC)
     assert status.outcome is Outcome.DONE
+
+
+def test_a_refused_launch_says_why() -> None:
+    output = [
+        "collecting ... ERROR: required_inputs.humidity: asks for a number",
+        "  Fix: give a number",
+        "",
+    ]
+    assert _usage_error_in(4, output) == (
+        "launch ended before a run started: required_inputs.humidity: asks for a number "
+        "Fix: give a number"
+    )
+    assert _usage_error_in(1, output) is None
+    painted = ["\x1b[31mERROR: asks for a number\x1b[0m"]  # FORCE_COLOR=1
+    assert _usage_error_in(4, painted) == "launch ended before a run started: asks for a number"
+    usage = [  # an unknown option in `addopts`
+        "ERROR: usage: pytest [options] [file_or_dir] [...]",
+        "pytest: error: unrecognized arguments: --bogus",
+        "  inifile: pyproject.toml",
+    ]
+    assert _usage_error_in(4, usage) == (
+        "launch ended before a run started: error: unrecognized arguments: --bogus"
+    )
+    assert _usage_error_in(4, ["collected 0 items"]) is None

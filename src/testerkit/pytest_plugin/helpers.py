@@ -28,6 +28,7 @@ from testerkit.copies import (
     choose_fixture_copy,
     choose_station,
     no_such_fixture,
+    station_on_copy,
 )
 from testerkit.data._process import site_count as launch_site_count
 from testerkit.execution._state import (
@@ -52,6 +53,8 @@ from testerkit.execution.profiles import (
 )
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.sites import site_label
+from testerkit.execution.value_sources import SourceWord
+from testerkit.models.asset import Asset
 from testerkit.models.project import DEVELOPMENT, ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
@@ -63,18 +66,19 @@ from testerkit.prompts import (
 )
 from testerkit.prompts.core import TESTERKIT_USE_AUTO_ANSWERS
 from testerkit.pytest_plugin.markers import field_markers
+from testerkit.pytest_plugin.pytest_internals import testerkit_fixtures
 from testerkit.store import (
     check_fixture_fit,
     find_definition_file,
     fixture_parts_to_check,
     fixture_roles,
     kind_yaml_files,
+    list_assets,
     load_fixture,
     load_part,
     load_station,
     load_strict,
     overlay_fixture_asset,
-    overlay_station_asset,
     part_base_chain,
     select_part_file,
     station_base_chain,
@@ -171,9 +175,31 @@ def item_vector_params(item: pytest.Item) -> dict[str, Any]:
     return {**params, **item.stash.get(STEP_OUTER, {}), **item.stash.get(STEP_VECTOR, {})}
 
 
+def item_conditions(item: pytest.Item) -> dict[str, Any]:
+    """The values the item's test gets: the sequence's sweep values, under the step's own
+    params, under the step's vector. A param that sets a name the sequence sweeps wins."""
+    callspec = getattr(item, "callspec", None)
+    return {
+        **(dict(callspec.params) if callspec is not None else {}),
+        **item.stash.get(STEP_OUTER, {}),
+        **resolve_answers(item.stash.get(STEP_PARAMS, {}), missing_ok=True),
+        **item.stash.get(STEP_VECTOR, {}),
+    }
+
+
 def config_search_roots(config) -> list[Path]:
     """Project search roots derived from the active pytest config."""
     return [config.rootpath, Path(config.invocation_params.dir)]
+
+
+def _asset_roots(config) -> list[Path]:
+    """The search roots, each once: a run finds assets where it finds the definitions, also
+    when it starts in a subfolder of the project."""
+    return list(dict.fromkeys(root.resolve() for root in config_search_roots(config)))
+
+
+def _run_assets(config) -> list[Asset]:
+    return [asset for root in _asset_roots(config) for asset in list_assets(project_root=root)]
 
 
 def find_yaml_in_subdir(config, subdir: str, filename: str) -> Path | None:
@@ -285,9 +311,12 @@ def load_chosen_station(config) -> StationDefinition | None:
     path = find_station_file(config)
     if path is None:
         return None
-    station = load_station(path)
     asset = select_station_copy(config).asset
-    return overlay_station_asset(station, asset) if asset is not None else station
+    if asset is None:
+        return load_station(path)
+    # By the whole asset, not its id: another folder may hold a different asset of that name.
+    root = next(r for r in _asset_roots(config) if asset in list_assets(project_root=r))
+    return station_on_copy(path, asset, project_root=root)
 
 
 def load_run_station(config) -> StationDefinition | None:
@@ -308,6 +337,7 @@ def _choose_station(config) -> tuple[tuple[Path, str] | None, StationCopy]:
         lambda value: resolve_id_or_path(config, value, "stations"),
         name=config.getoption("--station"),
         serial=config.getoption("--station-serial"),
+        assets=_run_assets(config),
     )
     if choice is None:
         return None, StationCopy()
@@ -361,6 +391,9 @@ class UnitIdentity(BaseModel):
 
 
 UNIT_IDENTITY_KEY: pytest.StashKey[UnitIdentity] = pytest.StashKey()
+
+# Who gave the values that reached this process as flags, when a launch or a parent run said.
+VALUE_SOURCES_KEY: pytest.StashKey[dict[str, SourceWord]] = pytest.StashKey()
 
 
 def select_part(config) -> tuple[Path, str] | None:
@@ -875,7 +908,7 @@ def select_fixture_copy(config) -> FixtureCopy:
     path = find_fixture_file(config)
     if path is None:
         return FixtureCopy()
-    return choose_fixture_copy(path, serial)
+    return choose_fixture_copy(path, serial, assets=_run_assets(config) if serial else [])
 
 
 def load_chosen_fixture(config) -> FixtureDefinition | None:
@@ -891,18 +924,20 @@ def load_chosen_fixture(config) -> FixtureDefinition | None:
 def item_needs_fixture(item: pytest.Item) -> bool:
     """Whether the step's test asks for wiring (Y139).
 
-    True when it takes the ``pins`` or ``fixture_manager`` fixture, or carries
+    True when it takes the ``pins``, ``connections`` or ``fixture_manager`` fixture (``connections``
+    not beside explicit channels, which need no fixture), or carries
     ``testerkit_connections`` in a form that needs a fixture: a list of connection names,
     or an instrument with ``"all"`` channels. Explicit channels and a limit that names a
     characteristic need none; a part never forces a fixture, so neither does the
     ``testerkit_characteristics`` marker.
     """
-    if {"pins", "fixture_manager"} & set(getattr(item, "fixturenames", ())):
+    marks = list(field_markers(item, "testerkit_connections"))
+    if any(mark.args or "all" in mark.kwargs.values() for mark in marks):
         return True
-    for mark in field_markers(item, "testerkit_connections"):
-        if mark.args or any(value == "all" for value in mark.kwargs.values()):
-            return True
-    return False
+    wiring = {"pins", "fixture_manager"}
+    if not marks:
+        wiring.add("connections")
+    return bool(testerkit_fixtures(item, wiring))
 
 
 def decide_implicit_fixture(config, items: list[pytest.Item]) -> tuple[Path, str] | None:
@@ -1031,7 +1066,7 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
     )
     if config.getoption("--collect-only", default=False):
         return None
-    if phase_rules(config).rules_phase == DEVELOPMENT:
+    if phase_rules(config).phase == DEVELOPMENT:
         raise error
     try:
         answer = ask(
@@ -1193,12 +1228,12 @@ def _decide_phase_rules(config: pytest.Config) -> PhaseRules:
         return PhaseRules.model_validate_json(passed)
 
     requested = requested_test_phase(config)
-    rules_phase = requested or DEVELOPMENT
+    phase = requested or DEVELOPMENT
     project = config.stash.get(PROJECT_KEY, None) or load_project_defaults()
     file = config.stash.get(PROJECT_FILE_KEY, None)
-    check_phase_name(rules_phase, project)
-    saved = rules_phase
-    if config.getoption("--rehearse", default=False):
+    check_phase_name(phase, project)
+    run_rehearsal = bool(config.getoption("--rehearse", default=False))
+    if run_rehearsal:
         if typed_option(config, "--rehearse") is None:
             raise ConfigError(
                 field="--rehearse",
@@ -1212,18 +1247,17 @@ def _decide_phase_rules(config: pytest.Config) -> PhaseRules:
                 "drops them",
                 fix="give one of them",
             )
-        if rules_phase == DEVELOPMENT:
+        if phase == DEVELOPMENT:
             raise ConfigError(
                 field="--rehearse",
                 problem="there is nothing to rehearse: this run is in development",
                 fix="pick a profile or --test-phase for the phase to rehearse, or drop --rehearse",
             )
-        saved = DEVELOPMENT
     return PhaseRules(
         requested=requested,
-        rules_phase=rules_phase,
-        phase=saved,
-        requirements=requirements_for(rules_phase, project, file),
+        phase=phase,
+        run_rehearsal=run_rehearsal,
+        requirements=requirements_for(phase, project, file),
     )
 
 
@@ -1247,8 +1281,8 @@ def current_test_phase(config: pytest.Config) -> str:
 def phase_line(config: pytest.Config) -> str:
     """One line saying which phase the run is going to."""
     rules = phase_rules(config)
-    if rules.rehearsal:
-        return f"testerkit: {rehearsal_line(rules.rules_phase)}"
+    if rules.run_rehearsal:
+        return f"testerkit: {rehearsal_line(rules.phase)}"
     return f"testerkit: phase {rules.phase!r}"
 
 
@@ -1324,7 +1358,7 @@ def identity_prompts_allowed(config: pytest.Config) -> bool:
     return (
         not config.getoption("--collect-only", default=False)
         and not is_worker_mode()
-        and phase_rules(config).rules_phase != DEVELOPMENT
+        and phase_rules(config).phase != DEVELOPMENT
     )
 
 

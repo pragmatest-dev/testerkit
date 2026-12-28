@@ -14,7 +14,7 @@ The example is the [`05-part-spec` example](https://github.com/pragmatest-dev/te
 | the limit of every step that takes the reading | the top of the sequence |
 | the limit of a step in one situation, such as production | the [profile](../profiles/profiles.md) |
 
-**A limit in the `verify` call applies over all files.** A profile's limit applies over the sequence's. If both state one, a change in the sequence has no effect on runs with that profile.
+**A limit in a file applies over one in the test's code.** A profile's limit applies over the sequence's. If both state one, a change in the sequence has no effect on runs with that profile.
 
 Here the profile changes from 1 % to 0.2 %:
 
@@ -47,7 +47,7 @@ Measurements:
 
 If the limit is still the old one, a place that comes first in the [order](trace-a-limit.md#order-of-places) states it, or the name is misspelled.
 
-After a change in the part, check all steps that link to the characteristic. With `value: 3.35` for `rail_3v3`, the limits at 2 % move to 3.283 to 3.417, and the one in `tight` to 3.3433 to 3.3567. Then change it back.
+After a change in the part, check all steps that link to the characteristic. With `nominal: 3.35` for `rail_3v3`, the limits at 2 % move to 3.283 to 3.417, and the one in `tight` to 3.3433 to 3.3567. Then change it back.
 
 If the phase requires [committed files](../profiles/policies.md#committed-test-files), commit the change before the run.
 

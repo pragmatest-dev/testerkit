@@ -77,7 +77,10 @@ def test_damaged_files_get_their_own_line_naming_the_list_command() -> None:
 def test_one_damaged_file_reads_singular() -> None:
     line = RefusedRunFiles(unreadable=1).notice_lines("data")[0]
 
-    assert line.startswith("1 run file in data is damaged and cannot be opened.")
+    assert line == (
+        "1 run file in data is damaged and cannot be opened. It is still on disk. "
+        "`testerkit runs --refused` lists it."
+    )
 
 
 def test_newer_format_notice_says_to_upgrade_this_computer() -> None:
@@ -94,7 +97,7 @@ def test_one_newer_run_reads_singular_and_omits_an_unknown_format() -> None:
 
     assert line == (
         "1 run in data was written by a newer TesterKit and is not shown. "
-        "They are still on disk. Upgrade TesterKit on this computer to see them."
+        "It is still on disk. Upgrade TesterKit on this computer to see it."
     )
 
 

@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from testerkit.data._atomic import atomic_output
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import (
     MeasurementRecorded,
@@ -46,6 +47,7 @@ _FIXED_COLUMNS = [
     "station_definition",
     "operator_id",
     "test_phase",
+    "run_rehearsal",
 ]
 
 
@@ -134,6 +136,7 @@ class CsvSubscriber(EventSubscriber):
                 "station_definition": s.station_definition,
                 "operator_id": s.operator_id or "",
                 "test_phase": s.test_phase,
+                "run_rehearsal": s.run_rehearsal,
             }
             # Dynamic columns from inputs/outputs
             for k, v in m.inputs.items():
@@ -167,7 +170,7 @@ class CsvSubscriber(EventSubscriber):
         # ``seen`` is seeded with _FIXED_COLUMNS; it only ever grows.
         fieldnames = _FIXED_COLUMNS + extra_keys
 
-        with out_file.open("w", newline="") as f:
+        with atomic_output(out_file) as partial, partial.open("w", newline="") as f:
             writer = csv.DictWriter(
                 f,
                 fieldnames=fieldnames,

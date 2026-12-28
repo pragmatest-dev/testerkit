@@ -81,7 +81,7 @@ To run only some steps, use pytest's own [ways to select tests](https://docs.pyt
 | `pytest sequences/rail.yaml::idle_current` | one step |
 | `pytest tests/test_rail.py::test_rail_within_spec` | the steps that use this test |
 | `pytest -k within` | the steps that match `within` |
-| `pytest --lf` | the steps that failed when they last ran; it doesn't find steps with a [sweep](../tests/sweeps.md) |
+| `pytest --lf` | the steps that failed when they last ran; of a step with a [sweep](../tests/sweeps.md), the vectors that failed |
 | `pytest --co -q` | nothing: it lists the steps |
 
 The steps keep their limits. Setup and cleanup steps run too, and so do steps that a selected one [requires](../sequences/dependencies.md).

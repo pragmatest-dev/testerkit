@@ -55,14 +55,14 @@ pins:
   VAUX: {designator: J2}
   GND: {designator: J3, type: ground}
 characteristics:
-  rail: {function: dc_voltage, direction: output, unit: V, pin: VOUT, bands: [{value: 3.3}]}
+  rail: {function: dc_voltage, direction: output, unit: V, pin: VOUT, bands: [{nominal: 3.3}]}
   aux:
     function: dc_voltage
     direction: output
     unit: V
     pin: VAUX
     signals: {voltage: {range: {low: 0, high: 500, unit: V}}}
-    bands: [{value: 3}]
+    bands: [{nominal: 3}]
 """,
     "fixtures/jig.yaml": """\
 name: Jig
@@ -127,6 +127,15 @@ def test_wiring_a_pin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     wires = data.Fixture(ws, "jig").wires()
     assert "route" not in wires["vaux"]
     assert wiring.shorts(wires, project.pins(ed.fixture)) == [("rail", "vaux")]
+
+
+def test_a_meter_with_relays_is_wired_to_and_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jig = _FILES["fixtures/jig.yaml"].replace("switch_role: mux", "switch_role: dmm")
+    project, ed = _open(_project(tmp_path, monkeypatch, **{"fixtures/jig.yaml": jig}))
+    roles = {r.name: (r.switch, r.routed) for r in project.roles(ed.fixture)}
+    assert roles == {"dmm": (False, True), "mux": (True, False)}
 
 
 def test_drawing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

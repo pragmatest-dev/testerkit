@@ -3,8 +3,9 @@
 A unit's identity comes from, in order: what the unit's own driver reports, a flag or
 environment value, a prompt. The reported value wins when nothing else was given; a value
 given as well must match it or the run stops. ``uut_identity_source`` records the result:
-``reported`` (the unit said it), ``entered`` (flag, environment, scan or prompt) or
-``config`` (copied from the part file because the unit said nothing).
+``reported`` (the unit said it), ``entered`` (flag, environment, scan or prompt),
+``config`` (copied from the part file because the unit said nothing), or, for a value that an
+agent's launch sent, ``agent`` or ``agent_relayed`` instead of ``entered``.
 """
 
 from __future__ import annotations
@@ -23,12 +24,13 @@ from testerkit.instruments.lifecycle import (
     warn_cleanup_failed,
 )
 from testerkit.instruments.mocks import Mock
+from testerkit.instruments.visa_library import explain_connect_error
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.part import PartDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.parts.loader import load_part_driver
 
-IdentitySource = Literal["reported", "entered", "config"]
+IdentitySource = Literal["reported", "entered", "config", "agent", "agent_relayed"]
 
 
 class ReportedIdentity(BaseModel):
@@ -186,10 +188,13 @@ def connect_fixture_driver(fixture: FixtureDefinition, *, mocked: bool) -> Any |
     try:
         return load_and_connect(_fixture_record(fixture))
     except Exception as exc:
+        reason, fix = explain_connect_error(
+            exc, "check the fixture's resource_name and the cabling, or run with --mock-instruments"
+        )
         raise ConfigError(
             field="driver",
-            problem=f"the fixture's driver {fixture.driver!r} could not connect: {exc}",
-            fix="check the fixture's resource_name and the cabling, or run with --mock-instruments",
+            problem=f"the fixture's driver {fixture.driver!r} could not connect: {reason}",
+            fix=fix,
         ) from exc
 
 

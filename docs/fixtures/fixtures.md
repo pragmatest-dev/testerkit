@@ -41,9 +41,9 @@ The file describes a design. If you build it twice, both copies use the same fil
 
 ## Fixture need
 
-A test needs a test fixture only when it asks for wiring: it looks up a pin with `pins`, or measures at the `connections` of its step. A test that only takes instruments such as `dmm` as arguments needs none. Neither does a [limit from the part file](../limits/spec-limits.md).
+A test needs a test fixture only when it asks for wiring: it looks up a pin with `pins` or a name with `connections`, or measures at the connections of its step. A test that only takes instruments such as `dmm` as arguments needs none. Neither does a [limit from the part file](../limits/spec-limits.md).
 
-You name the fixture when you start the run, in the profile or in `testerkit.yaml`. If you don't, the only fixture that fits is used, but only if a test takes `pins` or its step names connections. **A step that only lists [characteristics](../parts/characteristics.md) doesn't choose a fixture,** so name one.
+You name the fixture when you start the run, in the profile or in `testerkit.yaml`. If you don't, the only fixture that fits is used, but only if a test takes `pins` or `connections`, or its step names connections. **A step that only lists [characteristics](../parts/characteristics.md) doesn't choose a fixture,** so name one.
 
 If several fit, the operator is asked which one is on the bench. In the `development` phase and in CI, nobody is asked and the run doesn't start. It doesn't start either if none fits. Here the project also has the file [`load_board`](#fixture-hardware):
 

@@ -2,7 +2,7 @@
 
 The functions of `testerkit.channels` and `testerkit.files`. A [channel](../data/channels.md) is a series of samples saved over time. A [file](../data/files.md) is anything else you attach, such as a photo or a log.
 
-They work in a test and in a [`connect`](python-connect.md) block. In a test, [`observe` and `stream`](python-verbs.md#observe) are usually enough.
+They work in a test and in a [`connect`](python-connect.md) block. In a test, [`observe` and `stream`](python-verbs.md#observe) are usually enough. In a `connect` block inside a test, a file goes into the session of the test, and a channel sample into that of the block.
 
 ```python
 # channels_example.py
@@ -21,7 +21,7 @@ with connect("bench_01", mock=True) as station:
     table = channels.query("board.current", session_id=session)
     print(table.column("value").to_pylist())
 
-    with files.stream("steps", format="jsonl", session_id=session) as log:
+    with files.stream("steps", format="jsonl") as log:
         log.write({"event": "settled", "seconds": 0.1})
     print(log.uri.rsplit("/", 1)[-1])
 ```
@@ -103,19 +103,17 @@ Returns saved samples as an [Arrow table](https://arrow.apache.org/docs/python/g
 | `last_n` | the newest samples only |
 | `max_points` | thins the result out for a chart |
 
-**`last_n` can return the wrong samples.** Samples that `channels.stream` saved as one group have the same `received_at`, and today `last_n` then takes the first samples of the group instead of the last.
-
 ### `channels.latest`
 
 `channels.latest(name: str, callback: Callable[[ChannelSample], None], *, namespace: str | None = None, instrument_role: str | None = None, instrument_channel: str | None = None, uut_pin: str | None = None, site: str | None = None, kind: str | None = None) → Callable[[], None]`
 
-Calls `callback` with the newest sample each time one arrives, and skips older ones if your code is slower. The sample has `channel_id`, `value`, `unit`, `received_at` and `session_id`. Returns a function that ends the subscription.
+Calls `callback` with the newest sample each time one arrives, and skips older ones if your code is slower. The sample has `channel_id`, `value`, `unit`, `received_at` and `session_id`. For a list channel, `value` is the list and `sample_interval` the seconds between its values, as `channels.query` gives them. Returns a function that ends the subscription.
 
 ### `channels.live`
 
 `channels.live(name: str, callback: Callable[[pa.RecordBatch], None], *, namespace: str | None = None, max_hz: float | None = None, instrument_role: str | None = None, instrument_channel: str | None = None, uut_pin: str | None = None, site: str | None = None, kind: str | None = None) → Callable[[], None]`
 
-Calls `callback` with every new sample, in groups, each an [Arrow record batch](https://arrow.apache.org/docs/python/generated/pyarrow.RecordBatch.html). `max_hz` limits the calls per second. Returns a function that ends the subscription.
+Calls `callback` with every new sample, in groups, each an [Arrow record batch](https://arrow.apache.org/docs/python/generated/pyarrow.RecordBatch.html). The `value` column holds what `channels.query` returns, so numbers for a numeric channel. `max_hz` limits the calls per second; samples that arrive in between are passed on together. Returns a function that ends the subscription.
 
 ### `channels.window`
 
@@ -133,17 +131,15 @@ These parameters mean the same in both functions:
 |---|---|
 | `name` | the file name, without its ending |
 | `namespace` | a prefix, as for channels |
-| `session_id` | the session the file belongs to. In a test it is known |
+| `session_id` | the session the file belongs to. In a test and in a `connect` block it is known |
 | `vector_id` | the id of a vector; its first 8 characters go in front of the file name |
 | `attributes` | a dictionary of your own facts, saved with the file |
-
-**In a `connect` block, give `session_id=str(station.session_id)`.** Without it, both functions stop with `No active session_id.`, although the message suggests a `connect` block as the remedy.
 
 ### `files.write`
 
 `files.write(name: str, value: Any, *, namespace: str | None = None, session_id: str | None = None, vector_id: str | None = None, attributes: dict[str, Any] | None = None) → str`
 
-Saves a value as a file and returns its address, which starts with `file://`. A name used twice gets a new file, unless [`files.backend`](../data/storage-settings.md) puts files in another place, where the second replaces the first. The value decides the format:
+Saves a value as a file and returns its address, which starts with `file://`. A name used twice gets a new file, so the second `shot` is `shot_2`, also when [`files.backend`](../data/storage-settings.md) puts files in another place. The value decides the format:
 
 | Value | File |
 |---|---|

@@ -34,7 +34,7 @@ name: Buck
 pins:
   TP: {designator: TP1, net: VOUT, type: signal}
 characteristics:
-  rail_3v3: {function: dc_voltage, direction: output, unit: V, pin: TP, bands: [{value: 3.3}]}
+  rail_3v3: {function: dc_voltage, direction: output, unit: V, pin: TP, bands: [{nominal: 3.3}]}
 """
 _RAIL = "tests/test_board.py::test_rail"
 SEQUENCE = f"""\
@@ -187,27 +187,28 @@ def test_bands_over_a_plain_limit_and_a_plain_limit_over_bands(tmp_path: Path) -
     assert "rail" not in ws.content("profile", "p")["steps"]
 
 
-def test_a_limit_in_the_call_is_in_force_and_the_profile_has_no_effect(tmp_path: Path) -> None:
+def test_a_limit_in_the_call_is_a_default_that_the_profile_replaces(tmp_path: Path) -> None:
     ws = board(tmp_path, MINE + "steps:\n  ref:\n    limits:\n      ref: {low: 0, high: 9}\n")
     m = _measure(ws, "ref", "ref")
-    assert (m.low, m.high, m.form) == ("1.1", "1.3", "call")
+    assert (m.low, m.high, m.dead) == ("0", "9", "")
     (change,) = _layer(ws).changes
-    assert change.note == "no effect: set in the call"
+    assert not change.note.startswith("no effect")
     said = limits.layers_said(_layer(ws), "ref", "ref")
-    assert [(s.who, s.words, s.dead) for s in said][0] == ("the call", "1.1 to 1.3", "")
-    assert (said[1].who, said[1].words, said[1].dead) == ("p", "0 to 9", "set in the call")
+    assert [(s.who, s.words, s.dead) for s in said] == [
+        ("p", "0 to 9", ""),
+        ("the call", "1.1 to 1.3", ""),
+    ]
 
 
-def test_a_paste_over_several_steps_is_one_step_and_leaves_the_call_rows(tmp_path: Path) -> None:
+def test_a_paste_over_several_steps_is_one_step(tmp_path: Path) -> None:
     ws = board(tmp_path)
     rows = [(n, m.name) for n, r in _layer(ws).rows.items() for m in r.measures]
     text = "\n".join("3.1\t3.9" for _ in rows)
     said = _edit(ws).limit_paste("rail", "v", "low", text)
-    assert "ref ref: set in the call" in said
     assert "t: recorded, not judged" in said
     steps = ws.content("profile", "p")["steps"]
     assert steps["rail"]["limits"]["v"] == {"low": 3.1, "high": 3.9, "unit": "V"}
-    assert "ref" not in steps
+    assert steps["ref"]["limits"]["ref"]["low"] == 3.1  # the call's limit is replaced
     assert ws.undo() and not ws.can_undo and _text(ws) == MINE
 
 
@@ -366,14 +367,13 @@ async def test_the_limits_tab_lists_the_layers_and_takes_a_limit_back(page) -> N
         assert _texts(_marked(user, "v layers")) == ["this step", "3 to 4 V", "used"]
 
 
-async def test_the_limits_tab_strikes_a_profile_limit_under_one_in_the_call(page) -> None:
+async def test_the_limits_tab_strikes_the_call_under_a_profile_limit(page) -> None:
     page(MINE + "steps:\n  ref: {limits: {ref: {low: 0, high: 9}}}\n")
     async with user_simulation(root=_root) as user:
         await _opened(user, "&select=s|ref", "Add a measurement")
         layers = _marked(user, "ref layers")
-        assert _texts(layers)[:3] == ["the call", "1.1 to 1.3", "used"]
-        assert _struck(layers) == ["0 to 9"]
-        assert "no effect: set in the call" in _texts(layers)
+        assert _texts(layers) == ["p", "0 to 9", "used", "the call", "1.1 to 1.3"]
+        assert _struck(layers) == ["1.1 to 1.3"]
 
 
 async def test_past_readings_are_judged_by_the_profile_and_by_the_sequence(page) -> None:

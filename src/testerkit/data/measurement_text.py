@@ -5,7 +5,7 @@ Shared by ``testerkit show`` and the failure diagnosis, so both say the same thi
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 # How a measurement's limit reads, by comparator. Any other (or none) is an inclusive range.
@@ -71,6 +71,34 @@ def conditions_text(inputs: Mapping[str, Any]) -> str:
         for name, value in sorted(inputs.items())
         if not (isinstance(value, str) and "://" in value)
     )
+
+
+def _step_of(row: Any) -> tuple[Any, ...]:
+    return (row.run_id, row.step_path, row.vector_outer_index)
+
+
+def last_attempts(steps: Sequence[Any]) -> list[Any]:
+    """One record for each step: a retried step has a record for each attempt, and its last
+    one counts."""
+    return list({_step_of(s): s for s in sorted(steps, key=lambda s: s.step_retry or 0)}.values())
+
+
+def step_status(step: Any, *, run_ended: bool) -> str:
+    """What a step record says of its step: ``running`` until it ends, then its outcome, or
+    ``never_ran``. A step without an end in a run that has one was cut off: ``aborted``, which
+    0.7 did not save on the step."""
+    if step.started_at and not step.ended_at and step.outcome != "aborted":
+        return (step.outcome or "aborted") if run_ended else "running"
+    return step.outcome or "never_ran"
+
+
+def never_ran_vectors(step: Any, steps: Sequence[Any], vectors: Sequence[Any]) -> list[Any]:
+    """The vectors of one step record that never ran, given under the step's last attempt."""
+    unrun = [v for v in vectors if v.started_at is None and _step_of(v) == _step_of(step)]
+    if not unrun:
+        return []
+    own = [s for s in steps if _step_of(s) == _step_of(step)]
+    return unrun if last_attempts(own)[0] is step else []
 
 
 def observed_lines(step: Any, steps: list[Any], vectors: list[Any]) -> list[str]:

@@ -1,6 +1,6 @@
 """Tests for part specification models."""
 
-from testerkit.models.capability import AccuracySpec, RangeSpec, SpecBand
+from testerkit.models.capability import AccuracySpec, PartBand, RangeSpec
 from testerkit.models.enums import Direction, MeasurementFunction
 from testerkit.models.part import (
     PartCharacteristic,
@@ -31,14 +31,14 @@ class TestPartCharacteristic:
             unit="V",
             pin="VOUT",
             bands=[
-                SpecBand(
+                PartBand(
                     when={"temperature": RangeSpec(low=25, high=25)},
-                    value=3.3,
+                    nominal=3.3,
                     accuracy=AccuracySpec(pct_reading=3.0),
                 ),
-                SpecBand(
+                PartBand(
                     when={"temperature": RangeSpec(low=85, high=85)},
-                    value=3.3,
+                    nominal=3.3,
                     accuracy=AccuracySpec(pct_reading=5.0),
                 ),
             ],
@@ -53,21 +53,21 @@ class TestPartCharacteristic:
             unit="V",
             pin="VOUT",
             bands=[
-                SpecBand(
+                PartBand(
                     when={"temperature": RangeSpec(low=25, high=25)},
-                    value=3.3,
+                    nominal=3.3,
                     accuracy=AccuracySpec(pct_reading=3.0),
                 ),
-                SpecBand(
+                PartBand(
                     when={"temperature": RangeSpec(low=85, high=85)},
-                    value=3.35,
+                    nominal=3.35,
                     accuracy=AccuracySpec(pct_reading=5.0),
                 ),
             ],
         )
         band = char.get_spec_at({"temperature": 85})
         assert band is not None
-        assert band.value == 3.35
+        assert band.nominal == 3.35
 
     def test_get_spec_at_no_match(self):
         """Test that no match returns None."""
@@ -77,9 +77,9 @@ class TestPartCharacteristic:
             unit="V",
             pin="VOUT",
             bands=[
-                SpecBand(
+                PartBand(
                     when={"temperature": RangeSpec(low=25, high=25)},
-                    value=3.3,
+                    nominal=3.3,
                 ),
             ],
         )
@@ -94,12 +94,12 @@ class TestPartCharacteristic:
             unit="V",
             pin="VOUT",
             bands=[
-                SpecBand(value=3.3),
+                PartBand(nominal=3.3),
             ],
         )
         band = char.get_spec_at({"temperature": 25})
         assert band is not None
-        assert band.value == 3.3
+        assert band.nominal == 3.3
 
     def test_physical_interface_required(self):
         """Test that characteristic requires physical interface."""
@@ -160,12 +160,12 @@ class TestPart:
                     pin="VOUT",
                     datasheet_ref="DS-001 Section 7.3",
                     bands=[
-                        SpecBand(
+                        PartBand(
                             when={
                                 "temperature": RangeSpec(low=25, high=25),
                                 "load": RangeSpec(low=0.1, high=0.1),
                             },
-                            value=3.3,
+                            nominal=3.3,
                             accuracy=AccuracySpec(pct_reading=3.0),
                         ),
                     ],

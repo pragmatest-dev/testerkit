@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import pytest
+from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.channels.models import waveform_channel_fields
@@ -42,6 +43,7 @@ from testerkit.execution._state import (
     get_current_run_scope,
     get_current_step,
     get_current_vector,
+    get_named_characteristic,
     no_active_resource_error,
     push_current_context,
     push_current_step,
@@ -52,14 +54,23 @@ from testerkit.execution._state import (
     resolve_session_id,
     set_current_run_scope,
 )
+from testerkit.execution.connections import Connection
+from testerkit.execution.limits import check_limit_can_judge, limit_in_unit, refused_by_model
 from testerkit.execution.run_scope import _auto_traceability, _resolve_measurement_limit
-from testerkit.execution.sidecar import resolve_characteristic_limit, resolve_limit_config
+from testerkit.execution.sidecar import (
+    check_one_unit,
+    resolve_characteristic_limit,
+    resolve_limit_config,
+)
+from testerkit.execution.step_timeout import StepTimeout
 from testerkit.execution.vectors import Vector, expand_vectors
 from testerkit.execution.verify import (
     LimitFailure,
     _perform_measure,
     _perform_verify,
     exception_message,
+    exception_outcome,
+    stated_reason,
 )
 from testerkit.instruments.locks import ResourceInUse
 from testerkit.models.test_config import (
@@ -144,7 +155,7 @@ class LimitsView(Mapping[str, MeasurementLimitConfig]):
 
 def attempt_broke(outcome: Outcome | None, exc_type: type[BaseException] | None = None) -> bool:
     """Whether an attempt, or a vector, broke: it is recorded errored (an empty reading too), or
-    an error or a failed ``assert`` left it. A missed limit does not break it.
+    an error, a skip or a failed ``assert`` left it. A missed limit does not break it.
 
     ``context.changed``, retries and the recorded outcome all go by this.
     """
@@ -156,9 +167,9 @@ def attempt_broke(outcome: Outcome | None, exc_type: type[BaseException] | None 
 class ChangeMemory:
     """What ``context.changed`` compares against, kept across the vectors of one test.
 
-    A value is remembered only when the test asked about it. When a vector breaks (an error or
-    a failed ``assert``; a missed limit does not count) every value it saw change is forgotten,
-    so the setup it guards runs again.
+    A value is remembered only when the test asked about it. When a vector breaks (an error, a
+    skip or a failed ``assert``; a missed limit does not count) every value it saw change is
+    forgotten, so the setup it guards runs again.
     """
 
     def __init__(self) -> None:
@@ -307,6 +318,8 @@ class Context:
         """
         child = Context(parent=self, harness=self._harness, channel_store=self._channel_store)
         child._changes = self._changes
+        if self.connections is not None:
+            child.connections = self.connections.fresh()
         return child
 
     # -------------------------------------------------------------------------
@@ -487,16 +500,8 @@ class Context:
             # route directly. Y → value; dt → sample_interval; t0 →
             # sampled_at; attributes → channel descriptor attributes.
             if isinstance(value, Waveform):
-                fields = waveform_channel_fields(value)
-                attr_unit = fields["unit"]
-                if unit is not None and attr_unit is not None and unit != attr_unit:
-                    raise ValueError(
-                        f"observe({full_key!r}, unit={unit!r}): conflicts with the "
-                        f"Waveform's attributes['unit']={attr_unit!r} — pass only one."
-                    )
+                fields = waveform_channel_fields(value, observe_key=full_key, unit=unit)
                 if self._channel_store is not None:
-                    if unit is not None:
-                        fields["unit"] = unit
                     uri = self._channel_store.write(
                         full_key,
                         source="observe",
@@ -973,6 +978,7 @@ class Context:
         characteristic: str | None = None,
         namespace: str | None = None,
         unit: str | None = None,
+        connection: Connection | None = None,
     ) -> Any:
         """Record + judge a measurement (→ measurement row).
 
@@ -1001,6 +1007,9 @@ class Context:
                 see :meth:`observe` docstring for the canonical
                 description.
 
+            connection: The connection the reading was taken at, from ``pins[...]``,
+                ``connections[...]`` or a loop. It is saved with the reading.
+
         Returns:
             The recorded :class:`Measurement`.
 
@@ -1018,13 +1027,14 @@ class Context:
             characteristic=characteristic,
             namespace=namespace,
             unit=unit,
+            connection=connection,
         )
 
     def changed(self, key: str) -> bool:
         """Check whether an input differs from the last value this test asked about.
 
-        A vector that breaks (an error or a failed ``assert``; a missed limit does not count)
-        right after the value changed forgets it, so a retry or the next vector sees it as
+        A vector that breaks (an error, a skip or a failed ``assert``; a missed limit does not
+        count) right after the value changed forgets it, so a retry or the next vector sees it as
         changed again. Ask the instrument when it can answer; this is for settings that cannot
         be read back.
 
@@ -1334,6 +1344,7 @@ class Context:
         characteristic: str | None = None,
         namespace: str | None = None,
         unit: str | None = None,
+        connection: Connection | None = None,
     ) -> Measurement:
         """Record a measurement without judging it (→ measurement row).
 
@@ -1362,6 +1373,9 @@ class Context:
                 becomes ``"{namespace}.{name}"``. Same rule across
                 observe / verify / measure.
 
+            connection: The connection the reading was taken at, from ``pins[...]``,
+                ``connections[...]`` or a loop. It is saved with the reading.
+
         Returns:
             The recorded :class:`Measurement` (``Outcome.DONE``).
 
@@ -1377,6 +1391,7 @@ class Context:
             characteristic=characteristic,
             namespace=namespace,
             unit=unit,
+            connection=connection,
         )
 
 
@@ -1419,19 +1434,6 @@ class _ScopedContext(Context):
 
     def __setattr__(self, name: str, value: Any) -> None:
         setattr(self._scope(), name, value)
-
-
-def _roll_up_vectors(step: TestStep) -> None:
-    """Escalate *step*'s outcome by each vector's final attempt.
-
-    A vector that failed and then passed on retry does not drag the step to FAILED.
-    ``run_with_retry`` appends one TestVector per attempt at the same index, so the last
-    one kept is the last attempt. Mirrors the step_target-based collapse in
-    ``retry_aware_rollup``, which operates one level up.
-    """
-    final_attempt_by_index = {tv.index: tv for tv in step.vectors}
-    for tv in final_attempt_by_index.values():
-        step.outcome = escalate_outcome(step.outcome, tv.outcome)
 
 
 class TestHarness:
@@ -1516,14 +1518,12 @@ class TestHarness:
 
         # Parse limits
         self._limits: dict[str, MeasurementLimitConfig | Limit] = {}
-        if limits is not None:
-            self._limits = limits
-        elif "limits" in self._config:
-            for name, limit_config in self._config["limits"].items():
-                if isinstance(limit_config, (Limit, MeasurementLimitConfig)):
-                    self._limits[name] = limit_config
-                else:
-                    self._limits[name] = MeasurementLimitConfig.model_validate(limit_config)
+        stated = limits if limits is not None else self._config.get("limits", {})
+        for name, limit_config in stated.items():
+            if isinstance(limit_config, (Limit, MeasurementLimitConfig)):
+                self._limits[name] = limit_config
+            else:
+                self._limits[name] = MeasurementLimitConfig.model_validate(limit_config)
 
         # Expand vectors from config
         vectors_config = self._config.get("vectors", {})
@@ -1538,11 +1538,12 @@ class TestHarness:
 
         # Current execution state
         self._current_vector: Vector | None = None
-        self._current_step_index: int = -1
         # 0-based retry counter. Set to 0 for the original execution and
         # incremented per retry inside the harness retry loop. Stamped onto
         # the per-vector TestVector + each MeasurementRecorded event.
         self._retry_index: int = 0
+        # While True, ``run_with_retry`` puts its last attempt on the step itself.
+        self._retrying = False
 
         # Hierarchical context: run → step → vector
         self._run_context: Context = Context(harness=self, channel_store=self._channel_store)
@@ -1664,6 +1665,17 @@ class TestHarness:
             self._current_vector.params() if self._current_vector else {},
         )
 
+    def _limit_layers(self, name: str, limit: Limit | None) -> list[Limit | MeasurementLimitConfig]:
+        """What this harness states for the limit of `name`, the weakest first: its own limits,
+        the vector's and the call's."""
+        vector = self._current_vector.get("_limits", {}) if self._current_vector else {}
+        stated = (self._limits.get(name), vector.get(name), limit)
+        return [
+            MeasurementLimitConfig.model_validate(entry) if isinstance(entry, dict) else entry
+            for entry in stated
+            if entry is not None
+        ]
+
     def _resolve_limit_config(self, config: MeasurementLimitConfig, name: str) -> Limit | None:
         """Resolve a MeasurementLimitConfig to a Limit with the shared resolver."""
         return resolve_limit_config(
@@ -1704,11 +1716,36 @@ class TestHarness:
 
         # Resolve limit
         resolved_limit, refused = limit, None
-        if resolved_limit is None:
-            try:
+        refused_unit = limit.unit if limit else None  # kept on a refused reading, as verify does
+        what = f"the limit of measure({name!r}, ...)"
+        try:
+            if resolved_limit is None:
                 resolved_limit = self._resolve_limit(name)
-            except ConfigError as exc:
-                refused = exc  # the reading is recorded first
+            if resolved_limit is not None:
+                try:
+                    check_limit_can_judge(resolved_limit, what)
+                except ConfigError:
+                    refused_unit = refused_unit or resolved_limit.unit
+                    raise
+                check_one_unit(
+                    name,
+                    unit or (limit.unit if limit else None),
+                    value,
+                    [*self._limit_layers(name, limit), resolved_limit],
+                    part=self._part_context.part if self._part_context else None,
+                    params=self._current_vector.params() if self._current_vector else {},
+                    test_char=get_active_characteristic(),
+                    named_char=get_named_characteristic(),
+                )
+                resolved_limit = limit_in_unit(resolved_limit, unit)
+        except ValidationError as exc:  # a vector's `_limits` entry is read here
+            resolved_limit, refused = None, refused_by_model(exc, what)
+            vector = self._current_vector.get("_limits", {}) if self._current_vector else {}
+            entry = vector.get(name)
+            if isinstance(entry, dict) and isinstance(entry.get("unit"), str):
+                refused_unit = refused_unit or entry["unit"]
+        except ConfigError as exc:
+            resolved_limit, refused = None, exc  # the reading is recorded first
 
         # Resolve channel traceability from PartContext if not provided
         resolved_uut_pin = uut_pin
@@ -1730,7 +1767,7 @@ class TestHarness:
         measurement = Measurement(
             name=name,
             value=value,
-            unit=unit or (resolved_limit.unit if resolved_limit else None),
+            unit=unit or (resolved_limit.unit if resolved_limit else refused_unit or None),
             limit_low=resolved_limit.low if resolved_limit else None,
             limit_high=resolved_limit.high if resolved_limit else None,
             limit_nominal=numeric_nominal(resolved_limit),
@@ -1954,9 +1991,6 @@ class TestHarness:
         if self._logger is None or get_current_step() is not None:
             return
         self._logger.start_step(self._step_name)
-        step = get_current_step()
-        assert step is not None
-        self._logger.before_step_ends(step, lambda: _roll_up_vectors(step))
 
     def _run_vector(self, vector: Vector) -> Iterator[TestVector]:
         """The body of :meth:`run_vector`, inside its step and run scope."""
@@ -2017,10 +2051,21 @@ class TestHarness:
             if not isinstance(e, LimitFailure):
                 test_vector.message = str(e) or None
             raise
-        except Exception as e:
+        except (Exception, StepTimeout) as e:
             left_by = type(e)
             test_vector.outcome = Outcome.ERRORED
             test_vector.message = exception_message(e)
+            raise
+        except (KeyboardInterrupt, SystemExit) as e:
+            left_by = type(e)
+            test_vector.outcome = escalate_outcome(test_vector.outcome, Outcome.TERMINATED)
+            raise
+        except GeneratorExit:  # a generator being closed is no result
+            raise
+        except BaseException as e:  # pytest.fail, pytest.skip, a cancelled task
+            left_by = type(e)
+            test_vector.outcome = escalate_outcome(test_vector.outcome, exception_outcome(e))
+            test_vector.message = stated_reason(e)
             raise
         finally:
             # Snapshot context into TestVector before clearing. Units mirror
@@ -2041,6 +2086,8 @@ class TestHarness:
             self._vector_context._emit_vector_ended()
             reset_current_context(context_token)
             reset_current_vector(vector_token)
+            if current_step is not None and not self._retrying:
+                current_step.outcome = escalate_outcome(current_step.outcome, test_vector.outcome)
             # Save current context for next vector's change detection
             self._changes.end_vector(broke=attempt_broke(test_vector.outcome, left_by))
             self._prev_vector_context = self._vector_context
@@ -2063,42 +2110,63 @@ class TestHarness:
             Final TestVector after all attempts.
         """
         last_vector: TestVector | None = None
+        with self._own_run_scope():
+            self._open_step_if_none()
+        step = get_current_step()
+        before = step.outcome if step is not None else None
+        previous: Outcome | None = None  # what a retry took off the step
 
-        # 0-based: retry=0 is the original attempt; retry=N is the Nth retry.
-        # Loop runs ``max_retries + 1`` times total (1 original + max_retries retries).
-        for retry in range(self._retry.max_retries + 1):
-            self._retry_index = retry
+        self._retrying = True
+        try:
+            # 0-based: retry=0 is the original attempt; retry=N is the Nth retry.
+            # Loop runs ``max_retries + 1`` times total (1 original + max_retries retries).
+            for retry in range(self._retry.max_retries + 1):
+                self._retry_index = retry
+                if retry and step is not None:
+                    # The last attempt decides: take back what the one before put on the step.
+                    previous = escalate_outcome(step.outcome, last_vector and last_vector.outcome)
+                    step.outcome = before
 
-            try:
-                with self.run_vector(vector) as test_vector:
-                    # vector.retry is the run-wide occurrence ordinal, stamped
-                    # by _emit_vector_started (inside run_vector) — NOT the
-                    # in-body attempt index. Don't overwrite it here.
-                    last_vector = test_vector
+                try:
+                    with self.run_vector(vector) as test_vector:
+                        # vector.retry is the run-wide occurrence ordinal, stamped
+                        # by _emit_vector_started (inside run_vector) — NOT the
+                        # in-body attempt index. Don't overwrite it here.
+                        last_vector = test_vector
 
-                    result = test_fn(vector)
+                        result = test_fn(vector)
 
-                    # Handle generator (streaming measurements via yield)
-                    if hasattr(result, "__iter__") and hasattr(result, "__next__"):
-                        for item in result:
-                            self._record_result(item)
-                    else:
-                        self._record_result(result)
-            except Exception:
-                pass  # run_vector already recorded outcome + error
+                        # Handle generator (streaming measurements via yield)
+                        if hasattr(result, "__iter__") and hasattr(result, "__next__"):
+                            for item in result:
+                                self._record_result(item)
+                        else:
+                            self._record_result(result)
+                except Exception:
+                    pass  # run_vector already recorded outcome + error
 
-            assert last_vector is not None
-            # Check if passed
-            if last_vector.outcome == Outcome.PASSED:
-                break
-            if self._retry.when is not None and last_vector.outcome != self._retry.when:
-                break
+                assert last_vector is not None
+                # Check if passed
+                if last_vector.outcome == Outcome.PASSED:
+                    break
+                if self._retry.when is not None and last_vector.outcome != self._retry.when:
+                    break
 
-            # Retry delay — only sleep if there's another retry left
-            if retry < self._retry.max_retries and self._retry.delay > 0:
-                time.sleep(self._retry.delay)
+                # Retry delay — only sleep if there's another retry left
+                if retry < self._retry.max_retries and self._retry.delay > 0:
+                    time.sleep(self._retry.delay)
+        except BaseException:
+            # Interrupted before a last attempt could decide: what failed stays.
+            if step is not None:
+                last = last_vector.outcome if last_vector is not None else None
+                step.outcome = escalate_outcome(escalate_outcome(step.outcome, previous), last)
+            raise
+        finally:
+            self._retrying = False
 
         assert last_vector is not None
+        if step is not None:
+            step.outcome = escalate_outcome(step.outcome, last_vector.outcome)
         return last_vector
 
     @contextmanager
@@ -2129,9 +2197,10 @@ class TestHarness:
         self._step_context = self._run_context.child()
 
         # Register with logger and emit event via public API
+        step_index = -1
         if self._logger is not None:
-            self._current_step_index = self._logger.register_step(step)
-            self._logger.emit_step_started(step, self._current_step_index)
+            step_index = self._logger.register_step(step)
+            self._logger.emit_step_started(step, step_index)
 
         # Set contextvar for concurrency-safe resolution
         step_token = push_current_step(step)
@@ -2141,11 +2210,9 @@ class TestHarness:
         finally:
             step.ended_at = _utcnow()
 
-            _roll_up_vectors(step)
-
             # Emit StepEnded event via public API
             if self._logger is not None:
-                self._logger.emit_step_ended(step, self._current_step_index)
+                self._logger.emit_step_ended(step, step_index)
 
             reset_current_step(step_token)
             self._step_context = None

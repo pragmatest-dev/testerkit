@@ -785,7 +785,7 @@ Top failures (Pareto).
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
-| `--until` | `text` | Include runs started at or before this time. |
+| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
@@ -804,7 +804,7 @@ Process performance (Ppk/Pp) per measurement.
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
-| `--until` | `text` | Include runs started at or before this time. |
+| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
@@ -822,7 +822,7 @@ Retest rates: how often UUTs are retried.
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
-| `--until` | `text` | Include runs started at or before this time. |
+| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
@@ -840,7 +840,7 @@ Yield summary: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats.
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
-| `--until` | `text` | Include runs started at or before this time. |
+| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
@@ -858,7 +858,7 @@ Time lost to failures and errors.
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
-| `--until` | `text` | Include runs started at or before this time. |
+| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
@@ -876,7 +876,7 @@ Yield trend over time.
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
 | `--uut-part-number` | `text` | Part number |
-| `--until` | `text` | Include runs started at or before this time. |
+| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
@@ -910,7 +910,7 @@ Enroll this machine with a TesterKit cloud server.
 
 ### `testerkit daemon` (group)
 
-Manage TesterKit background daemons (events / runs / channels).
+Manage TesterKit background daemons (runs / events / channels / files).
 
 See [Background services](../data/background-services.md).
 
@@ -920,7 +920,7 @@ Restart selected daemons (SIGTERM the running process; respawn on next access).
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `TARGETS`... | `text` | Daemons to restart, such as runs, events or channels. |
+| `TARGETS`... | `text` | Daemons to restart, such as runs, events, channels or files. |
 | `--all` | `flag` | Restart every daemon under the project |
 
 #### `testerkit daemon status`
@@ -935,7 +935,7 @@ Stop selected daemons without respawning.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `TARGETS`... | `text` | Daemons to stop, such as runs, events or channels. |
+| `TARGETS`... | `text` | Daemons to stop, such as runs, events, channels or files. |
 | `--all` | `flag` | Stop every daemon under the project |
 
 ### `testerkit forward`
@@ -1034,7 +1034,8 @@ Get URL to view an entity in the browser UI.
 |---|---|---|
 | `TYPE` | `text` | What to open: part, station, run or fixture. |
 | `ID` | `text` | Id of the run, or the name of the file without .yaml. |
-| `--base-url` | `text` | Address of the operator interface.  *(default: `http://localhost:8000`)* |
+| `--base-url` | `text` | Address of the operator interface; left out, the running testerkit serve of this project, or http://localhost:8000 when none runs; over HTTP, the address of the request. |
+| `--project` | `text` | Folder of the project; left out, the project of the working folder. |
 | `--json` | `flag` | Output as JSON |
 
 See [Overview](../operator-ui/tour.md).
@@ -1046,7 +1047,7 @@ Start the operator UI server.
 | Argument / option | Type | Description |
 |---|---|---|
 | `--host` | `text` | Address to listen on.  *(default: `127.0.0.1`)* |
-| `--port` | `integer` | Port to bind to  *(default: `8000`)* |
+| `--port` | `integer range` | Port to bind to  *(default: `8000`)* |
 | `--reload` | `flag` | Enable auto-reload for development. |
 
 See [Overview](../operator-ui/tour.md).

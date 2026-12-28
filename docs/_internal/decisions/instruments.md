@@ -39,8 +39,7 @@ connects. *Why:* the test would silently use the other one.
 instrument: `def dmm(dmm):`. The message shows the form that works: `def my_dmm(dmm):`. *Why (owner):*
 "sequences and config override tests and bad things happen when the test masks settings". A replacement
 hides the station's meter. A wrapper with the same name is skipped without a message when a step points
-`dmm` at another role; with its own name it sets up whichever meter it gets. *Completes Y226. Not built
-yet: #106.*
+`dmm` at another role; with its own name it sets up whichever meter it gets. *Completes Y226.*
 
 **Y61, Y177, Y182 – Hardware that reports its serial is not asked about.** The unit's or fixture's
 driver connects first. A serial also given must match, or the run stops.
@@ -51,6 +50,13 @@ driver connects first. A serial also given must match, or the run stops.
 
 **Y63, Y167 – `base:` links designs only.** A second bench of the same design is an asset record, not
 another station file. A design with no addresses that others build on cannot be selected.
+
+**Y323 – A second bench states the address of every instrument.** If its asset leaves out a role that has a
+`resource_name` in the station file, the run stops before the first test, and `validate` reports it. An
+entry that is the same on both benches, such as an alias, is written in both. An asset for the station
+file's own bench (same `hostname`) need not repeat it. It holds for `testerkit.connect()` too, which
+chooses the station as a run does. *Why:* the test controlled the other bench's supply,
+without a message. A warning would come after it.
 
 **Y62, Y189 – Facts about one bench live in the project's files,** never in a file for the whole
 machine. The station is found by hostname; `--station` overrides.
@@ -83,21 +89,32 @@ the wired one. *Why (owner):* "They're all different ways of thinking about the 
 levels of setup and station/sequence/test coupling". With one object, going from one way to the next
 changes how the wire is found, not the line that measures. An exception to Y49, which leaves changes to
 test code for later: it breaks tests, so it comes before 0.8.0. The five forms, for teaching:
-[ways to reach an instrument](../teaching/ways-to-reach-an-instrument.md). *Not built yet: #101.*
+[ways to reach an instrument](../teaching/ways-to-reach-an-instrument.md).
 
 **Y295 – A reading names its connection with `connection=`,** in `verify` and `measure`:
 `verify("v_out", reading, connection=vout)`. It is then saved with the pin, instrument and channel, as in a
 loop. It is optional; without it, a reading outside a loop is saved without a pin. In a loop, the loop's
 connection is used unless the call names another. *Why:* the call gets only a number, and taking the
-connection looked up last would save the wrong pin as soon as a test looks up two. *Completes Y293.
-Not built yet: #101.*
+connection looked up last would save the wrong pin as soon as a test looks up two. *Completes Y293.*
 
 **Y296 – A listed connection that the test never uses gives a warning; the outcome is unchanged.** It
 counts for `connections:` and `characteristics:` on a step or a marker. A loop, a lookup by pin or name,
 and `connection=` count as using it. A limit linked to the part asks for no connection (Y139). *Why:* the
 error came after the readings were taken and judged, adding a fixture file broke working tests, and
 people wrote empty loops to avoid it. Same rule as an unused limit (Y288). Accepted: a test that reads
-one of a characteristic's eight pins with the instrument itself gets no message. *Not built yet: #155.*
+one of a characteristic's eight pins with the instrument itself gets no message.
+
+**Y314 – Every loop over the connections visits every connection,** also the second one in a test, and a
+loop over one saved selection. *Why:* the second loop ran zero times, so its checks were skipped and the
+test passed. A loop that works as any list in Python needs no rule to learn. *Completes Y233. Not built
+yet: #176.*
+
+**Y313 – In matching, one meter may serve several readings, and the result says how it gets to them.**
+With a switch in the station the result names it. Without one it says that someone has to move the probe
+during the test; the station is still `compatible`. A supply channel serves one input. *Why (owner):* "To use
+a multimeter on two test points through automation you'd need a switch/mux", and "some tests might have an
+operator manually move a test probe". Counting a meter once made the usual bench look incomplete. The
+station shows that a switch exists; only the fixture shows what is wired to it. *Not built yet: #138, #162.*
 
 **Y123 – A wiring check is an ordinary step.** *Why (owner):* "anyone can write a step and not rely on
 magic".
@@ -111,6 +128,11 @@ magic".
 middle of a test.** A sequence keeps what its `reserve:` names until its cleanup ends.
 *Why:* two sites waiting for each other would hang. *Amended by Y294: a lookup waits if the test gives
 it a `timeout`.*
+
+**Y329 – A cleanup step that waits for an instrument says so at once:** which instrument, which run holds
+it, and that `reserve:` keeps the instrument until cleanup has ended. The order stays: a run that is
+stopping doesn't pass others that wait. *Why:* the output it would switch off stays on meanwhile, and
+nobody was told. `reserve:` already closes the gap, and a priority can still be added later.
 
 **Y294 – Nothing talks to an instrument unless it holds the reservation, and that includes connecting.**
 - At run start each instrument is reserved, connected, identified and released, one at a time. A run
@@ -135,10 +157,30 @@ and instruments that accept one connection only. *Not built yet: #259, #150.*
 own routes. Whoever talks to the switch protects it. *Why:* opening everything would cut another
 site's power.
 
+**Y322 – The call to an instrument closes the route, not the loop.** Before every call TesterKit checks that
+the route of the call's connection is closed. If not, it first opens the routes it closed itself that share
+the instrument channel or a switch channel, then closes this one and waits for it to settle.
+`connection.instrument` uses its own connection. A bare instrument uses the connection the loop is at, else
+the only one the fixture has for its channel; where the channel can't be told, TesterKit doesn't guess.
+**A route closed by hand,** with `routes` or the switch's driver, is never opened by TesterKit; if a call would need
+that, it is an error naming both pins. There is no separate mode for a test that takes either. A
+value saved for a pin whose route was never closed for a call is an error, checked at each save (the value
+is kept; a value of another instrument names its own with `connection=`, Y295). An instrument wired only
+through routes that a test calls while none of them is ever closed gives a warning at the end of the test.
+Neither check looks at the names of a driver's methods: an error must not rest on a guess. Routes open after the test's own cleanup.
+*Why (owner):* one single rule, after an audit of the scenarios; and "otherwise you're writing to a specific
+topology". Accepted: with the supply already on, the switch closes under voltage; where the order matters,
+use `routes`. Replaces Y319 and Y321, which were never built. *Not built yet: #271.*
+
+**Y316 – An instrument that the fixture routes through is a switch, also without `type: switch`.** A test
+that uses it directly follows the rules of Y48 and Y199, as routes already do without the word:
+`open_all()` is refused while another run has a route closed, and taking the whole switch waits for other
+runs' routes. *Why:* the fixture already says what the instrument is, so nobody has to say it twice.
+
 **Y228 – `context.changed` remembers a value only if the test asked about it,** and forgets it when
 the vector breaks right after the change.
 
 **Y303 – A skipped vector makes `context.changed` forget the change too,** so the next vector sets the
 value again. *Why:* the skip can come before the setting was made, and the next vectors were then
 measured at the old temperature and saved with the new one. Setting once more than needed is harmless.
-*Completes Y228. Not built yet: #107.*
+*Completes Y228.*

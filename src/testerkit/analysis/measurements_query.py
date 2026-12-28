@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +47,9 @@ from testerkit.data._sql_helpers import (
     partition_exact_and_glob,
     sql_escape,
 )
+from testerkit.data.backends._row_helpers import _coerce_io_map_value
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.models import ensure_utc
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetCellsRequest,
@@ -70,6 +72,8 @@ from testerkit.data.read_models import (
     station_day_label,
     station_local_expr,
 )
+from testerkit.data.run_counts import counts_sql
+from testerkit.models.project import DEVELOPMENT
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -135,6 +139,7 @@ _FIXED_COLUMNS: frozenset[str] = frozenset(
         "uut_revision",
         "uut_lot_number",
         "test_phase",
+        "run_rehearsal",
         "step_name",
         "step_path",
         "step_section",
@@ -219,7 +224,10 @@ def _eav_typed_expr(ref: FieldRef, alias: str) -> str:
     if vt == "scalar:bool":
         return f"{alias}.value_bool"
     if vt == "scalar:int":
-        return f"CAST({alias}.value_int AS DOUBLE)"
+        # A number outside 64 bits is digits in value_text; rounded here, as for a plot.
+        return (
+            f"COALESCE(CAST({alias}.value_int AS DOUBLE), TRY_CAST({alias}.value_text AS DOUBLE))"
+        )
     if vt == "scalar:float":
         return f"{alias}.value_double"
     if vt == "scalar:datetime":
@@ -338,6 +346,8 @@ def _filters_excluding(filters: FilterSet | None, column: str) -> FilterSet | No
     )
 
 
+_PHASE_EXPR = "COALESCE(test_phase, 'unknown')"
+
 logger = logging.getLogger(__name__)
 
 
@@ -378,15 +388,14 @@ def _build_filter_clauses(
     clauses: list[str] = []
     phase_values = _coerce_filter_values(phase)
     if phase_values and "all" in phase_values:
-        # 'all' is a sentinel meaning "no phase filter" — match
-        # historical single-value behavior even when bundled in a
-        # list (e.g. ['all', 'production'] disables filtering).
-        pass
+        # 'all' is a sentinel meaning "no phase filter", also when bundled in a
+        # list (e.g. ['all', 'production']).
+        clauses.append(counts_sql(None))
     elif phase_values:
-        clauses.append(_in_or_eq(phase_expr, phase_values))
+        clauses.extend([counts_sql(None), _in_or_eq(phase_expr, phase_values)])
     else:
         # Default: hide development phase from analytics
-        clauses.append(f"{phase_expr} != 'development'")
+        clauses.append(counts_sql(phase_expr))
     part_values = _coerce_filter_values(part)
     if part_values:
         clauses.append(_in_or_eq(part_expr, part_values, wildcards=True))
@@ -399,11 +408,46 @@ def _build_filter_clauses(
     profile_values = _coerce_filter_values(profile)
     if profile_values:
         clauses.append(_in_or_eq(profile_expr, profile_values))
-    if since:
-        clauses.append(f"{date_expr} >= '{sql_escape(since)}'")
-    if until:
-        clauses.append(f"{date_expr} <= '{sql_escape(until)}'")
+    clauses.extend(window_clauses(since, until, day_expr=date_expr))
     return clauses
+
+
+def _instant(value: str) -> datetime | None:
+    """``value`` as a UTC instant when it names a time of day (no offset means UTC);
+    ``None`` when it names a day, or is not an ISO 8601 time."""
+    try:
+        date.fromisoformat(value)
+        return None
+    except ValueError:
+        pass
+    try:
+        return ensure_utc(datetime.fromisoformat(value))
+    except ValueError:
+        return None
+
+
+def window_clauses(
+    since: str | None,
+    until: str | None,
+    *,
+    day_expr: str,
+    started_expr: str = "run_started_at",
+) -> list[str]:
+    """The ``since`` / ``until`` filter, both ends included, on each run's own start.
+
+    A date is compared with ``day_expr`` (the station's local day); a time is compared
+    with ``started_expr`` (the instant the run started), as ``testerkit runs`` does.
+    """
+    out: list[str] = []
+    for op, value in ((">=", since), ("<=", until)):
+        if not value:
+            continue
+        instant = _instant(value)
+        if instant is None:
+            out.append(f"{day_expr} {op} '{sql_escape(value)}'")
+        else:
+            out.append(f"{started_expr} {op} '{instant.isoformat()}'")
+    return out
 
 
 def _coerce_filter_values(value: str | list[str] | None) -> list[str]:
@@ -505,7 +549,7 @@ def _build_and_clauses(
         # in ``ui/shared/services.py``). ``station_name`` is admin-
         # facing — never used as a filter target.
         station_expr="COALESCE(station_hostname, 'unknown')",
-        phase_expr="COALESCE(test_phase, 'unknown')",
+        phase_expr=_PHASE_EXPR,
         date_expr=_STATION_DAY,
     )
     # Coarse bounds the scan can prune on; the station-day filter above stays exact.
@@ -535,7 +579,7 @@ def other_phase_in_view(
     )
     rows = query_dicts(
         "SELECT EXISTS (SELECT 1 FROM measurement_facts "
-        f"WHERE COALESCE(test_phase, 'unknown') != 'development'{other_filters}) AS has_other"
+        f"WHERE {counts_sql(_PHASE_EXPR)}{other_filters}) AS has_other"
     )
     return bool(rows and rows[0]["has_other"])
 
@@ -544,38 +588,43 @@ _STATION_DAY = station_day_expr("run_started_at", "station_utc_offset_minutes")
 _STATION_LOCAL = station_local_expr("run_started_at", "station_utc_offset_minutes")
 
 
-_UNTIL_MARGIN_DAYS = {"day": 2, "week": 9, "month": 33}
-
-
-def _run_window_clauses(since: str | None, until: str | None, period: str = "day") -> list[str]:
+def _run_window_clauses(since: str | None, until: str | None) -> list[str]:
     """Coarse UTC bounds on ``run_started_at`` that every run inside ``since`` .. ``until``
-    (station-local days, or the weeks / months holding them) satisfies.
+    satisfies.
 
-    Pure pruning for the scan of the measurement views: the exact station-day filter still
-    applies after it, so the result never changes. The margins cover a station's UTC offset
-    (up to one day either side) and, for week and month periods, the rest of the period. A bound
-    that is not a ``YYYY-MM-DD`` date adds no clause.
+    Pure pruning for the scan of the measurement views: the exact filter of
+    :func:`window_clauses` still applies, so the result never changes. The margins cover a
+    station's UTC offset (up to one day either side). A bound that is not an ISO 8601 date or
+    time adds no clause.
     """
     out: list[str] = []
     try:
         if since:
-            out.append(f"run_started_at >= '{date.fromisoformat(since) - timedelta(days=1)}'")
+            first = (_instant(since) or datetime.fromisoformat(since)).date()
+            out.append(f"run_started_at >= '{first - timedelta(days=1)}'")
         if until:
-            margin = _UNTIL_MARGIN_DAYS.get(period, 33)
-            out.append(f"run_started_at < '{date.fromisoformat(until) + timedelta(days=margin)}'")
+            last = (_instant(until) or datetime.fromisoformat(until)).date()
+            out.append(f"run_started_at < '{last + timedelta(days=2)}'")
     except ValueError:
         return []
     return out
 
 
-def _prune_runs_scan(sql: str, since: str | None, until: str | None, period: str = "day") -> str:
-    """``sql`` with the coarse ``run_started_at`` bounds added to its scan of
-    ``measurement_facts``, ahead of the per-run ``DISTINCT ON`` that would otherwise read every
-    measurement ever recorded. The shared SQL templates stay as the cloud server uses them."""
-    clauses = _run_window_clauses(since, until, period)
-    head, marker, tail = sql.partition("FROM measurement_facts\n")
-    if not clauses or not marker:
+def _filter_runs_scan(sql: str, since: str | None, until: str | None) -> str:
+    """``sql`` with the ``since`` / ``until`` filter added to its scan of ``measurement_facts``,
+    ahead of the per-run ``DISTINCT ON``.
+
+    The filter is on each run's own start, not on the period column, so a week or month that
+    begins before the window keeps the runs inside it. The coarse bounds let the scan skip
+    everything else. The shared SQL templates stay as the cloud server uses them.
+    """
+    exact = window_clauses(since, until, day_expr=_STATION_DAY)
+    if not exact:
         return sql
+    head, marker, tail = sql.partition("FROM measurement_facts\n")
+    if not marker:
+        raise ValueError("the query has no scan of measurement_facts to filter")
+    clauses = [*_run_window_clauses(since, until), *exact]
     cond = " AND ".join(clauses)
     if tail.lstrip().startswith("WHERE "):
         tail = tail.replace("WHERE ", f"WHERE {cond} AND ", 1)
@@ -607,6 +656,7 @@ _YIELD_SQL = """
 WITH runs AS (
     SELECT DISTINCT ON (run_id)
         run_id,
+        run_rehearsal,
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
@@ -751,6 +801,7 @@ _YIELD_OVERALL_SQL = """
 WITH runs AS (
     SELECT DISTINCT ON (run_id)
         run_id,
+        run_rehearsal,
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
@@ -867,7 +918,7 @@ SELECT
     ROUND(COUNT(*) FILTER (WHERE measurement_outcome = 'failed') * 100.0
           / NULLIF(COUNT(*), 0), 2) AS fail_rate
 FROM measurements
-WHERE TRUE
+WHERE true
     {and_clauses}
 GROUP BY part, station, step_name, measurement_name
 HAVING COUNT(*) FILTER (WHERE measurement_outcome = 'failed') > 0
@@ -913,6 +964,7 @@ _TREND_SQL = """
 WITH runs AS (
     SELECT DISTINCT ON (run_id)
         run_id,
+        run_rehearsal,
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
@@ -942,21 +994,22 @@ _RETEST_SQL = """
 WITH runs AS (
     SELECT DISTINCT ON (run_id)
         run_id,
+        run_rehearsal,
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
         COALESCE(NULLIF(uut_serial_number, ''), CAST(run_id AS VARCHAR)) AS unit,
         {period_expr} AS period_day
     FROM measurement_facts
-    WHERE TRUE
+    WHERE true
         {lot_and}
     ORDER BY run_id
 ),
 serial_counts AS (
-    SELECT part, station, phase, period_day,
+    SELECT part, station, phase, period_day, run_rehearsal,
            unit, COUNT(*) AS executions
     FROM runs
-    GROUP BY part, station, phase, period_day, unit
+    GROUP BY part, station, phase, period_day, unit, run_rehearsal
 )
 SELECT
     part,
@@ -978,6 +1031,7 @@ _TIME_LOSS_SQL = """
 WITH runs AS (
     SELECT DISTINCT ON (run_id)
         run_id,
+        run_rehearsal,
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
@@ -1127,7 +1181,7 @@ class MeasurementsQuery:
         )
         rows = self._query_dicts(
             "SELECT EXISTS (SELECT 1 FROM measurement_facts "
-            f"WHERE COALESCE(test_phase, 'unknown') = 'development'{other_filters}) AS has_dev"
+            f"WHERE {_PHASE_EXPR} = '{DEVELOPMENT}'{other_filters}) AS has_dev"
         )
         return bool(rows and rows[0]["has_dev"])
 
@@ -1162,19 +1216,16 @@ class MeasurementsQuery:
             part=part,
             station=station,
             phase=self._effective_phase(part, station, phase, since, until, lot, profile),
-            since=since,
-            until=until,
             lot=lot,
             profile=profile,
         )
-        sql = _prune_runs_scan(
+        sql = _filter_runs_scan(
             _YIELD_SQL.format(
                 period_expr=_period_col(period),
                 where=where,
             ),
             since,
             until,
-            period,
         )
         return [YieldRow(**r) for r in self._query_dicts(sql)]
 
@@ -1206,12 +1257,10 @@ class MeasurementsQuery:
             part=part,
             station=station,
             phase=self._effective_phase(part, station, phase, since, until, lot, profile),
-            since=since,
-            until=until,
             lot=lot,
             profile=profile,
         )
-        sql = _prune_runs_scan(
+        sql = _filter_runs_scan(
             _YIELD_OVERALL_SQL.format(where=where, day_expr=_period_col("day")), since, until
         )
         rows = self._query_dicts(sql)
@@ -1323,19 +1372,16 @@ class MeasurementsQuery:
             part=part,
             station=station,
             phase=self._effective_phase(part, station, phase, since, until, lot, profile),
-            since=since,
-            until=until,
             lot=lot,
             profile=profile,
         )
-        sql = _prune_runs_scan(
+        sql = _filter_runs_scan(
             _TREND_SQL.format(
                 period_expr=_period_col(period),
                 where=where,
             ),
             since,
             until,
-            period,
         )
         return [TrendRow(**r) for r in self._query_dicts(sql)]
 
@@ -1360,15 +1406,13 @@ class MeasurementsQuery:
             part=part,
             station=station,
             phase=self._effective_phase(part, station, phase, since, until, lot, profile),
-            since=since,
-            until=until,
         )
         lot_values = _coerce_filter_values(lot)
         lot_and = f"AND {_in_or_eq('uut_lot_number', lot_values)}" if lot_values else ""
         profile_values = _coerce_filter_values(profile)
         if profile_values:
             lot_and += f" AND {_in_or_eq('profile_id', profile_values)}"
-        sql = _prune_runs_scan(
+        sql = _filter_runs_scan(
             _RETEST_SQL.format(
                 period_expr=_period_col(period),
                 where=where,
@@ -1376,7 +1420,6 @@ class MeasurementsQuery:
             ),
             since,
             until,
-            period,
         )
         return [RetestRow(**r) for r in self._query_dicts(sql)]
 
@@ -1400,19 +1443,16 @@ class MeasurementsQuery:
             part=part,
             station=station,
             phase=self._effective_phase(part, station, phase, since, until, lot, profile),
-            since=since,
-            until=until,
             lot=lot,
             profile=profile,
         )
-        sql = _prune_runs_scan(
+        sql = _filter_runs_scan(
             _TIME_LOSS_SQL.format(
                 period_expr=_period_col(period),
                 where=where,
             ),
             since,
             until,
-            period,
         )
         return [TimeLossRow(**r) for r in self._query_dicts(sql)]
 
@@ -1781,7 +1821,9 @@ class MeasurementsQuery:
         vt = rows[0]["value_type"] if rows else None
         return str(vt) if vt else None
 
-    def input_set_values(self, request: InputSetValuesRequest) -> list[InputSetValueRow]:
+    def input_set_values(
+        self, request: InputSetValuesRequest, *, with_run_id: str | None = None
+    ) -> list[InputSetValueRow]:
         """The raw measurement rows of one input set (``request.input_set_code``).
 
         The rows behind one cell of :meth:`input_set_cells` (its input set, outcome and limit
@@ -1791,9 +1833,11 @@ class MeasurementsQuery:
         ``retried``. Finalized runs only.
         ``request.include`` adds each named input / output value of the row's vector to the
         row's ``inputs`` / ``outputs`` (the typed ``inputs`` / ``outputs`` tables, joined per
-        field like :meth:`parametric`)."""
+        field like :meth:`parametric`). Rehearsals are left out; ``with_run_id`` names a run
+        whose rows come back even when it is one."""
         joins = _EAVJoins()
         included: list[tuple[str, FieldRef]] = []  # (result column, ref)
+        whole: set[str] = set()  # the columns of whole numbers, read as digits to stay exact
         select = ""
         for i, ref in enumerate(request.include or []):
             column = f"include_{i}"
@@ -1802,17 +1846,25 @@ class MeasurementsQuery:
                 expr = "CAST(NULL AS DOUBLE)"
             else:
                 typed = ref.model_copy(update={"value_type": vt})
-                expr = _eav_typed_expr(typed, joins.register(typed))
+                alias = joins.register(typed)
+                if vt == "scalar:int":
+                    expr = f"COALESCE(CAST({alias}.value_int AS VARCHAR), {alias}.value_text)"
+                    whole.add(column)
+                else:
+                    expr = _eav_typed_expr(typed, alias)
             select += f", {expr} AS {column}"
             included.append((column, ref))
         sql = local_input_set_values_select(
-            request, extra_select=select, extra_joins=joins.join_sql()
+            request, extra_select=select, extra_joins=joins.join_sql(), with_run_id=with_run_id
         )
         rows: list[InputSetValueRow] = []
         for raw in self._query_dicts(sql):
             values: dict[str, dict[str, Any]] = {"input": {}, "output": {}}
             for column, ref in included:
-                values[ref.role.value][ref.name] = raw.pop(column)
+                value = raw.pop(column)
+                if column in whole:
+                    value = _coerce_io_map_value(value)
+                values[ref.role.value][ref.name] = value
             rows.append(
                 InputSetValueRow.model_validate(
                     {**raw, "inputs": values["input"], "outputs": values["output"]}

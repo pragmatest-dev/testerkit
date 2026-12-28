@@ -10,12 +10,12 @@ Code:
 Decisions: Y72, Y99, Y168
 Claims:
 - the table, the prefixes and the units without one: src/testerkit/models/names_and_units.yaml; src/testerkit/models/names_and_units.py, SI_PREFIX_EXPONENTS
-- nothing converts the reading: src/testerkit/execution/verify.py, _compute_outcome (issue 88)
-- the call's unit against the limit's: src/testerkit/execution/verify.py, _perform_verify
-- the unit of a limit from the part: src/testerkit/execution/limits.py, derive_limit; src/testerkit/execution/sidecar.py, _tolerance_limit
+- the limit is converted to the reading's unit: src/testerkit/execution/limits.py, limit_in_unit (Y306, issues 88, 265)
+- the call's unit and two stated units: src/testerkit/execution/verify.py, _perform_verify; src/testerkit/execution/run_scope.py, check_one_unit (issue 99)
+- units in a part and beside a part limit: src/testerkit/models/part.py, band_in_unit; src/testerkit/execution/sidecar.py, _in_characteristic_unit (issue 91)
 - project units: src/testerkit/models/names_and_units.py, merge_names_and_units; reason for no factor: Y99
 - unknown unit in a file: src/testerkit/models/names_and_units.py, _check_unit; reason: Y72
-- unknown unit in a call is a warning: src/testerkit/execution/verify.py, _warn_unknown_unit
+- unknown unit in a call: a warning without a limit (verify.py, _warn_unknown_unit), an error with one (limits.py, limit_in_unit)
 - %/V is unknown: issue 184; not on the page
 - no unit for RMS: src/testerkit/models/names_and_units.yaml
 Runs (the example project of limits/vary-a-limit, instruments simulated):

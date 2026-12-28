@@ -32,14 +32,14 @@ characteristics:
     unit: V
     pin: TP_VOUT
     bands:
-      - value: 3.3
+      - nominal: 3.3
   vaux:
     function: dc_voltage
     direction: output
     unit: V
     pin: TP_AUX
     bands:
-      - value: 5.0
+      - nominal: 5.0
 pins:
   TP_VOUT:
     designator: TP1
@@ -94,8 +94,8 @@ def test_characteristic_tolerance_is_a_window_around_the_spec_nominal(
     assert (limit.low, limit.high) == pytest.approx((2.97, 3.63))
 
 
-def test_nominal_alone_is_judged_as_stated() -> None:
-    limit = _resolve(MeasurementLimitConfig(nominal=5, unit="V"), None)
+def test_a_nominal_with_eq_is_judged_as_stated() -> None:
+    limit = _resolve(MeasurementLimitConfig(nominal=5, comparator=Comparator.EQ, unit="V"), None)
     assert limit is not None
     assert limit.comparator == Comparator.EQ
     assert 5.0 in limit

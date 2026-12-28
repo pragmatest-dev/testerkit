@@ -8,6 +8,7 @@ import click
 
 from testerkit.cli._common import argument
 from testerkit.cli.root import main
+from testerkit.data._services import service_managers
 
 
 def _resolve_daemon_dirs(
@@ -15,21 +16,16 @@ def _resolve_daemon_dirs(
     *,
     all_flag: bool,
 ) -> list[tuple[str, Path]]:
-    """Resolve user-specified targets to ``[(label, dir), ...]``.
+    """Resolve user-specified targets to ``[(label, dir), ...]``, in the order to stop them.
 
-    With ``--all`` (or no targets), return all three canonical
-    daemons (events, runs, channels) under the configured
-    ``data_dir``. Targets can be the labels themselves
-    (``events`` / ``runs`` / ``channels``) or absolute directory
-    paths to operate on a non-default project.
+    With ``--all`` (or no targets), every service of the configured ``data_dir``. Targets
+    can be the labels themselves or absolute directory paths to operate on a non-default
+    project.
     """
     from testerkit.data.data_dir import resolve_data_dir
 
-    canonical = {
-        "events": Path(resolve_data_dir()) / "events",
-        "runs": Path(resolve_data_dir()) / "runs",
-        "channels": Path(resolve_data_dir()) / "channels",
-    }
+    data_dir = Path(resolve_data_dir())
+    canonical = {name: data_dir / name for name in service_managers()}
     if not targets or all_flag:
         return list(canonical.items())
     out: list[tuple[str, Path]] = []
@@ -39,32 +35,20 @@ def _resolve_daemon_dirs(
         else:
             p = Path(t).resolve()
             out.append((p.name, p))
-    return out
+    order = list(canonical)
+    return sorted(out, key=lambda row: order.index(row[0]) if row[0] in order else len(order))
 
 
 def _manager_for(label: str, daemon_dir: Path):
     """Return the ``DaemonManager`` instance for a daemon-dir label."""
-    if label == "channels":
-        from testerkit.data.channels.flight_manager import FlightDaemonManager
-
-        return FlightDaemonManager(daemon_dir)
-    if label == "events":
-        from testerkit.data.duckdb_manager import DuckDBDaemonManager
-
-        return DuckDBDaemonManager(daemon_dir)
-    if label == "runs":
-        from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
-
-        return RunsDuckDBManager(daemon_dir)
-    # Fallback: heuristic by directory name.
-    from testerkit.data.duckdb_manager import DuckDBDaemonManager
-
-    return DuckDBDaemonManager(daemon_dir)
+    managers = service_managers()
+    # A directory named otherwise is taken for an events one.
+    return managers.get(label, managers["events"])(daemon_dir)
 
 
 @main.group("daemon")
 def daemon_group():
-    """Manage TesterKit background daemons (events / runs / channels)."""
+    """Manage TesterKit background daemons (runs / events / channels / files)."""
     pass
 
 
@@ -96,7 +80,7 @@ def daemon_status() -> None:
 
 
 @daemon_group.command("restart")
-@argument("targets", nargs=-1, help="Daemons to restart, such as runs, events or channels.")
+@argument("targets", nargs=-1, help="Daemons to restart, such as runs, events, channels or files.")
 @click.option("--all", "all_flag", is_flag=True, help="Restart every daemon under the project")
 def daemon_restart(targets: tuple[str, ...], all_flag: bool) -> None:
     """Restart selected daemons (SIGTERM the running process; respawn on next access).
@@ -105,9 +89,9 @@ def daemon_restart(targets: tuple[str, ...], all_flag: bool) -> None:
     is running, or after bumping ``_SCHEMA_VERSION`` so the schema
     rebuild path runs at the next acquire.
 
-    Targets can be ``events`` / ``runs`` / ``channels`` (resolved
-    against the configured ``data_dir``) or absolute directory
-    paths. With ``--all`` or no targets, restarts all three.
+    Targets can be ``runs`` / ``events`` / ``channels`` / ``files``
+    (resolved against the configured ``data_dir``) or absolute directory
+    paths. With ``--all`` or no targets, restarts all of them.
     """
     rows = _resolve_daemon_dirs(targets, all_flag=all_flag)
     for label, daemon_dir in rows:
@@ -124,7 +108,7 @@ def daemon_restart(targets: tuple[str, ...], all_flag: bool) -> None:
 
 
 @daemon_group.command("stop")
-@argument("targets", nargs=-1, help="Daemons to stop, such as runs, events or channels.")
+@argument("targets", nargs=-1, help="Daemons to stop, such as runs, events, channels or files.")
 @click.option("--all", "all_flag", is_flag=True, help="Stop every daemon under the project")
 def daemon_stop(targets: tuple[str, ...], all_flag: bool) -> None:
     """Stop selected daemons without respawning.

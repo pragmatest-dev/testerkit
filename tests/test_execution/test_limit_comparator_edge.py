@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from testerkit.config_errors import ConfigError
 from testerkit.execution.sidecar import resolve_limit_config
 from testerkit.models.enums import Comparator
 from testerkit.models.test_config import MeasurementLimitConfig
@@ -26,7 +27,7 @@ characteristics:
     unit: V
     pin: TP_VOUT
     bands:
-      - value: 3.3
+      - nominal: 3.3
         accuracy: {pct_reading: 2.0}
   vref:
     function: dc_voltage
@@ -34,7 +35,7 @@ characteristics:
     unit: V
     pin: TP_VREF
     bands:
-      - value: 1.2
+      - nominal: 1.2
 pins:
   TP_VOUT:
     designator: TP1
@@ -77,10 +78,9 @@ def test_a_lower_comparator_takes_the_bottom_edge_of_the_spec_window(
     assert limit.low == pytest.approx(3.234)
 
 
-def test_a_spec_with_one_point_is_its_own_bound(part_context: PartContext) -> None:
-    limit = _resolve(part_context, characteristic="vref", comparator=Comparator.LE)
-    assert limit is not None
-    assert (limit.low, limit.high) == (None, 1.2)
+def test_a_nominal_alone_is_refused_for_a_one_sided_check(part_context: PartContext) -> None:
+    with pytest.raises(ConfigError, match="states only `nominal`"):
+        _resolve(part_context, characteristic="vref", comparator=Comparator.LE)
 
 
 def test_the_two_sided_window_is_unchanged(part_context: PartContext) -> None:

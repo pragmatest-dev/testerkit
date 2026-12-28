@@ -121,7 +121,7 @@ def _get_station() -> StationConnection:
 
 def _init_station() -> None:
     global _station
-    _station = testerkit.connect(mock=True)  # the project's default_station
+    _station = testerkit.connect(mock=True)  # the station a run would choose
     _station.start()
     if _station.channel_store:
         bind_channel_store(_station.channel_store)

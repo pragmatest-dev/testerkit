@@ -51,6 +51,7 @@ from testerkit.data.event_log import EventLog
 from testerkit.data.events import EventBase
 from testerkit.data.models import ensure_utc
 from testerkit.data.old_names import check_event_type
+from testerkit.execution.step_timeout import held_step_timeout
 
 logger = logging.getLogger(__name__)
 
@@ -194,13 +195,16 @@ class EventStore:
             cls._shared[key] = cls(_data_dir=key)
         return cls._shared[key]
 
-    def __init__(self, *, _data_dir: Path | str | None = None) -> None:
+    def __init__(self, *, _data_dir: Path | str | None = None, _start_daemon: bool = True) -> None:
         self._data_dir = resolve_data_dir(_data_dir)
         self._events_dir = self._data_dir / "events"
         self._events_dir.mkdir(parents=True, exist_ok=True)
 
-        # Start daemon and get gRPC location for Flight queries
-        self._location = duckdb_manager.acquire(self._events_dir)
+        # Start daemon and get gRPC location for Flight queries. The runs daemon passes
+        # ``_start_daemon=False``: it only uses a daemon that is running, now and on reconnect.
+        acquire = duckdb_manager.acquire if _start_daemon else duckdb_manager.acquire_running
+        self._acquire = acquire
+        self._location = acquire(self._events_dir)
 
         # Capture as a local so the reacquire lambdas close over a Path, not
         # self — breaking the reference cycle that would prevent GC from
@@ -211,7 +215,7 @@ class EventStore:
         self._flight = FlightQueryClient(
             self._location,
             "events",
-            reacquire=lambda: duckdb_manager.acquire(_events_dir),
+            reacquire=lambda: acquire(_events_dir),
             label="EventStore",
         )
 
@@ -223,7 +227,7 @@ class EventStore:
             self._location,
             "events",
             "events",
-            reacquire=lambda: duckdb_manager.acquire(_events_dir),
+            reacquire=lambda: acquire(_events_dir),
         )
 
         # One writer per session this store has written to. ``_held`` are the sessions
@@ -295,27 +299,33 @@ class EventStore:
 
     # -- Write path ----------------------------------------------------------
 
-    def _dispatch_to_subscribers(self, evt_dict: dict) -> None:
-        """Dispatch an event dict to matching subscribers (caller holds lock)."""
-        for sub in self._subscriptions:
-            if sub.matches(evt_dict):
-                try:
-                    sub.callback(evt_dict)
-                except Exception as exc:
-                    warnings.warn(
-                        f"Event subscriber failed: {exc}",
-                        stacklevel=2,
-                    )
+    def _take_delivery(self, event_id: str, evt_dict: dict) -> list[_Subscription]:
+        """Note the event as delivered and return who wants it (caller holds the lock)."""
+        self._delivered_ids[event_id] = None
+        while len(self._delivered_ids) > self._delivered_ids_max:
+            self._delivered_ids.popitem(last=False)
+        return [sub for sub in self._subscriptions if sub.matches(evt_dict)]
+
+    def _dispatch_to_subscribers(self, subs: list[_Subscription], evt_dict: dict) -> None:
+        """Call each subscriber, holding no lock: one that hangs stops nobody else."""
+        for sub in subs:
+            if sub not in self._subscriptions:  # unsubscribed since the event was matched
+                continue
+            try:
+                sub.callback(evt_dict)
+            except Exception as exc:
+                warnings.warn(
+                    f"Event subscriber failed: {exc}",
+                    stacklevel=2,
+                )
 
     def _notify_subscribers(self, event: EventBase) -> None:
         """Notify in-process subscribers about a new event."""
         evt_dict = read_event_json(write_event_json(event))
         event_id = str(event.id)
-        with self._lock:
-            self._delivered_ids[event_id] = None
-            while len(self._delivered_ids) > self._delivered_ids_max:
-                self._delivered_ids.popitem(last=False)
-            self._dispatch_to_subscribers(evt_dict)
+        with held_step_timeout(), self._lock:
+            subs = self._take_delivery(event_id, evt_dict)
+        self._dispatch_to_subscribers(subs, evt_dict)
 
     def get_event_log(self, session_id: UUID) -> EventLog:
         """Get or create the EventLog of a session this process runs.
@@ -655,8 +665,9 @@ class EventStore:
 
         In-process: instant dispatch on ``emit()``.
         Cross-process: a held-open push stream delivers new events as they land.
+        No lock is held during a call, so two threads can call *callback* at the same time.
 
-        Returns an unsubscribe callable.
+        Returns an unsubscribe callable. A call that has begun may still end after it.
         """
         check_event_type(event_type)
         # Capture the watcher's cursor BEFORE running replay. The cursor
@@ -851,7 +862,7 @@ class EventStore:
                     break
                 logger.debug("Event subscription dropped (will reconnect): %s", exc)
                 try:
-                    location = duckdb_manager.acquire(self._events_dir)
+                    location = self._acquire(self._events_dir)
                 except Exception as racq:  # noqa: BLE001 — keep old location, retry
                     logger.debug("Re-acquire events daemon failed: %s", racq)
                 self._watcher_stop.wait(timeout=backoff)
@@ -873,11 +884,9 @@ class EventStore:
         event_id = str(evt.get("id") or row.get("id", ""))
         try:
             with self._lock:
-                if event_id not in self._delivered_ids:
-                    self._delivered_ids[event_id] = None
-                    while len(self._delivered_ids) > self._delivered_ids_max:
-                        self._delivered_ids.popitem(last=False)
-                    self._dispatch_to_subscribers(evt)
+                new = event_id not in self._delivered_ids
+                subs = self._take_delivery(event_id, evt) if new else []
+            self._dispatch_to_subscribers(subs, evt)
         except Exception as exc:  # noqa: BLE001 — never let one bad dispatch kill the watcher
             logger.debug("Watcher dispatch failed for event id=%s: %s", event_id, exc)
         en = row.get("event_number")

@@ -108,7 +108,7 @@ from testerkit.data.measurement_projection import (
     _occurrence_index_expr,
     io_table_select,
 )
-from testerkit.data.models import Outcome
+from testerkit.data.models import Outcome, saved_run_outcome
 from testerkit.data.read_models import (
     input_set_code_expr,
     input_set_text_expr,
@@ -874,6 +874,7 @@ _RUNS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("num_measurements", "INTEGER"),
     ("num_steps", "INTEGER"),
     ("test_phase", "VARCHAR"),
+    ("run_rehearsal", "BOOLEAN"),
     ("sequence_id", "VARCHAR"),
     ("profile_id", "VARCHAR"),
     ("part_definition", "VARCHAR"),
@@ -1008,6 +1009,7 @@ def _file_list_sql(paths: list[str]) -> str:
 _SQL_OF_ARROW: dict[pa.DataType, str] = {
     pa.string(): "VARCHAR",
     pa.int32(): "INTEGER",
+    pa.bool_(): "BOOLEAN",
     pa.int64(): "BIGINT",
 }
 
@@ -1623,6 +1625,12 @@ def _bulk_insert_instrument_rows(
     conn.execute(_instrument_unnest_insert(src, file_path_expr=f"'{escaped}'"))
 
 
+def _done_when_ended_sql(outcome: str, ended_at: str) -> str:
+    """:func:`saved_run_outcome` in ingest SQL, for a saved run, step or vector."""
+    done = saved_run_outcome(None, ended=True)
+    return f"COALESCE({outcome}, CASE WHEN {ended_at} IS NOT NULL THEN '{done}' END)"
+
+
 def _bulk_insert_runs(
     conn: duckdb.DuckDBPyConnection, parquet_paths: list[str], *, staged: str | None = None
 ) -> None:
@@ -1637,10 +1645,14 @@ def _bulk_insert_runs(
     source = staged or _runs_parquet_source(parquet_paths, filename=True)
     # Projection SELECT is shared with the cloud query service (run_projection.py),
     # so the bench and the cloud can never derive a different runs shape.
+    # The outcome of a run saved without one is this index's own rule. The views copy
+    # it from here onto measurement rows as ``run_outcome``.
     conn.execute(f"""
         INSERT INTO runs_materialized BY NAME
-        {runs_projection_with_config_select(source)}
-ON CONFLICT (run_id) DO UPDATE SET
+        SELECT * REPLACE ({_done_when_ended_sql("outcome", "ended_at")} AS outcome)
+        FROM ({runs_projection_with_config_select(source)})
+        WHERE true
+        ON CONFLICT (run_id) DO UPDATE SET
             file_path = excluded.file_path,
             session_id = excluded.session_id,
             site_index = excluded.site_index,
@@ -1671,6 +1683,7 @@ ON CONFLICT (run_id) DO UPDATE SET
             num_measurements = excluded.num_measurements,
             num_steps = excluded.num_steps,
             test_phase = excluded.test_phase,
+            run_rehearsal = excluded.run_rehearsal,
             sequence_id = excluded.sequence_id,
             profile_id = excluded.profile_id,
             part_definition = excluded.part_definition,
@@ -1803,7 +1816,8 @@ def _bulk_insert_steps(
         SELECT
             g.run_id, g.step_path, g.step_retry, g.vector_outer_index,
             g.vector_outer_index_key, g.step_index, g.file_path, g.step_name,
-            g.outcome, g.started_at, g.ended_at,
+            {_done_when_ended_sql("g.outcome", "g.ended_at")} AS outcome,
+            g.started_at, g.ended_at,
             {_DURATION_S_EXPR},
             g.own_measurement_count + COALESCE(vc.vector_measurement_count, 0)
                 AS measurement_count,
@@ -1852,7 +1866,8 @@ def _bulk_insert_steps(
                 filename, run_id, step_path, COALESCE(step_retry, 0),
                 vector_outer_index, vector_index, COALESCE(vector_retry, 0)
         )
-        SELECT *, {_DURATION_S_EXPR}
+        SELECT * REPLACE ({_done_when_ended_sql("outcome", "ended_at")} AS outcome),
+            {_DURATION_S_EXPR}
         FROM grain
         ON CONFLICT (run_id, step_path, step_retry, vector_outer_index_key,
                      vector_index, vector_retry)
@@ -2662,7 +2677,7 @@ def database_is_dead(conn: duckdb.DuckDBPyConnection) -> bool:
     """Whether DuckDB has shut this database down after an internal error of its own. Nothing
     can be read or written through any of its connections again; only a new process can."""
     try:
-        conn.execute("SELECT 1").fetchone()
+        conn.execute("SELECT 1").fetchall()
     except (duckdb.FatalException, duckdb.InternalException):
         return True
     except duckdb.Error:
@@ -2775,7 +2790,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             r.station_utc_offset_minutes, r.station_timezone,
             r.station_location,
             r.fixture_definition, r.fixture_serial_number, r.fixture_manufacturer, r.fixture_model,
-            r.test_phase, r.sequence_id, r.profile_id,
+            r.test_phase, r.run_rehearsal, r.sequence_id, r.profile_id,
             r.project_name, r.operator_id, r.operator_name,
             r.git_commit, r.git_branch, r.git_remote,
             r.python_version, r.testerkit_version, r.env_fingerprint,
@@ -2813,7 +2828,8 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             station_utc_offset_minutes, station_timezone,
             station_location,
             fixture_definition, fixture_serial_number, fixture_manufacturer, fixture_model,
-            test_phase, sequence_id, profile_id, project_name, operator_id, operator_name,
+            test_phase, run_rehearsal, sequence_id, profile_id, project_name,
+            operator_id, operator_name,
             git_commit, git_branch, git_remote,
             python_version, testerkit_version, env_fingerprint,
             step_name, step_index, step_path, step_retry, step_section,
@@ -2857,7 +2873,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             r.station_utc_offset_minutes, r.station_timezone,
             r.station_location,
             r.fixture_definition, r.fixture_serial_number, r.fixture_manufacturer, r.fixture_model,
-            r.test_phase, r.sequence_id, r.profile_id,
+            r.test_phase, r.run_rehearsal, r.sequence_id, r.profile_id,
             r.project_name, r.operator_id, r.operator_name,
             r.git_commit, r.git_branch, r.git_remote,
             r.python_version, r.testerkit_version, r.env_fingerprint,
@@ -2882,7 +2898,8 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             station_utc_offset_minutes, station_timezone,
             station_location,
             fixture_definition, fixture_serial_number, fixture_manufacturer, fixture_model,
-            test_phase, sequence_id, profile_id, project_name, operator_id, operator_name,
+            test_phase, run_rehearsal, sequence_id, profile_id, project_name,
+            operator_id, operator_name,
             git_commit, git_branch, git_remote,
             python_version, testerkit_version, env_fingerprint,
             step_index, step_path, step_retry,
@@ -2916,7 +2933,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             fixture_definition, fixture_serial_number, fixture_manufacturer, fixture_model,
             TRY_CAST(outcome AS outcome_kind) AS outcome, message,
             started_at, ended_at,
-            num_measurements, num_steps, test_phase, sequence_id, profile_id,
+            num_measurements, num_steps, test_phase, run_rehearsal, sequence_id, profile_id,
             part_definition, part_name, part_revision,
             operator_id, operator_name, project_name,
             git_commit, git_branch, git_remote
@@ -3063,15 +3080,9 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
     # rows to splice in — a not-yet-ingested run simply has none yet). Kept as
     # views (not plain re-exports) so a future in-flight overlay for any of
     # these is a body-only change; every caller already reads the view name.
-    # Runs saved by 0.7.0 or newer call an auto answer ``stand_in`` (Y272): the two views
-    # that show a value's source read it as ``auto_answer``.
-    for view_name in ("inputs", "outputs"):
-        conn.execute(
-            f"CREATE OR REPLACE VIEW {view_name} AS SELECT * REPLACE ("
-            "CASE source_method WHEN 'stand_in' THEN 'auto_answer' ELSE source_method END "
-            f"AS source_method) FROM {view_name}_materialized"
-        )
     for view_name in (
+        "inputs",
+        "outputs",
         "measurement_stats",
         "measurement_io_schema",
         "measurement_refs",
@@ -3514,10 +3525,8 @@ def daemon_run(runs_dir: Path) -> None:
         runs on a separate worker thread (see ``_materialize_worker``)
         so the dispatch loop doesn't serialize on the slow
         parquet-write + DuckDB ingest sequence. Without this split, the
-        watcher's per-event ``_dispatch_to_subscribers`` call holds
-        ``event_store._lock`` for the duration of materialize (~tens
-        of ms), and the events backlog grows faster than it drains
-        under burst load — operator UI live-runs would lag by seconds.
+        events backlog grows faster than it drains under burst load —
+        operator UI live-runs would lag by seconds.
         """
         et = evt.get("event_type")
         # Per-writer sequence-gap check on the row columns (writer_key /
@@ -3598,7 +3607,7 @@ def daemon_run(runs_dir: Path) -> None:
         from testerkit.data.event_store import EventStore
 
         try:
-            es = EventStore(_data_dir=runs_dir.parent)
+            es = EventStore(_data_dir=runs_dir.parent, _start_daemon=False)
         except Exception as exc:  # noqa: BLE001
             logger.debug("EventStore open failed (will retry): %s", exc)
             return False

@@ -44,7 +44,7 @@ class DMM:
         self.disconnect()
 
     # Voltage measurements
-    def measure_dc_voltage(self) -> float:
+    def measure_dc_voltage(self, channel: str = "1") -> float:
         """Signal DC voltage.
 
         Returns:

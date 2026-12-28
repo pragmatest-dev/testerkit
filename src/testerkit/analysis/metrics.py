@@ -11,6 +11,7 @@ from collections import defaultdict
 from datetime import datetime
 
 from testerkit.analysis._common import parse_datetime
+from testerkit.data.run_counts import run_counts
 
 
 def _yield_by_position(runs: list[dict], position: int) -> float:
@@ -29,6 +30,8 @@ def _yield_by_position(runs: list[dict], position: int) -> float:
 
     by_serial: dict[tuple, list[dict]] = defaultdict(list)
     for r in runs:
+        if not run_counts(None, r.get("run_rehearsal")):
+            continue  # not an attempt (Y292)
         # A run with no serial is a unit of its own.
         serial = r.get("uut_serial_number") or r.get("run_id")
         if serial:

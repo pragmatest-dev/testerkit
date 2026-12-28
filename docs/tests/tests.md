@@ -72,6 +72,8 @@ A test ends with one of these outcomes, among others:
 - **errored**: another error stopped the test or one of its fixtures, such as an instrument that didn't reply.
 - **done**: it ran to its end and judged nothing, for example because it only uses `measure`.
 
+A test written as a [`unittest.TestCase`](https://docs.python.org/3/library/unittest.html) method is saved as `failed` when a `self.assertEqual` doesn't hold. When it holds, the test is `done`, unless something else in the test judged.
+
 pytest itself shows a done test as `PASSED`, and an errored one as `FAILED`, or as `ERROR` when a fixture broke.
 
 [`assert`](https://docs.pytest.org/en/stable/how-to/assert.html#asserting-with-the-assert-statement) is Python's own check. An `assert` in the test counts as judging. The [`01-vanilla` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/01-vanilla) has the same test without `verify`:

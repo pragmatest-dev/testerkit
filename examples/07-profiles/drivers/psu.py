@@ -96,7 +96,7 @@ class PSU:
         """
         raise NotImplementedError
 
-    def measure_current(self) -> float:
+    def measure_current(self, channel: str = "CH1") -> float:
         """Signal actual output current.
 
         Returns:

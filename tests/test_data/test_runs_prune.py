@@ -17,12 +17,14 @@ from pathlib import Path
 from uuid import uuid4
 
 import duckdb
+import psutil
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from click.testing import CliRunner
 
 from testerkit.cli import data_cmd, forward_cmd, main
+from testerkit.data import _duckdb_daemon as events_daemon
 from testerkit.data import _index_epoch, retention
 from testerkit.data import _runs_duckdb_daemon as daemon
 from testerkit.data._runs_prune import prune_runs_index, stale_run_paths
@@ -493,6 +495,8 @@ def test_what_the_forwarder_could_not_read_is_sent_once_it_can_be(
 
     bench.forward()
 
+    bench.forward()  # unchanged since the pass before
+
     assert bench.missing() == []
     bench.assert_removed()
 
@@ -532,6 +536,8 @@ def test_a_file_moved_away_and_back_is_still_sent(
     bench.bad.chmod(0o644)
 
     bench.forward()
+
+    bench.forward()  # unchanged since the pass before
 
     assert bench.missing() == []
     bench.assert_removed()
@@ -588,6 +594,8 @@ def test_a_file_read_while_it_was_being_written_is_not_kept_for_good(
 
     bench.bad.write_bytes(bench.whole)
     bench.forward()
+
+    bench.forward()  # unchanged since the pass before
 
     assert bench.missing() == []
     bench.assert_removed()
@@ -657,6 +665,8 @@ def test_a_repaired_file_needs_confirming_only_for_what_was_passed_over(
 
     bench.forward(scanner=forward_cmd.WalScanner())  # as after a restart
 
+    bench.forward(scanner=forward_cmd.WalScanner())  # unchanged since the pass before
+
     assert bench.missing() == []
     bench.assert_removed()
 
@@ -690,10 +700,10 @@ def test_a_flipped_bit_that_asks_for_too_much_memory_blocks_nothing(
     bench.assert_kept("hold a file that cannot be read to its end")
 
 
-def _flip_until_out_of_memory(path: Path) -> None:
+def _flip_until_out_of_memory(path: Path, start: int = 0) -> None:
     """Flip the one bit of *path* that makes pyarrow ask for more memory than there is."""
     whole = path.read_bytes()
-    for at in range(len(whole)):
+    for at in range(start, len(whole)):
         path.write_bytes(whole[:at] + bytes([whole[at] ^ 0x80]) + whole[at + 1 :])
         try:
             with pa.OSFile(str(path), "rb") as source:
@@ -722,6 +732,37 @@ def test_a_half_written_file_sends_its_complete_events_and_keeps_its_folder(
     assert 0 < len(readable) < 10
     assert bench.missing() == sorted(set(range(10)) - set(readable))
     bench.assert_kept("hold a file that cannot be read to its end")
+
+
+def test_the_events_index_keeps_the_events_before_a_damaged_batch(tmp_path: Path) -> None:
+    session = uuid4()
+    log = EventLog(tmp_path / "events", session, flush_threshold=1)
+    for _ in range(3):
+        log.emit(SessionEnded(session_id=session))
+    path = log.path
+    log.close()
+    _flip_until_out_of_memory(path, start=path.stat().st_size * 2 // 3)
+
+    conn = duckdb.connect()
+    events_daemon._ensure_schema(conn)
+    events_daemon._ingest_named_files(conn, [path])
+
+    assert conn.execute("SELECT count(*) FROM events").fetchone() == (2,)
+
+
+@pytest.mark.parametrize("name", ["s-123456789012", "s-000000000000"])
+def test_a_number_that_is_no_process_id_means_not_running(tmp_path: Path, name: str) -> None:
+    assert not event_file_may_be_written(tmp_path / f"{name}.arrow")
+
+
+def test_a_file_older_than_the_process_with_its_id_is_not_being_written(tmp_path: Path) -> None:
+    path = tmp_path / f"session-{os.getpid()}.arrow"
+    path.touch()
+    assert event_file_may_be_written(path)
+    before_it_started = psutil.Process().create_time() - 60
+    os.utime(path, (before_it_started, before_it_started))
+
+    assert not event_file_may_be_written(path)
 
 
 def test_a_runs_dry_run_deletes_nothing(data: Path) -> None:
@@ -1031,3 +1072,40 @@ def test_a_dry_run_promote_does_not_ask_for_a_full_check(
     result = CliRunner().invoke(main, ["data", "promote", "--dry-run"])
     assert result.exit_code == 0, result.output
     assert asked == []
+
+
+def _copied_so_far(data: Path, rows: int) -> bytes:
+    """The bytes of a copy of ``bad`` that has reached the end of its first *rows* batches."""
+    if not rows:
+        return b""
+    end_of_stream = 8
+    return _wal(data / "partial", "a.arrow", range(rows)).read_bytes()[:-end_of_stream]
+
+
+@pytest.mark.parametrize("new_process", [False, True], ids=["standing", "once"])
+@pytest.mark.parametrize("copied", [0, 6], ids=["empty", "between-batches"])
+def test_a_repair_read_while_it_is_being_copied_loses_nothing(
+    data: Path, monkeypatch: pytest.MonkeyPatch, copied: int, new_process: bool
+) -> None:
+    bench = _Bench(data, monkeypatch, late_rows=True)
+    partial_copy = _copied_so_far(data, copied)
+
+    def forward() -> None:
+        if new_process:
+            bench.forward(scanner=forward_cmd.WalScanner())
+        else:
+            bench.forward()
+
+    bench.bad.chmod(0)
+    forward()
+    bench.bad.chmod(0o644)
+
+    bench.bad.write_bytes(partial_copy)
+    forward()
+    bench.assert_kept("had a file `testerkit forward` could not read")
+    bench.bad.write_bytes(bench.whole)
+    forward()
+    forward()
+
+    assert bench.missing() == []
+    bench.assert_removed()

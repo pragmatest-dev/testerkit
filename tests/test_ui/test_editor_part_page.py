@@ -22,10 +22,11 @@ from testerkit.ui.editor.dialogs import yaml_html
 from testerkit.ui.editor.marks import Window, condition_chart_svg, limit_strip_svg
 from testerkit.ui.editor.page import open_page
 from testerkit.ui.editor.readings import converted
+from testerkit.ui.editor.values import Refused
 from testerkit.ui.pages.parts import editor, readings
 from testerkit.ui.pages.parts import editor_data as data
 
-# Fields the editor never offers (resolution, qualifier, a list of values, attributes), numbers
+# Fields the editor never offers (resolution, typical, a list of values, attributes), numbers
 # written in their own way, and comments.
 _BOARD = """\
 # Example board.
@@ -44,10 +45,10 @@ characteristics:
     datasheet_ref: "Table 4"
     bands:
       # warm
-      - value: 3.30
+      - nominal: 3.30
         accuracy: {pct_reading: 2}
         resolution: {value: 0.001, unit: V}
-        qualifier: typical
+        typical: 3.31
         when:
           load: {values: [0.1, 0.5], unit: A}
   leak:
@@ -56,14 +57,14 @@ characteristics:
     unit: uA
     pin: VOUT
     bands:
-      - value: 0.000002
+      - nominal: 0.000002
   resistance:
     function: resistance
     direction: output
     unit: ohm
     pin: VOUT
     bands:
-      - value: 1200000
+      - nominal: 1200000
 """
 _FIXTURE = """\
 name: Jig
@@ -111,15 +112,15 @@ def test_typed_numbers_and_tolerances(tmp_path: Path) -> None:
     rows = _rows(ws)
     assert (rows["rail", 0].low, rows["rail", 0].high) == (3.234, 3.366)
     assert rows["rail", 0].tolerance == "2%"
-    assert data.plain(rows["leak", 0].middle) == "2e-06"
-    assert data.plain(rows["resistance", 0].middle) == "1200000"
+    assert data.plain(rows["leak", 0].nominal) == "2e-06"
+    assert data.plain(rows["resistance", 0].nominal) == "1200000"
     assert data.unit_text("uA") == "µA" and data.unit_text("ohm") == "Ω"
     assert rows["rail", 0].when == "load 0.1, 0.5 A"
 
     _editor(ws).value("leak", 0, "tolerance", "1% + 1e-9")
     _editor(ws).value("resistance", 0, "low", "1199999.5")
-    assert _rows(ws)["resistance", 0].high == 1200000.5
-    _editor(ws).value("leak", 0, "middle", "1e-6")
+    assert _rows(ws)["resistance", 0].low == 1199999.5
+    _editor(ws).value("leak", 0, "nominal", "1e-6")
     ws.save()
     text = _file(ws)
     assert "3.30" in text  # a number that was not changed keeps the way it is written
@@ -142,10 +143,10 @@ def test_refusals_leave_the_part_alone(tmp_path: Path) -> None:
     ws = _board(tmp_path)
     project = data.Project(ws)
     refused = [
-        (lambda e: e.value("rail", 0, "middle", ""), "needs a middle value"),
-        (lambda e: e.value("rail", 0, "high", "3"), "High must be above the middle"),
-        (lambda e: e.value("rail", 0, "low", "4"), "Low must be below the middle"),
-        (lambda e: e.paste("rail", 0, "1\t9\t10"), "not even around its middle"),
+        (lambda e: e.value("rail", 0, "nominal", ""), "A tolerance needs a nominal value"),
+        (lambda e: e.value("rail", 0, "high", "3"), "not both"),
+        (lambda e: e.value("resistance", 0, "nominal", ""), "needs a low, nominal or high value"),
+        (lambda e: e.paste("rail", 0, "9\t1"), "low is above high"),
         (
             lambda e: e.paste("rail", 0, "a\tb"),
             r"Nothing pasted. Left out rail \(line 1\): “a” is not a number",
@@ -166,9 +167,9 @@ def test_refusals_leave_the_part_alone(tmp_path: Path) -> None:
 def test_editing_keeps_what_it_does_not_offer(tmp_path: Path) -> None:
     ws = _board(tmp_path)
     project = data.Project(ws)
-    kept = ("resolution", "qualifier: typical", "values: [0.1, 0.5]", 'datasheet_ref: "Table 4"')
+    kept = ("resolution", "typical: 3.31", "values: [0.1, 0.5]", 'datasheet_ref: "Table 4"')
 
-    _editor(ws).value("rail", 0, "middle", "3.31")
+    _editor(ws).value("rail", 0, "nominal", "3.31")
     _editor(ws).value("rail", 0, "tolerance", "0.1")
     _editor(ws).field("characteristics", "rail", "direction", "bidir")
     number = _editor(ws).add_row("rail")
@@ -204,7 +205,7 @@ def test_rows_that_touch_and_pasted_rows(tmp_path: Path) -> None:
             {
                 "parts/board.yaml": "name: B\npins:\n  P: {designator: J1}\ncharacteristics:\n"
                 "  rail:\n    function: dc_voltage\n    direction: output\n    unit: V\n"
-                "    pin: P\n    bands:\n      - value: 3.3\n"
+                "    pin: P\n    bands:\n      - nominal: 3.3\n"
             },
         )
     )
@@ -220,12 +221,12 @@ def test_rows_that_touch_and_pasted_rows(tmp_path: Path) -> None:
         _editor(ws).condition("rail", warm, "temperature", "high", "10")
 
     said = _editor(ws).paste("rail", 0, "3\t3.3\t3.6\n4\t6\nx\ty")
-    assert said == (
-        "Pasted 2 rows. Left out rail row 3 (line 3): “x” is not a number. The comment"
-    ) or said.startswith("Pasted 2 rows. Left out rail row 3 (line 3): “x” is not a number")
+    assert said.startswith("Pasted 2 rows. No header, so the middle column was taken as nominal")
+    assert "rail row 3 (line 3): “x” is not a number" in said
     rows = _rows(ws)
     assert (rows["rail", 0].low, rows["rail", 0].high) == (3.0, 3.6)
-    assert (rows["rail", cold].low, rows["rail", cold].middle, rows["rail", cold].high) == (4, 5, 6)
+    cold_row = rows["rail", cold]
+    assert (cold_row.low, cold_row.nominal, cold_row.high) == (4, None, 6)
 
 
 def test_a_part_that_builds_on_another(tmp_path: Path) -> None:
@@ -264,7 +265,7 @@ def test_what_the_panel_shows(tmp_path: Path) -> None:
     text = _board(tmp_path).text("part", "board")
     lines = data.entry_lines(text, "characteristics", "leak")
     shown = text.splitlines()[lines.start : lines.stop]
-    assert shown[0] == "  leak:" and shown[-1] == "      - value: 0.000002"
+    assert shown[0] == "  leak:" and shown[-1] == "      - nominal: 0.000002"
     assert yaml_html(text, lines).count("tk-hi") == len(shown)
     assert data.entry_lines(text, "pins", "nothing") == range(0)
     chart = condition_chart_svg(
@@ -303,17 +304,21 @@ def test_rows_with_comments_change_together(tmp_path: Path) -> None:
         "name: B\npins:\n  P: {designator: J1}\n  S: {designator: J2}  # spare\n"
         "characteristics:\n  # the rail\n  rail:\n    function: dc_voltage\n    direction: output\n"
         "    unit: V\n    pin: P  # out\n    bands:\n"
-        "      # cold\n      - value: 3.3  # c\n        when:\n"
+        "      # cold\n      - nominal: 3.3  # c\n        when:\n"
         "          temperature: {low: -40, high: 0, unit: degC}\n"
-        "      # warm\n      - value: 3.3  # w\n        when:\n"
+        "      # warm\n      - nominal: 3.3  # w\n        when:\n"
         "          temperature: {low: 25, high: 85, unit: degC}\n"
         "  other:\n    function: dc_voltage\n    direction: output\n    unit: V\n"
-        "    pin: P\n    bands:\n      - value: 1\n"
+        "    pin: P\n    bands:\n      - nominal: 1\n"
     )
     ws = Workspace(_project(tmp_path, {"parts/board.yaml": text}))
     comments = ("# spare", "# the rail", "# out", "# cold", "# c\n", "# warm", "# w\n")
 
-    assert _editor(ws).paste("rail", 0, "3\t3.3\t3.6\n3.2\t3.4") == "Pasted 2 rows"
+    assert (
+        _editor(ws)
+        .paste("rail", 0, "3\t3.3\t3.6\n3.2\t3.3\t3.4")
+        .startswith("Pasted 2 rows. No header")
+    )
     _editor(ws).condition("rail", 1, "temperature", "low", "0")  # both rows change
     _editor(ws).add_row("rail")
     _editor(ws).delete_row("rail", 2)
@@ -491,11 +496,11 @@ async def test_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
         await user.open("/parts/board/edit")
         await user.should_see("+ Add a spec", retries=50)
-        _type(user, "rail Middle", "3.4")
+        _type(user, "rail Nominal", "3.4")
         await user.should_see("rail changed")
         assert _spec_row(user, "rail Low").value == "3.332"
         _type(user, "rail High", "1")
-        await user.should_see("High must be above the middle")
+        await user.should_see("not both")
         assert _spec_row(user, "rail High").value == "3.468"
 
         _press(user, "+ Add a spec")
@@ -514,13 +519,13 @@ async def test_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
         await user.open("/parts/board/edit")
         await user.should_see("+ Add a spec", retries=50)
         await user.should_not_see("Saving is refused")
-        _type(user, "rail Middle", "3.4")
+        _type(user, "rail Nominal", "3.4")
         await user.should_see("rail changed")
         _save(user)
         await user.should_see("1 file changed", retries=100)
         _save(user)
         await user.should_see("Saved 1 file", retries=100)
-        assert "value: 3.4" in _file(Workspace(tmp_path))
+        assert "nominal: 3.4" in _file(Workspace(tmp_path))
 
         # A simulated user has a new tab at every page, so hand it one workspace.
         one = Workspace(tmp_path)
@@ -567,3 +572,215 @@ async def test_undo_of_a_renamed_spec_keeps_it_picked(
         with user:
             shown.redo()
         assert shown.selected == "c|spare|0"
+
+
+def test_a_pasted_header_decides_the_columns(tmp_path: Path) -> None:
+    ws = _board(tmp_path)
+
+    said = _editor(ws).paste("rail", 0, "Parameter\tMin\tTyp\tMax\tUnit\nVout\t3\t3.4\t3.6\tV")
+
+    row = _rows(ws)["rail", 0]
+    assert (row.low, row.nominal, row.typical, row.high) == (3.0, 3.3, 3.4, 3.6)
+    assert "No tolerance now: rail" in said and "middle column" not in said
+    with pytest.raises(data.Refused, match="needs a low, nominal or high value"):
+        _editor(ws).value("leak", 0, "nominal", "")
+    with pytest.raises(data.Refused, match="not both"):
+        _editor(ws).value("rail", 0, "tolerance", "1%")
+
+
+_MILLI = """\
+part_number: BOARD
+name: Board
+pins:
+  TP1: {designator: TP1, net: VOUT, type: signal}
+characteristics:
+  rail:
+    function: dc_voltage
+    direction: output
+    unit: V
+    pin: TP1
+    bands:
+      - {low: 3200, high: 3400, unit: mV}
+  # spelled by hand
+  target:
+    function: dc_voltage
+    direction: output
+    unit: V
+    pin: TP1
+    bands:
+      - {nominal: 3300, typical: 3310, accuracy: {absolute: 100}, unit: mV}
+  noise:
+    function: dc_voltage
+    direction: output
+    unit: V
+    pin: TP1
+    bands:
+      - {nominal: 3.3, accuracy: {absolute: 50, unit: mV}}
+"""
+
+
+def _milli(root: Path) -> Workspace:
+    return Workspace(_project(root, {"parts/board.yaml": _MILLI}))
+
+
+def _band(ws: Workspace, name: str) -> dict:
+    return data.Part(ws, "board").entries("characteristics")[name]["bands"][0]
+
+
+def test_a_row_in_its_own_unit_shows_the_specs_unit(tmp_path: Path) -> None:
+    rows = _rows(_milli(tmp_path))
+    rail, target, noise = (rows[(name, 0)] for name in ("rail", "target", "noise"))
+    assert (rail.low, rail.high, rail.unit) == (3.2, 3.4, "V")
+    assert (target.nominal, target.typical, target.tolerance) == (3.3, 3.31, "0.1")
+    assert (target.low, target.high) == (3.2, 3.4)
+    assert (noise.nominal, noise.tolerance, noise.low, noise.high) == (3.3, "0.05", 3.25, 3.35)
+
+
+def test_a_typed_number_is_written_in_the_rows_unit(tmp_path: Path) -> None:
+    ws = _milli(tmp_path)
+    _editor(ws).value("rail", 0, "low", "3.25")
+    _editor(ws).value("target", 0, "nominal", "3.29")
+    _editor(ws).value("target", 0, "tolerance", "0.2")
+    _editor(ws).value("noise", 0, "tolerance", "0.06")
+    ws.save()
+    text = _file(ws)
+    assert "{low: 3250, high: 3400, unit: mV}" in text
+    assert "{nominal: 3290, typical: 3310, accuracy: {absolute: 200}, unit: mV}" in text
+    assert "{nominal: 3.3, accuracy: {absolute: 60, unit: mV}}" in text
+    assert "# spelled by hand" in text
+
+
+def test_a_refusal_names_the_numbers_as_the_page_shows_them(tmp_path: Path) -> None:
+    ws = _milli(tmp_path)
+    with pytest.raises(Refused, match=r"Low \(3\.5\) is above high \(3\.4\)"):
+        _editor(ws).value("rail", 0, "low", "3.5")
+    with pytest.raises(Refused, match=r"nominal value \(3\.3\) is below low \(3\.35\)"):
+        _editor(ws).paste("rail", 0, "3.35\t3.3\t3.4")
+
+
+def test_pasted_numbers_are_in_the_specs_unit(tmp_path: Path) -> None:
+    ws = _milli(tmp_path)
+    said = _editor(ws).paste("rail", 0, "Min (V)\tTyp (V)\tMax (V)\n3.25\t3.3\t3.4")
+    assert said.startswith("Pasted 1 row")
+    assert _band(ws, "rail") == {"low": 3250, "typical": 3300, "high": 3400, "unit": "mV"}
+
+
+def test_a_row_whose_unit_does_not_convert_is_shown_in_it_and_left_alone(tmp_path: Path) -> None:
+    other = "  other:\n    function: dc_voltage\n    direction: output\n    unit: V\n"
+    other += "    pin: TP1\n    bands:\n      - {low: 1, high: 2, unit: A}\n"
+    ws = Workspace(_project(tmp_path, {"parts/board.yaml": _MILLI + other}))
+    row = _rows(ws)[("other", 0)]
+    assert (row.low, row.high, row.unit) == (1, 2, "A")
+    assert data.window(_band(ws, "other"), "V") == (None, None)
+    for column in ("low", "nominal", "high", "tolerance"):
+        with pytest.raises(Refused, match="The row is in A, which does not convert to V"):
+            _editor(ws).value("other", 0, column, "1.5")
+    with pytest.raises(Refused, match="does not convert"):
+        _editor(ws).paste("other", 0, "1.5\t1.8")
+    assert _band(ws, "other") == {"low": 1, "high": 2, "unit": "A"}
+
+
+# a spec without a unit of its own: the row's numbers are in the unit that only its tolerance states
+_BARE = """\
+part_number: BOARD
+name: Board
+pins:
+  TP1: {designator: TP1, net: VOUT, type: signal}
+characteristics:
+  rail:
+    function: dc_voltage
+    direction: output
+    pin: TP1
+    bands:
+      - {nominal: 3.3, accuracy: {absolute: 0.05, unit: V}}
+"""
+
+
+def test_pasting_over_a_tolerance_keeps_the_unit_it_stated(tmp_path: Path) -> None:
+    ws = Workspace(_project(tmp_path, {"parts/board.yaml": _BARE}))
+    _editor(ws).paste("rail", 0, "3.2\t3.3\t3.4")
+    assert _band(ws, "rail") == {"low": 3.2, "nominal": 3.3, "high": 3.4, "unit": "V"}
+
+
+def test_typing_ends_over_a_cleared_tolerance_keeps_its_unit(tmp_path: Path) -> None:
+    ws = Workspace(_project(tmp_path, {"parts/board.yaml": _BARE}))
+    _editor(ws).value("rail", 0, "tolerance", "")
+    assert _band(ws, "rail") == {"nominal": 3.3, "unit": "V"}
+    _editor(ws).value("rail", 0, "low", "3.2")
+    _editor(ws).value("rail", 0, "high", "3.4")
+    assert _band(ws, "rail") == {"low": 3.2, "nominal": 3.3, "high": 3.4, "unit": "V"}
+
+
+def test_a_spec_without_a_unit_shows_and_takes_the_rows_own(tmp_path: Path) -> None:
+    text = _BARE.replace(
+        "{nominal: 3.3, accuracy: {absolute: 0.05, unit: V}}", "{low: 3200, unit: mV}"
+    )
+    ws = Workspace(_project(tmp_path, {"parts/board.yaml": text}))
+    row = _rows(ws)[("rail", 0)]
+    assert (row.low, row.unit, row.foreign) == (3200, "mV", "")
+    _editor(ws).value("rail", 0, "high", "3400")
+    assert _band(ws, "rail") == {"low": 3200, "high": 3400, "unit": "mV"}
+
+
+def test_cells_that_were_not_changed_keep_their_text(tmp_path: Path) -> None:
+    row = "{low: 1e-3, nominal: 3.30, high: 3.4, unit: V}"
+    text = _BARE.replace("    pin: TP1\n", "    pin: TP1\n    unit: mV\n")
+    text = text.replace("{nominal: 3.3, accuracy: {absolute: 0.05, unit: V}}", row)
+    ws = Workspace(_project(tmp_path, {"parts/board.yaml": text}))
+    _editor(ws).value("rail", 0, "high", "3450")
+    _editor(ws).value("rail", 0, "low", "1")  # what the cell shows already
+    ws.save()
+    assert _file(ws) == text.replace("high: 3.4,", "high: 3.45,")
+    _editor(ws).paste("rail", 0, "1\t3300\t3500")
+    ws.save()
+    assert _file(ws) == text.replace("high: 3.4,", "high: 3.5,")
+
+
+def _chart(ws: Workspace) -> str:
+    page = editor.PartEditorPage("board", ws.root, "", "")
+    page.part = data.Part(ws, "board")
+    return page._chart("rail")
+
+
+@pytest.mark.parametrize(
+    ("unit", "low", "high"), [("    unit: V\n", "3.2", "3.6"), ("", "3200", "3600")]
+)
+def test_the_chart_draws_every_row_in_one_unit(
+    tmp_path: Path, unit: str, low: str, high: str
+) -> None:
+    rows = (
+        "      - {when: {temperature: {low: 0, high: 25, unit: degC}}, "
+        "low: 3200, high: 3400, unit: mV}\n"
+        "      - {when: {temperature: {low: 30, high: 85, unit: degC}}, "
+        "low: 3.3, high: 3.6, unit: V}\n"
+    )
+    text = _BARE.split("      - ")[0].replace("    pin: TP1\n", "    pin: TP1\n" + unit) + rows
+    drawn = _chart(Workspace(_project(tmp_path, {"parts/board.yaml": text})))
+    assert f">{low}</text>" in drawn and f">{high}</text>" in drawn
+    assert f">{'V' if unit else 'mV'}</text>" in drawn
+
+
+async def test_the_page_of_a_row_in_a_unit_that_does_not_convert(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = _BARE.replace("    pin: TP1\n", "    pin: TP1\n    unit: V\n")
+    row = "{low: 3200, high: 3400, unit: mV}"
+    text = text.replace("{nominal: 3.3, accuracy: {absolute: 0.05, unit: V}}", row)
+    _project(tmp_path, {"parts/board.yaml": text})
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(readings, "past_readings", lambda _part_number, _names: {})
+    async with user_simulation(root=_root) as user:
+        ui.page("/parts/{part_id}/edit")(editor.part_editor_page)
+        await user.open("/parts/board/edit")
+        await user.should_see("+ Add a spec", retries=50)
+        selects = user.find(kind=ui.select).elements
+        [unit] = [e for e in selects if e.props.get("aria-label") == "Unit"]
+        unit.value = "A"
+        said = "The row is in mV, which does not convert to A"
+        await user.should_see(f"{said}. Correct the unit.", retries=50)
+        drawn = [e.content for e in user.find(kind=ui.html).elements]
+        assert any(said in content for content in drawn)
+        labels = {e.props.get("aria-label") for e in user.find(kind=ui.input).elements}
+        assert {"Low, mV", "Nominal, mV", "High, mV"} <= labels
+        assert _spec_row(user, "rail Low").value == "3200"
+        assert any(e.text == "mV" for e in user.find(kind=ui.label).elements)

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import time
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -14,7 +15,14 @@ from click.testing import CliRunner
 from testerkit.analysis.runs_query import RunRow, RunsQuery
 from testerkit.cli import main
 from testerkit.cli.runs import show
-from testerkit.data.measurement_text import conditions_text, limit_text, number_text
+from testerkit.data.measurement_text import (
+    conditions_text,
+    limit_text,
+    number_text,
+    step_status,
+)
+from testerkit.ui.shared.components import display_status
+from testerkit.ui.shared.services import step_counts
 from tests.test_execution.inner_run import run_file
 
 pytest_plugins = ["pytester"]
@@ -37,6 +45,28 @@ pytest_plugins = ["pytester"]
 def test_the_limit_reads_as_its_comparator_judges(limit: dict[str, Any], text: str) -> None:
     bounds = {key.removeprefix("limit_"): value for key, value in limit.items()}
     assert limit_text(**bounds) == text
+
+
+@pytest.mark.parametrize(
+    ("started", "ended", "outcome", "status", "over"),
+    [
+        (True, False, None, "running", "aborted"),  # 0.7 saved a step that was cut off like this
+        (True, False, "failed", "running", "failed"),  # a reading failed, and the step goes on
+        (True, False, "aborted", "aborted", "aborted"),
+        (True, True, "passed", "passed", "passed"),
+        (False, False, None, "never_ran", "never_ran"),
+        (False, False, "skipped", "skipped", "skipped"),
+    ],
+)
+def test_a_step_is_running_until_it_or_its_run_ends(
+    started: bool, ended: bool, outcome: str | None, status: str, over: str
+) -> None:
+    step = SimpleNamespace(started_at=started, ended_at=ended, outcome=outcome)
+    assert step_status(step, run_ended=False) == status
+    assert step_status(step, run_ended=True) == over
+    if started:  # the run page's word
+        times = {"started_at": 1, "ended_at": 1 if ended else None}
+        assert display_status(**times, outcome=outcome, parent_ended_at=1) == over.title()
 
 
 def test_conditions_leave_out_stored_recordings() -> None:
@@ -108,6 +138,9 @@ def test_show_and_export_of_a_run(pytester: pytest.Pytester, tmp_path) -> None:
 
     shown = cli.invoke(main, ["show", run_id]).output
     assert "\n      no load board" in shown
+    # test_rail's retry is one step: test_rail, test_skipped, TestChamber, test_load at each temp.
+    assert "  Steps: 5\n" in shown, shown
+    assert step_counts([run_id, "no-such-run"]) == {run_id: 5}  # the Results screen's number
     assert "observed chamber_temp=24.5" in shown
     # Each pass of the class lists its own values, once each.
     for reading, load in ((251, 1), (252, 2)):
@@ -124,6 +157,62 @@ def test_show_and_export_of_a_run(pytester: pytest.Pytester, tmp_path) -> None:
     with written.open() as f:
         rows = list(csv.DictReader(f))
     assert [row["retry"] for row in rows] == ["0", "1"]
+
+
+def test_a_limit_given_to_measure_judges_nothing(pytester: pytest.Pytester) -> None:
+    session_id = str(uuid4())
+    test_file = pytester.path / "test_measured.py"
+    test_file.write_text(
+        "def test_width(measure):\n    measure('width', 99, limit={'low': 1, 'high': 2})\n"
+    )
+    run_file(pytester, test_file, session_id=session_id)
+    with RunsQuery() as q:
+        deadline = time.monotonic() + 15.0
+        while not (runs := q.list_for_session(session_id)) and time.monotonic() < deadline:
+            time.sleep(0.2)
+
+    shown = CliRunner().invoke(main, ["show", str(runs[0].run_id)]).output
+
+    assert runs[0].outcome == "done"
+    assert "test_width: done" in shown, shown
+    assert "width: 99 [done]  limit 1 to 2 (not judged)" in shown, shown
+
+
+_RUN_LEVEL = """
+import pytest
+
+import testerkit
+
+def test_room(observe, context):
+    observe("room", 23, level="run")
+    testerkit.observe("humidity", 40, level="run")
+    context.configure("supply", 5, level="run")
+    with pytest.raises(pytest.UsageError, match='use level="run"'):
+        observe("room", 23, level="step")
+"""
+
+
+def test_show_gives_the_values_saved_on_the_run(pytester: pytest.Pytester) -> None:
+    session_id = str(uuid4())
+    test_file = pytester.path / "test_room.py"
+    test_file.write_text(_RUN_LEVEL)
+    run_file(pytester, test_file, session_id=session_id)
+    with RunsQuery() as q:
+        deadline = time.monotonic() + 15.0
+        while not (runs := q.list_for_session(session_id)) and time.monotonic() < deadline:
+            time.sleep(0.2)
+
+    # The run is listed before its file is written; the values come from the file.
+    deadline = time.monotonic() + 15.0
+    while True:
+        shown = CliRunner().invoke(main, ["show", str(runs[0].run_id)]).output
+        if "Inputs:" in shown or time.monotonic() > deadline:
+            break
+        time.sleep(0.2)
+
+    assert "\n  Inputs: supply=5\n" in shown, shown
+    assert "\n  Outputs: room=23, humidity=40\n" in shown, shown
+    assert "observed" not in shown, shown  # on the run, not on the step
 
 
 def test_an_unknown_run_exits_1() -> None:

@@ -15,12 +15,17 @@ from testerkit.cli.root import main
 from testerkit.data.data_dir import display_data_dir
 from testerkit.data.measurement_text import (
     conditions_text,
+    last_attempts,
     limit_text,
+    never_ran_vectors,
     number_text,
     observed_lines,
+    step_status,
+    values_text,
 )
 from testerkit.data.models import Outcome
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
+from testerkit.execution.phase_policy import phase_label, rehearsal_line
 
 if TYPE_CHECKING:
     from testerkit.analysis.runs_query import RunRow, RunsQuery
@@ -290,7 +295,7 @@ def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
         outcome = run.outcome or "RUNNING"
         click.echo(
             f"{run_id:<14} {started:<26} {uut:<15} {project:<20} {station:<20} {outcome:<10} "
-            f"{run.test_phase or '':<16}"
+            f"{phase_label(run.test_phase, run.run_rehearsal):<16}"
         )
 
 
@@ -348,7 +353,7 @@ def show(
     """
     data_dir = _get_data_dir(data_dir)
 
-    from testerkit.execution.run_config import read_rehearsal
+    from testerkit.data.backends.parquet import ParquetBackend
     from testerkit.reports.core import load_run_data
 
     run_id = _whole_run_id(run_id, data_dir)
@@ -368,6 +373,8 @@ def show(
         click.echo(f"Report generated: {result}")
         return
 
+    from testerkit.analysis.steps_query import StepsQuery
+
     # Terminal display mode
 
     try:
@@ -376,19 +383,6 @@ def show(
         click.echo(f"Run {run_id} not found.", err=True)
         raise SystemExit(1)
 
-    click.echo(f"Test Run: {data.run_id}")
-    click.echo(f"  UUT Serial: {data.uut_serial_number}")
-    click.echo(f"  Station: {data.station_definition}")
-    click.echo(f"  Outcome: {data.outcome}")
-    click.echo(f"  Phase: {data.test_phase or ''}")
-    rehearsal = read_rehearsal(data.run_id, data_dir=data_dir)
-    if rehearsal:
-        click.echo(f"  {rehearsal}")
-    click.echo(f"  Started: {format_ts(data.started_at, utc=utc_mode)}")
-    click.echo(f"  Ended:   {format_ts(data.ended_at, utc=utc_mode)}")
-    click.echo(f"  Steps: {len(data.step_names)}")
-    click.echo(f"  Measurements: {data.total_measurements} ({data.failed_measurements} failed)")
-
     # Step results from the daemon's steps view — the same per-step source
     # the UI and API use (StepsQuery). Resolving the run already goes through
     # the daemon (RunsQuery, via load_run_data above), so this adds no new
@@ -396,34 +390,50 @@ def show(
     # include_incomplete=True keeps collected-but-never-ran steps (ended_at
     # NULL) visible. step_path already carries the function identity, so no
     # separate file/function location suffix is shown.
-    if not env:
-        from testerkit.analysis.steps_query import StepsQuery
+    with StepsQuery(_data_dir=data_dir) as q:
+        steps = q.list_for_run(run_id, include_incomplete=True)
+        vectors = q.list_vectors_for_run(run_id, include_incomplete=True)
 
-        with StepsQuery(_data_dir=data_dir) as q:
-            steps = q.list_for_run(run_id, include_incomplete=True)
-            vectors = q.list_vectors_for_run(run_id, include_incomplete=True)
-        if steps:
-            click.echo("\nStep Results:")
-            if verbose and steps[0].file_path:
-                click.echo(f"  file: {steps[0].file_path}")
-            # The section (setup, main, cleanup) is shown only when the run has setup or
-            # cleanup steps, as the run page does.
-            with_sections = any(s.step_section in ("setup", "cleanup") for s in steps)
-            for s in steps:
-                section = f" [{s.step_section}]" if with_sections and s.step_section else ""
-                meas_info = f" ({s.measurement_count} measurements)" if s.measurement_count else ""
-                outcome = s.outcome or "never_ran"
-                # Default shows the concise step_name; -v shows the full
-                # step_path (container/function locator).
-                name = (s.step_path or s.step_name) if verbose else (s.step_name or s.step_path)
-                click.echo(
-                    f"  {(s.step_index or 0):>2}. {name or ''}{section}: {outcome}{meas_info}"
-                )
-                # The stated reason: an error's text, a skip reason, a fail message.
-                for text in (s.message or "").splitlines():
-                    click.echo(f"      {text}")
-                for line in observed_lines(s, steps, vectors):
-                    click.echo(f"      observed {line}")
+    click.echo(f"Test Run: {data.run_id}")
+    click.echo(f"  UUT Serial: {data.uut_serial_number}")
+    click.echo(f"  Station: {data.station_definition}")
+    click.echo(f"  Outcome: {data.outcome or 'running'}")
+    click.echo(f"  Phase: {data.test_phase or ''}")
+    if data.run_rehearsal and data.test_phase:
+        click.echo(f"  {rehearsal_line(data.test_phase)}")
+    click.echo(f"  Started: {format_ts(data.started_at, utc=utc_mode)}")
+    click.echo(f"  Ended:   {format_ts(data.ended_at, utc=utc_mode)}")
+    click.echo(f"  Steps: {len(last_attempts(steps))}")
+    click.echo(f"  Measurements: {data.total_measurements} ({data.failed_measurements} failed)")
+    inputs, outputs = ParquetBackend(data_dir=data_dir).get_run_values(data.run_id)
+    for label, values in (("Inputs", inputs), ("Outputs", outputs)):
+        if values:
+            click.echo(f"  {label}: {values_text(values)}")
+
+    if not env and steps:
+        click.echo("\nStep Results:")
+        if verbose and steps[0].file_path:
+            click.echo(f"  file: {steps[0].file_path}")
+        # The section (setup, main, cleanup) is shown only when the run has setup or
+        # cleanup steps, as the run page does.
+        with_sections = any(s.step_section in ("setup", "cleanup") for s in steps)
+        for s in steps:
+            section = f" [{s.step_section}]" if with_sections and s.step_section else ""
+            meas_info = f" ({s.measurement_count} measurements)" if s.measurement_count else ""
+            outcome = step_status(s, run_ended=bool(data.ended_at))
+            # Default shows the concise step_name; -v shows the full
+            # step_path (container/function locator).
+            name = (s.step_path or s.step_name) if verbose else (s.step_name or s.step_path)
+            click.echo(f"  {(s.step_index or 0):>2}. {name or ''}{section}: {outcome}{meas_info}")
+            # The stated reason: an error's text, a skip reason, a fail message.
+            for text in (s.message or "").splitlines():
+                click.echo(f"      {text}")
+            for line in observed_lines(s, steps, vectors):
+                click.echo(f"      observed {line}")
+            for vector in never_ran_vectors(s, steps, vectors):
+                at = conditions_text(vector.inputs)
+                where = f" at {at}" if at else ""
+                click.echo(f"      never_ran{where}: {vector.message or ''}")
 
     if data.measurements and not env:
         click.echo("\nMeasurements:")
@@ -440,7 +450,9 @@ def show(
                 m.get("limit_comparator"),
             )
             if limit:
-                line += f"  limit {limit}"
+                # ``measure`` keeps a limit for reference and judges nothing (Y124).
+                unjudged = " (not judged)" if outcome == Outcome.DONE else ""
+                line += f"  limit {limit}{unjudged}"
             if conditions := conditions_text(m.get("inputs") or {}):
                 line += f"  at {conditions}"
             click.echo(line)
@@ -564,8 +576,12 @@ def export(
     # taking an output directory); the base class has none, so pyright can't
     # verify the call statically.
     written: list[OutputFile] = []
-    sub = cls(Path(output_dir), on_output=written.append)  # type: ignore[call-arg]
-    replay_to_subscriber(sub, events)
+    try:
+        sub = cls(Path(output_dir), on_output=written.append)  # type: ignore[call-arg]
+        replay_to_subscriber(sub, events)
+    except (OSError, ValueError, *cls.write_errors) as e:
+        reason = " ".join(str(e).split()) or type(e).__name__
+        raise click.ClickException(f"{fmt} export failed: {reason}") from e
 
     for output in written:
         click.echo(f"Exported: {output.path}")

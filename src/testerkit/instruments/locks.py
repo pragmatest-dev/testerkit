@@ -17,7 +17,7 @@ import signal
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from types import FrameType
@@ -62,6 +62,7 @@ class ResourceMeta(BaseModel):
     role: str
     acquired_at: datetime
     site: str = ""
+    run_id: str = ""  # the holder's run; empty for a script
     connection: str = ""
     channel: str = ""
     # The lock key (``<resource_name>#ch#<n>``, ``#gate``, ``#all``). Old notes wrote
@@ -303,10 +304,38 @@ def _abandon(holder_key: tuple[str, int, UUID], lock: BaseFileLock, turn: BaseFi
     lock.release(force=True)
 
 
+# The run each session of this process has open, for the holder notes.
+_session_runs: dict[UUID, str] = {}
+
+
+def note_run(session_id: UUID, run_id: UUID | None) -> None:
+    """From here on the holder notes of *session_id* in this process name the run, also those
+    of the locks it took before the run had its id. ``None``: its run has no id yet, and an
+    earlier run's is forgotten."""
+    with _registry_lock:
+        if run_id is None:
+            _session_runs.pop(session_id, None)
+            return
+        _session_runs[session_id] = str(run_id)
+        for key, pid, session in _registry:
+            if session != session_id:
+                continue
+            note = lock_holder(key)
+            if note is not None and (note.pid, note.session_id) == (pid, session):
+                with suppress(OSError):
+                    named = note.model_copy(update={"run_id": str(run_id)})
+                    _holder_path(key).write_text(named.model_dump_json())
+
+
 def _write_holder(key: str, meta: ResourceMeta) -> None:
     """Write the holder note of *key*: since when the holder has it, not since it began waiting."""
+    run_id = meta.run_id
+    if not run_id and meta.pid == os.getpid():  # not a note written for a server's client
+        run_id = _session_runs.get(meta.session_id, "")
     try:
-        granted = meta.model_copy(update={"key": key, "acquired_at": datetime.now(UTC)})
+        granted = meta.model_copy(
+            update={"key": key, "acquired_at": datetime.now(UTC), "run_id": run_id}
+        )
         _holder_path(key).write_text(granted.model_dump_json())
     except OSError:
         pass
@@ -459,6 +488,7 @@ def describe_holder(meta: ResourceMeta) -> str:
     facts = [
         f"station {meta.station_definition}" if meta.station_definition else "",
         f"site {meta.site}" if meta.site else "",
+        f"run {meta.run_id}" if meta.run_id else "",
         f"connection '{meta.connection}'" if meta.connection else "",
         f"since {since}",
     ]

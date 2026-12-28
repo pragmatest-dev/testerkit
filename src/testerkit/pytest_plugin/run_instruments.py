@@ -34,6 +34,7 @@ from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.instruments.locks import ResourceMeta
 from testerkit.instruments.pool import InstrumentPool, served_roles
 from testerkit.instruments.route_manager import recover_switch_orphans
+from testerkit.instruments.visa_library import explain_connect_error
 from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureConnection, FixtureDefinition, SwitchRoute
@@ -55,6 +56,7 @@ from testerkit.pytest_plugin.helpers import (
     select_station,
 )
 from testerkit.pytest_plugin.markers import field_markers, mock_entries
+from testerkit.pytest_plugin.pytest_internals import testerkit_fixtures, user_asks_for
 from testerkit.pytest_plugin.sequence_cleanup import request_stop
 from testerkit.store import declaring_file
 
@@ -133,7 +135,7 @@ def item_roles(item: pytest.Item) -> set[str]:
 
 
 # The fixtures that reach every connection of the site (their routes and instruments).
-WIRING_FIXTURES = frozenset({"pins", "routes", "fixture_manager"})
+WIRING_FIXTURES = frozenset({"pins", "connections", "routes", "fixture_manager"})
 
 
 def site_connection_sets(
@@ -154,10 +156,12 @@ def item_connections(
     item: pytest.Item, fixture: FixtureDefinition | None, connections: dict[str, FixtureConnection]
 ) -> list[FixtureConnection]:
     """The connections *item* takes among a site's *connections*: all of them when it takes
-    ``pins``, ``routes`` or ``fixture_manager``, plus the ones its ``testerkit_connections``
-    marker names (a name the fixture does not have is reported by the resolver at the step)."""
+    ``pins``, ``connections``, ``routes`` or ``fixture_manager``, plus the ones its
+    ``testerkit_connections`` marker names (a name the fixture does not have is reported by
+    the resolver at the step), or, for a test that takes ``context``, the ones its step's
+    characteristics lead to."""
     taken: dict[str, FixtureConnection] = {}
-    if WIRING_FIXTURES & set(fixturenames(item)):
+    if testerkit_fixtures(item, WIRING_FIXTURES):
         taken.update(connections)
     marker = next(iter(field_markers(item, "testerkit_connections")), None)
     if marker is not None and fixture is not None:
@@ -167,6 +171,11 @@ def item_connections(
         except ConnectionResolutionError:
             named = []
         taken.update({connection.name: connection for connection in named})
+    elif fixture is not None and user_asks_for(item, "context"):
+        from testerkit.pytest_plugin.autouse import characteristic_connections  # cycle
+
+        flat = fixture.model_copy(update={"connections": connections, "sites": []})
+        taken.update({c.name: c for c in characteristic_connections(item, flat)})
     return list(taken.values())
 
 
@@ -201,7 +210,7 @@ def run_roles(
     roles: set[str] = set()
     for item in session.items:
         roles |= item_roles(item)
-        if "instruments" in fixturenames(item):
+        if testerkit_fixtures(item, ["instruments"]):
             roles |= set(station_roles)
         roles |= mock_roles(item)
         for mark in field_markers(item, "testerkit_connections"):
@@ -241,14 +250,15 @@ def _connect(
         file = role_file(config, role)
         raise (with_file(exc, file) if file is not None else exc) from exc
     except Exception as exc:
+        reason, fix = explain_connect_error(exc, _CONNECT_FIX)
         raise ConfigError(
             file=role_file(config, role),
             field=f"instruments.{role}",
             problem=(
                 f"instrument at {record.resource_name or 'no resource_name'} "
-                f"could not connect: {exc}"
+                f"could not connect: {reason}"
             ),
-            fix=_CONNECT_FIX,
+            fix=fix,
         ) from exc
 
 
@@ -285,7 +295,7 @@ def _refuse_mocked_role(config: pytest.Config, role: str, record: InstrumentReco
     """A role looked up by name is first seen here: a phase with rules does not run it mocked."""
     if not record.mocked:
         return
-    phase = phase_rules(config).rules_phase
+    phase = phase_rules(config).phase
     if not allows_stand_ins(phase):
         raise ConfigError(
             file=role_file(config, role),
@@ -349,6 +359,7 @@ def connect_before_step_one(session: pytest.Session) -> None:
             channel_store=get_channel_store(),
             mock_all=mocks_active(config),
             station_definition=station.id or "",
+            fixture=load_chosen_fixture(config),
             run_id=None,
             defer_reservation_events=True,
         )
@@ -391,7 +402,7 @@ def _judge_calibration(
             if not records[role].mocked and role not in served
         },
         requirement,
-        phase_rules(config).rules_phase,
+        phase_rules(config).phase,
     )
 
 

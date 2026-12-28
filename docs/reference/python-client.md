@@ -97,13 +97,13 @@ The run's id.
 
 For a `with` block that is one [step](../data/step-records.md). It gives a step builder.
 
-**An exception in the block is not saved as a result.** The step keeps the outcome of what it measured before, so it can be `passed`. If it measured nothing, the step has none, and a run without any outcome is shown as `RUNNING` by `testerkit runs`, even after `finish`. Call `step.fail()` or `run.abort()` when your program catches an error.
+**An exception that leaves the block is saved on the step,** with its text as the step's message: a failed `assert` makes the step `failed`, any other exception `errored`, and `KeyboardInterrupt` or `SystemExit` `terminated`. The same holds for a vector's block. The exception is then raised on to your program.
 
 ### `run.finish`
 
 `run.finish() → TestRun`
 
-Saves the run and returns it. Its outcome is the most severe of its steps.
+Saves the run and returns it. Its outcome is the most severe of its steps. A step or run in which nothing was judged is `done`.
 
 ### `run.abort`
 
@@ -117,13 +117,15 @@ Saves what was recorded, with the outcome `aborted` and your message. Steps and 
 
 `step.measure(name: str, value: float | int | None, *, unit: str | None = None, low: float | int | None = None, high: float | int | None = None, nominal: float | int | None = None, comparator: str = 'GELE', spec_ref: str | None = None) → Measurement`
 
-Saves a [measurement](../tests/measurements.md) and returns it. With `low` or `high` the value is judged, and with `nominal` if `comparator` is `EQ` or `NE`. **`nominal` alone passes every value.** Without a limit the outcome is `done`, or none if the value is `None`. A value outside the limit is saved as `failed` and raises nothing. `None` with a limit is `errored`.
+Saves a [measurement](../tests/measurements.md) and returns it. With `low` or `high` the value is judged, and with `nominal` if `comparator` is `EQ` or `NE`. Without a limit the outcome is `done`, or none if the value is `None`. A value outside the limit is saved as `failed` and raises nothing. `None` with a limit is `errored`.
 
 | Parameter | Meaning |
 |---|---|
 | `low`, `high`, `nominal` | the limit |
 | `comparator` | the rule for comparing; by default both ends are included. See [Comparators](../limits/comparators.md) |
 | `spec_ref` | the place in the specification, as text |
+
+**A limit that can't judge a value raises `ConfigError`,** and the reading is recorded as `errored`, without the limit. These are `nominal` alone, `EQ` or `NE` without `nominal` or with `low` or `high`, a one-sided comparator without its own end or with the other one, and any other comparator without `low`, `high` or `nominal`, the default `GELE` excepted.
 
 An unknown comparator raises `ValueError`: `'ZZ' is not a valid Comparator`.
 

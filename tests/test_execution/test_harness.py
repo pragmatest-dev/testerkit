@@ -1,5 +1,6 @@
 """Tests for TestHarness class."""
 
+from asyncio import CancelledError
 from contextvars import Context as Context_
 from typing import cast
 
@@ -8,6 +9,7 @@ import pytest
 from testerkit.data.event_log import EventLog
 from testerkit.data.models import Outcome, TestVector
 from testerkit.execution.harness import Context, TestHarness
+from testerkit.execution.step_timeout import StepTimeout
 from testerkit.execution.vectors import Vector
 from testerkit.models.test_config import Limit, RetryConfig
 
@@ -372,6 +374,139 @@ class TestHarnessStep:
         assert len(step.vectors) == 2  # both attempts recorded
         assert tv.outcome == Outcome.PASSED
         assert step.outcome == Outcome.PASSED
+
+
+@pytest.mark.parametrize("scoped", [True, False])
+@pytest.mark.parametrize(
+    ("second_reading", "expected"), [(3.3, Outcome.PASSED), (5.0, Outcome.FAILED)]
+)
+def test_the_last_attempt_of_a_vector_decides_the_step_and_the_run(
+    scoped, second_reading, expected
+):
+    def check():
+        from testerkit.execution.run_scope import RunScope
+
+        readings = iter([5.0, second_reading])
+        scope = RunScope("SN1", "bench", test_phase="development") if scoped else None
+        config = {
+            "vectors": [{"a": 1}],
+            "limits": {"v": {"low": 3.2, "high": 3.4}},
+            "retry": {"max_retries": 1},
+        }
+        harness = TestHarness(config, logger=scope)
+
+        step = harness.run_all(lambda vector: {"v": next(readings)}, step_name="rail")
+
+        assert [v.outcome for v in step.vectors] == [Outcome.FAILED, expected]
+        assert step.outcome == expected
+        if scope is not None:
+            assert scope.finalize().outcome == expected
+
+    Context_().run(check)  # this suite's run and step must not be current
+
+
+def _attempts(*readings):
+    """A test function that takes the next reading, or raises it, at each attempt."""
+    left = iter(readings)
+
+    def test_fn(vector):
+        reading = next(left)
+        if isinstance(reading, tuple):  # a reading, then an exception
+            yield "v", reading[0]
+            raise reading[1]
+        if isinstance(reading, BaseException):
+            raise reading
+        yield "v", reading
+
+    return test_fn
+
+
+@pytest.mark.parametrize("scoped", [True, False])
+@pytest.mark.parametrize(
+    ("loops", "readings", "harness_step"),
+    [
+        (1, (5.0, RuntimeError("meter")), False),
+        (2, (5.0, RuntimeError("meter"), 3.3), True),
+        (1, (5.0, (3.3, KeyboardInterrupt())), True),
+        (2, (5.0, 5.0, 3.3), True),
+    ],
+    ids=["step-not-the-harness's", "later-loop-after-error", "interrupted-retry", "two-loops"],
+)
+def test_a_retry_never_turns_a_failure_into_a_pass(scoped, loops, readings, harness_step):
+    def check():
+        from testerkit.execution._state import get_current_step, set_current_run_scope
+        from testerkit.execution.run_scope import RunScope
+
+        scope = RunScope("SN1", "bench", test_phase="development") if scoped else None
+        config = {
+            "vectors": [{"a": 1}],
+            "limits": {"v": {"low": 3.2, "high": 3.4}},
+            "retry": {"max_retries": 1},
+        }
+        harness = TestHarness(config, logger=scope)
+        test_fn = _attempts(*readings)
+        seen = []
+
+        def run_loops():
+            for _ in range(loops):
+                harness.run_with_retry(harness.vectors[0], test_fn)
+
+        def run():
+            if harness_step:
+                with harness.step() as step:
+                    seen.append(step)
+                    run_loops()
+            elif scope is not None:  # a step the run opened, not the harness
+                set_current_run_scope(scope)
+                scope.start_step("outer")
+                seen.append(get_current_step())
+                run_loops()
+                scope.end_step()
+                set_current_run_scope(None)
+            else:
+                run_loops()
+
+        if any(isinstance(r, tuple) for r in readings):
+            with pytest.raises(KeyboardInterrupt):
+                run()
+        else:
+            run()
+
+        broke = (Outcome.FAILED, Outcome.ERRORED, Outcome.TERMINATED)
+        for step in seen:
+            assert step.outcome in broke
+        if scope is not None:
+            assert scope.finalize().outcome in broke
+
+    Context_().run(check)
+
+
+@pytest.mark.parametrize(
+    ("error", "outcome"),
+    [
+        (KeyboardInterrupt(), Outcome.TERMINATED),
+        (SystemExit(1), Outcome.TERMINATED),
+        (StepTimeout("too slow"), Outcome.ERRORED),
+        (pytest.fail.Exception("smoke"), Outcome.ERRORED),
+        (CancelledError(), Outcome.ERRORED),
+    ],
+)
+def test_what_is_no_exception_still_marks_the_vector_it_stops(error, outcome):
+    def check():
+        from testerkit.execution.run_scope import RunScope
+
+        scope = RunScope("SN1", "bench", test_phase="development")
+        harness = TestHarness({"limits": {"v": {"low": 3.2, "high": 3.4}}}, logger=scope)
+
+        with pytest.raises(type(error)), harness.step() as step:
+            with harness.run_vector(harness.vectors[0]) as vector:
+                harness.measure("v", 3.3)
+                raise error
+
+        ended = (vector.outcome, step.outcome, scope.finalize().outcome)  # pyright: ignore[reportPossiblyUnboundVariable]
+        assert ended == (outcome,) * 3
+
+    Context_().run(check)
 
 
 class TestHarnessRunAll:

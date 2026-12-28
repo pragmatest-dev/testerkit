@@ -23,7 +23,7 @@ _PART = textwrap.dedent(
         unit: V
         pin: TP_VOUT
         bands:
-          - value: 3.3
+          - nominal: 3.3
     pins:
       TP_VOUT:
         designator: TP1

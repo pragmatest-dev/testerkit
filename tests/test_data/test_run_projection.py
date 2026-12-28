@@ -49,13 +49,13 @@ def test_projection_runs_over_measurement_grain_rows() -> None:
              'passed', NULL, TIMESTAMP '2026-01-01 00:00:00', TIMESTAMP '2026-01-01 00:01:00',
              'measurement', [], 'prod','part1','Part 1','A','ICT','op1','Op 1','proj1',
              'c','b','r','3.12','0.4','fp',
-             'idsrc','ssn','smf','smod','fsn','fmf','fmod','seq','prof'),
+             'idsrc','ssn','smf','smod','fsn','fmf','fmod','seq','prof', NULL),
             ('run1','f.parquet','sess1',0,'s',
              'SN1','PN1','A','LOT1','st1','St 1','host1',345,'Asia/Kathmandu','mach1','fix1',
              'passed', NULL, TIMESTAMP '2026-01-01 00:00:00', TIMESTAMP '2026-01-01 00:01:00',
              'step', [], 'prod','part1','Part 1','A','ICT','op1','Op 1','proj1',
              'c','b','r','3.12','0.4','fp',
-             'idsrc','ssn','smf','smod','fsn','fmf','fmod','seq','prof')
+             'idsrc','ssn','smf','smod','fsn','fmf','fmod','seq','prof', NULL)
         ) AS t(run_id, filename, session_id, site_index, site_name,
             uut_serial_number, uut_part_number, uut_revision, uut_lot_number,
             station_definition, station_name, station_hostname,
@@ -66,7 +66,8 @@ def test_projection_runs_over_measurement_grain_rows() -> None:
             git_commit, git_branch, git_remote,
             python_version, testerkit_version, env_fingerprint,
             uut_identity_source, station_serial_number, station_manufacturer, station_model,
-            fixture_serial_number, fixture_manufacturer, fixture_model, sequence_id, profile_id)
+            fixture_serial_number, fixture_manufacturer, fixture_model, sequence_id, profile_id,
+            run_rehearsal)
     """)
     rows = con.execute(
         f"SELECT *, {DURATION_S_EXPR} FROM ({runs_projection_select('src')})"

@@ -70,6 +70,15 @@ def get_git_info(cwd: Path | str | None = None) -> GitInfo:
     )
 
 
+def is_git_tracked(file: Path) -> bool:
+    """Whether git tracks *file*; ``False`` when git or the repository is not there."""
+    try:
+        listed = _run_git("ls-files", "--error-unmatch", "--", file.name, cwd=file.parent)
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        return False
+    return listed.returncode == 0
+
+
 def get_git_commit(cwd: Path | str | None = None) -> str | None:
     """Get current git commit hash with dirty flag.
 

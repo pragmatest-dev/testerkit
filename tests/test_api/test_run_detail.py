@@ -93,8 +93,7 @@ def client_with_run_factory():
     def make(test_run: TestRun):
         parquet_path = backend.save_test_run(test_run)
         # Canonical daemon needs to know about this parquet so the
-        # API's typed queries find it; ``TESTERKIT_SKIP_DAEMON_NOTIFY``
-        # blocks the auto-notify, so we trigger it directly.
+        # API's typed queries find it: saving only writes the file.
         notifier = RunStore()
         try:
             notifier.notify_new_run(parquet_path)

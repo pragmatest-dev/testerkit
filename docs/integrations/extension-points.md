@@ -50,11 +50,13 @@ LOADBOX: Found 1 instrument(s)
 
 For a [test fixture](../fixtures/fixtures.md) that can identify itself, for example with an ID chip, use the base class `FixtureDiscovery` in the same way. `testerkit fixture setup` asks those plugins, and `testerkit discover` doesn't.
 
-**A plugin that doesn't work gives no message.** If its package can't be imported, the plugin is missing from the scan. If `discover` or `get_info` raises an error, the scan says `No instruments found`. To see which plugins were loaded:
+**A plugin whose package can't be imported is left out without a message.** Name it, and the scan refuses the name and lists the ones it knows, so you see which plugins were loaded:
 
 ```bash
-python -c "from testerkit.instruments.discovery import list_protocols; print(list_protocols())"
+testerkit discover --protocol loadbox
 ```
+
+If the plugin's `discover` or `get_info` raises an error, the scan says `No instruments found`.
 
 ## Driver libraries
 

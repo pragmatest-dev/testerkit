@@ -6,10 +6,9 @@ from __future__ import annotations
 import ast
 import configparser
 import fnmatch
-import tomllib
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from testerkit.config_errors import ConfigError, with_file
 from testerkit.execution.profile_steps import (
@@ -24,7 +23,12 @@ from testerkit.execution.profile_steps import (
     unmatched_keys,
 )
 from testerkit.execution.sequence import CodeLayers, StepVectors, StepWarning, check_sequence
-from testerkit.execution.test_source import source_loader
+from testerkit.execution.test_source import (
+    PYTEST_CONFIG_FILES,
+    pytest_selects,
+    source_loader,
+    written_pytest_settings,
+)
 from testerkit.models.sequence import CodeStep, SequenceConfig, SequenceStep
 
 if TYPE_CHECKING:
@@ -34,15 +38,6 @@ if TYPE_CHECKING:
 # The one step each test is made into; its name is swapped for the test's in every answer.
 _STEP = "discovered_test"
 
-_CONFIG_FILES = (
-    "pytest.toml",
-    ".pytest.toml",
-    "pytest.ini",
-    ".pytest.ini",
-    "pyproject.toml",
-    "tox.ini",
-    "setup.cfg",
-)
 # The pytest settings that decide what a project's tests are, with the values under which
 # reading the tests gives what pytest finds: pytest's own, and those of `testerkit init`.
 _SAME = {
@@ -205,10 +200,10 @@ def _pytest_settings(
     read: the test *files* and their test *functions*. pytest's own reader of them is private,
     so their values are compared here."""
     found: list[str] = []
-    for file_name in _CONFIG_FILES:
+    for file_name in PYTEST_CONFIG_FILES:
         on_file(root / file_name)
         try:
-            settings = _written(root / file_name)
+            settings = written_pytest_settings(root / file_name)
         except (OSError, ValueError, configparser.Error):
             found.append(f"a file that cannot be read, {file_name}")
             continue
@@ -224,7 +219,7 @@ def _pytest_settings(
                 same = set(words) in _SAME[name] and (
                     name == "python_classes"
                     or all(
-                        any(_selects(pattern, read) for pattern in words)
+                        any(pytest_selects(pattern, read) for pattern in words)
                         for read in (
                             functions if name == "python_functions" else [f.name for f in files]
                         )
@@ -233,23 +228,6 @@ def _pytest_settings(
             if not same:
                 found.append(f"`{name}` in {file_name}")
     return found
-
-
-def _written(path: Path) -> dict[str, Any]:
-    """The pytest settings that the file at *path* writes, none for a missing file."""
-    if not path.is_file():
-        return {}
-    text = path.read_text(encoding="utf-8")
-    if path.suffix == ".toml":
-        data = tomllib.loads(text)
-        if path.name != "pyproject.toml":
-            return data.get("pytest", {})
-        table = data.get("tool", {}).get("pytest", {})
-        return {**table, **table.get("ini_options", {})}
-    ini = configparser.ConfigParser(interpolation=None, strict=False)
-    ini.read_string(text)
-    section = "tool:pytest" if path.name == "setup.cfg" else "pytest"
-    return dict(ini[section]) if ini.has_section(section) else {}
 
 
 def _holds_all(root: Path, testpaths: list[str], files: list[Path]) -> bool:
@@ -273,13 +251,6 @@ def _narrows(root: Path, word: str) -> bool:
         options = ("--config-file", "--rootdir", "--ignore", "--deselect", "--import-mode")
         return word.startswith(("-c", "-p", *options))
     return "/" in word or "::" in word or word.endswith(".py") or (root / word).exists()
-
-
-def _selects(pattern: str, name: str) -> bool:
-    """pytest's rule: a pattern with a glob character is a glob, any other is a prefix."""
-    if any(c in pattern for c in "*?["):
-        return fnmatch.fnmatch(name, pattern)
-    return name.startswith(pattern)
 
 
 def _skipped(folder: str) -> bool:

@@ -22,7 +22,7 @@ def test_output_voltage(psu, dmm, verify):
 
 `psu` and `dmm` are the instruments from the station file, and [`verify`](../tests/measurements.md) from TesterKit judges the reading. `"1"` is the channel. The reading is saved, but not where it was taken.
 
-**With real instruments, this powers the board.** Check that 5 V and 0.5 A suit yours. The driver in the example is a placeholder whose methods take no channel. In your own, write `def measure_dc_voltage(self, channel)`.
+**With real instruments, this powers the board.** Check that 5 V and 0.5 A suit yours. The driver in the example is a placeholder. In your own, a method that reads a channel takes it as an argument named `channel`.
 
 ## Step characteristics
 
@@ -49,15 +49,15 @@ Measure in a loop over the step's connections:
 import time
 
 
-def test_output_voltage(psu, dmm, context, verify):
+def test_output_voltage(psu, context, verify):
     try:
         psu.set_voltage(5.0)
         psu.set_current_limit(0.5)
         psu.enable_output()
         time.sleep(0.5)  # until your rail has settled
         for connection in context.connections:
-            channel = connection.instrument_channel
-            verify("v_rail", dmm.measure_dc_voltage(channel))
+            reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
+            verify("v_rail", reading)
     finally:
         psu.disable_output()
 ```
@@ -66,15 +66,13 @@ Run it with `pytest --sequence output`. The example's `testerkit.yaml` names the
 
 The measurement now has `uut_pin` `TP_VOUT`, `fixture_connection` `vout_measure`, `instrument_role` `dmm` and `instrument_channel` `1`. `testerkit show <run id> -f json` writes a file that contains them.
 
-**The loop doesn't select a channel.** Always pass `connection.instrument_channel` to the driver, or the test can measure at another pin than the one that is saved. If the wire goes through a switch, [close the route](routes.md#automatic-switching) in the loop.
+`connection.instrument` is the multimeter wired there. **Pass it `connection.instrument_channel`.** TesterKit never fills the channel in, and a call without it can measure at another pin than the one that is saved. TesterKit [warns when it can see that](connections.md#connection-lookup). A [route](routes.md) through a switch closes when `connection.instrument` is first used.
 
-A step with connections has to use them. The first version of the test, run in this step, is saved as `errored`:
+A step that lists characteristics or connections is expected to use them. The first version of the test, run in this step, passes with a warning (the path is shortened):
 
 ```text
-AssertionError: Test sequences/output.yaml::output_voltage declared connections but did not iterate ctx.connections. Declared connections must be consumed by the test body.
+ConfigWarning: sequences/output.yaml::output_voltage: The step lists characteristics: [rail_3v3], but the test used none of their connections.
 ```
-
-"Iterate `ctx.connections`" is the loop over `context.connections`.
 
 ### Several characteristics
 
@@ -82,11 +80,11 @@ If a step has characteristics at different pins, give each its own loop. Here th
 
 ```python
 # tests/test_board.py
-def test_board(context, dmm, psu, verify):
+def test_board(context, verify):
     for connection in context.connections.for_characteristic("rail_3v3"):
-        verify("v_rail", dmm.measure_dc_voltage(connection.instrument_channel))
+        verify("v_rail", connection.instrument.measure_dc_voltage(connection.instrument_channel))
     for connection in context.connections.for_characteristic("idle_current"):
-        verify("i_idle", psu.measure_current(connection.instrument_channel))
+        verify("i_idle", connection.instrument.measure_current(connection.instrument_channel))
 ```
 
 In one common loop, the current would also be checked at the output pin. TesterKit stops the test there:
@@ -96,9 +94,9 @@ ConfigError: i_idle: characteristic 'idle_current' is on pin TP_VIN, but connect
   Fix: loop over `context.connections.for_characteristic('idle_current')`, or keep the limits of other characteristics off this step. A loop left by `break` keeps its connection active: take the check inside its own loop
 ```
 
-## Pin lookup
+## Lookup by pin or name
 
-To use one pin directly, take `pins` as an argument. The board already has power:
+To measure at one pin, take `pins` as an argument. `pins["TP_VOUT"]` is the connection at that pin. The board already has power:
 
 ```python
 # tests/test_pins.py
@@ -106,15 +104,27 @@ LIMIT = {"low": 3.2, "high": 3.4, "unit": "V"}
 
 
 def test_output_voltage(pins, verify):
-    channel = pins.channel("TP_VOUT")
-    verify("v_rail", pins["TP_VOUT"].measure_dc_voltage(channel), limit=LIMIT)
+    vout = pins["TP_VOUT"]
+    reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
+    verify("v_rail", reading, limit=LIMIT, connection=vout)
 ```
 
-**A measurement taken this way is saved without the pin.** Don't give it the name of a characteristic: see [Pins in results](connections.md#pins-in-results). A pin with no connection is an error:
+`connection=vout` saves the reading with the pin, instrument and channel. Without it, the reading is saved without them. A pin with no connection is an error:
 
 ```text
 KeyError: "No fixture connection for UUT pin 'TP_OUT'"
 ```
+
+For a pin with two instruments, such as a load and a meter, `pins` lists both connections in an error. Look one up by its name with the argument `connections`:
+
+```python
+def test_output_voltage(connections, verify):
+    vout = connections["vout_measure"]
+    reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
+    verify("v_rail", reading, limit=LIMIT, connection=vout)
+```
+
+A name works without listing it in the step. A name the fixture doesn't have is an error that lists the ones it has.
 
 ## Empty loop
 
@@ -129,12 +139,12 @@ If no fixture was chosen for the run, the message is:
 
 ```text
 ConfigError: fixture: this test iterates `context.connections` for rail_3v3 but no fixture is selected
-  Fix: pass --fixture <id> or set default_fixture in testerkit.yaml, or have the test take the `pins` fixture so the fixture that fits is chosen
+  Fix: pass --fixture <id> or set default_fixture in testerkit.yaml, or have the test take the `pins` or `connections` fixture so the fixture that fits is chosen
 ```
 
-"The `pins` fixture" is the argument `pins`. "The fixture that fits" is the test fixture.
+"The `pins` or `connections` fixture" is the argument `pins` or `connections`. "The fixture that fits" is the test fixture.
 
-A step without characteristics, connections or a limit from the part has no connections at all. `context.connections` is then `None`, and Python reports `'NoneType' object is not iterable`.
+A step without characteristics, connections or a limit from the part has nothing to loop over, so a loop in it is the same kind of error.
 
 ## Related pages
 

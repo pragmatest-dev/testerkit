@@ -18,6 +18,7 @@ import io
 import math
 import random
 import statistics
+import sys
 import time
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
@@ -31,12 +32,14 @@ from testerkit.analysis.runs_query import RunRow, RunsQuery
 from testerkit.api.schemas import load_run_view
 from testerkit.data._json_numbers import SPELLED, Number, plain_json
 from testerkit.data._sql_helpers import sql_escape
+from testerkit.data.backends._row_helpers import int_value
 from testerkit.data.measurement_text import conditions_text, limit_text, number_text
 from testerkit.data.read_models import (
     InputSetValuesRequest,
     MeasurementIdentity,
     MeasurementRow,
 )
+from testerkit.data.run_counts import counts_sql
 from testerkit.data.run_ids import short_run_id
 
 _EVERY_DAY = date(1970, 1, 1)
@@ -154,7 +157,8 @@ class RunHistory(BaseModel):
     """The evidence for a run's readings. ``message`` says why there is none. ``never_changed``
     holds what every reading's own ``never_changed`` would repeat.
 
-    ``overview`` is CSV, oldest first: one line per run of the part in this test phase and one
+    ``overview`` is CSV, oldest first: one line per run of the part in this test phase
+    (other rehearsals left out) and one
     column per check this run made, a check being a measurement at one set of conditions. A
     value that failed ends in ``F``. ``overview_checks_left_out`` counts the checks there was no
     room for: those where this run is closest to the other units.
@@ -214,7 +218,9 @@ def _groups(values: Sequence[Recorded | None]) -> list[Recorded | None]:
     high; anything else as it is."""
     values = [None if type(v) is float and not math.isfinite(v) else v for v in values]
     known = [v for v in values if v is not None]
-    if len(set(known)) <= 3 or any(isinstance(v, str | bool) for v in known):
+    if len(set(known)) <= 3 or any(
+        isinstance(v, str | bool) or abs(v) > sys.float_info.max for v in known
+    ):
         return values
     low, high = statistics.quantiles([float(v) for v in known], n=3)
     return [
@@ -547,6 +553,7 @@ class _InputEntry(BaseModel):
 
     name: str
     unit: str | None = None
+    value_type: str | None = None
     value_int: int | None = None
     value_double: float | None = None
     value_bool: bool | None = None
@@ -561,6 +568,8 @@ _INPUT_SET = TypeAdapter(list[_InputEntry])
 def _input_set_values(input_set: str) -> dict[str, object]:
     values: dict[str, object] = {}
     for entry in _INPUT_SET.validate_json(input_set):
+        if entry.value_type == "scalar:int":
+            entry.value_int = int_value(entry.value_int, entry.value_text)
         value = next(
             (
                 v
@@ -605,8 +614,8 @@ def _readings_of(
     query: MeasurementsQuery, identity: MeasurementIdentity, run: RunRow
 ) -> list[ConditionedReading]:
     """Every finalized final-attempt reading of ``identity`` on the run's part and test
-    phase, at every condition. The input-set values call is per input set, so the set a row
-    came back for is the set it was taken at."""
+    phase, at every condition. Rehearsals are left out, except ``run`` itself. The input-set
+    values call is per input set, so the set a row came back for is the set it was taken at."""
     readings: list[ConditionedReading] = []
     for input_set in query.input_sets(identity):
         rows = query.input_set_values(
@@ -616,7 +625,8 @@ def _readings_of(
                 since=_EVERY_DAY,
                 uut_part_number=run.uut_part_number,
                 test_phase=[run.test_phase] if run.test_phase else None,
-            )
+            ),
+            with_run_id=run.run_id,
         )
         conditions = input_set_conditions(input_set.input_set)
         readings.extend(
@@ -679,10 +689,11 @@ def _check_names(checks: dict[_Check, dict[str, Any]]) -> dict[_Check, str]:
 
 
 def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
-    """The run's checks beside the same checks of the part's other runs, and how many checks
-    there was no room for. Empty when the run made only one."""
+    """The run's checks beside the same checks of the part's other runs, other rehearsals left
+    out, and how many checks there was no room for. Empty when the run made only one."""
     same = [f"uut_part_number = '{sql_escape(run.uut_part_number or '')}'"]
     same.append(f"test_phase = '{sql_escape(run.test_phase)}'" if run.test_phase else "true")
+    same.append(f"({counts_sql(None)} OR run_id = '{sql_escape(run.run_id or '')}')")
     history = query._query_dicts(
         "SELECT run_id, started_at, station_utc_offset_minutes, uut_serial_number, "
         "uut_lot_number, station_definition, fixture_serial_number FROM runs "
@@ -766,6 +777,8 @@ def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
 def _entry_value(entry: dict[str, Any]) -> Recorded | None:
     """The plain value of an ``inputs`` / ``outputs`` row; ``None`` for a stored file, a
     waveform or a structure."""
+    if entry["value_type"] == "scalar:int":
+        return int_value(entry["value_int"], entry["value_text"])
     for name in ("value_int", "value_double", "value_bool", "value_text"):
         value = entry[name]
         if value is not None:
@@ -833,7 +846,7 @@ def _add_recorded(
     observed: dict[tuple[Any, ...], dict[str, Recorded]] = {}
     for entry in runs._query_dicts(
         "SELECT run_id, step_path, step_retry, vector_index, vector_outer_index, "
-        "vector_retry, name, value_int, value_double, value_bool, value_text "
+        "vector_retry, name, value_type, value_int, value_double, value_bool, value_text "
         f"FROM outputs WHERE run_id IN ({ids}) ORDER BY name"
     ):
         value = _entry_value(entry)

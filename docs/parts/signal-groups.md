@@ -51,7 +51,7 @@ characteristics:
     unit: V
     signal_group: sensor_bus
     bands:
-      - value: 3.3
+      - nominal: 3.3
         accuracy: {pct_reading: 2}
 ```
 
@@ -75,7 +75,7 @@ bus_level:
   signal_group: sensor_bus
   pins: [SDA, SCL]
   bands:
-    - value: 3.3
+    - nominal: 3.3
       accuracy: {pct_reading: 2}
 ```
 

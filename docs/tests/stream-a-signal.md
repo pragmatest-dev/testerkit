@@ -106,7 +106,7 @@ channels:
   writer_flush_interval: 0.2    # seconds
 ```
 
-Only the `channels` lines are new. The disk is then written to more often. **They apply to scripts only:** a `pytest` run keeps the groups of 100 samples or one second.
+Only the `channels` lines are new. The disk is then written to more often. They apply to tests and to scripts that connect to a station.
 
 ## Related pages
 

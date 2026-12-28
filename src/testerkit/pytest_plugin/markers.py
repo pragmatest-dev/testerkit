@@ -24,7 +24,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
-from testerkit.models.test_config import MockEntry, TestEntry
+from testerkit.models.test_config import MeasurementLimitConfig, MockEntry, TestEntry
 
 TESTERKIT_MARKER_NAMES: tuple[str, ...] = (
     "testerkit_limits",
@@ -105,6 +105,16 @@ def apply_entry_markers(item: pytest.Item, entry: TestEntry) -> None:
 # The markers a profile's ``steps:`` entry gives a plain test, by name, for each field it
 # replaces: the test's own, its class's and its module's markers of that name no longer apply.
 REPLACED_MARKS: pytest.StashKey[dict[str, list[pytest.Mark]]] = pytest.StashKey()
+
+
+# The measurement names a sequence or profile states a limit (or ``null``) for on this item. The
+# limit markers merge every layer; this says which names a file states, so a file's limit
+# replaces the one in a ``verify`` call.
+FILE_LIMITS: pytest.StashKey[frozenset[str]] = pytest.StashKey()
+
+# By name, what each file layer states for a limit of this item, the replaced ones too. A merged
+# marker holds the last one only, and the units of them all count.
+FILE_LAYERS: pytest.StashKey[dict[str, list[MeasurementLimitConfig | None]]] = pytest.StashKey()
 
 
 def replace_code_markers(item: pytest.Item, entry: TestEntry, fields: list[str]) -> None:

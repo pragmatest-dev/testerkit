@@ -16,7 +16,7 @@ rail_3v3:
   unit: V
   pin: TP_VOUT
   bands:
-    - value: 3.3
+    - nominal: 3.3
 ```
 
 A step of the [sequence](../sequences/sequences.md) links its limit to it:
@@ -45,24 +45,22 @@ Measurements:
   v_rail: 3.31 V [passed]  limit 3.234 to 3.366
 ```
 
-With `value: 3.35` in the part, the same step has the limit 3.283 to 3.417 V. The unit also comes from the part. With a tolerance, a unit in the limit replaces it; with `characteristic` alone, a unit in the limit is ignored.
+With `nominal: 3.35` in the part, the same step has the limit 3.283 to 3.417 V. The unit also comes from the part. A `unit` in the limit says what its `tolerance_abs` or `guardband_abs` is in, and must differ from the part's only in the prefix. Beside `characteristic` alone, or with only `tolerance_pct`, it is refused.
 
-What the limit states decides how the value is used:
+What the limit states decides which values of the band are used:
 
 | Limit | Accepts |
 |---|---|
-| `characteristic` with a tolerance | the part's value ± the tolerance |
-| `characteristic` alone | the part's value ± the `accuracy` in the part |
-| `characteristic` with `low` or `high` | what `low` and `high` say; the part's value isn't used |
-| `characteristic` with `nominal` and a tolerance | `nominal` ± the tolerance; the part's value isn't used |
+| `characteristic` with a tolerance | the part's `nominal` ± the tolerance |
+| `characteristic` alone | the part's `low` and `high`, or its `nominal` ± its `accuracy` |
+| `characteristic` with `low` or `high` | what `low` and `high` say; the part's values aren't used |
+| `characteristic` with `nominal` and a tolerance | `nominal` ± the tolerance; the part's values aren't used |
 
-`accuracy` stands beside `value`, in the same entry of `bands`. With `{value: 3.3, accuracy: {absolute: 0.05}}` in the part, `characteristic` alone accepts 3.25 to 3.35 V. For a percentage of the value, write `{pct_reading: 2}`. **With `characteristic` alone and no `accuracy` in the part, only the exact value passes:**
+A [band](../parts/characteristics.md#bands) states `low` and `high`, or `nominal` with `accuracy`. With `{nominal: 3.3, accuracy: {absolute: 0.05}}` or `{low: 3.25, high: 3.35}` in the part, `characteristic` alone accepts 3.25 to 3.35 V. For a percentage of the nominal value, write `{pct_reading: 2}`.
 
-```text
-v_rail = 3.31 V fails limit 3.3 ≤ v_rail ≤ 3.3 V
-```
+**With `characteristic` alone, a band with only `typical`, or with `nominal` and no `accuracy`, judges nothing.** The reading is treated as one with [no limit](limits.md#unjudged-readings).
 
-With `low`, `high` or `nominal`, the unit isn't taken from the part either. State it in the limit.
+With `low`, `high` or `nominal`, the unit still comes from the part, unless the limit states one.
 
 A reading with the same name as a characteristic, such as `verify("rail_3v3", ...)`, gets the limit of the second row when no other place has a limit for it.
 
@@ -90,11 +88,13 @@ With a one-sided [comparator](comparators.md), the limit uses the matching end:
 | `{characteristic: rail_3v3, tolerance_pct: 2, comparator: LE}` | up to 3.366 V |
 | `{characteristic: rail_3v3, tolerance_pct: 2, comparator: GE}` | from 3.234 V |
 
+Without a tolerance, `LE` uses the band's `high` and `GE` its `low`. The step is errored when the band states one end and not the one the comparator needs, and when it states only `nominal` and the comparator is `LE`, `LT`, `GE`, `GT`, `EQ` or `NE`.
+
 ## Fixture requirement
 
 A [fixture](../fixtures/fixtures.md) file describes how the part's pins are wired to the instruments. **A spec limit doesn't need one.** The example has none, and its readings are saved without a pin.
 
-If you select a fixture that wires the characteristic's pin, a test that only calls `verify` is errored after its reading. It has to [loop over the connections](../fixtures/use-connections.md).
+A fixture that wires the characteristic's pin changes nothing for a test that only calls `verify`. To save the pin with the reading, [loop over the connections](../fixtures/use-connections.md) or name the connection with `connection=`.
 
 ## Related pages
 

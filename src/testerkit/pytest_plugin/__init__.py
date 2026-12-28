@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import dis
 import os
+import sys
 from collections.abc import Callable, Collection, Generator, Iterator, Mapping
+from types import FrameType
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -60,7 +63,7 @@ from testerkit.models.run_config import RunConfigManifest
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.parts.context import PartContext
-from testerkit.prompts import NO_AUTO_ANSWER, record_answer
+from testerkit.prompts import NO_AUTO_ANSWER, PromptUnavailableError, record_answer
 from testerkit.prompts import ask as ask_prompt
 from testerkit.prompts.core import resolve_auto_answer
 from testerkit.pytest_plugin.autouse import (
@@ -79,13 +82,13 @@ from testerkit.pytest_plugin.helpers import (
     RUN_RECORDS_KEY,
     SESSION_ID_KEY,
     SESSION_SCOPE_KEY,
-    STEP_PARAMS,
     STEP_PINNED,
     UNIT_DRIVER_KEY,
     UNIT_IDENTITY_KEY,
+    VALUE_SOURCES_KEY,
     UnitIdentity,
     current_test_phase,
-    item_vector_params,
+    item_conditions,
     markers_by_precedence,
     phase_rules,
     resolve_answers,
@@ -128,6 +131,8 @@ from testerkit.pytest_plugin.hooks import (
     pytest_configure,
     pytest_configure_node,
     pytest_enter_pdb,
+    pytest_exception_interact,
+    pytest_fixture_setup,
     pytest_generate_tests,
     pytest_hide_replaced_parametrize,
     pytest_internalerror,
@@ -179,6 +184,8 @@ __all__ = [
     "pytest_configure",
     "pytest_configure_node",
     "pytest_enter_pdb",
+    "pytest_exception_interact",
+    "pytest_fixture_setup",
     "pytest_generate_tests",
     "pytest_hide_replaced_parametrize",
     "pytest_internalerror",
@@ -236,6 +243,7 @@ def _build_run_metadata(config: pytest.Config, get: Callable[[str], Any]) -> dic
     return build_run_metadata(
         uut_reported=identity.reported,
         uut_serial_entered=identity.serial_entered,
+        value_sources=config.stash.get(VALUE_SOURCES_KEY, {}),
         uut_serial=config.getoption("--uut-serial"),
         uut_part_number=config.getoption("--uut-part-number"),
         uut_revision=config.getoption("--uut-revision"),
@@ -250,6 +258,7 @@ def _build_run_metadata(config: pytest.Config, get: Callable[[str], Any]) -> dic
         project_dir=config.rootpath,
         data_dir=config.getoption("--data-dir"),
         test_phase=test_phase,
+        run_rehearsal=phase_rules(config).run_rehearsal or None,
         sequence_id=_resolve_sequence_id(config),
         profile_name=get_active_profile_name(),
         session_inputs=dict(get_session_inputs()),
@@ -322,6 +331,7 @@ def _emit_run_start_events(run_scope: RunScope, connected: Collection[str] = ())
             fixture_manufacturer=run_scope.test_run.fixture_manufacturer,
             fixture_model=run_scope.test_run.fixture_model,
             test_phase=run_scope.test_run.test_phase,
+            run_rehearsal=run_scope.test_run.run_rehearsal,
             sequence_id=run_scope.test_run.sequence_id,
             profile_id=get_active_profile_name(),
             project_name=run_scope.test_run.project_name,
@@ -371,7 +381,8 @@ def _run_scope(request) -> Generator[RunScope, None, None]:
     run_scope = request.session.stash.get(_RUN_SCOPE_KEY, None)
     if run_scope is None:
         run_scope = _open_run(
-            request.session, lambda name: _safe_get_session_fixture(request, name)
+            request.session,
+            lambda name: _safe_get_session_fixture(request, f"_testerkit_{name}"),
         )
     record_unrecorded_steps(request.session, run_scope)
     try:
@@ -557,8 +568,12 @@ def run_context() -> None:
     )
 
 
+# A project may name a fixture of its own after any of these public ones, and pytest then gives
+# tests the project's. So TesterKit's own fixtures and lookups use only the ``_testerkit_`` ones.
+
+
 @pytest.fixture(scope="session")
-def part(request) -> PartDefinition | None:
+def part(_testerkit_part) -> PartDefinition | None:
     """The active :class:`PartDefinition` definition for spec-driven testing.
 
     The part is chosen once per session at startup (the session header shows
@@ -582,7 +597,12 @@ def part(request) -> PartDefinition | None:
     Returns:
         :class:`PartDefinition`, or ``None`` if no part YAML is loaded.
     """
-    return _part_for(request.config, request.getfixturevalue("fixture_config"))
+    return _testerkit_part
+
+
+@pytest.fixture(scope="session")
+def _testerkit_part(request, _testerkit_fixture_config) -> PartDefinition | None:
+    return _part_for(request.config, _testerkit_fixture_config)
 
 
 def _part_for(
@@ -600,17 +620,22 @@ def _part_for(
 
 
 @pytest.fixture(scope="session")
-def mock_instruments(request) -> bool:
+def mock_instruments(_testerkit_mock_instruments) -> bool:
     """Return whether to use mock instruments instead of real hardware.
 
     A run with mocks on starts only in ``development``; ``--test-phase development`` runs a
     profile of another phase with them.
     """
+    return _testerkit_mock_instruments
+
+
+@pytest.fixture(scope="session")
+def _testerkit_mock_instruments(request) -> bool:
     return _mocks_active(request.config)
 
 
 @pytest.fixture(scope="session")
-def station_config(request) -> StationDefinition | None:
+def station_config(_testerkit_station_config) -> StationDefinition | None:
     """Load station configuration resolved from ``--station``.
 
     Also publishes the result to the active-station ContextVar so
@@ -620,6 +645,11 @@ def station_config(request) -> StationDefinition | None:
     Returns:
         StationDefinition model, or None if not specified.
     """
+    return _testerkit_station_config
+
+
+@pytest.fixture(scope="session")
+def _testerkit_station_config(request) -> StationDefinition | None:
     return _station_config_for(request.config)
 
 
@@ -633,7 +663,7 @@ def _station_config_for(pytest_config: pytest.Config) -> StationDefinition | Non
 
 
 @pytest.fixture(scope="session")
-def fixture_config(request) -> FixtureDefinition | None:
+def fixture_config(_testerkit_fixture_config) -> FixtureDefinition | None:
     """Load fixture configuration resolved from ``--fixture``.
 
     Flattens ``sites[site_index]`` into a flat ``connections`` dict
@@ -649,6 +679,11 @@ def fixture_config(request) -> FixtureDefinition | None:
     Returns:
         FixtureDefinition instance, or None if not specified.
     """
+    return _testerkit_fixture_config
+
+
+@pytest.fixture(scope="session")
+def _testerkit_fixture_config(request) -> FixtureDefinition | None:
     return _fixture_config_for(request.config)
 
 
@@ -682,7 +717,7 @@ class StationError(Exception):
 
 
 @pytest.fixture(scope="session")
-def instrument_records(request, station_config, mock_instruments) -> dict[str, InstrumentRecord]:
+def instrument_records(_testerkit_instrument_records) -> dict[str, InstrumentRecord]:
     """Load and resolve instrument records from configuration.
 
     This fixture loads instrument files and station config, resolving
@@ -692,7 +727,16 @@ def instrument_records(request, station_config, mock_instruments) -> dict[str, I
     Returns:
         Dict mapping role name to InstrumentRecord
     """
-    return _instrument_records_for(request.config, station_config, mock_instruments)
+    return _testerkit_instrument_records
+
+
+@pytest.fixture(scope="session")
+def _testerkit_instrument_records(
+    request, _testerkit_station_config, _testerkit_mock_instruments
+) -> dict[str, InstrumentRecord]:
+    return _instrument_records_for(
+        request.config, _testerkit_station_config, _testerkit_mock_instruments
+    )
 
 
 def _instrument_records_for(
@@ -706,7 +750,7 @@ def _instrument_records_for(
 
 
 @pytest.fixture(scope="session")
-def instruments(request, station_config, _run_instruments) -> dict[str, Any]:
+def instruments(request, _testerkit_station_config, _run_instruments) -> dict[str, Any]:
     """The instruments this run uses, by role.
 
     Every role the selected tests take as arguments, or their sequence steps name, is connected
@@ -723,7 +767,7 @@ def instruments(request, station_config, _run_instruments) -> dict[str, Any]:
 
 
 @pytest.fixture
-def instrument(request, instrument_records) -> InstrumentAccessor:
+def instrument(request, _testerkit_instrument_records) -> InstrumentAccessor:
     """Accessor for instruments by role with grouping support.
 
     Usage:
@@ -733,7 +777,7 @@ def instrument(request, instrument_records) -> InstrumentAccessor:
         def test_all_dmms(instrument):
             dmms = instrument.by_type("pymeasure.instruments.keithley.Keithley2000")
     """
-    return InstrumentAccessor(RunRoles(request.config), instrument_records)
+    return InstrumentAccessor(RunRoles(request.config), _testerkit_instrument_records)
 
 
 @pytest.fixture(scope="session")
@@ -757,7 +801,7 @@ def uut(request) -> Any:
 @pytest.fixture(scope="session")
 def _route_manager(
     request,
-    fixture_config,
+    _testerkit_fixture_config,
     _run_scope,
 ) -> Generator[RouteManager | None, None, None]:
     """Session-scoped route manager for switched signal routing.
@@ -766,6 +810,7 @@ def _route_manager(
     session duration. Yields None if no routes are configured. A switch the site reaches
     through the instrument server takes no file keys; the server protects it.
     """
+    fixture_config = _testerkit_fixture_config
     pool = get_instrument_pool()
     if not fixture_config or pool is None:
         yield None
@@ -829,30 +874,29 @@ def routes(request) -> Generator[RouteManager | None, None, None]:
 
 
 @pytest.fixture(scope="session")
-def pins(request, fixture_config, _route_manager) -> PinAccessor:
-    """UUT-centric pin accessor for tests.
+def pins(request, _testerkit_fixture_config, _route_manager) -> PinAccessor:
+    """The connections of UUT pins.
 
-    Resolves UUT pin names to instrument instances. When fixture points
-    have switch routes, instruments are wrapped in RoutedProxy for
-    transparent route activation on first use.
+    ``pins["VOUT"]`` is the connection at that pin, with its ``instrument`` and
+    ``instrument_channel``. A switch route closes at the instrument's first use.
 
-        def test_output(pins):
-            pins["VIN"].set_voltage(5.0)
-            pins["VIN"].enable_output()
-            assert pins["VOUT"].measure_voltage() > 3.0
+        def test_output(pins, verify):
+            vout = pins["VOUT"]
+            reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
+            verify("v_out", reading, connection=vout)
 
     Raises:
         pytest.UsageError: If no fixture config or instruments available.
     """
     roles = RunRoles(request.config)
-    _require_fixture_and_instruments(fixture_config, roles, "pins")
+    _require_fixture_and_instruments(_testerkit_fixture_config, roles, "pins")
 
-    manager = FixtureManager(fixture_config, roles, route_manager=_route_manager)
+    manager = FixtureManager(_testerkit_fixture_config, roles, route_manager=_route_manager)
     return PinAccessor(manager)
 
 
 @pytest.fixture(scope="session")
-def fixture_manager(request, fixture_config, _route_manager) -> FixtureManager:
+def fixture_manager(request, _testerkit_fixture_config, _route_manager) -> FixtureManager:
     """Fixture manager for advanced pin/net routing.
 
     Provides direct access to the FixtureManager for tests that need
@@ -866,8 +910,8 @@ def fixture_manager(request, fixture_config, _route_manager) -> FixtureManager:
         pytest.UsageError: If no fixture config or instruments available.
     """
     roles = RunRoles(request.config)
-    _require_fixture_and_instruments(fixture_config, roles, "fixture_manager")
-    return FixtureManager(fixture_config, roles, route_manager=_route_manager)
+    _require_fixture_and_instruments(_testerkit_fixture_config, roles, "fixture_manager")
+    return FixtureManager(_testerkit_fixture_config, roles, route_manager=_route_manager)
 
 
 # Late import — Vector is used by the ``vectors`` fixture below.
@@ -875,7 +919,7 @@ from testerkit.execution.vectors import Vector  # noqa: E402
 
 
 @pytest.fixture(scope="session")
-def context(_run_scope: RunScope | None) -> Context:
+def context(_testerkit_context: Context) -> Context:
     """The one context, usable at every level: a session fixture, a conftest or a test.
 
     ``context.configure`` / ``context.observe`` write the record you are in: the run record
@@ -883,6 +927,11 @@ def context(_run_scope: RunScope | None) -> Context:
     record from anywhere. This is a view onto whichever context is current when it is used
     (see ``_test_context`` for the per-test one).
     """
+    return _testerkit_context
+
+
+@pytest.fixture(scope="session")
+def _testerkit_context(_run_scope: RunScope | None) -> Context:
     if _run_scope is None:
         return _ScopedContext(Context())
     return _ScopedContext(
@@ -933,7 +982,7 @@ def _test_context(_run_scope: RunScope | None) -> Generator[Context, None, None]
 
 
 @pytest.fixture
-def stream(context: Context) -> Callable[..., str]:
+def stream(_testerkit_context: Context) -> Callable[..., str]:
     """Callable fixture: ``stream(name, sample[, namespace=, unit=])`` — append a sample.
 
     The third sibling test-author intent verb (alongside ``observe`` /
@@ -956,12 +1005,12 @@ def stream(context: Context) -> Callable[..., str]:
                 stream("iv_curve.i", dmm.read_current())
     """
 
-    return context.stream
+    return _testerkit_context.stream
 
 
 @pytest.fixture
-def observe(context: Context) -> Callable[..., None]:
-    """Callable fixture: ``observe(name, value[, namespace=, unit=])`` — stash in vector.
+def observe(_testerkit_context: Context) -> Callable[..., None]:
+    """Callable fixture: ``observe(name, value[, namespace=, unit=, level=])`` — stash in vector.
 
     Per §3 of the design doc, ``observe`` is one of three sibling
     test-author verbs (``observe`` / ``verify`` / ``stream``).
@@ -979,6 +1028,7 @@ def observe(context: Context) -> Callable[..., None]:
         ``observe("scope.cap", wf)`` — Waveform → ChannelStore
         ``observe("voltage", 3.31, namespace="psu_a")`` — namespaced
         ``observe("temperature", 23.5, unit="degC")`` — scalar with unit
+        ``observe("room", 23.5, level="run")`` — on the run record
 
     ``unit=`` stamps the engineering unit on the vector's ``observation_units``
     (projected to the outputs IO entry); for a channel-routed value it also sets
@@ -987,9 +1037,14 @@ def observe(context: Context) -> Callable[..., None]:
     """
 
     def _observe(
-        name: str, value: Any, *, namespace: str | None = None, unit: str | None = None
+        name: str,
+        value: Any,
+        *,
+        namespace: str | None = None,
+        unit: str | None = None,
+        level: str | None = None,
     ) -> None:
-        context.observe(name, value, namespace=namespace, unit=unit)
+        _testerkit_context.observe(name, value, namespace=namespace, unit=unit, level=level)
 
     return _observe
 
@@ -997,29 +1052,60 @@ def observe(context: Context) -> Callable[..., None]:
 @pytest.fixture
 def connections(
     _testerkit_resolve_connections: None,  # noqa: F811  # pytest fixture-ordering dep
-    context: Context,
-) -> ConnectionIterator | None:
-    """Active fixture connections for the current test.
+    _testerkit_context: Context,
+) -> _CurrentConnections:
+    """The test's fixture connections, those of ``context.connections``.
 
-    Returns the :class:`ConnectionIterator` resolved from
-    ``testerkit_characteristics`` / ``testerkit_connections`` markers, or ``None`` when
-    no markers are declared. Symmetric with ``pins``: tests that take
-    fixture connections use this fixture instead of reaching through
-    ``context.connections``.
+    ``connections["vout_measure"]`` finds any connection of the site's fixture. A loop visits
+    the step's connections, from ``testerkit_characteristics`` / ``testerkit_connections``
+    and limits that name a characteristic::
 
-    Iterator semantics are unchanged from ``ctx.connections``::
-
-        def test_foo(connections, dmm):
-            for conn in connections:        # drives _active_connection_var
-                v = dmm.measure_voltage()
-
-    Mapping access is also available::
-
-        def test_named(connections, dmm):
-            with connections["vout"]:        # (future: switch lifecycle)
-                v = dmm.measure_voltage()
+        def test_foo(connections, verify):
+            for connection in connections:
+                reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
+                verify("v_out", reading)
     """
-    return getattr(context, "connections", None)
+    return _CurrentConnections(_testerkit_context)
+
+
+class _CurrentConnections:
+    """``context.connections`` as it is at each use: a ``vectors`` loop gives every vector a
+    loop of its own."""
+
+    def __init__(self, context: Context) -> None:
+        self._context = context
+        assert context.connections is not None  # set for every test
+        self._given: ConnectionIterator = context.connections
+
+    @property
+    def _now(self) -> ConnectionIterator:
+        # A thread the test starts has no current context: it gets the test's own.
+        now = self._context.connections
+        return self._given if now is None else now
+
+    def __iter__(self) -> Iterator[Any]:
+        return iter(self._now)
+
+    def __next__(self) -> Any:
+        return next(self._now)
+
+    def __len__(self) -> int:
+        return len(self._now)
+
+    def __getitem__(self, key: str | int) -> Any:
+        return self._now[key]
+
+    def __contains__(self, key: object) -> bool:
+        return key in self._now
+
+    def keys(self) -> Any:
+        return self._now.keys()
+
+    def values(self) -> Any:
+        return self._now.values()
+
+    def for_characteristic(self, char_id: str) -> ConnectionIterator:
+        return self._now.for_characteristic(char_id)
 
 
 @pytest.fixture
@@ -1071,6 +1157,16 @@ def limits() -> LimitsFn:
     return _LimitsMapping(dict(get_active_limits()))
 
 
+def _left_by_statement(frame: FrameType) -> bool:
+    """Whether the loop in *frame*, which is closing its iterator, was left by ``break`` or
+    ``return`` and not by an exception: only they drop the iterator with an instruction of its
+    own."""
+    return any(
+        op.offset == frame.f_lasti and op.opname in ("POP_TOP", "POP_ITER")
+        for op in dis.get_instructions(frame.f_code)
+    )
+
+
 class _VectorIterator:
     """Iterator for self-loop mode: walks the pre-expanded matrix in a single test case.
 
@@ -1110,6 +1206,9 @@ class _VectorIterator:
         # naturally by the generator frame.
         prev_snapshot: Context | None = None
         for i, vec in enumerate(self._matrix):
+            # One still held was left by an exception the test caught around the loop.
+            with self._ctx._resume_deferred_vector():
+                pass
             params = vec.params()
             restart_step_timeout()
 
@@ -1145,19 +1244,20 @@ class _VectorIterator:
                 # don't drift. Emitted after the push so step/vector context
                 # resolves to this iteration.
                 child_ctx._emit_vector_started()
-                body_exited_early = False
+                body_exited_early = raised = False
                 try:
                     yield vec
                 except GeneratorExit:
                     # The loop body raised or broke out; the runner stamps the
                     # failure only after this generator closes.
                     body_exited_early = True
+                    raised = not _left_by_statement(sys._getframe(1))
                     raise
                 finally:
                     if not body_exited_early and child_ctx._changes is not None:
                         # A loop left early is settled by the test's outcome at its teardown.
                         child_ctx._changes.end_vector(broke=attempt_broke(new_vector.outcome))
-                    if body_exited_early and new_vector.outcome is None:
+                    if body_exited_early and (raised or new_vector.outcome is None):
                         self._ctx._defer_vector_end(child_ctx, new_vector)
                     else:
                         child_ctx._emit_vector_ended()
@@ -1277,6 +1377,7 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
         auto_answers.update(marker.kwargs)
 
     def _ask(key: str | None = None) -> Any:
+        __tracebackhide__ = True  # an error ends at the test's own line
         if key is None:
             if not merged:
                 raise pytest.UsageError(
@@ -1300,16 +1401,23 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
             entry = merged[key]
         name = key or next(iter(merged))
         auto_answer = NO_AUTO_ANSWER
-        if name in auto_answers:
-            values = {**request.node.stash.get(STEP_PARAMS, {}), **item_vector_params(request.node)}
-            auto_answer = resolve_auto_answer(auto_answers[name], values)
-        answer = unanswerable = None
+        answer = unanswerable = not_asked = None
         try:
+            if name in auto_answers:
+                values = item_conditions(request.node)
+                auto_answer = resolve_auto_answer(auto_answers[name], values)
             answer = ask_prompt(entry, auto_answer)
         except ConfigError as exc:
             unanswerable = str(exc)
+        except PromptUnavailableError as exc:
+            not_asked = exc
         if unanswerable is not None:  # failed outside the except: pytest prints it once
             pytest.fail(unanswerable, pytrace=False)
+        if not_asked is not None:  # the same error and cause, without the way through TesterKit
+            trace = not_asked.__traceback__
+            while trace and trace.tb_frame.f_globals.get("__name__", "").startswith("testerkit."):
+                trace = trace.tb_next  # what is left is a prompt handler's own code
+            raise not_asked.with_traceback(trace)
         # The answer is a typed output of the step; a prompt with a ``limit:`` is judged by the
         # same resolver as ``verify``, and a miss fails the test.
         record_answer(name, entry, answer, output=True)

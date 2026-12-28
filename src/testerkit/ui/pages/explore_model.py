@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import json
 import math
+import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Literal
 
 from testerkit.data._json_numbers import plain_json
+from testerkit.data.backends._row_helpers import int_value
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetsCatalogRow,
@@ -23,6 +25,7 @@ from testerkit.data.read_models import (
     StatsPart,
     merge_stats,
 )
+from testerkit.data.run_counts import run_counts
 
 # A chart draws at most this many cells; past it the page asks the viewer to narrow (D26,
 # measured in the D28 P0 gate: about 0.14 s to draw).
@@ -80,7 +83,7 @@ def _entry_value(entry: dict[str, Any]) -> Any:
     if vtype == "scalar:bool":
         return entry.get("value_bool")
     if vtype == "scalar:int":
-        return entry.get("value_int")
+        return int_value(entry.get("value_int"), entry.get("value_text"))
     if vtype == "scalar:float":
         value = entry.get("value_double")
         return None if value is None else float(value)  # NaN and infinity are words here
@@ -109,6 +112,8 @@ def format_value(value: Any, unit: str | None = None) -> str:
         return NO_VALUE
     if isinstance(value, bool):
         text = "true" if value else "false"
+    elif isinstance(value, int) and abs(value) > 2**53:
+        text = str(value)  # in full: the short form would make two of them read the same
     elif isinstance(value, int | float):
         text = f"{value:g}"
     else:
@@ -138,9 +143,15 @@ def set_label(info: InputSetInfo, only: Iterable[str] | None = None) -> str:
 
 
 def is_numeric(sets: Sequence[InputSetInfo], name: str) -> bool:
-    """Whether every value of input ``name`` across the sets is a number (not a bool)."""
+    """Whether every value of input ``name`` across the sets is a number (not a bool) that a
+    chart axis can hold."""
     seen = [s.values[name] for s in sets if name in s.values and s.values[name] is not None]
-    return bool(seen) and all(isinstance(v, int | float) and not isinstance(v, bool) for v in seen)
+    return bool(seen) and all(
+        isinstance(v, int | float)
+        and not isinstance(v, bool)
+        and not (isinstance(v, int) and abs(v) > sys.float_info.max)
+        for v in seen
+    )
 
 
 def varying_inputs(sets: Sequence[InputSetInfo]) -> list[str]:
@@ -569,7 +580,7 @@ def development_view(
     phases = set(phases_in_view)
     if not phases:
         return "none"
-    return "only" if phases == {"development"} else "hidden"
+    return "hidden" if any(run_counts(phase, None) for phase in phases) else "only"
 
 
 def drop_development(rows: Iterable[Any], view: DevelopmentView) -> list[Any]:
@@ -577,7 +588,7 @@ def drop_development(rows: Iterable[Any], view: DevelopmentView) -> list[Any]:
     with no phase stays."""
     if view != "hidden":
         return list(rows)
-    return [r for r in rows if r.test_phase != "development"]
+    return [r for r in rows if run_counts(r.test_phase, r.run_rehearsal)]
 
 
 # ---------------------------------------------------------------------------

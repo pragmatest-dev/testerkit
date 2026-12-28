@@ -47,7 +47,7 @@ Measurements:
 
 ## verify
 
-`verify(name: str, value: float | int | None, limit: Any = None, *, characteristic: str | None = None, namespace: str | None = None, unit: str | None = None) → Any`
+`verify(name: str, value: float | int | None, limit: Any = None, *, characteristic: str | None = None, namespace: str | None = None, unit: str | None = None, connection: Connection | None = None) → Any`
 
 Saves a number as a [measurement](../tests/measurements.md) and compares it with a limit.
 
@@ -58,7 +58,8 @@ Saves a number as a [measurement](../tests/measurements.md) and compares it with
 | `limit` | a [`Limit`](python-types.md#limit) or a dictionary with the same keys. Left out, the limit is looked up by name; see [Limits](../limits/limits.md) |
 | `characteristic` | the [characteristic](../parts/characteristics.md) this reading belongs to |
 | `namespace` | a prefix: `namespace="psu"` saves `v_rail` as `psu.v_rail` |
-| `unit` | the unit, if the limit has none |
+| `unit` | the reading's unit; a limit that differs only in the prefix is converted to it. See [Units](../limits/units.md) |
+| `connection` | the [connection](pytest-fixtures.md#connection) the reading was taken at, from `pins[...]`, `connections[...]` or a loop. The reading is saved with its pin, instrument and channel. In a loop, the loop's connection is used unless this names another. A limit from the part is only taken at its own pin |
 
 Returns the saved measurement, with `name`, `value`, `unit`, `outcome` and the limit's fields.
 
@@ -67,7 +68,7 @@ Returns the saved measurement, with `name`, `value`, `unit`, `outcome` and the l
 | `LimitFailure` | the value is outside the limit; it is an `AssertionError` | `a = 3.5 V fails limit 3.2 ≤ a ≤ 3.4 V` |
 | `EmptyReading` | the value is `None` | `verify('b', ...) got no value (None), so nothing could be judged. ...` |
 | `TypeError` | the value is text or a list | `verify('c', ...): verify takes a number, not text ('2.1'). ...` |
-| `ValueError` | two different units | `verify('e'): unit='mV' conflicts with Limit(unit='V'). Pass unit= to only one.` |
+| `ConfigError` | two units that don't convert, or an unknown unit beside a limit | `the reading is in A and its limit is in V, which does not convert to it` |
 | `DuplicateMeasurementError` | the name is already saved in this vector | `Measurement 'a' already recorded in step 'test_errors'. ...` |
 | `ConfigError` | no limit, in a phase that [requires one](../profiles/policies.md) | `verify('v_rail', ...) has no limit, and phase ...` |
 
@@ -75,7 +76,7 @@ The first two are raised after the reading is saved. In a loop over `vectors`, a
 
 ## measure
 
-`measure(name: str, value: float | int | None, limit: Any = None, *, characteristic: str | None = None, namespace: str | None = None, unit: str | None = None) → Any`
+`measure(name: str, value: float | int | None, limit: Any = None, *, characteristic: str | None = None, namespace: str | None = None, unit: str | None = None, connection: Connection | None = None) → Any`
 
 Saves a number as a measurement without judging it. The outcome is `done`. The parameters are those of `verify`. A limit is saved with the reading and not compared.
 
@@ -83,7 +84,7 @@ Returns the saved measurement. Text that is not a number raises `ValueError`, an
 
 ## observe
 
-`observe(key: str, value: Any, *, namespace: str | None = None, unit: str | None = None) → None`
+`observe(key: str, value: Any, *, namespace: str | None = None, unit: str | None = None, level: str | None = None) → None`
 
 Saves a value as an [output](../tests/inputs-and-outputs.md). What the value is decides where it goes:
 
@@ -94,7 +95,7 @@ Saves a value as an [output](../tests/inputs-and-outputs.md). What the value is 
 | `XYData`, bytes, `Path` of a file, image, Pydantic model | a [file](../data/files.md) |
 | an open `channels.stream` or `files.stream` | nothing new; the step refers to it |
 
-`unit` is the unit and `namespace` a prefix, as in `verify`. Returns `None`.
+`unit` is the unit and `namespace` a prefix, as in `verify`. `level="run"` saves the value on the run in place of the step. Returns `None`.
 
 The `t0` of a `Waveform` is saved as the time of the sample, and its `attributes` with the channel. The first waveform under a name in a session sets the attributes.
 
@@ -111,7 +112,7 @@ Returns the channel's address, which starts with `channel://`.
 ```text
 ValueError: Channel 's1': unit 'V' is fixed for this session; cannot change to 'mV'
 ValueError: Channel 's1': type 'scalar:float' is fixed for this session; cannot change to 'scalar:str'
-ValueError: Channel s2: value type bytes is not numeric. Use file:// refs for non-numeric data.
+ValueError: Channel s2: value type bytes is not numeric. Save it as a file: from testerkit import files; files.write(name, value)
 ```
 
 See [Stream a signal](../tests/stream-a-signal.md).

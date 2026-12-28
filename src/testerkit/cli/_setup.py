@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 
 import click
+from pyvisa import rname
 
 from testerkit.cli._common import _format_instrument, load_or_exit
 from testerkit.config_errors import ConfigError
@@ -16,7 +17,10 @@ from testerkit.instruments.discovery import (
     FixtureDiscovery,
     InstrumentDiscovery,
     discover_and_identify,
+    get_protocol,
+    list_protocols,
 )
+from testerkit.instruments.visa_library import visa_library_problem
 from testerkit.models.asset import Asset, AssetRole, InstrumentAsset, StationAsset
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.definition_files import SaveResult
@@ -122,6 +126,19 @@ def load_asset_for_setup(asset_id: str) -> tuple[Asset | None, str | None]:
         return load_or_exit(lambda: get_asset(asset_id)), version
 
 
+def known_protocols(
+    ctx: click.Context, param: click.Parameter, value: tuple[str, ...]
+) -> tuple[str, ...]:
+    """The ``--protocol`` callback: refuse a name no instrument discovery plugin has."""
+    known = [n for n in list_protocols() if isinstance(get_protocol(n), InstrumentDiscovery)]
+    for name in value:
+        if name not in known:
+            raise click.BadParameter(
+                f"unknown protocol {name!r}. Known protocols: {', '.join(known)}", ctx, param
+            )
+    return value
+
+
 def scan(
     protocols: tuple[str, ...],
     plugin_class: type[InstrumentDiscovery] | type[FixtureDiscovery] = InstrumentDiscovery,
@@ -131,16 +148,42 @@ def scan(
     """Run the discovery plugins of *plugin_class*; the answering resources with their
     identity. *numbered* lists them 1, 2, ... so the operator can pick one."""
     results = discover_and_identify(list(protocols) or None, plugin_class)
-    answered: list[tuple[str, InstrumentInfo]] = []
-    for items in results.values():
+    if "visa" in results and not results["visa"] and (problem := visa_library_problem()):
+        click.echo(f"  VISA: {problem}")
+    # One entry per VISA address, however two plugins spell it; one that knows the identity
+    # wins. Any other name means something only to its own plugin.
+    found: dict[tuple[str, str], tuple[str, InstrumentInfo | None]] = {}
+    for protocol, items in results.items():
         for resource_name, info in items:
-            if info and info.manufacturer and info.model:
-                prefix = f"{len(answered) + 1}. " if numbered else ""
-                click.echo(f"  {prefix}{_format_instrument(resource_name, info)}")
-                answered.append((resource_name, info))
-            else:
-                click.echo(f"  {resource_name} (could not identify; left out)")
+            address = _visa_address(resource_name)
+            key = ("visa", address) if address else (protocol, resource_name)
+            if key not in found or (_identified(info) and not _identified(found[key][1])):
+                found[key] = (resource_name, info)
+    answered: list[tuple[str, InstrumentInfo]] = []
+    for resource_name, info in found.values():
+        if info is not None and _identified(info):
+            prefix = f"{len(answered) + 1}. " if numbered else ""
+            click.echo(f"  {prefix}{_format_instrument(resource_name, info)}")
+            answered.append((resource_name, info))
+        else:
+            click.echo(f"  {resource_name} (could not identify; left out)")
     return answered
+
+
+def _identified(info: InstrumentInfo | None) -> bool:
+    return bool(info and info.manufacturer and info.model)
+
+
+def _visa_address(resource_name: str) -> str | None:
+    """PyVISA's canonical form of a VISA address; ``None`` for any other name."""
+    try:
+        return rname.to_canonical_name(resource_name)
+    except rname.InvalidResourceName:
+        return None
+
+
+def _address_key(resource_name: str) -> str:
+    return _visa_address(resource_name) or resource_name
 
 
 def _definition_id(info: InstrumentInfo) -> str:
@@ -209,11 +252,18 @@ def _answer_for(
         found = resolve_catalog_ref(_definition_id(info))
     definition_id = found.id if found else _definition_id(info)
     kind = found.type if found else None
-    # A role already at this address keeps its name.
+    # A role already at this address keeps its name, and the address as it is written.
+    address = _address_key(resource_name)
     role = next(
-        (r for r, c in roles.items() if c.resource_name == resource_name and r not in taken),
+        (
+            r
+            for r, c in roles.items()
+            if c.resource_name and _address_key(c.resource_name) == address and r not in taken
+        ),
         None,
     )
+    if role is not None:
+        resource_name = roles[role].resource_name or resource_name
     if role is None and copy:
         # The same model at another address: the one free role of that definition.
         same_model = [
@@ -283,9 +333,11 @@ def _plan_copy_facts(
     effective: dict[str, StationInstrumentConfig],
     copy: StationAsset,
     copy_exists: bool,
+    own_bench: bool,
 ) -> None:
-    """A further copy's roles: what differs from the station as this copy runs it goes into
-    its asset record."""
+    """A further copy's roles: each found address goes into its asset record, also one that is
+    the same in the station file (Y323), and a serial number that differs. *own_bench*: the
+    station file names this very computer, so only an address that differs is written."""
     asset_roles = dict(copy.instruments)
     changed = False
     name = f"assets/{copy.id}.yaml"
@@ -297,7 +349,8 @@ def _plan_copy_facts(
     for a in answers:
         current = effective[a.role]
         facts: dict[str, str] = {}
-        if current.resource_name != a.resource_name:
+        stated = asset_roles.get(a.role, AssetRole()).resource_name
+        if (current.resource_name if own_bench else stated) != a.resource_name:
             facts["resource_name"] = a.resource_name
         if current.serial_number and a.info.serial and current.serial_number != a.info.serial:
             facts["serial_number"] = a.info.serial
@@ -317,13 +370,16 @@ def plan_instrument_setup(
     ask_belongs: bool = False,
     copy: StationAsset | None = None,
     copy_exists: bool = True,
+    own_bench: bool = False,
 ) -> SetupPlan:
     """Ask about each answering instrument and list what differs from *existing* roles.
 
     With *copy* (a further station copy's asset record, per Y62 and Y68) the roles of
-    *existing* are the station as this copy runs it; what differs is written into the
-    asset's per-role ``resource_name`` / ``serial_number``, never into the shared
-    definition. *copy_exists* is ``False`` when the asset file is yet to be written.
+    *existing* are the station as this copy runs it; every found address, and a serial
+    number that differs, is written into the asset's per-role ``resource_name`` /
+    ``serial_number``, never into the shared definition. *copy_exists* is ``False``
+    when the asset file is yet to be written; *own_bench* is ``True`` when the station file
+    names this very computer.
     """
     answers: list[Answer] = []
     taken: set[str] = set()
@@ -344,7 +400,7 @@ def plan_instrument_setup(
 
     plan = SetupPlan()
     if copy is not None:
-        _plan_copy_facts(plan, answers, existing, copy, copy_exists)
+        _plan_copy_facts(plan, answers, existing, copy, copy_exists, own_bench)
     else:
         _plan_roles(plan, answers, existing)
 

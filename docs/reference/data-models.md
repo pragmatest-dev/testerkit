@@ -38,6 +38,7 @@ One row from the `runs` table — denormalized run-level summary.
 | <a id="project_name"></a>`project_name` | str or None |  | Name of the project. |
 | <a id="python_version"></a>`python_version` | str or None |  | Version of Python. |
 | <a id="run_id"></a>`run_id` | str or None |  | Id of the run. |
+| <a id="run_rehearsal"></a>`run_rehearsal` | bool or None |  | True for a rehearsal; empty for every other run. |
 | <a id="sequence_id"></a>`sequence_id` | str or None |  | Sequence that the run used; empty without one. |
 | <a id="session_id"></a>`session_id` | str or None |  | Id of the session that the run belongs to. |
 | <a id="site_index"></a>`site_index` | int or None |  | Number of the site, counted from 0. |
@@ -54,7 +55,7 @@ One row from the `runs` table — denormalized run-level summary.
 | <a id="station_utc_offset_minutes"></a>`station_utc_offset_minutes` | int or None |  | Local time of the station at the start of the run, in minutes ahead of UTC; negative west of it. |
 | <a id="test_phase"></a>`test_phase` | str or None |  | Phase of the run, such as `development` or `production`. |
 | <a id="testerkit_version"></a>`testerkit_version` | str or None |  | Version of TesterKit. |
-| <a id="uut_identity_source"></a>`uut_identity_source` | str or None |  | Where the serial number and part number came from: `reported` by the unit, `entered` by a person or `config`. |
+| <a id="uut_identity_source"></a>`uut_identity_source` | str or None |  | Where the serial number and part number came from: `reported` by the unit, `entered` by a person or `config`; in a run that an AI agent started, a number that the agent sent is `agent` or `agent_relayed` instead of `entered`. |
 | <a id="uut_lot_number"></a>`uut_lot_number` | str or None |  | Lot number of the unit. |
 | <a id="uut_part_number"></a>`uut_part_number` | str or None |  | Part number of the unit. |
 | <a id="uut_revision"></a>`uut_revision` | str or None |  | Revision of the unit. |
@@ -73,6 +74,7 @@ A complete test run with nested steps, instruments, and measurements.
 | <a id="runview-part_definition"></a>`part_definition` | str or None |  | Part definition that the run used: its file name in `parts/` without `.yaml`. |
 | <a id="runview-profile_id"></a>`profile_id` | str or None |  | Profile that the run used; empty without one. |
 | <a id="runview-run_id"></a>`run_id` | str | required | Id of the run. |
+| <a id="runview-run_rehearsal"></a>`run_rehearsal` | bool or None |  | True for a rehearsal; empty for every other run. |
 | <a id="runview-sequence_id"></a>`sequence_id` | str or None |  | Sequence that the run used; empty without one. |
 | <a id="runview-session_id"></a>`session_id` | str or None |  | Id of the session that the run belongs to. |
 | <a id="runview-started_at"></a>`started_at` | datetime or None |  | When the run started, in UTC. |
@@ -243,6 +245,7 @@ See [Measurements](../tests/measurements.md).
 | <a id="run_ended_at"></a>`run_ended_at` | datetime or None |  | When the run ended, in UTC. |
 | <a id="measurementrow-run_id"></a>`run_id` | str | required | Id of the run. |
 | <a id="run_outcome"></a>`run_outcome` | str or None |  | Result of the run. |
+| <a id="measurementrow-run_rehearsal"></a>`run_rehearsal` | bool or None |  | True for a rehearsal; empty for every other run. |
 | <a id="run_started_at"></a>`run_started_at` | datetime or None |  | When the run started, in UTC. |
 | <a id="measurementrow-sequence_id"></a>`sequence_id` | str or None |  | Sequence that the run used; empty without one. |
 | <a id="measurementrow-session_id"></a>`session_id` | str or None |  | Id of the session that the run belongs to. |
@@ -268,7 +271,7 @@ See [Measurements](../tests/measurements.md).
 | <a id="step_started_at"></a>`step_started_at` | datetime or None |  | When the step started, in UTC. |
 | <a id="measurementrow-test_phase"></a>`test_phase` | str or None |  | Phase of the run, such as `development` or `production`. |
 | <a id="measurementrow-testerkit_version"></a>`testerkit_version` | str or None |  | Version of TesterKit. |
-| <a id="measurementrow-uut_identity_source"></a>`uut_identity_source` | str or None |  | Where the serial number and part number came from: `reported` by the unit, `entered` by a person or `config`. |
+| <a id="measurementrow-uut_identity_source"></a>`uut_identity_source` | str or None |  | Where the serial number and part number came from: `reported` by the unit, `entered` by a person or `config`; in a run that an AI agent started, a number that the agent sent is `agent` or `agent_relayed` instead of `entered`. |
 | <a id="measurementrow-uut_lot_number"></a>`uut_lot_number` | str or None |  | Lot number of the unit. |
 | <a id="measurementrow-uut_part_number"></a>`uut_part_number` | str or None |  | Part number of the unit. |
 | <a id="measurementrow-uut_pin"></a>`uut_pin` | str or None |  | Pin of the unit where the value was read. |

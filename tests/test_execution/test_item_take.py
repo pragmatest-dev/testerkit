@@ -1,7 +1,7 @@
 """What a test takes, as the owner ruling of 2026-12-18 defines it.
 
-A role argument is that instrument (a switch role is the whole switch); ``connections`` the
-instruments and channels of the connections it names; ``pins``, ``routes`` and
+A role argument is that instrument (a switch role is the whole switch); listed connections the
+instruments and channels of those they name; ``pins``, ``connections``, ``routes`` and
 ``fixture_manager`` those of all the site's connections, and never the rest of the switch.
 Through other fixtures too: the item's whole fixture closure counts.
 """
@@ -15,7 +15,7 @@ import pytest
 
 from testerkit.execution import _state
 from testerkit.models.test_config import FixtureConnection, FixtureDefinition, SwitchRoute
-from testerkit.pytest_plugin import hooks, reservation
+from testerkit.pytest_plugin import autouse, hooks, reservation
 from testerkit.pytest_plugin.reservation import Take, item_take
 
 CONNECTIONS = {
@@ -78,7 +78,7 @@ def test_a_role_reached_through_another_fixture_counts() -> None:
     assert item_take(_item("setup_rig", "psu")).roles == {"psu"}
 
 
-@pytest.mark.parametrize("fixture", ["pins", "routes", "fixture_manager"])
+@pytest.mark.parametrize("fixture", ["pins", "connections", "routes", "fixture_manager"])
 def test_the_wiring_fixtures_take_every_connection_but_never_the_whole_switch(fixture: str) -> None:
     take = item_take(_item(fixture))
     assert take.roles == {"dmm", "psu", "scope"}
@@ -86,8 +86,8 @@ def test_the_wiring_fixtures_take_every_connection_but_never_the_whole_switch(fi
     assert take.switches == frozenset()
 
 
-def test_connections_take_only_the_ones_they_name() -> None:
-    take = item_take(_item("connections", connections=["vpsu"]))
+def test_listed_connections_take_only_the_ones_they_name() -> None:
+    take = item_take(_item(connections=["vpsu"]))
     assert take.roles == {"psu"}
     assert take.channels == {("mux", "3")}
     assert take.switches == frozenset()
@@ -267,3 +267,17 @@ def test_a_role_without_a_record_is_compared_by_the_stations_resource() -> None:
     guard = _guard(_Pool({"AAA::1"}), resources={"dmm2": "AAA::1"})
     assert _fails(guard, "dmm2") is None
     assert _fails(_guard(_Pool(), resources={"dmm2": "AAA::1"}), "dmm2") is not None
+
+
+def test_the_connections_fixture_takes_what_pins_does() -> None:
+    assert item_take(_item("connections")) == item_take(_item("pins"))
+
+
+def test_context_takes_the_connections_of_its_characteristics(monkeypatch: Any) -> None:
+    monkeypatch.setattr(
+        autouse,
+        "characteristic_connections",
+        lambda item, fixture: [fixture.connections["vpsu"]],
+    )
+    assert item_take(_item("context")).roles == {"psu"}
+    assert item_take(_item("dmm")).roles == {"dmm"}

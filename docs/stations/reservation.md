@@ -32,11 +32,12 @@ V_OUT = {"low": 3.2, "high": 3.4, "unit": "V"}
 
 
 def test_output_voltage(pins, verify):
-    channel = pins.channel("VOUT")
-    verify("v_out", pins["VOUT"].measure_dc_voltage(channel), limit=V_OUT)
+    vout = pins["VOUT"]
+    reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
+    verify("v_out", reading, limit=V_OUT, connection=vout)
 ```
 
-`pins` is a fixture from TesterKit that gives the test the instrument wired to a pin of its own board. With a stand-in for the meter that takes 1.5 s for a reading, the sites start together and one waits for the other. `site[0]` is `left`, the first in the file:
+`pins` is a fixture from TesterKit that gives the test the [connection](../fixtures/connections.md) at a pin of its own board, with the instrument wired to it. With a stand-in for the meter that takes 1.5 s for a reading, the sites start together and one waits for the other. `site[0]` is `left`, the first in the file:
 
 ```text
   site[0]: PASS  1 passed in 3.35s
@@ -47,7 +48,9 @@ def test_output_voltage(pins, verify):
 
 A test reserves every instrument it takes, before its own setup starts, and gives them back after its teardown. It keeps them for all values of a [sweep](../tests/sweeps.md) and all [retries](../tests/retries.md).
 
-"Takes" means an argument such as `dmm`, directly or through another fixture, or a connection such as `pins`. A skipped test reserves nothing.
+"Takes" means an argument such as `dmm`, directly or through another fixture. `pins` and `connections` take the instruments of all the site's connections. A test that takes `context` takes those of its step's connections. A skipped test reserves nothing.
+
+A test that takes `context` and looks up another connection, with `context.connections["load"]`, reserves that one instrument when it uses it. It doesn't wait: if another run or site has it, the test is errored. In a sequence, [`on_error`](../sequences/failures-and-errors.md) then decides whether the next steps run. An instrument that can't be connected at all stops the run, also when a connection looked it up.
 
 **An instrument that a test gets with `instrument("dmm")` isn't reserved,** so another run can use it at the same time. Take it as an argument. `instrument` is a TesterKit fixture that connects a role by its name.
 
@@ -57,7 +60,7 @@ Between two tests, another test can use the instrument and change its settings. 
 
 A test waits only before it starts, never in the middle. When it needs several instruments, it takes all of them or none, so two sites can't each hold one and wait for the other's.
 
-A wait has no time limit and prints nothing. A run that seems to hang before a test can be waiting for another run or a script. Ctrl-C ends the wait. If the program that holds the instrument is killed, the reservation ends with it. Its outputs stay as they were, so check them before the next run.
+A wait has no time limit and prints nothing, except [in a cleanup step](#sequence-reservation). A run that seems to hang before a test can be waiting for another run or a script. Ctrl-C ends the wait. If the program that holds the instrument is killed, the reservation ends with it. Its outputs stay as they were, so check them before the next run.
 
 **Connecting and disconnecting aren't reserved.** A second run connects to its instruments when it starts, also while another run is measuring with them, and disconnects at its end. So don't reset the instrument, change its settings or switch its output off in `connect()` or `disconnect()`. Do it in the test.
 
@@ -79,7 +82,18 @@ cleanup:
     test: tests/test_supply.py::test_supply_off
 ```
 
+Here the supply is wired directly to the unit. `reserve` doesn't keep a route through a switch closed: [it opens after each step](../fixtures/routes.md#supply-through-a-switch), also while the supply is on.
+
 Two runs of this sequence at the same time take turns with the supply. Without `reserve`, the first run can switch it off just before the second one measures.
+
+**Reserve an instrument that a cleanup step switches off.** When the run is stopped or a step fails, another run that waits for the supply can get it before the cleanup step does. The output then stays on until that run lets go. With `reserve`, the supply is kept until the cleanup has ended. Without it, the waiting step says who has the supply (line breaks added):
+
+```text
+Cleanup step 'supply_off' waits for `psu`, which pid 4812 (station bench_01,
+run 52df3ce2-5f46-43e6-9a48-83f4c9ad6df3, since 14:02:11Z) holds. Until then, what the step
+switches off stays on. To keep `psu` until cleanup has ended, add it to `reserve:` at the top
+of the sequence file you run.
+```
 
 TesterKit adds nothing to `reserve` by itself. A name that isn't in the station file is an error (the path is shortened):
 

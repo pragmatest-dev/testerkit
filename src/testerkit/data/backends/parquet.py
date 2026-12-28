@@ -34,6 +34,7 @@ from collections import defaultdict
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from datetime import datetime
+from functools import reduce
 from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO
 from uuid import UUID
@@ -70,6 +71,8 @@ from testerkit.data.models import (
     TestVector,
     Waveform,
     _utcnow,
+    escalate_outcome,
+    saved_run_outcome,
 )
 from testerkit.data.ref import (
     LinkNotice,
@@ -242,7 +245,7 @@ class ParquetBackend:
         table = table_from_rows(rows, schema)
         batch = table.combine_chunks().to_batches()[0]
 
-        # Single unified parquet — write triggers daemon notify.
+        # Single unified parquet. Writing it notifies no daemon.
         metadata = self._build_file_metadata(test_run)
         self._writer.write_batch(batch, parquet_path, file_metadata=metadata)
 
@@ -438,6 +441,20 @@ class ParquetBackend:
         """Find parquet file for a run_id. Delegates to RunStore."""
         with self._run_store_ctx() as store:
             return store.find_run_file(run_id)
+
+    def get_run_values(self, run_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The inputs and outputs saved on the run itself, from the run file's run row.
+
+        Both empty while the file is not written.
+        """
+        run_file = self.find_run_file(run_id)
+        if run_file is None:
+            return {}, {}
+        run_row = [("record_type", "=", "run")]
+        rows = pq.read_table(run_file, columns=["inputs", "outputs"], filters=run_row).to_pylist()
+        if not rows:
+            return {}, {}
+        return decode_io_structs(rows[0]["inputs"]), decode_io_structs(rows[0]["outputs"])
 
     def get_step_instruments(self, run_id: str) -> list[dict[str, Any]]:
         """The run file's step rows with the instruments each step used.
@@ -1193,7 +1210,10 @@ def reconstruct_test_run_from_file(pq_file: Path) -> TestRun:
                     retry=vr.get("vector_retry") or 0,
                     params=params,
                     observations=observations,
-                    outcome=Outcome(vec_outcome_str) if vec_outcome_str else Outcome.PASSED,
+                    outcome=saved_run_outcome(
+                        Outcome(vec_outcome_str) if vec_outcome_str else None,
+                        ended=vr.get("vector_ended_at") is not None,
+                    ),
                     measurements=measurements,
                     started_at=vr.get("vector_started_at") or run_started_at,
                     ended_at=vr.get("vector_ended_at"),
@@ -1202,14 +1222,12 @@ def reconstruct_test_run_from_file(pq_file: Path) -> TestRun:
 
         timing = step_timing.get(sk, {})
         # Prefer the stored step_outcome column (cascade rollup written at
-        # row-build time); fall back to deriving from vector outcomes.
+        # row-build time); an ended step without one takes the worst of its vectors.
         step_outcome_str = step_row.get("step_outcome") if step_row else None
-        if step_outcome_str:
-            step_outcome = Outcome(step_outcome_str)
-        elif any(v.outcome == Outcome.FAILED for v in vectors):
-            step_outcome = Outcome.FAILED
-        else:
-            step_outcome = Outcome.PASSED
+        step_outcome = Outcome(step_outcome_str) if step_outcome_str else None
+        if step_outcome is None and timing.get("ended_at") is not None:
+            worst = reduce(escalate_outcome, (v.outcome for v in vectors), None)
+            step_outcome = saved_run_outcome(worst, ended=True)
 
         steps.append(
             TestStep(
@@ -1223,7 +1241,10 @@ def reconstruct_test_run_from_file(pq_file: Path) -> TestRun:
         )
 
     run_outcome_str = first.get("run_outcome")
-    run_outcome = Outcome(run_outcome_str) if run_outcome_str else Outcome.PASSED
+    run_outcome = saved_run_outcome(
+        Outcome(run_outcome_str) if run_outcome_str else None,
+        ended=first.get("run_ended_at") is not None,
+    )
 
     return TestRun(
         id=UUID(run_id_str),
@@ -1248,6 +1269,7 @@ def reconstruct_test_run_from_file(pq_file: Path) -> TestRun:
         config_hash=first.get("config_hash"),
         fixture_definition=first.get("fixture_definition"),
         test_phase=first.get("test_phase"),
+        run_rehearsal=first.get("run_rehearsal"),
         operator_id=first.get("operator_id"),
         operator_name=first.get("operator_name"),
         git_commit=first.get("git_commit"),

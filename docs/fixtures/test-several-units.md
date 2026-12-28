@@ -11,13 +11,13 @@ import pytest
 
 @pytest.mark.testerkit_connections(["vout"])
 @pytest.mark.testerkit_limits(v_out={"low": 3.2, "high": 3.4, "unit": "V"})
-def test_output_voltage(context, dmm, verify):
+def test_output_voltage(context, verify):
     for connection in context.connections:
-        channel = connection.instrument_channel
-        verify("v_out", dmm.measure_dc_voltage(channel))
+        reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
+        verify("v_out", reading)
 ```
 
-`vout` is a [connection](connections.md) in the fixture file. `dmm` is the multimeter from the station file, and its driver takes the channel as an argument. The boards already have power.
+`vout` is a [connection](connections.md) in the fixture file. `connection.instrument` is the multimeter from the station file, and its driver takes the channel as an argument. The boards already have power.
 
 **Check that your test passes the channel on.** A test that calls `measure_dc_voltage()` without it measures the same board at every site.
 
@@ -52,7 +52,14 @@ ERROR: phase 'development': the run does not start:
   - --uut-serials names no serial for site right. Fix: add one for every site
 ```
 
-**Type `--uut-serials` for each run.** If it is in `addopts`, pytest's setting for default options, the runs are saved without serial numbers, even if you also type them. The `pytest.ini` of the [`12-parallel-sites` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/12-parallel-sites) has it there: take it out before you copy the file.
+Each site tests its own board, so the same serial for two sites stops the start too:
+
+```text
+ERROR: phase 'development': the run does not start:
+  - sites left and right are both given the serial 'SN001'; each site tests its own unit. Fix: correct --uut-serials
+```
+
+Serials in `addopts`, pytest's setting for default options, are saved like typed ones, and typed ones replace them. The `pytest.ini` of the [`12-parallel-sites` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/12-parallel-sites) has made-up serials there: take them out before you copy the file, or every board is saved with them.
 
 ## Run
 

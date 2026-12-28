@@ -19,7 +19,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescriptor
-from testerkit.analysis.measurements_query import other_phase_in_view
+from testerkit.analysis.measurements_query import other_phase_in_view, window_clauses
 from testerkit.data import _index_epoch, runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._run_refusals import LIST_REFUSED_COMMAND, TRY_AGAIN_COMMAND, RefusalReason
@@ -112,7 +112,8 @@ class RunRow(BaseModel):
         default=None,
         description=(
             "Where the serial number and part number came from: `reported` by the unit, "
-            "`entered` by a person or `config`."
+            "`entered` by a person or `config`; in a run that an AI agent started, a number that "
+            "the agent sent is `agent` or `agent_relayed` instead of `entered`."
         ),
     )
     station_definition: str | None = Field(
@@ -187,6 +188,9 @@ class RunRow(BaseModel):
     )
     test_phase: str | None = Field(
         default=None, description="Phase of the run, such as `development` or `production`."
+    )
+    run_rehearsal: bool | None = Field(
+        default=None, description="True for a rehearsal; empty for every other run."
     )
     sequence_id: str | None = Field(
         default=None, description="Sequence that the run used; empty without one."
@@ -268,23 +272,26 @@ class RefusedRunFiles(BaseModel):
                     where,
                     "written by a newer TesterKit",
                     self.newer_versions,
-                    "Upgrade TesterKit on this computer to see them.",
+                    "Upgrade TesterKit on this computer to see "
+                    + ("it." if self.newer_format == 1 else "them."),
                 )
             )
         if self.unreadable:
             n = self.unreadable
             files = "1 run file" if n == 1 else f"{n} run files"
+            still, them = ("It is", "it") if n == 1 else ("They are", "them")
             lines.append(
                 f"{files} in {where} {'is' if n == 1 else 'are'} damaged and cannot be opened. "
-                f"They are still on disk. `{LIST_REFUSED_COMMAND}` lists them."
+                f"{still} still on disk. `{LIST_REFUSED_COMMAND}` lists {them}."
             )
         if self.not_stored:
             n = self.not_stored
             runs = "1 run" if n == 1 else f"{n} runs"
+            still, them = ("It is", "it") if n == 1 else ("They are", "them")
             lines.append(
                 f"{runs} in {where} could not be added to the results list. "
-                f"They are still on disk. `{LIST_REFUSED_COMMAND}` shows why; "
-                f"`{TRY_AGAIN_COMMAND}` tries them again."
+                f"{still} still on disk. `{LIST_REFUSED_COMMAND}` shows why; "
+                f"`{TRY_AGAIN_COMMAND}` tries {them} again."
             )
         return lines
 
@@ -295,7 +302,7 @@ def _format_notice(n: int, where: str, cause: str, versions: list[str], next_ste
     fmt = f" (data format {', '.join(versions)})" if versions else ""
     return (
         f"{subject} {cause}{fmt} and {'is' if n == 1 else 'are'} not shown. "
-        f"They are still on disk. {next_step}"
+        f"{'It is' if n == 1 else 'They are'} still on disk. {next_step}"
     )
 
 
@@ -399,6 +406,7 @@ class RunsQuery:
         station_definition: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
+        without_part: bool = False,
     ) -> list[RunRow]:
         """Return one page of recent runs, most recent first.
 
@@ -420,10 +428,13 @@ class RunsQuery:
             since / until: ISO date or datetime strings. Filter
                 ``started_at`` to ``[since, until]`` (inclusive).
                 ``None`` / empty contributes nothing.
+            without_part: Only runs that have no part number.
         """
         clauses: list[str] = []
         if not include_incomplete:
             clauses.append("ended_at IS NOT NULL")
+        if without_part:
+            clauses.append("COALESCE(uut_part_number, '') = ''")
         clauses.extend(
             multi_filter_clauses(
                 {
@@ -533,7 +544,8 @@ class RunsQuery:
             group_by: Column to group by — ``uut_part_number``
                 (part), ``station_hostname``, ``operator_id``,
                 ``test_phase``, ``fixture_definition``. Validated against an
-                allowlist; bad values raise ``ValueError``.
+                allowlist; bad values raise ``ValueError``. Only values are
+                ranked: a run without one has no row.
             top_n: Max rows.
             phase / part / station / lot / profile / since / until: Filter the
                 run set before grouping. Same semantics as the
@@ -541,47 +553,23 @@ class RunsQuery:
                 development rule: with no ``phase``, ``development``
                 runs are hidden only when the other filters leave
                 measurements from another phase (``"all"`` = no phase
-                filter). ``until`` is the inclusive day.
+                filter). A date in ``since`` / ``until`` is a station day,
+                itself included; a time is compared with when the run started.
         """
         if group_by not in _VALID_PARETO_GROUP_BY:
             raise ValueError(
                 f"Invalid group_by={group_by!r}; must be one of {sorted(_VALID_PARETO_GROUP_BY)}"
             )
-        clauses = ["ended_at IS NOT NULL", f"{group_by} IS NOT NULL"]
-        # Operator-facing filters match against ``station_hostname``
-        # (the machine name the operator knows), not internal IDs.
-        # See feedback_operator_facing_identifiers.md.
-        clauses.extend(
-            multi_filter_clauses(
-                {
-                    "uut_part_number": part,
-                    "station_hostname": station,
-                    "uut_lot_number": lot,
-                    "profile_id": profile,
-                }
-            )
+        clauses = self._pareto_clauses(
+            phase=phase,
+            part=part,
+            station=station,
+            since=since,
+            until=until,
+            lot=lot,
+            profile=profile,
         )
-        # ``since`` / ``until`` are station days (the stations' local dates), inclusive — like
-        # the measurement tabs.
-        station_day = station_day_expr("started_at", "station_utc_offset_minutes")
-        if since:
-            clauses.append(f"{station_day} >= '{sql_escape(since)}'")
-        if until:
-            clauses.append(f"{station_day} <= '{sql_escape(until)}'")
-
-        def other_phase_exists() -> bool:
-            return other_phase_in_view(
-                self._query_dicts,
-                part=part,
-                station=station,
-                since=since,
-                until=until,
-                lot=lot,
-                profile=profile,
-            )
-
-        clauses.extend(phase_clauses("test_phase", phase, other_phase_exists=other_phase_exists))
-        where = " AND ".join(clauses)
+        where = " AND ".join([*clauses, f"COALESCE({group_by}, '') != ''"])
         return self._query_dicts(f"""
             SELECT
                 {group_by} AS bucket,
@@ -599,6 +587,80 @@ class RunsQuery:
             ORDER BY failed_count DESC, total DESC
             LIMIT {int(top_n)}
         """)
+
+    def _failures_lack_value(
+        self,
+        group_by: str,
+        *,
+        phase: str | list[str] | None = None,
+        part: str | list[str] | None = None,
+        station: str | list[str] | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        lot: str | list[str] | None = None,
+        profile: str | list[str] | None = None,
+    ) -> bool:
+        """Whether a failed run under these filters has no value for ``group_by``, so
+        :meth:`pareto` could not rank it."""
+        clauses = self._pareto_clauses(
+            phase=phase,
+            part=part,
+            station=station,
+            since=since,
+            until=until,
+            lot=lot,
+            profile=profile,
+        )
+        where = " AND ".join(
+            [*clauses, f"COALESCE({group_by}, '') = ''", "outcome IN ('failed', 'errored')"]
+        )
+        return bool(self._query_dicts(f"SELECT 1 FROM runs WHERE {where} LIMIT 1"))
+
+    def _pareto_clauses(
+        self,
+        *,
+        phase: str | list[str] | None,
+        part: str | list[str] | None,
+        station: str | list[str] | None,
+        since: str | None,
+        until: str | None,
+        lot: str | list[str] | None,
+        profile: str | list[str] | None,
+    ) -> list[str]:
+        """The ``WHERE`` clauses that pick the runs of a Pareto."""
+        clauses = ["ended_at IS NOT NULL"]
+        # Operator-facing filters match against ``station_hostname``
+        # (the machine name the operator knows), not internal IDs.
+        # See feedback_operator_facing_identifiers.md.
+        clauses.extend(
+            multi_filter_clauses(
+                {
+                    "uut_part_number": part,
+                    "station_hostname": station,
+                    "uut_lot_number": lot,
+                    "profile_id": profile,
+                }
+            )
+        )
+        # ``since`` / ``until`` select the same runs as on the measurement tabs.
+        station_day = station_day_expr("started_at", "station_utc_offset_minutes")
+        clauses.extend(
+            window_clauses(since, until, day_expr=station_day, started_expr="started_at")
+        )
+
+        def other_phase_exists() -> bool:
+            return other_phase_in_view(
+                self._query_dicts,
+                part=part,
+                station=station,
+                since=since,
+                until=until,
+                lot=lot,
+                profile=profile,
+            )
+
+        clauses.extend(phase_clauses("test_phase", phase, other_phase_exists=other_phase_exists))
+        return clauses
 
     def count(
         self,

@@ -307,7 +307,6 @@ def test_missing_auto_answer_reports_config_error_without_traceback(
     pytester: pytest.Pytester,
 ) -> None:
     pytester.makeini(_INI)
-    pytester.makefile(".yaml", testerkit="name: demo\ndata_dir: data\n")
     pytester.makepyfile(
         """
         import pytest
@@ -327,3 +326,108 @@ def test_missing_auto_answer_reports_config_error_without_traceback(
     assert "prompts/core.py" not in output
     assert "Traceback" not in output
     assert "During handling" not in output
+
+
+@pytest.mark.parametrize(
+    ("asked", "message"),
+    [
+        ('"lid"', "nothing would answer it"),  # CI is set, and the prompt has no timeout
+        ('"door"', "no such key in testerkit_prompts"),
+        ("", "Pass an explicit key"),
+    ],
+)
+def test_a_prompt_that_cannot_be_asked_shows_no_testerkit_code(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, asked: str, message: str
+) -> None:
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
+    pytester.makeini(_INI)
+    pytester.makepyfile(
+        f"""
+        import pytest
+
+        @pytest.mark.testerkit_prompts(lid={{"message": "Closed?"}}, led={{"message": "Green?"}})
+        def test_c(prompt):
+            prompt({asked})
+        """
+    )
+    output = pytester.runpytest("-q").stdout.str()
+    assert message in output
+    assert f"prompt({asked})" in output  # the line of the test
+    assert "testerkit/prompts/" not in output and "pytest_plugin/" not in output, output
+
+
+def test_a_prompt_that_cannot_be_asked_keeps_the_error_before_it(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
+    pytester.makeini(_INI)
+    pytester.makepyfile(
+        """
+        import pytest
+
+        @pytest.mark.testerkit_prompts(lid={"message": "Closed?"})
+        def test_c(prompt):
+            try:
+                raise OSError("DMM lost")
+            except OSError:
+                prompt("lid")
+        """
+    )
+    output = pytester.runpytest("-q").stdout.str()
+    assert "DMM lost" in output and "nothing would answer it" in output
+    assert "testerkit/prompts/" not in output and "pytest_plugin/" not in output, output
+
+
+def test_a_prompt_handler_that_cannot_ask_shows_its_own_code_and_cause(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(
+        """
+        import pytest
+        from testerkit.prompts import PromptUnavailableError, set_prompt_handler
+
+        def ask_tablet(config):
+            try:
+                raise OSError("no wifi")
+            except OSError as exc:
+                raise PromptUnavailableError("tablet offline") from exc
+
+        @pytest.mark.testerkit_prompts(lid={"message": "Closed?"})
+        def test_c(prompt):
+            set_prompt_handler(ask_tablet)
+            try:
+                prompt("lid")
+            finally:
+                set_prompt_handler(None)
+        """
+    )
+    output = pytester.runpytest("-q").stdout.str()
+    assert "no wifi" in output and "tablet offline" in output
+    assert "def ask_tablet" in output
+    assert "testerkit/prompts/" not in output and "pytest_plugin/" not in output, output
+
+
+@pytest.mark.parametrize(
+    ("answer", "message"),
+    [('{"param": "nope"}', "which is not a param here"), ('"abc"', "'abc' is not a number")],
+)
+def test_a_wrong_auto_answer_shows_no_testerkit_code(
+    pytester: pytest.Pytester, answer: str, message: str
+) -> None:
+    pytester.makeini(_INI)
+    pytester.makepyfile(
+        f"""
+        import pytest
+
+        @pytest.mark.testerkit_prompts(temp={{"message": "Temp?", "prompt_type": "number"}})
+        @pytest.mark.testerkit_auto_answers(temp={answer})
+        def test_c(prompt):
+            prompt("temp")
+        """
+    )
+    output = pytester.runpytest("-q", "--use-auto-answers").stdout.str()
+    assert message in output
+    assert "testerkit/prompts/" not in output and "pytest_plugin/" not in output, output

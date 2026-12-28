@@ -607,7 +607,7 @@ class FileRecord:
 
     ``uri`` (the ``file://...`` URI ``FileStore.write`` returned) is the
     stable per-record identifier a caller's cursor tracks — FileStore never
-    reuses or overwrites a key once published (see ``FileStore._unique_filename``).
+    reuses or overwrites a key once published (see ``FileStore._claim_key``).
     """
 
     uri: str

@@ -19,9 +19,7 @@ storage; one canonical-singleton per project across outer + inner
 pytest = no per-test daemon spawning.
 """
 
-import contextlib
 import faulthandler
-import fcntl
 import io
 import os
 import signal
@@ -39,6 +37,7 @@ import pytest
 from testerkit.models.names_and_units import reset_project_root, set_project_root
 from testerkit.prompts import core as prompts_core
 from testerkit.prompts.core import set_terminal_scope
+from tests import session_lock
 
 pytest_plugins = ["pytester", "tests.event_loop_guard"]
 
@@ -51,22 +50,9 @@ os.environ.setdefault("AWS_EC2_METADATA_DISABLED", "true")
 # (Y218 (120)). Set here, not only per test: module fixtures and collection start runs too.
 os.environ["CI"] = "true"
 
-# One test session per machine. Several worktrees / agents / commit hooks running the suite at
-# once (each spawning daemons and xdist workers) overloaded WSL until it hung. The controlling
-# pytest process takes an exclusive OS lock for its whole session; a second session waits.
-# xdist workers skip it (their controller holds it); pytester inner sessions never load this
-# conftest. The lock is released when the process exits, however it exits.
-_SESSION_LOCK_PATH = Path(
-    os.environ.get(
-        "TESTERKIT_TEST_SESSION_LOCK",
-        str(Path(tempfile.gettempdir()) / "testerkit-test-session.lock"),
-    )
-)
-
-
-# Every session appends one line here: when it got the lock, how long it waited, who it is and
-# who held the lock before it. Shows whether the one-at-a-time rule still costs real time.
-_LOCK_WAIT_LOG = Path(tempfile.gettempdir()) / "testerkit-test-lock-waits.log"
+# One full suite or two narrowed runs per machine (tests/session_lock.py). The controlling pytest
+# process holds the lock for its whole session. xdist workers skip it (their controller holds
+# it); pytester inner sessions never load this conftest.
 
 
 def _this_session() -> str:
@@ -91,30 +77,12 @@ def pytest_configure(config: pytest.Config) -> None:
     _end_the_run_when_a_worker_dies(config)
     if hasattr(config, "workerinput"):
         return
-    fd = os.open(_SESSION_LOCK_PATH, os.O_CREAT | os.O_RDWR, 0o666)
-    started = time.monotonic()
-    holder = ""
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        holder = os.pread(fd, 1024, 0).decode(errors="replace").strip()
-        print(
-            f"testerkit tests: another test session holds {_SESSION_LOCK_PATH}; waiting…",
-            file=sys.stderr,
-            flush=True,
-        )
-        fcntl.flock(fd, fcntl.LOCK_EX)
-    waited = time.monotonic() - started
-    me = _this_session()
-    os.ftruncate(fd, 0)
-    os.pwrite(fd, me.encode(), 0)  # read by the next session that has to wait
-    with contextlib.suppress(OSError), open(_LOCK_WAIT_LOG, "a") as log:
-        stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
-        log.write(f"{stamp} waited={waited:.1f}s {me} | behind: {holder or '-'}\n")
-    config.stash[_SESSION_LOCK_KEY] = fd
+    config.stash[_SESSION_LOCK_KEY] = session_lock.take(
+        session_lock.open_slots(), session_lock.is_narrowed(config.args), _this_session()
+    )
 
 
-_SESSION_LOCK_KEY: pytest.StashKey[int] = pytest.StashKey()
+_SESSION_LOCK_KEY: pytest.StashKey[list[int]] = pytest.StashKey()
 
 # Memory guard. Some test grows a worker to ~10 GB WHILE it runs (then frees most of it), which
 # hung WSL. A daemon thread in every test process samples its own resident memory twice a

@@ -19,7 +19,8 @@ from typing import Any
 
 import h5py  # pyright: ignore[reportMissingImports]
 
-from testerkit.data._json_numbers import spell_non_finite
+from testerkit.data._atomic import atomic_output
+from testerkit.data._json_numbers import fits_int64, spell_non_finite
 from testerkit.data.backends._event_accumulator import fold_instrument_events
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import (
@@ -30,6 +31,7 @@ from testerkit.data.events import (
     StepEnded,
     StepStarted,
 )
+from testerkit.data.exporters._helpers import StepEnds
 from testerkit.data.subscribers._output_file import OutputFile
 
 # Instrument attributes written when set (``resource_name`` is always written).
@@ -50,8 +52,11 @@ def _h5_attr(val: Any) -> Any:
     h5py attributes accept scalars (int/float/str/bool/bytes); the
     ``inputs`` / ``outputs`` dicts are ``dict[str, Any]``,
     so a list/dict/datetime/UUID value would raise mid-export. Scalars pass
-    through; everything else is JSON-encoded to a string.
+    through; everything else is JSON-encoded to a string. A whole number outside
+    64 bits, which h5py can't store, is its digits.
     """
+    if isinstance(val, int) and not fits_int64(val):
+        return str(val)
     if isinstance(val, (int, float, str, bool, bytes)):
         return val
     return json.dumps(spell_non_finite(val), default=str)
@@ -84,7 +89,7 @@ class Hdf5Subscriber(EventSubscriber):
         self._run_started: RunStarted | None = None
         self._instruments: list[InstrumentConnected] = []
         self._step_starts: dict[int, StepStarted] = {}
-        self._step_ends: dict[int, StepEnded] = {}
+        self._step_ends = StepEnds()
         self._measurements: list[MeasurementRecorded] = []
         self._written = False
 
@@ -101,7 +106,7 @@ class Hdf5Subscriber(EventSubscriber):
         elif isinstance(event, MeasurementRecorded):
             self._measurements.append(event)
         elif isinstance(event, StepEnded):
-            self._step_ends[event.step_index] = event
+            self._step_ends.add(event)
         elif isinstance(event, RunEnded):
             self._write(outcome=event.outcome, run_inputs=event.inputs, run_outputs=event.outputs)
 
@@ -126,14 +131,15 @@ class Hdf5Subscriber(EventSubscriber):
         run_id = self._short_run_id(s.run_id)
         out_file = self._output_dir / f"{run_id}.hdf5"
 
-        with h5py.File(out_file, "w") as f:
+        with atomic_output(out_file) as partial, h5py.File(partial, "w") as f:
             # Root attrs from RunStarted
             f.attrs["run_id"] = str(s.run_id) if s.run_id else ""
             f.attrs["started_at"] = s.occurred_at.isoformat()
             f.attrs["outcome"] = outcome or "errored"
-            f.attrs["station_definition"] = s.station_definition
+            f.attrs["station_definition"] = s.station_definition or ""
             f.attrs["project_name"] = s.project_name or ""
             f.attrs["test_phase"] = s.test_phase or ""
+            f.attrs["run_rehearsal"] = bool(s.run_rehearsal)
             f.attrs["uut_serial_number"] = s.uut_serial_number
             if s.uut_part_number:
                 f.attrs["uut_part_number"] = s.uut_part_number
@@ -180,7 +186,8 @@ class Hdf5Subscriber(EventSubscriber):
                     grp.attrs["description"] = ss.description
                 end = self._step_ends.get(idx)
                 if end:
-                    grp.attrs["ended_at"] = end.occurred_at.isoformat()
+                    grp.attrs["ended_at"] = end.ended_at.isoformat()
+                if end and end.outcome:
                     grp.attrs["outcome"] = end.outcome
                 grp.create_group("vectors")
                 step_h5[idx] = grp
@@ -211,6 +218,14 @@ class Hdf5Subscriber(EventSubscriber):
                         vec_grp.attrs[attr_key] = _h5_attr(v)
 
                 meas_grp = vec_grp.require_group("measurements")
+                if m.measurement_name in meas_grp:
+                    raise ValueError(
+                        f"the run holds the reading '{m.measurement_name}' of step "
+                        f"'{m.step_path or m.step_name}' more than once (a retry, a repeat, "
+                        "a swept class around the test, or a fixture that records after each "
+                        "test of a class), which the HDF5 export can't hold; "
+                        "export as csv, which has a row for each reading"
+                    )
                 if m.value is not None:
                     ds = meas_grp.create_dataset(
                         m.measurement_name,

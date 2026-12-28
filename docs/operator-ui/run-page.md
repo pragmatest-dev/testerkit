@@ -10,20 +10,26 @@ The top has the outcome, part number, serial number, computer, project and times
 
 | Tab | Content |
 |---|---|
-| **Overview** | Counts of steps and measurements. |
+| **Overview** | Counts of measurements, and of steps by [outcome](../runs/outcomes.md). A retried step counts once, by its last attempt. The pass rate of steps counts only those that passed or failed. |
 | **Steps** | Every [step](../data/step-records.md), also those that never ran, with its message, inputs and outputs. |
 | **Measurements** | Each value with its limits. A step with a [sweep](../tests/sweeps.md) has one row for each vector; its inputs are on the **Steps** tab. **Saved** counts the files and captures of the same step. |
 | **Files** | Pictures, logs and data the steps saved. |
 | **Channels** | The signals of the run, and the captures of each step. A capture is one saved reading of a signal, such as a [waveform](../tests/waveforms.md). |
 | **Events** | What happened, in order. |
 | **Execution Timeline** | When each unit's steps ran. Only for several units. |
-| **UUT History** | Up to ten other runs of the unit, taken from the project's newest 100 runs. |
+| **UUT History** | The newest 100 other runs with the same serial number and part number. A run without a part number lists those without one. Each run has its phase, with a rehearsal marked. The tab says when there are more. |
 
 ## Actions
 
 - **Saved** opens the files or captures of that step.
 - A card in **Overview** opens its tab.
 - A run in **UUT History** opens its page.
+
+## Narrow windows
+
+In a window narrower than 1024 pixels, the **Steps** tab leaves out the vector, the number of measurements, the inputs and the outputs. On a phone it also leaves out the step's number and its message. Widen the window to see them.
+
+On a phone, the **Measurements** tab is a list with one line for each value: its outcome, its name, the value's place between its limits, and the value. Tap a line for the limits, the step and what the step saved. A step's name stands above its measurements when their names alone don't say which step they are from.
 
 ## Filters
 

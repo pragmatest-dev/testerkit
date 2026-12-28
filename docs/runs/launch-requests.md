@@ -56,9 +56,17 @@ A field that says what was tested, where and by whom has the name of the column 
 | `test_path`, `keyword` | the test path, `-k` |
 | `inputs` | the option of each [required input](required-inputs.md) |
 
-`site` is the unit's position, in a fixture that holds [several units](../fixtures/sites.md). `rehearse` applies the phase's rules but saves the run as `development`.
+`site` is the unit's position, in a fixture that holds [several units](../fixtures/sites.md). `rehearse` applies the phase's policies and marks the run as a rehearsal, which doesn't count.
 
 Some fields have no option. `inline_sequence` and `inline_profile` hold a whole sequence or profile, which isn't saved in the project. `started_by` says whether an `operator` or an `agent` starts the run.
+
+With `started_by: agent`, `relayed` lists the values that the agent only passes on from a person, by their names in the request: a key of `inputs`, or a field. They are saved as `agent_relayed`, and every other value it sends as `agent`. It is required, also when empty, as soon as the request sends `inputs`, `uut_serial_number`, `uut_serial_numbers` or `uut_part_number`:
+
+```json
+{"started_by": "agent", "uut_serial_number": "SN001", "inputs": {"cable": "14"}, "relayed": ["uut_serial_number"]}
+```
+
+A person's request can't have `relayed`. [Values from an assistant](../ai-agents/agent-runs.md#values-from-an-assistant) says when to list a value.
 
 pytest's other options, such as `-x`, have no field. A misspelled field is refused:
 
@@ -69,7 +77,7 @@ uut_serial: Extra inputs are not permitted
 ## Launchers
 
 - **The HTTP API** takes every field.
-- **AI tools** use `testerkit_run`, a tool of TesterKit's [MCP server](../ai-agents/agent-runs.md), the program that gives AI assistants access to it. It has the same fields, except `started_by`, which is always `agent`. An agent can't combine `use_auto_answers`, which answers the operator's questions automatically, with real instruments.
+- **AI tools** use `testerkit_run`, a tool of TesterKit's [MCP server](../ai-agents/agent-runs.md), the program that gives AI assistants access to it. It has the same fields, except `started_by`, which is always `agent`, so a call that sends one of the values above needs `relayed`. An agent can't combine `use_auto_answers`, which answers the operator's questions automatically, with real instruments.
 - **The form** has fewer fields. It always sends the **Mock Hardware** box. **Unchecked, the run controls the real instruments,** even if `testerkit.yaml` has `mock_instruments: true`.
 
 **With `(none)` as the form's profile,** the project's `default_profile` applies.
@@ -86,7 +94,7 @@ $ curl http://localhost:8000/api/runs/6d6aa35b-f963-4b43-b0c8-afddb1fb3380/statu
 `status` is `running`, then `ended`. Whether the unit passed is in `outcome`.
 
 - **Some mistakes are refused at once,** with the reason in the answer and no `run_id`: a misspelled field, an unknown required input, or a `station_definition` whose file has another computer's `hostname`.
-- **Others end the launch before a run starts,** such as an unknown profile. The status is then `ended` without an outcome, and its message usually gives only pytest's exit code. For a launch from the browser or over HTTP, the reason is in the output on its live page. For a launch by an AI tool, start the same choices with `pytest` to see it.
+- **Others end the launch before a run starts,** such as an unknown profile. The status is then `ended` without an outcome, and its message usually gives only pytest's exit code. For a launch from the browser or over HTTP, the reason is at the top of its live page. For a launch by an AI tool, start the same choices with `pytest` to see it.
 - **Questions appear in the browser.** If the phase requires a serial number and you sent none, the launch [waits for the answer](answer-a-prompt.md).
 - **With several sites,** the `run_id` stands for the whole launch, and its status sums them up. Each site has its own run.
 

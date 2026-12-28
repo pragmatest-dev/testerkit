@@ -311,7 +311,7 @@ def load_and_connect(
     elif record.resource_name:
         import pyvisa
 
-        rm = pyvisa.ResourceManager("@py")
+        rm = pyvisa.ResourceManager()
         inst = rm.open_resource(record.resource_name)
     else:
         raise no_driver_error(record.role)

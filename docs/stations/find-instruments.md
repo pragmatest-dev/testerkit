@@ -40,18 +40,20 @@ The scan uses these backends, each for its own kind of connection. An option lim
 |---|---|---|---|
 | VISA | `--visa` | the addresses ending in `INSTR` that the computer's VISA library lists | a VISA library: the instrument maker's, or `pyvisa-py` |
 | Serial | `--serial` | the computer's serial ports | `pyserial` |
-| NI | `--ni` | devices known to NI System Configuration | `nisyscfg`, and NI's software |
+| NI | `--ni` | devices known to NI System Configuration | `nisyscfg`, from `pip install "testerkit[ni]"`, and NI's software |
 | LXI | `--lxi` | network instruments that announce themselves within 3 seconds | `zeroconf`, from `pip install "testerkit[lxi]"` |
 
 A plain `pip install testerkit` leaves out the packages in the last column.
 
-**An LXI address is not a VISA address.** The scan prints it as `LXI::192.168.1.101:80`. For a driver that uses VISA, write `TCPIP0::192.168.1.101::inst0::INSTR`, the form the VISA scan prints.
+The LXI and serial backends print VISA addresses, such as `TCPIP::192.168.1.101::INSTR` and `ASRL/dev/ttyUSB0::INSTR` (`ASRL3::INSTR` for `COM3`), so you can write them in the station file for a driver that uses VISA. A driver that opens a serial port itself needs the [port's own name](addresses.md#resource-name). The LXI backend lists IPv4 addresses only.
+
+`--protocol` names a backend too, such as `--protocol visa`, and can be repeated. A name that no backend has is refused, with the list of names.
 
 ## Identification
 
 For VISA, the scan sends `*IDN?`, the standard question for an instrument's identity, and waits up to 2 seconds. `could not identify` means that the address is in the list, but no answer came, or one without a maker and model. The instrument may use another protocol, or be in use by another program. You can still write its address in the station file.
 
-For a serial port, the scan reads the USB adapter's maker and model and sends nothing. The instrument behind the adapter stays unknown.
+For a serial port, the scan sends nothing, so it shows `could not identify`: a port or its USB adapter doesn't say which instrument is behind it. The VISA backend sends `*IDN?` to the serial ports that the VISA library lists.
 
 To list the addresses without sending `*IDN?`:
 
@@ -61,17 +63,15 @@ testerkit discover --visa --no-identify
 
 ## Empty result
 
-`No instruments found` also appears when a package is missing or a backend fails. The scan doesn't say which. For VISA, ask PyVISA, which is installed with TesterKit:
+With no VISA library, the scan says so:
 
-```bash
-python -c "import pyvisa; print(pyvisa.ResourceManager().list_resources())"
+```text
+VISA: No VISA library is installed. Fix: install your instrument maker's VISA library (for example NI-VISA or Keysight IO Libraries Suite), or run `pip install pyvisa-py`.
 ```
 
-- **`Could not locate a VISA implementation`:** no VISA library is installed. Install your instrument maker's, or `pyvisa-py` with `pip install pyvisa-py`. PyVISA's [installation page](https://pyvisa.readthedocs.io/en/latest/introduction/getting.html) has the details.
-- **An empty list, `()`:** the library works and lists nothing. Check the power, the cable and the network, and look for the instrument in the VISA library's own tool.
-- **Addresses:** the library sees them. Run the scan again.
+PyVISA's [installation page](https://pyvisa.readthedocs.io/en/latest/introduction/getting.html) has the details.
 
-For the other backends, install the package from the table first.
+`No instruments found` means that a backend listed nothing. That also happens when its package is missing or it fails, and the scan doesn't say which. For VISA, check the power, the cable and the network, and look for the instrument in the VISA library's own tool. For the other backends, install the package from the table first.
 
 If you know an instrument's address, you don't need the scan. Write the address in the station file, then connect with [`testerkit station check`](set-up-a-station.md#station-check).
 

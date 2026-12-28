@@ -150,7 +150,7 @@ Correct one of the two names. The message says `testerkit_prompts markers` for p
 ## Special cases
 
 - **Give the serial number when you start the run.** An answer to a prompt step is saved as an answer, and the run's serial number stays empty. See [Unit identity](../runs/unit-identity.md).
-- **Put quotes around `"yes"` and `"no"` in `choices`.** Without them, YAML reads true and false, and the sequence is refused with `Input should be a valid string`.
+- **Put quotes around `"yes"`, `"no"`, `"on"` and `"off"` in `choices`.** Without them, YAML reads true and false, and the file is refused with `YAML reads this word as false, not as text` (or `true`).
 
 ## Related pages
 

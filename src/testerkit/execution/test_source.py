@@ -12,11 +12,14 @@ elsewhere.
 from __future__ import annotations
 
 import ast
+import configparser
+import fnmatch
 import functools
 import importlib
 import importlib.machinery
 import inspect
 import sys
+import tomllib
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
@@ -25,7 +28,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
 from testerkit.execution.sequence import CODE_FIELDS, UNREAD_MARK, CodeLayers
-from testerkit.models.sequence import CodeStep
+from testerkit.models.sequence import ActionStep, CodeStep
 
 __all__ = [
     "Argument",
@@ -365,6 +368,24 @@ def parse_file(path: Path) -> ast.Module:
     return ast.parse(path.read_bytes())
 
 
+class ClassNotATest(LookupError):
+    """A step's target names a class, which pytest does not call."""
+
+    def __init__(self, ref: str, method: str | None) -> None:
+        """*method* is a test of the class, when one is known."""
+        super().__init__(f"{ref} is a class, not a test")
+        names = ref.partition("::")[2].split("::")
+        if len(names) > 1:
+            self.fix = (
+                f"a step cannot name a test of a nested class: move `{names[-1]}` to the top "
+                "level of the file and name one of its tests"
+            )
+        elif method is None:
+            self.fix = "name a test function, or one test method of a class"
+        else:
+            self.fix = f"name one test of the class, as in `{ref}::{method}`"
+
+
 class TestSource:
     """One test file as read."""
 
@@ -448,6 +469,15 @@ class TestSource:
             raise LookupError(f"{target} has no test named {rest!r}")
         node, sure = scope.found(names[0], FunctionNode)
         if node is None:
+            cls, only = scope.found(names[0], ast.ClassDef)
+            if cls is not None and only and certain:
+                body = _Scope(cls.body)
+                methods = (
+                    n
+                    for n in body.names
+                    if n.startswith("test") and body.found(n, FunctionNode)[0] is not None
+                )
+                raise ClassNotATest(f"{target}::{rest}", next(methods, None))
             if names[0] in scope.names or scope.dynamic or inherits:
                 return None, False
             raise LookupError(f"{target} has no function {rest!r}")
@@ -474,6 +504,42 @@ def read_source(path: Path) -> TestSource:
 def functions_in(path: Path) -> list[TestFunction]:
     """Every function and method of the file at *path*; raises as :func:`parse_file` does."""
     return TestSource(path).functions
+
+
+# The files pytest reads its settings from, in the order it looks.
+PYTEST_CONFIG_FILES = (
+    "pytest.toml",
+    ".pytest.toml",
+    "pytest.ini",
+    ".pytest.ini",
+    "pyproject.toml",
+    "tox.ini",
+    "setup.cfg",
+)
+
+
+def written_pytest_settings(path: Path) -> dict[str, Any]:
+    """The pytest settings that the file at *path* writes, none for a missing file."""
+    if not path.is_file():
+        return {}
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".toml":
+        data = tomllib.loads(text)
+        if path.name != "pyproject.toml":
+            return data.get("pytest", {})
+        table = data.get("tool", {}).get("pytest", {})
+        return {**table, **table.get("ini_options", {})}
+    ini = configparser.ConfigParser(interpolation=None, strict=False)
+    ini.read_string(text)
+    section = "tool:pytest" if path.name == "setup.cfg" else "pytest"
+    return dict(ini[section]) if ini.has_section(section) else {}
+
+
+def pytest_selects(pattern: str, name: str) -> bool:
+    """pytest's rule: a pattern with a glob character is a glob, any other is a prefix."""
+    if any(c in pattern for c in "*?["):
+        return fnmatch.fnmatch(name, pattern)
+    return name.startswith(pattern)
 
 
 def fixture_names(body: Iterable[ast.stmt]) -> set[str]:
@@ -799,7 +865,12 @@ def source_loader(
                 how = "does not import" if by_path else None
                 problem = f"{target} {how}" if how else f"no module {target}"
                 raise LookupError(f"{problem}: {exc}") from exc
-        function, certain = source.find(target, rest)
+        try:
+            function, certain = source.find(target, rest)
+        except ClassNotATest:
+            if not isinstance(step, ActionStep):
+                raise
+            return None, _nothing_read()  # an action may call a class
         if function is None or not certain:
             return None, _nothing_read()
         markers, shared = function.markers, function.node_markers

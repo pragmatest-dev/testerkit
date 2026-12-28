@@ -19,7 +19,7 @@ steps:
 
 - `v_rail` is the name of the [measurement](../tests/measurements.md). The test takes the reading with `verify("v_rail", ...)`, and TesterKit's `verify` finds the limit by that name.
 - `low` and `high` are the ends.
-- `unit` is the unit of the ends and is saved with the reading. **It converts nothing.** See [Units](units.md).
+- `unit` is the unit of the ends and is saved with the reading. A reading in a unit that differs only in the prefix is judged with the limit converted to it. See [Units](units.md).
 
 An [unknown unit](units.md) in a sequence or a profile, such as `Vv`, stops the run before the first test.
 
@@ -40,7 +40,14 @@ Next to `low` or `high`, `nominal` is only saved, unless the comparator is `EQ` 
 'max' is not a limit key. Did you mean 'high'?
 ```
 
-**In a `verify` call, a limit without an end or a comparator passes every number.** Examples are `{"unit": "V"}` and `{"nominal": 3.3}`. In the other places, `nominal` alone means exactly that value, and a limit with only a unit is an error.
+**A limit that cannot judge anything is an error.** This holds for an empty limit, a limit with only a unit, a number as `nominal` alone, and `EQ` or `NE` without a `nominal`. A file or a marker is refused before the first test, and `testerkit validate` reports the files. A limit in the `verify` call errors the test when the line runs:
+
+```text
+the limit of verify('v_rail', ...) states only `nominal`, which does not say how to judge the value
+  Fix: write `low` / `high`, or add `comparator: EQ` (or `NE`)
+```
+
+In a `verify` call, `characteristic` is only a label. A limit that names nothing else has nothing to compare with.
 
 ## Boundary values
 
@@ -64,7 +71,7 @@ A [comparator](comparators.md) can leave an end out.
 
 You can write a limit in these places:
 
-- **In the `verify` call,** as `limit=`. It takes `low`, `high`, `nominal`, `comparator` and `unit`, but no tolerance, [guardband](guardbands.md) or bands.
+- **In the `verify` call,** as `limit=`, the default where no sequence or profile sets one. It takes `low`, `high`, `nominal`, `comparator` and `unit`, but no tolerance, [guardband](guardbands.md) or bands.
 - **On the test,** with the [marker](../configuration/settings-on-a-test.md#marker-form) `testerkit_limits`, a line above a test function or class.
 - **On a step** of a sequence, as above.
 - **At the top of a sequence,** for each of its steps with a measurement of that name.
@@ -85,6 +92,9 @@ A limit that can never be right stops the run before the test that has it, and [
 | both tolerances together | `tolerance_abs` |
 | `guardband_pct` below 0 | `guardband_pct` |
 | `guardband_pct` above 100 on a limit with two ends | `guardband_pct` |
+| `guardband_abs` below 0 | `guardband_abs` |
+| `guardband_abs` of more than half the distance between two ends | `guardband_abs` |
+| both margins together | `guardband_abs` |
 
 ```text
 sequences/rail.yaml: steps.a.limits.v_rail.low: `low` (3.4) is above `high` (3.2)
@@ -95,7 +105,7 @@ This holds in a marker, a sequence, a profile and a [band](bands.md). A value re
 
 ## Unjudged readings
 
-**No limit.** When `verify` finds no limit for the name, the [phase](../profiles/phases.md), the stage of testing the product is in, decides, so the test code stays the same for a phase that has no limits yet. In `development`, the default, the reading is saved as `done`, with a warning. A phase that [requires limits](../profiles/policies.md) stops the test with an error.
+**No limit.** When `verify` finds no limit for the name, the [phase](../profiles/phases.md), the stage of testing the product is in, decides, so the test code stays the same for a phase that has no limits yet. In `development`, the default, the reading is saved as `done`, with a warning. A phase that [requires limits](../profiles/policies.md) stops the test with an error. A link to a band of the part that states only `typical`, or `nominal` without `accuracy`, [is no limit too](spec-limits.md#computed-limit).
 
 **`null`.** `null` under `limits` means "record this reading and don't judge it", in every phase. It removes a limit stated elsewhere, also the [part's](spec-limits.md):
 
@@ -113,7 +123,7 @@ Measurements:
   v_rail: 3.31 [done]
 ```
 
-No limit has to be there to remove. `null` also works when only the step states one, as in the first example, at the top of a sequence, and in the [marker](../configuration/settings-on-a-test.md#marker-form) `testerkit_limits(v_rail=None)`. `null` doesn't remove a limit in the `verify` call.
+No limit has to be there to remove. `null` also works when only the step states one, as in the first example, at the top of a sequence, and in the [marker](../configuration/settings-on-a-test.md#marker-form) `testerkit_limits(v_rail=None)`. `null` in a sequence or a profile also removes a limit in the `verify` call. The marker's `testerkit_limits(v_rail=None)` doesn't.
 
 ## Saved limit
 

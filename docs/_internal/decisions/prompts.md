@@ -56,6 +56,12 @@ unit's data under another.
 **Y202, Y236 – `required_inputs:` says what to ask, and every answer is saved with the run.**
 `operator_id` and `uut_lot_number` fill their own columns.
 
+**Y327 – A required input takes no `limit:`; one there is an error at load.** The answer is a condition of
+the run, asked before the first step, so nothing can judge it. To judge an answer, use a `prompt:` step. A
+check that keeps a run from starting can come later as a setting of its own, such as a range. *Why:* `limit`
+means "judge the unit" everywhere, and here it was accepted and never checked, so 99 °C passed a limit of 15
+to 30. Refusing it can be changed later without breaking anyone. *Narrows Y75 and Y202.*
+
 **Y181 – The operator falls back to the computer's login name.** Where a real person must be named,
 ask for `operator_id`.
 

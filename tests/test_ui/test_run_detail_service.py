@@ -37,7 +37,7 @@ def test_aggregate_run_stats_counts_measurement_outcome() -> None:
         {"measurement_outcome": "passed"},
         {"measurement_outcome": "failed"},
     ]
-    steps = [SimpleNamespace(outcome="passed"), SimpleNamespace(outcome="failed")]
+    steps = [_step("test_a", "passed"), _step("test_b", "failed")]
 
     stats = aggregate_run_stats(steps, measurements)
 
@@ -45,7 +45,52 @@ def test_aggregate_run_stats_counts_measurement_outcome() -> None:
     assert stats["passed_measurements"] == 2
     assert stats["failed_measurements"] == 1
     assert stats["total_steps"] == 2
-    assert stats["failed_steps"] == 1
+    assert stats["steps_by_outcome"] == {"passed": 1, "failed": 1}
+
+
+def _step(
+    name: str, outcome: str | None, *, retry: int = 0, ran: bool = True, ended: bool = True
+) -> SimpleNamespace:
+    at = datetime(2026, 3, 10, tzinfo=UTC) if ran else None
+    return SimpleNamespace(
+        run_id="r",
+        step_path=name,
+        vector_outer_index=None,
+        step_retry=retry,
+        outcome=outcome,
+        started_at=at,
+        ended_at=at if ended else None,
+    )
+
+
+def test_aggregate_run_stats_counts_each_kind_of_step_once() -> None:
+    steps = [
+        _step("test_ok", "passed"),
+        _step("test_fails", "failed"),
+        _step("test_errors", "errored"),
+        _step("test_skipped", "skipped", ran=False),
+        _step("test_never", None, ran=False),
+        _step("test_going", None, ended=False),
+        _step("test_cut_off", "aborted", ended=False),  # its run was aborted: it isn't running
+        # A retried step counts by its last attempt.
+        _step("test_retried", "failed"),
+        _step("test_retried", "passed", retry=1),
+    ]
+
+    stats = aggregate_run_stats(steps, [])
+
+    assert stats["total_steps"] == 8
+    assert stats["steps_by_outcome"] == {
+        "passed": 2,
+        "failed": 1,
+        "errored": 1,
+        "skipped": 1,
+        "not_run": 1,
+        "running": 1,
+        "aborted": 1,
+    }
+    over = aggregate_run_stats(steps, [], ["r"])["steps_by_outcome"]
+    assert over["running"] == 0 and over["aborted"] == 2
 
 
 def _run_row(*, run_id: str, session_id: str, uut_serial: str, site_index: int) -> dict:

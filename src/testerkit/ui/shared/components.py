@@ -24,9 +24,11 @@ from nicegui import ui
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.channels.models import WiringFilter
+from testerkit.data.outcome_colors import outcome_classes
 from testerkit.data.run_ids import short_run_id
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.store import detect_file_type
+from testerkit.ui.shared.timestamps import local_time_text
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +88,7 @@ def time_axis_unit(span: float) -> tuple[str, float]:
     return "ns", 1e9
 
 
-def format_datetime(dt: datetime | str | None) -> str:
+def format_datetime(dt: datetime | str | None, *, milliseconds: bool = False) -> str:
     """Render a UTC timestamp as a browser-local-time string.
 
     Returns an HTML ``<span>`` with the raw ISO-8601 UTC value as
@@ -113,8 +115,10 @@ def format_datetime(dt: datetime | str | None) -> str:
         iso = str(dt)
     # Server-side fallback so text appears immediately even before
     # the JS converter runs (e.g. in non-JS contexts like reports).
-    fallback = iso[:19].replace("T", " ")
-    return f'<span class="testerkit-time" data-utc="{iso}">{fallback}</span>'
+    end = 23 if milliseconds and iso[19:20] == "." else 19
+    fallback = iso[:end].replace("T", " ")
+    ms = ' data-ms="1"' if milliseconds else ""
+    return f'<span class="testerkit-time" data-utc="{iso}"{ms}>{fallback}</span>'
 
 
 def format_file_size(size_bytes: int) -> str:
@@ -158,21 +162,16 @@ def format_values(values: dict[str, Any] | None) -> str:
 def format_session_label(session_event: dict) -> str:
     """Render an operator-readable label for a SessionStarted event.
 
-    Format: ``<YYYY-MM-DD HH:MM:SS> • <client>``. Operators recognize
-    "what was running when" — never UUIDs. The ``client`` field
+    Format: ``<YYYY-MM-DD HH:MM:SS> • <client>``, the time in the browser's zone.
+    Operators recognize "what was running when" — never UUIDs. The ``client`` field
     distinguishes pytest / jupyter / connect.py / etc.
 
     Used by the Events page session filter and the Channels detail
     session filter. Both surfaces previously displayed UUID prefixes;
     this collapses on the same human-anchor convention.
     """
-    ts = str(session_event.get("occurred_at") or session_event.get("timestamp") or "")
-    if ts:
-        date_part = ts.partition("T")[0]
-        time_part = ts.partition("T")[2].split(".", 1)[0].split("+", 1)[0]
-        ts_label = f"{date_part} {time_part}".strip()
-    else:
-        ts_label = "(unknown time)"
+    ts = session_event.get("occurred_at") or session_event.get("timestamp")
+    ts_label = local_time_text(ts) or "(unknown time)"
     client = session_event.get("client") or "?"
     return f"{ts_label} • {client}"
 
@@ -180,7 +179,7 @@ def format_session_label(session_event: dict) -> str:
 def session_filter_banner(session_id: str, clear_path: str) -> None:
     """Render the "filtered to session X" status banner.
 
-    Used by pages that accept ``?session=<id>`` as a URL-only
+    Used by pages that accept ``?session_id=<id>`` as a URL-only
     navigation filter — the session is reached via a deep-link from
     another page that already knows it (e.g.
     ``/results/{run_id}`` → ``/events?session=...``), NEVER by an
@@ -239,12 +238,11 @@ def session_filter_banner(session_id: str, clear_path: str) -> None:
             ).props("flat dense color=primary")
 
 
-@lru_cache(maxsize=256)
 def lookup_session_label(session_id: str) -> tuple[str, bool]:
     """Look up the operator-readable label for ``session_id``.
 
     Returns ``(label, found)``. SessionStarted events are immutable
-    once written; caching by session_id keeps live-refresh pages
+    once written; caching it by session_id keeps live-refresh pages
     (``/channels`` ticks every 2 s) from hammering ``query_sessions``
     on every render. Cache miss only hits the daemon once per session.
 
@@ -262,23 +260,30 @@ def lookup_session_label(session_id: str) -> tuple[str, bool]:
       index (e.g. delayed materialization), the cache will not refresh.
       Acceptable because the materialization race is bounded and
       operators reload the page rarely. Restart the server (or call
-      ``lookup_session_label.cache_clear()``) to flush.
+      ``_session_facts.cache_clear()``) to flush.
     """
+    session = _session_facts(session_id)
+    if session is None:
+        return "(unknown)", False
+    base = format_session_label(session)
+    uut = session.get("uut_serial_number") or ""
+    return (f"{uut} · {base}" if uut else base), True
+
+
+@lru_cache(maxsize=256)
+def _session_facts(session_id: str) -> dict | None:
+    """The session's ``SessionStarted`` event; the label is made from it for each browser."""
     from testerkit.ui.shared.services import query_sessions
 
     try:
         for s in query_sessions().get("sessions") or []:
             if str(s.get("session_id")) == session_id:
-                base = format_session_label(s)
-                uut = s.get("uut_serial_number") or ""
-                label = f"{uut} · {base}" if uut else base
-                return label, True
+                return s
     except (OSError, RuntimeError):
         pass
-    return "(unknown)", False
+    return None
 
 
-@lru_cache(maxsize=256)
 def lookup_run_label(run_id: str) -> tuple[str, bool]:
     """Look up an operator-readable label for ``run_id``.
 
@@ -288,8 +293,19 @@ def lookup_run_label(run_id: str) -> tuple[str, bool]:
     prefix. Same cache-invariant story as :func:`lookup_session_label`
     — runs are immutable once started, so a ``found=True`` result is
     correct for the process lifetime and a ``found=False`` result is
-    sticky (restart the server or call ``cache_clear()`` to flush).
+    sticky (restart the server or call ``_run_facts.cache_clear()`` to flush).
     """
+    facts = _run_facts(run_id)
+    if facts is None:
+        return short_run_id(run_id), False
+    uut, started_at = facts
+    ts = local_time_text(started_at)
+    return (f"{uut} · {ts}" if uut else ts), True
+
+
+@lru_cache(maxsize=256)
+def _run_facts(run_id: str) -> tuple[str, datetime | None] | None:
+    """The run's serial number and start."""
     from testerkit.ui.shared.services import get_recent_runs
 
     try:
@@ -300,13 +316,10 @@ def lookup_run_label(run_id: str) -> tuple[str, bool]:
         # are still in flight, which are by definition recent.
         for r in get_recent_runs(limit=200, include_incomplete=True):
             if (r.test_run_id or "") == run_id:
-                uut = r.uut_serial_number or ""
-                ts = format_session_label({"occurred_at": r.started_at, "client": ""}).rstrip(" •?")
-                label = f"{uut} · {ts}" if uut else ts
-                return label, True
+                return r.uut_serial_number or "", r.started_at
     except (OSError, RuntimeError):
         pass
-    return short_run_id(run_id), False
+    return None
 
 
 def local_time_init_script() -> str:
@@ -322,6 +335,9 @@ def local_time_init_script() -> str:
     (() => {
       if (window.__testerkit_time_init) return;
       window.__testerkit_time_init = true;
+      // For the times the server writes as plain text.
+      document.cookie = 'testerkit_tz='
+        + Intl.DateTimeFormat().resolvedOptions().timeZone + '; path=/; SameSite=Lax';
       const pad = (n) => String(n).padStart(2, '0');
       const fmt = (el) => {
         if (el.dataset.formatted) return;
@@ -338,7 +354,8 @@ def local_time_init_script() -> str:
         el.textContent =
           d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
           + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes())
-          + ':' + pad(d.getSeconds());
+          + ':' + pad(d.getSeconds())
+          + (el.dataset.ms ? '.' + String(d.getMilliseconds()).padStart(3, '0') : '');
         el.title = utc;
         el.dataset.formatted = '1';
       };
@@ -926,24 +943,6 @@ def info_field_link(label: str, value: str | None, base_path: str) -> None:
 # Summary banner — every detail page's pinned header strip
 # ---------------------------------------------------------------------------
 
-# Status → Tailwind classes for the colored badge in the summary
-# banner and any status cell. Keyed by the *display status*
-# (:func:`display_status`) — we add the derived ``running`` /
-# ``waiting`` here so they share the same vocabulary as the
-# past-tense outcomes.
-_OUTCOME_BADGE_CLASSES: dict[str, str] = {
-    "passed": "bg-emerald-100 text-emerald-800",
-    "done": "bg-emerald-100 text-emerald-800",
-    "failed": "bg-red-100 text-red-800",
-    "errored": "bg-amber-100 text-amber-800",
-    "terminated": "bg-amber-100 text-amber-800",
-    "aborted": "bg-red-100 text-red-800",
-    "skipped": "bg-slate-100 text-slate-700",
-    "waiting": "bg-slate-100 text-slate-700",
-    "never ran": "bg-slate-100 text-slate-700",
-    "running": "bg-blue-100 text-blue-800",
-}
-
 
 def status_chip_classes(status: str) -> str:
     """Return the Tailwind chip classes for a display status string.
@@ -952,7 +951,7 @@ def status_chip_classes(status: str) -> str:
     is the same lowercased display label (``passed``, ``running``,
     ``waiting``, etc.) the function emits.
     """
-    return _OUTCOME_BADGE_CLASSES.get(status.lower(), "bg-slate-100 text-slate-700")
+    return outcome_classes(status)
 
 
 def display_status(
@@ -981,8 +980,10 @@ def display_status(
     Pass ``parent_ended_at`` only for step rows; runs are top-level
     and don't have a parent.
     """
-    if started_at and not ended_at:
-        return "Running"
+    if started_at and not ended_at and outcome != "aborted":
+        if parent_ended_at is None:
+            return "Running"
+        outcome = outcome or "aborted"  # cut off with its run: no end
     if not outcome:
         # outcome=None at finalize means the row was collected but
         # never ran — display "Never Ran" once the parent run has
@@ -1005,7 +1006,7 @@ def render_summary_banner(
         title: The big-text identifier — "Test Run Summary",
             "Station bench-01", etc.
         badge: Optional outcome label. Mapped to a Tailwind chip
-            via :data:`_OUTCOME_BADGE_CLASSES`; unknown values get
+            via :func:`outcome_classes`; unknown values get
             the neutral chip.
         fields: ``(label, value, link_base or None)`` triples. A
             non-empty ``link_base`` renders as a link to
@@ -1027,7 +1028,7 @@ def render_summary_banner(
                 with ui.row().classes("items-center gap-3"):
                     ui.label(title).classes("text-base font-semibold")
                     if badge is not None:
-                        chip = _OUTCOME_BADGE_CLASSES.get(badge, "bg-slate-100 text-slate-700")
+                        chip = outcome_classes(badge)
                         ui.label(badge.upper()).classes(
                             f"px-2 py-0.5 rounded text-xs font-medium {chip}"
                         )

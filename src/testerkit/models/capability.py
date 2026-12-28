@@ -322,7 +322,54 @@ class ChannelTopology(BaseModel):
     )
 
 
-class SpecBand(BaseModel):
+class ConditionBand(BaseModel):
+    """What every band states: the conditions it holds under, and the accuracy there."""
+
+    model_config = {"extra": "forbid"}
+
+    when: dict[str, WhenValue] = Field(
+        default_factory=dict,
+        description=(
+            "Conditions under which the band applies: a value, a list or a range for each "
+            "condition."
+        ),
+    )
+    unit: UnitSymbol | None = Field(
+        default=None,
+        description=(
+            "Unit of the band's values; left out, the unit of the entry that holds the band."
+        ),
+    )
+    accuracy: AccuracySpec | None = Field(
+        default=None, description="Accuracy that applies under these conditions."
+    )
+    resolution: ResolutionSpec | None = Field(
+        default=None, description="Resolution that applies under these conditions."
+    )
+
+    @field_validator("when", mode="before")
+    @classmethod
+    def _parse_when(cls, when: Any) -> Any:
+        if isinstance(when, dict):
+            return {key: parse_when_value(spec) for key, spec in when.items()}
+        return when
+
+    @field_validator("when")
+    @classmethod
+    def _when_ranges_in_order(cls, when: dict[str, WhenValue]) -> dict[str, WhenValue]:
+        for name, spec in when.items():
+            if isinstance(spec, RangeSpec):
+                _check_order(spec, name)
+        return when
+
+    @model_validator(mode="after")
+    def _check_when_names(self) -> Self:
+        """A ``when:`` name close to a name the project declares warns."""
+        check_when_keys(self.when)
+        return self
+
+
+class SpecBand(ConditionBand):
     """Condition-dependent specification override for a parameter.
 
     Each band says "at this operating point, here are the specs."
@@ -346,56 +393,105 @@ class SpecBand(BaseModel):
             accuracy: {absolute: 0.8}
     """
 
-    model_config = {"extra": "forbid"}
-
-    when: dict[str, WhenValue] = Field(
-        default_factory=dict,
-        description=(
-            "Conditions under which the band applies: a value, a list or a range for each "
-            "condition."
-        ),
-    )
     range: OrderedRange | None = Field(
         default=None, description="Range that applies under these conditions."
     )
     value: float | str | None = Field(
         default=None, description="Expected value under these conditions."
     )
-    unit: UnitSymbol | None = Field(
-        default=None,
-        description=(
-            "Unit of the band's values; left out, the unit of the entry that holds the band."
-        ),
-    )
-    accuracy: AccuracySpec | None = Field(
-        default=None, description="Accuracy that applies under these conditions."
-    )
-    resolution: ResolutionSpec | None = Field(
-        default=None, description="Resolution that applies under these conditions."
-    )
     qualifier: SpecQualifier | None = Field(
         default=None, description="How binding the datasheet value is, as a note."
     )
 
-    @field_validator("when", mode="before")
-    @classmethod
-    def _parse_when(cls, when: Any) -> Any:
-        if isinstance(when, dict):
-            return {key: parse_when_value(spec) for key, spec in when.items()}
-        return when
 
-    @field_validator("when")
+# Keys an instrument's band takes that a part's band does not (Y291).
+_PART_BAND_RETIRED = {
+    "value": (
+        "`value` is no longer a key in a part's band",
+        "write `nominal` for a target value, or `high` or `low` if it was a maximum or a minimum",
+    ),
+    "range": ("`range` is not a key in a part's band", "write `low` and `high`"),
+    "qualifier": (
+        "`qualifier` is not a key in a part's band",
+        "use `low`, `high`, `nominal` and `typical`",
+    ),
+}
+
+
+class PartBand(ConditionBand):
+    """One row of a datasheet table: what a part guarantees, aims at and typically shows.
+
+    Example YAML:
+        bands:
+          - {low: 3.2, nominal: 3.3, high: 3.6}
+          - when: {temperature: 85}
+            nominal: 3.3
+            accuracy: {pct_reading: 4}
+    """
+
+    low: float | None = Field(
+        default=None, description="Minimum in the datasheet; the lower end of the limit."
+    )
+    high: float | None = Field(
+        default=None, description="Maximum in the datasheet; the upper end of the limit."
+    )
+    nominal: float | str | None = Field(
+        default=None,
+        description=(
+            "Value that the design aims at; judges only together with a tolerance or an accuracy."
+        ),
+    )
+    typical: float | str | None = Field(
+        default=None, description="What most units show, as a note; it never judges."
+    )
+
+    @model_validator(mode="before")
     @classmethod
-    def _when_ranges_in_order(cls, when: dict[str, WhenValue]) -> dict[str, WhenValue]:
-        for name, spec in when.items():
-            if isinstance(spec, RangeSpec):
-                _check_order(spec, name)
-        return when
+    def _reject_instrument_keys(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            for key, (problem, fix) in _PART_BAND_RETIRED.items():
+                if key in data:
+                    raise ConfigError(field=key, problem=problem, fix=fix)
+        return data
 
     @model_validator(mode="after")
-    def _check_when_names(self) -> Self:
-        """A ``when:`` name close to a name the project declares warns."""
-        check_when_keys(self.when)
+    def _one_limit_for_a_value(self) -> Self:
+        edges = [name for name in ("low", "high") if getattr(self, name) is not None]
+        if edges and self.accuracy is not None:
+            raise ConfigError(
+                field="accuracy",
+                problem="`low` / `high` and `accuracy` are two limits for one value",
+                fix="keep `low` / `high`, or write `nominal` with `accuracy`",
+            )
+        if self.low is not None and self.high is not None and self.low > self.high:
+            raise ImpossibleValue(
+                field="low",
+                problem=f"`low` ({_flow(self.low)}) is above `high` ({_flow(self.high)})",
+                fix="swap them, or correct the one that is wrong",
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _values_that_can_judge(self) -> Self:
+        nominal = self.nominal if isinstance(self.nominal, (int, float)) else None
+        if self.accuracy is not None and nominal is None:
+            raise ImpossibleValue(
+                field="accuracy",
+                problem="`accuracy` has no number to apply to; it needs a numeric `nominal`",
+                fix="add the `nominal`, or remove the `accuracy`",
+            )
+        if nominal is not None:
+            for name, outside in (
+                ("low", self.low is not None and nominal < self.low),
+                ("high", self.high is not None and nominal > self.high),
+            ):
+                if outside:
+                    raise ImpossibleValue(
+                        field="nominal",
+                        problem=f"`nominal` ({_flow(nominal)}) is outside the band's own "
+                        f"`{name}` ({_flow(getattr(self, name))})",
+                        fix="correct the one that is wrong",
+                    )
         return self
 
 

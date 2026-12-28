@@ -18,6 +18,7 @@ from testerkit.analysis.measured_names import (
 )
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Edit, RenameKey
+from testerkit.execution.limits import part_unit
 from testerkit.execution.sequence import CodeLayers
 from testerkit.execution.sidecar import resolve_limit_config
 from testerkit.models.enums import Comparator
@@ -45,11 +46,12 @@ IN_TEST = "in the test"
 UNREAD = "The test sets limits which cannot be read without running it."
 FORMS = {"part": "From the part", "range": "Low, high", "nom": "Nominal ±", "none": "Only record"}
 # who states a limit, weakest first
-_LAYERS = {"test": "test code", "sequence": "whole sequence", "": "this step"}
+# "call": a limit the test hands to ``verify``, which stands for the marker of the same name
+_LAYERS = {"test": "test code", "call": "test code", "sequence": "whole sequence", "": "this step"}
 _SOURCE_SAID = {"test": "in the test", "sequence": "whole sequence"}
 _DIRECT = {"low", "high", "unit", "spec_ref", "characteristic", "comparator"}
 # what a part spec's limit is tightened or widened by, shown beside it as text
-_OVERRIDES = ("tolerance_pct", "tolerance_abs", "guardband_pct")
+_OVERRIDES = ("tolerance_pct", "tolerance_abs", "guardband_pct", "guardband_abs")
 
 Source = Literal["", "part", "test", "sequence", "profile"]
 
@@ -61,8 +63,14 @@ class Unwritten(BaseModel):
     names: dict[str, list[str]] = {}
     forms: dict[tuple[str, str], str] = {}
     nominals: dict[tuple[str, str], dict[str, float]] = {}
+    unitless: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
+    """A rewritten entry that waits for its unit, with the characteristic it came from."""
+    units: dict[tuple[str, str], str] = {}
+    """A unit chosen before the numbers it is for."""
 
     def drop(self, step: str, name: str) -> None:
+        self.unitless.pop((step, name), None)
+        self.units.pop((step, name), None)
         self.forms.pop((step, name), None)
         self.nominals.pop((step, name), None)
         if name in self.names.get(step, []):
@@ -91,7 +99,7 @@ class Measure(BaseModel):
     """Whether low, high and unit are typed into."""
     form: str = ""
     """How the limit is written: ``part``, ``range``, ``nom``, ``none`` (only record),
-    ``text`` (only the file can say it), ``call``, or nothing when no limit is set."""
+    ``text`` (only the file can say it), or nothing when no limit is set."""
     shown_form: str = ""
     """The form the panel shows: ``form``, or one picked that has no numbers yet."""
     own: bool = False
@@ -103,13 +111,16 @@ class Measure(BaseModel):
     judged: bool = True
     bad: bool = False
     """Whether low is above high."""
+    unit_missing: str = ""
+    """Why the numbers have no unit yet, when the parts cannot give one."""
     dead: str = ""
     """Why the profile's limit has no effect, when it states one that does."""
     unread: bool = False
     """Whether nothing shown states a limit and the test may, in markers that cannot be read."""
     bound: Limit | None = None
     """What judges a reading, where one limit does it: not with bands, a calculated limit, one
-    set in the call, different numbers per part, or a value only recorded."""
+    in the call that the file does not write out, different numbers per part, or a value only
+    recorded."""
     spec: str = ""
     nominal: str = ""
     tolerance: str = ""
@@ -164,6 +175,10 @@ def measures(
     """A step's measurements, and for each the entries that state its limit, weakest first.
     Under a profile, ``step`` is what the profile makes of it, and its own entries are the
     strongest."""
+    found = names_in_code(sequence.ws.root, runs, read=sequence.project.source)
+    in_code = {n.name: n for n in found.names}
+    # a limit in the ``verify`` call applies over the test's marker, under every file
+    test_code = {**code.limits, **{n.name: n for n in found.names if n.own_limit}}
     layers: dict[str, list[tuple[str, Any]]] = {}
     below, given = step, {}
     if sequence.base is not None:
@@ -171,15 +186,14 @@ def measures(
         entry = as_map(as_map(sequence.laid.written.get("steps")).get(step_name))
         given = as_map(entry.get("limits"))
     for source, entries in (
-        ("test", code.limits),
+        ("test", test_code),
         ("sequence", as_map(sequence.all.get("limits"))),
         ("", as_map(below.get("limits"))),
         ("profile", given),
     ):
         for name, entry in entries.items():
-            layers.setdefault(name, []).append((source, entry))
-    found = names_in_code(sequence.ws.root, runs, read=sequence.project.source)
-    in_code = {n.name: n for n in found.names}
+            said = "call" if isinstance(entry, CodeName) else source
+            layers.setdefault(name, []).append((said, entry))
     names = list(in_code)
     for name, stated in layers.items():
         # a marker of the whole module also names what other tests of the file measure
@@ -210,6 +224,7 @@ def measures(
                 "waiting": name in pending
                 or (step_name, name) in held.forms
                 or (step_name, name) in held.nominals
+                or (step_name, name) in held.unitless
             }
         )
         for name, m in zip(names, rows)
@@ -271,19 +286,18 @@ def _measure(
     *,
     unread: str | None = None,
 ) -> Measure:
-    """One measurement as the run judges it. A limit the test's own call gives wins over
-    every entry, and what only ``measure`` records is never judged."""
+    """One measurement as the run judges it. A limit the test's own call gives is a default
+    that every file replaces, and what only ``measure`` records is never judged."""
     source, raw = layers[-1] if layers else ("", None)
     judged = code is None or code.judged
     in_part = any(name in p.characteristics for p in sequence.project.parts)
     notes: list[str] = []
     found: dict[str, Any]
-    if code is not None and code.own_limit:
-        found = _call_values(code)
+    if isinstance(raw, CodeName):
+        found = _call_values(raw)
         notes.append(
             f'The limit is set in the call, `verify("{name}", ..., limit=...)` at line '
-            f"{code.line} of `{runs.partition('::')[0]}`. It wins over every other; "
-            "change it there."
+            f"{raw.line} of `{runs.partition('::')[0]}`. A limit set here replaces it."
         )
     elif not layers and unread is not None and judged:
         found = {"text": IN_TEST, "source": "test"}
@@ -307,12 +321,7 @@ def _measure(
             "no effect."
         )
     own = bool(layers) and source == ("profile" if sequence.layer else "")
-    dead = ""
-    if own and sequence.layer:
-        if code is not None and code.own_limit:
-            dead = "set in the call"
-        elif not judged:
-            dead = "recorded with measure()"
+    dead = "recorded with measure()" if own and sequence.layer and not judged else ""
     lower: list[tuple[str, Any]] = []
     if own:
         lower = [(_LAYERS[s], entry) for s, entry in reversed(layers[:-1])]
@@ -330,13 +339,23 @@ def _measure(
     if held:
         found = {**found, "nominal": _num(held.get("nominal")) or found.get("nominal", "")}
         found["tolerance"] = _num(held.get("tolerance_pct")) or found.get("tolerance", "")
+    if _numbers_from_part(found.get("form", ""), found.get("low"), found.get("high")):
+        # The unit that numbers typed here get; that of a tolerance in the file is not it.
+        chosen = sequence.unwritten.units.get((step, name))
+        units = _units_of(sequence, found["spec"])
+        if chosen or units:
+            unit = chosen or (units[0] if len(units) == 1 else "")
+            found = {**found, "raw_unit": unit, "unit": unit_text(unit)}
+    if unitless := sequence.unwritten.unitless.get((step, name)):
+        found |= _without_unit(sequence, *unitless)
+        notes.append(found["unit_missing"])
     return Measure(
         name=name,
         line=line,
         judged=judged,
         own=own,
         dead=dead,
-        unread=found.get("text") == IN_TEST and not layers,
+        unread=found.get("text") == IN_TEST and (not layers or source == "call"),
         notes=notes,
         below=below,
         below_part=[said.get("form") == "part" or said.get("source") == "part" for said in shown],
@@ -344,6 +363,34 @@ def _measure(
         shown_form=pending or found.get("form", ""),
         **found,
     )
+
+
+def _numbers_from_part(form: str, low: str | None, high: str | None) -> bool:
+    """Whether the limit is the part's and no one pair of numbers stands for it."""
+    return form == "part" and not (low or high)
+
+
+def _without_unit(sequence: Sequence, char: str, entry: dict[str, Any]) -> dict[str, Any]:
+    """The fields of a rewritten entry that waits for its unit."""
+    units = " and in ".join(unit_text(unit) for unit in _units_of(sequence, char))
+    shown = {
+        key: _num(entry.get(source))
+        for key, source in (
+            ("low", "low"),
+            ("high", "high"),
+            ("nominal", "nominal"),
+            ("tolerance", "tolerance_pct"),
+        )
+    }
+    return shown | {
+        "form": "nom" if "nominal" in entry else "range",
+        "typed": True,
+        "text": "",
+        "unit": "",
+        "raw_unit": "",
+        "bound": None,
+        "unit_missing": f"The parts give {char} in {units}: choose the unit these numbers are in.",
+    }
 
 
 def _line(name: str, found: dict[str, Any], judged: bool) -> str:
@@ -365,6 +412,8 @@ def _layer(sequence: Sequence, raw: Any, test_char: str | None, name: str) -> di
     """What one layer's entry gives."""
     if raw is None:
         return {"text": UNJUDGED}
+    if isinstance(raw, CodeName):
+        return _call_values(raw)
     return _describe(sequence, raw, test_char, name)
 
 
@@ -392,7 +441,18 @@ def _call_values(code: CodeName) -> dict[str, Any]:
     except ValidationError:
         limit = None  # the run refuses it, and says why
     values = _numbers(limit, "") if limit else {}
-    return {**(values or {"text": IN_TEST}), "source": "test", "form": "call"}
+    if limit is None or not values:
+        return {"text": IN_TEST, "source": "test"}
+    raw_unit = limit.unit or ""
+    found = {**values, "source": "test", "raw_unit": raw_unit, "bound": _judging(limit)}
+    found["written"] = _written(code.limit)
+    compared = limit.comparator not in (None, Comparator.GELE)
+    if compared or "text" in values:
+        said = values.get("text") or _range(values["low"], values["high"])
+        if not values.get("text"):
+            said = f"{said} {values['unit']}".strip() + f", {limit.comparator.value}"
+        return found | {"text": said, "form": "text"}
+    return found | {"form": "range", "typed": True}
 
 
 def _describe(sequence: Sequence, raw: Any, test_char: str | None, name: str) -> dict[str, Any]:
@@ -403,10 +463,15 @@ def _describe(sequence: Sequence, raw: Any, test_char: str | None, name: str) ->
         )
     except (ConfigError, ValidationError, ValueError):
         return _crossed(raw)
-    unit = entry.unit or ""
-    said = unit_text(unit)
     stated = (entry.low, entry.high, entry.nominal)
     written = _written(raw)
+    # Numbers beside `characteristic` are in the part's unit (Y306): a rewrite that drops
+    # `characteristic` has to write it.
+    named = entry.characteristic if isinstance(entry.characteristic, str) else None
+    if not entry.unit and named and any(value is not None for value in stated):
+        entry = entry.model_copy(update={"unit": _raw_unit(sequence, named) or None})
+    unit = entry.unit or ""
+    said = unit_text(unit)
     if entry.bands:
         return {"text": count_text(len(entry.bands), "band"), "form": "text", "written": written}
     if entry.callable:
@@ -418,7 +483,7 @@ def _describe(sequence: Sequence, raw: Any, test_char: str | None, name: str) ->
             return {"text": text, "form": "text", "written": written, **source}
     from_part = all(v is None for v in stated)
     compared = entry.comparator not in (None, Comparator.GELE)
-    tightened = entry.guardband_pct is not None
+    tightened = entry.guardband_pct is not None or entry.guardband_abs is not None
     if from_part:
         spec = str(entry.characteristic or test_char or name)
         return _from_part(sequence, entry, spec) | {"written": written}
@@ -457,6 +522,8 @@ def _entry_words(entry: MeasurementLimitConfig, unit: str) -> str:
         said += f", {entry.comparator.value}"
     if entry.guardband_pct is not None:
         said += f", guardband {_num(entry.guardband_pct)} %"
+    if entry.guardband_abs is not None:
+        said += f", guardband {_num(entry.guardband_abs)} {unit}".rstrip()
     return said
 
 
@@ -516,11 +583,16 @@ def _from_part(sequence: Sequence, entry: MeasurementLimitConfig, char: str) -> 
         "form": "part", "source": "part", "spec": char, "beside": beside, "raw_unit": unit
     }  # fmt: skip
     # a guardband or another comparator is changed in the file, not over its numbers
-    locked = entry.guardband_pct is not None or entry.comparator not in (None, Comparator.GELE)
+    locked = (
+        entry.guardband_pct is not None
+        or entry.guardband_abs is not None
+        or entry.comparator not in (None, Comparator.GELE)
+    )
     different = {answer for answers in found.values() for answer in answers}
     if len(different) == 1 and () not in different:
         answer = different.pop()
         base["bound"] = _judging(bounds[answer])
+        base["raw_unit"] = bounds[answer].unit or ""  # the numbers are in it
         values = dict(answer)
         unit = values.get("unit", "")
         base |= {**values, "typed": not locked}
@@ -538,14 +610,21 @@ def _from_part(sequence: Sequence, entry: MeasurementLimitConfig, char: str) -> 
             unit = "" if values.get("text") else values.get("unit", "")
             lines.append(f"{part_id}: {numbers} {unit}".rstrip())
         else:
-            lines.append(f"{part_id}: {count_text(len(answers), 'band')}")
+            said = "no limit" if answers == {()} else count_text(len(answers), "band")
+            lines.append(f"{part_id}: {said}")
     return base | {"text": "from the part", "by_part": lines}
 
 
-def _raw_unit(sequence: Sequence, char: str) -> str:
+def _units_of(sequence: Sequence, char: str) -> list[str]:
+    """Every unit that a part gives the characteristic `char` in."""
     parts = sequence.project.parts
-    units = {p.characteristics[char].unit for p in parts if char in p.characteristics}
-    return str(units.pop() or "") if len(units) == 1 else ""
+    chars = [p.characteristics[char] for p in parts if char in p.characteristics]
+    return sorted({unit for c in chars for band in c.bands if (unit := part_unit(c, band))})
+
+
+def _raw_unit(sequence: Sequence, char: str) -> str:
+    units = _units_of(sequence, char)
+    return units[0] if len(units) == 1 else ""
 
 
 def _resolved(
@@ -612,9 +691,14 @@ def flow(value: Any) -> str:
 _SIDES = ("low", "high", "unit")
 _REMOVE = object()  # take the step's entry out
 _KEEP = object()  # nothing differs
-_FROM = {"test": "the one in the test", "sequence": "the whole sequence's", "": "the sequence's"}
+_FROM = {
+    "test": "the one in the test",
+    "call": "the one in the test",
+    "sequence": "the whole sequence's",
+    "": "the sequence's",
+}
 # who states a limit, as the layers of a profile's tab name them
-_WHO = {"test": "test code", "sequence": "whole sequence", "": "this step"}
+_WHO = {"test": "test code", "call": "the call", "sequence": "whole sequence", "": "this step"}
 
 
 class LayerSaid(BaseModel):
@@ -650,8 +734,6 @@ def layers_said(sequence: Sequence, step: str, name: str) -> list[LayerSaid]:
     if in_part and all(source == "profile" for source, _ in stated):
         said = _layer(sequence, MeasurementLimitConfig(characteristic=name), test_char, name)
         found.append(LayerSaid(who="part", words=_words(said), from_part=True))
-    if m.form == "call":
-        found.insert(0, LayerSaid(who="the call", words=_words(m.model_dump())))
     return found
 
 
@@ -681,6 +763,8 @@ class LimitEdits(FileEditor):
         """A copy of the entry in force, whichever layer states it."""
         layers = self._layers(step, name)
         raw = layers[-1][1] if layers else None
+        if isinstance(raw, CodeName):
+            return dict(raw.limit or {})
         if isinstance(raw, MeasurementLimitConfig):
             return raw.model_dump(mode="json", exclude_unset=True)
         return dict(as_map(raw))
@@ -709,6 +793,22 @@ class LimitEdits(FileEditor):
 
     def _changed_entry(self, step: str, m: Measure, changes: dict[str, Any]) -> Any:
         """The step's own entry after ``changes`` to low, high and unit."""
+        if waiting := self.sequence.unwritten.unitless.get((step, m.name)):
+            new = {k: v for k, v in (waiting[1] | changes).items() if v is not None}
+            if {"low", "high", "nominal"} & set(new):
+                return new
+            self.sequence.unwritten.drop(step, m.name)
+            return _KEEP
+        if _numbers_from_part(m.form, m.low, m.high):
+            # A unit alone changes nothing in the file: it waits for the numbers.
+            given = {side: value for side, value in changes.items() if value is not None}
+            if set(given) <= {"unit"}:
+                if given:
+                    self.sequence.unwritten.units[(step, m.name)] = given["unit"]
+                elif set(changes) == {"unit"}:
+                    self.sequence.unwritten.units.pop((step, m.name), None)
+                return _KEEP
+            changes = given
         current: dict[str, Any] = {
             "low": number(m.low),
             "high": number(m.high),
@@ -761,8 +861,36 @@ class LimitEdits(FileEditor):
             )
         return f"{step}: limit of {m.name} changed"
 
+    def _hold_without_unit(self, step: str, name: str, entry: Any) -> bool:
+        """Keep a rewrite that would leave the part's characteristic behind, with numbers and
+        no unit, until one is typed: the parts give the characteristic different units."""
+        unwritten = self.sequence.unwritten
+        if not isinstance(entry, dict) or "characteristic" in entry or entry.get("unit"):
+            return False
+        if not {"low", "high", "nominal"} & set(entry):
+            return False
+        held = self._entry(step, name)
+        m = self._measure_of(step, name)
+        waiting = unwritten.unitless.get((step, name))
+        if waiting:
+            char = waiting[0]
+        elif "characteristic" in held or m.form == "part":
+            char = str(held.get("characteristic") or m.spec or name)
+        else:
+            return False
+        if len(_units_of(self.sequence, char)) < 2:
+            return False
+        unwritten.forms.pop((step, name), None)
+        unwritten.nominals.pop((step, name), None)
+        unwritten.unitless[(step, name)] = (char, entry)
+        return True
+
     def _write(self, updates: dict[str, dict[str, Any]], label: str) -> None:
         edits: list[Edit] = []
+        updates = {
+            step: {n: e for n, e in found.items() if not self._hold_without_unit(step, n, e)}
+            for step, found in updates.items()
+        }
         for step, found in updates.items():
             found = {n: _REMOVE if self._as_below(step, n, e) else e for n, e in found.items()}
             path, own = self._limits_at(step)
@@ -830,6 +958,8 @@ class LimitEdits(FileEditor):
             }
             entry |= {"unit": m.raw_unit} if m.raw_unit else {}
         else:
+            # Numbers that waited for a unit are of the form left behind.
+            self.sequence.unwritten.unitless.pop((step, name), None)
             forms[(step, name)] = form
             return
         self._write({step: {name: entry}}, label)
@@ -856,6 +986,10 @@ class LimitEdits(FileEditor):
         m = self._measure_of(step, name)
         value = self._value(key, text)
         unwritten = self.sequence.unwritten
+        if waiting := unwritten.unitless.get((step, name)):
+            entry = {k: v for k, v in (waiting[1] | {key: value}).items() if v is not None}
+            self._write({step: {name: entry}}, self._note(step, m))
+            return
         if m.form == "nom" and m.shown_form == "nom":
             if value is None:
                 raise Refused(
@@ -976,6 +1110,10 @@ class LimitEdits(FileEditor):
         said = f"Pasted {count_text(sum(len(u) for u in updates.values()), 'limit')}"
         said += f". {skipped}" if skipped else ""
         self._write(updates, said)
+        held = self.sequence.unwritten.unitless
+        waiting = [n for s, u in updates.items() for n in u if (s, n) in held]
+        if waiting:
+            said += f". Not saved until a unit is chosen: {', '.join(waiting)}"
         return said
 
 
@@ -989,4 +1127,4 @@ class _OneSide(Refused):
 
 def _why_not(m: Measure) -> str:
     """Why a row has no cells to type in."""
-    return "set in the call" if m.form == "call" else m.text
+    return m.text

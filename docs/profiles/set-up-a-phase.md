@@ -54,7 +54,7 @@ The start lists each policy that is on and where it comes from: `built in`, or a
 
 Without a profile that names a phase, use `--test-phase production`, the `TESTERKIT_TEST_PHASE` environment variable, or `test_phase` in a [launch request](../runs/launch-requests.md) from the HTTP API or an AI tool. In the [launch form](../operator-ui/launch.md), choose a profile: the form offers the profile's phase, a rehearsal of it, or `development`. A sequence never sets the phase, because the same sequence runs in several.
 
-**A run is saved in the phase it asked for, or it doesn't start.** TesterKit never saves it under another phase. If it did, production's checks would be switched off for a real unit, and the run could still pass. To try a production profile without adding to production's results, ask for a [rehearsal](rehearsals.md): it is saved as `development`.
+**A run is saved in the phase it asked for, or it doesn't start.** TesterKit never saves it under another phase. If it did, production's checks would be switched off for a real unit, and the run could still pass. To try a production profile without adding to production's results, ask for a [rehearsal](rehearsals.md): it is saved in the phase, marked as a rehearsal, and doesn't count.
 
 If you name a phase that isn't declared, the run doesn't start:
 

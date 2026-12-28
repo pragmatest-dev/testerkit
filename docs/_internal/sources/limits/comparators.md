@@ -11,9 +11,9 @@ Decisions: Y22, Y164, Y242
 Claims:
 - the table: src/testerkit/models/bounds.py, COMPARATOR_CHECKS
 - the names in capitals: src/testerkit/models/enums.py, Comparator
-- the default, GELE or EQ: src/testerkit/models/test_config.py, Limit.comparator, MeasurementLimitConfig.to_limit (issue 85 for nominal alone in a call)
+- the default, GELE or EQ: src/testerkit/models/test_config.py, Limit.comparator, MeasurementLimitConfig.to_limit; a number as nominal alone states its comparator: _check_entry_judges, execution/limits.py check_limit_can_judge
 - NaN also fails NE: src/testerkit/models/test_config.py, Limit.__contains__
-- 9.91E37 passes a limit with only low: issue 97
+- 9.91E37 passes a limit with only low: issue 97 (Y287)
 - the wrong end is an error: src/testerkit/models/bounds.py, check_bound_sides
 - a one-sided comparator with a tolerance or the part: Y164; src/testerkit/execution/sidecar.py, _window_limit; src/testerkit/execution/limits.py, _calculate_bounds
 - EQ is exact, ignores low and high, and fails without nominal: src/testerkit/models/bounds.py, COMPARATOR_CHECKS (issue 85)

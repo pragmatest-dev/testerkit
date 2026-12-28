@@ -2,7 +2,7 @@
 
 At the end of this page, you can run one step alone, stop it at a line, and read an instrument by hand while it is stopped. You need a [test](tests.md) in a [sequence](../sequences/sequences.md).
 
-**The supply stays on while a test is stopped,** and typing `q`, or using `--pdb` with a retry, skips the cleanup steps. Read [Debugger exit](#debugger-exit) before you debug on a real bench.
+**The supply stays on while a test is stopped.** It goes off when the cleanup steps run, after you leave the debugger. [Debugger exit](#debugger-exit) lists what each way of leaving does.
 
 The outputs are from a copy of the [`04-sequence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/04-sequence), with this sequence and with `bench.py` from [Program the board](program-the-board.md#step-position). They are shortened, also the paths. `rail` checks the 3.3 V rail; `no_load` is a second test from the example, so that there is a step to leave out.
 
@@ -48,7 +48,7 @@ These options of pytest help too:
 
 | Option | Effect |
 |---|---|
-| `--lf` | runs only the steps that failed when they last ran; it doesn't find steps with a [sweep](sweeps.md) |
+| `--lf` | runs only the steps that failed when they last ran; of a step with a [sweep](sweeps.md), the vectors that failed |
 | `--maxfail=2` | stops the run after two failures; the cleanup steps still run |
 | `--tb=short`, `--tb=line`, `--tb=no` | prints less about each failure |
 
@@ -76,7 +76,7 @@ At `(Pdb)` you can type any Python, with the names the test uses, such as `dmm`.
 
 To stop at a line of your choice, write `breakpoint()` there and run without `--pdb`. `n` then runs the next line ([all commands](https://docs.python.org/3/library/pdb.html#debugger-commands)). Remove `breakpoint()` afterwards: where nobody can type, such as on a build server, it ends the step as errored.
 
-**`--pdb` doesn't work with a [retry](retries.md).** The run ends at the step that has one, with `ERROR: --reruns incompatible with --pdb`, and the cleanup steps don't run: **the supply stays on**. Switch it off yourself. Add `-p no:rerunfailures` to turn retries off.
+**With `--pdb`, no test is [retried](retries.md) in that run,** so the debugger opens at the first failure. When a step has a retry, the run says `--pdb: retries are off in this run` before the first step. A `verify` or `measure` that you type at the prompt is saved with the step you are debugging.
 
 **The run is saved like any other,** also when you changed something by hand. Don't give it a real unit's serial number.
 
@@ -86,16 +86,9 @@ To stop at a line of your choice, write `breakpoint()` there and run without `--
 |---|---|---|
 | `c` | The run goes on, to its next stop or its end | run |
 | Ctrl-C, then `c` | The step goes on, later steps don't start | run |
-| `q` | The run ends at once | **don't run: the supply stays on** |
+| `q` | The step ends, later steps don't start, and the run is saved as terminated | run |
 
-After `q`, `testerkit show <run id>` says so:
-
-```text
-   3. power_off [cleanup]: never_ran
-      not started: the run ended before its cleanup steps ran
-```
-
-Then switch the supply off yourself. A pytest fixture's own cleanup, the code after its `yield`, does run.
+`q` in a cleanup step ends that step, and the other cleanup steps still run. In a run without a sequence, `q` ends the run; a pytest fixture's own cleanup, the code after its `yield`, still runs.
 
 ## VS Code
 

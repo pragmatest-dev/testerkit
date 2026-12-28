@@ -164,6 +164,16 @@ class TestSubscriptions:
         store.emit(_make_session_started(sid))
         assert len(received) == 0
 
+    def test_a_subscriber_removed_during_delivery_is_not_called(self, store: EventStore):
+        sid = uuid4()
+        received = []
+        unsubscribes = []
+        first = store.on_event(lambda e: unsubscribes.pop()(), session_id=sid, replay="none")
+        unsubscribes.append(store.on_event(received.append, session_id=sid, replay="none"))
+        store.emit(_make_session_started(sid))
+        assert received == []
+        first()
+
     def test_on_event_filters_by_type(self, store: EventStore):
         sid = uuid4()
         received = []

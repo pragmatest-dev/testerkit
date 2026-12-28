@@ -11,7 +11,7 @@ import pytest
 from filelock import FileLock
 
 from testerkit.pytest_plugin import run_records
-from testerkit.pytest_plugin.nesting import Edge, Nesting
+from testerkit.pytest_plugin.nesting import Edge, Nesting, channel_node, whole_node
 from testerkit.pytest_plugin.run_records import RunRecord, start_run
 
 
@@ -73,6 +73,18 @@ def test_a_run_in_the_opposite_order_waits_and_names_the_run() -> None:
     assert len(said) == 1  # told once, not on every poll
     assert str(first.record.run_id) in said[0] and f"pid {first.record.pid}" in said[0]
     assert "dmm" in said[0] and "psu" in said[0] and "Ctrl-C" in said[0]
+    second.end()
+
+
+def test_a_run_that_takes_a_whole_switch_waits_for_one_that_keeps_a_channel_of_it() -> None:
+    """Neither run names what the other does: a channel here, the whole switch there."""
+    first = start_run(_order((channel_node("sw", "101"), "psu")))
+    assert first is not None
+    said: list[str] = []
+    second = start_run(
+        _order(("psu", whole_node("sw"))), say=said.append, sleep=lambda _: first.end()
+    )
+    assert second is not None and len(said) == 1
     second.end()
 
 

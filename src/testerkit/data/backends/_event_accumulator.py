@@ -65,6 +65,22 @@ def _pack_io_maps(
     )
 
 
+def worst_outcome(raws: Iterable[str], fallback: str | None) -> str | None:
+    """The worst of the recorded outcomes *raws* on the severity ladder; *fallback* if none."""
+    worst: Outcome | None = None
+    unknown: str | None = None
+    for raw in raws:
+        try:
+            worst = escalate_outcome(worst, Outcome(raw))
+        except ValueError:
+            # Not an Outcome value (e.g. a runner's ``xfail``): passed through as
+            # written, ranked just below FAILED.
+            unknown = raw
+    if worst is not None and (unknown is None or worst.severity >= Outcome.FAILED.severity):
+        return worst.value
+    return unknown if unknown is not None else fallback
+
+
 def _step_key(event: Any) -> tuple[str, int, int | None]:
     """Stable accumulator key for a StepStarted / StepEnded event.
 
@@ -184,6 +200,16 @@ class RunOutputs(BaseModel):
     source_methods: dict[str, str] = Field(default_factory=dict)
 
 
+class _Recorded(BaseModel):
+    """What the events of a vector or step that has not ended carry so far."""
+
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    outputs: dict[str, Any] = Field(default_factory=dict)
+    output_units: dict[str, str] = Field(default_factory=dict)
+    output_pins: dict[str, str] = Field(default_factory=dict)
+    output_source_methods: dict[str, str] = Field(default_factory=dict)
+
+
 class EventAccumulator:
     """Pure projection of run events into row state — no I/O.
 
@@ -250,8 +276,10 @@ class EventAccumulator:
         self._step_span_start: dict[tuple[str, int, int | None], Any] = {}
         self._step_span_end: dict[tuple[str, int, int | None], Any] = {}
         # Every call's verdict per key, so the fused step's outcome is the worst
-        # across all calls (the severity ladder), not the last call's.
-        self._step_call_outcomes: dict[tuple[str, int, int | None], list[str]] = {}
+        # across all calls (the severity ladder), not the last call's. Each with its message.
+        self._step_call_outcomes: dict[
+            tuple[str, int, int | None], list[tuple[str, str | None]]
+        ] = {}
         # In-body loop vectors (Mode 2) keyed by (step_path, vector_outer_index,
         # vector_index, retry). Present ONLY when VectorStarted/VectorEnded were
         # emitted; their presence is the Mode-2 signal that produces ``vector`` rows.
@@ -363,7 +391,7 @@ class EventAccumulator:
             if self._open_steps.get(slot) == key:
                 del self._open_steps[slot]
             if event.outcome is not None:
-                self._step_call_outcomes.setdefault(key, []).append(event.outcome)
+                self._step_call_outcomes.setdefault(key, []).append((event.outcome, event.message))
             prev = self._step_span_end.get(key)
             if prev is None or event.occurred_at > prev:
                 self._step_span_end[key] = event.occurred_at
@@ -425,6 +453,7 @@ class EventAccumulator:
             ),
             "num_steps": len(set(self._step_starts) | set(self._step_ends)),
             "test_phase": s.test_phase,
+            "run_rehearsal": s.run_rehearsal,
             "sequence_id": s.sequence_id,
             "profile_id": s.profile_id,
             "part_definition": s.part_definition,
@@ -804,18 +833,17 @@ class EventAccumulator:
         call outcome on the severity ladder (the rule the container rollup applies)."""
         if end is None:
             return None
-        worst: Outcome | None = None
-        unknown: str | None = None
-        for raw in self._step_call_outcomes.get(_step_key(end), ()):
-            try:
-                worst = escalate_outcome(worst, Outcome(raw))
-            except ValueError:
-                # Not an Outcome value (e.g. a runner's ``xfail``): passed through as
-                # written, ranked just below FAILED.
-                unknown = raw
-        if worst is not None and (unknown is None or worst.severity >= Outcome.FAILED.severity):
-            return worst.value
-        return unknown if unknown is not None else end.outcome
+        raws = [raw for raw, _ in self._step_call_outcomes.get(_step_key(end), ())]
+        return worst_outcome(raws, end.outcome)
+
+    def _step_message_of(self, end: Any) -> str | None:
+        """Why the step ended as it did: the reason of the call that gave
+        :meth:`_step_outcome_of`, so another call's skip reason never stands for it (Y147)."""
+        if end is None:
+            return None
+        outcome = self._step_outcome_of(end)
+        calls = self._step_call_outcomes.get(_step_key(end), [(end.outcome, end.message)])
+        return next((said for raw, said in reversed(calls) if raw == outcome and said), None)
 
     def _markers_for(self, step_path: str, step_target: str | None) -> str | None:
         """Markers recorded at collection for the step ``(step_path, step_target)``."""
@@ -907,6 +935,15 @@ class EventAccumulator:
             output_pins = dict(end.output_pins) if end and getattr(end, "output_pins", None) else {}
             input_source_methods = dict(end.input_source_methods) if end else {}
             output_source_methods = dict(end.output_source_methods) if end else {}
+            if start is not None and end is None:
+                # Still running (or cut off): what its readings and observations have
+                # recorded so far. ``VectorEnded`` carries the whole lists later.
+                recorded = self._recorded_so_far(start, path, vec, retry)
+                inputs = {**inputs, **recorded.inputs}
+                outputs = recorded.outputs
+                output_units = recorded.output_units
+                output_pins = recorded.output_pins
+                output_source_methods = recorded.output_source_methods
             step_idx_v = ref.step_index if ref else 0
             v_roles = reserved_by_step.get((path, step_retry_v, vec_outer), set())
             v_instruments = [structs_by_role[r] for r in v_roles if r in structs_by_role]
@@ -1158,6 +1195,37 @@ class EventAccumulator:
         )
         return manifest
 
+    def _recorded_so_far(
+        self, start: Any, path: str, vector_index: int | None, retry: int | None
+    ) -> _Recorded:
+        """The inputs and outputs that the events since ``start`` carry for one vector
+        (or, with ``vector_index`` ``None``, for the step outside its vectors). A later
+        value of a name replaces an earlier one, as the end event's lists do."""
+
+        def mine(ev: Any) -> bool:
+            return (
+                (ev.step_path or ev.step_name or "") == path
+                and ev.vector_index == vector_index
+                and (retry is None or (ev.retry or 0) == retry)
+                and ev.occurred_at >= start.occurred_at
+            )
+
+        found = _Recorded()
+        for m in filter(mine, self._measurement_events):
+            found.inputs.update(m.inputs)
+            found.outputs.update(m.outputs)
+        for ev in filter(mine, self._observation_events):
+            if ev.name.startswith("_"):
+                continue
+            found.outputs[ev.name] = ev.value
+            if ev.unit:
+                found.output_units[ev.name] = ev.unit
+            if ev.uut_pin is not None:
+                found.output_pins[ev.name] = ev.uut_pin
+            if ev.source_method is not None:
+                found.output_source_methods[ev.name] = ev.source_method
+        return found
+
     def _not_started_message(self) -> str | None:
         """Why a planned record never started: the run's own end message; ``None`` while open."""
         if self._run_ended is None:
@@ -1205,6 +1273,13 @@ class EventAccumulator:
             output_pins.setdefault(obs_name, obs_pin)
         for obs_name, obs_source in (observation_source_methods or {}).items():
             output_source_methods.setdefault(obs_name, obs_source)
+        if start is not None and ended_at is None:
+            recorded = self._recorded_so_far(start, path, None, None)
+            inputs = {**inputs, **recorded.inputs}
+            outputs = {**outputs, **recorded.outputs}
+            output_units = {**output_units, **recorded.output_units}
+            output_pins = {**output_pins, **recorded.output_pins}
+            output_source_methods = {**output_source_methods, **recorded.output_source_methods}
         return step_entry_dict(
             index=idx,
             name=start.step_name if start else (end.step_name if end else ""),
@@ -1223,7 +1298,7 @@ class EventAccumulator:
                 if ended_at is not None
                 else self._cut_off_outcome(start) or self._step_outcome_of(end)
             ),
-            message=end.message if end else None,
+            message=self._step_message_of(end),
             started_at=self._span_started_at(start),
             ended_at=ended_at,
             vector_index=None,

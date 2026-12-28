@@ -84,6 +84,29 @@ class TestBackendSwap:
         assert remote_store.read(uri) == b"first-second"
         assert remote_store.size(uri) == len(b"first-second")
 
+    def test_same_name_twice_keeps_both(self, remote_store: FileStore) -> None:
+        sid = str(uuid4())
+        first = remote_store.write("capture", b"FIRST", session_id=sid)
+        second = remote_store.write("capture", b"SECOND", session_id=sid)
+
+        assert second.endswith("/capture_2.bin")
+        assert remote_store.read(first) == b"FIRST"
+        assert remote_store.read(second) == b"SECOND"
+        assert not (remote_store._files_dir / first.removeprefix("file://")).parent.exists()
+
+    def test_same_name_streams_open_at_once_keep_both(self, remote_store: FileStore) -> None:
+        sid = str(uuid4())
+        # The mock backend, like an object store, shows nothing until the close.
+        with remote_store.open_stream("daq", format="raw", session_id=sid) as first:
+            first.write(b"FIRST")
+            with remote_store.open_stream("daq", format="raw", session_id=sid) as second:
+                second.write(b"SECOND")
+        third = remote_store.write("daq", b"THIRD", session_id=sid)
+
+        assert second.uri.endswith("/daq_2.bin") and third.endswith("/daq_3.bin")
+        assert remote_store.read(first.uri) == b"FIRST"
+        assert remote_store.read(second.uri) == b"SECOND"
+
     def test_delete_on_non_local_backend(self, remote_store: FileStore) -> None:
         sid = str(uuid4())
         uri = remote_store.write("scratch", b"bye", session_id=sid)

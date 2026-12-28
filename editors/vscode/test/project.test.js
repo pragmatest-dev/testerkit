@@ -62,6 +62,29 @@ test('a run in progress does not clear its unit', async () => {
   assert.deepEqual(await attention(), ['A']);
 });
 
+test('each outcome has the colour it has everywhere in TesterKit', () => {
+  const color = (outcome, more) => project.runItem({ run_id: 'r', outcome, started_at: 't', ended_at: 't', ...more }).iconPath.args[1]?.args[0];
+  assert.deepEqual(['failed', 'aborted'].map((o) => color(o)), Array(2).fill('testing.iconFailed'));
+  assert.deepEqual(['errored', 'terminated'].map((o) => color(o)), Array(2).fill('list.warningForeground'));
+  assert.deepEqual(['passed', 'done', 'skipped'].map((o) => color(o)), ['testing.iconPassed', 'descriptionForeground', 'testing.iconSkipped']);
+  assert.equal(color(null, { ended_at: null }), 'charts.blue');
+});
+
+test('the margin of a sequence never shows a pass that nobody checked', async () => {
+  const outcomes = ['passed', 'done', 'failed', 'aborted', 'errored', 'terminated', 'skipped', 'cut_off'];
+  ran('A', 'aborted', outcomes.map((o) => (o === 'cut_off' ? step(o, null, { ended_at: null }) : step(o, o))));
+  runs[0].ended_at = 't';
+  project.runs = runs;
+  const text = ['steps:', ...outcomes.map((o) => `  - {name: ${o}, test: t.py::t}`)].join('\n');
+  const shown = {};
+  await project.mark({
+    document: { uri: { fsPath: path.join(root, 'sequences', 'rail.yaml') }, getText: () => text, lineCount: 9, lineAt: (line) => ({ range: line }) },
+    setDecorations: (mark, ranges) => { for (const r of ranges) shown[outcomes[r.range - 1]] = Object.keys(project.marks).find((k) => project.marks[k] === mark); },
+  });
+  assert.deepEqual(shown, { passed: 'passed', done: 'done', failed: 'failed', aborted: 'failed', errored: 'errored', terminated: 'errored', skipped: 'other', cut_off: 'failed' });
+  for (const kind of Object.keys(project.marks)) assert.ok(fs.existsSync(path.join(__dirname, `../media/${kind}.svg`)), kind);
+});
+
 test('the lists are called empty only after they are filled', async () => {
   ran('A', 'failed', [step('a', 'failed')]);
   const detail = project.detail;
@@ -76,8 +99,37 @@ test('a stopped step does not show Python\'s word for it, but keeps a real reaso
     const [row] = await project.runSteps(runs[0]);
     return [row.description, project.failure(details[runs[0].run_id])];
   };
-  assert.deepEqual(await about('KeyboardInterrupt'), ['', undefined]);
-  assert.deepEqual(await about('Stopped at the prompt'), ['Stopped at the prompt', 'Stopped at the prompt']);
+  assert.deepEqual(await about('KeyboardInterrupt'), ['terminated', undefined]);
+  assert.deepEqual(await about('Stopped at the prompt'), ['terminated · Stopped at the prompt', 'Stopped at the prompt']);
+});
+
+test('a step says its outcome in its line unless it passed, and always when pointed at', async () => {
+  const lines = async (over) => {
+    ran('A', 'errored', [
+      step('ok', 'passed'), step('dmm', 'errored', { message: 'DMM timeout', step_retry: 1 }),
+      step('cut_off', null, { ended_at: null }), step('failing', 'failed', { ended_at: null }), step('later', null, { started_at: null, ended_at: null }),
+    ], over ? {} : { ended_at: null });
+    return (await project.runSteps(runs[0])).map((row) => [row.description, row.tooltip, row.iconPath.args[0]]);
+  };
+  assert.deepEqual(await lines(true), [
+    ['', 'ok: passed', 'pass'], ['errored · attempt 2 · DMM timeout', 'dmm: errored\nDMM timeout', 'warning'],
+    ['aborted', 'cut_off: aborted', 'debug-disconnect'], ['failed', 'failing: failed', 'error'], ['never ran', 'later: never ran', 'circle-outline'],
+  ]);
+  assert.deepEqual((await lines(false)).slice(2), [
+    ['running', 'cut_off: running', 'sync~spin'], ['running', 'failing: running', 'sync~spin'], ['waiting', 'later: waiting', 'circle-outline'],
+  ]);
+  details[runs[0].run_id].ended_at = 't';  // it ended after the list was read
+  assert.equal((await project.runSteps(runs[0]))[2].description, 'aborted');
+});
+
+test('a reading says its outcome the same way', () => {
+  const line = (outcome) => {
+    const row = project.readingItem({ measurement_name: 'v', measurement_value: 3.4, measurement_unit: 'V', measurement_outcome: outcome, inputs: { load: 1 } });
+    return [row.description, row.tooltip];
+  };
+  assert.deepEqual(line('passed'), ['load=1', 'v  3.4 V: passed']);
+  assert.deepEqual(line('failed'), ['failed · load=1', 'v  3.4 V: failed']);
+  assert.deepEqual(line(null), ['load=1', 'v  3.4 V']);
 });
 
 test('failed steps: the last attempt counts, setup and cleanup never', () => {

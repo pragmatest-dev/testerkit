@@ -75,7 +75,7 @@ _FILES = {
         "pins: {V: {designator: J1, net: V}}\n"
         "characteristics:\n"
         "  v: {function: dc_voltage, direction: output, unit: V, pin: V,\n"
-        "      bands: [{value: 5, when: {temperature: {low: 0, high: 50}}}]}\n"
+        "      bands: [{nominal: 5, when: {temperature: {low: 0, high: 50}}}]}\n"
     ),
     "assets/one.yaml": (
         'instrument: meter\nserial_number: "1"\ncal_last: 2026-01-31\ncal_due: 2027-01-31\n'

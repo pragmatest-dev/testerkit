@@ -8,7 +8,6 @@ important information into file names."
 
 **Y265 – A `testerkit.yaml` inside a kind folder is a load error** that says to rename the file.
 Elsewhere below the root it may be a separate project. *Why:* one file must not have two kinds.
-Not built yet: #260.
 
 **Y75 – By default, a key that holds several entries is plural and a key that holds one value is
 singular:** a map keyed by name, or a list when the order means something (`limits:`, `prompts:`,
@@ -29,6 +28,11 @@ or `profiles/_inline/inline.yaml`;** `_inline/` is reserved in project folders. 
 the kind like any other file, the inline file is deleted after the run, and a project's own
 `inline.yaml` can't collide. Not built yet: #196.
 
+**Y341 – `run_config.yaml` holds no asset records.** *Why (owner):* asset records are lab inventory that changes on its own
+schedule, not test settings, and the calibration facts a run used (serial, calibration dates,
+certificate, lab and where each came from) are already saved on every row of the run. Not built yet:
+#196.
+
 **Y269 – `run_config.yaml` holds configuration only, never test code.** Test code is covered by the
 run's `git_commit` and its `-dirty` mark, and by the `files_committed` setting. *Why (owner):* tests
 can be large, and they are not a run's configuration. An opt-in copy of a run's test files through
@@ -47,6 +51,18 @@ thing is the word used in the saved data. No `test.` or `fixture.` in front of a
 saved by 0.7.0 or newer are shown under the new names (Y272); a filter with an old name is an error
 that gives the new one. *Why (owner):* "consistency is king". Not built yet: #243.
 
+**Y324 – TesterKit's warnings are saved as events of the run,** `warning.raised`, with the text and the step.
+The terminal, the result with its Events tab, `show`, the reports, API and MCP all have the same warning. Those
+of other libraries are not saved. The outcome doesn't change. *Why:* a rule warns instead of stopping so that
+tools stay flexible, and that only helps if somebody sees it; a person at the browser saw none. *Owner:* the
+events of a run are the place where it shows up. *Not built yet: #345.*
+
+**Y325 – The reference lists only events that can occur.** Removed, because nothing ever wrote them:
+`fixture.uut_scanned`, `fixture.calibration_warning` (now a `warning.raised`, Y324), `diagnostic.error` and the
+fields `row_counts` and `site_names`. `sync.arrived` and `sync.release` were written by 0.7.x; they stay
+readable, and the reference says so. *Why:* a program that waits for an event that never comes waits for
+ever. An event comes back together with the code that writes it. *Not built yet: #307.*
+
 **Y280 – A saved value says who or what it came from, not how it was entered,** in one of these words:
 
 - `operator`: a person. A prompt was answered, or an option or a variable was given.
@@ -60,11 +76,65 @@ that gives the new one. *Why (owner):* "consistency is king". Not built yet: #24
 Over MCP an agent has to say which of its two applies; there is no default. TesterKit can't check that,
 and an agent or a script that types a command looks like a person: the docs say both. *Why (owner):* the
 agent is sometimes the "middle man" and sometimes decides by itself. *Replaces the source words of Y175
-and Y236, and in Y218 (83) that a passed-on answer is the operator's.* Not built yet: #250, #231.
+and Y236, and in Y218 (83) that a passed-on answer is the operator's.* Not built yet: #231, and `config` for `params:` and `sweeps:`
+of a sequence or profile, which 0.8.0 saves as `code`: #349.
 
 **Y297 – An integer channel becomes a float channel when the first float arrives,** for the rest of the
 session. It never goes back. Once promoted, every number is saved as a float. A number that a float can't
 hold exactly is refused, never rounded. For single values and arrays; files already written keep their
 type. Another type still gives an error, also inside a record. *Why:* refusing the float lost every later
 reading of an instrument whose first one happened to be whole, with a single warning. *Completes Y237,
-which left this open.* Not built yet: #301.
+which left this open.*
+
+**Y304 – The test number in an STDF file is calculated from the step, the reading, its pin and its sweep values,**
+as the user wrote them. Position, unit, date, run, station, limits and code don't count, so the number
+stays when they change. *Owner:* "unique in the ways needed and no more". Each pin and
+each sweep condition has its own number, attempts and test sites share one, and the name in the file shows the
+values: `rail/v_rail vin=5`. The number only identifies; it has no order. Two different readings with the
+same number give a warning that names both. The git commit of the run goes into the revision of the
+program (`JOB_REV`). *Why:* analysis programs match a test across units by its number, and the standard
+keeps summaries, default limits and units per number. A number from the position shifts when a step is
+added. *Owner:* "make sure the formula is likely to stay consistent over
+time". So both halves are published standards: the text is canonical JSON (RFC 8785), the number the first
+32 bits of its SHA-256. One function builds the text for this purpose only, and a test holds fixed numbers.
+When TesterKit later changes how it names, saves or shows a step, the text keeps its old form. A change
+that can't be avoided goes into the upgrade guide. A
+number written by the user can be added when someone needs fixed ones.
+
+**Y328 – A number, text, true or false from a pytest fixture's `params` counts in the STDF test number, as a sweep value
+does,** and so does one from `pytest_generate_tests`: `test_rail/v_rail vin=5`. Any other value, such as a list or a
+driver, doesn't count, and the export warns that readings which differ only in it share one number. *Why:* 5 V and
+12 V are two conditions, however the test was written, and one number would mix them in the analysis program. A list
+can be changed by a test while it runs, and an object's text can change from run to run, so the number would change
+too. Nothing can change these numbers after the release; leaving out what is unsure keeps room to count it later.
+*Completes Y304.*
+
+**Y342 – A whole number of any size is saved exactly, and a run that can't be saved is never just missing.** A number that
+fits in 64 bits is in `value_int`. A larger one, such as a register that reads `0xFFFFFFFFFFFFFFFF`, is in `value_text` as
+digits, still marked `scalar:int`, and `value_int` is empty. A reader takes `value_int`, else `value_text`. In the JSON
+that TesterKit sends, such a number is text, because many programs would round it. A run whose file can't be written, for any
+reason, joins the list of refused runs with its cause, and is tried again when the service starts. *Why:* one such number
+lost the whole run without a word. Refusing the number when it is recorded was rejected: a register reading is valid.
+The saved form can't change after the release (#343). *The list and the new try are not built yet: #343.*
+
+**Y310 – In a run without a sequence, a test is identified by its function name and its file,** wherever
+TesterKit itself groups results: failures by step, the history of a reading, rolled yield. The step is
+still called `test_voltage`; a list adds the file where two share a name. A test moved to another file
+starts a new history. A step of a sequence keeps its own name as identity (Y76), whatever code it runs.
+In a table the user chooses the grouping. *Why:* one line that mixes two tests looks normal, two lines
+that belong together are easy to see. The number in an STDF file still leaves out the file (Y304).
+*Completes Y76. Not built yet: #256.*
+
+**Y311 – A record in a channel keeps every field.** A new field is saved from then on, in a new file;
+files already written don't change. When read, a field that a sample didn't have is empty. A write that
+leaves out a field is saved. The fields join within one channel name only, so each kind of record has a
+name of its own: `psu.status`, `chamber.status`. *Why:* a value was lost without a message, and capturing
+no data is the worst case. Accepted: a misspelled field becomes a field of its own. A declared type for
+records can come when someone needs it. *Not built yet: #175.*
+
+**Y315 – A default value that a test's argument used is saved as an input,** with the source `code` (Y280):
+`def test_rail(vin=5.0)` gives "at vin=5" when nothing else sets `vin`. Only plain values: a number, a text,
+true or false; never what a fixture gives. *Why:* the test did run at 5 V. When someone changed the default
+to 12, both kinds of reading were in one history and one average, without a sign. Accepted: the history of
+a test with such a default starts again once after the upgrade; the upgrade guide says so (#295).
+*Completes Y13. Not built yet: #142.*

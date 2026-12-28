@@ -108,13 +108,15 @@ The vector of the open `run_vector` block, or `None`.
 
 `harness.run_vector(vector: Vector) → ContextManager[TestVector]`
 
-For a `with` block that runs one vector, once. It gives the vector's record, with `outcome`, `message` and `measurements`. An exception marks the vector as `failed` for an `assert` and as `errored` for anything else, and is then raised again.
+For a `with` block that runs one vector, once. It gives the vector's record, with `outcome`, `message` and `measurements`. An exception marks the vector as `failed` for an `assert` and as `errored` for anything else, Ctrl-C and `SystemExit` as `terminated`, and is then raised again.
+
+Every `run_vector` block counts for the step and the run, also one that repeats a vector: a `RuntimeError` and then a good reading in a loop of your own leave them `errored`. To repeat a vector so that the last try counts, use `run_with_retry`.
 
 ### `harness.run_with_retry`
 
 `harness.run_with_retry(vector: Vector, test_fn: Callable[[Vector], Any]) → TestVector`
 
-Calls `test_fn(vector)`, and again up to `max_retries` times while the outcome isn't `passed`. With `when` set, it repeats only after that outcome. Returns the record of the last try. An exception isn't raised: it is in the record, for example as `RuntimeError: supply tripped`.
+Calls `test_fn(vector)`, and again up to `max_retries` times while the outcome isn't `passed`. With `when` set, it repeats only after that outcome. Every try is saved, and the last one counts for the step and the run. Returns the record of the last try. An exception isn't raised: it is in the record, for example as `RuntimeError: supply tripped`.
 
 What `test_fn` returns is saved with `harness.measure`:
 
@@ -139,7 +141,7 @@ Opens a step and calls `run_with_retry` for each vector. Returns the step.
 
 `harness.measure(name: str, value: float | None, unit: str | None = None, limit: Limit | None = None, uut_pin: str | None = None, instrument_channel: str | None = None, fixture_connection: str | None = None) → Measurement`
 
-Saves a reading for the current vector and judges it. Returns the measurement. A value outside the limit is `failed` and raises nothing. A reading without a limit is `done`, and `None` is `errored`.
+Saves a reading for the current vector and judges it. Returns the measurement. A value outside the limit is `failed` and raises nothing. A reading without a limit is `done`, and `None` is `errored`. A limit that can't judge a value, such as `nominal` alone, raises `ConfigError` after the reading is saved as `errored`.
 
 | Parameter | Meaning |
 |---|---|

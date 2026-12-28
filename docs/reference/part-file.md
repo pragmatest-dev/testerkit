@@ -21,7 +21,7 @@ characteristics:
     unit: V
     pin: TP_VIN
     bands:
-      - value: 5.0
+      - nominal: 5.0
 ```
 <!-- GENERATED:part-file-example:end -->
 
@@ -87,7 +87,7 @@ An entry names at least one of `pin`, `pins`, `net` and `signal_group`.
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="attributes"></a>`attributes` | map of name to [attribute keys](instrument-file.md#attribute-keys) | `{}` |  | Fixed properties of the function, by name; nothing compares them. |
-| <a id="bands"></a>`bands` | list of [band keys](#band-keys) | `[]` |  | Values, ranges and accuracy, each for its conditions; a part's limits come from here. |
+| <a id="bands"></a>`bands` | list of [band keys](#band-keys) | `[]` |  | Limits, targets and accuracy, each for its conditions; a part's limits come from here. |
 | <a id="conditions"></a>`conditions` | map of name to [condition keys](instrument-file.md#condition-keys) | `{}` |  | Conditions under which the values hold, by name, such as `temperature`. |
 | <a id="controls"></a>`controls` | map of name to [control keys](instrument-file.md#control-keys) | `{}` |  | Settings that belong to the function, by name, such as `bandwidth`. |
 | <a id="datasheet_ref"></a>`datasheet_ref` | text |  |  | Where the value stands in the datasheet; saved with each measurement of the characteristic. |
@@ -111,11 +111,12 @@ A `when` entry is a value, a list of values, or a mapping of range, single value
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="accuracy"></a>`accuracy` | [accuracy keys](instrument-file.md#accuracy-keys) |  |  | Accuracy that applies under these conditions. |
-| <a id="qualifier"></a>`qualifier` | text |  | `guaranteed`, `typical`, `nominal`, `supplemental` | How binding the datasheet value is, as a note. |
-| <a id="range"></a>`range` | [range keys](instrument-file.md#range-keys) |  |  | Range that applies under these conditions. |
+| <a id="high"></a>`high` | number |  |  | Maximum in the datasheet; the upper end of the limit. |
+| <a id="low"></a>`low` | number |  |  | Minimum in the datasheet; the lower end of the limit. |
+| <a id="nominal"></a>`nominal` | number or text |  |  | Value that the design aims at; judges only together with a tolerance or an accuracy. |
 | <a id="resolution"></a>`resolution` | [resolution keys](instrument-file.md#resolution-keys) |  |  | Resolution that applies under these conditions. |
+| <a id="typical"></a>`typical` | number or text |  |  | What most units show, as a note; it never judges. |
 | <a id="band-keys-unit"></a>`unit` | [unit symbol](units.md) |  |  | Unit of the band's values; left out, the unit of the entry that holds the band. |
-| <a id="value"></a>`value` | number or text |  |  | Expected value under these conditions. |
 | <a id="when"></a>`when` | map of name to [range keys](instrument-file.md#range-keys) or [single value keys](#single-value-keys) or [value list keys](#value-list-keys) or text or number or true or false or list of text or number or true or false | `{}` |  | Conditions under which the band applies: a value, a list or a range for each condition. |
 
 ### Single value keys
@@ -125,7 +126,7 @@ See [Bands](../limits/bands.md).
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="single-value-keys-unit"></a>`unit` | [unit symbol](units.md) |  |  | Unit of `value`. |
-| <a id="single-value-keys-value"></a>`value` | number | required |  | The one value that is meant. |
+| <a id="value"></a>`value` | number | required |  | The one value that is meant. |
 
 ### Value list keys
 

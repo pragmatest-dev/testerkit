@@ -30,10 +30,10 @@ The saved limit has the final numbers. It doesn't say which file they came from.
 
 If several places state a limit for `v_rail`, one applies. Look in this order, and stop at the first that has one:
 
-1. the `verify` call in the test, as `limit=`
-2. the profile, under the step
-3. the step in the sequence
-4. the top of the sequence
+1. the profile, under the step
+2. the step in the sequence
+3. the top of the sequence
+4. the `verify` call in the test, as `limit=`
 5. the marker `testerkit_limits` on the test
 6. the [part](../parts/parts.md), if it has a characteristic with the reading's name
 

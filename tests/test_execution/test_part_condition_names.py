@@ -42,8 +42,8 @@ def _part(name: str, hot_name: str) -> str:
             unit: V
             pin: VOUT
             bands:
-              - {{value: 3.3, accuracy: {{pct_reading: 20}}}}
-              - {{when: {{{hot_name}: 85}}, value: 3.3, accuracy: {{pct_reading: 1}}}}
+              - {{nominal: 3.3, accuracy: {{pct_reading: 20}}}}
+              - {{when: {{{hot_name}: 85}}, nominal: 3.3, accuracy: {{pct_reading: 1}}}}
         """
     )
 

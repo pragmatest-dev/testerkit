@@ -79,7 +79,7 @@ Measurements:
   Outcome: aborted
 
 Step Results:
-   0. rails: passed (1 measurements)
+   0. rails: errored (1 measurements)
 
 Measurements:
   v_3v3: 3.31 V [passed]  limit 3.2 to 3.4
@@ -87,7 +87,7 @@ Measurements:
 
 `raise` still shows you the error. `testerkit runs --json` has the reason in `message`.
 
-Don't put `finish()` in a `finally` block. The run above would then be saved as `passed`, because its only reading is good.
+Call `finish()` after the step's block, as above, and not in a `finally` block. A `finally` inside the step's block runs before the step has seen an error that is on its way out, so the run can be saved as `passed`. A `finally` around the block saves the run above as `errored`, not `aborted`, and without the reason on the run, and an error between two steps leaves it `passed`.
 
 If the process is killed or the power fails, nothing is saved. Keep the other program's own result file until you see the run in `testerkit runs`.
 
@@ -125,10 +125,14 @@ run = TesterKitClient().start_run(
     uut_part_number=result.get("part_number"),
     test_phase="production",
 )
-for name, readings in result["steps"].items():
-    with run.step(name) as step:
-        for reading in readings:
-            step.measure(**reading)
+try:
+    for name, readings in result["steps"].items():
+        with run.step(name) as step:
+            for reading in readings:
+                step.measure(**reading)
+except BaseException as error:
+    run.abort(f"{type(error).__name__}: {error}")
+    raise
 
 saved = run.finish()
 print(saved.outcome, saved.id)
@@ -142,7 +146,7 @@ python scripts/save_result.py result.json
 failed 4d0c6902-1bca-4e6b-a577-a2fa7f8432f3
 ```
 
-Write `null` for a reading that is missing. With a limit, it is saved as `errored`, and so is the run. Start the script from the other program as a command, with the project folder as the working directory, also for units that failed.
+Write `null` for a reading that is missing. With a limit, it is saved as `errored`, and so is the run. A [limit that can't judge a value](results-client.md#client-limits), such as `nominal` alone, stops the script: the run is saved as `aborted`, with the readings up to that one. Start the script from the other program as a command, with the project folder as the working directory, also for units that failed.
 
 ## Related pages
 

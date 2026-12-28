@@ -33,7 +33,7 @@ With several units, **Site** narrows the Events, Channels and Streams tabs. The 
 ## Empty state
 
 - "No site has started its run yet." The launch is still starting.
-- "The launch ended before any site's run started." The reason is in **Output**.
+- "The launch ended before any site's run started." The top of the page gives the reason, and **Output** has the full text.
 
 ## Related pages
 

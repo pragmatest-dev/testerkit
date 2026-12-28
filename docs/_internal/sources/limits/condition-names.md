@@ -13,7 +13,7 @@ Claims:
 - names are free: src/testerkit/models/names_and_units.py, module docstring, check_when_name; reason: Y168, Y22
 - a bound with a unit is read in the unit without a prefix: src/testerkit/models/capability.py, _decimal, band_matches; one base unit per name: check_when_units
 - value sources: src/testerkit/pytest_plugin/helpers.py, item_vector_params; src/testerkit/pytest_plugin/autouse.py, _testerkit_push_params
-- 1e6 is text: issue 95
+- 1e6 is a number: src/testerkit/yaml_save.py, NumberLoader (issue 95)
 - a name without a source: src/testerkit/execution/sequence.py, check_when_names; a test function's own marker: src/testerkit/pytest_plugin/hooks.py, _check_limit_names; a class marker: src/testerkit/execution/sidecar.py, _check_band_names
 - declared names: src/testerkit/models/names_and_units.py, ConditionName (only a description), check_when_name; Y99 describes unit, values and synonyms, which the code does not have
 Runs (the example project of limits/vary-a-limit, instruments simulated):

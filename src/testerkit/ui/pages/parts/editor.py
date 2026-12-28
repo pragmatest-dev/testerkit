@@ -6,6 +6,7 @@ until Save. What all editors share is :class:`~testerkit.ui.editor.page.EditorPa
 
 from __future__ import annotations
 
+import html
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -31,8 +32,8 @@ _ROLES = ("data", "clock", "chip_select", "strobe", "tx", "rx")
 _PROTOCOLS = ("i2c", "spi", "uart", "parallel", "custom")
 _PIN_TYPES = {"signal": "Signal", "power": "Power", "ground": "Ground", "reference": "Reference"}
 _DIRECTIONS = {"output": "Output", "input": "Input", "bidir": "Both"}
-_CELLS = ("low", "middle", "high", "tolerance")
-_CELL_NAMES = {"low": "Low", "middle": "Middle", "high": "High", "tolerance": "±"}
+_CELLS = ("low", "nominal", "high", "tolerance")
+_CELL_NAMES = {"low": "Low", "nominal": "Nominal", "high": "High", "tolerance": "±"}
 _SETTINGS = (
     ("name", "Name"),
     ("part_number", "Part number"),
@@ -44,12 +45,17 @@ _SETTINGS = (
 )
 
 
+def _empty(row: data.SpecRow) -> bool:
+    """Whether the row states no value at all."""
+    return all(value is None for value in (row.low, row.nominal, row.high, row.typical))
+
+
 class PartEditorPage(EditorPage):
     kind = "part"
     folder = "parts"
     route = "/parts"
     title = "Parts"
-    hint = "Type in any cell. Paste low, middle, high from a datasheet."
+    hint = "Type in any cell. Paste low, nominal, high from a datasheet."
     phone_hint = "Tap a row to change it."
     new_stem = "new_part"
     new_content = {"name": "New part"}
@@ -183,7 +189,7 @@ class PartEditorPage(EditorPage):
                     ("Spec", ""),
                     ("Allowed, and past readings", "tk-barc"),
                     ("Low", "tk-r tk-hp"),
-                    ("Middle", "tk-r tk-hp"),
+                    ("Nominal", "tk-r tk-hp"),
                     ("High", "tk-r tk-hp"),
                     ("±", "tk-r tk-hp"),
                     ("Unit", "tk-un"),
@@ -242,13 +248,13 @@ class PartEditorPage(EditorPage):
             when.set_visibility(bool(index or found.conditional))
             cells = {
                 "low": found.low,
-                "middle": found.middle,
+                "nominal": found.nominal,
                 "high": found.high,
                 "tolerance": found.tolerance,
             }
             for column, field in fields.items():
                 field.set_value(data.plain(cells[column]))
-            fields["middle"].set_needed(found.middle is None)
+            fields["nominal"].set_needed(_empty(found))
             strip.content = self._strip(found)
             unit_label.text = data.unit_text(found.unit)
             unused.set_visibility(not index and not self.project.spec_steps(name))
@@ -257,22 +263,28 @@ class PartEditorPage(EditorPage):
         self.on_list(sync)
 
     def _strip(self, row: data.SpecRow) -> str:
+        if row.foreign:  # nothing is drawn against a limit no run can judge
+            return f'<span class="tk-nd">{html.escape(row.foreign.split(".")[0])}</span>'
         values = self._readings(row)
-        middle = data.number_of(row.middle)
+        nominal = data.number_of(row.nominal)
         base = (row.first_low, row.first_high)
-        if row.low is not None:
+        if row.low is not None or row.high is not None:
             return limit_strip_svg(
-                row.low, row.high, values, base=base if base[0] is not None else None
+                row.low, row.high, values, base=base if base != (None, None) else None
             )
-        if middle is not None:  # no tolerance: the part does not say how it is judged
-            return limit_strip_svg(None, None, values, middle=middle)
+        if nominal is not None:  # no tolerance: the part does not say how it is judged
+            return limit_strip_svg(None, None, values, middle=nominal)
         return ""
 
     def _range_text(self, row: data.SpecRow) -> str:
         unit = data.unit_text(row.unit)
-        if row.low is not None:
+        if row.low is not None and row.high is not None:
             return f"{data.plain(row.low)} to {data.plain(row.high)} {unit}"
-        return f"{data.plain(row.middle) or '?'} {unit}"
+        if row.low is not None:
+            return f"from {data.plain(row.low)} {unit}"
+        if row.high is not None:
+            return f"up to {data.plain(row.high)} {unit}"
+        return f"{data.plain(row.nominal) or '?'} {unit}"
 
     def _value(self, name: str, index: int, column: str, text: str) -> None:
         self.apply(lambda ed: ed.value(name, index, column, text))
@@ -525,22 +537,29 @@ class PartEditorPage(EditorPage):
 
         def sync() -> None:
             found = self._spec_rows[(name, index)]
-            cells = [found.low, found.middle, found.high, found.tolerance]
-            for field, value in zip(fields.values(), cells, strict=True):
+            cells = [found.low, found.nominal, found.high, found.tolerance]
+            said = f", {data.unit_text(found.unit)}" if found.foreign else ""
+            for (column, field), value in zip(fields.items(), cells, strict=True):
                 field.set_value(data.plain(value))
-            fields["middle"].set_needed(found.middle is None)
-            hint.set_visibility(found.low is None and found.middle is not None)
+                if column != "tolerance":  # the panel's unit is the spec's, not this row's
+                    field.set_label(_CELL_NAMES[column] + said)
+            fields["nominal"].set_needed(_empty(found))
+            hint.set_visibility(
+                bool(found.foreign)
+                or (found.low is None and found.high is None and found.nominal is not None)
+            )
             band = data.bands(spec())[index]
-            if not band.get("accuracy"):
+            if found.foreign:
+                hint.text = found.foreign
+            elif not band.get("accuracy"):
                 hint.text = (
-                    f"No tolerance here. A step can still use it as “at most "
-                    f"{data.plain(found.middle)} {data.unit_text(found.unit)}”, or bring its own "
-                    "tolerance."
+                    "No tolerance here, so this row judges nothing by itself. A step can bring "
+                    "its own tolerance, or type Low or High."
                 )
-            elif isinstance(found.middle, str):
+            elif isinstance(found.nominal, str):
                 hint.text = (
-                    f"“{found.middle}” is text to a run, so it judges nothing. "
-                    "Write the middle as a plain number."
+                    f"“{found.nominal}” is text to a run, so it judges nothing. "
+                    "Write the nominal as a plain number."
                 )
             else:
                 hint.text = "This tolerance cannot be read, so no range is drawn."
@@ -597,7 +616,7 @@ class PartEditorPage(EditorPage):
 
             def sync(said: ui.label = said, number: int = number) -> None:
                 found = self._spec_rows[(name, number)]
-                said.text = self._range_text(found) if found.low is not None or found.middle else ""
+                said.text = "" if _empty(found) else self._range_text(found)
 
             self.on_panel(sync)
         wrong = ui.label().classes("tk-nd")
@@ -661,8 +680,9 @@ class PartEditorPage(EditorPage):
         if axis is None:
             return ""
         windows, axis_unit = [], ""
+        unit = data.row_unit(rows[0], str(spec.get("unit") or ""))  # one unit for the chart
         for row in rows:
-            low, high = data.window(row)
+            low, high = data.window(row, unit)
             if low is None or high is None:
                 continue
             when = data.as_map(data.as_map(row.get("when")).get(axis))
@@ -679,7 +699,7 @@ class PartEditorPage(EditorPage):
             return ""
         return condition_chart_svg(
             windows,
-            unit=data.unit_text(spec.get("unit")),
+            unit=data.unit_text(unit),
             axis_unit=axis_unit,
             label=f"Allowed range along {axis}",
         )

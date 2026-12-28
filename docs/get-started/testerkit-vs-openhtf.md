@@ -128,7 +128,7 @@ Measurements:
   v_rail: 3.31 V [passed]  limit 3.2 to 3.4
 ```
 
-The callback sends numbers and their `in_range` limits. A reading with another validator is saved without a limit, and attachments and logs are left out. After an error or a stop, the run is saved as `aborted`. The run gets the time of the callback, not of the test. A test that passes without a measurement stays `RUNNING` in the list.
+The callback sends numbers and their `in_range` limits. A reading with another validator is saved without a limit, and attachments and logs are left out. After an error or a stop, the run is saved as `aborted`. The run gets the time of the callback, not of the test. A test that passes without a measurement is saved as `done`.
 
 **If the callback itself raises an error, no run is saved,** and OpenHTF shows the error only when you start the script with `-v`. A text such as `"abc"` or a measurement with dimensions causes this. A text such as `"1.2"` is saved as a number. Check that the first units appear in `testerkit runs`.
 

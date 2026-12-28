@@ -20,15 +20,19 @@ const KINDS = [
   ['fixture', 'Fixtures', 'plug'],
   ['instrument', 'Instruments', 'dashboard'],
 ];
+// The colours of Y326 (src/testerkit/data/outcome_colors.py) in the user's theme. VS Code's own
+// `testing.iconErrored` is red, so errored and terminated take the theme's warning colour.
 const OUTCOMES = {
   passed: ['pass', 'testing.iconPassed'],
   failed: ['error', 'testing.iconFailed'],
-  errored: ['warning', 'testing.iconErrored'],
+  errored: ['warning', 'list.warningForeground'],
   skipped: ['debug-step-over', 'testing.iconSkipped'],
   done: ['circle-filled', 'descriptionForeground'],
-  terminated: ['debug-stop', 'testing.iconErrored'],
-  aborted: ['debug-disconnect', 'testing.iconErrored'],
+  terminated: ['debug-stop', 'list.warningForeground'],
+  aborted: ['debug-disconnect', 'testing.iconFailed'],
 };
+// The mark in the margin of a sequence file; `other` is an outline: the step did not run.
+const MARKS = { passed: 'passed', done: 'done', failed: 'failed', aborted: 'failed', errored: 'errored', terminated: 'errored' };
 const BAD = new Set(['failed', 'errored', 'terminated', 'aborted']);
 
 let output;
@@ -65,11 +69,25 @@ class Tree {
   refresh() { this.changed.fire(); }
 }
 
-/** `over`: the run has ended. Until then a step with an outcome but no end is still running. */
+/** The word for a run or a step, as on the run page. `over`: the run has ended. Until then a step
+ * with an outcome but no end is still running; after that, one without either was cut off. */
+function status(row, over) {
+  if (!row.ended_at && row.started_at && !over && row.outcome !== 'aborted') return 'running';
+  return row.outcome || (row.started_at ? (row.ended_at ? 'ended' : 'aborted') : over ? 'never ran' : 'waiting');
+}
+
 function outcomeIcon(row, over) {
-  if (!row.ended_at && !(row.outcome && over)) return { icon: row.started_at ? 'sync~spin' : 'circle-outline' };
-  const [icon, color] = OUTCOMES[row.outcome] || ['circle-outline'];
+  const word = status(row, over);
+  const [icon, color] = word === 'running' ? ['sync~spin', 'charts.blue'] : OUTCOMES[word] || ['circle-outline'];
   return { icon, color };
+}
+
+/** The word stands in the line unless it is "passed" (Y330); pointing at the line always shows it. */
+function worded(label, word, about, why) {
+  return {
+    description: [word === 'passed' ? '' : word, ...about, why].filter(Boolean).join(' · '),
+    tooltip: [word ? `${label}: ${word}` : label, why].filter(Boolean).join('\n'),
+  };
 }
 
 // A run narrowed to some steps records the others as skipped, with this reason.
@@ -130,7 +148,7 @@ class Project {
     this.step = new Tree('testerkit.step', () => this.stepRows);
     this.bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
     this.lenses = new vscode.EventEmitter();
-    this.marks = Object.fromEntries(['passed', 'failed', 'errored', 'other'].map((kind) => [kind, vscode.window.createTextEditorDecorationType({
+    this.marks = Object.fromEntries(['passed', 'done', 'failed', 'errored', 'running', 'other'].map((kind) => [kind, vscode.window.createTextEditorDecorationType({
       gutterIconPath: context.asAbsolutePath(`media/${kind}.svg`), gutterIconSize: '80%',
       rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
     })]));
@@ -410,20 +428,23 @@ class Project {
   async runSteps(run) {
     const view = await this.detail(run);
     const mocked = view.steps.some((s) => s.instruments.some((i) => i.mocked));
-    const steps = view.steps.map((step) => item(step.step_path || step.step_name, {
-      description: [step.step_retry ? 'attempt ' + (step.step_retry + 1) : '', reason(step)].filter(Boolean).join(' · '),
-      tooltip: reason(step) || undefined, ...outcomeIcon(step, run.ended_at), open: BAD.has(step.outcome),
-      children: step.measurements.length ? step.measurements.map((m) => this.readingItem(m)) : undefined,
-    }));
+    const over = run.ended_at || view.ended_at;  // the list can be older than the run just read
+    const steps = view.steps.map((step) => {
+      const label = step.step_path || step.step_name;
+      return item(label, {
+        ...worded(label, status(step, over), [step.step_retry ? 'attempt ' + (step.step_retry + 1) : ''], reason(step)),
+        ...outcomeIcon(step, over), open: BAD.has(step.outcome),
+        children: step.measurements.length ? step.measurements.map((m) => this.readingItem(m)) : undefined,
+      });
+    });
     return mocked ? [item('Simulated instruments', { icon: 'beaker' }), ...steps] : steps;
   }
 
   readingItem(m) {
     const inputs = Object.entries(m.inputs || {}).map(([k, v]) => `${k}=${number(v)}`).join(', ');
     const [icon, color] = OUTCOMES[m.measurement_outcome] || ['circle-outline'];
-    return item(`${m.measurement_name}  ${number(m.measurement_value)} ${m.measurement_unit || ''}`, {
-      description: [inputs, limitText(m)].filter(Boolean).join(' · '), icon, color,
-    });
+    const label = `${m.measurement_name}  ${number(m.measurement_value)} ${m.measurement_unit || ''}`.trimEnd();
+    return item(label, { ...worded(label, m.measurement_outcome, [inputs, limitText(m)]), icon, color });
   }
 
   // --- runs as they happen ---------------------------------------------------------------------
@@ -611,15 +632,15 @@ class Project {
       const last = found.get(name);
       if (!last || line >= editor.document.lineCount) return;
       const { run, step, own } = last;
-      const running = !step.ended_at && !run.ended_at;
-      const bad = BAD.has(step.outcome);
+      const word = status(step, run.ended_at);
+      const bad = BAD.has(word);
       const simulated = own.some((s) => s.instruments.some((i) => i.mocked));
-      const text = [(running ? 'running' : step.outcome) + (simulated ? ' (simulated)' : ''), bad && this.failure({ steps: own }), run.uut_serial_number,
+      const text = [word + (simulated ? ' (simulated)' : ''), bad && this.failure({ steps: own }), run.uut_serial_number,
         when(run.started_at)].filter(Boolean).join(' · ');
-      const kind = running ? 'other' : { passed: 'passed', done: 'passed', failed: 'failed' }[step.outcome] || (bad ? 'errored' : 'other');
+      const kind = word === 'running' ? word : MARKS[word] || 'other';
       marks[kind].push({
         range: editor.document.lineAt(line).range, hoverMessage: new vscode.MarkdownString().appendText(text),
-        renderOptions: { after: { contentText: text, margin: '0 0 0 3em', color: new vscode.ThemeColor(bad ? 'testing.iconFailed' : 'editorCodeLens.foreground') } },
+        renderOptions: { after: { contentText: text, margin: '0 0 0 3em', color: new vscode.ThemeColor(bad ? OUTCOMES[word][1] : 'editorCodeLens.foreground') } },
       });
     });
     for (const [kind, ranges] of Object.entries(marks)) editor.setDecorations(this.marks[kind], ranges);

@@ -38,7 +38,20 @@ Measurements:
   ripple: 0.062 Vpp [passed]  limit <= 0.08  at temperature=85
 ```
 
-A band states what differs. It inherits `unit`, `comparator`, [`characteristic`](spec-limits.md) and, unless it has its own ends, the [tolerance](tolerances.md) from the limit it belongs to. It doesn't inherit a [guardband](guardbands.md): write it in each band.
+A band states only what differs. A field that it leaves out comes from the limit it belongs to, the fields beside `bands`:
+
+| Beside `bands` | In the band | Under the band's conditions |
+|---|---|---|
+| `low: 3.2, high: 3.4` | `high: 3.5` | 3.2 to 3.5 |
+| `nominal: 3.3, tolerance_pct: 1` | `high: 3.5` | 3.267 to 3.5 |
+| `nominal: 3.3, tolerance_pct: 1` | `tolerance_pct: 5` | 3.3 ±5 % |
+| `nominal: 3.3, tolerance_pct: 1` | `nominal: 5` | 5 ±1 % |
+| `low: 3, high: 4, guardband_abs: 0.1` | `high: 3.5` | 3.1 to 3.4 |
+
+This also holds under a limit [from the part](spec-limits.md): beside `characteristic: rail_3v3`, a band with only `high` keeps the part's `low`. Without a loaded part, such a band judges nothing, and `verify` says that no part is loaded. Two cases take less:
+
+- A band that names its own `characteristic` takes its values from that one, also the end that it leaves out.
+- A band compared with `EQ` or `NE` takes no ends, tolerance or [guardband](guardbands.md), because only `nominal` is compared.
 
 You can write bands on a step, at the top of a sequence, in a [profile](../profiles/profiles.md) and in the marker on a test. A limit in the `verify` call can't have them. At the top of a sequence, **every step has to supply the condition**, also one that doesn't take this measurement.
 

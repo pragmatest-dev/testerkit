@@ -63,7 +63,8 @@ import sys
 import threading
 import time
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any, Protocol, TextIO
 
 import pytest
@@ -192,6 +193,7 @@ class StopSignals:
         self._doing = "the start of the session"
         self._stopped = False  # a stop was asked for
         self._raised = False  # the running attempt was interrupted (once per attempt)
+        self._cleaning = False  # cleanup inside a test's call runs now (``cleaning_up``)
         self._taken = False  # pytest has the stop (KeyboardInterrupt reached its hook)
         self._skipping = False
         self.quit_pressed = False  # set by the handler, so the main thread sees it at once
@@ -236,6 +238,16 @@ class StopSignals:
         """What runs now, by name (a test, a step, a teardown): the one place status lines and
         a live line read it from. A site also keeps it in a file for its orchestrator."""
         return self._doing
+
+    @contextmanager
+    def cleaning_up(self) -> Iterator[None]:
+        """Around cleanup that runs inside a test's call (a ``TestCase``'s ``tearDown``): a
+        press waits for it, as in a fixture's teardown, in a sequence too."""
+        was, self._cleaning = self._cleaning, True
+        try:
+            yield
+        finally:
+            self._cleaning = was
 
     def note_interrupted(self) -> None:
         """The running attempt was interrupted already (its timeout fired): a Ctrl-C does not
@@ -369,6 +381,8 @@ class StopSignals:
         thread."""
         if not self._alive():
             return "raise"  # nobody to report to: plain pytest's behaviour
+        if self._cleaning:
+            return "report" if self._stopped else "defer"
         gate = self.gate if self._gated() else None
         if gate is not None:
             # The sequence knows what runs now (the phase can lag behind it), and it, not this

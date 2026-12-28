@@ -485,6 +485,26 @@ def test_drill_down_reads_a_days_raw_values_with_included_fields(explore_part: s
     assert quartiles([1.0, 2.0, 3.0, 4.0, 5.0]) == (1.0, 2.0, 3.0, 4.0, 5.0)
 
 
+def test_drill_down_shows_included_whole_numbers_exactly() -> None:
+    name, station = _unique()
+    read = {"big": 2**64 + 1, "wide": 2**53 + 1, "small": -7, "text": "007"}
+    meas = _Meas(value=3.4, vector_index=0, inputs={"vin": 3.3}, pin="OUT1", outputs=read)
+    meas.name = name
+    _ingest([meas], None, _DAY1, station)
+    state = _isolated_state(name, station)
+    data = page._fetch_view(_DATA_DIR, state)
+    [cell] = _cells(data)
+    include = [FieldRef.output(n) for n in read]
+    rows = page._fetch_raw(
+        _DATA_DIR, page.raw_request(data, state, cell, day=None, include=include)
+    )
+    assert not isinstance(rows, str)
+    [row] = rows
+    assert row.outputs == {**read, "small": -7.0}
+    shown = [model.format_value(row.outputs[n]) for n in read]
+    assert shown == [str(2**64 + 1), str(2**53 + 1), "-7", "007"]
+
+
 def test_raw_request_matches_a_grouped_cell_exactly(explore_part: str) -> None:
     data = _view(explore_part)
     state = _state(explore_part, group_by="station")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -574,6 +575,21 @@ def setup_cline(print_only: bool):
     click.echo("Restart VS Code to use TesterKit tools with Cline.")
 
 
+async def _mcp_tools() -> list[tuple[str, str]]:
+    """The name and first sentence of each tool the MCP server registers."""
+    from fastmcp import Client  # the server is heavy: only `setup show` needs it
+
+    from testerkit.mcp.server import create_mcp_server
+
+    async with Client(create_mcp_server()) as client:
+        tools = await client.list_tools()
+    summaries = []
+    for tool in sorted(tools, key=lambda t: t.name):
+        first = " ".join((tool.description or "").split("\n\n")[0].split())
+        summaries.append((tool.name, first.partition(". ")[0].rstrip(".")))
+    return summaries
+
+
 @setup.command("show")
 def setup_show():
     """Show current MCP server configuration.
@@ -588,12 +604,5 @@ def setup_show():
     click.echo("Transport: stdio")
     click.echo()
     click.echo("Available tools:")
-    click.echo("  - list_parts: List all part specifications")
-    click.echo("  - get_part_spec: Get a part specification by ID")
-    click.echo("  - list_stations: List all test stations")
-    click.echo("  - get_station_config: Get a station configuration by ID")
-    click.echo("  - find_compatible_stations: Find stations for a part")
-    click.echo("  - check_station_compatibility: Check if station can test part")
-    click.echo("  - derive_required_capabilities: Get capability requirements")
-    click.echo("  - get_instrument_library: Get instrument definitions")
-    click.echo("  - save_part_spec: Save a new part specification")
+    for name, summary in asyncio.run(_mcp_tools()):
+        click.echo(f"  - {name}: {summary}")

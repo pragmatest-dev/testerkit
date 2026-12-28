@@ -40,7 +40,7 @@ The names join GT (greater than), GE (greater or equal), LT (less than) and LE (
 
 A limit with `low`, `high` or both uses `GELE` if you state no comparator. An end you leave out isn't checked.
 
-A limit with only `nominal` uses `EQ` in a marker, sequence or profile. **In a `verify` call, write `"comparator": "EQ"` too:** without it, [every number passes](limits.md#limit-forms).
+A number as `nominal` alone is [an error](limits.md#limit-forms): write `comparator: EQ` to require exactly that value. A [text](#text-values) as `nominal` alone means `EQ` in a marker, sequence or profile.
 
 ## One-sided limits
 
@@ -87,7 +87,12 @@ Measurements:
 
 The comparison is exact. A calculated value can differ from the number you wrote in its last digits: in Python, `0.1 + 0.2` is not equal to `0.3`. For a measured quantity, use `low` and `high` or a tolerance.
 
-`EQ` ignores `low` and `high`. Without `nominal`, a limit such as `{low: 1, high: 2, comparator: EQ}` fails every reading.
+`EQ` and `NE` need a `nominal` and compare with nothing else. A limit such as `{low: 1, high: 2, comparator: EQ}` is [refused](limits.md#limit-forms), and so is a `low`, `high`, tolerance or [guardband](guardbands.md) beside `nominal`:
+
+```text
+`low` has no effect with comparator EQ, which compares with `nominal` only
+  Fix: remove `low`
+```
 
 ## Text values
 

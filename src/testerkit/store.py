@@ -50,6 +50,7 @@ from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 from testerkit.config_errors import (
     ConfigError,
     ImpossibleValue,
+    did_you_mean,
 )
 from testerkit.models.asset import (
     Asset,
@@ -75,6 +76,7 @@ from testerkit.models.local_state import LocalState
 from testerkit.models.names_and_units import (
     NamesAndUnits,
     find_project_root,
+    get_project_root,
     project_root_for,
 )
 from testerkit.models.part import PartDefinition
@@ -94,7 +96,10 @@ from testerkit.utils.paths import (
 )
 from testerkit.utils.pending import pending_texts
 from testerkit.yaml_save import (
+    EXPONENT_NUMBER,
     NEW_FILE,
+    NumberDumper,
+    NumberLoader,
     StaleVersionError,
     UnwritableChangeError,
     YamlText,
@@ -184,6 +189,7 @@ __all__ = [
     "save_catalog_entry",
     # Fixture
     "check_fixture_fit",
+    "check_part_pins",
     "channel_problem",
     "fixture_channel_errors",
     "selectable_stations",
@@ -199,6 +205,7 @@ __all__ = [
     "find_asset",
     "find_instrument_asset",
     "overlay_station_asset",
+    "station_address_error",
     "overlay_fixture_asset",
     "fixture_base_chain",
     "fixture_roles",
@@ -283,8 +290,8 @@ __all__ = [
 # =============================================================================
 
 
-class _StrictLoader(yaml.SafeLoader):
-    """``SafeLoader`` that rejects a map key repeated at one level."""
+class _StrictLoader(NumberLoader):
+    """The loader of definition files: it rejects a map key repeated at one level."""
 
     config_file: Path | None = None
 
@@ -364,8 +371,19 @@ def read_yaml(path: Path, *, hold_sweeps: bool = False) -> dict[str, Any]:
     file, line and key. Generator mappings (``{linear: {...}}`` and
     friends) are expanded in place before the result is handed to callers;
     with ``hold_sweeps`` the ones under a ``sweeps`` key stay as written.
-    See :func:`expand_ranges` below for the supported keys.
+    See :func:`expand_ranges` below for the supported keys. A ``testerkit.yaml``
+    inside a kind folder raises :class:`ConfigError`.
     """
+    if is_misplaced_project_file(path, get_project_root()):
+        folder = path.resolve().parent.name
+        raise ConfigError(
+            file=path,
+            problem=(
+                f"`testerkit.yaml` is the name of the project file, which is not read in "
+                f"the folder `{folder}/`"
+            ),
+            fix="rename this file",
+        )
     try:
         loaded = _load_yaml_text(_file_text(path), path) or {}
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
@@ -415,6 +433,24 @@ _KIND_FOLDERS: dict[str, str] = {
     "profiles": "profile",
     "sequences": "sequence",
 }
+
+
+def is_misplaced_project_file(path: Path, project_root: Path | None = None) -> bool:
+    """Whether *path* is a ``testerkit.yaml`` inside a kind folder: of *project_root*, or of
+    the nearest project above the folder that holds it. One elsewhere below a project is a
+    project of its own."""
+    if path.name != "testerkit.yaml":
+        return False
+    resolved = path.resolve()
+    above = next(
+        (f for f in resolved.parent.parents if pending.is_file(f / "testerkit.yaml")), None
+    )
+    for root in (project_root, above):
+        if root is not None and resolved.is_relative_to(root.resolve()):
+            inside = resolved.relative_to(root.resolve()).parts
+            if len(inside) > 1 and inside[0] in _KIND_FOLDERS:
+                return True
+    return False
 
 
 def _is_skipped(inside: tuple[str, ...]) -> bool:
@@ -472,15 +508,16 @@ def detect_file_type(path: Path, *, project_root: Path | None = None) -> str | N
 
     The kind is that of the folder directly under the project root
     (``instruments``, ``parts``, ``stations``, ``fixtures``, ``assets``,
-    ``profiles`` or ``sequences``); a file named ``testerkit.yaml`` is the ``project``. A file
-    outside the project root or outside those folders returns ``None``. The result is a
-    :data:`FILE_LOADERS` key.
+    ``profiles`` or ``sequences``); a file named ``testerkit.yaml`` is the ``project``, unless it
+    is in one of those folders. A file outside the project root or outside those folders
+    returns ``None``. The result is a :data:`FILE_LOADERS` key.
     """
     resolved = path.resolve()
-    if resolved.name == "testerkit.yaml":
+    root = _resolve_root(project_root)
+    if resolved.name == "testerkit.yaml" and not is_misplaced_project_file(resolved, root):
         return "project"
     try:
-        parts = resolved.relative_to(_resolve_root(project_root).resolve()).parts
+        parts = resolved.relative_to(root.resolve()).parts
     except ValueError:
         return None
     if len(parts) < 2:
@@ -728,6 +765,13 @@ def load_project_file(project_root: Path) -> ProjectConfig:
     if not pending.exists(path):
         return ProjectConfig(name="testerkit")
     return _validate_yaml_file(ProjectConfig, path)
+
+
+def profile_file(project_root: Path, name: str) -> Path:
+    """The file that states the profile *name*: its own under ``profiles/``, else
+    ``testerkit.yaml``."""
+    own = (path for path in _profile_files(project_root) if path.stem == name)
+    return next(own, project_root / "testerkit.yaml")
 
 
 def load_profile(path: Path) -> ProfileConfig:
@@ -1202,7 +1246,7 @@ def _sparse_definition_data(
 
 def _parses_as(snippet: str, data: Any) -> bool:
     try:
-        return yaml.safe_load(snippet) == data
+        return yaml.load(snippet, Loader=NumberLoader) == data
     except yaml.YAMLError:
         return False
 
@@ -1653,6 +1697,29 @@ def selectable_stations(
     ]
 
 
+def _check_connection_nets(fixture: FixtureDefinition, parts: Sequence[PartDefinition]) -> None:
+    """Raise a ``ConfigError`` when a connection states a ``net`` that its ``uut_pin`` is not on
+    (Y27). Nothing is said when one of *parts* states no net for the pin, or agrees."""
+    for site_index in range(len(fixture.sites) or 1):
+        for key, connection in fixture.site_connections(site_index).items():
+            pin = connection.uut_pin
+            if not pin or not connection.net:
+                continue
+            stated = [(part.id, part.pins[pin].net) for part in parts if pin in part.pins]
+            nets = [net for _, net in stated]
+            if not stated or None in nets or connection.net in nets:
+                continue
+            part_id, net = stated[0]
+            raise ConfigError(
+                field=f"fixture {fixture.id!r} connection {key!r}",
+                problem=(
+                    f"`net: {connection.net}` is not the net of `uut_pin: {pin}`, which part "
+                    f"{part_id!r} puts on net {net!r}"
+                ),
+                fix=f"write `net: {net}`, or correct the pin's `net:` in the part",
+            )
+
+
 def check_fixture_fit(
     fixture: FixtureDefinition,
     parts: Sequence[PartDefinition],
@@ -1666,6 +1733,7 @@ def check_fixture_fit(
     - Every ``uut_pin`` a connection names exists on every part in *parts* (a part's
       pins include those inherited through ``base:``). A connection wired by ``net``
       alone has no pin to check.
+    - A connection that states a ``net`` states the one its pin is on.
     - Every ``instrument_role`` and ``switch_role`` exists on *station*.
     - Every channel and terminal named is one the instrument definition states, where it
       states any (:func:`fixture_channel_errors`).
@@ -1714,6 +1782,7 @@ def check_fixture_fit(
                         ),
                         fix="use one of the station's roles, or add the role to the station",
                     )
+    _check_connection_nets(fixture, parts)
     errors = fixture_channel_errors(fixture, station, project_root=project_root)
     if errors:
         raise errors[0]
@@ -1756,6 +1825,40 @@ def check_fixture_against(
     fitting = [station for station, chain in selectable if fixture_fits_station(fixture, chain)]
     for station in fitting or [None]:
         check_fixture_fit(fixture, parts, station, project_root=project_root)
+    if fixture.parts is None:
+        # A run checks the nets against the part it selects: here, any part with all the pins.
+        pins = {
+            connection.uut_pin
+            for site in range(len(fixture.sites) or 1)
+            for connection in fixture.site_connections(site).values()
+            if connection.uut_pin
+        }
+        scan = scan_parts(project_root=project_root)
+        # While a part does not load, which nets the pins can be on is not known.
+        if pins and not scan.problems:
+            _check_connection_nets(fixture, [p for p in scan.items if pins <= p.pins.keys()])
+
+
+def check_part_pins(part: PartDefinition, path: Path) -> None:
+    """Raise a ``ConfigError`` for a characteristic on a pin that the part's ``pins:`` does not
+    list (Y233). A part that lists no pins at all is not checked."""
+    if not part.pins:
+        return
+    for name, characteristic in part.characteristics.items():
+        for pin in characteristic.resolved_pins:
+            if pin in part.pins:
+                continue
+            close = did_you_mean(pin, part.pins)
+            listed = ", ".join(sorted(part.pins))
+            key = "pin" if characteristic.pin else "pins"
+            suggestion = f"did you mean {close!r}? " if close else ""
+            error = ConfigError(
+                file=path,
+                field=f"characteristics.{name}.{key}",
+                problem=f"pin {pin!r} is not under the part's `pins:`",
+                fix=f"{suggestion}write one of the part's pins ({listed}), or add it under `pins:`",
+            )
+            raise _blame_base_file(path, error, "parts", _PART_KEYED_MAPS)
 
 
 def part_base_chain(path: Path, *, files: list[Path] | None = None) -> list[str]:
@@ -2773,6 +2876,64 @@ def overlay_station_asset(station: StationDefinition, asset: StationAsset) -> St
     )
 
 
+def station_address_error(
+    asset: StationAsset, *, station_file: Path | None = None, project_root: Path | None = None
+) -> ConfigError | None:
+    """The error when *asset* gives no address for a role that has one in the station file.
+
+    The kept address is another bench's instrument, unless the asset and the station file
+    name one ``hostname``. *station_file* is the station the run chose; left out, the one
+    the asset names. ``None`` too when that file is missing or does not load (it is
+    reported itself).
+    """
+    root = _resolve_root(project_root).resolve()
+    try:
+        own_file = _unique_hit(get_station_paths(project_root), asset.station, "station")
+        station_file = station_file or own_file
+        if station_file is None or own_file is None:
+            return None
+        station = load_station(station_file)
+        can_name = load_station(own_file).instruments
+    except _YAML_LOAD_ERRORS:
+        return None
+    if asset.hostname and station.hostname and same_hostname(asset.hostname, station.hostname):
+        return None
+    roles = [
+        role
+        for role, config in station.instruments.items()
+        if config.resource_name
+        and not ((facts := asset.instruments.get(role)) and facts.resource_name)
+    ]
+    if not roles:
+        return None
+
+    def shown(path: Path) -> str:
+        path = path.resolve()
+        return (path.relative_to(root) if path.is_relative_to(root) else path).as_posix()
+
+    missing = ", ".join(f"`{role}`" for role in roles)
+    fix = (
+        f"add `resource_name:` for {missing} under `instruments:`. If both benches use "
+        "the same entry, such as an alias, repeat it here"
+    )
+    # A station that builds on the asset's own can have roles the asset cannot name.
+    added = ", ".join(f"`{role}`" for role in roles if role not in can_name)
+    if added:
+        fix += (
+            f". This asset is for station `{asset.station}`, which has no {added}: first add "
+            f"the role to {shown(own_file)}"
+        )
+    asset_file = next(
+        path for path in _find_yaml_files(get_asset_paths(project_root)) if path.stem == asset.id
+    )
+    return ConfigError(
+        file=asset_file,
+        problem=f"no address for {missing}; the one in {shown(station_file)} "
+        "belongs to the first bench",
+        fix=fix,
+    )
+
+
 def fixture_base_chain(path: Path) -> list[str]:
     """The fixture's id followed by each definition it builds on with ``base:``."""
     chain: list[str] = []
@@ -3438,8 +3599,8 @@ _NOTE_COLUMN = 40
 class _Representer(RoundTripRepresenter):
     """How a written file spells values our own loader must read back.
 
-    A number is spelled as PyYAML spells it (``5.0e-06``): the loader reads ``5e-06``
-    as text. ``None`` is ``null``, not a key with nothing after it.
+    A number is spelled as PyYAML spells it (``5.0e-06``), which every YAML reader
+    takes as a number. ``None`` is ``null``, not a key with nothing after it.
     """
 
 
@@ -3452,6 +3613,15 @@ _Representer.add_representer(
 _Representer.add_representer(
     type(None), lambda self, _: self.represent_scalar("tag:yaml.org,2002:null", "null")
 )
+
+
+def _represent_text(self: RoundTripRepresenter, value: str) -> Any:
+    """A text that our loader would read as a number is written in quotes."""
+    style = '"' if EXPONENT_NUMBER.match(value) else None
+    return self.represent_scalar("tag:yaml.org,2002:str", value, style=style)
+
+
+_Representer.add_representer(str, _represent_text)
 
 
 def dump_yaml(
@@ -3490,7 +3660,7 @@ _YAML_TEXT = YamlText(
     load=_load_yaml_text,
     parses_as=_parses_as,
     dump_scalar=lambda value: (
-        yaml.safe_dump([value], default_flow_style=True, width=10**6).strip()[1:-1]
+        yaml.dump([value], Dumper=NumberDumper, default_flow_style=True, width=10**6).strip()[1:-1]
     ),
     block_keys=frozenset(_FMT_BLOCK_KEYS),
     dump_document=lambda data: dump_yaml(data),

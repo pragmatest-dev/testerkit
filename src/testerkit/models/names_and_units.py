@@ -182,6 +182,22 @@ def convert(value: Decimal, from_unit: str, to_unit: str, names: NamesAndUnits) 
     return value.scaleb(source.exponent - target.exponent)
 
 
+def check_units_meet(first: str | None, second: str | None, names: NamesAndUnits) -> None:
+    """Two units that meet differ at most in their prefix (Y306); a side without a unit takes
+    the other's.
+
+    Raises:
+        ConfigError: one does not convert to the other, or is unknown.
+    """
+    if first and second and first != second:
+        convert(Decimal(0), first, second, names)
+
+
+def converted(value: float, from_unit: str, to_unit: str, names: NamesAndUnits) -> float:
+    """*value* in *from_unit* as a number in *to_unit*, converted exactly, in decimals."""
+    return float(convert(Decimal(repr(float(value))), from_unit, to_unit, names))
+
+
 def merge_names_and_units(
     shipped: NamesAndUnits,
     units: dict[str, Unit],
@@ -252,10 +268,14 @@ def reset_project_root(token: Token[Path | None]) -> None:
 
 
 def find_project_root(start: Path) -> Path | None:
-    """The nearest folder at or above *start* that holds a ``testerkit.yaml``."""
+    """The nearest folder at or above *start* that holds a ``testerkit.yaml`` which is not
+    inside a kind folder."""
+    from testerkit.store import is_misplaced_project_file  # store imports the models
+
     start = start.resolve()
     for folder in (start, *start.parents):
-        if pending.is_file(folder / "testerkit.yaml"):
+        path = folder / "testerkit.yaml"
+        if pending.is_file(path) and not is_misplaced_project_file(path):
             return folder
     return None
 

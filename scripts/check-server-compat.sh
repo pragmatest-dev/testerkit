@@ -118,6 +118,7 @@ uv pip install --quiet --python "${UV_PROJECT_ENVIRONMENT}/bin/python" -e "${REP
 TARGETED_TESTS=(
   tests/test_run_object.py
   tests/test_run_ingest.py
+  tests/test_saved_outcomes.py
   tests/test_saas_ingest_runs_e2e.py
   tests/test_no_legacy_refs.py
   tests/test_menus_serving.py
@@ -141,20 +142,10 @@ TARGETED_TESTS=(
 # so time spent queued behind another session's suite does not count against the 300 s
 # budget — otherwise a busy machine times the gate out (exit 124) after the testerkit suite
 # already passed. The env var tells the server conftest the lock is already held.
+# It counts as one narrowed run (tests/session_lock.py), so one other can run beside it.
 lock_path="${TESTERKIT_TEST_SESSION_LOCK:-${TMPDIR:-/tmp}/testerkit-test-session.lock}"
-exec 9<>"${lock_path}"
-lock_started=$(date +%s)
-lock_holder="-"
-if ! flock --nonblock 9; then
-  lock_holder="$(head -c 1024 "${lock_path}" | tr '\n' ' ')"
-  echo "server-compat: another test session holds ${lock_path}; waiting…" >&2
-  flock 9
-fi
-# Same record as the test sessions write (tests/conftest.py): who waited, how long, behind whom.
-me="pid=$$ cwd=${REPO_ROOT} args=server-compat"
-printf '%s' "${me}" > "${lock_path}"
-echo "$(date +%Y-%m-%dT%H:%M:%S) waited=$(( $(date +%s) - lock_started )).0s ${me} | behind: ${lock_holder}" \
-  >> "${TMPDIR:-/tmp}/testerkit-test-lock-waits.log" || true
+exec 8<>"${lock_path}" 9<>"${lock_path}.2"
+python3 "${REPO_ROOT}/tests/session_lock.py" 8 9 "pid=$$ cwd=${REPO_ROOT} args=server-compat"
 # The server's tests run outside any TesterKit project, so TesterKit would store their runs,
 # events and lock files in the user's own folder. Give each check a folder of its own.
 check_home="$(mktemp -d "${TMPDIR:-/tmp}/testerkit-server-compat.XXXXXX")"

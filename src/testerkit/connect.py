@@ -29,10 +29,13 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+from testerkit.copies import choose_project_station, station_on_copy
+from testerkit.data.channels.models import waveform_channel_fields
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import EventLog
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import InstrumentConfigure
+from testerkit.data.models import Waveform
 from testerkit.execution._state import get_current_run_scope, get_current_step
 from testerkit.execution.session_scope import SessionScope, build_session_started, open_session
 from testerkit.instruments.loader import check_identical_models_are_pinned
@@ -42,8 +45,9 @@ from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.names_and_units import find_project_root
 from testerkit.models.project import ProjectConfig
 from testerkit.models.station import StationDefinition
+from testerkit.models.test_config import is_switch
 from testerkit.signals import deregister_cleanup, register_cleanup
-from testerkit.store import load_project_file
+from testerkit.store import find_station_config, load_project_file
 
 # Interactive sessions outlive long human pauses at the bench, so the owner
 # declares a patient lease floor — never shorter than this, though a project
@@ -152,7 +156,7 @@ class StationConnection:
             station_definition=self._config.id,
         )
 
-        # Register cleanup callback for SIGTERM/atexit
+        # Closes a session the script never stopped, at exit; ``kill`` gets there as Ctrl-C does.
         cleanup_key = str(self._session_id)
         register_cleanup(cleanup_key, self._emergency_stop)
 
@@ -216,7 +220,7 @@ class StationConnection:
             if cfg:
                 if cfg.resource_name:
                     resources[role] = cfg.resource_name
-                if cfg.type == "switch":
+                if is_switch(role, cfg):
                     concurrent_roles.add(role)
 
         server = InstrumentServer(
@@ -491,7 +495,8 @@ class StationConnection:
 
         Args:
             key: Channel name (e.g. "scope.ch1_waveform", "temp_reading").
-            value: Scalar or numeric array.
+            value: Scalar, numeric array or ``Waveform``. A waveform is saved with its
+                sample interval, start time, unit and attributes.
             unit: Optional unit string.
             sample_interval: For array data, seconds between samples.
 
@@ -505,6 +510,14 @@ class StationConnection:
             self.start()
         if self._channel_store is None:
             raise RuntimeError("ChannelStore not available")
+        if isinstance(value, Waveform):
+            if sample_interval is not None:
+                raise ValueError(
+                    f"observe({key!r}): the Waveform carries its own dt, "
+                    "so leave sample_interval out."
+                )
+            fields = waveform_channel_fields(value, observe_key=key, unit=unit)
+            return self._channel_store.write(key, **fields)
         return self._channel_store.write(
             key,
             value,
@@ -540,7 +553,7 @@ class StationConnection:
         return self._channel_store
 
     def _emergency_stop(self) -> None:
-        """Best-effort cleanup on SIGTERM/atexit.
+        """Best-effort cleanup at exit.
 
         ``stop()`` runs the full cleanup chain (instruments to safe
         state, channel/event store close, parquet finalize) — the
@@ -601,32 +614,23 @@ def connect(
 ) -> StationConnection:
     """Connect to a test station. The main entry point for non-pytest usage.
 
+    The station and the addresses are those a run on this computer uses: a station asset
+    with this computer's ``hostname`` replaces the addresses of the station file.
+
     Args:
-        station: Station ID. If None, uses ``default_station`` from ``testerkit.yaml``.
+        station: Station ID. If None, the station a run without ``--station`` chooses.
         data_dir: Where to write events. Falls back to testerkit.yaml → TESTERKIT_HOME.
         mock: Use mock instruments.
 
     Returns:
         A ``StationConnection`` (usable as context manager or via start/stop).
+
+    Raises:
+        FileNotFoundError: If the project has no station *station*.
+        ConfigError: If no station can be chosen, or the station asset leaves out an address.
     """
-    from testerkit.store import find_station_config
-
-    if station is None:
-        station = _default_station_id()
-        if station is None:
-            raise ValueError(
-                "No station specified and no default_station in testerkit.yaml. "
-                "Pass a station ID: testerkit.connect('my-station')"
-            )
-
-    config = find_station_config(station)
+    if station is not None:
+        find_station_config(station)  # an unknown name raises FileNotFoundError
+    choice = choose_project_station(station)
+    config = station_on_copy(choice.path, choice.copy.asset)
     return StationConnection(config, data_dir=data_dir, mock=mock)
-
-
-def _default_station_id() -> str | None:
-    """Read default_station from testerkit.yaml in CWD ancestors."""
-    found = _find_project_config()
-    if found:
-        _, project = found
-        return getattr(project, "default_station", None)
-    return None

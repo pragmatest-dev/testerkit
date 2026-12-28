@@ -58,7 +58,7 @@ With the YAML extension, VS Code suggests the settings in TesterKit's files and 
 
 Set a breakpoint in a test or a driver, and choose **Debug Test** on the test or step in the Testing view.
 
-**An output that a step switched on stays on while you are stopped.** The step's [`timeout_seconds`](../sequences/timeouts.md) doesn't end it while the debugger is attached. [Debug a test](../tests/debug-a-test.md) says what happens to the cleanup steps when you quit.
+**An output that a step switched on stays on while you are stopped.** The step's [`timeout_seconds`](../sequences/timeouts.md) doesn't end it while the debugger is attached. In a sequence, the cleanup steps also run when you quit the debugger with `q` at a `(Pdb)` prompt; [Debug a test](../tests/debug-a-test.md#debugger-exit) lists what each way of leaving does.
 
 The TesterKit extension adds **Run step** and **Debug** above each step of a sequence file, and a list of runs. It also gives Copilot TesterKit's [tools](../ai-agents/mcp-server.md), in VS Code 1.101 or later. For another assistant, use its command **Set Up AI Assistant**. The extension needs TesterKit 0.8.0 or later. Build it from a copy of the [TesterKit repository](https://github.com/pragmatest-dev/testerkit/tree/main/editors/vscode), with Node.js 22 or later installed:
 
@@ -66,6 +66,8 @@ The TesterKit extension adds **Run step** and **Debug** above each step of a seq
 cd editors/vscode
 npx @vscode/vsce package --skip-license
 ```
+
+**The extension was tried on Linux only so far.** On Windows or macOS, first check without a unit that **Stop** runs your cleanup steps.
 
 Then run **Extensions: Install from VSIX...** in VS Code, and choose the `.vsix` file this made.
 

@@ -18,7 +18,7 @@ ccd21fef-cf70  2026-12-25T20:40:10-0700   SN001       buck-tests  bench_01  pass
 
 The command shows the unit's latest runs; set `--limit` to see more. You can also filter by part number, lot, phase, outcome and station, for example with `--outcome failed`. `testerkit runs --help` lists the options.
 
-In the operator UI, the [UUTs screen](../operator-ui/uuts.md) has one row for each serial number, with its part number, lot, number of runs, passed and failed runs, and last run. On the page of a run, the **UUT History** tab lists up to ten other runs of the same unit, from the latest 100 runs of all units.
+In the operator UI, the [UUTs screen](../operator-ui/uuts.md) has one row for each serial number, with its part number, lot, number of runs, passed and failed runs, and last run. On the page of a run, the **UUT History** tab lists the newest 100 other runs with the same serial number and part number. A run without a part number lists those without one. The tab says when there are more.
 
 In Python, give the serial number as `serial`. You get the latest 50 runs of the unit; set `limit` to get more:
 

@@ -30,7 +30,7 @@ This is a collaborative workflow — the user approves at every gate. After rung
 - ALWAYS use ask_user_input_v0 (or AskUserQuestion in Claude Code) at approval gates — never present options as text like [A]pprove [E]dit.
 - Pass project= to ALL MCP calls after init.
 - Every step below is an MCP tool call. Read a schema with testerkit_schema before saving YAML of that kind.
-- Part characteristics use the full Capability schema (signals, conditions, controls, attributes) and their own `bands:`. Limits come from `bands:`; testerkit_match compares stations by `signals:` only. Write a value in both. Read the schema with testerkit_project(action="read", path="docs:reference/part-file").
+- Part characteristics use the full Capability schema (signals, conditions, controls, attributes) and their own `bands:`. Limits come from `bands:`; testerkit_match compares stations by `signals:` only. Write a value in both: in `bands:` with the keys `low`, `high`, `nominal`, `typical` and `accuracy`, each copied from the datasheet's column of that name (no `value`, `range` or `qualifier` in a part file's bands, and no `qualifier` anywhere in it). Read the schema with testerkit_project(action="read", path="docs:reference/part-file").
 - When `validate` reports a file with status `FAIL`, show the user its errors, fix the file and validate again before moving to the next step.
 - A sequence is written only at rung 2. Instrument matching (testerkit_match) runs only once definitions exist, at rung 4.
 </rules>
@@ -51,7 +51,7 @@ This is a collaborative workflow — the user approves at every gate. After rung
 | testerkit_schema(yaml_type="part\|station\|instrument\|sequence\|fixture") | JSON Schema for a YAML kind |
 | testerkit_discover() | Scan for connected instruments |
 | testerkit_match(part_definition="...", project=...) | Check part against the project's stations |
-| testerkit_run(project=..., test_path="..." or sequence="...", station_definition="...", uut_serial_number="...") | Start a run, returns `{run_id, status}` |
+| testerkit_run(project=..., test_path="..." or sequence="...", station_definition="...", uut_serial_number="...", relayed=[...]) | Start a run, returns `{run_id, status}` |
 | testerkit_run_status(run_id="...") | Status, outcome and progress of any run in the project |
 | testerkit_open(type="...", id="...") | Get browser URL for viewing |
 </tools>
@@ -184,7 +184,7 @@ testerkit_project(action="save", type="test", id="tests/test_<part>.py", content
 </step>
 
 <step id="2.6">
-Run it on the mock instruments: testerkit_run(project=project_root, test_path="tests/test_<part>.py", no_sequence=True, uut_serial_number="TEST001"), poll testerkit_run_status(run_id=...), then show the results table and suggest next steps. The fixtures from step 2.2 are mocks, so no hardware is needed.
+Run it on the mock instruments: testerkit_run(project=project_root, test_path="tests/test_<part>.py", no_sequence=True, uut_serial_number="TEST001", relayed=[]), poll testerkit_run_status(run_id=...), then show the results table and suggest next steps. The fixtures from step 2.2 are mocks, so no hardware is needed.
 </step>
 
 <gate id="2-run">
@@ -233,7 +233,7 @@ Save it: testerkit_project(action="save", type="sequence", id="<part>", content=
 </step>
 
 <step id="3.4">
-Run it: testerkit_run(project=project_root, sequence="<part>", uut_serial_number="TEST001"), poll testerkit_run_status(run_id=...), show results. Then ask whether to continue to the next rung.
+Run it: testerkit_run(project=project_root, sequence="<part>", uut_serial_number="TEST001", relayed=[]), poll testerkit_run_status(run_id=...), show results. Then ask whether to continue to the next rung.
 </step>
 
 </phase>
@@ -245,7 +245,7 @@ Run it: testerkit_run(project=project_root, sequence="<part>", uut_serial_number
 Goal: save the datasheet's characteristics as a part spec so limits can bind to them.
 
 <step id="4.1">
-testerkit_schema(yaml_type="part"). Show the draft spec (YAML preview) built from the phase 1 extraction. Highlight any uncertainties or missing fields. Characteristics use the Capability schema — the same four dicts (signals, conditions, controls, attributes) and SpecBand matching as instrument definitions. Put the value and its accuracy in the characteristic's `bands:` for limits, and the value or range in `signals:` for matching stations at rung 4.
+testerkit_schema(yaml_type="part"). Show the draft spec (YAML preview) built from the phase 1 extraction. Highlight any uncertainties or missing fields. Characteristics use the Capability schema — the same four dicts (signals, conditions, controls, attributes) and `when:` matching as instrument definitions. In the characteristic's `bands:`, for limits, write the datasheet's minimum and maximum as `low` and `high`, or its nominal value and deviation as `nominal` and `accuracy`; a typical value goes in `typical` and never judges. Put the value or range in `signals:` for matching stations at rung 4.
 </step>
 
 <step id="4.3">
@@ -312,7 +312,7 @@ Save with testerkit_project(action="save", type="station", id="<station_id>", co
 </step>
 
 <step id="5.7">
-Confirm run parameters with the user, then testerkit_run(project=project_root, test_path=... or sequence=..., station_definition="<station_id>", uut_serial_number="SERIAL"). Poll testerkit_run_status(run_id=...), then read the stored run with testerkit_runs. With no `sequence` the project's `default_sequence` runs, and `test_path` narrows it; `no_sequence=True` runs the path without a sequence. Show results and suggest next steps.
+Confirm run parameters with the user, then testerkit_run(project=project_root, test_path=... or sequence=..., station_definition="<station_id>", uut_serial_number="SERIAL", relayed=["uut_serial_number"]). Name in `relayed` only what the user named or said yes to (`[]` if you chose it). Poll testerkit_run_status(run_id=...), then read the stored run with testerkit_runs. With no `sequence` the project's `default_sequence` runs, and `test_path` narrows it; `no_sequence=True` runs the path without a sequence. Show results and suggest next steps.
 </step>
 
 </phase>

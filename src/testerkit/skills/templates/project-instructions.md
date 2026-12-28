@@ -52,7 +52,7 @@ provides these verbs; no YAML, station, or part spec is required to begin. The v
 - `observe(name, value)` — record a reading (characterization / setup readouts). Never judges.
 - `verify(name, value, limit=...)` — judge a measurement against a limit. **The limit is
   required** — pass it inline (below), with a `testerkit_limits` marker, or supply it from a part
-  spec. `verify` with no resolvable limit raises.
+  spec. A limit in the call is a default: a sequence or profile that sets one replaces it. `verify` with no resolvable limit raises.
 - `measure` / `stream` — record-only variants (bare value / streaming samples).
 
 Simplest passing test — **no config at all** (`testerkit init <name> --tier bringup` writes one
@@ -113,7 +113,7 @@ you're asking for. Reach for:
 - `testerkit_discover` — Discover instruments on VISA / NI / Serial / LXI buses
 - `testerkit_match` — Check whether a station can test a part
 - `testerkit_run` / `testerkit_run_status` — Start a run (returns `{run_id, status}` at once) and poll its progress
-- `testerkit_prompts` — The project's open prompts (list / get / answer). Relay each prompt to the user and answer with what they said; send `answered_by="agent"` only for an answer you chose yourself, accepted by the run only with mock instruments
+- `testerkit_prompts` — The project's open prompts (list / get / answer). Relay each prompt to the user and answer with what they said; send `answered_by="agent_relayed"` with it, or `answered_by="agent"` for an answer you chose yourself (accepted by the run only with mock instruments). A `testerkit_run` that sends `inputs`, a serial number or a part number also sends `relayed`: the names of those the user named or said yes to, `[]` if none
 - `testerkit_runs` / `testerkit_steps` / `testerkit_metrics` — Runs and steps tables; yield / pareto / ppk / trend / retest / time-loss analytics
 - `testerkit_history` — The evidence for why a reading failed: every reading like it with what was recorded, to find the cause from
 - `testerkit_events` / `testerkit_sessions` / `testerkit_channels` / `testerkit_files` — Event log, sessions, channel data, and FileStore artifacts

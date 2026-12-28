@@ -60,18 +60,9 @@ class _IndexStore:
 
     def force_restart(self, store_dir: Path) -> None:
         """Stop that store's daemon (releases the lock on its current epoch file)."""
-        from testerkit.data.channels.flight_manager import FlightDaemonManager
-        from testerkit.data.duckdb_manager import DuckDBDaemonManager
-        from testerkit.data.files.catalog_manager import FilesCatalogManager
-        from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
+        from testerkit.data._services import service_managers
 
-        mgr_cls = {
-            "runs": RunsDuckDBManager,
-            "events": DuckDBDaemonManager,
-            "channels": FlightDaemonManager,
-            "files": FilesCatalogManager,
-        }[self.name]
-        mgr_cls(store_dir).force_restart()
+        service_managers()[self.name](store_dir).force_restart()
 
     def _acquire(self) -> Callable[[Path], str]:
         """That store's ``acquire``: spawn its daemon if idle and return its location."""
@@ -195,6 +186,8 @@ def data_prune(
         )
     except ValueError as e:
         raise click.BadParameter(str(e), param_hint="'--older-than'") from e
+    except PermissionError as e:
+        raise click.ClickException(str(e).replace("\n", ". ")) from None
 
     total = 0
     for subdir, paths in result.items():

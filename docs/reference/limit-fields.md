@@ -13,11 +13,11 @@ See [Comparators](../limits/comparators.md).
 
 | Key | Type | Default | Allowed | In `verify` | Meaning |
 |---|---|---|---|---|---|
-| <a id="comparator"></a>`comparator` | text | `GELE`; `EQ` for `nominal` alone | `EQ`, `NE`, `LT`, `LE`, `GT`, `GE`, `GELE`, `GELT`, `GTLE`, `GTLT` | yes | How the reading is compared with the limit; left out, both ends pass. |
+| <a id="comparator"></a>`comparator` | text | `GELE`; `EQ` for a text `nominal` alone | `EQ`, `NE`, `LT`, `LE`, `GT`, `GE`, `GELE`, `GELT`, `GTLE`, `GTLT` | yes | How the reading is compared with the limit; left out, both ends pass. |
 | <a id="high"></a>`high` | number |  |  | yes | Highest value that passes. |
 | <a id="low"></a>`low` | number |  |  | yes | Lowest value that passes. |
-| <a id="nominal"></a>`nominal` | number or text |  |  | yes | Expected value; stated alone, only this value passes. |
-| <a id="unit"></a>`unit` | [unit symbol](units.md) |  |  | yes | Unit of the limit, saved with the reading; it converts nothing. |
+| <a id="nominal"></a>`nominal` | number or text |  |  | yes | Expected value: compared with `EQ` and `NE`, or the middle of a tolerance. |
+| <a id="unit"></a>`unit` | [unit symbol](units.md) |  |  | yes | Unit of the limit. |
 
 ## Tolerance
 
@@ -25,7 +25,8 @@ See [Tolerances](../limits/tolerances.md).
 
 | Key | Type | Default | Allowed | In `verify` | Meaning |
 |---|---|---|---|---|---|
-| <a id="guardband_pct"></a>`guardband_pct` | number |  |  | no | How much the limit is tightened, in %: of the distance between two ends, or of the end itself when `comparator` is `LE` or `GE`. |
+| <a id="guardband_abs"></a>`guardband_abs` | number |  |  | no | How much each end of the limit is tightened, in the unit of the limit; not together with `guardband_pct`. |
+| <a id="guardband_pct"></a>`guardband_pct` | number |  |  | no | How much the limit is tightened, in %: of the distance between two ends, half off each, or of the end itself when the limit has one end. |
 | <a id="tolerance_abs"></a>`tolerance_abs` | number |  |  | no | Allowed distance from `nominal`, in the unit of the limit. |
 | <a id="tolerance_pct"></a>`tolerance_pct` | number |  |  | no | Allowed distance from `nominal`, in % of it. |
 

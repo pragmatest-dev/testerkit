@@ -14,9 +14,12 @@ from nicegui.testing.user_simulation import user_simulation
 from testerkit.cli.validate import validate_project
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Workspace
+from testerkit.execution.limits import limit_in_unit
 from testerkit.models.sequence import PromptStep
+from testerkit.models.test_config import Limit
 from testerkit.store import load_sequence
 from testerkit.ui.editor import session
+from testerkit.ui.editor.values import Refused
 from testerkit.ui.pages.sequences import editor, question
 from tests.test_execution.test_sequence_run import write_project
 from tests.test_ui.test_editor_sequences import _editor, _file, _project, _sequence
@@ -281,3 +284,73 @@ async def test_the_prompt_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         _type(user, "High", "0")
         await user.should_see("is above", retries=100)
         assert "tk-need" in _spec_row(user, "Low").classes
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    ["unit: V, limit: {low: 3.2, high: 3.4, unit: V}", "limit: {low: 3.2, high: 3.4, unit: V}"],
+)
+def test_another_prompt_unit_leaves_the_limit_in_its_own(tmp_path: Path, prompt: str) -> None:
+    text = f"steps:\n  - name: q\n    prompt: {{message: Q, prompt_type: number, {prompt}}}\n"
+    ws = _ws(tmp_path, text)
+    _editor(ws).ask_unit("q", "mV")
+    assert _prompt(ws, "q")["unit"] == "mV"
+    assert _prompt(ws, "q")["limit"] == {"low": 3.2, "high": 3.4, "unit": "V"}
+    assert _problems(ws) == []
+    ws.save()
+    loaded = load_sequence(tmp_path / "sequences/seq.yaml").all_steps[0]
+    assert isinstance(loaded, PromptStep) and loaded.prompt.limit is not None
+    own = Limit.model_validate(loaded.prompt.limit.model_dump(include={"low", "high", "unit"}))
+    judged = limit_in_unit(own, loaded.prompt.unit)  # as a run does
+    assert (judged.low, judged.high, judged.unit) == (3200, 3400, "mV")
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    ["limit: {low: 3.2, high: 3.4, unit: V}", "unit: mV, limit: {low: 3.2, high: 3.4, unit: V}"],
+)
+def test_no_unit_is_refused_where_the_limit_states_one(tmp_path: Path, prompt: str) -> None:
+    text = f"steps:\n  - name: q\n    prompt: {{message: Q, prompt_type: number, {prompt}}}\n"
+    ws = _ws(tmp_path, text)
+    with pytest.raises(Refused, match="The limit is in V, so the answer is too."):
+        _editor(ws).ask_unit("q", "")
+    assert not ws.changed()
+
+
+@pytest.mark.parametrize(
+    ("limit", "said"),
+    [
+        ("{low: 3.2, high: 3.4, unit: V}", "3.2 to 3.4 V"),
+        ("{low: 3.2, unit: V}", "from 3.2 V"),
+        ("{high: 3.4, unit: V}", "up to 3.4 V"),
+    ],
+)
+def test_a_limit_in_another_unit_than_the_answer_is_said(
+    tmp_path: Path, limit: str, said: str
+) -> None:
+    text = "steps:\n  - name: q\n    prompt: {message: Q, prompt_type: number, unit: mV, "
+    ws = _ws(tmp_path, text + f"limit: {limit}}}\n")
+    assert _view(ws, "q").judged_text == f"Judged by the limit in the file, {said}."
+
+
+async def test_a_refused_unit_goes_back_on_the_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "steps:\n  - name: q\n    prompt: {message: Q, prompt_type: number, unit: mV, "
+    ws = _ws(tmp_path, text + "limit: {low: 3.2, high: 3.4, unit: V}}\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(session, "workspace", lambda _root: ws)
+
+    def units(user) -> ui.select:
+        found = user.find(kind=ui.select).elements
+        [select] = [e for e in found if e.props.get("aria-label") == "Unit"]
+        return select
+
+    async with user_simulation(root=_root) as user:
+        ui.page("/sequences/{sequence_id}/edit")(editor.sequence_editor_page)
+        await user.open("/sequences/seq/edit?select=s|q")
+        await user.should_see("Judged by the limit in the file, 3.2 to 3.4 V.", retries=100)
+        units(user).value = ""
+        await user.should_see("The limit is in V, so the answer is too.", retries=50)
+        assert units(user).value == "mV"
+        assert not ws.changed()

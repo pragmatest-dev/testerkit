@@ -13,8 +13,9 @@ Get URL to view an entity in the browser UI.
 
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="base_url"></a>`base_url` | string | `http://localhost:8000` |  | Address of the operator interface. |
+| <a id="base_url"></a>`base_url` | string |  |  | Address of the operator interface; left out, the running `testerkit serve` of this project, or `http://localhost:8000` when none runs; over HTTP, the address of the request. |
 | <a id="id"></a>`id` | string | required |  | Id of the run, or the name of the file without `.yaml`. |
+| <a id="project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="type"></a>`type` | string | required |  | What to open: `part`, `station`, `run` or `fixture`. |
 
 ### `testerkit_project`
@@ -30,7 +31,7 @@ Unified TesterKit operations: init, list, get, save, read, new, validate.
 | <a id="include_incomplete"></a>`include_incomplete` | boolean | `false` |  | For `get` of `run`: also gives the steps that are running, waiting or never ran. |
 | <a id="path"></a>`path` | string |  |  | Folder for `init`; file for `read`, or `template:<name>` or `docs:<page>`; file or folder for `validate`, which checks the whole project when it is left out. |
 | <a id="preview"></a>`preview` | boolean | `false` |  | For `save`: `true` returns the difference and writes nothing. |
-| <a id="project"></a>`project` | string |  |  | Folder of the project, as `init` returned it; required for all actions but `init`, `lookup_enum` and `enum_reference`. |
+| <a id="testerkit_project-project"></a>`project` | string |  |  | Folder of the project, as `init` returned it; required for all actions but `init`, `lookup_enum` and `enum_reference`. |
 | <a id="scaffold"></a>`scaffold` | boolean | `true` |  | For `init`: `true` creates the subfolders of a project. |
 | <a id="sequence"></a>`sequence` | string |  |  | For `list` of `profile`: only profiles for this sequence. |
 | <a id="template"></a>`template` | string |  |  | For `new`: the shipped definition to copy, such as `generic_dmm`. |
@@ -85,7 +86,7 @@ The operator prompts waiting in the project: read them, answer them.
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="testerkit_prompts-action"></a>`action` | string | required | `list`, `get`, `answer` | What to do: `list` the open prompts, `get` one or `answer` one. |
-| <a id="answered_by"></a>`answered_by` | string | `operator` | `operator`, `agent` | Who chose the answer: `operator`, also when an AI agent passes on a person's answer, or `agent` for an agent's own answer, which is accepted only with mocks. |
+| <a id="answered_by"></a>`answered_by` | string |  |  | Required for `answer`: `agent_relayed` when you pass on an answer that the user named or said yes to, `agent` when you chose it or worked it out yourself. |
 | <a id="choice"></a>`choice` | integer |  |  | Position of the chosen answer in `choices`, counted from 0. |
 | <a id="confirmed"></a>`confirmed` | boolean | `false` |  | `true` to continue, for a confirm prompt. |
 | <a id="testerkit_prompts-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
@@ -112,7 +113,8 @@ Start a run and return at once with `{run_id, status}`.
 | <a id="no_test_profile"></a>`no_test_profile` | boolean | `false` |  | `true` runs without a profile, also when the project has a `default_profile`. |
 | <a id="operator_id"></a>`operator_id` | string |  |  | Who runs the test, such as a login name or badge number. |
 | <a id="testerkit_run-project"></a>`project` | string | required |  | Folder of the project, as `testerkit_project(action="init")` returned it. |
-| <a id="rehearse"></a>`rehearse` | boolean | `false` |  | `true` asks for all that the phase asks for, but saves the run in `development`. |
+| <a id="rehearse"></a>`rehearse` | boolean | `false` |  | `true` asks for all that the phase asks for, and saves the run as a rehearsal, which does not count. |
+| <a id="relayed"></a>`relayed` | list of string |  |  | Of the values you send, those that the user named or said yes to, by their name in this call: a key of `inputs` (such as "cable") or an argument (such as "uut_serial_number"). |
 | <a id="testerkit_run-sequence"></a>`sequence` | string |  |  | Sequence that runs: its file name in `sequences/` without `.yaml`; left out, the project's `default_sequence`. |
 | <a id="site"></a>`site` | string |  |  | Only this site, by its number from 0 or its name. |
 | <a id="testerkit_run-station_definition"></a>`station_definition` | string |  |  | Station that the run uses: its file name in `stations/` without `.yaml`. |
@@ -244,11 +246,11 @@ Query manufacturing-test analytics.
 | <a id="period"></a>`period` | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
 | <a id="profile_id"></a>`profile_id` | string |  |  | Only runs with this test profile. |
 | <a id="testerkit_metrics-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
-| <a id="testerkit_metrics-since"></a>`since` | string |  |  | First day or time of the period, as an ISO 8601 date or time in UTC. |
+| <a id="testerkit_metrics-since"></a>`since` | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="testerkit_metrics-station_hostname"></a>`station_hostname` | string |  |  | Only runs on the station with this computer name. |
 | <a id="testerkit_metrics-test_phase"></a>`test_phase` | string |  |  | Only runs of this phase, or `all` for every phase. |
 | <a id="top_n"></a>`top_n` | integer | `10` |  | How many of the most frequent failures are listed. |
-| <a id="until"></a>`until` | string |  |  | Last day or time of the period, itself included, as an ISO 8601 date or time in UTC. |
+| <a id="until"></a>`until` | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="testerkit_metrics-uut_lot_number"></a>`uut_lot_number` | string |  |  | Only runs of this lot. |
 | <a id="testerkit_metrics-uut_part_number"></a>`uut_part_number` | string |  |  | Only runs of this part number. |
 

@@ -657,7 +657,7 @@ class FixtureEditorPage(EditorPage):
     def _route_fields(self, name: str) -> None:
         site = self.site
         route = wiring.route_of(self.wires[name])
-        switches = {r.name: r for r in self.roles if r.switch or r.driver}
+        switches = {r.name: r for r in self.roles if r.switch or r.routed or r.driver}
 
         def change(part: str, text: str) -> None:
             self.apply(lambda ed: ed.route(name, part, text, site))

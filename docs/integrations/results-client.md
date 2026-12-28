@@ -57,18 +57,20 @@ The [`11-querying-data` example](https://github.com/pragmatest-dev/testerkit/tre
 | `step.measure(...)`, `vector.measure(...)` | a measurement |
 | `step.fail("smoke seen")`, `step.skip("no fixture")` | an outcome that no reading gives, with a reason |
 
+**An exception that leaves a step or vector is saved on it**, with its text: a failed `assert` as `failed`, any other error as `errored`, as in a test. Ctrl-C or `SystemExit` leaves it `terminated`.
+
 **`measure` judges the reading at once, against the limits in the call.** `low` and `high` are part of the allowed range, and you can give only one of them. The measurement is then `passed` or `failed`:
 
 - **Without a limit** a reading is `done`: saved, not judged. `None` without a limit has no outcome.
 - **With a limit and `None` as the value** it is `errored`, because there is nothing to judge.
 
-The worst measurement decides the outcome of the step, and the worst step that of the run. `skip` replaces the outcome the step has so far, also `failed`, so call it only in a step without readings. [Outcomes](../runs/outcomes.md) has the order.
+The worst measurement decides the outcome of the step, and the worst step that of the run. A step or run in which nothing was judged is `done`. `skip` replaces the outcome the step has so far, also `failed`, so call it only in a step without readings. [Outcomes](../runs/outcomes.md) has the order.
 
 ## Saved on finish
 
 **Nothing is saved until you call `run.finish()` or `run.abort()`.** A script that stops before that leaves no run. The [operator UI](../operator-ui/tour.md) can't show the run while it is being built either.
 
-`run.abort("meter did not answer")` saves what was added so far as an `aborted` run, with that reason. Call it when an error interrupts the script. If you call `finish()` after an error instead, only the readings taken before it count, and the run can be saved as `passed`. [Record runs from another tool](record-external-runs.md#finish-and-abort) shows how to catch this.
+`run.abort("meter did not answer")` saves what was added so far as an `aborted` run, with that reason. Call it when an error interrupts the script. If you call `finish()` after an error instead, the step that the error left is `errored`, but readings you did not take are missing. [Record runs from another tool](record-external-runs.md#finish-and-abort) shows how to catch this.
 
 ## Phase label
 
@@ -86,8 +88,7 @@ UserWarning: test_phase: unknown phase 'prodution'
 - **The run starts when you call `start_run()`.** You can't give another time, so old results get today's date.
 - **A measurement is a number.** A text such as `"PASS"` is an error, one such as `"3.3"` is converted, and there is no call for a waveform or a file.
 - **Limits come from the call only.** The limits in your sequences, profiles and parts are not used.
-- **`nominal` alone is not a limit.** `measure("v_3v3", 5.0, nominal=3.3)` is saved as `passed`. Give `low` and `high`.
-- **A run without any outcome stays `RUNNING` in the list,** for example one that you finish without adding a step.
+- **A limit that can't judge a value is an error.** `measure("v_3v3", 5.0, nominal=3.3)` records the reading as `errored` and raises `ConfigError`. Write `low` or `high`, or add `comparator="EQ"` or `"NE"` to `nominal`. It is the same rule as for `verify`.
 - **There are no [events](../data/events.md).** `testerkit export` needs them and finds nothing for these runs. `testerkit show <run id> -f csv` works.
 - **The computer's name, the project and the git commit are left empty.**
 

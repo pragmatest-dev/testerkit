@@ -26,14 +26,14 @@ characteristics:
     unit: V
     pin: VOUT
     bands:
-      - value: 3.3
+      - nominal: 3.3
 ```
 
 `part_number` and `revision` are saved with each run. `pins` lists the points where you can measure or connect. For each, `designator` is the label on the board and `net` the signal in the schematic.
 
 ## Characteristic
 
-A [characteristic](../../parts/characteristics.md) is one specified property. This one is named `rail_3v3`: a DC voltage that the board puts out, at pin `VOUT`, with the value 3.3 V. `bands` is a list, because a value can differ with the conditions, such as the temperature. Here there is one.
+A [characteristic](../../parts/characteristics.md) is one specified property. This one is named `rail_3v3`: a DC voltage that the board puts out, at pin `VOUT`, with the nominal value 3.3 V. `bands` is a list, because a value can differ with the conditions, such as the temperature. Here there is one.
 
 ## Linked limit
 
@@ -67,7 +67,7 @@ Measurements:
   v_rail: 3.31 V [passed]  limit 3.201 to 3.399  at vin=5.5
 ```
 
-To see the limit follow the part, change `value` to 3.5 and run again. The same readings now fail, and the message names the characteristic:
+To see the limit follow the part, change `nominal` to 3.5 and run again. The same readings now fail, and the message names the characteristic:
 
 ```text
 E       testerkit.execution.verify.LimitFailure: v_rail = 3.31 V fails limit 3.395 ≤ v_rail ≤ 3.605 V

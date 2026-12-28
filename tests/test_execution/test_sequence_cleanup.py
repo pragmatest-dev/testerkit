@@ -830,7 +830,7 @@ def test_a_broken_cleanup_with_no_stop_is_errored_and_printed(bench: Bench) -> N
     assert "cleanup did not finish cleanly" in bench.text()
 
 
-def test_a_crash_that_cuts_cleanup_short_reads_aborted(bench: Bench) -> None:
+def test_a_crash_after_a_cleanup_step_runs_the_next_ones_and_reads_errored(bench: Bench) -> None:
     with open(bench.path / "conftest.py", "a") as handle:
         handle.write(
             "\ndef pytest_runtest_logfinish(nodeid):\n"
@@ -838,8 +838,8 @@ def test_a_crash_that_cuts_cleanup_short_reads_aborted(bench: Bench) -> None:
         )
     bench.start(main=seq(step("a")), crashes=True)
     bench.finish()
-    assert "run off2" not in bench.log(), bench.log()
-    assert bench.records()[0][0] == "aborted"
+    assert "run off2" in bench.log(), bench.log()
+    assert bench.records()[0][0] == "errored"
 
 
 def test_a_cleanup_step_that_passes_on_retry_is_not_named(bench: Bench) -> None:
@@ -962,6 +962,7 @@ class _Holder:
     different holder than the run's, so the run waits for it) and gives it back after a while."""
 
     def __init__(self, bench: Bench, seconds: float, after: str | None) -> None:
+        self._bench = bench
         self._key = f"D-{bench.serial}::1"
         self._mark = bench.path / "held"
         self._after = bench.path / after if after else None
@@ -975,6 +976,7 @@ class _Holder:
                 "pid": 1,
                 "session_id": uuid4(),
                 "acquired_at": "2026-01-01T00:00:00Z",
+                "run_id": "other-run",
             }
         )
         self._thread = threading.Thread(target=self._hold, daemon=True)
@@ -992,7 +994,7 @@ class _Holder:
                 time.sleep(0.02)
         else:
             return
-        self._mark.touch()
+        self._mark.write_text("\n".join(self._bench.log()))  # what had run by then
         self._stop.wait(self._seconds)
         release_resource(self._key, lock)
 
@@ -1233,6 +1235,32 @@ def test_a_stop_while_a_later_step_waits_for_its_instrument_runs_cleanup(bench: 
         holder.wait()
 
 
+@pytest.mark.parametrize("reserve", [False, True])
+def test_a_cleanup_step_that_waits_after_a_stop_says_for_whom(bench: Bench, reserve: bool) -> None:
+    """Another run waits for the instrument while this one is stopped. It gets it before the
+    cleanup, which then says what it waits for; ``reserve:`` keeps it out until cleanup ended."""
+    holder = _holder(bench, 1.5, after="at_a_0")
+    try:
+        head = "reserve: [dmm]\n" if reserve else ""
+        bench.start(main=seq(step("a", "idle") + step("b"), head=head), scripted=True)
+        bench.reached("a")
+        if not reserve:
+            bench.reached_file("held")
+        bench.send(signal.SIGINT)
+        assert bench.finish() == 2, bench.text()
+        log, text = bench.log(), bench.text()
+        assert "run off1" in log and "run off2" in log and "run b" not in log, log
+        said = text.count("Cleanup step 'off1' waits for `dmm`, which pid 1 (station x, run ")
+        assert said == (0 if reserve else 1), text
+        assert "waits for" not in text or "add it to `reserve:`" in text, text
+        holder.wait()
+        before = (bench.path / "held").read_text()
+        assert ("run off2" in before) is reserve, before
+    finally:
+        holder.terminate()
+        holder.wait()
+
+
 def test_the_first_ctrl_c_in_cleanup_says_what_it_did(bench: Bench) -> None:
     bench.start(main=seq(step("a"), cleanup=SLOW_OFF), scripted=True)
     bench.reached("off1")
@@ -1428,8 +1456,8 @@ def test_two_sites_ctrl_backslash_ends_both_without_cleanup(bench: Bench) -> Non
         assert "run off2" not in log, (site, " | ".join(log))
 
 
-def test_ctrl_backslash_while_a_later_step_waits_for_its_instrument(bench: Bench) -> None:
-    holder = _holder(bench, 8, after="at_a_0")
+def test_ctrl_backslash_while_a_cleanup_step_waits_for_its_instrument(bench: Bench) -> None:
+    holder = _holder(bench, 30, after="at_a_0")
     try:
         bench.start(main=seq(step("a", "idle") + step("b")), process=True)
         bench.reached("a")
@@ -1438,6 +1466,11 @@ def test_ctrl_backslash_while_a_later_step_waits_for_its_instrument(bench: Bench
             assert time.monotonic() < deadline, bench.text()
             time.sleep(0.02)
         time.sleep(2.5)  # step a is over; step b waits for the instrument the holder has
+        bench.send(signal.SIGINT)
+        # Cleanup waits for it too, and says so while it waits, not once the step has ended.
+        while "Cleanup step 'off1' waits for `dmm`" not in bench.text():
+            assert time.monotonic() < deadline, bench.text()
+            time.sleep(0.02)
         bench.send(signal.SIGQUIT)
         assert bench.finish() == 2, bench.text()
         run_outcome, _ = bench.records()[0]

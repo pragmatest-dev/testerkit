@@ -108,17 +108,22 @@ class TestSessionIdResolution:
             reset_current_context(token)
 
     def test_raises_without_session_or_context(self, _isolated_filestore: None) -> None:
-        # Pytest's ``context`` fixture pushes a Context onto the
-        # ContextVar via the autouse ``_testerkit_push_params``. Clear
-        # the var explicitly to exercise the "no context" error path.
-        from testerkit.execution._state import _current_context_var  # noqa: PLC0415
+        # This suite's session wires both a Context and a channel store. Clear
+        # them to exercise the "no session" error path.
+        from testerkit.execution._state import (  # noqa: PLC0415
+            _current_context_var,
+            push_channel_store,
+            reset_channel_store,
+        )
 
         token = _current_context_var.set(None)
+        store_token = push_channel_store(None)
         try:
             with pytest.raises(RuntimeError, match="No active session_id"):
                 with testerkit.files.stream("orphan", format="raw") as _:
                     pass
         finally:
+            reset_channel_store(store_token)
             _current_context_var.reset(token)
 
 

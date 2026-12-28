@@ -10,6 +10,7 @@ import itertools
 import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from contextvars import ContextVar
 from typing import Any, Literal, Self
 
 from pydantic import (
@@ -17,6 +18,7 @@ from pydantic import (
     ConfigDict,
     Field,
     GetJsonSchemaHandler,
+    ModelWrapValidatorHandler,
     RootModel,
     field_validator,
     model_serializer,
@@ -25,10 +27,16 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.config_errors import ConfigError, EmptyRoute, ImpossibleValue
-from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides
+from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides, window_ends
 from testerkit.models.capability import check_band_list, parse_when_value
-from testerkit.models.enums import Comparator, MeasurementFunction
-from testerkit.models.names_and_units import UnitSymbol, check_when_keys
+from testerkit.models.enums import Comparator, InstrumentType, MeasurementFunction
+from testerkit.models.names_and_units import (
+    UnitSymbol,
+    check_units_meet,
+    check_when_keys,
+    converted,
+    project_names_and_units,
+)
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.utils.generators import (
     GENERATOR_ARGUMENTS,
@@ -418,7 +426,11 @@ class Limit(BaseModel):
         description="Expected value; it is compared only with the comparators `EQ` and `NE`.",
     )
     unit: str = Field(
-        default="", description="Unit of the limit, saved with the reading; it converts nothing."
+        default="",
+        description=(
+            "Unit of the limit. A reading in a unit that differs only in the prefix, such as A "
+            "and mA, is judged and saved with the limit converted to its unit."
+        ),
     )
     characteristic: str | None = Field(
         default=None,
@@ -1142,6 +1154,21 @@ def _check_text(message: Any) -> None:
         )
 
 
+def _check_choices(choices: Any) -> None:
+    """YAML reads an unquoted `off`, `on`, `yes` or `no` as true or false: say so, and how
+    to write it as text."""
+    if not isinstance(choices, list):
+        return
+    for index, choice in enumerate(choices):
+        if isinstance(choice, bool):
+            words = '"on" or "yes"' if choice else '"off" or "no"'
+            raise ConfigError(
+                field=f"choices.{index}",
+                problem=f"YAML reads this word as {str(choice).lower()}, not as text",
+                fix=f"put it in quotes, such as {words}",
+            )
+
+
 def _check_judged(prompt_type: Any, limit: dict[str, Any]) -> None:
     """A prompt that is judged says what it is judged by."""
     if set(limit) - {"unit", "comparator"}:
@@ -1158,6 +1185,19 @@ def _check_judged(prompt_type: Any, limit: dict[str, Any]) -> None:
             problem="the prompt is judged but its limit is empty",
             fix="give `low:` or `high:`, or drop `limit:`",
         )
+
+
+def _check_answer_is_text(prompt_type: Any, limit: dict[str, Any]) -> None:
+    """A number written as the right answer of a text or choice prompt needs quotes."""
+    window = {"low", "high", "tolerance_pct", "tolerance_abs"}
+    nominal = limit.get("nominal")
+    if prompt_type in ("choice", "text") and isinstance(nominal, (int, float)):
+        if not set(limit) & window:
+            raise ConfigError(
+                field="limit.nominal",
+                problem=f"the answer of a {prompt_type} prompt is a text, and this is a number",
+                fix="put the answer in quotes, exactly as you wrote it",
+            )
 
 
 class PromptConfig(BaseModel):
@@ -1220,6 +1260,7 @@ class PromptConfig(BaseModel):
             data = {"message": data}
         if isinstance(data, dict):
             _check_text(data.get("message"))
+            _check_choices(data.get("choices"))
             if data.get("prompt_type") == "input":
                 raise ConfigError(
                     field="prompt_type",
@@ -1229,12 +1270,22 @@ class PromptConfig(BaseModel):
             limit = data.get("limit")
             if isinstance(limit, dict):
                 _check_judged(data.get("prompt_type"), limit)
-            if isinstance(limit, dict) and "unit" not in limit and data.get("unit"):
-                return {**data, "limit": {**limit, "unit": data["unit"]}}
+                _check_answer_is_text(data.get("prompt_type"), limit)
+            # A function returns its own unit, and a part states its own.
+            if isinstance(limit, dict) and data.get("unit"):
+                if not {"unit", "callable", "characteristic"} & set(limit):
+                    return {**data, "limit": {**limit, "unit": data["unit"]}}
         return data
 
     @model_validator(mode="after")
     def _check_limit(self) -> Self:
+        if self.limit is not None:
+            try:
+                check_units_meet(self.unit, self.limit.unit, project_names_and_units())
+            except ConfigError as error:
+                raise ConfigError(
+                    field="limit.unit", problem=error.problem, fix=error.fix
+                ) from error
         if self.prompt_type == "choice" and not self.choices:
             raise ConfigError(
                 field="choices",
@@ -1282,7 +1333,8 @@ class MeasurementLimitConfig(BaseModel):
         those values and the ``comparator``. They are not mixed with
         ``tolerance_*``.
       * **Nominal** — ``nominal`` with ``tolerance_pct`` / ``tolerance_abs`` is a
-        window around that nominal; ``nominal`` alone is judged as stated (``EQ``).
+        window around that nominal. A number as ``nominal`` alone needs a ``comparator``
+        (``EQ`` / ``NE``); a text alone is judged as stated (``EQ``).
       * **Characteristic policy** — ``characteristic: <id>`` plus
         ``tolerance_pct`` / ``tolerance_abs`` (and no ``nominal``) derives a
         window from the characteristic's nominal at the active vector params.
@@ -1294,13 +1346,12 @@ class MeasurementLimitConfig(BaseModel):
         ``when:`` predicate. The band whose ``when:`` holds the active
         vector params resolves; **if none does, the parent config itself
         is the fallback** — its sibling fields (the ones next to
-        ``bands:``) define the limit. A row states only what differs: it
-        inherits the entry's ``characteristic``, ``unit``, ``comparator`` and
-        tolerance.
+        ``bands:``) define the limit. A row states only what differs: what it
+        leaves out comes from those fields (:func:`inherit_band`).
       * **Callable** — ``callable: "pkg.module.function"`` — dotted
         path returning a :class:`Limit` per active vector params.
 
-    ``guardband_pct`` tightens whichever limit the entry resolves to.
+    ``guardband_pct`` or ``guardband_abs`` tightens whichever limit the entry resolves to.
 
     ``when`` matches against the active vector params using the same
     rule as :class:`SpecBand.when` (every key must match; empty
@@ -1329,10 +1380,18 @@ class MeasurementLimitConfig(BaseModel):
     low: float | None = Field(default=None, description="Lowest value that passes.")
     high: float | None = Field(default=None, description="Highest value that passes.")
     nominal: float | str | None = Field(
-        default=None, description=("Expected value; stated alone, only this value passes.")
+        default=None,
+        description=(
+            "Expected value: compared with `EQ` and `NE`, or the middle of a tolerance. A "
+            "text stated alone is the only answer that passes."
+        ),
     )
     unit: UnitSymbol | None = Field(
-        default=None, description="Unit of the limit, saved with the reading; it converts nothing."
+        default=None,
+        description=(
+            "Unit of the limit. A reading in a unit that differs only in the prefix, such as A "
+            "and mA, is judged and saved with the limit converted to its unit."
+        ),
     )
     spec_ref: str | None = Field(
         default=None,
@@ -1349,8 +1408,15 @@ class MeasurementLimitConfig(BaseModel):
     guardband_pct: float | None = Field(
         default=None,
         description=(
-            "How much the limit is tightened, in %: of the distance between two ends, or of "
-            "the end itself when `comparator` is `LE` or `GE`."
+            "How much the limit is tightened, in %: of the distance between two ends, half "
+            "off each, or of the end itself when the limit has one end."
+        ),
+    )
+    guardband_abs: float | None = Field(
+        default=None,
+        description=(
+            "How much each end of the limit is tightened, in the unit of the limit; not "
+            "together with `guardband_pct`."
         ),
     )
     comparator: Comparator | None = Field(
@@ -1373,6 +1439,28 @@ class MeasurementLimitConfig(BaseModel):
         ),
     )
 
+    @model_validator(mode="wrap")
+    @classmethod
+    def _check_it_can_judge(cls, data: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        """Refuse a limit that cannot judge anything (Y230).
+
+        Only the outermost entry is checked, with its band rows: a row is judged together
+        with what it takes from the entry, so it cannot be judged alone.
+        """
+        token = _BAND_DEPTH.set(_BAND_DEPTH.get() + 1)
+        try:
+            entry = handler(data)
+        finally:
+            _BAND_DEPTH.reset(token)
+        if _BAND_DEPTH.get() == 0:
+            if entry.has_direct_policy():
+                _check_no_dead_field(entry)
+                _check_entry_judges(entry)
+            for index, row in enumerate(entry.bands):
+                _check_no_dead_field(row, f"bands[{index}]")
+                _check_band(entry, row, f"bands[{index}]")
+        return entry
+
     @model_validator(mode="before")
     @classmethod
     def _reject_wrong_keys(cls, data: Any) -> Any:
@@ -1387,7 +1475,19 @@ class MeasurementLimitConfig(BaseModel):
                 or self.tolerance_abs is not None
                 or self.callable is not None
             )
-            check_bound_sides(self.low, self.high, self.comparator, own_required=not from_spec)
+            own = {"LT": "high", "LE": "high", "GT": "low", "GE": "low"}.get(self.comparator.value)
+            no_end = self.low is None and self.high is None
+            if own and self.bands and no_end and not from_spec:
+                code = self.comparator.value
+                each = all(band.comparator == self.comparator for band in self.bands)
+                move = f"put `comparator: {code}` into each band, beside its `{own}`, and "
+                raise ConfigError(
+                    problem=f"comparator {code} beside `bands:` has no `{own}` of its own",
+                    fix=f"{'' if each else move}remove `comparator: {code}` beside `bands:`",
+                )
+            # A band may take its own end from the entry; it is checked again with it.
+            own_required = not from_spec and _BAND_DEPTH.get() == 0
+            check_bound_sides(self.low, self.high, self.comparator, own_required=own_required)
         return self
 
     @field_validator("when", mode="before")
@@ -1413,12 +1513,13 @@ class MeasurementLimitConfig(BaseModel):
         has_tolerance = self.tolerance_pct is not None or self.tolerance_abs is not None
         if isinstance(self.nominal, str):
             _check_text_nominal(self.nominal, self.comparator)
-            if has_edge or has_tolerance or self.guardband_pct is not None or self.callable:
+            has_guardband = self.guardband_pct is not None or self.guardband_abs is not None
+            if has_edge or has_tolerance or has_guardband or self.callable:
                 raise ConfigError(
                     field="nominal",
                     problem=f"a text nominal ({self.nominal!r}) is compared as stated; "
                     "it has no window",
-                    fix="drop `low` / `high`, `tolerance_*`, `guardband_pct` and `callable`",
+                    fix="drop `low` / `high`, `tolerance_*`, `guardband_*` and `callable`",
                 )
         if has_edge and has_tolerance:
             raise ConfigError(
@@ -1467,9 +1568,39 @@ class MeasurementLimitConfig(BaseModel):
                 problem="`tolerance_pct` and `tolerance_abs` are both set; only one can apply",
                 fix="keep one of them",
             )
+        if self.guardband_pct is not None and self.guardband_abs is not None:
+            raise ConfigError(
+                field="guardband_abs",
+                problem="`guardband_pct` and `guardband_abs` are both set; only one can apply",
+                fix="keep one of them",
+            )
+        if self.guardband_abs is not None:
+            self._check_guardband_abs(self.guardband_abs)
         if self.guardband_pct is not None:
             self._check_guardband(self.guardband_pct)
         return self
+
+    def _check_guardband_abs(self, guardband_abs: float) -> None:
+        if guardband_abs < 0:
+            raise ConfigError(
+                field="guardband_abs",
+                problem=f"`guardband_abs` is {guardband_abs}; a margin below 0 widens the limit",
+                fix="use 0 or more",
+            )
+        # Ends worked out from a tolerance, a part or a function are checked as they are.
+        low, high = self.low, self.high
+        if (
+            isinstance(low, float)
+            and isinstance(high, float)
+            and low + guardband_abs > high - guardband_abs
+            and not math.isclose(low + guardband_abs, high - guardband_abs)
+        ):
+            raise ConfigError(
+                field="guardband_abs",
+                problem=f"`guardband_abs` is {guardband_abs}; it leaves nothing between "
+                f"{_said(low)} and {_said(high)}",
+                fix="use a smaller margin",
+            )
 
     def _check_guardband(self, guardband_pct: float) -> None:
         if guardband_pct < 0:
@@ -1503,7 +1634,7 @@ class MeasurementLimitConfig(BaseModel):
     def to_limit(self) -> Limit | None:
         """Convert direct limit values to a :class:`Limit`, or ``None`` if no direct values.
 
-        ``nominal`` alone is judged as stated: the comparator defaults to ``EQ``.
+        A text ``nominal`` alone is judged as stated: the comparator defaults to ``EQ``.
         """
         if self.low is not None or self.high is not None or self.nominal is not None:
             has_edge = self.low is not None or self.high is not None
@@ -1546,13 +1677,216 @@ class MeasurementLimitConfig(BaseModel):
         return no Limit at resolve time, which is almost certainly a
         YAML typo or a stub the user forgot to fill in. Fail at load.
         """
-        if not self.has_direct_policy() and not self.bands:
-            raise ValueError(
-                "MeasurementLimitConfig requires at least one of: "
-                "direct limit (low/high/nominal), characteristic + tolerance, "
-                "callable, or a non-empty bands list."
+        # A band is judged with what it takes from the entry, once the entry is read.
+        if _BAND_DEPTH.get() == 0 and not self.has_direct_policy() and not self.bands:
+            raise ConfigError(
+                problem="the limit has nothing to judge by",
+                fix="add `low` or `high`, a `nominal` with a tolerance or with "
+                "`comparator: EQ`, or a `characteristic:`",
             )
         return self
+
+
+# How many limit entries are being validated around this one: a band row is inside its entry.
+_BAND_DEPTH: ContextVar[int] = ContextVar("limit_band_depth", default=0)
+
+
+def inherit_band(
+    parent: MeasurementLimitConfig, row: MeasurementLimitConfig
+) -> MeasurementLimitConfig:
+    """A band row states only what differs: what it leaves out comes from the entry (Y23).
+
+    A row that names a `characteristic` of its own takes its values from that one. An
+    end that follows from the entry's `nominal` and tolerance is worked out here; one
+    that follows from a part or a function is filled where the limit is resolved.
+    ``EQ`` and ``NE`` compare with `nominal` only, so no window comes down to them.
+    """
+    update: dict[str, Any] = {}
+
+    def take(*names: str) -> None:
+        for name in names:
+            value = getattr(parent, name)
+            if getattr(row, name) is None and value is not None:
+                update[name] = _in_band_unit(name, value, parent, row)
+
+    take("characteristic", "unit", "comparator", "spec_ref")
+    comparator = row.comparator or parent.comparator
+    own_source = row.characteristic is not None
+    stated = [row.low, row.high, row.nominal, row.tolerance_pct, row.tolerance_abs]
+    if not own_source and all(value is None for value in (*stated, row.callable)):
+        take("callable")
+    if comparator in (Comparator.EQ, Comparator.NE):
+        if not own_source:
+            take("nominal")
+        return row.model_copy(update=update) if update else row
+
+    text = isinstance(row.nominal, str)
+    states_edge = row.low is not None or row.high is not None
+    states_tolerance = row.tolerance_pct is not None or row.tolerance_abs is not None
+    if not text and row.guardband_pct is None and row.guardband_abs is None:
+        take("guardband_pct", "guardband_abs")
+    if not text and not states_edge and row.callable is None and not states_tolerance:
+        take("tolerance_pct", "tolerance_abs")
+    if not own_source and not (
+        isinstance(parent.nominal, str) and (states_edge or states_tolerance)
+    ):
+        take("nominal")
+    if own_source or text or states_tolerance or row.callable is not None:
+        return row.model_copy(update=update) if update else row
+
+    read = {"LE": ("high",), "LT": ("high",), "GE": ("low",), "GT": ("low",)}.get(
+        comparator.value if comparator else "", ("low", "high")
+    )
+    take(*(end for end in read if getattr(row, end) is None))
+    missing = [end for end in read if getattr(row, end) is None and end not in update]
+    nominal = update.get("nominal", row.nominal)
+    tolerance = (parent.tolerance_pct, parent.tolerance_abs)
+    if parent.tolerance_abs is not None:
+        tolerance = (None, _in_band_unit("tolerance_abs", parent.tolerance_abs, parent, row))
+    if (
+        states_edge
+        and missing
+        and isinstance(nominal, (int, float))
+        and any(value is not None for value in tolerance)
+    ):
+        low, high = window_ends(nominal, *tolerance)
+        window: dict[str, float] = {"low": low, "high": high}
+        update.update({end: window[end] for end in missing})
+    return row.model_copy(update=update) if update else row
+
+
+_AMOUNTS = frozenset({"low", "high", "nominal", "tolerance_abs", "guardband_abs"})
+
+
+def _in_band_unit(
+    name: str, value: Any, parent: MeasurementLimitConfig, row: MeasurementLimitConfig
+) -> Any:
+    """A value that a band takes from its entry, in the band's own unit if it has one (Y306)."""
+    if name not in _AMOUNTS or not isinstance(value, (int, float)):
+        return value
+    if not parent.unit or not row.unit or parent.unit == row.unit:
+        return value
+    try:
+        return converted(value, parent.unit, row.unit, project_names_and_units())
+    except ConfigError as error:
+        raise ConfigError(
+            field="unit",
+            problem=f"the band is in {row.unit} and takes `{name}` from a limit in "
+            f"{parent.unit}, which does not convert",
+            fix=f"write the band in {parent.unit}, or in a unit that differs only in the prefix",
+        ) from error
+
+
+def _check_band(entry: MeasurementLimitConfig, row: MeasurementLimitConfig, field: str) -> None:
+    """A band with what it takes from the entry is a limit that can judge."""
+    try:
+        merged = inherit_band(entry, row)
+        above = (entry.low, entry.high, entry.callable)
+        if (
+            (row.tolerance_pct is not None or row.tolerance_abs is not None)
+            and any(value is not None for value in above)
+            and merged.nominal is None
+            and merged.characteristic is None
+        ):
+            raise ConfigError(
+                problem="the band states a tolerance but no `nominal` and no `characteristic:`",
+                fix="state `nominal` or name a `characteristic:`, in the band or beside `bands:`",
+            )
+        if not merged.has_direct_policy():
+            raise ConfigError(
+                problem="the limit has nothing to judge by",
+                fix="add `low` or `high`, here or beside `bands:`",
+            )
+        merged._check_bound_sides()  # pyright: ignore[reportCallIssue]
+        merged._check_limit_shape()  # pyright: ignore[reportCallIssue]
+        merged._check_values()  # pyright: ignore[reportCallIssue]
+    except ConfigError as error:
+        raise ConfigError(
+            field=f"{field}.{error.field}" if error.field else field,
+            problem=error.problem,
+            fix=error.fix,
+        ) from error
+    _check_entry_judges(merged, field)
+
+
+def _check_no_dead_field(entry: MeasurementLimitConfig, row: str | None = None) -> None:
+    """A field written beside one that makes it have no effect is refused.
+
+    With ``bands:``, the rows take the entry's ``comparator``, ``characteristic`` and
+    tolerance, so those have an effect there.
+    """
+    amounts = ("low", "high", "nominal", "tolerance_abs", "guardband_abs", "callable")
+    if (
+        entry.unit is not None
+        and entry.characteristic is not None
+        and not entry.bands
+        and all(getattr(entry, name) is None for name in amounts)
+    ):
+        raise ConfigError(
+            field=f"{row}.unit" if row else "unit",
+            problem="`unit` beside `characteristic` has no effect: the limit is in the unit "
+            "of the part",
+            fix="remove `unit`",
+        )
+    if entry.callable is None:
+        return
+    dead = ["low", "high", "nominal"]
+    if not entry.bands:
+        dead += ["characteristic", "comparator", "tolerance_pct", "tolerance_abs", "unit"]
+    for name in dead:
+        if getattr(entry, name) is not None:
+            raise ConfigError(
+                field=f"{row}.{name}" if row else name,
+                problem=f"`{name}` beside `callable` has no effect, or stops the function from "
+                "being called",
+                fix=f"remove `{name}`; the function returns the whole limit",
+            )
+
+
+def _check_compared_fields(entry: MeasurementLimitConfig, row: str | None) -> None:
+    """``EQ`` and ``NE`` read ``nominal`` only."""
+    for name in ("low", "high", "tolerance_pct", "tolerance_abs", "guardband_pct", "guardband_abs"):
+        if getattr(entry, name) is not None:
+            raise ConfigError(
+                field=f"{row}.{name}" if row else name,
+                problem=f"`{name}` has no effect with comparator {entry.comparator}, which "
+                "compares with `nominal` only",
+                fix=f"remove `{name}`",
+            )
+
+
+def _check_entry_judges(entry: MeasurementLimitConfig, field: str | None = None) -> None:
+    """An entry, or a band row with what it inherits, holds what its comparison needs.
+
+    What comes from a part or a function is judged where it is read.
+    """
+    if entry.callable is not None:
+        if entry.characteristic is not None:  # a row's, taken from the entry
+            raise ConfigError(
+                field=field,
+                problem="`callable` is never called in a limit that has a `characteristic`",
+                fix="remove `characteristic`, or write the function in a limit of its own",
+            )
+        return
+    has_tolerance = entry.tolerance_pct is not None or entry.tolerance_abs is not None
+    has_edge = entry.low is not None or entry.high is not None
+    if entry.comparator in (Comparator.EQ, Comparator.NE):
+        from_part = not has_edge and (entry.characteristic is not None or has_tolerance)
+        if entry.nominal is None and not from_part:
+            raise ConfigError(
+                field=field,
+                problem=f"comparator {entry.comparator} needs a `nominal` to compare with",
+                fix="add `nominal: <value>`",
+            )
+        _check_compared_fields(entry, field)
+    elif isinstance(entry.nominal, (int, float)) and not has_edge and not has_tolerance:
+        raise ConfigError(
+            field=field,
+            problem=f"a number as `nominal` alone ({_said(entry.nominal)}) does not say how "
+            "to judge the value",
+            fix="add `comparator: EQ` (or `NE`), a `tolerance_pct` or `tolerance_abs`, "
+            "or write `low` / `high`",
+        )
 
 
 def check_prompt_limits(
@@ -1575,3 +1909,21 @@ def check_prompt_limits(
 # schema once every referenced class is in scope.
 TestEntry.model_rebuild()
 PromptConfig.model_rebuild()
+
+
+def is_switch(
+    role: str, config: StationInstrumentConfig | None, fixture: FixtureDefinition | None = None
+) -> bool:
+    """True when the station role is a switch: it is declared ``type: switch``, or *fixture*,
+    the run's chosen one, routes through it at any site (Y316)."""
+    if config is not None and config.type == InstrumentType.SWITCH:
+        return True
+    if fixture is None:
+        return False
+    sites = range(len(fixture.sites))
+    connection_sets = [fixture.site_connections(i) for i in sites] or [fixture.connections]
+    return any(
+        connection.route is not None and connection.route.switch_role == role
+        for connections in connection_sets
+        for connection in connections.values()
+    )

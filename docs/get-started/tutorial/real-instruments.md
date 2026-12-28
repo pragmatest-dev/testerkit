@@ -41,7 +41,7 @@ class Instrument:
 
 
 class DMM(Instrument):
-    def measure_dc_voltage(self):
+    def measure_dc_voltage(self, channel="1"):  # this meter has one input
         return float(self.query("MEAS:VOLT:DC?"))
 
 
@@ -204,7 +204,7 @@ pytest -v --test-profile production --uut-serial PB-0001 --rehearse
 pytest -v --test-profile production --uut-serial PB-0001
 ```
 
-Both list the policies at the start, such as `requires unit_serial_recorded`. The rehearsal is saved as `development`, and the second run as `production`. If you leave out the [serial number](../../runs/unit-identity.md), the run asks for it.
+Both list the policies at the start, such as `requires unit_serial_recorded`. Both are saved as `production`. The first is marked as a rehearsal, so only the second counts. If you leave out the [serial number](../../runs/unit-identity.md), the run asks for it.
 
 The [next lesson](results.md) reads the results.
 

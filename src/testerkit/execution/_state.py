@@ -29,17 +29,27 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, NamedTuple
 from uuid import UUID
 
 from testerkit.data.models import CollectedItem
+from testerkit.execution.value_sources import SourceWord
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.project import ProfileConfig
-from testerkit.models.test_config import FixtureConnection
+from testerkit.models.test_config import FixtureConnection, MeasurementLimitConfig
 
 if TYPE_CHECKING:
     from testerkit.execution.run_scope import RunScope
     from testerkit.models.station import StationDefinition
+
+
+class SessionInput(NamedTuple):
+    """A resolved `required_inputs` value and who or what gave it."""
+
+    value: str
+    source: SourceWord
+
 
 # Step/vector — stack-like, push/pop with token. Used by run_scope.py + harness.py.
 _current_step_var: ContextVar[Any] = ContextVar("current_step", default=None)
@@ -69,6 +79,38 @@ def captured_as(method: str) -> Iterator[None]:
         _capture_method_var.reset(token)
 
 
+@dataclass
+class MeasurementNames:
+    """The names a step's tests asked for with ``verify``, and those they measured, in order."""
+
+    asked: set[str] = field(default_factory=set)
+    measured: dict[str, None] = field(default_factory=dict)
+
+
+# Set by the plugin around a test whose step states limits.
+_measurement_names_var: ContextVar[MeasurementNames | None] = ContextVar(
+    "measurement_names", default=None
+)
+
+
+def set_measurement_names(value: MeasurementNames | None) -> None:
+    _measurement_names_var.set(value)
+
+
+def note_asked(name: str) -> None:
+    """A ``verify`` asked for *name*."""
+    names = _measurement_names_var.get()
+    if names is not None:
+        names.asked.add(name)
+
+
+def note_measured(name: str) -> None:
+    """A measurement *name* was recorded."""
+    names = _measurement_names_var.get()
+    if names is not None:
+        names.measured[name] = None
+
+
 # Active RunScope — session singleton, set once per test by the runner.
 _current_run_scope_var: ContextVar[RunScope | None] = ContextVar("_current_run_scope", default=None)
 
@@ -80,18 +122,25 @@ _active_part_context_var: ContextVar[Any] = ContextVar("_active_part_context")
 _active_station_config_var: ContextVar[Any] = ContextVar("_active_station_config")
 _test_node_aliases_var: ContextVar[dict[str, dict[str, str]]] = ContextVar("_test_node_aliases")
 _test_node_configs_var: ContextVar[dict[str, dict[str, Any]]] = ContextVar("_test_node_configs")
-_channel_store_var: ContextVar[Any] = ContextVar("_channel_store")
+_channel_store_var: ContextVar[tuple[Any, ...]] = ContextVar("_channel_store")
 _collected_items_var: ContextVar[list[CollectedItem]] = ContextVar("_collected_items")
 _current_code_identity_var: ContextVar[dict[str, str | None]] = ContextVar("_current_code_identity")
 _event_store_var: ContextVar[Any] = ContextVar("_event_store")
 _session_scope_var: ContextVar[Any] = ContextVar("_session_scope")
 _active_limits_var: ContextVar[dict[str, Any]] = ContextVar("_active_limits")
 _removed_limits_var: ContextVar[frozenset[str]] = ContextVar("_removed_limits", default=frozenset())
+_file_limits_var: ContextVar[frozenset[str]] = ContextVar("_file_limits", default=frozenset())
+_limit_layers_var: ContextVar[dict[str, tuple[MeasurementLimitConfig | None, ...]]] = ContextVar(
+    "_limit_layers"
+)
 _active_test_characteristics_var: ContextVar[list[str]] = ContextVar("_active_test_characteristics")
-_active_characteristic_var: ContextVar[str | None] = ContextVar("_active_characteristic")
+# The characteristic, and whether it is only what another limit of the test names.
+_active_characteristic_var: ContextVar[tuple[str | None, bool]] = ContextVar(
+    "_active_characteristic"
+)
 _active_profile_var: ContextVar[ProfileConfig | None] = ContextVar("_active_profile")
 _active_profile_name_var: ContextVar[str | None] = ContextVar("_active_profile_name", default=None)
-_session_inputs_var: ContextVar[dict[str, str]] = ContextVar("_session_inputs")
+_session_inputs_var: ContextVar[dict[str, SessionInput]] = ContextVar("_session_inputs")
 _active_vector_params_var: ContextVar[dict[str, Any]] = ContextVar("_active_vector_params")
 _active_vector_index_var: ContextVar[int] = ContextVar("_active_vector_index")
 # Where a ``verify`` that fails puts its failure instead of raising it (see
@@ -302,12 +351,22 @@ def set_test_node_configs(value: dict[str, dict[str, Any]]) -> None:
     _test_node_configs_var.set(value)
 
 
-def get_channel_store() -> Any:
-    """Return None if not set."""
+def _open_channel_stores() -> tuple[Any, ...]:
+    """The bound stores that are still open, the newest last."""
     try:
-        return _channel_store_var.get()
+        bound = _channel_store_var.get()
     except LookupError:
-        return None
+        return ()
+    return tuple(s for s in bound if getattr(s, "closed", False) is not True)
+
+
+def get_channel_store() -> Any:
+    """Return the newest bound store that is still open, or None.
+
+    A closed one is passed over, so sessions may end in any order.
+    """
+    stores = _open_channel_stores()
+    return stores[-1] if stores else None
 
 
 def set_channel_store(value: Any) -> None:
@@ -317,7 +376,7 @@ def set_channel_store(value: Any) -> None:
     and benchmarks. Producers use :func:`push_channel_store` /
     :func:`reset_channel_store` so a nested session restores the outer binding.
     """
-    _channel_store_var.set(value)
+    _channel_store_var.set((value,))
 
 
 def push_channel_store(value: Any) -> Token[Any]:
@@ -326,7 +385,7 @@ def push_channel_store(value: Any) -> Token[Any]:
     Token discipline (not blanket ``set``) so a nested session's close restores
     the outer session's store instead of clobbering it to ``None``.
     """
-    return _channel_store_var.set(value)
+    return _channel_store_var.set((*_open_channel_stores(), value))
 
 
 def reset_channel_store(token: Token[Any]) -> None:
@@ -363,6 +422,30 @@ def set_removed_limits(value: frozenset[str]) -> None:
     _removed_limits_var.set(value)
 
 
+def get_file_limits() -> frozenset[str]:
+    """Return the measurement names a sequence or profile states a limit for in this test.
+
+    For these names the file replaces a ``limit=`` in the ``verify`` call, ``null`` included.
+    """
+    return _file_limits_var.get()
+
+
+def set_file_limits(value: frozenset[str]) -> None:
+    """Set the names a sequence or profile states a limit for. Returns None."""
+    _file_limits_var.set(value)
+
+
+def get_limit_layers() -> dict[str, tuple[MeasurementLimitConfig | None, ...]]:
+    """By measurement name, every entry that the layers of this test state for its limit, the
+    weakest first and the replaced ones too; ``None`` for a ``null``."""
+    return _limit_layers_var.get(None) or {}
+
+
+def set_limit_layers(value: dict[str, tuple[MeasurementLimitConfig | None, ...]]) -> None:
+    """Set the layers of this test's limits. Returns None."""
+    _limit_layers_var.set(value)
+
+
 def get_active_test_characteristics() -> list[str]:
     """Return the chars declared in scope for the active test, or ``[]``.
 
@@ -394,18 +477,26 @@ def get_active_characteristic() -> str | None:
     is set and the explicit ``verify(characteristic=...)`` override is
     not used.
     """
-    try:
-        return _active_characteristic_var.get()
-    except LookupError:
-        return None
+    return _active_characteristic_var.get((None, False))[0]
 
 
-def push_active_characteristic(value: str | None) -> Token[str | None]:
-    """Push the active characteristic; returns a token for :func:`reset_active_characteristic`."""
-    return _active_characteristic_var.set(value)
+def get_named_characteristic() -> str | None:
+    """The active characteristic when the test, the call or the loop names it, else ``None``."""
+    value, of_a_limit = _active_characteristic_var.get((None, False))
+    return None if of_a_limit else value
 
 
-def reset_active_characteristic(token: Token[str | None]) -> None:
+def push_active_characteristic(
+    value: str | None, *, of_a_limit: bool = False
+) -> Token[tuple[str | None, bool]]:
+    """Push the active characteristic; returns a token for :func:`reset_active_characteristic`.
+
+    `of_a_limit`: only a limit of the test names it, so it says nothing about other readings.
+    """
+    return _active_characteristic_var.set((value, of_a_limit))
+
+
+def reset_active_characteristic(token: Token[tuple[str | None, bool]]) -> None:
     """Restore the prior active characteristic.
 
     Pass a token from :func:`push_active_characteristic`.
@@ -472,6 +563,11 @@ def set_active_profile_name(value: str | None) -> None:
 
 
 def get_session_inputs() -> dict[str, str]:
+    """The values of :func:`get_resolved_session_inputs`, without their sources."""
+    return {key: found.value for key, found in get_resolved_session_inputs().items()}
+
+
+def get_resolved_session_inputs() -> dict[str, SessionInput]:
     """Return resolved ``required_inputs`` for the active session.
 
     Populated at session start from CLI flags / env vars / operator
@@ -484,7 +580,7 @@ def get_session_inputs() -> dict[str, str]:
         return {}
 
 
-def set_session_inputs(value: dict[str, str]) -> None:
+def set_session_inputs(value: dict[str, SessionInput]) -> None:
     """Set the session-inputs dict. Returns None."""
     _session_inputs_var.set(value)
 
@@ -567,6 +663,60 @@ def push_active_connection(
 def reset_active_connection(token: Token[FixtureConnection | None]) -> None:
     """Restore the prior active connection using a token from :func:`push_active_connection`."""
     _active_connection_var.reset(token)
+
+
+# The names of the connections the running test has used; ``None`` outside a test.
+_used_connections_var: ContextVar[set[str] | None] = ContextVar(
+    "testerkit_used_connections", default=None
+)
+# While a reading names its connection with ``connection=``: the ``characteristic=`` of that
+# call, the only one then taken as given by the pin check. ``None`` when no reading does.
+_named_reading_var: ContextVar[tuple[str | None] | None] = ContextVar(
+    "testerkit_named_reading", default=None
+)
+
+
+def track_used_connections() -> set[str]:
+    """Start a test's record of the connections it uses, and return it."""
+    used: set[str] = set()
+    _used_connections_var.set(used)
+    return used
+
+
+def mark_connection_used(name: str) -> None:
+    """Note that the test used the connection *name* (a loop, a lookup or ``connection=``)."""
+    used = _used_connections_var.get()
+    if used is not None:
+        used.add(name)
+
+
+def characteristic_taken_as_given() -> str | None:
+    """The characteristic the pin check accepts wherever it is read: the one the test named
+    in the call, or, without ``connection=``, the active one."""
+    named = _named_reading_var.get()
+    return get_active_characteristic() if named is None else named[0]
+
+
+def names_its_connection() -> bool:
+    """True while a reading is taken at a connection its ``connection=`` named."""
+    return _named_reading_var.get() is not None
+
+
+@contextmanager
+def reading_at(connection: FixtureConnection, characteristic: str | None) -> Iterator[None]:
+    """Take one reading at *connection*, which the call named with ``connection=``."""
+    mark_connection_used(connection.name)
+    active = get_active_connection()
+    if active is not None and active.name == connection.name:
+        yield
+        return
+    connection_token = push_active_connection(connection)
+    named_token = _named_reading_var.set((characteristic,))
+    try:
+        yield
+    finally:
+        _named_reading_var.reset(named_token)
+        reset_active_connection(connection_token)
 
 
 def get_session_scope() -> Any:
@@ -744,7 +894,8 @@ def resolve_session_id(
     4. ``parent._session_id`` (a parent Context inherited from)
     5. *(only when ``fallback_to_active=True``)*
        ``get_current_context()._session_id`` (the active ContextVar
-       set by pytest's ``context`` fixture or ``connect()``)
+       set by pytest's ``context`` fixture), else the active channel
+       store's (set by ``connect()``, which pushes no context)
     6. ``None`` (no session available — caller decides whether that's
        an error)
 
@@ -765,9 +916,10 @@ def resolve_session_id(
             if sid is not None:
                 return sid
     if fallback_to_active:
-        ctx = get_current_context()
-        if ctx is not None:
-            return getattr(ctx, "_session_id", None)
+        for source in (get_current_context(), get_channel_store()):
+            sid = getattr(source, "_session_id", None)
+            if sid is not None:
+                return sid
     return None
 
 

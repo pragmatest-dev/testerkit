@@ -13,6 +13,7 @@ from testerkit.api.runner import TestRunner
 from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.execution.agent_launch import STARTED_BY_ENV
+from testerkit.execution.value_sources import VALUE_SOURCES_ENV
 
 #: The environment of each launched process, in order.
 _ENVS: list[dict[str, str]] = []
@@ -281,3 +282,72 @@ def test_the_run_description_names_what_the_approval_shows() -> None:
     description = _listed_tools()["testerkit_run"]["description"]
     for shown in ("test_path", "test_profile", "mock_instruments"):
         assert shown in description
+
+
+@pytest.mark.parametrize(
+    ("sent", "name"),
+    [
+        ({"inputs": {"cable": "14"}}, "cable"),
+        ({"uut_serial_number": "SN001"}, "uut_serial_number"),
+        ({"uut_serial_numbers": {"left": "SN001"}}, "uut_serial_numbers"),
+        ({"uut_part_number": "PN-1"}, "uut_part_number"),
+    ],
+)
+def test_an_agents_start_has_to_say_what_it_only_passes_on(sent: dict[str, Any], name: str) -> None:
+    needed = rf'(?s)"relayed": \[\.\.\.\].*"{name}".*"relayed": \[\]'
+    with pytest.raises(ValueError, match=needed):
+        LaunchRequest(started_by="agent", **sent)
+    assert LaunchRequest(started_by="agent", relayed=[], **sent).value_sources() == {name: "agent"}
+    said = LaunchRequest(started_by="agent", relayed=[name], **sent)
+    assert said.value_sources() == {name: "agent_relayed"}
+    assert LaunchRequest(**sent).value_sources() == {}  # a person says nothing
+
+
+def test_an_agents_start_without_such_values_needs_no_list() -> None:
+    assert LaunchRequest(started_by="agent", sequence="led", operator_id="x").value_sources() == {}
+
+
+def test_a_name_the_request_does_not_send_is_refused() -> None:
+    with pytest.raises(ValueError, match='names "cabel", which the request does not send'):
+        LaunchRequest(started_by="agent", inputs={"cable": "14"}, relayed=["cabel"])
+    with pytest.raises(ValueError, match='names "uut_part_number"'):
+        LaunchRequest(started_by="agent", relayed=["uut_part_number"])
+
+
+def test_a_blank_number_is_not_sent() -> None:
+    """The run takes the number from elsewhere, so it must not be marked as the agent's."""
+    blank = LaunchRequest(started_by="agent", uut_serial_number=" ", uut_part_number="")
+    assert blank.value_sources() == {}
+    with pytest.raises(ValueError, match='"uut_serial_number", which the request does not'):
+        LaunchRequest(started_by="agent", uut_serial_number=" ", relayed=["uut_serial_number"])
+
+
+def test_inputs_are_listed_by_their_own_names() -> None:
+    with pytest.raises(ValueError, match='name the inputs themselves, such as "cable"'):
+        LaunchRequest(started_by="agent", inputs={"cable": "14"}, relayed=["inputs"])
+
+
+def test_a_persons_start_cannot_have_the_list() -> None:
+    with pytest.raises(ValueError, match="only for a run that an agent starts"):
+        LaunchRequest(relayed=[])
+
+
+def test_the_run_tool_refuses_before_a_run_starts(
+    tmp_path: Path, launched: list[tuple[str, ...]]
+) -> None:
+    from testerkit.mcp.tools import run_tool
+
+    refused = asyncio.run(run_tool(str(_project(tmp_path)), {"uut_serial_number": "SN001"}))
+    assert "relayed" in str(refused)
+    assert launched == []
+
+
+def test_an_agents_words_reach_its_run_and_not_the_next_operators(
+    tmp_path: Path, launched: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(tmp_path)
+    _start(project, started_by="agent", uut_serial_number="SN001", relayed=["uut_serial_number"])
+    assert _ENVS[0][VALUE_SOURCES_ENV] == '{"uut_serial_number":"agent_relayed"}'
+    monkeypatch.setenv(VALUE_SOURCES_ENV, _ENVS[0][VALUE_SOURCES_ENV])  # as inside that run
+    _start(project, uut_serial_number="SN002")
+    assert VALUE_SOURCES_ENV not in _ENVS[1]

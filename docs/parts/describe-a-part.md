@@ -52,8 +52,7 @@ characteristics:
     unit: V
     pin: TP_VIN
     bands:
-      - value: 5.0
-        accuracy: {pct_reading: 10}
+      - {low: 4.5, typical: 5.0, high: 5.5}
 
   rail_3v3:
     function: dc_voltage
@@ -63,11 +62,13 @@ characteristics:
     datasheet_ref: "Table 1, output voltage"
     bands:
       - when: {temperature: {low: 0, high: 60, unit: degC}}
-        value: 3.3
-        accuracy: {pct_reading: 2}
+        low: 3.234
+        typical: 3.3
+        high: 3.366
       - when: {temperature: {low: 60, high: 85, unit: degC, comparator: GTLE}}
-        value: 3.3
-        accuracy: {pct_reading: 3}
+        low: 3.201
+        typical: 3.3
+        high: 3.399
 
   idle_current:
     function: dc_current
@@ -75,23 +76,25 @@ characteristics:
     unit: A
     pin: TP_VIN
     bands:
-      - value: 0.06
+      - high: 0.06
 ```
 
 `GTLE` means above 60 and up to 85, so 60 °C belongs to the first band.
 
-How the columns become `value` and `accuracy`:
+Copy each number from the datasheet's column of that name:
 
-| The datasheet gives | Write |
-|---|---|
-| a value with an equal deviation up and down | the value, and `accuracy` as `{pct_reading: 2}` (percent) or `{absolute: 0.066}` |
-| a minimum and maximum, not symmetric, such as 3.2 to 3.45 V | the middle, `value: 3.325`, and half the width, `accuracy: {absolute: 0.125}` |
-| only a maximum | the maximum as `value`, and `comparator: LE` (less than or equal) in the limit |
-| only a minimum | the minimum as `value`, and `comparator: GE` (greater than or equal) in the limit |
+| The datasheet gives | Write | In a limit |
+|---|---|---|
+| a minimum, a maximum or both | `low`, `high` | the ends of the limit |
+| a nominal value, the target of the design | `nominal` | judges only with a [tolerance](../limits/tolerances.md) in the limit, or with `accuracy` |
+| an equal deviation around the nominal value | `accuracy` beside `nominal`, as `{pct_reading: 2}` (percent) or `{absolute: 0.066}` | `nominal` ± `accuracy` |
+| a typical value, what most units show | `typical` | a note; it never judges |
+
+A band states `low` / `high` or `accuracy`, not both.
 
 **Convert every number to the `unit` of the characteristic,** as 60 mA to 0.06 A here.
 
-**The comparator belongs in the limit, not in the part.** For the idle current, write `{characteristic: idle_current, comparator: LE}`. Without it, only exactly 0.06 A passes.
+A link to such a band needs no comparator. For the idle current, `{characteristic: idle_current}` accepts everything up to 0.06 A.
 
 ## Check
 
@@ -107,7 +110,7 @@ parts/buck_3v3.yaml OK
 1 passed, 0 failed
 ```
 
-Compare the pin names in `characteristics` with those under `pins` yourself: [a misspelled one isn't reported](pins.md#characteristic-location).
+It also reports a [pin in a characteristic](pins.md#characteristic-location) that isn't under `pins`.
 
 Then [link a limit](../limits/derive-limits.md) to each characteristic and run the tests. For a step that sweeps 25 and 85 °C and one that measures the idle current, `testerkit show` prints the datasheet's values as limits. The instruments here are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values, and no chamber is involved:
 

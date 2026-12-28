@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from functools import partial
 from typing import Any, NamedTuple
@@ -17,9 +17,11 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
+from testerkit.data.measurement_text import never_ran_vectors
 from testerkit.data.models import RunSummary
+from testerkit.data.outcome_colors import outcome_number_class
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
-from testerkit.execution.run_config import read_rehearsal
+from testerkit.execution.phase_policy import phase_label, rehearsal_line
 from testerkit.execution.sites import site_label
 from testerkit.ui.components.artifact_grid import (
     SavedBy,
@@ -29,6 +31,7 @@ from testerkit.ui.components.artifact_grid import (
     render_artifact_grid,
     step_labels,
 )
+from testerkit.ui.editor.marks import reading_places
 from testerkit.ui.pages.channels.list import build_channels_table, channel_row
 from testerkit.ui.pages.events.list import MAX_EVENTS, event_rows, render_events_table
 from testerkit.ui.shared.components import (
@@ -93,7 +96,7 @@ async def result_detail_page(
     """
     create_layout(f"Run {short_run_id(run_id)}")
 
-    with page_layout(gap="gap-3"):
+    with page_layout(gap="gap-3").classes("testerkit-run"):
         loading = ui.column().classes("w-full gap-3")
         with loading:
             ui.card().classes("w-full h-20 animate-pulse bg-slate-200 rounded")
@@ -106,11 +109,6 @@ async def result_detail_page(
             loading.delete()
             _render_not_found(str(exc))
             return
-        # The rehearsal line is looked up by the whole id; the page's may be a start of it.
-        rehearsal = (
-            await run.io_bound(read_rehearsal, str(run_obj.test_run_id)) if run_obj else None
-        )
-
         loading.delete()
 
         if not run_obj:
@@ -147,7 +145,7 @@ async def result_detail_page(
             rows: list[dict] = []
             for d in state["data"]:
                 own = _build_step_rows(
-                    d.steps,
+                    d.step_records(),
                     parent_ended_at=d.run.ended_at,
                     show=state["show"],
                     expanded=state["expanded"],
@@ -276,11 +274,13 @@ async def result_detail_page(
             exist by the time this is first called).
             """
             stats = aggregate_run_stats(
-                all_steps(), [m for d in state["data"] for m in d.measurements]
+                all_steps(),
+                [m for d in state["data"] for m in d.measurements],
+                [str(d.run.test_run_id) for d in state["data"] if d.run.ended_at],
             )
             _render_overview_tab(
                 stats["total_steps"],
-                stats["failed_steps"],
+                stats["steps_by_outcome"],
                 stats["total_measurements"],
                 stats["passed_measurements"],
                 stats["failed_measurements"],
@@ -293,7 +293,11 @@ async def result_detail_page(
         # screenshot-regeneration script (scripts/regenerate-ui-
         # screenshots.py). Don't drop them without updating that
         # script's MANIFEST.
-        with ui.card().classes("w-full sticky top-0 z-10").props('data-testid="result-header"'):
+        with (
+            ui.card()
+            .classes("testerkit-run-summary w-full sticky top-0 z-10")
+            .props('data-testid="result-header"')
+        ):
             with ui.card_section().classes("py-2 px-3"):
                 with ui.row().classes("items-center justify-between w-full"):
                     with ui.row().classes("items-center gap-3"):
@@ -306,8 +310,8 @@ async def result_detail_page(
                     ).props("flat dense")
 
             with ui.card_section().classes("py-2 px-3"):
-                if rehearsal:
-                    ui.label(rehearsal).classes("text-sm text-amber-700")
+                if run_obj.run_rehearsal and run_obj.test_phase:
+                    ui.label(rehearsal_line(run_obj.test_phase)).classes("text-sm text-amber-700")
                 with ui.row().classes("flex-wrap gap-x-10 gap-y-2 w-full"):
                     info_field("Part Number", run_obj.uut_part_number or "")
                     if not several:  # the site filter names each unit
@@ -430,8 +434,8 @@ async def result_detail_page(
             if history_loaded["done"] or history_container is None:
                 return
             history_loaded["done"] = True
-            all_runs = await run.io_bound(list_all_runs, 100)
-            _render_history_tab(history_container, chosen, all_runs)
+            history = await run.io_bound(_load_unit_history, chosen)
+            _render_history_tab(history_container, chosen, history)
 
         # Read when first opened, then again as a live run goes on.
         opened: dict[str, ui.table | None] = {}
@@ -744,20 +748,28 @@ def _saved(steps: list, vectors: list) -> _Saved:
 
 
 class _RunData(NamedTuple):
-    """One of the runs on the page: its summary, step rows, measurements and saved files."""
+    """One of the runs on the page: its summary, step rows, measurements, saved files and the
+    vectors that never ran."""
 
     run: RunSummary
     steps: list
     measurements: list
     saved: _Saved
+    unrun: list | tuple = ()
+
+    def step_records(self) -> list:
+        """The steps, each followed by its vectors that never ran."""
+        return [r for s in self.steps for r in (s, *never_ran_vectors(s, self.steps, self.unrun))]
 
 
 def _load_runs(runs: list[RunSummary]) -> list[_RunData]:
     loaded = []
     for r in runs:
         summary, steps, measurements, _ = get_run_detail(r.test_run_id)
-        saved = _saved(steps, get_run_vectors(r.test_run_id))
-        loaded.append(_RunData(summary or r, steps, measurements, saved))
+        vectors = get_run_vectors(r.test_run_id)
+        saved = _saved(steps, vectors)
+        unrun = [v for v in vectors if _did_not_run(v)]
+        loaded.append(_RunData(summary or r, steps, measurements, saved, unrun))
     return loaded
 
 
@@ -828,7 +840,25 @@ def _site_meas_rows(data: list[_RunData], sites: dict[str, str]) -> list[dict]:
             )
     if sites:
         rows.sort(key=lambda found: found[0])
-    return [row for _, row in rows]
+    return _with_headings([row for _, row in rows])
+
+
+def _with_headings(rows: list[dict]) -> list[dict]:
+    """The rows, with ``heading`` on the first of a step whose measurements' names don't say
+    where they are from: it has several, or another step has one of the same name."""
+    names: dict[str, set[str]] = {}
+    steps: dict[str, set[str]] = {}
+    for row in rows:
+        names.setdefault(row["step"], set()).add(row["name"])
+        steps.setdefault(row["name"], set()).add(row["step"])
+    before = None
+    for row in rows:
+        step, own = row["step"], names[row["step"]]
+        unclear = own != {row["step_name"]} and (len(own) > 1 or len(steps[row["name"]]) > 1)
+        row["under"] = unclear
+        row["heading"] = step if unclear and step != before else ""
+        before = step
+    return rows
 
 
 _SITE_COLUMN = {"name": "site", "label": "Site", "field": "site", "align": "left"}
@@ -879,8 +909,16 @@ def _render_site_filter(
 def _build_meas_rows(measurements: list, saved: _Saved) -> list[dict]:
     def beside(m: dict) -> dict:
         label = saved.labels.get(SavedBy.of(m), "")
+        step = m.get("step_path") or m.get("step_name") or ""
+        value = m.get("measurement_value")
         return {
             "saved_by": label,
+            "step": step,
+            # "(vin=9), retry 1": what sets this row apart from the step's others
+            "conditions": label.removeprefix(step).strip(" ,"),
+            "places": reading_places(m.get("limit_low"), m.get("limit_high"), value)
+            if isinstance(value, int | float) and not isinstance(value, bool)
+            else None,
             "files": len(saved.files.get(label, ())),
             "captures": len(saved.captures.get(label, ())),
         }
@@ -898,6 +936,7 @@ def _build_meas_rows(measurements: list, saved: _Saved) -> list[dict]:
                 else "—"
             ),
             "outcome": m.get("measurement_outcome", ""),
+            "outcome_color": outcome_number_class(m.get("measurement_outcome") or ""),
         }
         for i, m in enumerate(measurements)
     ]
@@ -916,13 +955,23 @@ def _format_measurement_value(m: dict) -> str:
 # ── Table factory functions (create once; updated via table.rows + update()) ──
 
 
+# Quasar's classes for what a narrow window leaves out: below 1024 px, and below 600 px (a phone).
+_WIDE = {"classes": "gt-sm", "headerClasses": "gt-sm"}
+_NOT_PHONE = {"classes": "gt-xs", "headerClasses": "gt-xs"}
+
 _STEP_COLUMNS = [
     # # = sequence position within the parent (TestPowerSequence/test_efficiency
     # is index 1 within TestPowerSequence regardless of how many sweep variants
     # ran before it).
-    {"name": "step_index", "label": "#", "field": "step_index", "align": "right"},
+    {"name": "step_index", "label": "#", "field": "step_index", "align": "right", **_NOT_PHONE},
     # Step = sequence-qualified path (TestPowerSequence/test_efficiency).
-    {"name": "step_name", "label": "Step", "field": "step_name", "align": "left"},
+    {
+        "name": "step_name",
+        "label": "Step",
+        "field": "step_name",
+        "align": "left",
+        "classes": "testerkit-name",
+    },
     # Vector = which sweep condition. 0 for non-swept; ranges over 0..N-1 when
     # a step has N sweep variants (the variants share step_index, distinguished
     # by vector_index).
@@ -931,23 +980,25 @@ _STEP_COLUMNS = [
         "label": "Vector",
         "field": "vector_index",
         "align": "right",
+        **_WIDE,
     },
     {"name": "outcome", "label": "Outcome", "field": "outcome", "align": "center"},
     # Message = the stated reason the record ended as it did (skip reason, error
     # text, why a record never started).
-    {"name": "message", "label": "Message", "field": "message", "align": "left"},
+    {"name": "message", "label": "Message", "field": "message", "align": "left", **_NOT_PHONE},
     {"name": "duration_s", "label": "Duration (s)", "field": "duration_s", "align": "right"},
     {
         "name": "measurement_count",
         "label": "Measurements",
         "field": "measurement_count",
         "align": "right",
+        **_WIDE,
     },
     # Inputs = commanded sweep params for this (step, vector) — populated
     # by StepsQuery from in_* dynamic columns; empty for non-swept rows.
-    {"name": "inputs", "label": "Inputs", "field": "inputs", "align": "left"},
+    {"name": "inputs", "label": "Inputs", "field": "inputs", "align": "left", **_WIDE},
     # Outputs = recorded vector-level observations from out_* columns.
-    {"name": "outputs", "label": "Outputs", "field": "outputs", "align": "left"},
+    {"name": "outputs", "label": "Outputs", "field": "outputs", "align": "left", **_WIDE},
 ]
 
 # Section = which list of its sequence the step sat in (setup, main or cleanup). Shown only when
@@ -979,14 +1030,42 @@ _MEAS_COLUMNS = [
     {"name": "saved", "label": "Saved", "field": "saved_by", "align": "left"},
 ]
 
-_SAVED_CELL = """<q-td :props="props">
-  <q-btn v-if="props.row.files" flat dense no-caps size="sm" color="primary" icon="folder"
+# A measurement on a phone: one line, and its limits, step and links on a second when tapped.
+_MEAS_LINE = """<div class="col-12 testerkit-reading"
+    :class="{'testerkit-reading-bad': ['failed', 'errored'].includes(props.row.outcome)}">
+  <div v-if="props.row.heading || (props.row.under && props.pageIndex === 0)"
+      class="testerkit-reading-step">{{ props.row.step }}</div>
+  <div class="testerkit-reading-line" :class="{'testerkit-reading-under': props.row.under}"
+      role="button" tabindex="0" :aria-expanded="props.expand ? 'true' : 'false'"
+      @click="props.expand = !props.expand" @keydown.enter="props.expand = !props.expand"
+      @keydown.space.prevent="props.expand = !props.expand">
+    <q-icon role="img" :aria-label="props.row.outcome" :class="props.row.outcome_color"
+      :name="{passed: 'check', done: 'circle', failed: 'close', errored: 'priority_high'
+        }[props.row.outcome] || 'radio_button_unchecked'" />
+    <span class="testerkit-reading-what"><span>{{ props.row.name }}</span>
+      <i v-if="props.row.site || props.row.conditions">{{
+        [props.row.site, props.row.conditions].filter(Boolean).join(' ') }}</i></span>
+    <span class="testerkit-reading-band"><template v-if="props.row.places">
+      <s :style="{left: props.row.places[0] + '%',
+        width: (props.row.places[1] - props.row.places[0]) + '%'}"></s>
+      <b :style="{left: props.row.places[2] + '%'}"></b></template></span>
+    <span class="testerkit-reading-value">{{ props.row.value }}</span>
+  </div>
+  <div v-if="props.expand" class="testerkit-reading-more">
+    <span>{{ props.row.outcome }}</span>
+    <span v-if="props.row.limits !== '—'">Limits {{ props.row.limits }}</span>
+    <span>Step {{ props.row.step }}</span>
+    [links]
+  </div>
+</div>"""
+
+_SAVED_LINKS = """<q-btn v-if="props.row.files" flat dense no-caps size="sm"
+    color="primary" icon="folder"
     :label="props.row.files + (props.row.files === 1 ? ' file' : ' files')"
     @click.stop="$parent.$emit('saved', {tab: 'Files', step: props.row.opens})" />
   <q-btn v-if="props.row.captures" flat dense no-caps size="sm" color="primary" icon="show_chart"
     :label="props.row.captures + (props.row.captures === 1 ? ' capture' : ' captures')"
-    @click.stop="$parent.$emit('saved', {tab: 'Channels', step: props.row.opens})" />
-</q-td>"""
+    @click.stop="$parent.$emit('saved', {tab: 'Channels', step: props.row.opens})" />"""
 
 
 def _set_no_data(table: ui.table, show: str) -> None:
@@ -1007,7 +1086,7 @@ def _create_steps_table(
     """Create the steps table widget from built rows.  Returns the table so callers can
     update ``table.rows`` directly without rebuilding the widget tree."""
     with ui.card().classes("w-full h-full flex flex-col"):
-        with ui.card_section().classes("py-2"):
+        with ui.card_section().classes("py-2 gt-sm"):
             ui.label(
                 "Steps in execution order — including skipped, planned, and setup-only steps."
             ).classes("text-sm text-slate-500")
@@ -1026,7 +1105,9 @@ def _create_meas_table(
     can update ``table.rows`` directly without rebuilding the widget tree."""
     with ui.card().classes("w-full h-full flex flex-col"):
         table = data_table(columns=_with_site(_MEAS_COLUMNS, several), rows=rows, row_key="row_key")
-    table.add_slot("body-cell-saved", _SAVED_CELL)
+    table.add_slot("body-cell-saved", f'<q-td :props="props">{_SAVED_LINKS}</q-td>')
+    table.add_slot("item", _MEAS_LINE.replace("[links]", _SAVED_LINKS))
+    table.props(':grid="Quasar.Screen.lt.sm"')
     table.on("saved", on_saved)
     table.add_slot(
         "no-data",
@@ -1086,10 +1167,25 @@ def _render_saved(
 
 # ── Overview tab ──────────────────────────────────────────────────────────────
 
+# The step counts beside "Steps": by outcome, with its label.
+_STEP_COUNTS = (
+    ("passed", "Passed"),
+    ("failed", "Failed"),
+    ("errored", "Errored"),
+    ("not_run", "Not Run"),
+    ("skipped", "Skipped"),
+    ("done", "Done"),
+    ("running", "Running"),
+    ("terminated", "Terminated"),
+    ("aborted", "Aborted"),
+)
+# Shown also when zero.
+_ALWAYS_COUNTED = frozenset({"passed", "failed", "errored", "not_run"})
+
 
 def _render_overview_tab(
     total_steps: int,
-    failed_steps: int,
+    steps_by_outcome: Mapping[str, int],
     total_meas: int,
     passed_meas: int,
     failed_meas: int,
@@ -1099,21 +1195,30 @@ def _render_overview_tab(
 ) -> None:
     clickable = "cursor-pointer hover:shadow-md transition-shadow"
     with ui.row().classes("w-full gap-4 items-stretch"):
-        with ui.card().classes(f"flex-1 {clickable}").on("click", lambda _: on_show_steps()):
+        with (
+            ui.card().classes(f"flex-1 min-w-72 {clickable}").on("click", lambda _: on_show_steps())
+        ):
             with ui.card_section():
                 with ui.row().classes("items-center justify-between"):
                     ui.label("Test Statistics").classes("font-semibold")
                     ui.icon("arrow_forward").classes("text-slate-400 text-sm")
             with ui.card_section():
-                with ui.row().classes("gap-8"):
+                with ui.row().classes("flex-wrap gap-x-8 gap-y-2"):
                     stat_card(str(total_steps), "Steps", "text-slate-700")
-                    stat_card(str(total_steps - failed_steps), "Passed", "text-emerald-600")
-                    stat_card(str(failed_steps), "Failed", "text-red-600")
-                    if total_steps > 0:
-                        pct = int(((total_steps - failed_steps) / total_steps) * 100)
-                        stat_card(f"{pct}%", "Pass Rate", "text-blue-600")
+                    for outcome, label in _STEP_COUNTS:
+                        count = steps_by_outcome.get(outcome, 0)
+                        if count or outcome in _ALWAYS_COUNTED:
+                            stat_card(str(count), label, outcome_number_class(outcome))
+                    # Only a passed or failed step has a verdict.
+                    passed = steps_by_outcome.get("passed", 0)
+                    if judged := passed + steps_by_outcome.get("failed", 0):
+                        stat_card(f"{int(passed / judged * 100)}%", "Pass Rate", "text-blue-600")
 
-        with ui.card().classes(f"flex-1 {clickable}").on("click", lambda _: on_show_measurements()):
+        with (
+            ui.card()
+            .classes(f"flex-1 min-w-72 {clickable}")
+            .on("click", lambda _: on_show_measurements())
+        ):
             with ui.card_section():
                 with ui.row().classes("items-center justify-between"):
                     ui.label("Measurement Statistics").classes("font-semibold")
@@ -1131,19 +1236,43 @@ def _render_overview_tab(
 # ── Secondary tabs ────────────────────────────────────────────────────────────
 
 
-def _render_history_tab(container: Any, shown: list[RunSummary], all_runs: list) -> None:
-    """The other runs of the units on the page: the newest ten of each."""
-    container.clear()
+# The most runs the UUT History tab lists for one unit.
+_HISTORY_LIMIT = 100
+
+
+class _UnitHistory(NamedTuple):
+    """The other runs of the units on the page, and the serials of units that have more."""
+
+    runs: list[RunSummary]
+    more: list[str]
+
+
+def _load_unit_history(shown: list[RunSummary], limit: int = _HISTORY_LIMIT) -> _UnitHistory:
+    """The newest *limit* other runs of each unit on the page: the same serial number and the
+    same part number, or none as the run has none. A run with no serial is not known to be any
+    unit."""
     on_page = {r.test_run_id for r in shown}
+    found = _UnitHistory([], [])
+    for serial, part in dict.fromkeys(
+        (r.uut_serial_number, r.uut_part_number) for r in shown if r.uut_serial_number
+    ):
+        # The runs on the page are among them, and one more tells that there are more.
+        rows = list_all_runs(
+            limit + len(on_page) + 1, serial=serial, part=part or None, without_part=not part
+        )
+        others = [r for r in rows if r.test_run_id not in on_page]
+        found.runs.extend(others[:limit])
+        if len(others) > limit:
+            found.more.append(serial)
+    return found
+
+
+def _render_history_tab(container: Any, shown: list[RunSummary], history: _UnitHistory) -> None:
+    """The other runs of the units on the page."""
+    container.clear()
+    uut_runs = history.runs
     # Runs with no serial are not known to be the same unit.
-    serials = [s for r in shown if (s := r.uut_serial_number)]
-    uut_runs = [
-        r
-        for serial in serials
-        for r in [
-            r for r in all_runs if r.uut_serial_number == serial and r.test_run_id not in on_page
-        ][:10]
-    ]
+    serials = list(dict.fromkeys(s for r in shown if (s := r.uut_serial_number)))
     units = ", ".join(serials)
 
     with container:
@@ -1156,10 +1285,20 @@ def _render_history_tab(container: Any, shown: list[RunSummary], all_runs: list)
             ui.label(nothing).classes("text-slate-500 italic")
             return
         ui.label(f"Other runs for UUT: {units}").classes("text-sm text-slate-500 mb-2")
+        for serial in history.more:
+            more = f"Only the newest {_HISTORY_LIMIT} other runs of {serial} are shown."
+            ui.label(more).classes("text-sm text-amber-700 mb-2")
         columns = [
-            {"name": "project", "label": "Project", "field": "project", "align": "left"},
             {"name": "started", "label": "Started", "field": "started", "align": "left"},
             {"name": "outcome", "label": "Outcome", "field": "outcome", "align": "center"},
+            {
+                "name": "phase",
+                "label": "Phase",
+                "field": "phase",
+                "align": "left",
+                "style": "white-space: normal; min-width: 7rem",  # a rehearsal wraps on a phone
+            },
+            {"name": "project", "label": "Project", "field": "project", "align": "left"},
         ]
         if len(shown) > 1:
             columns.insert(
@@ -1171,6 +1310,7 @@ def _render_history_tab(container: Any, shown: list[RunSummary], all_runs: list)
                 "serial": r.uut_serial_number or "",
                 "project": r.project_name or "",
                 "started": format_datetime(r.started_at),
+                "phase": phase_label(r.test_phase, r.run_rehearsal),
                 "outcome": r.outcome or "",
             }
             for r in uut_runs

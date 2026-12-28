@@ -142,7 +142,7 @@ pytest's own marker [`parametrize`](https://docs.pytest.org/en/stable/how-to/par
 
 A vector is saved with its measurements, its conditions as [inputs](inputs-and-outputs.md#automatic-inputs), and its [outputs](inputs-and-outputs.md#outputs), other values the test records.
 
-Vectors left over by an early stop are in the results as not started. A [query from Python](../analysis/query-from-python.md) can list them; `show` and the [run's page](../operator-ui/run-page.md), a browser screen, leave them out.
+Vectors left over by an early stop are in the results as not started. `show`, the [run's page](../operator-ui/run-page.md), a browser screen, and the HTML and PDF [reports](../analysis/reports.md) list them with their values and the reason, and so does a [query from Python](../analysis/query-from-python.md).
 
 ## Related pages
 

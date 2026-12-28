@@ -63,7 +63,7 @@ Return all runs sharing a `session_id` (multi-UUT siblings).
 
 #### `RunsQuery.list_recent`
 
-`RunsQuery.list_recent(limit: int = 50, *, offset: int = 0, include_incomplete: bool = False, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, outcome: str | list[str] | None = None, serial: str | list[str] | None = None, station_definition: str | list[str] | None = None, since: str | None = None, until: str | None = None) → list[RunRow]`
+`RunsQuery.list_recent(limit: int = 50, *, offset: int = 0, include_incomplete: bool = False, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, outcome: str | list[str] | None = None, serial: str | list[str] | None = None, station_definition: str | list[str] | None = None, since: str | None = None, until: str | None = None, without_part: bool = False) → list[RunRow]`
 
 Return one page of recent runs, most recent first.
 
@@ -195,7 +195,7 @@ Cells of one measurement identity over a window of station days.
 
 #### `MeasurementsQuery.input_set_values`
 
-`MeasurementsQuery.input_set_values(request: InputSetValuesRequest) → list[InputSetValueRow]`
+`MeasurementsQuery.input_set_values(request: InputSetValuesRequest, *, with_run_id: str | None = None) → list[InputSetValueRow]`
 
 The raw measurement rows of one input set (`request.input_set_code`).
 

@@ -10,7 +10,7 @@ The Launch Test screen starts a run from the browser. Open it at `/launch`. The 
 |---|---|
 | **Part** | The product. Required if the project has part files. |
 | **UUT Serial Number** | The [unit's](../runs/unit-identity.md) serial number. Without one, the run isn't listed under [UUTs](uuts.md). Leave it empty for a fixture with [several sites](../fixtures/sites.md): one serial number ends the launch. |
-| **Run as** | The profile's phase, a [rehearsal](../profiles/rehearsals.md#launch-form) (a trial under that phase's policies, saved as `development`) or development. |
+| **Run as** | The profile's phase, a [rehearsal](../profiles/rehearsals.md#launch-form) (a trial under that phase's policies, which doesn't count) or development. |
 | **Sequence** | The [sequence](../sequences/sequences.md). Locked when the profile decides it. |
 | **Test Path** | Only the tests in this folder. You can't pick a single file. |
 | **Station** | The bench. Lists the stations that fit the part, and the one the run would choose. If none fits, it lists all of them and says so. |
@@ -18,7 +18,7 @@ The Launch Test screen starts a run from the browser. Open it at `/launch`. The 
 | **Mock Hardware** | The instruments are [mocks](../stations/mocks.md), objects that take the place of drivers and return preset values. |
 | **Operator** | Your name. |
 
-The project's [required inputs](../runs/required-inputs.md) follow as extra fields. The run asks for those you leave empty.
+The project's [required inputs](../runs/required-inputs.md) follow as extra fields, each marked **required** or **optional** for the run's [phase](../profiles/phases.md), with the unit of a number. A choice input is a list. A wrong value stays in its field and is named under it, such as `1,5` for a number, and so is a wrong `TESTERKIT_<NAME>` variable that the server has. **Start Test** stays off while a required input has no value or a value is wrong. An empty optional input is left out. An `operator_id` input is the **Operator** field.
 
 **Station** starts with the one the run would choose, and the reason, such as "Bench 01 (default_station)".
 
@@ -26,7 +26,7 @@ The project's [required inputs](../runs/required-inputs.md) follow as extra fiel
 
 ## Actions
 
-**Start Test** starts the run and opens its [live page](live.md). A choice that doesn't fit, such as a sequence that isn't the profile's, ends the launch there, with the reason in the **Output** tab.
+**Start Test** starts the run and opens its [live page](live.md). A choice that doesn't fit, such as a sequence that isn't the profile's, ends the launch there, with the reason at the top of the page and in the **Output** tab.
 
 ## Filters
 

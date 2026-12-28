@@ -8,10 +8,13 @@ control disambiguation when profiles are declared.
 
 from __future__ import annotations
 
+import argparse
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
+from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.read_models import RUNS_COLUMNS
@@ -66,6 +69,35 @@ def test_a_number_input_refuses_anything_else_before_the_run(
         resolve_required_inputs(project, config)
 
 
+@pytest.mark.parametrize("given_by", ["--cso-code", "TESTERKIT_CSO_CODE"])
+def test_a_choice_input_refuses_a_value_outside_the_choices(
+    monkeypatch: pytest.MonkeyPatch, given_by: str
+) -> None:
+    cso = PromptConfig(message="CSO?", prompt_type="choice", choices=["RFB", "KLM"])
+    project = ProjectConfig(name="demo", required_inputs={"cso_code": cso})
+    if given_by.startswith("TESTERKIT_"):
+        monkeypatch.setenv(given_by, "DLN")
+    config = _StubConfig({given_by: "DLN"} if given_by.startswith("--") else {})
+    with pytest.raises(ConfigError) as excinfo:
+        resolve_required_inputs(project, config)
+    text = str(excinfo.value)
+    assert given_by in text and "'DLN'" in text and "RFB, KLM" in text
+
+
+def test_a_choice_input_takes_one_of_its_choices() -> None:
+    cso = PromptConfig(message="CSO?", prompt_type="choice", choices=["RFB"])
+    project = ProjectConfig(name="demo", required_inputs={"cso_code": cso})
+    config = _StubConfig({"--cso-code": "RFB"})
+    assert resolve_required_inputs(project, config)["cso_code"].value == "RFB"
+
+
+def test_the_refusal_names_the_option_that_gave_a_run_column() -> None:
+    who = PromptConfig(message="Who?", prompt_type="choice", choices=["RF"])
+    project = ProjectConfig(name="demo", required_inputs={"operator_id": who})
+    with pytest.raises(ConfigError, match="--operator gives 'XX'"):
+        resolve_required_inputs(project, _StubConfig({"--operator": "XX"}))
+
+
 def test_cli_flag_underscore_to_hyphen() -> None:
     assert required_input_key_to_cli_flag("lot_number") == "--lot-number"
     assert required_input_key_to_cli_flag("wafer_id") == "--wafer-id"
@@ -94,7 +126,7 @@ def test_cli_flag_wins_over_env(monkeypatch: pytest.MonkeyPatch) -> None:
         required_inputs={"lot_number": PromptConfig(message="lot?", prompt_type="text")},
     )
     config = _StubConfig({"--lot-number": "from_flag"})
-    assert resolve_required_inputs(project, config) == {"lot_number": "from_flag"}
+    assert resolve_required_inputs(project, config)["lot_number"].value == "from_flag"
 
 
 def test_env_var_wins_when_no_flag(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -104,7 +136,7 @@ def test_env_var_wins_when_no_flag(monkeypatch: pytest.MonkeyPatch) -> None:
         required_inputs={"lot_number": PromptConfig(message="lot?", prompt_type="text")},
     )
     config = _StubConfig({})
-    assert resolve_required_inputs(project, config) == {"lot_number": "L42"}
+    assert resolve_required_inputs(project, config)["lot_number"].value == "L42"
 
 
 def test_prompt_handler_fallthrough_when_no_flag_or_env(
@@ -118,7 +150,7 @@ def test_prompt_handler_fallthrough_when_no_flag_or_env(
             required_inputs={"wafer_id": PromptConfig(message="wafer?", prompt_type="text")},
         )
         config = _StubConfig({})
-        assert resolve_required_inputs(project, config) == {"wafer_id": "W17"}
+        assert resolve_required_inputs(project, config)["wafer_id"].value == "W17"
     finally:
         set_prompt_handler(None)
 
@@ -174,9 +206,8 @@ def test_not_required_is_never_asked(monkeypatch: pytest.MonkeyPatch) -> None:
     assert resolve_required_inputs(project, _StubConfig({}), phase="production", asker=asker) == {}
     assert calls == []
     config = _StubConfig({"--lot-number": "L1"})
-    assert resolve_required_inputs(project, config, phase="production", asker=asker) == {
-        "lot_number": "L1"
-    }
+    found = resolve_required_inputs(project, config, phase="production", asker=asker)
+    assert found["lot_number"].value == "L1"
 
 
 def test_development_may_require_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -194,7 +225,7 @@ def test_development_may_require_inputs(monkeypatch: pytest.MonkeyPatch) -> None
     )
     resolved = resolve_required_inputs(project, _StubConfig({}), phase="development", asker=asker)
     assert calls == ["lot_number"]
-    assert resolved == {"lot_number": "asked"}
+    assert resolved == {"lot_number": ("asked", "operator")}
 
 
 # ---------------------------------------------------------------------------
@@ -270,7 +301,7 @@ def test_a_required_operator_id_is_asked_and_fills_the_operator() -> None:
         project = ProjectConfig(name="p", required_inputs={"operator_id": _text("Who?")})
         config = _OptionConfig()
         inputs = install_session_inputs(project, config, phase="production")
-        assert inputs == {"operator_id": "badge-7"}
+        assert inputs == {"operator_id": ("badge-7", "operator")}
         assert config.option.operator == "badge-7"
     finally:
         set_prompt_handler(None)
@@ -332,7 +363,11 @@ def test_another_key_stays_in_the_session_inputs_only() -> None:
         set_session_inputs({})
 
 
-def test_the_operator_flag_wins_and_the_input_is_not_asked() -> None:
+def test_the_operator_flag_wins_and_the_input_is_not_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("CI", raising=False)
+
     def refuse(cfg: object) -> str:
         raise AssertionError("must not ask")
 
@@ -342,7 +377,7 @@ def test_the_operator_flag_wins_and_the_input_is_not_asked() -> None:
         config = _OptionConfig({"--operator": "flagged"})
         config.option.operator = "flagged"
         assert install_session_inputs(project, config, phase="production") == {
-            "operator_id": "flagged"
+            "operator_id": ("flagged", "operator")
         }
         assert config.option.operator == "flagged"
     finally:
@@ -353,7 +388,7 @@ def test_the_operator_flag_wins_and_the_input_is_not_asked() -> None:
 def test_the_lot_flag_wins_and_the_input_is_not_asked() -> None:
     project = ProjectConfig(name="p", required_inputs={"uut_lot_number": _text("Lot?")})
     config = _OptionConfig({"--uut-lot-number": "L1"})
-    assert resolve_required_inputs(project, config) == {"uut_lot_number": "L1"}
+    assert resolve_required_inputs(project, config)["uut_lot_number"].value == "L1"
 
 
 def test_the_operator_falls_back_to_the_os_login_user(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -394,10 +429,14 @@ def test_the_refused_keys_cover_every_run_column_and_flag(
     monkeypatch.chdir(tmp_path)
     columns = {name for name, _ in RUNS_COLUMNS}
     flags: set[str] = set()
+    hidden: set[str] = set()  # options kept only to say what replaced them
 
     class _Group:
-        def addoption(self, *names: str, **_kwargs: Any) -> None:
-            flags.update(name for name in names if name.startswith("--"))
+        def addoption(self, *names: str, **kwargs: Any) -> None:
+            long = {name for name in names if name.startswith("--")}
+            flags.update(long)
+            if kwargs.get("help") == argparse.SUPPRESS:
+                hidden.update(long)
 
     class _Recorder:
         def getgroup(self, _name: str) -> _Group:
@@ -407,7 +446,7 @@ def test_the_refused_keys_cover_every_run_column_and_flag(
     keys = columns | {flag[2:].replace("-", "_") for flag in flags}
     assert set(REFUSED_INPUT_KEYS) == keys - {"operator_id", "uut_lot_number"}
     for flag, _env in REFUSED_INPUT_KEYS.values():
-        assert flag is None or flag in flags
+        assert flag is None or flag in flags - hidden
 
 
 @pytest.mark.parametrize(
@@ -416,6 +455,7 @@ def test_the_refused_keys_cover_every_run_column_and_flag(
         ("uut_serial", "use `--uut-serial` / `TESTERKIT_UUT_SERIAL` and drop the key"),
         ("uut_serial_number", "use `--uut-serial` / `TESTERKIT_UUT_SERIAL` and drop the key"),
         ("station", "use `--station` and drop the key"),
+        ("part", "use `--uut-part-number` / `TESTERKIT_UUT_PART_NUMBER` and drop the key"),
         ("station_hostname", "TesterKit records `station_hostname` itself; drop the key"),
     ],
 )
@@ -438,3 +478,22 @@ def test_operator_id_and_lot_number_are_allowed(tmp_path) -> None:
     )
     project = load_project(path)
     assert set(project.required_inputs) == {"operator_id", "uut_lot_number"}
+
+
+@pytest.mark.parametrize("built", [False, True])
+def test_a_limit_on_a_required_input_is_refused(built: bool) -> None:
+    """It was accepted and never checked, so 99 passed a limit of 15 to 30 (Y327)."""
+    asked = {"message": "Room", "prompt_type": "number", "limit": {"low": 15, "high": 30}}
+    prompt = PromptConfig.model_validate(asked) if built else asked
+    with pytest.raises(ValidationError, match="asked before the first step") as caught:
+        ProjectConfig.model_validate({"name": "p", "required_inputs": {"room_temp": prompt}})
+    said = str(caught.value)
+    assert "required_inputs.room_temp.limit" in said
+    assert "in a step with `prompt:`" in said
+
+
+def test_the_schema_for_editors_refuses_a_limit_on_a_required_input() -> None:
+    check = Draft202012Validator(ProjectConfig.model_json_schema())
+    asked = {"message": "Room", "prompt_type": "number", "unit": "degC"}
+    for entry, valid in ((asked, True), ("Ready?", True), ({**asked, "limit": {"low": 15}}, False)):
+        assert check.is_valid({"name": "p", "required_inputs": {"room_temp": entry}}) is valid

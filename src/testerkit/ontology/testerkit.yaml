@@ -1478,6 +1478,10 @@ ontology_ignored:
     reason: Scalar shape primitive — accuracy fields (pct_reading, pct_range, absolute, floor).
   - model: testerkit.models.capability.ResolutionSpec
     reason: Scalar shape primitive — bits/digits/value/unit.
+  - model: testerkit.models.capability.ConditionBand
+    reason: Shared base of SpecBand and PartBand; not authored on its own.
+  - model: testerkit.models.capability.PartBand
+    reason: One row of a part characteristic's `bands:`; documented as part of the characteristic.
   - model: testerkit.models.capability.SpecQualifier
     reason: Enum used only inside SpecBand; not authored on its own.
   - model: testerkit.models.part.PinRole

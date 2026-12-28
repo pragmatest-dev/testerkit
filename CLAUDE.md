@@ -34,7 +34,7 @@ testerkit mcp serve               # Start MCP server
 
 ## Commits, Tests and Merges
 
-`main` can be shipped at any time: it only takes changes that passed the full suite. That run takes 10 minutes or more, and only one test session runs on a machine at a time, so work is collected on `dev` and goes into `main` in batches.
+`main` can be shipped at any time: it only takes changes that passed the full suite. That run takes 10 minutes or more, and a machine runs one full suite or two narrowed runs at a time, never more, so work is collected on `dev` and goes into `main` in batches.
 
 - **While you work, run only the test files that cover your change.** Never whole test folders, never the full suite. Never set another path for the test lock.
 - **Commit once per finished change, not per small step.** The commit hook runs only the tests of the changed code.
@@ -74,8 +74,8 @@ backend = ParquetBackend(data_dir=canonical)
 
 The forbidden patterns are enforced by `tests/test_conventions.py`,
 which fails the suite if anyone reintroduces them. `ParquetBackend(data_dir=tmp_path)`
-is fine because `TESTERKIT_SKIP_DAEMON_NOTIFY=1` (set in conftest)
-suppresses its daemon-notify hop.
+is fine for writing, because `save_test_run` only writes the files and
+starts no daemon.
 
 ## Development Guidelines
 

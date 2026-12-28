@@ -6,20 +6,28 @@ The part editor changes a [part file](../parts/parts.md). Open it at `/parts/<pa
 
 | Part | What you do there |
 |---|---|
-| Specs | One row per condition row of each characteristic: Low, Middle, High, ± and unit. Type in a cell, or paste rows from a datasheet. |
+| Specs | One row per condition row of each characteristic: Low, Nominal, High, ± and unit. Type in a cell, or paste rows from a datasheet. |
 | Spec panel | Function, unit, direction, pin and datasheet reference; condition rows; the steps and fixtures that use the spec; the file as it will be saved. |
 | Pins | Location, net and type of each pin, and buses. |
 | Settings | The file name (in the title), name, part number, revision, datasheet, schematic, driver, description, and the part this one builds on. |
 
-## Tolerances
+## Values and tolerances
 
-A part stores a middle value and one tolerance: a number (`0.06`), a percentage (`2%`) or both (`1% + 0.01`). Typing Low or High sets the tolerance, so both ends move. Write decimals with a point; a number with a comma is refused.
+A row is judged by its Low and High, or by its Nominal value with a tolerance, not both. A tolerance is a number (`0.06`), a percentage (`2%`) or both (`1% + 0.01`). With a tolerance, Low and High show the ends it gives. To type your own ends, clear the tolerance first. With a tolerance, Nominal can't be emptied. Write decimals with a point; a number with a comma is refused.
 
-A row with no tolerance judges nothing, because the part doesn't say how it is judged. Its strip has no limits, a thin mark at the middle value and every past reading in grey.
+A row of a part file can have a unit of its own, such as mV in a spec in V. The page shows and takes its numbers in the spec's unit and saves them in the row's.
+
+A row with only a nominal value judges nothing by itself. Its strip has no limits, a thin mark at the nominal value and every past reading in grey. A band's `typical` value has no cell; the editor keeps it in the file.
 
 ## Pasting
 
-Each line fills one row, from the row you paste into downwards. The columns are low, middle and high. Low and high must be even around the middle. A middle on its own removes the row's tolerance. Blank lines take no row. The note names every line that is not used, with the reason.
+Each line fills one row, from the row you paste into downwards. A header line in the paste says which column is which: Min to Low, Typ to the band's `typical`, Nom to Nominal and Max to High. A unit in a Unit column or in a heading, such as `Max (uA)` or `Min mV`, is checked, not converted: a line whose unit isn't the spec's is left out. So is a line under a value heading with any other word beside `min`, `typ`, `nom`, `max` and the like. A header with a tolerance or accuracy column, which paste can't take, or with two columns for one value stops the whole paste. Other columns are ignored, and values the header doesn't name stay as they are.
+
+A line with more cells than the columns is left out, unless the only extra cell is the spec's own unit.
+
+Without a header, the columns are low, nominal and high, and the note says that the middle column was taken as nominal. With two columns they are low and high, and the row's nominal value is removed.
+
+An empty cell removes that value from the row, and pasted ends remove the row's tolerance. Blank lines take no row. The note names every line that is not used, with the reason, and every row that loses an end or its tolerance, or now judges nothing.
 
 ## Ranges that touch
 

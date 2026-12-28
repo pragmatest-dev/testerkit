@@ -500,3 +500,10 @@ def test_a_client_whose_number_was_reused_is_not_counted(monkeypatch: pytest.Mon
     # What psutil saw: a process that began at another time.
     monkeypatch.setattr(client, "_ident", (client.pid, 0.0))
     assert not _still_running(client.pid, seen)
+
+
+def test_acquiring_a_running_daemon_only_starts_nothing(tmp_path: Path) -> None:
+    mgr = _AcquirableManager(tmp_path)
+    with pytest.raises(RuntimeError, match="no events service is running"):
+        mgr.acquire_running("events")
+    assert not (tmp_path / "_toy_state.json").exists() and mgr.read_state() == {}

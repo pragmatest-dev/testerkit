@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+import psutil
 import pyarrow as pa
 
 from testerkit.data._daemon_lifecycle import _pid_alive
@@ -41,6 +42,7 @@ from testerkit.data.events import (
 )
 from testerkit.data.old_names import check_event_type, upgrade_event_table
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
+from testerkit.execution.step_timeout import held_step_timeout
 
 # Event WAL IPC storage-ENVELOPE version — the first of events' two coordinates
 # (the second is the payload catalog, ``EVENT_CATALOG_VERSION`` in events.py).
@@ -145,10 +147,17 @@ def _is_event_column(column: pa.Field) -> bool:
 
 def event_file_may_be_written(path: Path) -> bool:
     """Whether the writer of the event file ``path`` may still add to it: the process its
-    name carries is running and it has not started a later segment."""
+    name carries is running, is not a later one given the same id, and has not started a
+    later segment."""
     match = _EVENT_FILE_STEM.fullmatch(path.stem)
     if match is None or not _pid_alive(int(match["pid"])):
         return False
+    try:
+        # A writer starts before it writes: a process younger than the file is another one.
+        if psutil.Process(int(match["pid"])).create_time() > path.stat().st_mtime:
+            return False
+    except (psutil.Error, OSError):
+        pass  # not known: take the process for the writer
     later = int(match["segment"] or 0) + 1
     return not path.with_name(f"{match['stem']}_{later:04d}.arrow").exists()
 
@@ -235,6 +244,10 @@ class EventSubscriber:
 
     format_name: str
     event_types: set[type]
+
+    # What the format's writer library raises for a file it cannot write, beside
+    # ``OSError`` and ``ValueError``.
+    write_errors: tuple[type[Exception], ...] = ()
 
     _registry: dict[str, type[EventSubscriber]] = {}
     """Maps format_name → subscriber class. Populated by __init_subclass__."""
@@ -356,7 +369,9 @@ class EventLog:
             "json": write_event_json(event),
         }
         row.update(event.typed_payload_values())
-        with self._append_lock:
+        # The time limit is held only while a lock is taken: a subscriber that hangs is
+        # still interrupted.
+        with held_step_timeout(), self._append_lock:
             row["event_offset"] = next(self._offset_counter)
             batch = self._ipc.append(row, release_file=release_file)
 

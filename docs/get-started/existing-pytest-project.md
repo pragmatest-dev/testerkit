@@ -58,7 +58,7 @@ What is new:
 - **Some lines in the output.** One of them is `Running without a sequence.` A [sequence](../sequences/sequences.md), a file that lists what to run, is optional, and the run counts like any other.
 - **A saved [run](../runs/runs.md).** `testerkit runs` lists it, and `testerkit show` with its ID prints the outcome of each test.
 
-Your own pytest fixtures, the functions in `conftest.py` that prepare something for a test, still work. If one has the same name as one of TesterKit's, such as `verify`, yours is used. **Rename a fixture of yours that is called `context`, `part`, `station_config`, `fixture_config`, `instrument_records` or `mock_instruments`.** TesterKit uses these itself, and every test can stop with an error, also those that don't use it. [pytest fixtures](../reference/pytest-fixtures.md) lists TesterKit's names.
+Your own pytest fixtures, the functions in `conftest.py` that prepare something for a test, still work. If one has the same name as one of TesterKit's, such as `verify` or `context`, yours is used. [pytest fixtures](../reference/pytest-fixtures.md) lists TesterKit's names.
 
 ## First saved measurement
 

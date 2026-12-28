@@ -136,6 +136,8 @@ Measurements:
 
 `vin` is saved with `power_on`, not with this reading. To have the voltage beside the reading, give the test an argument for it, or record it with [`context.configure`](../tests/inputs-and-outputs.md) in the test. `context` is a TesterKit fixture.
 
+A step can state a value for a name that the sequence's `sweeps` at the top also sweeps, as a setup step that always measures at `temp: 0` does. Its test gets that value, and that value is saved, not the one of the sweep.
+
 A default from the function itself is not saved. What a call passes is saved with the call.
 
 ## Related pages

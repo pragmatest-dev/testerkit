@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable
+from dataclasses import replace
 from functools import cached_property, partial
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from testerkit import store
+from testerkit.analysis.measured_names import CodeNames, names_in_code
 from testerkit.config_errors import ConfigError
 from testerkit.editing import Workspace
 from testerkit.execution.profile_steps import Layer, override_step, skip_choices, skip_effects
@@ -22,6 +24,7 @@ from testerkit.execution.sequence import CodeLayers, in_force, load_called
 from testerkit.execution.test_source import source_loader
 from testerkit.models.project import ProfileConfig, ProfileStep
 from testerkit.models.sequence import SequenceConfig, SequenceStep, Step
+from testerkit.models.test_config import MeasurementLimitConfig
 from testerkit.ui.editor.project import folder_contents
 from testerkit.ui.editor.values import as_list, as_map
 
@@ -134,14 +137,21 @@ def code_of(load: Callable[..., Any], step: dict[str, Any]) -> CodeLayers:
 
 
 class Below:
-    """What a profile lies on: a sequence file's content, and the markers of its tests."""
+    """What a profile lies on: a sequence file's content, and the code of its tests."""
 
     def __init__(
-        self, content: dict[str, Any], code: Callable[[dict[str, Any]], CodeLayers]
+        self,
+        content: dict[str, Any],
+        code: Callable[[dict[str, Any]], CodeLayers],
+        calls: Callable[[str], CodeNames],
     ) -> None:
+        """``code`` reads the markers of a step's test, ``calls`` the ``verify`` calls of the
+        test a step names."""
         self.content = content
         self.steps = steps_by_name(content)
         self._code = code
+        self._calls = calls
+        self._read: dict[str, CodeNames] = {}
         self._made: dict[str, tuple[Step, CodeLayers] | None] = {}
 
     @cached_property
@@ -152,6 +162,30 @@ class Below:
             return SequenceConfig.model_validate({**held, "id": "below"})
         except (ConfigError, ValueError):
             return None
+
+    def with_call(self, step: str, code: CodeLayers, name: str) -> CodeLayers | None:
+        """``code`` with the limit the test's own call gives for ``name``, which a run takes over
+        the marker's when no file states one; ``None`` when the code does not tell."""
+        held = self.steps[step]
+        target = str(held.get("test") or held.get("action") or "")
+        if not target:
+            return code
+        if target not in self._read:
+            self._read[target] = self._calls(target)
+        found = self._read[target]
+        call = next((n for n in found.names if n.name == name), None)
+        if found.problem or (call is None and found.has_built_names):
+            return None
+        if call is None or not call.own_limit:
+            return code
+        # ``nominal`` alone judges nothing the same way in a call as in a file
+        if call.limit is None or not {"low", "high"} & call.limit.keys():
+            return None
+        try:
+            limit = MeasurementLimitConfig.model_validate(call.limit)
+        except (ConfigError, ValueError):
+            return None
+        return replace(code, limits={**code.limits, name: limit})
 
     def step(self, name: str) -> tuple[Step, CodeLayers] | None:
         """The step as a run reads it, and its test's markers; ``None`` when it does not read."""
@@ -204,6 +238,11 @@ def _runs_alike(
     if found is None or below.top is None:
         return False
     model, code = found
+    stated_below = name in below.top.limits or name in getattr(model, "limits", {})
+    if field == "limits" and not stated_below:
+        if (called := below.with_call(step, code, name)) is None:
+            return False
+        code = called
     entry = dict(as_map(as_map(written.get("steps")).get(step)))
     without = dict(entry)
     if name:
@@ -253,7 +292,11 @@ def profile_tabs(
     files = written_profiles(ws) if files is None else files
     if below is None:
         load = source_loader(ws.root)
-        below = Below(ws.content("sequence", sequence_id), partial(code_of, load))
+        below = Below(
+            ws.content("sequence", sequence_id),
+            partial(code_of, load),
+            partial(names_in_code, ws.root),
+        )
     return [
         ProfileTab(name=name, count=count(written, below), default=name == default)
         for name, written in sorted(files.items())

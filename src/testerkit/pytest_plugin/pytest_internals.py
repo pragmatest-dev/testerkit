@@ -35,9 +35,11 @@ or session fixture its attempt set up without a teardown.
 
 from __future__ import annotations
 
+import inspect
 import sys
 from collections.abc import Collection
 from pathlib import Path
+from types import CodeType
 from typing import Any
 
 import pytest
@@ -55,6 +57,92 @@ def _definitions(node: pytest.Collector | pytest.Item, name: str) -> tuple[Any, 
         return tuple(manager.getfixturedefs(name, node) or ())
     except (AttributeError, TypeError):
         return None
+
+
+def is_projects_own(node: pytest.Collector | pytest.Item, name: str) -> bool:
+    """True when the fixture *name* that *node* gets is the project's own and never leads to
+    TesterKit's of that name. ``False`` when pytest cannot be asked.
+
+    A project may name a fixture after one of TesterKit's. One that asks for the name it
+    replaces, itself or through other fixtures, still uses TesterKit's.
+    """
+    return bool(_definitions(node, name)) and name not in _reached(node, name)
+
+
+def testerkit_fixtures(item: pytest.Item, names: Collection[str]) -> set[str]:
+    """The fixtures among *names* that are TesterKit's and that *item*'s fixtures lead to."""
+    wanted = set(names)
+    found: set[str] = set()
+    for root in getattr(item, "fixturenames", ()):
+        if _definitions(item, root) is None:
+            found |= {root} & wanted  # pytest cannot be asked: the name says it
+        else:
+            found |= _reached(item, root) & wanted
+    return found
+
+
+# Not a test, whatever its name says to pytest.
+testerkit_fixtures.__test__ = False  # type: ignore[attr-defined]
+
+
+def _reached(node: pytest.Collector | pytest.Item, root: str) -> set[str]:
+    """The names of TesterKit's fixtures that setting up fixture *root* leads to.
+
+    Follows the arguments in pytest's order of overriding: a name asked for again on the way
+    down gets the next definition out. A fixture that replaces one of TesterKit's also asks
+    for what it names in its code, when it takes ``request``.
+    """
+    definitions = _definitions(node, root)
+    if not definitions:
+        return set()
+    replaces = any(_is_testerkits(definition) for definition in definitions)
+    found: set[str] = set()
+    seen: set[tuple[str, int]] = set()
+
+    def follow(name: str, above: tuple[str, ...]) -> None:
+        depth = above.count(name)
+        definitions = _definitions(node, name) or ()
+        if (name, depth) in seen or depth >= len(definitions):
+            return
+        seen.add((name, depth))
+        definition = definitions[-1 - depth]
+        if _is_testerkits(definition):
+            found.add(name)
+            return
+        asked = list(definition.argnames)
+        code = getattr(definition.func, "__code__", None)
+        if replaces and "request" in asked and code is not None:
+            asked += _constants(code)
+        for other in asked:
+            follow(other, (*above, name))
+
+    follow(root, ())
+    return found
+
+
+def _constants(value: Any) -> list[str]:
+    """The strings written in a function's code, its nested functions included."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, CodeType):
+        value = value.co_consts
+    if isinstance(value, tuple | frozenset):
+        return [found for entry in value for found in _constants(entry)]
+    return []
+
+
+def request_gets_testerkits(request: Any, item: pytest.Item, name: str) -> bool:
+    """True when ``request.getfixturevalue(name)`` comes from the project's own fixture *name*
+    and gets the one of TesterKit's that it replaces.
+
+    With two of the project's own over TesterKit's, it cannot be told which one asks: ``False``.
+    """
+    definitions = _definitions(item, name) or ()
+    return (
+        getattr(request, "fixturename", None) == name
+        and len(definitions) > 1
+        and _is_testerkits(definitions[-2])
+    )
 
 
 def fixture_is_defined(node: pytest.Collector | pytest.Item, name: str) -> bool:
@@ -81,6 +169,47 @@ def conftest_definition(node: pytest.Collector | pytest.Item, name: str) -> str 
             if any(held is function for function in functions):
                 return file
     return None
+
+
+def user_asks_for(item: pytest.Item, name: str) -> bool:
+    """True when the test or a fixture that isn't TesterKit's asks for fixture *name*; one
+    that only TesterKit's own fixtures pull in is not. True when pytest cannot be asked."""
+    if is_projects_own(item, name):
+        return False
+    function = getattr(item, "function", None)
+    closure = getattr(item, "fixturenames", ())
+    if function is None:
+        return name in closure
+    arguments = inspect.signature(function).parameters
+    # A prompt step's body takes TesterKit's own name for ``context``.
+    taken = name in arguments or f"_testerkit_{name}" in arguments
+    if taken or any(name in m.args for m in item.iter_markers("usefixtures")):
+        return True
+    for other in closure:
+        definitions = _definitions(item, other)
+        if definitions and not _is_testerkits(definitions[-1]) and name in definitions[-1].argnames:
+            return True
+    return False
+
+
+def test_file_definition(item: pytest.Item, name: str) -> tuple[str, str | None] | None:
+    """The test file, and the test class if in one, that gives *item* its own fixture *name*
+    beside TesterKit's: written there or imported there."""
+    module = item.getparent(pytest.Module)
+    if module is None:
+        return None
+    for definition in _definitions(item, name) or ():
+        if _is_testerkits(definition):
+            continue
+        baseid = str(getattr(definition, "baseid", ""))
+        if baseid == module.nodeid or baseid.startswith(f"{module.nodeid}::"):
+            inside = baseid[len(module.nodeid) :].lstrip(":")
+            return str(module.path), inside or None
+    return None
+
+
+# Not a test, whatever its name says to pytest.
+test_file_definition.__test__ = False  # type: ignore[attr-defined]
 
 
 def wider_requesters(item: pytest.Function, name: str) -> list[str]:

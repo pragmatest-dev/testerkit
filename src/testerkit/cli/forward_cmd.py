@@ -504,9 +504,12 @@ class _Noted:
     state: tuple[int, int, int]  # size, mtime and ctime before it was read
     rows: pa.Table | None
     complete: bool
+    unchanged: bool  # since the cursor was last saved by an earlier pass
 
 
-def _read_noted(events_dir: Path, cursor: dict[str, int], scanner: WalScanner) -> dict[str, _Noted]:
+def _read_noted(
+    events_dir: Path, cursor: dict[str, int], scanner: WalScanner, saved_ns: int
+) -> dict[str, _Noted]:
     """The noted files to send whole: those that changed since this process last sent them.
     A file that is missing keeps its note and is sent when it is back."""
     found: dict[str, _Noted] = {}
@@ -528,7 +531,10 @@ def _read_noted(events_dir: Path, cursor: dict[str, int], scanner: WalScanner) -
         if table is not None:
             placed = [off is not None for off in table.column("event_offset").to_pylist()]
             table = table.filter(placed)
-        found[key] = _Noted(state, table, complete)
+        if not st.st_size:  # a copy that has not started to arrive
+            complete = False
+        unchanged = max(st.st_mtime_ns, st.st_ctime_ns) < saved_ns
+        found[key] = _Noted(state, table, complete, unchanged)
     return found
 
 
@@ -602,15 +608,20 @@ def _record_sent(
 def _settle_noted(
     cursor: dict[str, int], noted: dict[str, _Noted], unstored: set[str], scanner: WalScanner
 ) -> bool:
-    """Drop the note of each file read to its end that the server has all of; remember the
-    others as sent. Whether the cursor changed."""
+    """Drop the note of each file read to its end, unchanged since the previous pass, that the
+    server has all of; remember the files that cannot be settled as sent. Whether to save the
+    cursor.
+
+    A file that is being copied back can read to its end while part of it is still to come,
+    so a changed file is read once more, on a later pass, before its note goes."""
     changed = False
     for key, read in noted.items():
-        if read.complete and key not in unstored:
-            del cursor[key]
-            changed = True
-        else:
+        if not read.complete or key in unstored:
             scanner.sent_again[key] = read.state
+            continue
+        if read.unchanged:
+            del cursor[key]
+        changed = True  # saving also dates this pass, for the next one
     return changed
 
 
@@ -640,7 +651,8 @@ def _forward_once(
     A file that cannot be read to its end, and that its writer will not add to, is noted in the
     cursor file (:func:`_note_unread`) and the other files go on being sent. A noted file is
     sent whole, again, whenever it changes, and the server drops what it holds. Its note, and
-    so its date folder, stays until the file is read to its end and the server reports as
+    so its date folder, stays until the file is read to its end, has not changed since the
+    previous pass, and the server reports as
     inserted each event the cursor had moved past without sending: a server may drop an event
     that arrives behind the writer's offsets and call it a repeat.
 
@@ -671,9 +683,13 @@ def _forward_once(
     )
     noted: dict[str, _Noted] = {}
     if use_cursor:
+        try:
+            saved_ns = cursor_path.stat().st_mtime_ns  # before this pass saves it
+        except OSError:
+            saved_ns = 0
         if _note_unread(events_dir, cursor, scanner.incomplete):
             _save_cursor(cursor_path, cursor)
-        noted = _read_noted(events_dir, cursor, scanner)
+        noted = _read_noted(events_dir, cursor, scanner, saved_ns)
     noted_rows = [read.rows for read in noted.values() if read.rows is not None]
     noted_ids = {event_id for rows in noted_rows for event_id in rows.column("id").to_pylist()}
     if noted_ids:

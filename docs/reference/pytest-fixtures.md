@@ -120,20 +120,20 @@ The [part](../parts/parts.md) this run uses, with `part_number`, `pins` and `cha
 
 ### `pins`
 
-Instruments by the pin they are wired to in the [fixture file](../fixtures/fixtures.md). Scope: session.
+The [connections](../fixtures/connections.md) by the pin they are at, in the [fixture file](../fixtures/fixtures.md). Scope: session.
 
 | Call | Returns |
 |---|---|
-| `pins["TP_VOUT"]` | the instrument on that pin |
+| `pins["TP_VOUT"]` | the [connection](#connection) at that pin |
 | `pins.get("TP_VOUT")` | the same, or `None` for a pin without a connection |
-| `pins.channel("TP_VOUT")` | the instrument channel, as text, here `1` |
-| `pins.keys()`, `pins.values()`, `pins.items()` | the pins, the instruments, or both |
+| `pins.keys()`, `pins.values()`, `pins.items()` | the pins, the connections, or both |
 
 ```python
 # tests/test_pins.py
 def test_pins(pins) -> None:
     """Read the multimeter through the pin it is wired to."""
-    print(pins["TP_VOUT"].measure_dc_voltage())
+    vout = pins["TP_VOUT"]
+    print(vout.instrument.measure_dc_voltage(vout.instrument_channel))
 ```
 
 ```text
@@ -146,21 +146,35 @@ An unknown pin raises `KeyError`:
 No fixture connection for UUT pin 'NOPE'
 ```
 
+A pin with two connections is an error that lists both.
+
 ### `connections`
 
-The [connections](../fixtures/connections.md) chosen for this test by `testerkit_characteristics`, `testerkit_connections` or a limit with a `characteristic`, or `None` when nothing chooses any. Scope: test. A loop over it makes each connection the active one, and `verify` saves its pin, instrument and channel with the reading. [Use connections in a test](../fixtures/use-connections.md) shows the loop.
+The [connections](../fixtures/connections.md) of the test, those of `context.connections`. Scope: test. A loop visits those chosen by `testerkit_characteristics`, `testerkit_connections` or a limit with a `characteristic`. It makes each one the active connection, and `verify` saves its pin, instrument and channel with the reading. [Use connections in a test](../fixtures/use-connections.md) shows the loop.
 
 | Call | Returns |
 |---|---|
-| `connections["vout_measure"]` | that connection, without making it active |
-| `connections.keys()`, `connections.values()` | the names, or the connections |
+| `connections["vout_measure"]` | that [connection](#connection), any one of the fixture, without making it active |
+| `connections.keys()`, `connections.values()` | the names, or the connections, that a loop visits |
 | `connections.for_characteristic("rail_3v3")` | only those of one [characteristic](../parts/characteristics.md), for a loop |
 
-If connections are chosen and the test never loops over them, it gets an error at its end:
+A loop with no connection to visit is an error. A step or marker that lists `connections` or `characteristics`, with a test that passes and uses none of their connections, gives a warning; the outcome is unchanged:
 
 ```text
-AssertionError: Test tests/test_conn2.py::test_a declared connections but did not iterate ctx.connections. Declared connections must be consumed by the test body.
+ConfigWarning: tests/test_conn2.py::test_a: The step lists connections: [vout_measure], but the test used none of them.
 ```
+
+### Connection
+
+What `pins[...]`, `connections[...]` and a loop give.
+
+| Member | Value |
+|---|---|
+| `instrument` | your driver for the instrument on the wire; a [route](../fixtures/routes.md) closes at its first use |
+| `instrument_channel` | the channel, as text, or `None` |
+| `name`, `uut_pin`, `net`, `instrument_role`, `instrument_terminal`, `function`, `route`, `description` | the [fields of the fixture file](fixture-file.md) |
+
+It has none of the instrument's methods: calling one is an error. The test passes the channel to the driver. TesterKit warns when a driver method with a `channel` argument used another one than the wired one.
 
 ### `routes`
 
@@ -182,7 +196,7 @@ Finds connections and instruments by more than the pin. Scope: session.
 | Call | Returns |
 |---|---|
 | `get_connection(name)`, `get_connection_for_pin(pin)`, `get_connection_for_net(net)` | a connection |
-| `get_instrument_for_connection(name)`, `get_instrument_for_pin(pin)` | an instrument |
+| `get_instrument_for_connection(name)`, `get_instrument_for_pin(pin)` | an instrument, not the connection |
 | `get_channel_for_connection(name)`, `get_channel_for_pin(pin)` | the instrument channel, or `None` |
 | `has_pin(pin)`, `list_pins()`, `list_connections()` | whether a pin is wired, and the names |
 | `route(role)` | the active connection in a loop over `connections`, after closing its route, or `None` outside one. If the active connection belongs to another role, it raises `RuntimeError` |

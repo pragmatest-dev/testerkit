@@ -102,7 +102,7 @@ A [phase](../profiles/phases.md) is the stage of testing the product is in. `dev
   - auto answers are on. Fix: drop --use-auto-answers / TESTERKIT_USE_AUTO_ANSWERS / the profile's use_auto_answers
 ```
 
-A [rehearsal](../profiles/rehearsals.md), which applies another phase's rules but is saved as `development`, is refused too.
+A [rehearsal](../profiles/rehearsals.md), which applies all of another phase's policies, is refused too.
 
 ## Agent answers
 
@@ -110,8 +110,8 @@ An [AI agent](../ai-agents/agent-runs.md) that starts a run with TesterKit's too
 
 With auto answers off, an agent can answer a run's open prompts:
 
-- **An answer a person gave it** is accepted with mock and real instruments, and is saved as the operator's.
-- **An answer it chose itself** is accepted only when mock instruments are switched on for the whole run, and is saved as the agent's. Otherwise the prompt stays open.
+- **An answer a person gave it** is accepted with mock and real instruments, and is saved as `agent_relayed`.
+- **An answer it chose itself** is accepted only when mock instruments are switched on for the whole run, and is saved as `agent`. Otherwise the prompt stays open.
 
 ## Related pages
 

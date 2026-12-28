@@ -8,6 +8,7 @@ Every HTTP route, what it takes and what it returns.
 See [Launch requests](../runs/launch-requests.md).
 
 - Every route is under `/api`. It reads and writes JSON, except a route that sends a saved file or a web page.
+- A whole number outside the signed 64-bit range, such as a register value of `18446744073709551615`, is sent as text with its digits.
 - A query parameter the route does not list is refused with `400`.
 - A list that takes `limit` returns at most that many rows.
 - Every error is an `application/problem+json` body (RFC 9457).
@@ -127,7 +128,7 @@ Get URL to view an entity in the browser UI.
 |---|---|---|---|---|---|
 | <a id="type"></a>`type` | query | string | required |  | What to open: `part`, `station`, `run` or `fixture`. |
 | <a id="get-apiopen-id"></a>`id` | query | string | required |  | Id of the run, or the name of the file without `.yaml`. |
-| <a id="base_url"></a>`base_url` | query | string | `http://localhost:8000` |  | Address of the operator interface. |
+| <a id="base_url"></a>`base_url` | query | string |  |  | Address of the operator interface; left out, the running `testerkit serve` of this project, or `http://localhost:8000` when none runs; over HTTP, the address of the request. |
 
 Returns: an object with `success`, `url`, `message`.
 
@@ -595,8 +596,8 @@ Top failure modes.
 | <a id="get-apimetricspareto-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricspareto-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricspareto-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
-| <a id="get-apimetricspareto-since"></a>`since` | query | string |  |  | First day or time of the period, as an ISO 8601 date or time in UTC. |
-| <a id="get-apimetricspareto-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as an ISO 8601 date or time in UTC. |
+| <a id="get-apimetricspareto-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
+| <a id="get-apimetricspareto-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="top_n"></a>`top_n` | query | integer | `10` |  | How many of the most frequent failures are listed. |
 
 Returns: an object with `data`.
@@ -612,8 +613,8 @@ Process performance.
 | <a id="get-apimetricsppk-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricsppk-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricsppk-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
-| <a id="get-apimetricsppk-since"></a>`since` | query | string |  |  | First day or time of the period, as an ISO 8601 date or time in UTC. |
-| <a id="get-apimetricsppk-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as an ISO 8601 date or time in UTC. |
+| <a id="get-apimetricsppk-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
+| <a id="get-apimetricsppk-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="min_samples"></a>`min_samples` | query | integer | `10` |  | How many readings a measurement must have to be listed. |
 
 Returns: an object with `data`.
@@ -629,8 +630,8 @@ Retest rates.
 | <a id="get-apimetricsretest-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricsretest-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricsretest-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
-| <a id="get-apimetricsretest-since"></a>`since` | query | string |  |  | First day or time of the period, as an ISO 8601 date or time in UTC. |
-| <a id="get-apimetricsretest-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as an ISO 8601 date or time in UTC. |
+| <a id="get-apimetricsretest-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
+| <a id="get-apimetricsretest-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="period"></a>`period` | query | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
 
 Returns: an object with `data`.
@@ -659,8 +660,8 @@ Yield summary — FPY, final yield, RTY, DPMO, DPPM per (part, station, phase, p
 | <a id="get-apimetricssummary-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricssummary-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricssummary-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
-| <a id="get-apimetricssummary-since"></a>`since` | query | string |  |  | First day or time of the period, as an ISO 8601 date or time in UTC. |
-| <a id="get-apimetricssummary-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as an ISO 8601 date or time in UTC. |
+| <a id="get-apimetricssummary-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
+| <a id="get-apimetricssummary-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricssummary-period"></a>`period` | query | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
 
 Returns: an object with `data`.
@@ -676,8 +677,8 @@ Time lost to failures/errors.
 | <a id="get-apimetricstime-loss-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricstime-loss-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricstime-loss-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
-| <a id="get-apimetricstime-loss-since"></a>`since` | query | string |  |  | First day or time of the period, as an ISO 8601 date or time in UTC. |
-| <a id="get-apimetricstime-loss-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as an ISO 8601 date or time in UTC. |
+| <a id="get-apimetricstime-loss-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
+| <a id="get-apimetricstime-loss-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricstime-loss-period"></a>`period` | query | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
 
 Returns: an object with `data`.
@@ -693,8 +694,8 @@ Yield trend.
 | <a id="get-apimetricstrend-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricstrend-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricstrend-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
-| <a id="get-apimetricstrend-since"></a>`since` | query | string |  |  | First day or time of the period, as an ISO 8601 date or time in UTC. |
-| <a id="get-apimetricstrend-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as an ISO 8601 date or time in UTC. |
+| <a id="get-apimetricstrend-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
+| <a id="get-apimetricstrend-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricstrend-period"></a>`period` | query | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
 
 Returns: an object with `data`.
@@ -730,6 +731,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="measurement_unit"></a>`measurement_unit` | str or None |  | Unit of the readings. |
 | <a id="n"></a>`n` | int | required | Number of readings that have a number; the statistics cover only these. |
 | <a id="row_count"></a>`row_count` | int | required | Number of readings, also those without a usable number. |
+| <a id="run_rehearsal"></a>`run_rehearsal` | bool or None |  | True for a rehearsal; empty for every other run. |
 | <a id="sequence_id"></a>`sequence_id` | str or None |  | Sequence of the runs; empty for runs without one. |
 | <a id="inputsetcell-station_hostname"></a>`station_hostname` | str or None |  | Name of the station's computer. |
 | <a id="step_path"></a>`step_path` | str or None |  | Path of the step that has the measurement, such as `rail/check`. |
@@ -809,7 +811,8 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="no_sequence"></a>`no_sequence` | bool | `false` | `true` runs without a sequence, also when the project has a `default_sequence`. |
 | <a id="no_test_profile"></a>`no_test_profile` | bool | `false` | `true` runs without a profile, also when the project has a `default_profile`. |
 | <a id="operator_id"></a>`operator_id` | str or None |  | Who runs the test, such as a login name or badge number. |
-| <a id="rehearse"></a>`rehearse` | bool | `false` | `true` asks for all that the phase asks for, but saves the run in `development`. |
+| <a id="rehearse"></a>`rehearse` | bool | `false` | `true` asks for all that the phase asks for, and saves the run as a rehearsal, which does not count. |
+| <a id="relayed"></a>`relayed` | list[str] or None |  | Only for `started_by: agent`: of the values the request sends, those that the user named or said yes to, by their name in the request (a key of `inputs`, or a field such as `uut_serial_number`). |
 | <a id="launchrequest-sequence"></a>`sequence` | str or None |  | Sequence that runs: its file name in `sequences/` without `.yaml`; left out, the project's `default_sequence`. |
 | <a id="launchrequest-site"></a>`site` | str or None |  | Only this site, by its number from 0 or its name. |
 | <a id="started_by"></a>`started_by` | `operator` or `agent` | `operator` | Who starts the run: `operator` for a person, `agent` for an AI agent. |
@@ -852,7 +855,7 @@ See [Launch requests](../runs/launch-requests.md).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="answered_by"></a>`answered_by` | `operator` or `agent` | `operator` | Who chose the answer: `operator`, also when an AI agent passes on a person's answer, or `agent` for an agent's own answer, which is accepted only with mocks. |
+| <a id="answered_by"></a>`answered_by` | `operator` or `agent` or `agent_relayed` | `operator` | Who chose the answer: `operator`, a person; `agent_relayed`, an AI agent that passes on an answer the user named or said yes to; or `agent`, an AI agent that chose it or worked it out, which is accepted only with mocks. |
 | <a id="choice"></a>`choice` | int or None |  | Position of the chosen answer in `choices`, counted from 0. |
 | <a id="confirmed"></a>`confirmed` | bool | `false` | `true` to continue, for a confirm prompt. |
 | <a id="stopped"></a>`stopped` | bool | `false` | `true` stops the run. |

@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from testerkit.config_errors import ConfigError
 from testerkit.execution.limits import derive_limit
 from testerkit.models.capability import (
+    PartBand,
     RangeSpec,
     SpecBand,
     band_matches,
@@ -30,13 +31,13 @@ def _char(*rows: dict) -> PartCharacteristic:
     )
 
 
-def _value(band: SpecBand | None) -> float | str | None:
+def _value(band: PartBand | None) -> float | str | None:
     assert band is not None
-    return band.value
+    return band.nominal
 
 
 def _row(when: dict, value: float = 3.3) -> dict:
-    return {"when": when, "value": value}
+    return {"when": when, "nominal": value}
 
 
 def test_min_max_in_when_error_with_the_replacement() -> None:

@@ -77,14 +77,14 @@ A fixture can hold several units, each in its own [site](../fixtures/sites.md), 
 - **One `--uut-serial` for several sites** is refused.
 - **`--uut-serials` must name every site,** or the start is refused.
 - **If you give none and the phase requires them, you are asked site by site,** before any unit is connected. If a unit then reports a different number, only its site has no run.
-- **The same number for two sites** is accepted. Both units' runs are then saved under one number.
-- **Keep `--uut-serials` out of `addopts`,** pytest's setting for default options. Otherwise the runs are saved without serial numbers, in `production` too, even if you also type them.
+- **The same number for two sites** is refused, since each site tests its own unit.
+- **Keep `--uut-serials` out of `addopts`,** pytest's setting for default options. Otherwise a run started without typed numbers is saved with those, in `production` too. Typed numbers replace them.
 
 ## Identity in results
 
 The browser shows the serial number in the list of runs and has a [list of units](../operator-ui/uuts.md).
 
-The run also saves where the identity came from: `reported` by the unit, `entered` by you, or `config` if only the part file was known.
+The run also saves where the identity came from: `reported` by the unit, `entered` by you, or `config` if only the part file was known. For a number that an AI assistant sent when it started the run, it says [`agent_relayed` or `agent`](../ai-agents/agent-runs.md#values-from-an-assistant).
 
 ## Related pages
 

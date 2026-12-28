@@ -55,7 +55,7 @@ The calculated ends are judged like `low` and `high`, and a failure shows them:
 v_rail = 3.41 V fails limit 3.234 ≤ v_rail ≤ 3.366 V
 ```
 
-**A reading exactly at a calculated end can fail.** The end is a decimal calculation in the computer's number format, which rounds. Here the upper end is 3.3659999999999997, shown as 3.366, so a reading of 3.366 V fails. If a reading at the end must pass, write `low: 3.234` and `high: 3.366`.
+The ends are worked out in decimals, so 3.3 V + 2 % is exactly 3.366 V, and a reading of 3.366 V passes.
 
 With a one-sided [comparator](comparators.md), only the matching end is checked. `{nominal: 3.3, tolerance_pct: 2, comparator: LE}` accepts everything up to the upper end.
 

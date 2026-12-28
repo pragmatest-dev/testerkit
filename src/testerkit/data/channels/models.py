@@ -403,10 +403,15 @@ class ChannelSample(BaseModel):
     ``site`` column."""
 
 
-def waveform_channel_fields(waveform: Waveform) -> dict[str, Any]:
+def waveform_channel_fields(
+    waveform: Waveform, *, observe_key: str | None = None, unit: str | None = None
+) -> dict[str, Any]:
     """A waveform as ``ChannelStore.write`` keywords: its samples, with their timing,
-    unit and attributes. Every writer of a waveform uses this."""
-    return {
+    unit and attributes. Every writer of a waveform uses this.
+
+    ``unit`` is the one given to ``observe`` (of ``observe_key``); a waveform that names
+    another in its attributes is refused."""
+    fields: dict[str, Any] = {
         # A float array, so an empty capture still has a type.
         "value": np.asarray(waveform.Y, dtype=float),
         "sample_interval": waveform.dt,
@@ -414,6 +419,14 @@ def waveform_channel_fields(waveform: Waveform) -> dict[str, Any]:
         "attributes": waveform.attributes or None,
         "unit": waveform.attributes.get("unit"),
     }
+    if unit is not None:
+        if fields["unit"] is not None and unit != fields["unit"]:
+            raise ValueError(
+                f"observe({observe_key!r}, unit={unit!r}): conflicts with the "
+                f"Waveform's attributes['unit']={fields['unit']!r} — pass only one."
+            )
+        fields["unit"] = unit
+    return fields
 
 
 class ChannelTypeError(ValueError):

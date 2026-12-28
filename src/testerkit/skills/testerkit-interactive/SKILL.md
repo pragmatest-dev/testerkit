@@ -94,12 +94,16 @@ edit the wording without code (`testerkit docs show tests/ask-the-operator`).
 A run you start with the `testerkit_run` MCP tool asks its questions of you, the agent
 (any run's open questions show, whoever started it): poll `testerkit_prompts`
 (`action="list"`) between `testerkit_run_status` checks, relay each question to the user,
-and `answer` with what they said (leave `answered_by` at its default; it is recorded as
-the operator's). An answer is an offer: the run takes the first valid one. Send
-`answered_by="agent"` only for an answer you chose yourself: a run accepts it only with
-mock instruments (`agent_answers_allowed` on the question),
-else it ignores it and the question stays open. Give a `required_inputs:` value up front with `testerkit_run`'s
-`inputs`.
+and `answer` with what they said. Every answer says `answered_by`: `"agent_relayed"` for
+one the user named or said yes to, `"agent"` for one you chose or worked out yourself (also
+from a file, a photo or an earlier run). A run accepts an `agent` answer only with mock
+instruments (`agent_answers_allowed` on the question), else it ignores it and the question
+stays open. An answer is an offer: the run takes the first valid one.
+Give a `required_inputs:` value up front with `testerkit_run`'s `inputs`. A start that sends
+`inputs`, a serial number or a part number also sends `relayed`: the names of those the user
+named or said yes to (`["cable", "uut_serial_number"]`), or `[]` if you chose them all.
+TesterKit saves them as `agent_relayed` and the others as `agent`. It can't check what you
+say, so say what happened.
 
 Depth: `testerkit docs show tests/prompts` — the three prompt types, prompts in a
 test or a sequence, judged answers and waiting.
@@ -191,6 +195,10 @@ with testerkit.connect("cell-7", mock=True) as station:
     station.configure("scope", "start_continuous", channel="CH1")  # log a UI-initiated action
     uri = station.observe("dmm.voltage", v, unit="V")   # -> channel:// URI
 ```
+
+The station and its addresses are those a pytest run on this computer uses (a station
+asset with this `hostname` replaces the file's addresses). `testerkit.connect()` without
+a name chooses the station as a run does.
 
 `station.instrument(role, reserve=True, timeout=0)` connects and locks by
 default (`reserve=False` for connect-only); `station.reserve(role)` /

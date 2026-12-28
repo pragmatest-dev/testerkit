@@ -35,6 +35,7 @@ from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_log import _IPC_SCHEMA, read_event_file
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import EVENT_CATALOG_VERSION_KEY, PromptAnswer
+from testerkit.data.read_models import run_detail
 from testerkit.data.retention import KEPT_EVENTS_WAITING, _why_events_kept
 from testerkit.data.run_store import RunStore
 from testerkit.data.schemas import RUN_ROW_SCHEMA
@@ -215,7 +216,9 @@ def test_a_saved_stand_in_source_is_read_as_auto_answer_in_runs() -> None:
         "step_retry": 0,
         "vector_index": 0,
         "vector_retry": 0,
-        "inputs": encode_io_structs({"vin": 5.0}, source_methods={"vin": "operator"}),
+        "inputs": encode_io_structs(
+            {"vin": 5.0, "cable": "14"}, source_methods={"vin": "operator", "cable": "stand_in"}
+        ),
         "outputs": encode_io_structs({"led": "green"}, source_methods={"led": "stand_in"}),
         "measurements": [],
     }
@@ -223,6 +226,11 @@ def test_a_saved_stand_in_source_is_read_as_auto_answer_in_runs() -> None:
     (runs_dir / "test-old-names").mkdir(parents=True, exist_ok=True)
     path = runs_dir / "test-old-names" / f"{run_id}.parquet"
     pq.write_table(pa.Table.from_pylist([row], schema=RUN_ROW_SCHEMA), path)
+    # The read model a server builds from the uploaded file, which is the same bytes.
+    detail = run_detail(path)
+    assert [(o.name, o.source_method) for o in detail.outputs] == [("led", "auto_answer")]
+    read = sorted((i.name, i.source_method) for i in detail.inputs)
+    assert read == [("cable", "auto_answer"), ("vin", "operator")]
     store = RunStore()
     try:
         store.notify_new_run(path)
@@ -232,7 +240,8 @@ def test_a_saved_stand_in_source_is_read_as_auto_answer_in_runs() -> None:
     try:
         sql = "SELECT source_method FROM {} WHERE run_id = '{}'"
         assert client.query(sql.format("outputs", run_id)) == [{"source_method": "auto_answer"}]
-        assert client.query(sql.format("inputs", run_id)) == [{"source_method": "operator"}]
+        found = client.query(sql.format("inputs", run_id))
+        assert sorted(r["source_method"] for r in found) == ["auto_answer", "operator"]
     finally:
         client.close()
         runs_duckdb_manager.release(runs_dir)

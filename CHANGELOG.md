@@ -12,6 +12,53 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** a sequence step that names a method of a `unittest.TestCase` runs it as pytest does, with `setUp`, `tearDown`, `setUpClass`, `tearDownClass` and `addCleanup` ([#322](https://github.com/pragmatest-dev/testerkit/issues/322)). Before, none of them ran, and a step could pass although its `setUp` would have failed. `skipTest`, `@unittest.skip` and `@unittest.expectedFailure` now mean what they mean in pytest. The method gets no pytest fixtures as arguments any more, so one that takes `verify` or `context` is refused before the first step: take it with an autouse fixture, `self.verify = verify`. `timeout_seconds` counts the method alone, not `setUp` and `tearDown`. In an `IsolatedAsyncioTestCase` step, `verify` and `measure` record on the step.
+- **Breaking:** a station asset gives a `resource_name` for every role that has one in the station file, also an identical one such as an alias ([#254](https://github.com/pragmatest-dev/testerkit/issues/254), Y323). Before, a role left out kept the first bench's address without a message, and a run on the second bench could control the first bench's instrument. Now a run and `testerkit station check` stop before any instrument is connected, and `testerkit validate` and the station editor report it. An asset with the same `hostname` as the station file is not affected. Add the missing addresses; `testerkit validate` lists them.
+- A run that starts in a subfolder of the project finds the project's assets ([#254](https://github.com/pragmatest-dev/testerkit/issues/254)). Before, it looked for them only in that subfolder, so a second bench used the first bench's addresses without a message, and `--fixture-serial` took a known fixture for a new one.
+- **Breaking:** `testerkit.connect()` uses the same station and addresses as a test run on that computer. Before, it took the station file's addresses also on a second bench, so a script could control the first bench's instrument. Now the station asset with this computer's `hostname` replaces them, and an asset that leaves out an address stops it, also with `mock=True`. Without a name, it chooses as a run does: the computer's `hostname` before `default_station`, or the only station. Refused now, as in a run: a station that is only a base, a mistake in any station or asset file of the project, and, without a name, a mistake in any profile and files that disagree about this computer. These raise `ConfigError`, also when no station can be chosen. A name with no station file still raises `FileNotFoundError`.
+- **Breaking:** an AI agent's start that sends `inputs`, a serial number or a part number has to say in `relayed` which of them it only passes on from a person (`testerkit_run`, and `POST /api/runs` with `started_by: agent`). `[]` means the agent chose them all. Without it the start is refused ([#250](https://github.com/pragmatest-dev/testerkit/issues/250), Y282).
+- **Breaking:** `testerkit_prompts` needs `answered_by` to answer a prompt: `agent_relayed` for a person's answer that the agent passes on, `agent` for its own. There is no default, and `operator` is refused over MCP ([#250](https://github.com/pragmatest-dev/testerkit/issues/250)).
+- **Breaking:** a saved value says who or what gave it: `operator`, `agent_relayed`, `agent`, `auto_answer`, `code` or `config`. Required inputs were all saved as `operator`; one given by a CI job is now `config`, and an answer an agent passes on is `agent_relayed`. In a run an agent started, `uut_identity_source` is `agent` or `agent_relayed` instead of `entered` for a serial or part number the agent sent, so a filter on `entered` finds fewer runs ([#250](https://github.com/pragmatest-dev/testerkit/issues/250), Y280).
+- A cleanup step that waits for an instrument says which run holds it, and that `reserve:` keeps the instrument until cleanup has ended. Before, it waited without a word while the output stayed on. Messages about an instrument in use also give the run ID of the holder when it is known.
+- **Breaking:** a `limit` on one of the `required_inputs` in `testerkit.yaml` is an error. It was accepted and never checked, so any answer passed. Remove it; to judge an answer, ask for it in a step with `prompt:`.
+- **Breaking:** the results client and `TestHarness.measure` refuse a limit that can't judge a value, as `verify` does ([#85](https://github.com/pragmatest-dev/testerkit/issues/85)): the reading is `errored` and the call raises `ConfigError`. Write `low` or `high` in place of `nominal` alone, or add `comparator="EQ"` or `"NE"`, which take `nominal` only. A client script saves the reading only if it calls `finish()` or `abort()`, so call `abort()` when an error stops it.
+- **Breaking:** `EQ` or `NE` with a `nominal` of NaN is refused, also by `verify` ([#85](https://github.com/pragmatest-dev/testerkit/issues/85)). Give `nominal` a value.
+- **Breaking:** a plain dictionary in `TestHarness(limits=...)` now judges the reading, as one in `config["limits"]` does ([#85](https://github.com/pragmatest-dev/testerkit/issues/85)). Before, it was ignored. A dictionary that isn't a valid limit is an error.
+- **Breaking:** a run, step or vector that ended and was saved without an outcome, as an older results client could, is `done`. A step that never ran or was cut off reads as before. `testerkit show`, `testerkit runs --json`, the Results list, the run page and the HTTP API give `done`, and `--outcome done` finds it. Before, most of them gave no outcome. `testerkit show` gives `running` for a run that hasn't ended. Loading such a file in Python gave `passed` for the run, and for a step or vector without an outcome, also when it hadn't ended; each is now `done` if it ended, and has no outcome if not. The saved files don't change.
+- **Breaking:** STDF exports have other test numbers, bins and flags, so a program that reads them has to be set up again ([#109](https://github.com/pragmatest-dev/testerkit/issues/109), Y304). A test number is now calculated from the step, the reading, its pin and its sweep values, instead of from the position of the step. Numbers, text, true and false from a pytest fixture's `params` and from `pytest_generate_tests` count as sweep values do; any other value doesn't, and the export warns. Failed readings and units are now marked as failed. Bin 1 is only a run that passed; a done, stopped or errored run was in bin 1 and is now in bin 0 as "no pass/fail result". The end time and the git commit are filled in. A value of NaN or infinity from a sweep, a pytest fixture's `params` or `pytest_generate_tests`, and a value or limit too large for STDF, now stop the export. See [STDF](docs/reference/export-formats.md#stdf).
+- **Breaking:** a project's own fixture can have the name of any of TesterKit's, and TesterKit no longer uses it for its own work ([#280](https://github.com/pragmatest-dev/testerkit/issues/280)). Before, one called `context`, `part`, `station_config`, `fixture_config`, `instrument_records` or `mock_instruments` could make every test error, and where it didn't, TesterKit used it too. If you replaced one of these to change what TesterKit does, choose with `--station`, `--fixture`, `--uut-part-number` or `--mock-instruments` instead. A fixture such as `pins` that gets TesterKit's `pins` through a helper function is an error; take it as an argument, `def pins(pins):`.
+- **Breaking:** an instrument that the chosen fixture routes through is a switch, also when its `type` isn't `switch` ([#116](https://github.com/pragmatest-dev/testerkit/issues/116), Y316). A test that takes it waits for other runs' routes, `open_all()` is refused while another run has a route closed, sites can share it as a switch, and a run with several sites first opens the channels that a killed run left closed, as a run with one site already did. Before, this needed `type: switch`. Nothing to change in your files; if a test calls `open_all()` while other runs use the switch, open only your own channels.
+- A test class whose fixture keeps channels of a switch, and one of whose tests takes the whole switch, holds the whole switch from its first test ([#116](https://github.com/pragmatest-dev/testerkit/issues/116)). Before, two such runs could each keep a channel and wait for the whole switch for ever, also with `type: switch`. Other runs may now wait longer.
+- **Breaking:** the check for places that keep and take instruments in opposite orders knows that a whole switch and one of its channels are in each other's way ([#116](https://github.com/pragmatest-dev/testerkit/issues/116)). A class that keeps a channel while a test in it takes the supply, and one that keeps the supply while a test takes the whole switch, are refused in one run, and one of two such runs waits for the other to end. Before, they could wait for each other for ever. Let both take the instruments in the same order.
+- A test that waits for a whole switch no longer keeps its address meanwhile ([#116](https://github.com/pragmatest-dev/testerkit/issues/116)). Before, with a meter and a switch at one address, it and a run that kept a channel and then took the meter could wait for each other for ever.
+- **Breaking:** `testerkit station check` fails a role without a driver when nothing answers `*IDN?` at its address, and exits 1 ([#135](https://github.com/pragmatest-dev/testerkit/issues/135)). Before, an address with nothing there could be called reachable. An instrument on such a role that doesn't answer `*IDN?` at all now fails the check too: give the role a `driver`.
+- With no VISA library, `testerkit discover`, `station check`, `station setup`, `fixture setup` and a run say so and how to get one ([#146](https://github.com/pragmatest-dev/testerkit/issues/146)). A role without a driver uses whichever VISA library is installed, no longer only `pyvisa-py`.
+- The LXI and serial scans give VISA addresses (`TCPIP::<ip>::INSTR`, `ASRL/dev/ttyUSB0::INSTR`), and a serial port's USB adapter is no longer reported as an instrument, so setup doesn't write it ([#147](https://github.com/pragmatest-dev/testerkit/issues/147)). `pip install "testerkit[ni]"` installs the package for the NI scan. The LXI scan lists IPv4 addresses only. Setup asks once about an address that two scans return.
+- **Breaking:** `--protocol` with an unknown name is an error that lists the known ones, with exit code 2, on `discover`, `station setup` and `fixture setup` ([#304](https://github.com/pragmatest-dev/testerkit/issues/304), [#147](https://github.com/pragmatest-dev/testerkit/issues/147)). Before, the command scanned nothing. Correct the name in scripts that pass it.
+- **Breaking:** `channels.live` and `channels.window` give the `value` column as values, not as JSON text ([#136](https://github.com/pragmatest-dev/testerkit/issues/136)): numbers for a numeric channel, as `channels.query` returns them. A list channel gives the list, with its spacing in `sample_interval`, in `live`, `window` and `latest` too. Code that decoded each value with `json.loads` has to stop doing so.
+- **Breaking:** `pins["VOUT"]` now gives the connection at the pin, not the instrument, and `pins.channel()` is gone ([#101](https://github.com/pragmatest-dev/testerkit/issues/101), Y293). Calling a driver method on it is an error that shows the new form:
+
+  ```python
+  # Before
+  pins["VOUT"].measure_dc_voltage(pins.channel("VOUT"))
+
+  # Now
+  vout = pins["VOUT"]
+  vout.instrument.measure_dc_voltage(vout.instrument_channel)
+  ```
+
+  `connections["vout_measure"]` and a loop over `connections` or `context.connections` give the same object, with `instrument` and `instrument_channel`. A name works without listing it in the step. `context.connections` is no longer `None` in a test without connections. TesterKit warns when a driver method with a `channel` argument used another channel than the wired one; before, the reading was saved under the wired channel without a word. An instrument that a test reaches through `pins`, `connections` or a connection its step lists, also one that comes from a characteristic, is now connected and reserved before the test; one that a test looks up with `context.connections["load"]` without listing it is at the lookup. A test that checked `context.connections is not None` before a loop should drop the check: a loop with nothing to visit is an error.
+
+- **Breaking:** taking the `connections` argument now asks for wiring, as taking `pins` does, so a run that started before may not start, or may ask which fixture: where no `--fixture`, profile or `default_fixture` names one, the only fixture that fits is chosen, none that fits is an error, and several are an error or a question ([#101](https://github.com/pragmatest-dev/testerkit/issues/101)). Name the fixture with `--fixture` or `default_fixture`. A test whose `testerkit_connections` gives channels, such as `dmm=["1"]`, needs none.
+
+- **Breaking:** the `connections` argument takes the instruments of all the site's connections, so one that is offline or can't be connected stops the run, also when the test doesn't use it, and one that another run holds is waited for ([#101](https://github.com/pragmatest-dev/testerkit/issues/101)). Connect it, mock it with `mock: true`, or take `context` and use `context.connections`, which takes only those of the step. The same holds for the instruments of a step's characteristics in a test that takes `context`.
+
+- `verify` and `measure` take `connection=`, so a reading outside a loop is saved with its pin, instrument and channel ([#101](https://github.com/pragmatest-dev/testerkit/issues/101), Y295).
+
+- A step or marker that lists `connections` or `characteristics`, with a test that uses none of their connections, now gives a warning; before, the step was errored ([#155](https://github.com/pragmatest-dev/testerkit/issues/155), Y296). A limit that names a characteristic asks for nothing.
+
+- **Breaking:** a fixture in a test file or test class with the name of an instrument of the station is now an error, as in `conftest.py`, also a wrapper such as `def dmm(dmm):`, and `testerkit validate` fails it; before, it replaced the instrument without a word ([#106](https://github.com/pragmatest-dev/testerkit/issues/106), Y302). Give it its own name, such as `def my_dmm(dmm):`.
+
 - **Breaking:** the button that ends a run from a prompt is **Stop run**, and it asks once before it does ([#241](https://github.com/pragmatest-dev/testerkit/issues/241), Y276). Closing the window with Esc leaves the prompt open, as before. "Cancel" is no longer a word for ending a run, and the old names are not kept:
 
   | Old | New |
@@ -52,9 +99,85 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   | `testerkit.data.events` `DialogOpened`, `DialogAnswerOffered`, `DialogResponded`, `DialogAnswer` | `PromptOpened`, `PromptAnswerOffered`, `PromptAnswered`, `PromptAnswer` |
 
   Events saved by 0.7.0 or newer are read under the new names, and the first start after the upgrade rebuilds the events index. Event files are now schema 0.3: an earlier TesterKit that shares the data folder leaves them unread. A saved `input` prompt whose event does not say whether it asked for text or a number (the event of its answer) has no `prompt_type`. Asking for events by an old name, as in `testerkit events --event-type dialog.opened`, is an error that gives the new name.
+- **Breaking:** in a `for v in vectors` loop, a vector that passed a reading and then raised or was stopped is saved with what ended it (`errored`, `failed` or `terminated`), not as `passed` ([#312](https://github.com/pragmatest-dev/testerkit/issues/312)).
+- **Breaking:** a whole number between 2⁵³ and 2⁶³, either sign, among a run's inputs or outputs is given out exactly, not as a rounded decimal number: `9007199254740993` was `9007199254740992.0` ([#343](https://github.com/pragmatest-dev/testerkit/issues/343)). This is so in `StepsQuery`, `testerkit steps` and `show`, the reports, the HTTP API and MCP, also for the values that `include` adds to the values of an input set. Charts, and groups of `parametric` and `histogram` by an input or output, still round it.
 
 ### Fixed
 
+- A time limit ends a test that is inside a `subtests.test()` block. The block recorded it and went on, so the rest of the test ran with no limit.
+- A run that records a whole number outside the signed 64-bit range, such as a register value of `0xFFFFFFFFFFFFFFFF`, is no longer missing from all results ([#343](https://github.com/pragmatest-dev/testerkit/issues/343), Y342). The run file has its digits in `value_text`, and the HTTP API, the CLI, MCP and the JSON, HDF5 and TDMS exports give it as text.
+- A numpy number or bool, such as a sweep value from `numpy.arange`, is saved as that number, not as text such as `np.int64(1)`. A sweep over numpy integers or `float32` values starts a new history once, because older runs hold that text ([#109](https://github.com/pragmatest-dev/testerkit/issues/109)).
+- A stop during a `unittest.TestCase` in a run without a sequence now runs `tearDown` and the `addCleanup` functions; before, both were skipped and an output could stay on ([#105](https://github.com/pragmatest-dev/testerkit/issues/105)).
+- A closed terminal (SIGHUP) now interrupts a script that uses `connect()`, so its `finally` runs as after `kill`; before, the script ended at once ([#105](https://github.com/pragmatest-dev/testerkit/issues/105)). A repeated SIGHUP, or one that comes while a `finally` runs after Ctrl-C, `kill` or `input()` finding its input ended, doesn't cut it short; a `finally` reached normally or after another error is still cut. At an interactive Python prompt a closed terminal ends the process as before.
+- Reading a channel no longer fails now and then with `connection has an unfinished result`, which also left samples out of live views until their file was complete. When the programs of two or more sessions died, the sessions are ended again.
+- `station.observe` on a `connect()` station saves a `Waveform`, as `observe` does in a test; before, it raised `ValueError` ([#269](https://github.com/pragmatest-dev/testerkit/issues/269)).
+- For contributors: a part that one of our own tests makes active no longer stays active after its pytest session ([#302](https://github.com/pragmatest-dev/testerkit/issues/302)).
+- For contributors: a test that sends stop signals to its own process waits until the site runs, so it no longer kills the test worker on a busy computer ([#297](https://github.com/pragmatest-dev/testerkit/issues/297)).
+- For contributors: the notes and comments no longer describe `TESTERKIT_SKIP_DAEMON_NOTIFY`, which nothing reads ([#173](https://github.com/pragmatest-dev/testerkit/issues/173)).
+- JSON, HDF5 and TDMS exports give each step its own outcome and end time. A test class or a called sequence gave them to its last step, which could say `failed` although it passed, and a run saved before still exports those wrong values. A swept test or class had the outcome of its last vector only, so it could say `passed` after a failed one. HDF5 and TDMS no longer stop at a step without an outcome ([#318](https://github.com/pragmatest-dev/testerkit/issues/318)).
+- **Breaking:** the start time in an MDF4 file is that of the run, not of the export, and `testerkit export` no longer replaces a file in a read-only folder. A run without a station exports to STDF, TDMS and HDF5; before, the export ended in a traceback. TDMS also holds text conditions and outputs, as text channels. An MDF4 file now holds the serial number, part number, run ID, start time and outcome. An export that fails says why in one line, writes no file and leaves an earlier file of the same name as it was. A retried test, and a test without its own sweep in a swept class, still don't export to HDF5, and MDF4 still keeps only their last reading ([#119](https://github.com/pragmatest-dev/testerkit/issues/119)).
+- The Overview of a run counts passed, failed, errored and not run steps separately, and its pass rate counts only passed and failed steps. A retried step counts once, by its last attempt, there, in `testerkit show` and on the Results screen, and `show` says `running` for a step that has not ended ([#129](https://github.com/pragmatest-dev/testerkit/issues/129)).
+- The vectors of a stopped sweep that never ran are listed, with their values and the reason, by `testerkit show`, the run page and the HTML and PDF reports ([#128](https://github.com/pragmatest-dev/testerkit/issues/128)).
+- A run's saved configuration lists only the mock option that was given, `--mock-instruments` or `--no-mock-instruments` ([#293](https://github.com/pragmatest-dev/testerkit/issues/293)).
+- Commands say what is wrong and what to do: `testerkit data prune` outside a project is refused in one line, `testerkit serve` says that its port is in use before it starts and names `--port`, `testerkit asset cal` names the changed file and says to commit it when git tracks it, and the notice about one run that is not shown says "it", not "they" ([#171](https://github.com/pragmatest-dev/testerkit/issues/171)).
+- **Breaking:** `testerkit serve --port` refuses a port above 65535. The server started on another port than the one it printed: 70000 became 4464 ([#171](https://github.com/pragmatest-dev/testerkit/issues/171)).
+- **Breaking:** `--since` and `--until` of `testerkit metrics` count runs by when they started, as `testerkit runs` does, so the same command can count other runs than before ([#132](https://github.com/pragmatest-dev/testerkit/issues/132)). A time or `4h` counts from that moment, and a `--since` date from midnight at its start on this computer (UTC with `--utc`); before, only whole days were compared, on a date turned into UTC first. An `--until` date still includes its day; `testerkit runs` still leaves that day out. A week or month that begins before `--since` shows the runs inside the window; it was left out. In HTTP, MCP and Python a date is still the station's day, itself included, and a date with a time now counts from that time, not from whole days.
+- **Breaking:** the HTML and PDF report shows each measurement's unit, conditions, retry and limit, colours each outcome as the run page does, lists every step with its outcome, and says `not connected` for an instrument that no test connected. The `Low` and `High` columns are one `Limit` column, and a limit that nothing checked says `(not judged)`. A template of your own that reads `data.step_notes` now gets every step, not only those with a message or outputs. A step's name there has its section and retry behind it, such as `power_on [setup]` or `test_x, retry 1`, and its outcome is `never_ran` or `running`, not empty. In the report, the operator UI and the timeline, `done` is grey, because nothing was judged; it was green like `passed`. Skipped, waiting and never run have a grey outline ([#143](https://github.com/pragmatest-dev/testerkit/issues/143)).
+- `testerkit metrics pareto` and the **Pareto** tab say why nothing is ranked when what failed has no part number (by part) or no step path (by step), and name another grouping. They said only that nothing was found ([#131](https://github.com/pragmatest-dev/testerkit/issues/131)).
+- **Connected (s)** on the **Assets** tab counts each connection once; it showed about twice the real time. **Since** and **Until** on that tab are days of the computer that runs `testerkit serve`, not UTC days, and **Until** counts up to the end of that day: later connections are left out, and one still open is counted up to then ([#278](https://github.com/pragmatest-dev/testerkit/issues/278)).
+- On the Metrics screen, **Refresh** and a run that ends read the open tab again, one load at a time ([#279](https://github.com/pragmatest-dev/testerkit/issues/279)).
+- A profile that doesn't load is reported once, for its own file. Sequences and other profiles are still checked against the profiles that load ([#305](https://github.com/pragmatest-dev/testerkit/issues/305)).
+- **Breaking:** `testerkit validate` reports what stopped or troubled a run while it said OK: a sweep outside the bands of a part's characteristic, a `characteristic` the part doesn't have, a `callable` function that doesn't exist and a sequence param nothing uses (a warning). Add a band that covers the value or change the sweep, write one of the part's characteristics, and write the name of a function the module has. A run now stops before the first test on a sweep outside the bands, where it errored the step. A save of a sequence over HTTP or MCP names a test that doesn't exist ([#153](https://github.com/pragmatest-dev/testerkit/issues/153)).
+- **Breaking:** a fixture connection on another `net` than its pin's, and a characteristic on a pin that is not under `pins`, are refused by `testerkit validate` and before a run. Write the pin's `net` in the connection, or correct the pin in the part; list every pin of a characteristic under `pins` ([#115](https://github.com/pragmatest-dev/testerkit/issues/115)).
+- **Breaking:** a `testerkit.yaml` inside `stations/`, `parts/` or another kind folder is no longer read as the project file: it is an error. Rename the file ([#260](https://github.com/pragmatest-dev/testerkit/issues/260)).
+- **Breaking:** one serial for two sites is refused before the start; give each site its own. Serials in pytest's `addopts` are saved with each site's run instead of an empty serial, so take made-up serials out of `addopts` ([#117](https://github.com/pragmatest-dev/testerkit/issues/117)).
+- A repaired event file that `testerkit forward` reads while it is still being copied back keeps its place in the list of files to send, so its events are no longer lost. `forward` now clears such a file only on a pass after the one that first read the repair, so `--once` takes two runs ([#214](https://github.com/pragmatest-dev/testerkit/issues/214)).
+- A damaged event file is no longer called "still being written" when another program has the process number of the one that wrote it ([#215](https://github.com/pragmatest-dev/testerkit/issues/215)).
+- A damaged event file whose name ends in a long number no longer stops `testerkit forward` and `testerkit data prune` ([#216](https://github.com/pragmatest-dev/testerkit/issues/216)).
+- An event file damaged so that reading it asks for too much memory now gives the events service the events before the damage ([#217](https://github.com/pragmatest-dev/testerkit/issues/217)).
+- `testerkit daemon stop` no longer leaves a new events service running. The runs service stops first, and it never starts the events service ([#299](https://github.com/pragmatest-dev/testerkit/issues/299)).
+- `testerkit daemon status`, `stop` and `restart` include the files service ([#270](https://github.com/pragmatest-dev/testerkit/issues/270)).
+- `last_n` (`testerkit channels --last-n`, HTTP and MCP too) gives the newest samples when a group of samples shares one time, and as many as asked for when that many exist ([#277](https://github.com/pragmatest-dev/testerkit/issues/277)).
+- With `max_hz`, `channels.live` and `channels.window` also deliver the last samples of a recording ([#136](https://github.com/pragmatest-dev/testerkit/issues/136)).
+- **Breaking:** with `files.backend` elsewhere, a second file of the same name gets `_2` and no longer replaces the first; no empty folders are left under `files/` ([#193](https://github.com/pragmatest-dev/testerkit/issues/193)).
+- `pytest` uses the `channels:` settings of `testerkit.yaml` ([#266](https://github.com/pragmatest-dev/testerkit/issues/266)).
+- A running run's measurements show their inputs and outputs, as after the run. A step that a crash cut off now also keeps in the saved results what it had recorded ([#210](https://github.com/pragmatest-dev/testerkit/issues/210)).
+- The table on a channel's page follows new samples ([#209](https://github.com/pragmatest-dev/testerkit/issues/209)).
+- `observe(..., level="run")` saves the value on the run, as `context.observe` does; it ended in a `TypeError`. `testerkit show` lists the inputs and outputs saved on the run ([#169](https://github.com/pragmatest-dev/testerkit/issues/169)).
+- **Breaking:** a limit given to `measure` no longer makes its test `passed`: the step and the run are `done`, as nothing was judged. `testerkit show` marks such a limit `(not judged)`. A run counts as good in yield only when it `passed`, so the yield of tests that only use `measure` can drop; use `verify` to judge a reading ([#112](https://github.com/pragmatest-dev/testerkit/issues/112)).
+- `files.write` and `files.stream` in a `connect` block save in its session. They stopped with `No active session_id.` unless `session_id=` was given ([#281](https://github.com/pragmatest-dev/testerkit/issues/281)).
+- **Breaking:** test harness: the last try of a retried vector counts for the step and the run. A reading outside its limit left them `failed` also when the retry passed. Every `run_vector` block counts, so repeat a vector with `run_with_retry`; Ctrl-C and `SystemExit` in a block leave it `terminated` ([#283](https://github.com/pragmatest-dev/testerkit/issues/283)).
+- Results client: an exception that leaves a step or vector is saved on it, a failed `assert` as `failed` and any other as `errored`, with its text, and Ctrl-C or `SystemExit` as `terminated`, as in a `connect` block. The run was saved as `passed` if the script caught the error and called `finish()` ([#108](https://github.com/pragmatest-dev/testerkit/issues/108)).
+- Results client: a finished run, and a step, in which nothing was judged is `done`. A run without an outcome was listed as `RUNNING` for good; `testerkit runs` now lists such a saved run as `done` ([#282](https://github.com/pragmatest-dev/testerkit/issues/282)).
+- **Breaking:** the Events page reads **Since** in the browser's time zone, not as UTC; add `Z` to mean UTC, also in a saved address. The page lists the newest first, with milliseconds, and has a session filter; with a role filter it, HTTP and MCP return the newest matches. Session names and channel charts use the browser's time zone, the Tests page counts the steps of a sequence for their test, and the empty Assets tab says what to do ([#170](https://github.com/pragmatest-dev/testerkit/issues/170)).
+- **Breaking:** **UUT History** lists the runs with the same serial number and part number, no longer those of another part number; a run without a part number lists those without one. To see every run of a serial number, use `testerkit runs --uut-serial-number <serial>`, which lists 20 unless you set `--limit`. The tab lists the newest 100 and says when there are more ([#272](https://github.com/pragmatest-dev/testerkit/issues/272)).
+- `testerkit setup show` lists the tools the MCP server registers, and the server's instructions name only files TesterKit reads (no `config.yaml`, no `_mock`). `testerkit_open`, `testerkit open` and `GET /api/open` give the address of the `testerkit serve` that serves the project (`GET /api/open` gives the address of its own request); `testerkit_open` takes `project` and `testerkit open` takes `--project` ([#166](https://github.com/pragmatest-dev/testerkit/issues/166)).
+- **Breaking:** `testerkit_open`, `testerkit open` and `GET /api/open` answer "not found" for a part, station, fixture or run that the project does not have. They gave an address for any name. Give the name of a file without `.yaml`, or the id of a stored run, and the project's folder as `project` or `--project` when it is not the working folder ([#166](https://github.com/pragmatest-dev/testerkit/issues/166)).
+- **Breaking:** the launch page keeps **Start Test** off while a required input that the run's phase requires is empty, or a value is wrong. A blank one started the run, which asked for it. Type the value in the form. Each required input is marked **required** or **optional** with its unit, and a number that is not one, such as `1,5`, is named under its field. A launch refused before its run opens shows the reason at the top of the live page ([#164](https://github.com/pragmatest-dev/testerkit/issues/164)).
+- A prompt that can't be asked, because `CI` is set, its name or its auto answer is wrong, or there is no terminal, shows the message and the line of the test, without TesterKit's own source code ([#303](https://github.com/pragmatest-dev/testerkit/issues/303)).
+- The message for an unquoted `off`, `on`, `yes` or `no` in a prompt's `choices` says that YAML reads the word as true or false and to put it in quotes ([#93](https://github.com/pragmatest-dev/testerkit/issues/93)).
+- The message for a `required_inputs` key `part` names `--uut-part-number`. It named `--part`, which is refused ([#308](https://github.com/pragmatest-dev/testerkit/issues/308)).
+- **Breaking:** a `required_inputs` entry of `prompt_type: choice` refuses a value outside its `choices` from a flag, variable or launch request, before the run opens. Any text was saved. Give one of the choices, written the same way, or add the value to `choices` ([#178](https://github.com/pragmatest-dev/testerkit/issues/178)).
+- **Breaking:** a sequence step whose `test:` names a test class is refused before the first step, and by `testerkit validate`. It ran none of the class's tests and passed. Name one test: `file.py::Class::test_name`. A test of a nested class cannot be named; move the class to the top level. An `action:` may still name a class ([#252](https://github.com/pragmatest-dev/testerkit/issues/252)).
+- **Breaking:** a failing `unittest.TestCase` test is saved as `failed`, or `errored` for another error, with its message, and a `skipTest` as `skipped`. They were saved as `done`, so yields and results change ([#251](https://github.com/pragmatest-dev/testerkit/issues/251)).
+- **Breaking:** saved values and verdicts change where a sequence step sets a swept name in its own `params:`: the step saves, and its limits are judged at, the value its test got. It saved the value of the sweep. A step that also sweeps that name saves each of its vectors; it saved none. `testerkit validate` checks bands the same way ([#253](https://github.com/pragmatest-dev/testerkit/issues/253)).
+- **Breaking:** in a sequence, `-k` picks other steps: it finds a step by the name of its test as well as by its own name, so `-k name` can run, and `-k "not name"` leave out, more than before. A choice that leaves no step says which steps the sequence has, and names `--no-sequence` for a test the sequence does not run ([#157](https://github.com/pragmatest-dev/testerkit/issues/157)).
+- `pytest --lf` in a sequence runs the failed vectors of a step with a sweep. It left such a step out ([#292](https://github.com/pragmatest-dev/testerkit/issues/292)).
+- **Breaking:** `testerkit show` and queries report a test or vector that `skip`, `skipif` or a fixture skips as `skipped`, with its reason, and vectors whose setup errors, and expected failures that are not run, as `errored` or `skipped`. They reported all of these as never run, with no outcome. A session in which `skip` or `skipif` leaves out every test still saves no run ([#141](https://github.com/pragmatest-dev/testerkit/issues/141)).
+- An unknown key in `retry:` or another entry at the top of a sequence, or in a profile, names the nearest key and lists the keys that are allowed there, as in a step ([#296](https://github.com/pragmatest-dev/testerkit/issues/296)).
+- **Breaking:** a number written with an exponent in a YAML file, such as `1e6` or `2.5e1`, is read as a number. It was text, so a `when:` condition written that way never matched and its band was not used ([#95](https://github.com/pragmatest-dev/testerkit/issues/95)). The same holds in `params`, `sweeps` and the answers of prompts. A value that is meant as text and looks like such a number, such as a part number `1E5`, needs quotes.
+- **Breaking:** a test argument or sweep called `limit_low`, `limit_high`, `guardband_pct`, `guardband_abs`, `comparator` or `char_id` is a condition like any other. It replaced the field of a limit taken from the part, so a value far outside the part's limit could pass, or it ended the test with a `TypeError` ([#94](https://github.com/pragmatest-dev/testerkit/issues/94)).
+- **Breaking:** a limit that cannot judge anything is an error, where it was accepted and every value passed or failed: a number as `nominal` alone without `comparator: EQ` or `NE`, `EQ` or `NE` without a `nominal`, also in a prompt's `limit:` and on a part band with only `low` and `high`, a number as the right answer of a text or choice prompt, and, in a `verify` call, an empty limit or one with only a unit or a `characteristic`. Files and markers are checked when they load and by `testerkit validate`; a limit in the call, or returned by a `callable:`, when the line runs. So is a tolerance without a `nominal` or a `characteristic`, also without a part and in a band under `low` or `high`, and a limit passed to `TestHarness.measure`. A sequence, profile or marker that wrote `{nominal: 3.3}` to mean "exactly 3.3" adds `comparator: EQ` ([#85](https://github.com/pragmatest-dev/testerkit/issues/85)).
+- A limit with `comparator: LE`, `LT`, `GE` or `GT` beside `bands:` and no end of its own says to put the comparator into each band. It advised writing the end beside the bands ([#177](https://github.com/pragmatest-dev/testerkit/issues/177)).
+- **Breaking:** a limit field that would have no effect is refused when the file is loaded, and by `testerkit validate`: `low`, `high`, `nominal`, a tolerance, `characteristic` or `comparator` beside `callable`, where the function was never called or the field was ignored, and `low`, `high`, a tolerance or a guardband beside `comparator: EQ` or `NE`, also in a `verify` call. A band under an entry with `characteristic` can no longer name a `callable` ([#264](https://github.com/pragmatest-dev/testerkit/issues/264)).
+- **Breaking:** a band takes every field that it leaves out from the values beside `bands:`. A band with only `high` lost `low`, also when that end followed from a nominal and a tolerance or from the part, and a guardband beside `bands:` was not applied in a band. A band that names its own `characteristic` takes the missing end from that one, and without a loaded part a band that needs the part's end judges nothing. A band whose inherited end crosses its own, or that an inherited guardband leaves empty, is refused at load. Bands of part files are unchanged ([#90](https://github.com/pragmatest-dev/testerkit/issues/90)).
+- **Breaking:** when a reading and its limit differ only in the prefix, such as V and mV, the limit is converted to the reading's unit, where the bare numbers were compared: 0.06 V passed a limit of 50 mV. A `unit=` that differs from the unit of the limit in the same call is converted too, and no longer raises `ValueError` without saving the reading. Two units that don't convert, such as V and A, are saved and end the step as an error, as does a reading without a unit under limits that state two different ones, the part's unit among them. This also holds for another reading in the same test: in a test of `rail` (V), marked with `testerkit_characteristics`, `v_ripple` under a limit in mV needs `unit=`. A limit with its own numbers beside `characteristic` and no unit is in the characteristic's unit, and `TestHarness.measure` follows the same rules ([#88](https://github.com/pragmatest-dev/testerkit/issues/88), [#99](https://github.com/pragmatest-dev/testerkit/issues/99)).
+- **Breaking:** a unit of a part band, of its `accuracy`, and beside `tolerance_abs` or `guardband_abs` on a limit from the part is converted to the unit of the characteristic. It was ignored, so a 50 mV tolerance allowed 50 V. A characteristic without a unit takes the one of its band. A unit that doesn't convert is refused, by `testerkit validate` too. A reading without a unit under a tolerance or guardband in mV, on a part in V, is now an error: write `unit=` in the call ([#91](https://github.com/pragmatest-dev/testerkit/issues/91)).
+- **Breaking:** an unknown unit in a call with a limit, or in a limit returned by a function, saves the reading and ends the step as an error, where it gave a warning or nothing. `measure` and `verify` treat units alike ([#265](https://github.com/pragmatest-dev/testerkit/issues/265)).
+- **Breaking:** a `unit` that has no effect is refused: beside `callable`, and beside `characteristic` alone or with only `tolerance_pct` ([#264](https://github.com/pragmatest-dev/testerkit/issues/264)).
+- A guardband and the ends of a tolerance are worked out in decimals, so 3.3 ±0.05 ends at 3.35 and 3.3 less 0.1 is 3.2.
+- **Breaking:** pasting rows of a datasheet into the part editor refuses a column heading with another unit, such as `Min mV`, and two columns for the same value, where the numbers were taken as they stood.
+- The pages on comparators and measurements say that `9.91E37`, which many instruments send for "no valid reading", is judged like any number, so a limit needs a `high` where that would be wrong ([#97](https://github.com/pragmatest-dev/testerkit/issues/97)).
 - **Breaking:** `testerkit validate`, MCP, HTTP and the editors' check lay each profile over its sequence, so they fail a profile that they passed and that stops a run: a sweep or param the test does not have, or of another type, a `{param:}` nobody declares, `requires:` of a later or unknown step, a band gap under the profile's sweep, a `fixture:`, `stations:` or `test_phase:` that does not exist, and, without a sequence, a `steps:` key that matches no test or two, or a sweep of an unknown name. Tests are read, not run. A mistake of the sequence is reported once, at the sequence, and its profiles say `not counted: the sequence has a problem`. Each profile shows its own numbers of vectors. A band gap that a profile's `sweeps:` or `params:` makes is reported, by the run too, at the profile's file and `steps.<step>.sweeps` or `.params`. A profile that does not load gives one line ([#153](https://github.com/pragmatest-dev/testerkit/issues/153)). Where the project's pytest settings leave a key uncertain, and where the profile's phase does not run with its mocks or auto-confirm, the answer is a note.
 - **Breaking:** a profile's `roles:` for a step changes the step's `roles:` name by name, as `limits:` does, and `name: null` removes one. It replaced the whole map, so a step that swapped two instruments could end with both names on one. A profile that relied on that to drop the step's other names writes `name: null` for each, and `roles: {}` now changes nothing ([#102](https://github.com/pragmatest-dev/testerkit/issues/102)).
 - **Breaking:** `testerkit validate` fails two things that stop a run and that it passed: a `default_profile` that has no file in `profiles/`, and a name under `connections:` that no fixture has. It warns of a role under a step's `roles:` that the test doesn't take and that no Python file of the project writes.
@@ -70,10 +193,23 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `MeasurementsQuery.parametric` no longer fails when `group_by` names a column that is empty for a row, such as `sequence_id` for a run without a sequence: such rows are grouped under `""`.
 - The message for sweep lists of different length that change together names the two, gives their numbers of values and says how to fix it. The message for a name swept in two items of `sweeps:` uses the same words.
 - **Breaking:** a limit with a value that can never be right is refused when it is loaded: `low` above `high`, a negative `tolerance_pct` or `tolerance_abs`, both tolerances together (the second was ignored), `guardband_pct` below 0 (it widened the limit), and `guardband_pct` above 100 on a two-sided window. This covers markers, sequences, profiles, bands and `{param:}` values ([#86](https://github.com/pragmatest-dev/testerkit/issues/86)).
+- **Breaking:** a band in a part file takes `low`, `high`, `nominal` and `typical`, from the
+  datasheet's columns of those names. `value` and `range` are refused in them, and `qualifier`
+  anywhere in a part file. For `value`, write `nominal` if it was a target, and `high` or `low`
+  if it was a maximum or a minimum; for `range`, `low` and `high`. Also refused: `low` / `high`
+  with `accuracy`, a `nominal` outside its own `low` / `high`, and `accuracy` without a numeric
+  `nominal`. `LE`, `LT`, `GE`, `GT`, `EQ` or `NE` on a band with only `nominal` is an error. **Verdicts change:** `nominal` or `typical` alone no longer judges. Before, a
+  limit that only named such a characteristic passed just the exact `value`, and a band with only a
+  `range` passed every reading; both are now recorded unjudged, or stop the test in a phase that
+  requires limits. `derive_limit` and `context.get_limit` return `None` for such a band.
+  Instrument files are unchanged. See [Upgrade TesterKit](docs/deployment/upgrades.md)
+  ([#89](https://github.com/pragmatest-dev/testerkit/issues/89)).
 - `name: null` under `limits:` records the value without judging it also when no other limit has that name: on a step, at the top of a sequence, in a profile over a step's own limit, and when only the part's characteristic has the name. The row carries no limit from the part either. `testerkit_limits(name=None)` on a test works in a sequence and in `testerkit validate`. The "has no limit" warning also suggests a name written as `null` ([#255](https://github.com/pragmatest-dev/testerkit/issues/255)).
 
 ### Added
 
+- `guardband_abs`, a margin as an amount in the limit's unit, which comes off each end. It goes wherever `guardband_pct` goes; both on one limit are refused. `derive_limit` and `PartContext.get_limit` take it too ([#87](https://github.com/pragmatest-dev/testerkit/issues/87)).
+- A warning when a limit that a sequence or profile states on a step was never asked for by `verify`, such as `v_rial` for `v_rail`. It names the limit and what the step measured, and changes no outcome ([#98](https://github.com/pragmatest-dev/testerkit/issues/98)).
 - Every key, option, parameter, field and value has a description. The reference pages, `--help` (also for arguments), the MCP tools, `/api/docs` and the schemas from `testerkit schema export` show it ([#298](https://github.com/pragmatest-dev/testerkit/issues/298)).
 - `testerkit docs show`, MCP `testerkit_project(action="read", path="docs:<page>")` and the `/docs` pages of the operator UI accept the old address of a page that has moved and show the new page.
 - The operator UI opens a sequence. `/sequences/{id}/edit` shows every step with a line for each measurement, its limits and its number of vectors, and sets each step's and the whole sequence's properties (needs, on fail, on error, retry, timeout, connections or roles, skip, description), with undo and **Save** as in the part editor. A **Params** tab has a line for each argument of a step's test or called sequence, with its default, and edits the sequence's own params; a list typed as `[1, 2]` is sent as one value, a number with a leading zero such as `007` as text, and a field offers the sequence's params and the answers of earlier prompts. A prompt has a **Prompt** tab for its text, kind of answer, choices and what is right. A **Sweep** tab, on a step and on the whole sequence, adds, orders and removes loops, changes names together or separately, and gives values as a list, a linear or log range or a repeated value, with the values and the number of vectors shown. Limits are typed in the list (with paste from a spreadsheet as one undo step) or on a **Limits** tab, from the part, as low and high, as a nominal with a tolerance, or as record only; an unknown measurement name gets a note with a near one. Steps are added from the project's tests, functions and sequences, or as a prompt; moved by dragging or with arrows; renamed, given another test, duplicated, skipped and deleted. A rename or delete follows through to `requires:`, `{output:}`, `auto_answers:` and the `steps:` of profiles. A row of the sequence list opens it, and **New** makes one.
@@ -147,6 +283,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- The operator UI's sidebar folds away in a window 1180 pixels wide or narrower, and the menu button at the top left opens it. On a narrow window the run page has a short summary and tight rows, and its **Steps** tab leaves out the columns that do not fit. On a phone its **Measurements** tab is a list with one line for each value, which shows the value's place between its limits. Documentation pages no longer run off a phone's screen.
+- **Breaking:** `guardband_pct` on a limit with one end is applied without a `comparator` too. Until now it was ignored there, without a message, so a unit near such a limit can now fail ([#87](https://github.com/pragmatest-dev/testerkit/issues/87)).
+- **Breaking:** a `limit=` in a `verify` call is a default. A limit for the same measurement at the top of a sequence, on a step or in a profile now applies over it, and `null` there records the reading without judging it. Before, the limit in the call applied over every file, so a run can now fail where it passed, or pass where it failed. To keep the numbers of the call, take the limit out of the file. The sequence editor lets you type over a limit set in the call ([#99](https://github.com/pragmatest-dev/testerkit/issues/99)).
 - A run that waits for an answer without a terminal prints the whole command that answers it, for example `testerkit dialogs answer <id> --confirm`.
 - The operator UI no longer runs a project's test files to check an edit: it reads them. `testerkit validate` still imports them.
 - The operator UI no longer imports a project's driver files to check a station: it reads them. A driver from an installed package is not checked there. `testerkit validate` still imports them.
@@ -209,9 +348,14 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   retest, diagnosis and the run page treat each run with no serial as a unit of its own.
 - Metrics filter by test profile: a Profile filter on `/metrics`, `--profile-id` on `testerkit metrics`,
   `profile_id` on `/api/metrics/*` and `testerkit_metrics`, and `profile=` on the query methods.
-- STDF export writes `MODE_COD` `D` for a `development` run (was always `P`).
+- STDF export writes `MODE_COD` `D` for a `development` run and for a rehearsal (was always `P`).
 - `--rehearse` (and `rehearse` on the launch request, MCP `testerkit_run` and the launch page) holds
-  a run to its phase's rules and records it as `development`.
+  a run to its phase's rules and saves it in that phase with `run_rehearsal: true`
+  ([#313](https://github.com/pragmatest-dev/testerkit/issues/313), Y292). A run counts only when it
+  is neither a rehearsal nor in `development`: metrics leave rehearsals out, also under a phase
+  filter. Programs that read Parquet, exports or Grafana queries themselves must check `run_rehearsal`
+  (`run_rehearsal IS NOT TRUE`). The failure history of a rehearsal's reading compares it with the
+  runs that count. Lists of runs show `Rehearsal of <phase>`.
 - The results client records `development` when no phase is passed, and warns on a phase name that
   `testerkit.yaml` does not declare.
 - `testerkit runs` and `testerkit show` print each run's phase. `required_inputs:` are asked after the
@@ -300,7 +444,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - A limit written in test code no longer needs a `unit`: `limit={"low": 0, "high": 2}` and
   `Limit(low=0, high=2)` work, and take the `unit=` of the `verify` call when it has one.
 - `verify` and `measure` warn about a unit TesterKit does not know, such as a typo. The reading is
-  still judged and recorded with the unit as written.
+  recorded with the unit as written.
 
 ### Fixed
 
@@ -323,8 +467,6 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `testerkit data prune` says how many event date folders older than the cutoff it kept, why, and which file keeps each, and when waiting will not help. It said only `Nothing to prune.` while every folder with events `testerkit forward` had not sent stayed on disk.
 - An instrument is never refused because of a guess about its driver. TesterKit wraps drivers from any library, and one whose `query` isn't SCPI, whose `manufacturer`, `model` or `serial` is something other than an identity, or that raises its library's own error when asked, now runs on the station file, with a warning when a declared model or serial number could not be checked. Before, some of these ended the run with a traceback, and an unusual or incomplete answer could count as a wrong instrument. A clear difference still stops the run in every phase: the driver gives a manufacturer and a model, or `*IDN?` answers with the four standard fields. Any other answer can confirm what the station file declares but never stops the run. A serial number of `0` means "none" (IEEE 488.2). When the serial number came from the station file, the run records it and says so (`identity_source: config`).
 - A driver whose `disconnect()` or `close()` raises its library's own error (a VISA error) no longer stops the other instruments from being disconnected or leaves the run unfinished. The failure is a warning naming the role. `testerkit station check` and `fixture check` print such an error on its role's line instead of ending in a traceback.
-- Security: a file address with `..` in it (`GET /api/files`, `GET /api/runs/{run_id}/ref`), or a path in an older `_ref/` reference, could read a file outside TesterKit's data folder, and `GET /api/read` could read from a folder beside the project whose name starts with the project's. Such an address now reads as not found (`/api/read`: refused).
-- Security: `GET /api/read`, `GET /api/validate`, `POST /api/save` and `POST /api/new` work only on the project the server was started in. `project` can be left out, and naming another folder is refused (422); before, any folder on the machine could be named. MCP still takes `project`. A definition saved with a path in its id (`../x`) is refused too. `testerkit serve` listens only on this machine unless you give `--host`, whose help now says what that opens up.
 - Stopping a station that a web page's server started no longer fails before its event log and stores are closed (`was created in a different Context`).
 - A step's `timeout_seconds` does not count while a debugger is attached (VS Code, PyCharm, `breakpoint()`). Pausing longer than the limit used to hang the run on Continue, and its cleanup never ran. A step that really hangs under a debugger needs a Stop.
 - "View Waveform" on a run's results opens the plot. It failed for every stored `Waveform` and `XYData`. A waveform kept in a channel is plotted too; it had only a download link.
@@ -455,12 +597,32 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - The instructions the MCP server gives an agent show their part and station examples again, also in an installed copy. They said "example file not found".
 - Recording a measurement name twice in one vector no longer advises `allow_repeat=True`, which `measure` and `verify` do not take. It names the `vectors` fixture, separate names and `stream`.
 - `testerkit validate` counts a step's vectors pass by pass, as the run does, when its sweep uses a param that the sequence loops over or that a calling sequence passes, and reports a value that is wrong only in a later pass ([#92](https://github.com/pragmatest-dev/testerkit/issues/92)).
+- A failing test method of a class that has a retry no longer crashes a sequence run with an internal error, which also skipped the cleanup steps and left outputs on. It is retried like a test function ([#312](https://github.com/pragmatest-dev/testerkit/issues/312)).
+- In a sequence, `q` at the debugger's prompt (`breakpoint()` or `--pdb`) ends the step, later steps don't start, the cleanup steps run and the run is saved as terminated. It ended the run at once and left outputs on ([#103](https://github.com/pragmatest-dev/testerkit/issues/103), Y299).
+- With `pytest --pdb`, no test is retried in that run, and the run says so when a step has a retry. A step with a retry stopped the run with `--reruns incompatible with --pdb`, without cleanup, so outputs stayed on. A `verify` typed at the prompt is saved with the step being debugged, not as a step of its own. In a sequence, an error between two steps, as from a broken hook in `conftest.py`, no longer skips the cleanup steps ([#104](https://github.com/pragmatest-dev/testerkit/issues/104), Y300).
+- A skipped vector makes `context.changed` forget the change, as an error does, so the next vector sets the value again. The next vectors could be measured at the old setting and saved with the new one ([#107](https://github.com/pragmatest-dev/testerkit/issues/107), Y303).
+- **Breaking:** `kill` on a script that uses `connect()` stops it as Ctrl-C does: its `finally` runs while the instruments are connected, they are then closed, nothing after the `with` block runs and the exit code is not 0. It closed the instruments first, so the script's switch-off never reached them, and the script went on to exit 0 ([#105](https://github.com/pragmatest-dev/testerkit/issues/105), Y301).
+- A run no longer hangs for ever, with its cleanup steps never run, when a step's `timeout_seconds` runs out while a result is being saved. The step is interrupted right after the saving ([#310](https://github.com/pragmatest-dev/testerkit/issues/310)).
 
 ## [0.7.4] - 2026-12-26
 
 ### Fixed
 
 - TesterKit no longer stops a program that is not its own. A background service that died left its process number behind; once the system gave that number to another program, opening the project or `testerkit daemon stop` stopped that program. TesterKit now checks that the process is its own service for that folder. A service also stops counting a finished client whose number was reused, which kept it running. `psutil` is now a dependency, so `testerkit benchmark` always reports CPU and memory ([#276](https://github.com/pragmatest-dev/testerkit/issues/276)).
+
+## [0.7.3] - 2026-12-25
+
+### Security
+
+- A file address with `..` in it (`GET /api/files`, `GET /api/runs/{run_id}/ref`), or a path in an
+  older `_ref/` reference, could read a file outside TesterKit's data folder, and `GET /api/read`
+  could read from a folder beside the project whose name starts with the project's. Such an address
+  now reads as not found (`/api/read`: refused).
+- `GET /api/read`, `GET /api/validate`, `POST /api/save` and `POST /api/new` work only on the project
+  the server was started in. `project` can be left out, and naming another folder is refused (422);
+  before, any folder on the machine could be named. MCP still takes `project`. A definition saved
+  with a path in its id (`../x`) is refused too. `testerkit serve` listens only on this machine
+  unless you give `--host`, whose help now says what that opens up.
 
 ## [0.7.2] - 2026-12-19
 
@@ -476,7 +638,6 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - The runs index fingerprint now also covers the SQL that computes index values and a
   `DERIVATION_VERSION`, so a change to how a value is computed builds a new index from the run
   files; a golden-corpus test fails if rows change without the fingerprint changing. Every new
@@ -678,7 +839,6 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - `testerkit_project` MCP actions `new` (copy a shipped generic instrument definition to
   `instruments/<id>.yaml`), `validate` (what `testerkit validate --json` returns) and
   `read path="docs:<page>"` (what `testerkit docs show` prints) (Y218 (150), (153)).
@@ -1202,7 +1362,6 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - Three read-only Query API calls for the Measurements page, each with an HTTP route and an MCP
   tool: `MeasurementsQuery.input_sets(identity)` (`POST /api/metrics/input-sets`,
   `testerkit_input_sets`: each input set of a measurement as its `input_set_code` and full
@@ -1453,7 +1612,6 @@ each batch lands as 2,000-row objects instead of one.
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - `testerkit forward` flush knobs, each also settable by environment variable:
   `--channel-flush-bytes` (4 MiB) / `--channel-flush-age` (60 s) and
   `--event-flush-bytes` (1 MiB) / `--event-flush-age` (60 s). `--once` always flushes
@@ -1500,7 +1658,6 @@ below; the forwarding changes need that server.
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - **Live view.** `testerkit forward` pushes runs that are still executing to the
   server's live view (on by default; `--no-live` to skip). It is best-effort on its
   own thread: a failed push is dropped and never delays the durable forward.
@@ -1564,7 +1721,6 @@ below; the forwarding changes need that server.
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - Replication groundwork for store-and-forward (GH-62 / GH-63): events carry a
   `replicated` flag that is exempt from the terminal fence (alongside `derived`),
   the fence is now enforced identically on both the live and file-ingest paths, and
@@ -1622,7 +1778,6 @@ from 0.4.0 the package is `testerkit`. Version numbering continues unbroken.
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - Class-hoisted instrument fixtures hold their reservation for the whole class
   (sequence), not just per method — reentrant, so the lock never drops between methods.
 - Brand marks in the operator UI (sidebar wordmark, header mark, favicon).
@@ -1642,7 +1797,6 @@ across every reader, and enables the VS Code Test Explorer with no setup.
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - Live in-flight runs: the runs materializer launches with the pytest session, so a run materializes without a reader. `testerkit runs`, the HTTP API, and MCP tools show in-flight runs as `RUNNING`.
 - `testerkit init` enables the VS Code pytest Test Explorer in the generated `.vscode/settings.json`.
 - `testerkit init` gains `--no-input` / `--no-ai` for headless scaffolding.
@@ -1687,7 +1841,6 @@ fresh `0.1` artifacts; older parquet is read via version dispatch or quarantined
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - At-rest schema versioning: a `0.1` baseline registry, whitelist-dispatch readers at all four store boundaries, and an opt-in forward-migrate sink. Newer-stamped files are deferred (a newer daemon re-reads them); unreadable ones are quarantined — never a hard crash.
 - Instrument reservations: re-entrant, timeout-aware resource locks, per-step reserve/release auto-wrap, step-duration server leases, and `instrument.reserved` / `instrument.released` events. Per-step/vector instrument sets are recorded at rest.
 - AI-skills reimagined: 11 focused Agent Skills (`testerkit-<domain>/SKILL.md`) installed per-tool by `testerkit setup` (Claude Code/Codex/Cursor/Copilot, native); a new `testerkit docs show` CLI streaming the shipped docs; removal of the old `testerkit refs` CLI / workflows / command stubs.
@@ -1736,7 +1889,6 @@ DPMO/DPPM).
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - **FileStore** at `testerkit.data.files` — session-keyed artifact store
   with `files.write(name, value)` returning a `file://` URI. Typed
   serializer registry (bytes, Pydantic, ndarray, Waveform, PIL.Image,
@@ -2023,7 +2175,6 @@ predictable `<quadrant>/<category>/<topic>.md` cell, with cross-quadrant
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - **16 per-screen reference pages** under `docs/reference/operator-ui/`
   — every NiceGUI page (Dashboard, Launch Test, Live monitor, Results
   list/detail, Metrics, Measurements, Events, Channels list/detail,
@@ -2096,7 +2247,6 @@ fresh install; those releases are yanked.
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - `verify(...)` and `logger.measure(...)` accept a plain dict for `limit=`
   (coerced via `Limit.model_validate`). Tutorials and examples now use the
   dict form; `from testerkit import Limit` stays available for the model object.
@@ -2123,7 +2273,6 @@ Initial public release on PyPI as `testerkit`.
 
 ### Added
 
-- The list between `setup:` and `cleanup:` in a sequence file may be written `main:`; `steps:` means the same, and neither warns. A file, save or launch with both is refused, and the JSON schema refuses it too. Results call the list `main` with either word, and a save keeps the word the file uses.
 - Pytest-native hardware tests — plain `def test_*` functions with
   fixtures and markers for vector expansion, limit checking, measurement
   recording, retries, and mock injection
@@ -2146,6 +2295,7 @@ Initial public release on PyPI as `testerkit`.
 
 [Unreleased]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.4...HEAD
 [0.7.4]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.3...v0.7.4
+[0.7.3]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/pragmatest-dev/testerkit/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/pragmatest-dev/testerkit/compare/v0.6.0...v0.7.0

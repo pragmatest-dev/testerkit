@@ -10,12 +10,14 @@ from testerkit.cli._check import check_roles, select_station
 from testerkit.cli._common import argument, load_or_exit, stop_if_changed, with_base_suffix
 from testerkit.cli._setup import (
     confirm_plan,
+    known_protocols,
     load_asset_for_setup,
     plan_instrument_setup,
     scan,
 )
 from testerkit.cli.root import main
 from testerkit.execution.role_clashes import station_save_warnings
+from testerkit.instruments.visa_library import visa_library_problem
 from testerkit.models.asset import StationAsset
 from testerkit.models.station import StationDefinition
 from testerkit.store import (
@@ -34,6 +36,7 @@ from testerkit.store import (
     save_station,
     save_target,
     scan_stations,
+    station_address_error,
 )
 
 
@@ -92,6 +95,7 @@ def station_show(name: str):
     "--protocol",
     "protocols",
     multiple=True,
+    callback=known_protocols,
     help="Scan only this discovery plugin (repeatable). Default: every instrument plugin.",
 )
 @click.option("--yes", "assume_yes", is_flag=True, help="Write the changes without asking.")
@@ -108,7 +112,9 @@ def station_setup(protocols: tuple[str, ...], assume_yes: bool):
     click.echo("Scanning for instruments...")
     answered = scan(protocols)
     if not answered:
-        click.echo("No instrument answered the scan. Check the connections, then run it again.")
+        no_library = (not protocols or "visa" in protocols) and visa_library_problem()
+        hint = "" if no_library else " Check the connections, then run it again."
+        click.echo(f"No instrument answered the scan.{hint}")
         return
 
     known = [definition.id for definition in load_or_exit(list_stations)]
@@ -143,7 +149,11 @@ def station_setup(protocols: tuple[str, ...], assume_yes: bool):
             mine = _new_copy(station_id, host, copies)
         effective = overlay_station_asset(existing, mine)
         plan = plan_instrument_setup(
-            answered, dict(effective.instruments), copy=mine, copy_exists=copy_exists
+            answered,
+            dict(effective.instruments),
+            copy=mine,
+            copy_exists=copy_exists,
+            own_bench=bool(existing.hostname and same_hostname(existing.hostname, host)),
         )
     else:
         plan = plan_instrument_setup(answered, dict(existing.instruments) if existing else {})
@@ -153,6 +163,8 @@ def station_setup(protocols: tuple[str, ...], assume_yes: bool):
     if mine is not None and mine_version is not None:
         plan.versions[mine.id] = mine_version
     if not confirm_plan(plan, assume_yes):
+        if not plan.lines and mine is not None:
+            _say_missing_addresses(mine)
         return
     stop_if_changed("stations", station_id, version, "testerkit station setup")
     last = None
@@ -170,6 +182,14 @@ def station_setup(protocols: tuple[str, ...], assume_yes: bool):
     click.echo("Written. Check them with: testerkit validate")
     for warning in station_save_warnings(station_id):
         click.echo(f"Warning: {warning}", err=True)
+    if mine is not None:
+        _say_missing_addresses(plan.station_asset or mine)
+
+
+def _say_missing_addresses(asset: StationAsset) -> None:
+    """Warn about the roles the scan did not find: a run stops until they have an address."""
+    if error := station_address_error(asset):
+        click.echo(f"Warning: {error}", err=True)
 
 
 def _new_copy(station_id: str, host: str, copies: list[StationAsset]) -> StationAsset:
@@ -222,6 +242,11 @@ def station_check(name: str | None, station: str | None, station_serial: str | N
     serial = choice.copy.serial_number
     copy = f", copy {serial}" if serial else ""
     click.echo(f"station: {chosen.id}{copy} ({choice.reason})")
+    if choice.copy.asset is not None and (
+        error := station_address_error(choice.copy.asset, station_file=choice.path)
+    ):
+        click.echo(str(error), err=True)
+        raise SystemExit(1)
     failed = False
     for result in load_or_exit(lambda: check_roles(chosen)):
         click.echo(f"  {result.role}: {result.text}")

@@ -150,7 +150,8 @@ class TestASiteConnectsOnlyItsOwnInstruments:
         project.write(
             "test_body.py",
             "import time\n"
-            "def test_x(pins):\n    assert pins['TP1'].read() == 1.0\n    time.sleep(2)\n",
+            "def test_x(pins):\n    assert pins['TP1'].instrument.read() == 1.0\n"
+            "    time.sleep(2)\n",
         )
         code, text = project.launch("test_body.py", "fixture.yaml", _serials(project, 2)).finish()
         assert code == 0, text
@@ -483,7 +484,7 @@ class TestOnlyWhatCouldNotBeSeenIsRefused:
     def test_pins_with_two_role_names_for_one_switch(self, project: Project) -> None:
         _two_names_for_one_switch(project)
         project.write("fixture.yaml", _TWO_ROLES_ONE_SWITCH + _SITES)
-        project.write("test_body.py", "def test_x(pins):\n    pins['TP1'].read()\n")
+        project.write("test_body.py", "def test_x(pins):\n    pins['TP1'].instrument.read()\n")
         code, text = project.launch("test_body.py", "fixture.yaml", _serials(project, 2)).finish()
         assert code == 0, text
 
@@ -548,7 +549,7 @@ def test_through_a_fixture(rig):
 
 
 def test_pins(pins):
-    assert pins["TP1"].read() == 1.0
+    assert pins["TP1"].instrument.read() == 1.0
 
 
 def test_routes(routes):
@@ -592,7 +593,7 @@ class TestAClassFixtureTakesAnInstrument:
         assert held.read() == 1.0
 
     def test_two(self, held, held_pins):
-        assert held_pins["TP1"].read() == 1.0
+        assert held_pins["TP1"].instrument.read() == 1.0
 
 
 """

@@ -28,7 +28,7 @@ characteristics:
     unit: V
     pin: TP_VIN
     bands:
-      - value: 5.0
+      - nominal: 5.0
 
   rail_3v3:
     function: dc_voltage
@@ -36,7 +36,7 @@ characteristics:
     unit: V
     pin: TP_VOUT
     bands:
-      - value: 3.3
+      - nominal: 3.3
 
   idle_current:
     function: dc_current
@@ -44,4 +44,4 @@ characteristics:
     unit: A
     pin: TP_VIN
     bands:
-      - value: 0.05
+      - nominal: 0.05

@@ -1,5 +1,11 @@
 # API
 
+**Y305 – A saved yes/no value is the past participle when it says what happened to a thing, and a
+noun when it says what kind of thing it is; never `is_` or `has_`.** `mocked`, `connected`;
+`run_rehearsal`. The rehearsal column of Y292 is `run_rehearsal`, by the column rule (Y66, Y80).
+*Why:* "rehearsed" reads two ways (is a rehearsal, or was practised before), and two forms with a
+reason each keep a third from appearing.
+
 **Y279 – TesterKit's own names follow one page of rules, `docs/_internal/naming.md`,** and tests fail when
 a name breaks them. It has the rule for each kind of name, the word list with the words no longer used,
 and the exceptions with their reasons. Whoever needs a new name reads it first; a new kind of name needs
@@ -16,4 +22,4 @@ may stay shorter (Y36). *Why:* the name you see in a result is the name you filt
 by the names in the request. Those are saved as `agent_relayed`, every other value it sends as `agent`
 (Y280). The list is required as soon as the agent sends such a value, and it can be empty; without it the
 start is refused, and the message says what to add. *Why:* a forgotten mark must never claim that a
-person gave a value. Not built yet: #250.
+person gave a value.

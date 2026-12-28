@@ -11,7 +11,7 @@ Code:
 - examples/08-waveform-evidence
 Decisions: point 18 (data through the API and its wrappers)
 Claims:
-- "the latest 100 events that match, oldest first": src/testerkit/data/event_store.py, EventStore.events; src/testerkit/ui/pages/events/list.py, events_page
+- "the latest 100 events that match, newest first": src/testerkit/data/event_store.py, EventStore.events; src/testerkit/ui/pages/events/list.py, _events_of, _newest_first
 - "filters by session, not by run": src/testerkit/mcp/server.py, query_events
 - "The address in the browser keeps the filters": src/testerkit/ui/pages/events/list.py, push_url_state
 - "includes the events of the session around the run": src/testerkit/ui/pages/results/detail.py, _load_events

@@ -8,6 +8,7 @@ class Emitter {
   dispose() {}
 }
 class Thing { constructor(...args) { this.args = args; } }
+class Text extends Thing { appendText(text) { this.text = text; return this; } }
 class TreeItem { constructor(label, collapsibleState) { this.label = label; this.collapsibleState = collapsibleState; } }
 class Task { constructor(definition, scope, name, source, execution) { Object.assign(this, { definition, name, source, execution }); } }
 class ProcessExecution { constructor(process, args, options) { Object.assign(this, { process, args, options }); } }
@@ -19,7 +20,7 @@ const say = (kind) => async (text, ...rest) => {
 };
 
 const vscode = {
-  EventEmitter: Emitter, TreeItem, Task, ProcessExecution, ThemeIcon: Thing, ThemeColor: Thing, MarkdownString: Thing, Range: Thing,
+  EventEmitter: Emitter, TreeItem, Task, ProcessExecution, ThemeIcon: Thing, ThemeColor: Thing, MarkdownString: Text, Range: Thing,
   TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 }, StatusBarAlignment: { Left: 1 }, TaskScope: { Workspace: 2 },
   DecorationRangeBehavior: {}, TaskRevealKind: {}, TaskPanelKind: {}, ConfigurationTarget: { Workspace: 2 },
   Uri: { file: (fsPath) => ({ fsPath }), parse: (text) => ({ text }) },

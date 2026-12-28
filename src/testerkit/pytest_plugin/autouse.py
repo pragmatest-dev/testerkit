@@ -35,7 +35,10 @@ from testerkit.execution._state import (
     set_active_test_characteristics,
     set_active_vector_params,
     set_current_run_scope,
+    set_file_limits,
+    set_limit_layers,
     set_removed_limits,
+    track_used_connections,
 )
 from testerkit.execution.connections import (
     ConnectionIterator,
@@ -45,23 +48,30 @@ from testerkit.execution.connections import (
 from testerkit.execution.harness import ChangeMemory, Context, attempt_broke
 from testerkit.execution.mocks import install_mocks
 from testerkit.execution.run_scope import RunScope
-from testerkit.models.test_config import MeasurementLimitConfig, MockEntry
+from testerkit.fixtures.manager import connection_instrument
+from testerkit.models.test_config import (
+    FixtureConnection,
+    FixtureDefinition,
+    MeasurementLimitConfig,
+    MockEntry,
+)
 from testerkit.pytest_plugin.helpers import (
-    STEP_PARAMS,
-    item_vector_params,
+    item_conditions,
     load_chosen_fixture,
-    resolve_answers,
     safe_get_session_fixture,
     select_part,
     state_node,
 )
 from testerkit.pytest_plugin.markers import (
+    FILE_LAYERS,
+    FILE_LIMITS,
     REPLACED_MARKS,
     extract_characteristic_marker_ids,
     field_markers,
     mock_entries,
 )
 from testerkit.pytest_plugin.reservation import RESERVATION_FAILURE, requests_unguarded
+from testerkit.pytest_plugin.run_instruments import RunRoles
 from testerkit.pytest_plugin.step_code import marker_limit
 from testerkit.store import load_part
 
@@ -75,14 +85,15 @@ _PREV_STASH_KEY: pytest.StashKey[dict[str, Context]] = pytest.StashKey()
 _MEMORIES_KEY: pytest.StashKey[dict[str, ChangeMemory]] = pytest.StashKey()
 _MEMORY_KEY: pytest.StashKey[ChangeMemory] = pytest.StashKey()
 _BROKE_KEY: pytest.StashKey[bool] = pytest.StashKey()
+# Set by the run's report hook once the test body has passed.
+CALL_PASSED: pytest.StashKey[bool] = pytest.StashKey()
+_SPEC_KEY: pytest.StashKey[Any] = pytest.StashKey()
 
 
 def note_break(
     item: pytest.Item, exc_type: type[BaseException] | None, outcome: Outcome | None = None
 ) -> None:
-    """Keep that the item's attempt broke (see ``attempt_broke``); a skip does not break it."""
-    if exc_type is not None and issubclass(exc_type, pytest.skip.Exception):
-        exc_type = None
+    """Keep that the item's attempt broke (see ``attempt_broke``)."""
     if attempt_broke(outcome, exc_type):
         item.stash[_BROKE_KEY] = True
 
@@ -152,8 +163,13 @@ def _scope_characteristics(
     return limit_chars
 
 
-def limits_of(item: pytest.Item) -> tuple[dict[str, MeasurementLimitConfig], set[str]]:
-    """The limits a test runs with, every layer merged, and the names a layer removed."""
+def limits_of(
+    item: pytest.Item, layers: dict[str, list[MeasurementLimitConfig | None]] | None = None
+) -> tuple[dict[str, MeasurementLimitConfig], set[str]]:
+    """The limits a test runs with, every layer merged, and the names a layer removed.
+
+    *layers* collects, by name, what each marker states, the replaced ones too.
+    """
     # Walk listchain root-to-leaf so later (more-specific) markers win
     # via ``update``. Within a node, ``own_markers`` preserves insertion
     # order — class-level markers are added before per-test ones,
@@ -169,6 +185,9 @@ def limits_of(item: pytest.Item) -> tuple[dict[str, MeasurementLimitConfig], set
                     # A layer removed this limit (``name: null``): recorded, not judged.
                     merged.pop(name, None)
                     removed.add(name)
+                    if layers is not None:
+                        layers.setdefault(name, []).append(None)
+                    continue
                 elif isinstance(spec, MeasurementLimitConfig):
                     merged[name] = spec
                     removed.discard(name)
@@ -176,7 +195,29 @@ def limits_of(item: pytest.Item) -> tuple[dict[str, MeasurementLimitConfig], set
                     # Inline decorator passed a raw dict — Pydantic validates.
                     merged[name] = marker_limit(spec, item.nodeid, name)
                     removed.discard(name)
+                if layers is not None:
+                    layers.setdefault(name, []).append(merged[name])
     return merged, removed
+
+
+def characteristic_connections(
+    item: pytest.Item, fixture: FixtureDefinition
+) -> list[FixtureConnection]:
+    """The connections *item*'s characteristics lead to on *fixture* (one site's), before the
+    test runs; none when they can't be resolved, which the step itself reports."""
+    spec = item.config.stash.get(_SPEC_KEY, None)
+    try:
+        characteristics = _scope_characteristics(item, limits_of(item)[0])
+        if not characteristics:
+            return []
+        if spec is None:
+            chosen = select_part(item.config)
+            if chosen is None:
+                return []
+            spec = item.config.stash[_SPEC_KEY] = SimpleNamespace(part=load_part(chosen[0]))
+        return resolve_test_connections(characteristics, None, spec, fixture)[0]
+    except (ConfigError, ConnectionResolutionError, ValidationError, pytest.UsageError):
+        return []
 
 
 def warn_of_shared_loops(session: pytest.Session) -> None:
@@ -280,12 +321,9 @@ def _testerkit_push_params(request: pytest.FixtureRequest) -> Iterator[None]:
     ``originalname`` on the parent node's stash, so two classes (or
     modules) that share a method name do not cross-contaminate.
     """
-    ctx: Context = request.getfixturevalue("context")
+    ctx: Context = request.getfixturevalue("_testerkit_context")
 
-    conditions = {
-        **resolve_answers(request.node.stash.get(STEP_PARAMS, {}), missing_ok=True),
-        **item_vector_params(request.node),
-    }
+    conditions = item_conditions(request.node)
     extras = {k: v for k, v in conditions.items() if not k.startswith("_")}
     if extras:
         ctx.set_params(extras)
@@ -335,7 +373,8 @@ def _testerkit_push_limits(
     sources, in merge order (later wins): inline
     ``@pytest.mark.testerkit_limits`` decorators → sequence → profile
     chain. So sequence and profile OVERRIDE inline, and profile wins
-    overall.
+    overall. The names a sequence or profile states are pushed too: for
+    those, its limit also replaces a ``limit=`` in the ``verify`` call.
 
     Each marker's kwargs is ``{measurement_name: <limit-spec>}``.
     Sequence/profile markers carry typed :class:`MeasurementLimitConfig`
@@ -356,16 +395,25 @@ def _testerkit_push_limits(
     must use ``ctx.connections.for_characteristic(...)`` or
     ``verify(..., characteristic=...)`` to bind a char per measurement.
     """
-    merged, removed = limits_of(request.node)
+    layers: dict[str, list[MeasurementLimitConfig | None]] = {}
+    merged, removed = limits_of(request.node, layers)
     set_active_limits(merged)
+    # A sequence step's or a profile's marker holds one entry for a name, its layers merged.
+    for name, stated in request.node.stash.get(FILE_LAYERS, {}).items():
+        layers.setdefault(name, []).extend(stated)
+    set_limit_layers({name: tuple(stated) for name, stated in layers.items()})
     set_removed_limits(frozenset(removed))
+    set_file_limits(request.node.stash.get(FILE_LIMITS, frozenset()))
     chars = _scope_characteristics(request.node, merged)
     set_active_test_characteristics(chars)
     # When scope is exactly one char, push it as the ambient active char
     # so verify() picks it up without needing an explicit iteration block.
     # Multi-char scopes leave active-char None until the iterator pushes
     # a per-connection / per-for_characteristic value.
-    ambient_token = push_active_characteristic(chars[0]) if len(chars) == 1 else None
+    ambient_token = None
+    if len(chars) == 1:
+        of_a_limit = not _extract_characteristic_marker_ids(request.node)
+        ambient_token = push_active_characteristic(chars[0], of_a_limit=of_a_limit)
     try:
         yield
     finally:
@@ -373,6 +421,8 @@ def _testerkit_push_limits(
             reset_active_characteristic(ambient_token)
         set_active_limits({})
         set_removed_limits(frozenset())
+        set_file_limits(frozenset())
+        set_limit_layers({})
         set_active_test_characteristics([])
 
 
@@ -381,40 +431,53 @@ def _testerkit_resolve_connections(
     request: pytest.FixtureRequest,
     _testerkit_push_limits: None,
 ) -> Iterator[None]:
-    """Build :class:`ConnectionIterator` on ``ctx.connections`` from spec/connections markers.
+    """Build the test's :class:`ConnectionIterator` on ``ctx.connections``.
 
-    Reads the chars in scope from ``_active_test_characteristics_var``
-    (set by ``_testerkit_push_limits`` from the marker or from per-limit
-    ``characteristic:`` values) and ``testerkit_connections`` (explicit
-    name list / channel selectors). The two compose: connections
-    narrows the spec's pin set, and iteration follows the user-listed
-    order. If the test body declares connections but never iterates
-    ``ctx.connections``, the test fails — silent skips are worse
-    than errors.
+    Its loop visits the step's connections: the chars in scope from
+    ``_active_test_characteristics_var`` (set by ``_testerkit_push_limits``)
+    and ``testerkit_connections`` (explicit name list / channel selectors).
+    The two compose: connections narrows the spec's pin set, and iteration
+    follows the user-listed order. A name finds any connection of the site's
+    fixture. When a step or marker lists connections or characteristics and
+    the test, having passed, used none of their connections, warn.
     """
     from testerkit.execution._state import get_active_test_characteristics
 
+    used = track_used_connections()
+    request.node.stash[CALL_PASSED] = False
     test_chars = get_active_test_characteristics()
     conn_marker = next(iter(field_markers(request.node, "testerkit_connections")), None)
-    if not test_chars and conn_marker is None:
-        yield
-        return
 
-    spec_ctx = get_active_part_context()
-    fixture_cfg = safe_get_session_fixture(request, "fixture_config")
-    try:
-        connections, conn_to_chars = resolve_test_connections(
-            test_chars, conn_marker, spec_ctx, fixture_cfg
-        )
-    except ConnectionResolutionError as exc:
-        raise pytest.UsageError(str(exc)) from exc
+    connections: list[FixtureConnection] = []
+    conn_to_chars: dict[str, list[str]] = {}
+    no_fixture_for: list[str] = []
+    if test_chars or conn_marker is not None:
+        fixture_cfg = safe_get_session_fixture(request, "_testerkit_fixture_config")
+        try:
+            connections, conn_to_chars = resolve_test_connections(
+                test_chars, conn_marker, get_active_part_context(), fixture_cfg
+            )
+        except ConnectionResolutionError as exc:
+            raise pytest.UsageError(str(exc)) from exc
+        if fixture_cfg is None and conn_marker is None:
+            no_fixture_for = test_chars
 
-    ctx: Context = request.getfixturevalue("context")
+    def resolve(connection: FixtureConnection) -> Any:
+        roles = RunRoles(request.config)
+        route_manager = safe_get_session_fixture(request, "_route_manager")
+        from testerkit.pytest_plugin.hooks import reserve_looked_up  # cycle
+
+        reserve_looked_up(request.node, connection, route_manager)
+        return connection_instrument(connection, roles, route_manager)
+
+    ctx: Context = request.getfixturevalue("_testerkit_context")
     iterator = ConnectionIterator(
         connections,
         conn_to_chars,
-        no_fixture_for=test_chars if fixture_cfg is None and conn_marker is None else (),
+        no_fixture_for=no_fixture_for,
         characteristics=test_chars,
+        resolve=resolve,
+        fixture=lambda: safe_get_session_fixture(request, "_testerkit_fixture_config"),
     )
     ctx.connections = iterator
 
@@ -424,12 +487,28 @@ def _testerkit_resolve_connections(
         iterator.cleanup()
         raise
     iterator.cleanup()
-    if connections and not iterator.started:
-        raise AssertionError(
-            f"Test {request.node.nodeid} declared connections but did "
-            "not iterate ctx.connections. Declared connections must be consumed by "
-            "the test body."
+    if request.node.stash[CALL_PASSED]:
+        _warn_unused_connections(request.node, connections, used)
+
+
+def _warn_unused_connections(
+    item: pytest.Item, connections: list[FixtureConnection], used: set[str]
+) -> None:
+    """A listed connection that nothing used is said, and changes no outcome (Y296). A limit
+    that names a characteristic lists nothing."""
+    if not connections or used & {connection.name for connection in connections}:
+        return
+    if next(iter(field_markers(item, "testerkit_connections")), None) is not None:
+        names = ", ".join(connection.name for connection in connections)
+        said = f"connections: [{names}], but the test used none of them"
+    else:
+        listed = _extract_characteristic_marker_ids(item)
+        if not listed:
+            return
+        said = (
+            f"characteristics: [{', '.join(listed)}], but the test used none of their connections"
         )
+    show_config_warning(f"{item.nodeid}: The step lists {said}.")
 
 
 def _resolve_unguarded(request: pytest.FixtureRequest, name: str) -> Any:

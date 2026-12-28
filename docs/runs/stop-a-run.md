@@ -25,6 +25,8 @@ The `test_` functions are your own code. A `test` judges the unit. An `action` o
 
 Without a sequence, use a [pytest fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html#yield-fixtures-recommended), a function that prepares something a test needs. The code after its `yield` runs when the test ends or is stopped, but not if the stop comes before the `yield`.
 
+In a `unittest.TestCase`, with a sequence or without, a stop also runs `tearDown` and the `addCleanup` functions, but not `tearDown` if the stop comes during `setUp`. A first Ctrl-C during `tearDown` or an `addCleanup` function lets it finish.
+
 ## Ctrl-C
 
 Press Ctrl-C once. Here it comes during `soak`, and again during `power_off` (lines left out):
@@ -43,12 +45,20 @@ The first Ctrl-C interrupts the running test. Further ones don't cut cleanup sho
 
 If nothing seems to happen, a driver call may have to return first. If it never does, [force the end](#forced-end).
 
+## Bench scripts
+
+A script that uses [`connect()`](bench-sessions.md) has no cleanup steps; its switch-off is in its own `finally`. Ctrl-C, `kill` and, on Linux, a closed terminal interrupt it where it is: the `finally` runs while the instruments are still connected, TesterKit then closes them, and the exit code isn't 0. A second Ctrl-C or `kill` cuts the `finally` short, so a `finally` that hangs can still be ended; a second signal from a closed terminal doesn't. A script that never switches off leaves the output on.
+
+**Closing the terminal doesn't cut a `finally` short** that runs because of Ctrl-C, `kill`, the closed terminal, or an `input()` that found its input ended. **It does cut one reached any other way,** at the normal end of the script or after an error: wait for the script to end. Switch off before the `finally` prints anything: a `print` to a closed terminal raises an error.
+
+**At an interactive prompt** (`python`, `python -i`, IPython), closing the terminal ends Python at once, without any `finally`. Switch off before you close it.
+
 ## Skipped cleanup
 
 In these cases an output can stay on, as after a [forced end](#forced-end):
 
 - **`pytest.exit()`, and `--stepwise` at the first failure,** skip the cleanup steps.
-- **With `pytest -n`,** which runs tests without a sequence in parallel processes, the cleanup in fixtures is cut off 10 seconds after a stop.
+- **With `pytest -n`,** which runs tests without a sequence in parallel processes, the cleanup in fixtures and in a `unittest.TestCase` is cut off 10 seconds after a stop.
 - **On Windows, a stop with several [sites](../fixtures/sites.md)** ends them without cleanup.
 - **On Python 3.13,** a stop can skip a `finally` or the end of a `with` block in a function with a `while` loop. Use a cleanup step or fixture.
 
@@ -88,11 +98,13 @@ sequences/board_check.yaml::power_off ^\Ending the run now: the rest of cleanup 
 
 Then switch the outputs off at the instruments. Windows has no such key: end the Python process there, which runs no cleanup.
 
+A cleanup step can also wait for an instrument that another run uses. It then says which run has it, and the output stays on until that run lets go. To prevent this, [reserve the instrument](../stations/reservation.md#sequence-reservation) for the whole sequence.
+
 ## After a stop
 
 | What happened | Your cleanup | Output afterwards | [Outcome](outcomes.md) |
 |---|---|---|---|
-| Ctrl-C, closed terminal, stopped server, `kill` without `-9`, [Stop run at a prompt](answer-a-prompt.md) | Runs | Off if your cleanup switched it off | `terminated` |
+| Ctrl-C, closed terminal, stopped server, `kill` without `-9`, [Stop run at a prompt](answer-a-prompt.md), `q` at [the debugger](../tests/debug-a-test.md#debugger-exit) in a sequence | Runs | Off if your cleanup switched it off | `terminated` |
 | Ctrl-\\, `pytest.exit()`, `--stepwise` | Cut off or skipped | Can be on | `aborted` |
 | `kill -9`, process ended in the Windows Task Manager | Doesn't run | Can be on | `aborted` |
 

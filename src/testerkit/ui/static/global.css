@@ -31,7 +31,6 @@ body {
 /* Quasar overrides */
 .q-page {
   background: var(--color-bg);
-  padding-left: var(--sidebar-width) !important;
 }
 
 /* TesterKit design-system page shell. Pages opt in by wrapping content
@@ -103,6 +102,76 @@ body {
 
 .q-drawer .q-item:hover {
   background: rgba(255, 255, 255, 0.1);
+}
+
+/* A narrow window: the sidebar folds away (layout.py has the same width), nothing keeps
+   room for it, and the header's button opens it over the page. */
+@media (min-width: 1181px) {
+  .testerkit-menu-button { display: none !important; }
+}
+@media (max-width: 1180px) {
+  .q-header { left: 0 !important; width: 100% !important; }
+}
+
+/* The run page on a narrow window: a short summary, tabs without icons, tight rows.
+   Its columns carry Quasar's own gt-xs and gt-sm classes, which hide them at the same widths. */
+@media (max-width: 1023.98px) {
+  .nicegui-content:has(> .testerkit-run) { padding: 0; }
+  .testerkit-run { padding: 10px 12px !important; gap: 6px !important; }
+  .testerkit-run .q-tab__icon { display: none; }
+  .testerkit-run .q-tab-panel { padding: 6px 0; }
+  .testerkit-run .q-card { padding: 6px; gap: 4px; }
+  .testerkit-run .testerkit-run-summary .q-card__section { padding: 2px 8px; }
+  .testerkit-run .testerkit-run-summary .nicegui-row { column-gap: 18px; row-gap: 2px; }
+  .testerkit-run .testerkit-run-summary .nicegui-column { gap: 0; }
+  .testerkit-run .q-table :is(th, td) { height: 34px; padding: 4px 8px; }
+}
+/* A phone: a long name wraps instead of pushing the outcome out of sight. */
+@media (max-width: 599.98px) {
+  .testerkit-run .q-table td.testerkit-name { white-space: normal; overflow-wrap: anywhere; min-width: 64px; }
+  .testerkit-run .q-table :is(th, td) { padding: 4px; }
+  .testerkit-run .q-table th { font-size: 0.625rem; letter-spacing: 0; }
+  .testerkit-run .q-table td { font-size: 0.8125rem; }
+}
+/* One measurement on a phone: outcome, name, the reading in its limits, value.
+   The lines scroll inside the card, above the page controls. */
+.testerkit-run .q-card:has(> .q-table--grid) { padding: 0; overflow: hidden; }
+.testerkit-run .q-table--grid { border: 0; display: flex; flex-direction: column; flex-wrap: nowrap; overflow: hidden; }
+.testerkit-run .q-table--grid .q-table__grid-content {
+  flex: 1 1 0; min-height: 0; overflow-y: auto; align-content: flex-start;
+}
+.testerkit-run .q-table--grid .q-table__bottom { flex: none; min-height: 36px; padding: 0 8px; }
+.testerkit-reading { font-size: 0.84375rem; border-bottom: 1px solid var(--color-border); }
+.testerkit-reading-step {
+  padding: 4px 8px; background: #f1f5f9; color: #475569; font-size: 0.78125rem; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.testerkit-reading-line {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) 60px minmax(82px, auto); gap: 6px;
+  align-items: center; height: 36px; padding: 0 8px; cursor: pointer;
+}
+.testerkit-reading-under { padding-left: 18px; }
+.testerkit-reading-line > span { color: var(--color-text); }
+.testerkit-reading-bad { background: #fef2f2; }
+.testerkit-reading-bad .testerkit-reading-line,
+.testerkit-reading-bad .testerkit-reading-value { color: #b91c1c; font-weight: 700; }
+.testerkit-reading-what { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-weight: 400; }
+.testerkit-reading-what > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.testerkit-reading-what > i {
+  flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-style: normal; font-size: 0.75rem; color: var(--color-text-muted);
+}
+.testerkit-reading-band { position: relative; height: 16px; }
+.testerkit-reading-band > s {
+  position: absolute; top: 2px; bottom: 2px; background: #dbe7f3;
+  border: solid #64748b; border-width: 0 2px;
+}
+.testerkit-reading-band > b { position: absolute; top: 3px; bottom: 3px; width: 2px; margin-left: -1px; background: #0f172a; }
+.testerkit-reading-bad .testerkit-reading-band > b { top: 0; bottom: 0; background: #c81e3a; }
+.testerkit-reading-value { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.testerkit-reading-more {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; padding: 0 8px 8px 30px;
+  font-size: 0.78125rem; color: #475569; overflow-wrap: anywhere;
 }
 
 /* Cards */
@@ -474,7 +543,9 @@ body {
 .docs-menu { display: none; }
 
 @media (max-width: 760px) {
-  .docs-layout { flex-direction: column; }
+  .docs-layout { flex-direction: column; width: 100%; }
+  .docs-content { width: 100%; }
+  .docs-content > .nicegui-markdown { width: 100%; max-width: 100%; }
   .docs-menu { display: inline-flex; }
   .docs-nav { display: none; position: static; height: auto; width: 100%; border-right: 0; }
   .docs-nav.docs-nav-open { display: flex; }

@@ -493,16 +493,18 @@ class ChannelIndex:
             return
         self._flush_pending()  # buffered live rows count as overlay rows
         with self._index_lock:
-            low = self._index_db.execute(
+            # fetchall: after fetchone the query is still open, and DuckDB refuses the
+            # next register() on this connection.
+            [(low,)] = self._index_db.execute(
                 "SELECT min(received_at) FROM live.channel_live"
-            ).fetchone()
-            if low is None or low[0] is None:
+            ).fetchall()
+            if low is None:
                 return
             same_sample = " AND ".join(f"i.{c} = live.channel_live.{c}" for c in CHANNEL_SAMPLE_KEY)
             self._index_db.execute(
                 "DELETE FROM live.channel_live WHERE EXISTS ("
                 f"SELECT 1 FROM channel_index i WHERE {same_sample} AND i.received_at >= ?)",
-                [low[0]],
+                [low],
             )
 
     def _scan_disk(self) -> None:
@@ -747,6 +749,11 @@ class ChannelIndex:
             return
         tbl = pa.Table.from_pylist(rows, schema=self._INDEX_ARROW_SCHEMA)
         with self._index_lock:
+            # The writer's notify and the catch-up scan can read one segment at once.
+            if ledger_path is not None and _index_epoch.known_paths(
+                self._index_db, "_ingested", [ledger_path]
+            ):
+                return
             self._index_db.register("_incoming", tbl)
             self._index_db.execute(
                 f"INSERT INTO {table} ({self._INDEX_COLUMN_NAMES}) "
@@ -785,36 +792,16 @@ class ChannelIndex:
             )
             self._index_db.unregister("_incoming")
 
-    @staticmethod
-    def _payload_and_interval(sample: ChannelSample) -> tuple[Any, float | None]:
-        """Split an array sample's ``{value, sample_interval}`` envelope.
-
-        ``_normalize_value`` folds arrays into ``{"value": [...],
-        "sample_interval": dt}``, which is what rides on the live sample.
-        Segments store the array in the ``value`` column with
-        ``sample_interval`` alongside, so the index must too — otherwise a
-        live-ingested array would encode differently from a disk-scanned one.
-        """
-        v = sample.value
-        if (
-            isinstance(v, dict)
-            and set(v.keys()) == {"value", "sample_interval"}
-            and isinstance(v.get("value"), list)
-        ):
-            return v["value"], v["sample_interval"]
-        return v, sample.sample_interval
-
     def index_row(self, channel_id: str, sample: ChannelSample, wiring: str) -> dict[str, Any]:
         """Build one index row from a sample (``value`` JSON-encoded)."""
-        payload, interval = self._payload_and_interval(sample)
         return {
             "channel_id": channel_id,
             "session_id": sample.session_id,
             "received_at": sample.received_at,
             "sampled_at": sample.sampled_at,
             "source_method": sample.source_method or "",
-            "sample_interval": interval,
-            "value": encode_value(payload),
+            "sample_interval": sample.sample_interval,
+            "value": encode_value(sample.value),
             "sample_offset": sample.sample_offset,
             SAMPLE_WIRING_COL: wiring,
         }
@@ -926,11 +913,14 @@ class ChannelIndex:
         if sample_offset is not None:
             sql.append("AND sample_offset = ?")
             params.append(sample_offset)
-        if last_n is not None:
-            # Newest rows first, bounded in SQL. The union can hold the same sample in
-            # the overlay and the index; the dedup below collapses those, so fetch
-            # ``last_n`` plus the overlay's rows for this channel (the most that can
-            # collapse), then keep the last ``last_n``.
+        take = 0
+        if last_n is None:
+            sql.append("ORDER BY received_at, sample_offset")
+        else:
+            # Newest rows first, bounded in SQL. Samples written as one group share a
+            # ``received_at``, so ``sample_offset`` orders them. The union can hold the
+            # same sample in the overlay and the index; the dedup below collapses
+            # those, so start at ``last_n`` plus the overlay's rows for this channel.
             overlay_sql = "SELECT count(*) FROM live.channel_live WHERE channel_id = ?"
             overlay_params: list[Any] = [channel_id]
             if stream_sql:
@@ -938,21 +928,25 @@ class ChannelIndex:
                 overlay_params.extend(stream_params)
             overlay = cur.execute(overlay_sql, overlay_params).fetchall()
             take = last_n + (int(overlay[0][0]) if overlay else 0)
-            sql.append("ORDER BY received_at DESC LIMIT ?")
-            params.append(take)
+            sql.append("ORDER BY received_at DESC, sample_offset DESC LIMIT ?")
             inner = " ".join(sql)
-            sql = [f"SELECT * FROM ({inner}) ORDER BY received_at"]
-        else:
-            sql.append("ORDER BY received_at")
+            sql = [f"SELECT * FROM ({inner}) ORDER BY received_at, sample_offset"]
         # The union above can place the same sample in both the overlay and the
         # segment scan; dedup_on_sample_offset collapses the overlap on the shared
         # CHANNEL_SAMPLE_KEY composite (docs/42 §3.2) — single-sourced with the
         # cloud's `windowed_series`.
         # The wiring tag rides along so the dedup can key by stream; it is returned
         # only to a reader that asked to key by stream itself (``keep_wiring``).
-        table = dedup_on_sample_offset(
-            cur.sql(" ".join(sql), params=params).to_arrow_reader().read_all()
-        )
+        statement = " ".join(sql)
+        while True:
+            bound = params if last_n is None else [*params, take]
+            rows = cur.sql(statement, params=bound).to_arrow_reader().read_all()
+            table = dedup_on_sample_offset(rows)
+            # Duplicates can be more than the overlay's rows: fetch further back until
+            # there are ``last_n`` samples or there are no more.
+            if last_n is None or table.num_rows >= last_n or rows.num_rows < take:
+                break
+            take *= 2
         if not keep_wiring:
             table = table.drop_columns([SAMPLE_WIRING_COL])
 

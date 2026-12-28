@@ -28,6 +28,7 @@ from testerkit.models.config_problem import (
     json_pointer,
     problem,
 )
+from testerkit.serve_state import running_serve, write_serve_state
 from testerkit.store import copy_instrument_template
 
 
@@ -130,8 +131,8 @@ def _write_banded_part(project: Path) -> None:
         "characteristics:\n"
         "  vout:\n    function: dc_voltage\n    direction: output\n    unit: V\n    pin: VOUT\n"
         "    bands:\n"
-        "      - when: {temperature: {low: 0, high: 100}}\n        value: 1.0\n"
-        "      - when: {temperature: {low: 20, high: 30}}\n        value: 2.0\n"
+        "      - when: {temperature: {low: 0, high: 100}}\n        nominal: 1.0\n"
+        "      - when: {temperature: {low: 20, high: 30}}\n        nominal: 2.0\n"
     )
 
 
@@ -587,3 +588,51 @@ def test_mcp_and_http_get_run_return_the_same_body(project: Path, client: TestCl
     http = client.get(f"/api/runs/{run_id}").json()
     assert http["run_id"] == run_id
     assert mcp == http
+
+
+@pytest.mark.parametrize("kind", ["part", "station", "fixture"])
+def test_open_refuses_what_the_project_does_not_have(project: Path, kind: str) -> None:
+    answer = mcp_tools.open_tool(kind, "nope")
+    assert is_problem(answer) and "not found" in answer["detail"]
+
+
+def test_open_uses_the_running_server_of_the_entitys_project(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TESTERKIT_HOME", str(project / "home"))
+    default = "http://localhost:8000/parts/family"
+    write_serve_state("0.0.0.0", 8123, project)
+    assert mcp_tools.open_tool("part", "family")["url"] == "http://127.0.0.1:8123/parts/family"
+    write_serve_state("0.0.0.0", 8123, project / "another")
+    assert mcp_tools.open_tool("part", "family")["url"] == default
+    write_serve_state("0.0.0.0", 8123)  # a state file that names no project still loads
+    assert running_serve() is not None
+    assert mcp_tools.open_tool("part", "family")["url"] == default
+
+
+def test_open_joins_a_base_url_that_ends_in_a_slash(project: Path) -> None:
+    url = mcp_tools.open_tool("part", "family", "http://bench:8000/")["url"]
+    assert url == "http://bench:8000/parts/family"
+
+
+def test_http_open_gives_the_address_of_its_request(project: Path, client: TestClient) -> None:
+    answer = client.get("/api/open", params={"type": "part", "id": "family"}).json()
+    assert answer["url"] == "http://testserver/parts/family"
+
+
+def test_open_gives_the_address_of_a_definition_with_a_problem(project: Path) -> None:
+    (project / "parts" / "broken.yaml").write_text("name: [unclosed\n")
+    assert mcp_tools.open_tool("part", "broken")["url"].endswith("/parts/broken")
+
+
+def test_open_does_not_find_an_unknown_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _NoRuns:  # the run index is its own process: not asked here
+        def __init__(self, **_kwargs: object) -> None: ...
+        def get(self, _run_id: str) -> None:
+            return None
+
+        def close(self) -> None: ...
+
+    monkeypatch.setattr("testerkit.analysis.runs_query.RunsQuery", _NoRuns)
+    answer = mcp_tools.open_tool("run", uuid4().hex)
+    assert is_problem(answer) and "not found" in answer["detail"]

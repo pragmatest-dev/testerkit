@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import re
 import shlex
 import socket
 import sys
@@ -39,6 +40,7 @@ from testerkit.execution.lifeline import Lifeline
 from testerkit.execution.profiles import (
     required_input_key_to_cli_flag,
 )
+from testerkit.execution.value_sources import VALUE_SOURCES_ENV, encode_value_sources
 from testerkit.models.data_options import resolve_orphan_timeout
 from testerkit.models.names_and_units import find_project_root
 from testerkit.models.project import ProfileConfig, ProjectConfig
@@ -220,6 +222,34 @@ def _agent_refusal_in(output: list[str]) -> str | None:
             if fix.startswith("Fix:"):
                 reason = f"{reason} {fix}"
             return f"launch ended before a run started: {reason}"
+    return None
+
+
+_COLOUR = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _usage_error_in(returncode: int | None, output: list[str]) -> str | None:
+    """What refused a launch before its run opened, as pytest printed it (an ``ERROR:`` line
+    and the indented lines under it), so the launch shows the reason; ``None`` when the exit is
+    not a usage error or the output holds none."""
+    if returncode != pytest.ExitCode.USAGE_ERROR:
+        return None
+    lines = [_COLOUR.sub("", line) for line in output]  # FORCE_COLOR paints them
+    for i, line in enumerate(lines):
+        line = line.removeprefix("collecting ... ")  # printed in front under ``-v``
+        if line.startswith("ERROR: usage:"):
+            # pytest's usage text; the reason is the ``error:`` line under it
+            for more in lines[i + 1 :]:
+                if "error: " in more:
+                    error = more[more.index("error: ") :].strip()
+                    return f"launch ended before a run started: {error}"
+        if line.startswith("ERROR: "):
+            reason = [line.removeprefix("ERROR: ").strip()]
+            for more in lines[i + 1 :]:
+                if not more.startswith("  "):
+                    break
+                reason.append(more.strip())
+            return f"launch ended before a run started: {' '.join(reason)}"
     return None
 
 
@@ -435,6 +465,12 @@ class TestRunner:
         else:
             env.pop(STARTED_BY_ENV, None)
 
+        # Who gave each value an agent's run is given as a flag.
+        if sources := req.value_sources():
+            env[VALUE_SOURCES_ENV] = encode_value_sources(sources)
+        else:
+            env.pop(VALUE_SOURCES_ENV, None)
+
         # The run's standard input is a pipe from this process, never its own stdin (under the
         # MCP server that is the protocol): the run stops when this process is gone.
         pipe = Lifeline()
@@ -490,6 +526,12 @@ class TestRunner:
         elif "=" in line and ("passed" in line or "failed" in line):
             # Final summary line
             run_info.progress_pct = 100
+
+    def refusal(self, run_id: str) -> str | None:
+        """What refused the launch *run_id* started here, for its page; ``None`` when it was not
+        refused before a run opened, or was not started here."""
+        info = self.runs.get(run_id)
+        return _usage_error_in(info.returncode, info.output_lines) if info else None
 
     def get_status(self, run_id: str) -> RunStatus | None:
         """What this launcher knows of a run it started, from its process alone.

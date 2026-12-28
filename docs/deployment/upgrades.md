@@ -32,7 +32,7 @@ The upgrade doesn't change or delete saved runs. A version lists only runs in th
 Restarting RunsDuckDBManager daemon (running instance is incompatible with this client)
 Reading the run files into a new index...
 No test runs found.
-1 run in data was written by an older TesterKit (data format 0.1) and is not shown. They are still on disk. See the upgrade notes.
+1 run in data was written by an older TesterKit (data format 0.1) and is not shown. It is still on disk. See the upgrade notes.
 ```
 
 The first two lines are normal after an upgrade: TesterKit restarts the background service that lists the runs. "The upgrade notes" are this page.
@@ -73,6 +73,67 @@ psu:
 ```
 
 `validate` can name only the first problem in a file, so repeat it until it ends with `0 failed`. No command changes the files for you. If a message names no replacement, look in the changelog.
+
+## Part files
+
+From 0.8.0, a band of a [part file](../parts/characteristics.md#bands) takes `low`, `high`, `nominal` and `typical`, each copied from the datasheet's column of that name. Change each band by what its number is in the datasheet:
+
+| Before | Now |
+|---|---|
+| `value` that was a target, with `accuracy` or a tolerance in the limit | `nominal` |
+| `value` that was a maximum, checked with `comparator: LE` | `high` |
+| `value` that was a minimum, checked with `comparator: GE` | `low` |
+| `range` | `low` and `high` |
+| `qualifier`, also under `signals` | removed |
+
+**Do not rename a maximum or minimum to `nominal`.** A nominal value alone judges nothing. A limit with `LE`, `LT`, `GE`, `GT`, `EQ` or `NE` on such a band stops the step with an error.
+
+Check your limits too: a limit that only names a characteristic passed exactly the `value` before. With only `nominal` or `typical` in the band, the reading is now [not judged](../limits/limits.md#unjudged-readings). Instrument files don't change.
+
+## Limits and numbers
+
+From 0.8.0, these change what a file means. Check them even when `validate` passes:
+
+- **A number with an exponent is a number.** An unquoted `1E05` or `2.5e1` was text, also under `when:`, `params`, `sweeps` and as the answer of a prompt. Put a text that looks like a number in quotes, such as a part number or an answer.
+- **A band takes what it leaves out from the fields beside `bands`.** A band with only `high` now keeps the `low`, and a [guardband](../limits/guardbands.md) beside `bands` applies in every band. The same file can now fail a reading that passed. See [Bands](../limits/bands.md).
+- **A band of a part file judges only with `low`, `high`, or `nominal` and `accuracy`.** `EQ` or `NE` on a band without `nominal`, such as one with only `low` and `high`, stops the step with an error.
+
+Units are now converted when they differ only in the prefix:
+
+- **A reading can change its verdict.** 0.06 V against a limit of 50 mV passed, and now fails. So does a part's `accuracy` or `tolerance_abs` in mV, which was read as volts.
+- **Two units that don't convert are an error,** such as V and A, in a file or at the reading. So is a tolerance in `K` on a value in `degC`, or in `dB` on a value in `dBm`: write it in the unit of the value.
+- **An unknown unit beside a limit is an error,** also in a call.
+- **A reading without a unit under limits that state two is an error,** and the part's unit is one of them. A reading without a unit under a tolerance or guardband in `mV`, on a part in `V`, is now an error: write `unit=` in the call. This also holds for another reading in the same test: in a test of `rail` (V), marked with `testerkit_characteristics`, `v_ripple` under a limit in mV needs `unit=`.
+- **Numbers beside `characteristic` are in the part's unit** when the limit states none. With a part in `mV`, 0.07 V passed `{characteristic: ripple, high: 0.08}` and now fails, because 0.08 is read as mV.
+- **A `unit` beside `callable`, or beside `characteristic` alone or with only `tolerance_pct`, is refused.** Remove it.
+
+See [Units](../limits/units.md).
+
+These are now refused, when the file loads or when the line runs. `validate` names those in files and markers:
+
+| Refused | Write instead |
+|---|---|
+| a number as `nominal` alone, without `comparator: EQ` or `NE` | add the comparator, or a tolerance |
+| an empty limit, or a `verify` call with only a unit or a `characteristic` | `low`, `high` or `nominal` |
+| `low`, `high`, a tolerance or a guardband beside `EQ` or `NE` | remove them |
+| `low`, `high`, `nominal`, a tolerance, `characteristic` or `comparator` beside `callable` | remove them |
+| a band under an entry with `characteristic` that names a `callable` | write the function in a limit of its own |
+| a number as the answer of a text or choice prompt | the answer in quotes |
+| a tolerance without a `nominal` or a `characteristic`, also without a part and in a band under `low` or `high` | add one of the two |
+
+## Sequence steps with unittest
+
+From 0.8.0, a step that names a method of a `unittest.TestCase` runs it [as pytest does](../sequences/steps.md#test-target). Before, `setUp` and `setUpClass` didn't run, and the method got pytest fixtures as arguments. Now:
+
+- An argument such as `verify` or `context` is refused before the first step. Take it with an [autouse fixture](../sequences/steps.md#test-target).
+- `setUp`, `tearDown` and `setUpClass` run, so code in them that switches equipment now switches it.
+- A step can end differently: an error in `setUp` is `errored`, and `@unittest.skip` is `skipped`.
+
+## STDF files
+
+From 0.8.0, [STDF files](../reference/export-formats.md#stdf) have other test numbers, bins and flags. Set up again the programs that read the files. Don't put old and new files into one analysis: the same test has two numbers there, and bin 1 means two different things.
+
+A sweep over numpy integers or `float32` values starts a new history once: older runs hold the text `np.int64(5)` where newer runs hold the number 5.
 
 ## Editor schemas
 

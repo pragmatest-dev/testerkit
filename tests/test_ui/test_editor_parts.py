@@ -401,7 +401,7 @@ async def test_change_note_offers_undo(user: User) -> None:
     await user.should_not_see(kind=ui.button, content="Undo")
 
 
-async def test_only_editor_pages_let_the_navigation_fold(user: User) -> None:
+async def test_the_navigation_folds_on_an_editor_page(user: User) -> None:
     drawer = next(iter(user.find(kind=ui.left_drawer).elements))
     assert drawer.props["breakpoint"] == "1180"
     assert "behavior" not in drawer.props

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import threading
+import time
+from datetime import UTC, datetime
 from typing import cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -14,7 +17,13 @@ from testerkit.data.events import (
     InstrumentReleased,
     InstrumentReserved,
 )
-from testerkit.instruments.locks import ResourceInUse
+from testerkit.instruments.locks import (
+    ResourceInUse,
+    ResourceMeta,
+    acquire_resource,
+    lock_holder,
+    release_resource,
+)
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.models.instrument import InstrumentRecord
 
@@ -368,3 +377,72 @@ class TestReservationEvents:
         assert "dmm" not in pool._locks
 
         pool.disconnect("dmm")
+
+
+def test_a_holder_note_names_the_run_also_when_reserved_before_it_opened() -> None:
+    resource, session = f"D-{uuid4()}::1", uuid4()
+    pool = InstrumentPool(session_id=session, event_log=None, channel_store=None)
+    pool.note_record("psu", _make_real_record("psu", resource))
+    pool.reserve("psu")
+    try:
+        before = lock_holder(resource)
+        run_id = uuid4()
+        pool.bind_run(run_id)
+        after = lock_holder(resource)
+    finally:
+        pool.release_reservation("psu")
+    assert before is not None and after is not None
+    assert (before.run_id, after.run_id) == ("", str(run_id))
+    assert after.acquired_at == before.acquired_at
+    # The next run of the same session is not taken for this one.
+    following = InstrumentPool(session_id=session, event_log=None, channel_store=None)
+    following.note_record("psu", _make_real_record("psu", resource))
+    following.reserve("psu")
+    note = lock_holder(resource)
+    following.release_reservation("psu")
+    assert note is not None and note.run_id == ""
+
+
+def test_who_a_step_waits_for_is_named_also_when_another_waiter_gets_it_first() -> None:
+    """The other run waits already when the instrument is let go: for a moment it holds the
+    turn but has written no note yet."""
+    resource = f"D-{uuid4()}::1"
+    first, second, mine = uuid4(), uuid4(), uuid4()
+
+    def meta(session: UUID, run_id: str) -> ResourceMeta:
+        return ResourceMeta(
+            pid=1,
+            session_id=session,
+            station_definition="x",
+            role="psu",
+            acquired_at=datetime.now(UTC),
+            run_id=run_id,
+        )
+
+    before = acquire_resource(resource, meta(first, "first"))
+    taken, done = threading.Event(), threading.Event()
+
+    def other_run() -> None:
+        lock = acquire_resource(resource, meta(second, "second"), timeout=-1)
+        taken.set()
+        done.wait(10)
+        release_resource(resource, lock)
+
+    waiter = threading.Thread(target=other_run, daemon=True)
+    waiter.start()
+    time.sleep(0.2)  # it waits in turn
+    pool = InstrumentPool(session_id=mine, event_log=None, channel_store=None)
+    pool.note_record("psu", _make_real_record("psu", resource))
+    told: list[tuple[str, str]] = []
+
+    def on_wait(role: str, refusal: Exception) -> None:
+        holder = getattr(refusal, "holder", None)
+        told.append((role, holder.run_id if holder is not None else "unknown"))
+        done.set()
+
+    release_resource(resource, before)
+    held = pool.reserve_all(["psu"], on_wait=on_wait)
+    pool.release_all(held)
+    waiter.join(10)
+    assert taken.is_set()
+    assert told == [("psu", "second")]

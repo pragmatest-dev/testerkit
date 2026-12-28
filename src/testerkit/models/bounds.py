@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from decimal import Decimal
 from typing import Any
 
 from testerkit.config_errors import ConfigError
@@ -24,6 +25,20 @@ COMPARATOR_CHECKS: dict[str, Callable[[Any, float], bool]] = {
     "GTLE": lambda lim, v: (lim.low is None or v > lim.low) and (lim.high is None or v <= lim.high),
     "GTLT": lambda lim, v: (lim.low is None or v > lim.low) and (lim.high is None or v < lim.high),
 }
+
+
+def window_ends(
+    nominal: float, tolerance_pct: float | None, tolerance_abs: float | None
+) -> tuple[float, float]:
+    """The ends of `nominal` plus and minus a tolerance, worked out in decimals, so that
+    3.3 ±0.05 ends at 3.35."""
+    middle = Decimal(repr(float(nominal)))
+    if tolerance_abs is not None:
+        delta = Decimal(repr(float(tolerance_abs)))
+    else:
+        delta = abs(middle) * Decimal(repr(float(tolerance_pct or 0.0))) / 100
+    return float(middle - delta), float(middle + delta)
+
 
 # One-sided comparator -> (own bound, other bound, the codes that use the other bound).
 _ONE_SIDED: dict[str, tuple[str, str, str]] = {

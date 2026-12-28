@@ -39,7 +39,15 @@ naming the owning site and connection.
 start and denormalized onto every run row — queries never join back to
 the fixture YAML. Test bodies never mention a site: the same test runs
 unmodified on every site because each worker's `context.connections`
-dict is flattened from `sites[site_index]` before the test sees it.
+dict is flattened from `sites[site_index]` before the test sees it. Read each
+connection's instrument at its channel, so the site's channel is used:
+
+```python
+def test_output(connections, verify):
+    for connection in connections:
+        reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
+        verify("v_rail", reading)
+```
 
 ## 2. Run one site (debug)
 

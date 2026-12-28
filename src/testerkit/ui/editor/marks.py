@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 from collections.abc import Sequence
 from datetime import date
-from math import ceil, floor, log10
+from math import ceil, floor, isfinite, isnan, log10
 
 from nicegui import ui
 from pydantic import BaseModel, ConfigDict
@@ -44,6 +44,26 @@ def _strip_scale(
         return low - room * 0.45, low + room * 1.7
     pad = (largest - smallest) * 0.5 or 1.0
     return smallest - pad, largest + pad
+
+
+def reading_places(
+    low: float | None, high: float | None, reading: float
+) -> tuple[float, float, float] | None:
+    """Where a limit strip has its low limit, its high limit and one reading, in percent.
+    A side without a limit, or with an infinite one, reaches to the strip's end. None without
+    limits, and for a reading that is not a number."""
+    low = low if low is not None and isfinite(low) else None
+    high = high if high is not None and isfinite(high) else None
+    if (low is None and high is None) or isnan(reading):
+        return None
+    left, right = _strip_scale(low, high, [reading] if isfinite(reading) else [])
+
+    def place(value: float | None, end: float) -> float:
+        if value is None:
+            return end
+        return round(min(max((value - left) / ((right - left) or 1.0) * 100, 0.0), 100.0), 1)
+
+    return place(low, 0.0), place(high, 100.0), place(reading, 0.0)
 
 
 def limit_strip_svg(

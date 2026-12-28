@@ -25,9 +25,10 @@ take turns on one instrument.
   channels; the `right` site lists only the field that differs, its own
   `instrument_channel`.
 - **`tests/test_dual_rail.py`** — one test, `test_vout_within_spec`. It
-  never mentions a site, a channel, or an index — it just reads `dmm`
-  through `context.connections`. The site-specific channel routing lives
-  entirely in the fixture YAML.
+  never mentions a site, a channel number, or an index — it loops over
+  `context.connections` and passes each connection's `instrument_channel`
+  to its `instrument`. The site's channel is written only in the fixture
+  YAML.
 - **`testerkit.yaml`** — `default_station: bench_dual`, `default_fixture:
   dual_site_bench`, local `data_dir: data` (this example's runs never
   touch the global data dir).

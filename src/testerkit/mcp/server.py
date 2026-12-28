@@ -330,14 +330,17 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
 - `testerkit_schema(yaml_type="part|station|instrument|fixture")` — **Call FIRST**
 - `testerkit_discover()` — Scan for connected instruments
 - `testerkit_match(requirements=[...], project=...)` — Recommend catalog instruments
-- `testerkit_run(station_definition="...", uut_serial_number="...", project=...)` — Starts the
-  run and returns `{{run_id, status}}`; poll `testerkit_run_status(run_id=...)`
+- `testerkit_run(station_definition="...", uut_serial_number="...", relayed=[...], project=...)`
+  — Starts the run and returns `{{run_id, status}}`; poll `testerkit_run_status(run_id=...)`
 - `testerkit_prompts(action="list"|"get"|"answer")` — The operator prompts a running run
-  waits on: relay each to the user and answer with their answer (`answered_by="agent"` only
-  for an answer you chose yourself, accepted only with mock instruments)
+  waits on: relay each to the user and answer with their answer. Every `answer` says
+  `answered_by`: `"agent_relayed"` for an answer the user named or said yes to, `"agent"` for
+  one you chose yourself (accepted only with mock instruments)
+- A `testerkit_run` that sends `inputs`, a serial number or a part number also sends
+  `relayed`: the names of those the user named or said yes to (`[]` if none)
 - `testerkit_project(action="lookup_enum", id="FRES")` — Resolve datasheet abbreviation
 - `testerkit_project(action="enum_reference")` — Full enum abbreviation table
-- `testerkit_open(type="part|station|run", id="...")` — Get UI URL
+- `testerkit_open(type="part|station|fixture|run", id="...", project=...)` — Get UI URL
 - `testerkit_history(run_id=...)` — The evidence for why a reading failed
 
 ## Key Rules
@@ -347,10 +350,10 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
 3. **testerkit_schema() before ANY save** — match the schema exactly
 4. **Instrument `type`** — use short names (psu, dmm, scope, eload, fgen, smu)
 5. **mock_config** in station for default mock values
-6. **Create BOTH test files** — .py AND config.yaml
-7. **_mock in config.yaml** — Per-test/per-vector mock values
-8. **definition** on instruments resolves capabilities from instruments/
-9. **Choice format**: ALWAYS use numbered lists (1, 2, 3). NEVER use letter codes.
+6. **A test is a .py file** — limits, sweeps and mocks live in the step of
+   `sequences/<id>.yaml`
+7. **definition** on instruments resolves capabilities from instruments/
+8. **Choice format**: ALWAYS use numbered lists (1, 2, 3). NEVER use letter codes.
 """
 
 
@@ -694,8 +697,8 @@ def create_mcp_server() -> FastMCP:
             bool,
             Field(
                 description=(
-                    "`true` asks for all that the phase asks for, but saves the run in "
-                    "`development`."
+                    "`true` asks for all that the phase asks for, and saves the run as a "
+                    "rehearsal, which does not count."
                 )
             ),
         ] = False,
@@ -717,6 +720,20 @@ def create_mcp_server() -> FastMCP:
             Field(
                 description=(
                     "Answers to the project's `required_inputs`, by name; these are not asked."
+                )
+            ),
+        ] = None,
+        relayed: Annotated[
+            list[str] | None,
+            Field(
+                description=(
+                    "Of the values you send, those that the user named or said yes to, by their "
+                    'name in this call: a key of `inputs` (such as "cable") or an argument (such '
+                    'as "uut_serial_number"). They are saved as `agent_relayed`; every value you '
+                    "chose or worked out yourself (also from a file, a photo or an earlier run) "
+                    "is left off and saved as `agent`. Required when you send `inputs`, "
+                    "`uut_serial_number`, `uut_serial_numbers` or `uut_part_number`; send `[]` "
+                    "if you chose them all."
                 )
             ),
         ] = None,
@@ -786,6 +803,7 @@ def create_mcp_server() -> FastMCP:
             "mock_instruments": mock_instruments,
             "use_auto_answers": use_auto_answers,
             "inputs": inputs,
+            "relayed": relayed,
             "inline_sequence": inline_sequence,
             "inline_profile": inline_profile,
         }
@@ -823,15 +841,16 @@ def create_mcp_server() -> FastMCP:
         value: Annotated[str | None, Field(description="Text or number that was entered.")] = None,
         stopped: Annotated[bool, Field(description="`true` stops the run.")] = False,
         answered_by: Annotated[
-            Literal["operator", "agent"],
+            str | None,
             Field(
                 description=(
-                    "Who chose the answer: `operator`, also when an AI agent passes on a person's "
-                    "answer, or `agent` for an agent's own answer, which is accepted only with "
-                    "mocks."
-                )
+                    "Required for `answer`: `agent_relayed` when you pass on an answer that the "
+                    "user named or said yes to, `agent` when you chose it or worked it out "
+                    "yourself. There is no default. `agent` is accepted only with mocks."
+                ),
+                json_schema_extra={"enum": ["agent", "agent_relayed"]},
             ),
-        ] = "operator",
+        ] = None,
         project: ProjectFolder = None,
     ) -> dict[str, Any] | ToolResult:
         """The operator prompts waiting in the project: read them, answer them.
@@ -854,18 +873,19 @@ def create_mcp_server() -> FastMCP:
                 "offered"}` means the offer was made, not taken: list again to see whether
                 the prompt closed.
 
-        Who answers: ask the user and answer with what they said, leaving `answered_by` as
-        `operator` (it is recorded as the operator's). Send `answered_by="agent"` only when
-        you chose the answer yourself; the run takes it only with mock instruments
-        (`agent_answers_allowed`); otherwise the offer is left
-        unmatched and the prompt stays open for the user.
+        Who answers: every `answer` says it in `answered_by`. Ask the user, answer with what
+        they said and send `answered_by="agent_relayed"`. Send `answered_by="agent"` when you
+        chose the answer yourself or worked it out; the run takes it only with mock
+        instruments (`agent_answers_allowed`), otherwise the offer is left unmatched and the
+        prompt stays open for the user.
         """
         answer = PromptAnswerRequest(
             confirmed=confirmed,
             choice=choice,
             value=value,
             stopped=stopped,
-            answered_by=answered_by,
+            # Anything else is refused by the tool, with what the two words mean.
+            answered_by=answered_by if answered_by in ("agent", "agent_relayed") else "operator",
         )
         result = prompts_tool(action, prompt_id, run_id, session_id, answer, project)
         return _marked(result)

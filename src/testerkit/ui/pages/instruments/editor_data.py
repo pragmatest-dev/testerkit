@@ -338,7 +338,11 @@ class Project(References):
                     continue
                 # one mark for each different value of all condition rows
                 values = dict.fromkeys(
-                    to_base(band.value, band.unit or spec.unit) for band in spec.bands
+                    to_base(value, band.unit or spec.unit)
+                    for band in spec.bands
+                    for value in (
+                        [band.nominal] if band.nominal is not None else [band.low, band.high]
+                    )
                 )
                 marked = [value for value in values if value] or [(float("nan"), "")]
                 found += [(f"{part_id} › {name}", *value) for value in marked]

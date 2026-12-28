@@ -44,6 +44,7 @@ _GROUP_COLUMNS = (
     "run_started_at",
     "run_ended_at",
     "test_phase",
+    "run_rehearsal",
     "sequence_id",
     "profile_id",
     "part_definition",
@@ -104,7 +105,8 @@ def _projection(source_sql: str, *, config_hash: bool) -> str:
                 AS num_measurements,
             CAST(COUNT(*) FILTER (WHERE record_type = 'step') AS INTEGER)
                 AS num_steps,
-            test_phase, sequence_id, profile_id, part_definition, part_name, part_revision,
+            test_phase, run_rehearsal, sequence_id, profile_id,
+            part_definition, part_name, part_revision,
             station_location, operator_id, operator_name, project_name,
             git_commit, git_branch, git_remote,
             python_version, testerkit_version, env_fingerprint

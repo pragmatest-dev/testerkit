@@ -11,6 +11,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import display_data_dir, resolve_data_dir
 from testerkit.data.refused_runs import TryAddingAgainResult
+from testerkit.execution.phase_policy import phase_label
 from testerkit.ui.shared.components import (
     attach_status_chip,
     data_table,
@@ -30,6 +31,7 @@ from testerkit.ui.shared.services import (
     get_recent_runs,
     get_refused_run_files,
     get_refused_runs,
+    step_counts,
     try_refused_runs_again,
 )
 
@@ -98,8 +100,9 @@ async def results_page() -> None:
             offset = (page - 1) * per_page
             rows = get_recent_runs(limit=per_page, offset=offset, include_incomplete=True)
             total = count_recent_runs(include_incomplete=True)
-            counts = get_prompt_counts_by_run()
-            return [_row_for_run(r, counts) for r in rows], total
+            prompts = get_prompt_counts_by_run()
+            steps = step_counts([r.test_run_id for r in rows if r.test_run_id])
+            return [_row_for_run(r, prompts, steps) for r in rows], total
 
         async def refresh() -> None:
             table = state["table"]
@@ -308,7 +311,9 @@ def _render_stats(slot: ui.column, runs: list, total: int) -> None:
                 stat_card(last_started, "Latest")
 
 
-def _row_for_run(r: Any, prompt_count_by_run: dict[str, int]) -> dict[str, Any]:
+def _row_for_run(
+    r: Any, prompt_count_by_run: dict[str, int], steps_by_run: dict[str, int]
+) -> dict[str, Any]:
     status = display_status(
         started_at=r.started_at,
         ended_at=r.ended_at,
@@ -323,10 +328,10 @@ def _row_for_run(r: Any, prompt_count_by_run: dict[str, int]) -> dict[str, Any]:
         "part_number": r.uut_part_number or "",
         "hostname": r.station_hostname or "",
         "project": r.project_name or "",
-        "phase": r.test_phase or "",
+        "phase": phase_label(r.test_phase, r.run_rehearsal),
         "started": format_datetime(r.started_at),
         "ended": format_datetime(r.ended_at),
-        "steps": r.total_steps,
+        "steps": steps_by_run.get(run_id, 0),
         "measurements": r.total_measurements,
         # Bell + amber count badge render in the Outcome cell when
         # this run has 1+ pending operator prompts. ``with_prompt_

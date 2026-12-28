@@ -41,18 +41,20 @@ These outcomes come from a limit or a Python `assert`.
 
 | Outcome | Meaning | Example | Effect on the run |
 |---|---|---|---|
-| `passed` | A reading had a limit or an `assert` ran, and no check was missed | 3.31 V, limit 3.2 to 3.4 V | `passed`, unless another step ended worse |
+| `passed` | A `verify` compared a reading with its limit or an `assert` ran, and no check was missed | 3.31 V, limit 3.2 to 3.4 V | `passed`, unless another step ended worse |
 | `failed` | A reading missed its limit, or an `assert` was false | 0.042 A, limit 0 to 0.02 A | `failed` or worse; the next step starts by default, except after a failed [setup step](../sequences/setup-and-cleanup.md) |
 
-**`measure` doesn't check its limit, `verify` does.** Both are [pytest fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are) from TesterKit, functions that prepare something a test needs: `measure` only records the reading. One outside its low or high limit is `done`, and the step `passed` if nothing else goes wrong.
+**`measure` doesn't check its limit, `verify` does.** Both are [pytest fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are) from TesterKit, functions that prepare something a test needs: `measure` only records the reading. The reading is `done`, also when it is outside a limit you gave, and so is a step in which nothing else judged.
 
 **A failure you told pytest to expect with its [`xfail` marker](https://docs.pytest.org/en/stable/how-to/skipping.html#xfail-mark-test-functions-as-expected-to-fail) is `passed`.** The reading stays `failed`.
+
+**A [`unittest.TestCase`](https://docs.python.org/3/library/unittest.html) test is saved like this, in a sequence step too.** A false `self.assertEqual` is `failed`, another error is `errored`, `skipTest` is `skipped`, and a failure marked `@unittest.expectedFailure` is `passed`. A true `self.assertEqual` is not counted as judging: the test is `done`, not `passed`, unless something else in it judged.
 
 ## Unjudged outcomes
 
 | Outcome | Meaning | Example | Effect on the run |
 |---|---|---|---|
-| `done` | The step finished, but no reading had a limit and no `assert` ran | The input voltage is recorded without a limit | `done`, if no step was judged or ended worse |
+| `done` | The step finished, but nothing was judged: no `verify` with a limit and no `assert` ran | The input voltage is recorded without a limit | `done`, if no step was judged or ended worse |
 | `skipped` | The step was left out on purpose | No load is fitted | None; if every step of a run was skipped, the run is `skipped` |
 | `errored` | An error other than a missed check | The multimeter's driver raises a timeout | `errored` or worse; by default a sequence [goes straight to its cleanup steps](../sequences/failures-and-errors.md); without a sequence, the remaining tests run |
 

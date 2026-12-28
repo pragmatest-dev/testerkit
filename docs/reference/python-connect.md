@@ -23,7 +23,7 @@ with connect("bench_01", mock=True) as station:
     print(sorted(station.instruments))
 ```
 
-`bench_01` is the station file of the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments). **`mock=True` replaces the instruments with [mocks](../stations/mocks.md). Without it, the program controls whatever answers at the addresses in the file.** Check them, and change 5 V, 0.5 A and the settling time to what your unit needs. It prints:
+`bench_01` is the station file of the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments). **`mock=True` replaces the instruments with [mocks](../stations/mocks.md). Without it, the program controls whatever answers at the station's addresses.** On a [second bench](../stations/assets.md#station-copies), those come from the bench's asset, if it has the computer's `hostname`. Check them, and change 5 V, 0.5 A and the settling time to what your unit needs. It prints:
 
 ```text
 3.31
@@ -36,21 +36,26 @@ with connect("bench_01", mock=True) as station:
 
 | Parameter | Meaning |
 |---|---|
-| `station` | the name of the station file; left out, `default_station` in `testerkit.yaml` |
+| `station` | the name of the station file; left out, the station a [test run](../stations/stations.md#station-selection) on this computer chooses |
 | `data_dir` | where to save; left out, the project's [data directory](../data/data-directory.md) |
 | `mock` | `True` replaces every instrument with a mock |
 
 Returns a station connection. A `with` block starts and stops it. Without one, call `start()` and `stop()`.
 
-A name without a station file raises `FileNotFoundError`. No name and no `default_station` raises `ValueError`:
+The addresses are those of a test run: the [asset](../stations/assets.md#station-copies) with this computer's `hostname` replaces those of the station file. An asset without a `hostname` isn't used.
+
+A name without a station file raises `FileNotFoundError`:
 
 ```text
 Station 'nope' not found. Searched:
   - ./stations/nope.yaml (project)
 ```
 
+`connect` raises `ConfigError`, a kind of `ValueError`, when it can't choose a station, for a station that is only a [base](../configuration/base-definitions.md), for a station or asset file that is wrong, and for an asset that leaves out an address. This one has no name and no station file:
+
 ```text
-No station specified and no default_station in testerkit.yaml. Pass a station ID: testerkit.connect('my-station')
+station: no station definition found
+  Fix: add stations/<name>.yaml, or run `testerkit station setup`
 ```
 
 ### `station.start`
@@ -69,7 +74,7 @@ Disconnects the instruments, ends their reservations and closes the session. It 
 
 `station.config → StationDefinition`
 
-The contents of the [station file](station-file.md).
+The contents of the [station file](station-file.md). On a [second bench](../stations/assets.md#station-copies), the addresses, serial numbers and location in its asset replace those of the file.
 
 ### `station.session_id`
 
@@ -147,7 +152,7 @@ For a `with` block: reserves at the start and releases at the end, also after an
 
 `station.observe(key: str, value: object, *, unit: str | None = None, sample_interval: float | None = None) → str`
 
-Saves a number, text or list of numbers in a [channel](../data/channels.md) and returns its address. `sample_interval` is the seconds between the values of a list. Bytes raise `ValueError`.
+Saves a number, text, list of numbers or [`Waveform`](../tests/waveforms.md) in a [channel](../data/channels.md) and returns its address. `sample_interval` is the seconds between the values of a list. These raise `ValueError`: `sample_interval` with a waveform, which carries its own `dt`, a `unit` that differs from the waveform's own, and bytes, images and other files, which [`files.write`](python-channels-files.md) saves.
 
 Readings of your driver are saved without it: see [Recorded driver calls](../stations/recorded-calls.md). `verify` and `measure` don't work here, because there is no run.
 
@@ -169,7 +174,7 @@ The [events](../data/events.md) of this session, oldest first, as dictionaries. 
 
 `station.on_event(callback: Callable[[dict], None], *, event_type: str | None = None, role: str | None = None, since: datetime | None = None) → Callable[[], None]`
 
-Calls `callback` with the session's past events and with each new one. New events can arrive before the past ones, so sort by time if the order matters. `since` leaves out older ones. Returns a function that ends the subscription. Events saved in the moment before the call can be missing. Before `start` or after `stop` it raises `RuntimeError`: `Station not started`.
+Calls `callback` with the session's past events and with each new one. New events can arrive before the past ones, so sort by time if the order matters. `since` leaves out older ones. Returns a function that ends the subscription. Two calls can run at the same time, in different threads. Events saved in the moment before the call can be missing. Before `start` or after `stop` it raises `RuntimeError`: `Station not started`.
 
 ### Stores
 

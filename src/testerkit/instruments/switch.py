@@ -35,7 +35,12 @@ from testerkit.instruments.locks import (
 
 
 class RouteConflictError(Exception):
-    """Raised when a route or a whole-switch use conflicts with another owner."""
+    """Raised when a route or a whole-switch use conflicts with another owner: *holder*, when
+    it is known."""
+
+    def __init__(self, message: str, holder: ResourceMeta | None = None) -> None:
+        super().__init__(message)
+        self.holder = holder
 
 
 def channel_key(resource_name: str, channel: str) -> str:
@@ -178,7 +183,8 @@ def take_whole_switch(
                 raise RouteConflictError(
                     open_all_refused_message(
                         resource_name, role, sorted(owners, key=lambda m: m.channel)
-                    )
+                    ),
+                    owners[0],
                 )
             if not owners:
                 try:
@@ -187,7 +193,8 @@ def take_whole_switch(
                     if not waiting:
                         raise RouteConflictError(
                             f"switch {resource_name} (role '{role}') is already in use as a "
-                            "whole by another process."
+                            "whole by another process.",
+                            exc.holder,
                         ) from exc
         finally:
             drop_key(gate_key(resource_name), gate)
@@ -219,8 +226,10 @@ def take_channels(
         gate = _take_gate_for(resource_name, meta, timeout)
         taken: list[tuple[str, BaseFileLock]] = []
         blocked = ""
+        holder: ResourceMeta | None = None
         try:
-            if other_whole_switch_holders(resource_name):
+            if whole := other_whole_switch_holders(resource_name):
+                holder = whole[0]
                 blocked = f"switch {resource_name} is in use as a whole by another process"
             else:
                 for channel in wanted:
@@ -230,10 +239,9 @@ def take_channels(
                             key, meta.model_copy(update={"channel": channel}), timeout=0
                         )
                     except ResourceInUse as exc:
-                        holder = (
-                            "another process" if exc.holder is None else describe_holder(exc.holder)
-                        )
-                        blocked = f"channel {channel} on switch {resource_name} is held by {holder}"
+                        holder = exc.holder
+                        whom = "another process" if holder is None else describe_holder(holder)
+                        blocked = f"channel {channel} on switch {resource_name} is held by {whom}"
                         break
                     taken.append((key, lock))
             if not blocked:
@@ -248,7 +256,7 @@ def take_channels(
             drop_key(gate_key(resource_name), gate)
         if deadline is not None and time.monotonic() >= deadline:
             raise RouteConflictError(
-                f"cannot reserve switch {resource_name} (role '{role}'): {blocked}"
+                f"cannot reserve switch {resource_name} (role '{role}'): {blocked}", holder
             )
         time.sleep(_RETRY_SECONDS)
 

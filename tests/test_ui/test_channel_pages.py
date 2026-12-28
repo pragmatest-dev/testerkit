@@ -29,7 +29,7 @@ from testerkit.ui.pages.channels.detail import (
     _BadgeLifecycle,
     _is_plottable,
 )
-from testerkit.ui.shared import services
+from testerkit.ui.shared import components, services
 from testerkit.ui.shared.components import channel_href
 from testerkit.ui.shared.event_binding import ui_channel_data
 
@@ -187,6 +187,55 @@ async def test_a_multi_stream_chart_with_no_samples_is_a_card(
     async with user_simulation(main_file=_MAIN) as user:
         await user.open("/channels/v_sense")
         await user.should_see("No samples in any stream for the current filters.", retries=50)
+
+
+@pytest.mark.parametrize(("value_type", "value"), [("scalar:float", 7.5), ("scalar:str", "ready")])
+async def test_the_table_takes_live_samples_and_keeps_the_chosen_page(
+    project: Path, monkeypatch: pytest.MonkeyPatch, value_type: str, value: object
+) -> None:
+    (project / "testerkit.yaml").write_text("name: demo\nchannels:\n  display_max_points: 12\n")
+    stream = _of_type(value_type)
+    monkeypatch.setattr(services, "list_channels", lambda: [stream])
+    monkeypatch.setattr(
+        services,
+        "query_channel",
+        lambda channel_id, **kw: ChannelQueryResult(channel_id=channel_id, data=[]),
+    )
+    monkeypatch.setattr(
+        services,
+        "list_stream_kinds",
+        lambda channel_id: [
+            SessionStream("s1", stream.stream_key, stream.kind, datetime.now(UTC)),
+        ],
+    )
+    monkeypatch.setattr(components, "lookup_session_label", lambda sid: ("unit 1", True))
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/channels/v_sense")
+        await user.should_see("0 sample(s)", retries=50)
+        signal = ui_channel_data("v_sense")
+
+        def _send(n: int) -> None:
+            now = datetime.now(UTC)  # one group: every sample has the same time
+            with user:
+                for i in range(n):
+                    signal.emit(
+                        ChannelSample(
+                            channel_id="v_sense",
+                            session_id="s1",
+                            received_at=now,
+                            value=value,
+                            sample_offset=i,
+                        )
+                    )
+
+        _send(10)
+        await user.should_see("10 sample(s)", retries=50)
+        (table,) = user.find(ui.table).elements
+        table.pagination = {**table.pagination, "rowsPerPage": 10, "page": 2}
+        _send(5)
+        await user.should_see("12 sample(s)", retries=50)  # the limit
+        assert table.pagination["page"] == 2
+        assert len(table.rows) == len({row["id"] for row in table.rows}) == 12
 
 
 async def test_a_name_of_several_kinds_is_read_one_kind_at_a_time(

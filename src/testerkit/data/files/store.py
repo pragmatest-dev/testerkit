@@ -29,6 +29,7 @@ dirs lands in 1d.
 
 from __future__ import annotations
 
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -44,6 +45,7 @@ from testerkit.data.files.catalog_manager import (
 from testerkit.data.files.models import FileArtifactMetadata
 from testerkit.data.files.serializers import find_serializer
 from testerkit.data.files.streaming import StreamingSink, _BaseSink, get_format
+from testerkit.execution.step_timeout import held_step_timeout
 from testerkit.utils.renamed_keywords import renamed_keywords
 
 if TYPE_CHECKING:
@@ -55,6 +57,11 @@ _SIDECAR_SUFFIX = ".meta.json"
 # without bloating). Matches existing ``VECTOR_ID_LENGTH`` convention
 # in ``data/backends/_row_helpers.py``.
 _VECTOR_ID_LENGTH = 8
+
+
+# ``(backend root, key)`` of the writes of this process that are not yet published.
+_claims: set[tuple[str, str]] = set()
+_claims_lock = threading.Lock()
 
 
 class FileStore:
@@ -159,59 +166,63 @@ class FileStore:
             ext = serializer.extension
         prefix = f"{vector_id[:_VECTOR_ID_LENGTH]}_" if vector_id else ""
 
-        # Compute session directory (date-partitioned for retention/ops)
-        session_dir = self._session_dir(session_id)
-        session_dir.mkdir(parents=True, exist_ok=True)
-
-        # Resolve a unique filename within the session dir; the backend key
-        # is that filename under {date}/{session_id}.
-        filename = self._unique_filename(session_dir, f"{prefix}{name}", ext)
-        date = session_dir.parent.name
-        key = f"{date}/{session_id}/{filename}"
+        filename, key = self._claim_key(session_id, f"{prefix}{name}", ext)
 
         # Serialize to a local staging path (suffix preserved — writers like
         # np.savez rename themselves otherwise), then publish atomically to
         # the blob backend: a same-fs rename locally, an upload remotely. A
         # crash mid-serialize leaves the staging temp, never a published
         # artifact the catalog could point at.
-        staged = self._backend.stage_path(key)
-        serializer.write(value, staged)
-        self._backend.publish_atomic(staged, key)
+        try:
+            staged = self._backend.stage_path(key)
+            try:
+                serializer.write(value, staged)
+            except BaseException:  # a step's time limit or a Ctrl-C too: no half file stays
+                staged.unlink(missing_ok=True)
+                raise
+            # The artifact and its sidecar are one record, and the catalog push takes locks:
+            # the time limit waits until all three are done.
+            with held_step_timeout():
+                self._backend.publish_atomic(staged, key)
 
-        # Item 1c: write the sidecar metadata. size_bytes is read back from
-        # the backend after publish so it reflects the actual stored size.
-        # The sidecar pairs the artifact one-to-one (mime, size, attributes);
-        # backend.write_bytes is atomic (temp+rename local, single PUT remote)
-        # so it either lands fully or not at all.
-        metadata = FileArtifactMetadata(
-            mime=serializer.mime,
-            extension=ext,
-            size_bytes=self._backend.size(key) or 0,
-            attributes=dict(attributes or {}),
-            instrument_role=instrument_role,
-            instrument_resource_name=instrument_resource_name or None,
-            run_id=str(run_id) if run_id else None,
-        )
-        self._backend.write_bytes(f"{key}{_SIDECAR_SUFFIX}", metadata.model_dump_json().encode())
+                # Item 1c: write the sidecar metadata. size_bytes is read back from
+                # the backend after publish so it reflects the actual stored size.
+                # The sidecar pairs the artifact one-to-one (mime, size, attributes);
+                # backend.write_bytes is atomic (temp+rename local, single PUT remote)
+                # so it either lands fully or not at all.
+                metadata = FileArtifactMetadata(
+                    mime=serializer.mime,
+                    extension=ext,
+                    size_bytes=self._backend.size(key) or 0,
+                    attributes=dict(attributes or {}),
+                    instrument_role=instrument_role,
+                    instrument_resource_name=instrument_resource_name or None,
+                    run_id=str(run_id) if run_id else None,
+                )
+                self._backend.write_bytes(
+                    f"{key}{_SIDECAR_SUFFIX}", metadata.model_dump_json().encode()
+                )
 
-        uri = f"{FILE_URI_SCHEME}{key}"
-        # Keep the daemon's warm catalog current (req 2). Best-effort and
-        # non-spawning: skips silently if no daemon is running, and the
-        # sidecar is the durable truth a restart rebuilds from. The catalog
-        # stores the backend ``key`` (not an absolute path) so resolution
-        # stays backend-agnostic.
-        _catalog_push(
-            self._files_dir,
-            catalog_row(
-                uri=uri,
-                session_id=session_id,
-                name=filename,
-                key=key,
-                meta=metadata,
-                created_at=datetime.now(UTC),
-            ),
-        )
-        return uri
+                uri = f"{FILE_URI_SCHEME}{key}"
+                # Keep the daemon's warm catalog current (req 2). Best-effort and
+                # non-spawning: skips silently if no daemon is running, and the
+                # sidecar is the durable truth a restart rebuilds from. The catalog
+                # stores the backend ``key`` (not an absolute path) so resolution
+                # stays backend-agnostic.
+                _catalog_push(
+                    self._files_dir,
+                    catalog_row(
+                        uri=uri,
+                        session_id=session_id,
+                        name=filename,
+                        key=key,
+                        meta=metadata,
+                        created_at=datetime.now(UTC),
+                    ),
+                )
+                return uri
+        finally:
+            self._release_key(key)
 
     def open_stream(
         self,
@@ -232,7 +243,7 @@ class FileStore:
         video capture, line-delimited logs). The sink:
 
         - allocates the artifact's backend key (collision-safe via the
-          same ``_unique_filename`` scheme as :meth:`write`)
+          same ``_claim_key`` scheme as :meth:`write`)
         - emits :class:`FileStarted` on open
         - pushes the new bytes as an ephemeral frame after every
           :meth:`write` (via the files daemon, not the event log) so
@@ -270,11 +281,7 @@ class FileStore:
         """
         fmt = get_format(format)
         prefix = f"{vector_id[:_VECTOR_ID_LENGTH]}_" if vector_id else ""
-        session_dir = self._session_dir(session_id)
-        session_dir.mkdir(parents=True, exist_ok=True)
-        filename = self._unique_filename(session_dir, f"{prefix}{name}", fmt.extension)
-        date = session_dir.parent.name
-        key = f"{date}/{session_id}/{filename}"
+        filename, key = self._claim_key(session_id, f"{prefix}{name}", fmt.extension)
         uri = f"{FILE_URI_SCHEME}{key}"
 
         # Capture for sidecar write at close
@@ -286,6 +293,7 @@ class FileStore:
             # Then the sidecar + catalog row — the same durable tail write() runs.
             if staged is not None:
                 self._backend.publish_atomic(staged, key)
+            self._release_key(key)
             metadata = FileArtifactMetadata(
                 mime=fmt.mime,
                 extension=fmt.extension,
@@ -441,32 +449,31 @@ class FileStore:
 
     # ----- internals -------------------------------------------------
 
-    def _session_dir(self, session_id: str) -> Path:
-        """Resolve the on-disk directory for a session's files.
+    def _claim_key(self, session_id: str, stem: str, ext: str) -> tuple[str, str]:
+        """``(filename, backend key)`` that no artifact has and no open write holds.
 
-        Layout: ``{data_dir}/files/{date}/{session_id}/`` where
-        ``date`` is the UTC date of *now* (the moment of put). This
-        matches the date-partitioning convention of ``events/`` and
-        ``channels/`` — keeps retention / ops boundaries consistent.
+        The key is ``{date}/{session_id}/{filename}``, where ``date`` is the UTC
+        date of *now*, matching the date-partitioning of ``events/`` and
+        ``channels/``. The first filename is ``{stem}{ext}``, then ``_2``, ``_3``,
+        …, so a repeated put never overwrites an existing artifact's bytes.
+
+        The backend answers what exists. The claim covers the time until it does:
+        an object store shows nothing before the upload completes. Release it
+        with :meth:`_release_key` once the artifact is published.
         """
-        today = datetime.now(UTC).date().isoformat()
-        return self._files_dir / today / session_id
+        folder = f"{datetime.now(UTC).date().isoformat()}/{session_id}"
+        filename = f"{stem}{ext}"
+        n = 1
+        with held_step_timeout(), _claims_lock:
+            while True:
+                key = f"{folder}/{filename}"
+                claim = (self._backend.root, key)
+                if claim not in _claims and not self._backend.exists(key):
+                    _claims.add(claim)
+                    return filename, key
+                n += 1
+                filename = f"{stem}_{n}{ext}"
 
-    @staticmethod
-    def _unique_filename(directory: Path, stem: str, ext: str) -> str:
-        """Return a filename that does not collide in ``directory``.
-
-        First attempt is ``{stem}{ext}``. On collision, appends
-        ``_2``, ``_3``, … until an unused name is found. Preserves
-        claim-check immutability — a repeated put never overwrites
-        an existing artifact's bytes.
-        """
-        candidate = f"{stem}{ext}"
-        if not (directory / candidate).exists():
-            return candidate
-        n = 2
-        while True:
-            candidate = f"{stem}_{n}{ext}"
-            if not (directory / candidate).exists():
-                return candidate
-            n += 1
+    def _release_key(self, key: str) -> None:
+        with held_step_timeout(), _claims_lock:
+            _claims.discard((self._backend.root, key))

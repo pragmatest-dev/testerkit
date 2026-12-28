@@ -22,7 +22,6 @@ same verbs internally.
 
 from __future__ import annotations
 
-import json
 import math
 import threading
 import time
@@ -63,8 +62,7 @@ def _on_temp(sample) -> None:  # noqa: ANN001 — ChannelSample
 
 
 def _on_trace(batch) -> None:  # noqa: ANN001 — pyarrow.RecordBatch
-    for v in batch.column("value").to_pylist():
-        _STATE["trace"].append(json.loads(v))
+    _STATE["trace"].extend(batch.column("value").to_pylist())
 
 
 def _start_window(dur: int, max_hz: int) -> None:

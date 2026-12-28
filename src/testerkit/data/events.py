@@ -434,7 +434,8 @@ class RunStarted(EventBase):
         default=None,
         description=(
             "Where the serial number and part number came from: `reported` by the unit, "
-            "`entered` by a person or `config`."
+            "`entered` by a person or `config`; in a run that an AI agent started, a number that "
+            "the agent sent is `agent` or `agent_relayed` instead of `entered`."
         ),
     )
 
@@ -470,6 +471,9 @@ class RunStarted(EventBase):
     fixture_model: str | None = Field(default=None, description="Model of the fixture.")
     test_phase: str | None = Field(
         default=None, description="Phase of the run, such as `development` or `production`."
+    )
+    run_rehearsal: bool | None = Field(
+        default=None, description="True for a rehearsal; empty for every other run."
     )
     sequence_id: str | None = Field(
         default=None, description="Sequence that the run used; empty without one."
@@ -527,15 +531,15 @@ class RunEnded(EventBase):
     input_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each input was recorded, by name: `operator` for an answer, `auto_answer` "
-            "for one that TesterKit gave; code wrote those that are not listed."
+            "Who or what gave each input, by name: `operator`, `agent_relayed`, `agent`, "
+            "`auto_answer` or `config`; code wrote those that are not listed."
         ),
     )
     output_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each output was recorded, by name: `operator` for an answer, `auto_answer` "
-            "for one that TesterKit gave; code wrote those that are not listed."
+            "Who or what gave each output, by name: `operator`, `agent_relayed`, `agent` or "
+            "`auto_answer`; code wrote those that are not listed."
         ),
     )
 
@@ -921,8 +925,8 @@ class Observation(EventBase):
     source_method: str | None = Field(
         default=None,
         description=(
-            "How the value was recorded: `operator` for an answer, `auto_answer` for one "
-            "that TesterKit gave; empty when code wrote it."
+            "Who or what gave the value: `operator`, `agent_relayed`, `agent` or `auto_answer` "
+            "for the answer of a prompt; empty when code wrote it."
         ),
     )
     level: Literal["run"] | None = Field(
@@ -992,15 +996,15 @@ class StepEnded(EventBase):
     input_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each input was recorded, by name: `operator` for an answer, `auto_answer` "
-            "for one that TesterKit gave; code wrote those that are not listed."
+            "Who or what gave each input, by name: `operator`, `agent_relayed`, `agent`, "
+            "`auto_answer` or `config`; code wrote those that are not listed."
         ),
     )
     output_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each output was recorded, by name: `operator` for an answer, `auto_answer` "
-            "for one that TesterKit gave; code wrote those that are not listed."
+            "Who or what gave each output, by name: `operator`, `agent_relayed`, `agent` or "
+            "`auto_answer`; code wrote those that are not listed."
         ),
     )
 
@@ -1124,15 +1128,15 @@ class VectorEnded(EventBase):
     input_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each input was recorded, by name: `operator` for an answer, `auto_answer` "
-            "for one that TesterKit gave; code wrote those that are not listed."
+            "Who or what gave each input, by name: `operator`, `agent_relayed`, `agent`, "
+            "`auto_answer` or `config`; code wrote those that are not listed."
         ),
     )
     output_source_methods: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "How each output was recorded, by name: `operator` for an answer, `auto_answer` "
-            "for one that TesterKit gave; code wrote those that are not listed."
+            "Who or what gave each output, by name: `operator`, `agent_relayed`, `agent` or "
+            "`auto_answer`; code wrote those that are not listed."
         ),
     )
     step_target: str | None = Field(
@@ -1481,6 +1485,10 @@ class PromptAnswer(BaseModel):
         return data
 
 
+#: Who chose an answer to a prompt (Y280).
+AnsweredBy = Literal["operator", "agent", "agent_relayed"]
+
+
 class PromptAnswerOffered(EventBase):
     """Emitted by any process that answers an open prompt. The asking run is the sole judge:
     it takes the first valid offer and records ``PromptAnswered``; an offer it does not take
@@ -1489,8 +1497,12 @@ class PromptAnswerOffered(EventBase):
     event_type: Literal["prompt.answer_offered"] = "prompt.answer_offered"
     prompt_id: UUID = Field(description="Id of the prompt.")
     answer: PromptAnswer = Field(description="Answer that was given.")
-    answered_by: Literal["operator", "agent"] = Field(
-        default="operator", description="Who chose the answer: `operator` or `agent`."
+    answered_by: AnsweredBy = Field(
+        default="operator",
+        description=(
+            "Who chose the answer: `operator`; `agent_relayed`, a person's answer that an AI "
+            "agent passed on; or `agent`, an AI agent's own answer."
+        ),
     )
 
 

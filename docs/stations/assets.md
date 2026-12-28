@@ -87,9 +87,16 @@ instruments:
     resource_name: TCPIP::192.168.1.202::INSTR
 ```
 
-For a run on this bench, these values replace those in `stations/bench_01.yaml`. Per role, the asset can change the address and the serial number. It can't add a role or change a driver, so that the same tests run on every bench of the design.
+For a test run or a [bench session](../runs/bench-sessions.md) on this bench, these values replace those in `stations/bench_01.yaml`. Per role, the asset can change the address and the serial number. It can't add a role or change a driver, so that the same tests run on every bench of the design.
 
-**Give the address of every role.** One you leave out keeps the first bench's address, and a run here can then control the first bench's instrument.
+**Give the address of every role.** Each role with a `resource_name` in the station file needs one in the asset, also when it is the same on both benches, such as an alias. When one is missing, a run or `testerkit.connect()` stops before any instrument is connected, also with mocked instruments, so that it can't control the first bench's instrument. `testerkit station check` and `testerkit validate` report it too, here with the path shortened:
+
+```text
+assets/bench_01_BENCH-0002.yaml: no address for `psu`; the one in stations/bench_01.yaml belongs to the first bench
+  Fix: add `resource_name:` for `psu` under `instruments:`. If both benches use the same entry, such as an alias, repeat it here
+```
+
+An asset with the same `hostname` as the station file describes that very bench, so it doesn't have to repeat the addresses. If either file has no `hostname`, it needs them.
 
 A bench that differs in more than this, such as one with another model of multimeter, is another design. It gets its own station file, which can [build on this one](../configuration/base-definitions.md).
 

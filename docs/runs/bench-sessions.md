@@ -2,7 +2,7 @@
 
 A bench session is a connection from your own Python code to the instruments of a [station](../stations/stations.md), without a test. For example, a script reads a multimeter ten times a second while you adjust a supply.
 
-`testerkit.connect()` takes the address from the station file, reserves the instrument and records its readings. To judge a unit, write a [test](../tests/tests.md) instead: a bench session has no pass or fail.
+`testerkit.connect()` takes the address from the station's files, reserves the instrument and records its readings. To judge a unit, write a [test](../tests/tests.md) instead: a bench session has no pass or fail.
 
 ## Bench session
 
@@ -16,8 +16,10 @@ with connect("bench_01") as station:
     print(dmm.measure_voltage())
 ```
 
-- `bench_01` is the station, defined in `stations/bench_01.yaml`. Without a name, `connect()` takes the `default_station` in `testerkit.yaml`.
+- `bench_01` is the station, defined in `stations/bench_01.yaml`. Without a name, `connect()` [chooses the station](../stations/stations.md#station-selection) as a test run on this computer does.
 - `dmm` is the [role](../stations/roles.md) of the multimeter, its name in the station file.
+
+On a [second bench](../stations/assets.md#station-copies), the addresses come from that bench's asset, a file about one physical bench. As in a test run, it is found by its `hostname`, the computer's name; a script can't name it another way, so an asset without one isn't used. An asset that leaves out an address raises `ConfigError` before any instrument is connected, also with `mock=True`.
 
 [Use the bench from Python](use-the-bench.md) has a whole script.
 
@@ -31,7 +33,7 @@ The `with` block is one [session](../data/sessions.md), the period in which a pr
 KeyError: "Instrument role 'psu' not found in station 'bench_01'. Available: ['dmm']"
 ```
 
-At the end of the block, also after an error or Ctrl-C, TesterKit calls `disconnect()` on each connected driver, or `close()` if it has no `disconnect()`. **An output stays on unless your driver or your script switches it off.** A process ended with `kill -9` or in the Windows Task Manager disconnects nothing.
+At the end of the block, also after an error, Ctrl-C, `kill` or, on Linux, a closed terminal, TesterKit calls `disconnect()` on each connected driver, or `close()` if it has no `disconnect()`. `kill` interrupts the script where it is, as Ctrl-C does: a `finally` in the script runs while the instruments are still connected, nothing after the `with` block runs, and the exit code isn't 0. **An output stays on unless your driver or your script switches it off.** A process ended with `kill -9` or in the Windows Task Manager disconnects nothing.
 
 `connect("bench_01", mock=True)` replaces every instrument with a [mock](../stations/mocks.md), an object that takes the place of a driver and returns the values you gave it. The setting `mock_instruments` in `testerkit.yaml` applies to test runs and not to `connect()`: without `mock=True`, a script uses the real instruments, except a role with `mock: true` in the station file.
 
@@ -45,14 +47,16 @@ To record a value that no instrument gave you, name the channel yourself:
 station.observe("ambient_temp", 23.5, unit="degC")
 ```
 
+`station.observe` also takes a [waveform](../tests/waveforms.md), as `observe` does in a test. The channel keeps its samples, sample interval, start time, unit and attributes. A `unit=` that differs from the waveform's own unit raises `ValueError`.
+
 `channels.stream`, after `from testerkit import channels`, records a series of your own values: see [Stream a signal](../tests/stream-a-signal.md). Don't use it for readings that TesterKit already records, or each one is saved twice.
 
-A [file](../data/files.md) needs the session ID:
+A [file](../data/files.md) goes into the session of the block:
 
 ```python
 from testerkit import files
 
-files.write("notes", b"Fan off", session_id=str(station.session_id))
+files.write("notes", b"Fan off")
 ```
 
 ## Test-only functions

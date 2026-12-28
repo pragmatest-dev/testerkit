@@ -77,7 +77,7 @@ What each word means in TesterKit, and the page that explains it.
 | Reading | a value that was measured, before or after it is saved as a measurement | [Measurements](../tests/measurements.md) |
 | Recorded driver call | a reading or a setting that TesterKit saves by itself when a test calls the driver | [Recorded driver calls](../stations/recorded-calls.md) |
 | Refused run | a saved run that TesterKit can't add to its lists, for example because its file is damaged | [Refused runs](../data/refused-runs.md) |
-| Rehearsal | a run that is held to the policies of a phase, but is saved as `development` | [Rehearsals](../profiles/rehearsals.md) |
+| Rehearsal | a run that is held to all the policies of a phase, but doesn't count | [Rehearsals](../profiles/rehearsals.md) |
 | Required input | a value your project asks for when a run starts, such as a work order | [Required inputs](../runs/required-inputs.md) |
 | Reservation | the right of one test to use an instrument until that test has finished | [Reservation](../stations/reservation.md) |
 | Results client | a Python class that saves the run of another program | [Results client](../integrations/results-client.md) |

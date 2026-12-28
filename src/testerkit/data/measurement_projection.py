@@ -82,6 +82,7 @@ STEPS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("fixture_manufacturer", "STRING"),
     ("fixture_model", "STRING"),
     ("test_phase", "STRING"),
+    ("run_rehearsal", "BOOL"),
     ("sequence_id", "STRING"),
     ("profile_id", "STRING"),
     ("part_definition", "STRING"),
@@ -138,6 +139,7 @@ MEASUREMENTS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("fixture_manufacturer", "STRING"),
     ("fixture_model", "STRING"),
     ("test_phase", "STRING"),
+    ("run_rehearsal", "BOOL"),
     ("sequence_id", "STRING"),
     ("profile_id", "STRING"),
     ("part_definition", "STRING"),
@@ -255,6 +257,7 @@ _RUN_CONTEXT_COLUMNS = (
     "fixture_manufacturer",
     "fixture_model",
     "test_phase",
+    "run_rehearsal",
     "sequence_id",
     "profile_id",
     "part_definition",
@@ -381,6 +384,7 @@ VECTORS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("fixture_manufacturer", "STRING"),
     ("fixture_model", "STRING"),
     ("test_phase", "STRING"),
+    ("run_rehearsal", "BOOL"),
     ("sequence_id", "STRING"),
     ("profile_id", "STRING"),
     ("part_definition", "STRING"),
@@ -504,6 +508,7 @@ IO_ROW_COLUMNS: tuple[tuple[str, str], ...] = (
     ("fixture_manufacturer", "STRING"),
     ("fixture_model", "STRING"),
     ("test_phase", "STRING"),
+    ("run_rehearsal", "BOOL"),
     ("sequence_id", "STRING"),
     ("profile_id", "STRING"),
     ("part_definition", "STRING"),
@@ -553,7 +558,8 @@ def _io_value_json_expr(alias: str) -> str:
     return f"""CASE
                 WHEN {alias}.value_type IN ('list', 'dict') THEN {alias}.value_json
                 WHEN {alias}.value_type = 'scalar:bool' THEN to_json({alias}.value_bool)
-                WHEN {alias}.value_type = 'scalar:int' THEN to_json({alias}.value_int)
+                WHEN {alias}.value_type = 'scalar:int'
+                    THEN COALESCE(to_json({alias}.value_int), CAST({alias}.value_text AS JSON))
                 WHEN {alias}.value_type = 'scalar:float' AND NOT isfinite({alias}.value_double)
                     THEN '{{"$numberDouble":"'
                         || CASE WHEN isnan({alias}.value_double) THEN 'NaN'
@@ -684,10 +690,14 @@ IO_TABLE_COLUMNS: tuple[tuple[str, str], ...] = (
 )
 
 # The IO entry's own typed fields, unaliased, read off the UNNESTed struct
-# alias ``u`` — the tail of `io_table_select`'s SELECT list.
+# alias ``u`` — the tail of `io_table_select`'s SELECT list. Run files saved by 0.7.0 or
+# newer call an auto answer ``stand_in`` (Y272); it is read as ``auto_answer`` here, for the
+# local index and the cloud alike, and the files stay as they were written.
 _IO_TABLE_SELECT = (
     "u.name, u.value_type, u.value_int, u.value_double, u.value_bool, "
-    "u.value_text, u.value_timestamp, u.value_json, u.unit, u.uut_pin, u.source_method"
+    "u.value_text, u.value_timestamp, u.value_json, u.unit, u.uut_pin, "
+    "CASE u.source_method WHEN 'stand_in' THEN 'auto_answer' ELSE u.source_method END "
+    "AS source_method"
 )
 
 

@@ -46,6 +46,8 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from pydantic import ValidationError
+
 from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.data_dir import resolve_data_dir
@@ -60,7 +62,11 @@ from testerkit.data.models import (
     escalate_outcome,
 )
 from testerkit.data.run_store import announce_run_file
+from testerkit.execution.limits import check_limit_can_judge, refused_by_model
 from testerkit.execution.phase_policy import DEVELOPMENT, check_phase_name
+from testerkit.execution.verify import exception_outcome, stated_reason
+from testerkit.models.enums import Comparator
+from testerkit.models.test_config import Limit
 from testerkit.store import load_project_config
 from testerkit.utils.renamed_keywords import renamed_keywords
 
@@ -84,7 +90,7 @@ def _build_measurement(
     nominal: float | int | None,
     comparator: str,
     spec_ref: str | None,
-) -> Measurement:
+) -> tuple[Measurement, ConfigError | None]:
     """Build a Measurement and evaluate its outcome.
 
     Shared by step-scope (``StepBuilder.measure``) and vector-scope
@@ -92,7 +98,29 @@ def _build_measurement(
     semantics: judged against limits when any are set (``ERRORED`` with no value; nothing is
     raised, as for a missed limit), else ``DONE``
     ("ran, no judgment" — matches ``logger.measure``).
+
+    A limit that cannot judge (Y230) gives an ``ERRORED`` reading without it, and the error
+    for the caller to raise once the reading is recorded.
     """
+    refused = None
+    code = comparator or Comparator.GELE
+    stated = any(v is not None for v in (low, high, nominal)) or code != Comparator.GELE
+    if stated and code in list(Comparator):  # an unknown one raises from check_limit
+        what = f"the limit of measure({name!r}, ...)"
+        try:
+            limit = Limit(
+                low=_to_float(low),
+                high=_to_float(high),
+                nominal=_to_float(nominal),
+                comparator=Comparator(code),
+            )
+            check_limit_can_judge(limit, what)
+        except ValidationError as exc:
+            refused = refused_by_model(exc, what)
+        except ConfigError as exc:
+            refused = exc
+    if refused is not None:
+        low = high = nominal = None
     m = Measurement(
         name=name,
         value=_to_float(value),
@@ -100,15 +128,30 @@ def _build_measurement(
         limit_low=_to_float(low),
         limit_high=_to_float(high),
         limit_nominal=_to_float(nominal),
-        limit_comparator=comparator,
+        limit_comparator=None if refused is not None else comparator,
         spec_ref=spec_ref,
     )
+    if refused is not None:
+        m.outcome = Outcome.ERRORED
+        return m, refused
     has_limits = m.limit_low is not None or m.limit_high is not None or m.limit_nominal is not None
     if has_limits:
         m.check_limit()  # no value is ERRORED (Y242): it cannot be judged
     elif m.value is not None:
         m.outcome = Outcome.DONE
-    return m
+    return m, None
+
+
+def _record_exception(record: TestStep | TestVector, error: BaseException) -> None:
+    """Put the exception that left a step or vector on it, as a pytest run does. A
+    ``SystemExit`` terminates it like Ctrl-C, as in a ``connect`` block."""
+    if isinstance(error, GeneratorExit):  # a generator being closed is no result
+        return
+    stopped = isinstance(error, KeyboardInterrupt | SystemExit)
+    outcome = Outcome.TERMINATED if stopped else exception_outcome(error)
+    record.outcome = escalate_outcome(record.outcome, outcome)
+    if not stopped and record.message is None:  # a reason given before stays
+        record.message = stated_reason(error)
 
 
 class VectorBuilder:
@@ -152,8 +195,11 @@ class VectorBuilder:
 
         Returns:
             The created Measurement object with outcome evaluated.
+
+        Raises:
+            ConfigError: the limit cannot judge; the reading is recorded as errored first.
         """
-        m = _build_measurement(
+        m, refused = _build_measurement(
             name,
             value,
             unit=unit,
@@ -165,6 +211,8 @@ class VectorBuilder:
         )
         self._vector.measurements.append(m)
         self._vector.outcome = escalate_outcome(self._vector.outcome, m.outcome)
+        if refused is not None:
+            raise refused
         return m
 
     def fail(self, message: str | None = None) -> None:
@@ -213,6 +261,9 @@ class StepBuilder:
         self._open_vectors.append(builder)
         try:
             yield builder
+        except BaseException as error:
+            _record_exception(builder._vector, error)
+            raise
         finally:
             if builder in self._open_vectors:  # else abort() already recorded it
                 self._close_vector(builder)
@@ -220,6 +271,8 @@ class StepBuilder:
     def _close_vector(self, builder: VectorBuilder) -> None:
         """Record an open vector on the step."""
         self._open_vectors.remove(builder)
+        if builder._vector.outcome is None:  # nothing was judged
+            builder._vector.outcome = Outcome.DONE
         self._test_step.vectors.append(builder._finish())
         self._test_step.outcome = escalate_outcome(self._test_step.outcome, builder._vector.outcome)
 
@@ -254,8 +307,11 @@ class StepBuilder:
 
         Returns:
             The created Measurement object.
+
+        Raises:
+            ConfigError: the limit cannot judge; the reading is recorded as errored first.
         """
-        m = _build_measurement(
+        m, refused = _build_measurement(
             name,
             value,
             unit=unit,
@@ -267,6 +323,8 @@ class StepBuilder:
         )
         self._test_step.measurements.append(m)
         self._test_step.outcome = escalate_outcome(self._test_step.outcome, m.outcome)
+        if refused is not None:
+            raise refused
         return m
 
     def fail(self, message: str | None = None) -> None:
@@ -347,6 +405,9 @@ class RunBuilder:
         self._open_steps.append(builder)
         try:
             yield builder
+        except BaseException as error:
+            _record_exception(builder._test_step, error)
+            raise
         finally:
             if builder in self._open_steps:  # else abort() already recorded it
                 self._close_step(builder)
@@ -354,6 +415,8 @@ class RunBuilder:
     def _close_step(self, builder: StepBuilder) -> None:
         """Record an open step on the run."""
         self._open_steps.remove(builder)
+        if builder._test_step.outcome is None:  # nothing was judged
+            builder._test_step.outcome = Outcome.DONE
         self._test_run.steps.append(builder._finish())
         # External-client API: run outcome stamps eagerly via the
         # canonical severity ladder. The pytest plugin path uses
@@ -368,13 +431,27 @@ class RunBuilder:
     def finish(self) -> TestRun:
         """Finalize and save the test run.
 
+        A step or vector still open is recorded with what it has so far.
+
         Returns:
             The completed TestRun object.
         """
+        self._close_open()
         self._test_run.ended_at = datetime.now(UTC)
+        if self._test_run.outcome is None:  # a run without steps
+            self._test_run.outcome = Outcome.DONE
         backend = self._client._backend
         announce_run_file(backend.data_dir, backend.save_test_run(self._test_run))
         return self._test_run
+
+    def _close_open(self, outcome: Outcome | None = None) -> None:
+        """Record every open step and vector, as *outcome* when given."""
+        for step in reversed(self._open_steps.copy()):
+            for vector in step._open_vectors.copy():
+                vector._vector.outcome = outcome or vector._vector.outcome
+                step._close_vector(vector)
+            step._test_step.outcome = outcome or step._test_step.outcome
+            self._close_step(step)
 
     def abort(self, message: str | None = None) -> TestRun:
         """Save the test run as aborted, with what it recorded so far.
@@ -387,12 +464,7 @@ class RunBuilder:
         Returns:
             The saved TestRun object.
         """
-        for step in reversed(self._open_steps.copy()):
-            for vector in step._open_vectors.copy():
-                vector._vector.outcome = Outcome.ABORTED
-                step._close_vector(vector)
-            step._test_step.outcome = Outcome.ABORTED
-            self._close_step(step)
+        self._close_open(Outcome.ABORTED)
         self._test_run.outcome = Outcome.ABORTED
         self._test_run.message = message
         return self.finish()

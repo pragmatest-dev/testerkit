@@ -80,9 +80,10 @@ has one entry per failed reading, and `table`, `patterns`, `always_together` and
 
 `testerkit show` prints the value, outcome, limit and the input values it was
 taken at, not the limit's origin. The
-limit is resolved from the innermost layer that owns it: inline
-`limit={...}` on the call, then the sequence step's `limits:` (when run with `--sequence`), then a part spec
-`characteristic:`, then a profile override — see `testerkit-tests` (usage)
+limit is the first of these that states one: the profile, the sequence
+step's `limits:`, the top of the sequence (both with `--sequence`), `limit={...}`
+on the call, the `testerkit_limits` marker, the part characteristic of the
+measurement's name — see `testerkit-tests` (usage)
 and `testerkit-parts` (spec lookup) for the resolution order.
 
 ## 3. Instrument / driver error
@@ -147,7 +148,7 @@ and `testerkit prompts answer <id> ...`, then waits. Under `CI` a prompt with no
 needs an auto answer, else a `ConfigError` names the step), or answer it:
 `testerkit prompts list` shows every open question. A run you started with
 `testerkit_run` asks through `testerkit_prompts`: list the open questions, relay each
-to the user, answer with what they said. A `timeout_seconds` on
+to the user, answer with what they said and `answered_by="agent_relayed"`. A `timeout_seconds` on
 the prompt ends the run `TERMINATED` instead of hanging forever — see
 `testerkit-interactive`.
 
@@ -156,8 +157,8 @@ the prompt ends the run `TERMINATED` instead of hanging forever — see
 Every stop or failure from a phase requirement names the requirement, the
 `testerkit.yaml` line that turned it on (or `built in`), what was found, and
 the fix. The start banner lists the requirements in force. A run is held to the
-rules of the phase it asked for, also under `--rehearse`, which records it as
-`development`. Everything knowable at launch stops the run before anything
+rules of the phase it asked for, also under `--rehearse`, which saves it in that
+phase with `run_rehearsal: true`, so it does not count. Everything knowable at launch stops the run before anything
 connects, with every problem listed (mocks, auto answers, uncommitted files,
 steps left out).
 

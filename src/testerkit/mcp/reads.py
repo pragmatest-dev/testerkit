@@ -149,16 +149,17 @@ def run_status(
 def open_url(
     type: OpenType,
     id: OpenId,
-    base_url: BaseUrl = "http://localhost:8000",
+    base_url: BaseUrl = None,
+    project: ProjectFolder = None,
 ) -> dict[str, Any]:
     """Get URL to view an entity in the browser UI.
 
     Use this when detailed viewing or visual editing is needed.
 
     Returns:
-        URL to open in browser.
+        URL to open in browser; "not found" for an entity the project does not have.
     """
-    return _tools().open_tool(type, id, base_url)
+    return _tools().open_tool(type, id, base_url, project)
 
 
 def events(

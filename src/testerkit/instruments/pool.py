@@ -7,10 +7,11 @@ This is NOT a user-facing API.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import os
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -45,6 +46,7 @@ from testerkit.instruments.locks import (
     ResourceMeta,
     acquire_resource,
     disown,
+    note_run,
     release_resource,
 )
 from testerkit.instruments.observer import DriverObserver, InstrumentEventBuilder
@@ -60,7 +62,6 @@ from testerkit.instruments.switch import (
     whole_switch_key,
 )
 from testerkit.models.catalog import InstrumentDefinition
-from testerkit.models.enums import InstrumentType
 from testerkit.models.instrument import (
     SERVED_IDENTITIES,
     InstrumentInfo,
@@ -68,7 +69,13 @@ from testerkit.models.instrument import (
     ServedIdentity,
 )
 from testerkit.models.station import StationInstrumentConfig
+from testerkit.models.test_config import FixtureDefinition, is_switch
 from testerkit.store import resolve_catalog_ref
+
+# Between two tries for a switch that another run uses.
+_RETRY_SECONDS = 0.05
+# How long a waiting step waits for the holder's name before it says who that is.
+_NAMED_SECONDS = 0.5
 
 # How the multi-site orchestrator tells its site processes which roles an instrument server
 # serves: the server's address, the served role names, and each role's identity check.
@@ -112,7 +119,9 @@ class InstrumentPool:
         station_definition: str = "",
         run_id: UUID | None = None,
         defer_reservation_events: bool = False,
+        fixture: FixtureDefinition | None = None,
     ) -> None:
+        self._fixture = fixture  # the run's chosen one: what it routes through is a switch
         self._session_id = session_id or UUID(int=0)
         # A test reserves before its setup, which for the first test is before the run opens:
         # its reservation events wait here for the run id (the pytest plugin's pool).
@@ -126,6 +135,7 @@ class InstrumentPool:
         self._mock_all = mock_all
         self._station_definition = station_definition
         self._run_id = run_id
+        note_run(self._session_id, run_id)
         self._active: dict[str, Any] = {}
         self._ended = False  # the run is being ended (Ctrl-\\): nothing connects any more
         self._records: dict[str, InstrumentRecord] = {}
@@ -174,6 +184,7 @@ class InstrumentPool:
         Reservation events held back until now go out with it.
         """
         self._run_id = run_id
+        note_run(self._session_id, run_id)
         held, self._deferred_events = self._deferred_events, []
         for event in held:
             self._emit_reservation(event.model_copy(update={"run_id": run_id}))
@@ -263,7 +274,7 @@ class InstrumentPool:
             disconnect(driver, role, record.resource_name)
             raise
 
-        if not use_mock and record.resource_name and _is_switch_role(inst_config):
+        if not use_mock and record.resource_name and is_switch(role, inst_config, self._fixture):
             inst = SwitchGuard(
                 inst,
                 record.resource_name,
@@ -302,7 +313,7 @@ class InstrumentPool:
             raise
         self._remote_proxies[role] = proxy
         self._turn_roles.add(role)
-        if _is_switch_role(inst_config):
+        if is_switch(role, inst_config, self._fixture):
             return TurnSwitchGuard(stand_in, proxy)
         return stand_in
 
@@ -335,6 +346,7 @@ class InstrumentPool:
         *,
         step_index: int | None = None,
         step_retry: int | None = None,
+        on_wait: Callable[[str, Exception], None] | None = None,
     ) -> Held:
         """Reserve everything a step takes before it starts: all together, waiting without limit.
 
@@ -350,6 +362,9 @@ class InstrumentPool:
         switch before the channels of the same switch, channels sorted.
 
         On a failure what was already taken is released and the error propagates.
+
+        *on_wait* is told once per role the step has to wait for, before the wait: the role and
+        the refusal, which names the holder when it is known.
         """
         plan: list[tuple[tuple[Any, ...], str, tuple[str, ...]]] = []
         for role in set(roles):
@@ -375,12 +390,12 @@ class InstrumentPool:
             for role, group in again:
                 self._take_entry(role, group, -1, step_index, step_retry)
                 held.taken.append((role, group))
-            if len(lacking) <= 1:
+            if len(lacking) <= 1 and on_wait is None:
                 for role, group in lacking:
                     self._take_entry(role, group, -1, step_index, step_retry)
                     held.taken.append((role, group))
             else:
-                self._take_together(lacking, held, step_index, step_retry)
+                self._take_together(lacking, held, step_index, step_retry, on_wait)
         except BaseException:
             self.release_all(held, step_index=step_index, step_retry=step_retry)
             raise
@@ -416,6 +431,7 @@ class InstrumentPool:
         held: Held,
         step_index: int | None,
         step_retry: int | None,
+        on_wait: Callable[[str, Exception], None] | None = None,
     ) -> None:
         """Take every one of *entries* or wait holding none of them.
 
@@ -429,6 +445,7 @@ class InstrumentPool:
         waited_since = 0.0
         carry: tuple[str, tuple[str, ...]] | None = None
         taken = Held()
+        told: set[str] = set()
         try:
             self._captured = []
             while True:
@@ -436,13 +453,14 @@ class InstrumentPool:
                     taken.taken.append(carry)
                     carry = None
                 blocked: tuple[str, tuple[str, ...]] | None = None
+                refusal: Exception | None = None
                 for entry in entries:
                     if entry in taken.taken:
                         continue
                     try:
                         self._take_entry(*entry, 0, step_index, step_retry)
-                    except (ResourceInUse, RouteConflictError):
-                        blocked = entry
+                    except (ResourceInUse, RouteConflictError) as exc:
+                        blocked, refusal = entry, exc
                         break
                     taken.taken.append(entry)
                 if blocked is None:
@@ -460,6 +478,18 @@ class InstrumentPool:
                 if blocker is None:
                     waited_since = time.monotonic()
                 blocker = blocked[0]
+                if on_wait is not None and refusal is not None and blocker not in told:
+                    if getattr(refusal, "holder", None) is None:
+                        # Another waiter is taking it just now: its note says who a moment later.
+                        try:
+                            self._take_entry(*blocked, _NAMED_SECONDS, step_index, step_retry)
+                            carry = blocked
+                            continue
+                        except (ResourceInUse, RouteConflictError) as exc:
+                            refusal = exc
+                            self._captured = []
+                    told.add(blocker)
+                    on_wait(blocker, refusal)
                 self._take_entry(*blocked, -1, step_index, step_retry)
                 carry = blocked
         finally:
@@ -623,7 +653,12 @@ class InstrumentPool:
             role=role,
             acquired_at=datetime.now(UTC),
             site=get_current_site_name() or "",
+            run_id=str(self._run_id or ""),
         )
+
+    def note_record(self, role: str, record: InstrumentRecord) -> None:
+        """Know *role* by its record before it connects, so that it can be reserved first."""
+        self._records.setdefault(role, record)
 
     def holds_reservation(self, role: str) -> bool:
         """True while this process holds a reservation of *role* (any number of counts).
@@ -647,15 +682,48 @@ class InstrumentPool:
         takes the switch's whole-switch key, which fails with ``RouteConflictError``
         while another process owns a channel and makes other processes' routes wait.
         """
-        self._lock_role(role, timeout, step_index=step_index, step_retry=step_retry)
-        if role in self._switch_roles:
-            try:
-                self._take_whole_switch(role, timeout)
-            except BaseException:
-                self._unlock_role(role, step_index=step_index, step_retry=step_retry)
-                raise
+        if role in self._switch_roles and timeout < 0:
+            self._wait_for_switch(role, step_index=step_index, step_retry=step_retry)
+        else:
+            self._lock_role(role, timeout, step_index=step_index, step_retry=step_retry)
+            if role in self._switch_roles:
+                try:
+                    self._take_whole_switch(role, timeout)
+                except BaseException:
+                    self._unlock_role(role, step_index=step_index, step_retry=step_retry)
+                    raise
         if role in self._records:
             self._reservation_counts[role] = self._reservation_counts.get(role, 0) + 1
+
+    def _wait_for_switch(
+        self, role: str, *, step_index: int | None, step_retry: int | None
+    ) -> None:
+        """Take a switch's address and the whole switch, waiting without limit but holding neither.
+
+        Another role can name the same address (a meter with relays). A run that kept the
+        address while it waited for the whole switch, and one that kept a channel while it
+        waited for the address, would wait for each other for ever. The reservation event goes
+        out once, with the whole wait.
+        """
+        started = time.monotonic()
+        outer = self._captured
+        try:
+            while True:
+                self._captured = events = []
+                self._lock_role(role, -1, step_index=step_index, step_retry=step_retry)
+                try:
+                    self._take_whole_switch(role, 0)
+                    break
+                except BaseException as exc:
+                    self._unlock_role(role, step_index=step_index, step_retry=step_retry)
+                    if not isinstance(exc, RouteConflictError):
+                        raise
+                time.sleep(_RETRY_SECONDS)
+        finally:
+            self._captured = outer
+        waited_ms = (time.monotonic() - started) * 1000.0
+        for event in events:
+            self._emit_reservation(event.model_copy(update={"waited_ms": waited_ms}))
 
     def _take_whole_switch(self, role: str, timeout: float) -> None:
         resource = self._switch_roles[role]
@@ -709,17 +777,7 @@ class InstrumentPool:
             if raw is not None:
                 t0 = time.monotonic()
                 try:
-                    raw.reserve(
-                        timeout,
-                        holder=ResourceMeta(
-                            pid=os.getpid(),
-                            session_id=self._session_id,
-                            station_definition=self._station_definition,
-                            role=role,
-                            acquired_at=datetime.now(UTC),
-                            site=get_current_site_name() or "",
-                        ),
-                    )
+                    raw.reserve(timeout, holder=self._holder_meta(role))
                 except (RuntimeError, EOFError, ConnectionError) as exc:
                     # The server answered with an error (a served switch's gate timeout)
                     # or went away mid-wait.
@@ -762,13 +820,7 @@ class InstrumentPool:
                 )
             return
 
-        meta = ResourceMeta(
-            pid=os.getpid(),
-            session_id=self._session_id,
-            station_definition=self._station_definition,
-            role=role,
-            acquired_at=datetime.now(UTC),
-        )
+        meta = self._holder_meta(role)
         t0 = time.monotonic()
         lock = acquire_resource(record.resource_name, meta, timeout=timeout)
         waited_ms = (time.monotonic() - t0) * 1000.0
@@ -932,7 +984,12 @@ class InstrumentPool:
             if observer is not None:
                 from testerkit.instruments.proxy import InstrumentProxy
 
-                proxy = InstrumentProxy(proxy, role, observer)
+                # The server's proxy takes any arguments: the driver class says which
+                # one is the channel. A driver this site can't import just isn't checked.
+                signatures = None
+                with contextlib.suppress(Exception):
+                    signatures = _resolve_driver_class(record, _resolve_definition(record))
+                proxy = InstrumentProxy(proxy, role, observer, signatures=signatures)
 
         self._active[role] = proxy
         self._records[role] = record
@@ -1069,11 +1126,6 @@ class InstrumentPool:
         )
 
 
-def _is_switch_role(inst_config: StationInstrumentConfig | None) -> bool:
-    """True when the station role is declared ``type: switch``."""
-    return inst_config is not None and inst_config.type == InstrumentType.SWITCH
-
-
 def _resolve_definition(record: InstrumentRecord) -> InstrumentDefinition | None:
     """The role's instrument definition, resolved once per connect (None when it names none)."""
     return resolve_catalog_ref(record.definition) if record.definition else None
@@ -1128,6 +1180,12 @@ def _expected_identity(
 def role_driver_class(record: InstrumentRecord) -> type | None:
     """The driver class a connect of *record* uses: the role's, else its definition's."""
     return _resolve_driver_class(record, _resolve_definition(record))
+
+
+def has_driver(record: InstrumentRecord) -> bool:
+    """Whether the role, or its definition, names a driver."""
+    definition = _resolve_definition(record)
+    return bool(record.driver or (definition is not None and definition.driver))
 
 
 def _resolve_driver_class(

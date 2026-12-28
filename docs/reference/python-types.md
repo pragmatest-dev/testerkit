@@ -72,7 +72,7 @@ comparator LE uses only 'high'; 'low' is not allowed.
   Fix: write {high: 5, comparator: LE}, or use GT/GE for a lower bound.
 ```
 
-A `low` above `high` is accepted, and then no value is within the limit. **`nominal` alone accepts every value,** unless `comparator` is `EQ` or `NE`.
+A `low` above `high` is accepted, and then no value is within the limit. **`nominal` alone accepts every value,** unless `comparator` is `EQ` or `NE`. `verify` [refuses such a limit](../limits/limits.md#limit-forms).
 
 ## Waveform
 

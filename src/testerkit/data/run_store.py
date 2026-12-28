@@ -85,7 +85,7 @@ class RunStore:
         rows = self._flight_query(f"""
             SELECT file_path, run_id, session_id, uut_serial_number, station_definition,
                    outcome, started_at, num_measurements,
-                   test_phase, part_definition, operator_id,
+                   test_phase, run_rehearsal, part_definition, operator_id,
                    project_name
             FROM runs
             ORDER BY started_at DESC
@@ -102,6 +102,7 @@ class RunStore:
                 outcome=r.get("outcome"),
                 total_measurements=r.get("num_measurements", 0),
                 test_phase=r.get("test_phase"),
+                run_rehearsal=r.get("run_rehearsal"),
                 part_definition=r.get("part_definition"),
                 operator=r.get("operator_id"),
                 project_name=r.get("project_name"),
@@ -172,6 +173,7 @@ class RunStore:
             station_hostname=r.get("station_hostname"),
             fixture_definition=r.get("fixture_definition"),
             test_phase=r.get("test_phase"),
+            run_rehearsal=r.get("run_rehearsal"),
             project_name=r.get("project_name"),
             operator=r.get("operator_id"),
             outcome=r.get("outcome"),
@@ -197,6 +199,9 @@ class RunStore:
         vector_retry`` — no ``step_retry``: this is the measurement's own
         FK, matching historical behavior exactly). ``None`` when a run has no
         materialized rows for that (role, coordinate) — decodes to ``{}``.
+
+        A running run has no materialized rows yet: its maps are on the live
+        step and vector rows (``overlay.inflight_steps``), at the same coordinate.
         """
         this_run = in_run(run_id, self._flight_query)
         io_join = """
@@ -216,12 +221,16 @@ class RunStore:
         def io_select(table: str, map_col: str) -> str:
             return io_map_select(table, keys, map_col, this_run)
 
+        live_io = f"SELECT {keys}, inputs_map, outputs_map FROM overlay.inflight_steps"
         try:
             rows = self._flight_query(f"""
-                SELECT m.*, inputs_agg.inputs_map, outputs_agg.outputs_map
+                SELECT m.*,
+                    COALESCE(inputs_agg.inputs_map, live.inputs_map) AS inputs_map,
+                    COALESCE(outputs_agg.outputs_map, live.outputs_map) AS outputs_map
                 FROM measurements m
                 {io_join.format(alias="inputs_agg", io_select=io_select("inputs", "inputs_map"))}
                 {io_join.format(alias="outputs_agg", io_select=io_select("outputs", "outputs_map"))}
+                {io_join.format(alias="live", io_select=f"{live_io} WHERE {this_run}")}
                 WHERE m.{this_run}
                 ORDER BY m.step_index, m.measurement_timestamp, m.measurement_name
             """)

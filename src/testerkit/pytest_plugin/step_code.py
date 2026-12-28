@@ -21,7 +21,7 @@ from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution.sequence import CODE_FIELDS, UNREAD_MARK, CodeLayers
-from testerkit.execution.test_source import for_a_step
+from testerkit.execution.test_source import ClassNotATest, for_a_step
 from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.test_config import (
     MeasurementLimitConfig,
@@ -170,6 +170,8 @@ def code_layers(marks: Iterable[pytest.Mark], test: str) -> CodeLayers:
             layers.parametrize.append(parametrize_sweep(mark, test))
         elif mark.name == "skip":
             layers.skipped = True
+        elif mark.name == "skipif":
+            layers.may_skip = True
         elif mark.name in ("testerkit_retry", "testerkit_mocks", "testerkit_connections"):
             _read_field(layers, mark)
             name = mark.name.removeprefix("testerkit_")
@@ -229,8 +231,25 @@ def step_file(target: str, root: Path) -> Path:
     return Path(spec.origin).resolve()
 
 
-def import_step_test(ref: str, root: Path) -> tuple[Callable[..., Any], list[pytest.Mark]]:
+def refuse_class(ref: str, found: object) -> None:
+    """Raise :class:`ClassNotATest` when a ``test:`` reference names a class."""
+    if isinstance(found, type):
+        method = next(
+            (
+                n
+                for n in dir(found)
+                if n.startswith("test") and inspect.isroutine(getattr(found, n, None))
+            ),
+            None,
+        )
+        raise ClassNotATest(ref, method)
+
+
+def import_step_test(
+    ref: str, root: Path, *, action: bool = False
+) -> tuple[Callable[..., Any], list[pytest.Mark]]:
     """Import the test a ``test:`` reference names, with its module, class and own markers.
+    An ``action:`` may also name a class.
 
     For tools that read a sequence without running it. A class method comes back bound to a
     throwaway instance. Raises :class:`LookupError` when the reference does not resolve.
@@ -268,6 +287,8 @@ def import_step_test(ref: str, root: Path) -> tuple[Callable[..., Any], list[pyt
     if len(names) != 1:
         raise LookupError(f"{target} has no test named {rest!r}")
     func = getattr(owner, names[0], None)
+    if not action:
+        refuse_class(ref, func)
     if not callable(func):
         raise LookupError(f"{target} has no function {rest!r}")
     own = marks_of(func)

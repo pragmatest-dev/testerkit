@@ -71,7 +71,8 @@ MetricsPhase = Annotated[
     Field(
         description=(
             "Only runs of this phase, or `all` for every phase. Left out, development "
-            "runs are hidden when the other filters leave runs of another phase."
+            "runs are hidden when the other filters leave runs of another phase. "
+            "Rehearsals are never counted."
         )
     ),
 ]
@@ -79,8 +80,9 @@ MetricsSince = Annotated[
     IsoTime | None,
     Field(
         description=(
-            "First day or time of the period, as an ISO 8601 date or time in UTC. A time "
-            "with an offset is converted to UTC."
+            "First day or time of the period, as ISO 8601; a date is the station's day. A date "
+            "with a time is compared with when the run started, and is UTC unless it has an "
+            "offset."
         )
     ),
 ]
@@ -88,8 +90,9 @@ MetricsUntil = Annotated[
     IsoTime | None,
     Field(
         description=(
-            "Last day or time of the period, itself included, as an ISO 8601 date or time "
-            "in UTC. A time with an offset is converted to UTC."
+            "Last day or time of the period, itself included, as ISO 8601; a date is the "
+            "station's day. A date with a time is compared with when the run started, and is "
+            "UTC unless it has an offset."
         )
     ),
 ]
@@ -219,7 +222,16 @@ OpenType = Annotated[str, Field(description="What to open: `part`, `station`, `r
 OpenId = Annotated[
     str, Field(description="Id of the run, or the name of the file without `.yaml`.")
 ]
-BaseUrl = Annotated[str, Field(description="Address of the operator interface.")]
+BaseUrl = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Address of the operator interface; left out, the running `testerkit serve` of this "
+            "project, or `http://localhost:8000` when none runs; over HTTP, the address of the "
+            "request."
+        )
+    ),
+]
 Protocols = Annotated[
     list[str] | None,
     Field(

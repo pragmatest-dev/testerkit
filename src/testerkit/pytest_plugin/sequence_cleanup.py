@@ -1,7 +1,8 @@
 """A sequence's cleanup steps run after every way a run stops.
 
 A stop (Ctrl-C, SIGTERM, ``-x`` and ``--maxfail``, ``on_fail: stop`` and ``on_error: stop``, a
-failed setup step, an operator Stop at a prompt) is not handed to pytest while steps are left.
+failed setup step, an operator Stop at a prompt, ``q`` at the debugger) is not handed to pytest
+while steps are left.
 :class:`SequenceCleanup` keeps it as the run's own state ("the run is stopping") and pytest's loop
 goes on item by item:
 
@@ -19,11 +20,14 @@ a teardown or in a cleanup step only reports.
 
 Ending the run early is a separate action, outside this module (Ctrl-\\): the run is then
 ``ABORTED``, and so is a run that something other than a stop ends with cleanup steps left
-(``pytest.exit()``, ``--stepwise``, a crash).
+(``pytest.exit()``, ``--stepwise``, a crash inside pytest's own loop). An error between two steps (a
+broken hook, a plugin) stops the run like any stop, is raised again after the cleanup steps, and
+the run is ``ERRORED``.
 """
 
 from __future__ import annotations
 
+import bdb
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -54,6 +58,15 @@ class StopRequested(BaseException):
     its teardown, and nothing in pytest or a plugin takes it for the end of the session."""
 
 
+class DebuggerQuit(StopRequested, bdb.BdbQuit):
+    """``q`` at the debugger's prompt: a stop of the step. It is a ``BdbQuit`` too, so
+    ``--pdb`` does not open the debugger again on it."""
+
+
+# What pytest hands ``pytest.exit`` when its debugger is quit.
+_DEBUGGER_QUIT = "Quitting debugger"
+
+
 def request_stop(session: pytest.Session, reason: str, *, fail: bool = False) -> None:
     """Stop the run after *reason*: the cleanup steps still run, then pytest ends the run (as a
     failed one, for ``fail``, as an interrupted one otherwise). Without a sequence run, pytest's
@@ -81,7 +94,11 @@ class SequenceCleanup:
         will_skip: Callable[[pytest.Item], bool],
         on_stop: Callable[[pytest.Item | None, BaseException], None],
         recorded: Callable[[pytest.Item], Outcome | None],
+        on_crash: Callable[[pytest.Item, BaseException], None],
     ) -> None:
+        self._on_crash = on_crash
+        # The first error raised outside a step's phases, raised again once cleanup is done.
+        self._crash: BaseException | None = None
         self._ended = ended
         self._will_skip = will_skip
         self._on_stop = on_stop
@@ -161,7 +178,7 @@ class SequenceCleanup:
 
     def _raise_flag(self, session: pytest.Session) -> None:
         """Hand the stop to pytest, after the last item: it ends the run in its own way."""
-        if self._stop is None:
+        if self._stop is None or self._crash is not None:
             return
         reason, fail = self._stop
         if fail:
@@ -261,6 +278,9 @@ class SequenceCleanup:
             raise
         if not self.active:
             return result
+        if self._crash is not None:
+            self._ended_early()
+            raise self._crash
         self._take_pending()
         if self._stop is not None and not (session.shouldstop or session.shouldfail):
             # A stop after the last item: pytest ends the run as it does for one in the loop.
@@ -271,7 +291,7 @@ class SequenceCleanup:
 
     def _ended_early(self) -> None:
         """The loop ended with cleanup steps still to run (``pytest.exit()``, ``--stepwise``, a
-        crash, a stop that was not ours): cleanup did not run, so the run reads ABORTED."""
+        stop that was not ours): cleanup did not run, so the run reads ABORTED."""
         scope = get_current_run_scope()
         if scope is not None and self._cleanup_unfinished():
             scope.record_external_outcome(Outcome.ABORTED)
@@ -287,12 +307,33 @@ class SequenceCleanup:
             self._started_before_item = set(self._started)
             if not self._will_skip(item):
                 self._started.update(level.scope for level in levels_of(item))
-        result = yield
+        try:
+            result = yield
+        except (pytest.exit.Exception, KeyboardInterrupt):
+            raise
+        except BaseException as exc:  # pytest.fail() and SystemExit are no Exception
+            self._crashed(item, nextitem, exc)
+            result = True
         self._finished.add(item)
         if nextitem is None:
             self._take_pending()
             self._raise_flag(item.session)
         return result
+
+    def _crashed(self, item: pytest.Item, nextitem: pytest.Item | None, exc: BaseException) -> None:
+        """An error outside *item*'s phases (a broken hook, a plugin) would end the run here and
+        skip the cleanup steps: the run stops instead, and the error is raised after them."""
+        if self._crash is None:
+            self._crash = exc
+        self.stop_run("an error between two steps", fail=True)
+        self._on_crash(item, exc)
+        # Tear the step's fixtures down, or pytest refuses to set up the next step.
+        try:
+            item.ihook.pytest_runtest_teardown(item=item, nextitem=nextitem)
+        except (pytest.exit.Exception, KeyboardInterrupt):
+            raise
+        except BaseException:  # noqa: BLE001, S110 - the first error is the one raised
+            pass
 
     @pytest.hookimpl(tryfirst=True, specname="pytest_runtest_setup")
     def pytest_runtest_setup_skip(self, item: pytest.Item) -> None:
@@ -315,6 +356,44 @@ class SequenceCleanup:
             return (yield)
         with self._window(item):
             return (yield)
+
+    def pytest_enter_pdb(self, pdb: Any) -> None:
+        """``q`` at the debugger's prompt stops the run, so the cleanup steps run; pytest would
+        end the run there and then."""
+        if not self.active:
+            return
+        quit_run = pdb.do_quit
+
+        def do_quit(arg: str) -> Any:
+            try:
+                return quit_run(arg)
+            except pytest.exit.Exception as exc:
+                self._noticed(self._previous, exc)
+                raise DebuggerQuit(exc.msg) from exc
+
+        def do_eof(arg: str) -> bool:
+            # End of input is not ``q``: a breakpoint nobody can type at errors its step. Python
+            # 3.14 hands it to ``do_quit``; earlier versions do this.
+            pdb.message("")
+            pdb.set_quit()
+            return True
+
+        pdb.do_quit = pdb.do_q = pdb.do_exit = do_quit
+        pdb.do_EOF = do_eof
+
+    @pytest.hookimpl(wrapper=True, tryfirst=True)
+    def pytest_exception_interact(self, node: pytest.Item | pytest.Collector) -> Any:
+        """The prompt ``--pdb`` opens after a failure: quitting it stops the run the same way."""
+        try:
+            return (yield)
+        except (DebuggerQuit, pytest.exit.Exception) as exc:
+            if not (self.active and isinstance(node, pytest.Item)):
+                raise
+            # pytest itself ends the run when this prompt's input ends.
+            if not isinstance(exc, DebuggerQuit) and exc.msg != _DEBUGGER_QUIT:
+                raise
+            self._noticed(node, exc)
+            return None
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_fixture_setup(self, fixturedef: Any) -> Any:

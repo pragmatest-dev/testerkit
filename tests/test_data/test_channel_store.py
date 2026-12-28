@@ -257,10 +257,8 @@ class TestSubscriptions:
         store.write("scope.waveform", waveform, source="get_waveform")
 
         assert len(received) == 1
-        # Normalized to dict
-        # Post-C3a-pre: normalize folds the array payload into ``value``
-        # (uniform with the scalar row's ``value``).
-        assert received[0].value == {"value": [1.0, 2.0, 3.0], "sample_interval": 1e-5}
+        # The list and its spacing apart, as a query reads them back.
+        assert (received[0].value, received[0].sample_interval) == ([1.0, 2.0, 3.0], 1e-5)
         store.close()
 
 
@@ -857,7 +855,7 @@ def test_channels_are_listed_and_read_by_kind(tmp_path: Path, monkeypatch):
         assert channels.query("x", kind="bool").column("value").to_pylist() == [True, True]
         backfill: list[pa.RecordBatch] = []
         channels.window("x", backfill.append, duration=600, kind="text")()
-        assert backfill[0].column("value").to_pylist() == ['"ready"', '"ready"']
+        assert backfill[0].column("value").to_pylist() == ["ready", "ready"]
         for verb, extra in ((channels.query, ()), (channels.live, (print,))):
             with pytest.raises(ValueError, match=_FIVE):
                 verb("x", *extra, kind="nope")
@@ -895,3 +893,63 @@ def test_channels_are_listed_and_read_by_kind(tmp_path: Path, monkeypatch):
         client.close()
         server.shutdown()
         reader.close()
+
+
+def test_last_n_takes_the_newest_of_samples_with_one_received_at(tmp_path: Path):
+    """A group shares its ``received_at``; a sample indexed twice does not take a place."""
+    (tmp_path / "channels").mkdir()
+    index = channel_index.ChannelIndex(tmp_path / "channels")
+    index.open()
+    try:
+        now = datetime.now(UTC)
+        rows = [
+            index.index_row(
+                "a.many",
+                ChannelSample(
+                    channel_id="a.many",
+                    session_id="s1",
+                    received_at=now,
+                    value=float(i),
+                    sample_offset=i,
+                ),
+                "",
+            )
+            for i in range(10)
+        ]
+        index._insert_index_rows(rows, "channel_index")
+        index._insert_index_rows(rows, "channel_index")
+
+        def last(n: int) -> list[float]:
+            table = index.query(
+                "a.many",
+                session_id=None,
+                start=None,
+                end=None,
+                last_n=n,
+                max_points=None,
+            )
+            return table.column("value").to_pylist()
+
+        assert last(2) == [8.0, 9.0]
+        assert last(5) == [5.0, 6.0, 7.0, 8.0, 9.0]
+        assert last(20) == [float(i) for i in range(10)]
+    finally:
+        index.close()
+
+
+def test_one_segment_read_twice_is_indexed_once(tmp_path: Path):
+    store = ChannelStore(tmp_path, uuid4())
+    for value in (1.0, 2.0):
+        store.write("v", value)
+    store.close()
+    (segment,) = (tmp_path / "channels").glob("*/*.arrow")
+
+    index = channel_index.ChannelIndex(tmp_path / "channels")
+    index.open(scan=False)
+    try:
+        index.ingest_segment(segment)
+        # The catch-up scan can have passed its ledger check before the notify landed.
+        index._ingest_segment(segment)
+        assert index.sql_arrow("SELECT value FROM channel_index").num_rows == 2
+    finally:
+        index.close()

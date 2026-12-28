@@ -3,7 +3,9 @@
 NO direct YAML parsing or Path I/O here — all persistence goes through testerkit.store.
 """
 
-from collections.abc import Sequence
+import os
+from collections import Counter
+from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -16,6 +18,7 @@ from testerkit.analysis.runs_query import RefusedRun, RefusedRunFiles, RunsQuery
 from testerkit.analysis.steps_query import StepRow, StepsQuery
 from testerkit.config_errors import ConfigError
 from testerkit.copies import StationChoiceRule, choose_station
+from testerkit.data._sql_helpers import sql_escape
 from testerkit.data.backends.parquet import ParquetBackend, link_notice
 from testerkit.data.channels.client import channel_query_client
 from testerkit.data.channels.models import (
@@ -27,13 +30,19 @@ from testerkit.data.channels.models import (
 )
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
+from testerkit.data.measurement_text import last_attempts, step_status
 from testerkit.data.models import RunSummary
 from testerkit.data.ref import LinkNotice
 from testerkit.data.refused_runs import TryAddingAgainResult, try_adding_refused_runs_again
+from testerkit.execution.phase_policy import requirement_in_force
 from testerkit.execution.profiles import (
+    RUN_COLUMN_OPTIONS,
     load_project_defaults,
     mock_instruments_default,
+    required_input_key_to_cli_flag,
+    required_input_key_to_env_var,
     resolve_default_profile,
+    resolve_required_inputs,
 )
 from testerkit.execution.sites import site_label
 from testerkit.execution.test_source import read_source
@@ -43,9 +52,10 @@ from testerkit.matching.service import MatchBuckets
 from testerkit.models.asset import Asset, InstrumentAsset, asset_definition, kind_of_asset
 from testerkit.models.config_problem import ConfigProblem, DefinitionScan
 from testerkit.models.part import PartDefinition
-from testerkit.models.project import ProfileEntry
+from testerkit.models.project import DEVELOPMENT, ProfileEntry, ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
+from testerkit.prompts import PromptUnavailableError
 from testerkit.store import (
     asset_file_stem,
     declared_bases,
@@ -372,6 +382,59 @@ def launch_mock_default(test_profile: str | None) -> bool:
     name = resolve_default_profile(test_profile, False, project)
     profile = project.profiles.get(name) if name else None
     return mock_instruments_default(profile, project)
+
+
+def launch_rules_phase(project: ProjectConfig, test_profile: str, development: bool) -> str:
+    """The phase whose policies a launch would be held to, from what the server sees: the
+    chosen profile (else ``TESTERKIT_TEST_PROFILE``, else ``default_profile``) picks its phase,
+    else ``TESTERKIT_TEST_PHASE``, else ``development``. A rehearsal keeps that phase's rules."""
+    if development:
+        return DEVELOPMENT
+    chosen = test_profile or os.environ.get("TESTERKIT_TEST_PROFILE") or None
+    name = resolve_default_profile(chosen, False, project)
+    profile = project.profiles.get(name) if name else None
+    phase = profile.test_phase if profile is not None else None
+    return phase or os.environ.get("TESTERKIT_TEST_PHASE") or DEVELOPMENT
+
+
+class _LaunchFlags:
+    """The one flag a launch form's field becomes, as the run reads its options."""
+
+    def __init__(self, key: str, value: str) -> None:
+        self.flag = required_input_key_to_cli_flag(RUN_COLUMN_OPTIONS.get(key, key))
+        self.value = value
+
+    def getoption(self, name: str, default: object = None) -> object:
+        return self.value if name == self.flag and self.value else default
+
+
+def _nobody_asks(*_args: object, **_kwargs: object) -> None:
+    raise PromptUnavailableError("the launch form gives no value")
+
+
+def launch_input_problem(project: ProjectConfig, key: str, value: str, phase: str) -> str | None:
+    """Why a launch giving *value* (``""``: nothing) for the required input *key* is refused in
+    *phase*, or ``None``: the check the run itself makes before it opens."""
+    try:
+        resolve_required_inputs(
+            project, _LaunchFlags(key, value), phase=phase, asker=_nobody_asks, keys=[key]
+        )
+    except ConfigError as exc:
+        return exc.problem
+    return None
+
+
+def launch_input_required(project: ProjectConfig, phase: str) -> bool:
+    """Whether *phase* requires a value for each required input."""
+    return requirement_in_force("required_inputs_recorded", phase, project) is not None
+
+
+def launch_field_problem(project: ProjectConfig, key: str, value: str, phase: str) -> str | None:
+    """What is shown under the launch field of the required input *key*. An empty field shows
+    only the problem of its environment variable: a missing value is marked by the label."""
+    if not value and not os.environ.get(required_input_key_to_env_var(key)):
+        return None
+    return launch_input_problem(project, key, value, phase)
 
 
 def launch_required_inputs() -> dict[str, PromptConfig]:
@@ -949,11 +1012,11 @@ def walk_test_files(project_root: Path | None = None) -> list[TestModuleRow]:
 
 
 class TestRunStats(BaseModel):
-    """Aggregated step-level run history for one ``step_path``."""
+    """Run history of one test: the step records that ran it."""
 
     model_config = {"extra": "forbid"}
 
-    step_path: str
+    test: str
     runs: int = 0
     passed: int = 0
     failed: int = 0
@@ -961,21 +1024,64 @@ class TestRunStats(BaseModel):
 
 
 def step_path_stats() -> dict[str, TestRunStats]:
-    """Aggregate the ``steps`` table by ``step_path`` — counts and recency
-    per distinct step path across all of run history.
+    """Counts and recency of the ``steps`` table per test, over all of run history.
 
-    Returns ``{step_path: TestRunStats}``. Skips blank step paths.
+    Returns ``{key: TestRunStats}``. The key is ``file.py::Class::function`` of the test a step
+    ran, under whatever name a sequence gave the step; a record that names no test (from a
+    source other than pytest) is keyed by its step path. Calls and prompts run no test.
+
+    pytest names a file from its root, which can be above the project: a recorded file that
+    ends in ``/`` plus one file of the project's ``tests/``, and no other, is that file.
     """
 
-    sql = """
-        SELECT step_path,
+    paths = [p.relative_to(Path.cwd()).as_posix() for p in Path.cwd().glob("tests/**/test_*.py")]
+    files = " UNION ALL ".join(f"SELECT '{sql_escape(p)}' AS file" for p in paths)
+    files = files or "SELECT NULL::VARCHAR AS file WHERE false"
+
+    # The test a step ran, in the form of its node id: a sequence's ``test:`` value may
+    # give the module's dotted name. One query groups them, so a run counts once.
+    named = r"""
+        WITH named AS (
+            SELECT *, split_part(step_target, '::', 1) AS module
+            FROM steps
+            WHERE step_path IS NOT NULL AND step_path <> ''
+        ), tested AS (
+            SELECT *, CASE
+                       WHEN step_type = 'prompt' THEN NULL
+                       WHEN step_target LIKE '%::%' THEN
+                           CASE WHEN contains(module, '/') OR suffix(module, '.py')
+                                THEN regexp_replace(module, '^\./', '')
+                                ELSE replace(module, '.', '/') || '.py'
+                           END
+                           || regexp_replace(substr(step_target, length(module) + 1), '\[.*$', '')
+                       WHEN step_type = 'sequence' THEN NULL
+                       ELSE step_path
+                   END AS test
+            FROM named
+        )
+    """
+    # One query maps and groups them, so a run counts once under either name of its file.
+    sql = f"""{named}, files AS ({files}), recorded AS (
+            SELECT DISTINCT split_part(test, '::', 1) AS module FROM tested
+        ), fitted AS (
+            SELECT module, MIN(file) AS file
+            FROM recorded JOIN files ON suffix(module, '/' || file)
+            WHERE module NOT IN (SELECT file FROM files WHERE file IS NOT NULL)
+            GROUP BY module
+            HAVING COUNT(*) = 1
+        ), placed AS (
+            SELECT tested.*,
+                   COALESCE(fitted.file || substr(test, length(fitted.module) + 1), test) AS key
+            FROM tested LEFT JOIN fitted ON fitted.module = split_part(tested.test, '::', 1)
+            WHERE test IS NOT NULL
+        )
+        SELECT key,
                COUNT(DISTINCT run_id) AS runs,
                COUNT(*) FILTER (WHERE outcome = 'passed') AS passed,
                COUNT(*) FILTER (WHERE outcome = 'failed') AS failed,
                MAX(started_at) AS last_run
-        FROM steps
-        WHERE step_path IS NOT NULL AND step_path <> ''
-        GROUP BY step_path
+        FROM placed
+        GROUP BY key
     """
     try:
         with StepsQuery() as q:
@@ -984,8 +1090,8 @@ def step_path_stats() -> dict[str, TestRunStats]:
         return {}
 
     return {
-        r["step_path"]: TestRunStats(
-            step_path=r["step_path"],
+        r["key"]: TestRunStats(
+            test=r["key"],
             runs=r.get("runs", 0),
             passed=r.get("passed", 0),
             failed=r.get("failed", 0),
@@ -995,34 +1101,34 @@ def step_path_stats() -> dict[str, TestRunStats]:
     }
 
 
-def _expected_step_paths(modules: list[TestModuleRow]) -> set[str]:
-    """Set of step_paths the AST walk says SHOULD exist in history.
+def module_test_key(module: TestModuleRow, test: TestFunctionRow) -> str:
+    """The key of one test of a file in :func:`step_path_stats`."""
+    name = f"{test.class_name}::{test.name}" if test.class_name else test.name
+    return f"{Path(module.path).as_posix()}::{name}"
 
-    Both bare class names and ``Class/method`` qualifiers — the runtime
-    emits step rows for class nodes themselves (parent steps) as well as
-    their leaf methods, and either form is legitimately ``in_code``.
-    """
+
+def _expected_test_keys(modules: list[TestModuleRow]) -> set[str]:
+    """The keys of history that the source accounts for: each test, and each class, which has a
+    step of its own."""
     expected: set[str] = set()
     for m in modules:
         for t in m.tests:
+            expected.add(module_test_key(m, t))
             if t.class_name:
-                expected.add(t.class_name)  # class-as-step parent row
-                expected.add(f"{t.class_name}/{t.name}")  # method leaf
-            else:
-                expected.add(t.name)
+                expected.add(f"{Path(m.path).as_posix()}::{t.class_name}")
     return expected
 
 
 def observed_only_step_paths(modules: list[TestModuleRow]) -> list[TestRunStats]:
-    """Step paths in history with no matching test function in current source.
+    """Tests in history with no matching test function in current source.
 
     Surfaces tests that have been renamed, deleted, or run from a branch
     whose code isn't currently checked out. Sorted by last_run desc so
     the most-recently-orphaned paths come first.
     """
     all_stats = step_path_stats()
-    expected = _expected_step_paths(modules)
-    orphans = [stats for sp, stats in all_stats.items() if sp not in expected]
+    expected = _expected_test_keys(modules)
+    orphans = [stats for key, stats in all_stats.items() if key not in expected]
     orphans.sort(key=lambda s: s.last_run or datetime.min.replace(tzinfo=UTC), reverse=True)
     return orphans
 
@@ -1344,6 +1450,7 @@ def _run_row_to_summary(row: Any) -> RunSummary:
         station_hostname=row.station_hostname,
         fixture_definition=row.fixture_definition,
         test_phase=row.test_phase,
+        run_rehearsal=row.run_rehearsal,
         project_name=row.project_name,
         operator=row.operator_id,
         outcome=row.outcome,
@@ -1542,6 +1649,21 @@ def resolve_launch_id(any_id: str) -> str:
     return run.session_id if run is not None and run.session_id else any_id
 
 
+def step_counts(run_ids: list[str]) -> dict[str, int]:
+    """The number of steps of each run, a retried step once, as the run's page counts them.
+    ``num_steps`` of a run counts every attempt."""
+    if not run_ids:
+        return {}
+    ids = ", ".join(f"'{sql_escape(r)}'" for r in run_ids)
+    sql = f"""
+        SELECT run_id, COUNT(DISTINCT (step_path, vector_outer_index)) AS steps
+        FROM steps WHERE run_id IN ({ids}) GROUP BY run_id
+    """
+    with StepsQuery() as q:
+        rows = q._query_dicts(sql)  # noqa: SLF001 — documented escape hatch
+    return {str(r["run_id"]): r["steps"] for r in rows}
+
+
 def get_session_steps(session_id: str):
     """Return every step row across the session's sibling runs (typed)."""
 
@@ -1562,6 +1684,8 @@ def list_all_runs(
     outcome: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
+    serial: str | list[str] | None = None,
+    without_part: bool = False,
 ) -> list[RunSummary]:
     """List a page of runs for cross-run views (UUT history etc.).
 
@@ -1572,7 +1696,7 @@ def list_all_runs(
     ``offset`` skips that many rows before returning ``limit``;
     used by Quasar's server-side pagination. Filter args
     (``phase`` / ``part`` / ``station`` / ``lot`` / ``outcome`` /
-    ``since`` / ``until``) pass through to :meth:`RunsQuery.list_recent`.
+    ``since`` / ``until`` / ``serial``) pass through to :meth:`RunsQuery.list_recent`.
     """
 
     with RunsQuery() as q:
@@ -1588,6 +1712,8 @@ def list_all_runs(
             outcome=outcome,
             since=since,
             until=until,
+            serial=serial,
+            without_part=without_part,
         )
     return [_run_row_to_summary(r) for r in rows]
 
@@ -1626,16 +1752,20 @@ def usage_stats_by(field: str) -> dict[str, dict[str, Any]]:
     }
 
 
-def aggregate_run_stats(steps: list, measurements: list[dict]) -> dict[str, Any]:
+def aggregate_run_stats(
+    steps: list, measurements: list[dict], ended_runs: Collection[str] = ()
+) -> dict[str, Any]:
     """Compute run-level stats from typed steps + flat measurement rows.
 
     ``steps`` is the typed ``list[StepRow]`` from the daemon's
-    ``steps`` table — total_steps and failed_steps come straight
+    ``steps`` table — the step counts come straight
     from there so measurement-less runs render correct counts.
     Measurement counts come from the flat measurement parquet rows.
+    ``ended_runs`` are the ids of the runs that are over: no step of theirs is running.
 
     Returned keys: total_measurements, passed_measurements,
-    failed_measurements, total_steps, failed_steps.
+    failed_measurements, total_steps, steps_by_outcome
+    (``running`` and ``not_run`` beside the outcomes).
     """
     # Measurement rows key their outcome as ``measurement_outcome`` (the
     # ``measurements`` view column) — the same key the flat Measurements tab reads.
@@ -1644,15 +1774,18 @@ def aggregate_run_stats(steps: list, measurements: list[dict]) -> dict[str, Any]
     failed_measurements = sum(1 for m in measurements if m.get("measurement_outcome") == "failed")
     passed_measurements = sum(1 for m in measurements if m.get("measurement_outcome") == "passed")
 
-    total_steps = len(steps)
-    failed_steps = sum(1 for s in steps if s.outcome == "failed")
+    last = last_attempts(steps)
+    steps_by_outcome = Counter(
+        step_status(s, run_ended=str(s.run_id) in ended_runs).replace("never_ran", "not_run")
+        for s in last
+    )
 
     return {
         "total_measurements": total_measurements,
         "passed_measurements": passed_measurements,
         "failed_measurements": failed_measurements,
-        "total_steps": total_steps,
-        "failed_steps": failed_steps,
+        "total_steps": len(last),
+        "steps_by_outcome": steps_by_outcome,
     }
 
 
@@ -1688,6 +1821,16 @@ def query_events(
         limit,
         data_dir=resolve_data_dir(),
     )
+
+
+def get_session(session_id: str) -> dict[str, Any] | None:
+    """The ``SessionStarted`` event of one session, however old; ``None`` when there is none."""
+    try:
+        wanted = UUID(session_id)
+    except ValueError:
+        return None
+    found = EventStore.get_shared(resolve_data_dir()).sessions(session_id=wanted)
+    return found[0] if found else None
 
 
 def query_sessions() -> dict[str, Any]:

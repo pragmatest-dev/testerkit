@@ -72,6 +72,8 @@ from testerkit.data.channels.models import (
 from testerkit.data.data_dir import project_data_dir
 from testerkit.data.models import Outcome, ensure_utc
 from testerkit.execution.role_clashes import station_save_warnings
+from testerkit.execution.sequence import missing_test_warnings
+from testerkit.execution.test_source import source_loader
 from testerkit.matching.service import (
     MatchAllResponse,
     find_all_station_matches,
@@ -94,6 +96,7 @@ from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import CLEARABLE_KEYS, Clearable, SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
+from testerkit.serve_state import running_serve
 from testerkit.store import (
     ASSET_MODELS,
     NEW_FILE,
@@ -970,6 +973,9 @@ def _save_definition(
         result = kind.save(model, project_root=root, version=expected, preview=preview)
         if entity_type == "station" and not preview:
             warnings += station_save_warnings(id, root)
+        elif entity_type == "sequence":
+            # Read, not imported: the server runs none of the project's code to say this.
+            warnings = missing_test_warnings(model, result.path, source_loader(root))
 
     response: dict[str, Any] = {
         "success": True,
@@ -1545,9 +1551,14 @@ def prompts_tool(
         if action == "get":
             return get_prompt(prompt_id, data_dir=data_dir).model_dump(mode="json")
         if action == "answer":
-            return answer_prompt(
-                prompt_id, answer or PromptAnswerRequest(), data_dir=data_dir
-            ).model_dump(mode="json")
+            if answer is None or answer.answered_by == "operator":
+                return problem(
+                    400,
+                    "an answer needs answered_by: 'agent_relayed' when you pass on an answer "
+                    "that the user named or said yes to, 'agent' when you chose it or worked "
+                    "it out yourself",
+                )
+            return answer_prompt(prompt_id, answer, data_dir=data_dir).model_dump(mode="json")
         return problem(400, f"Unknown prompts action {action!r}")
     except PromptRefused as exc:
         return problem(exc.status, exc.detail)
@@ -1573,8 +1584,12 @@ def run_status_tool(
 # =============================================================================
 
 
-def open_tool(entity_type: str, id: str, base_url: str = "http://localhost:8000") -> dict[str, Any]:
-    """Get URL to open entity in browser UI."""
+def open_tool(
+    entity_type: str, id: str, base_url: str | None = None, project: str | None = None
+) -> dict[str, Any]:
+    """Get URL to open entity in browser UI: at *base_url*, else at the running
+    ``testerkit serve`` of the entity's project, else at the default address. An entity the
+    project does not have is "not found"; a definition with a problem gets its address."""
     routes = {
         "part": f"/parts/{id}",
         "station": f"/stations/{id}",
@@ -1585,7 +1600,32 @@ def open_tool(entity_type: str, id: str, base_url: str = "http://localhost:8000"
     if entity_type not in routes:
         return problem(400, f"Unknown type '{entity_type}'. Valid: {list(routes.keys())}")
 
-    url = f"{base_url}{routes[entity_type]}"
+    root = get_project_root(project) if project else served_project_root().resolve()
+    if entity_type == "run":
+        from testerkit.analysis.runs_query import RunsQuery
+
+        query = RunsQuery(_data_dir=_resolve_data_dir(project))
+        try:
+            if query.get(id) is None:
+                return problem(404, f"Run '{id}' not found")
+        finally:
+            query.close()
+    else:
+        found = _get_entity(entity_type, id, str(root))
+        if is_problem(found):
+            try:  # a definition with a problem exists: its page shows the problem
+                exists = find_definition_file(root / f"{entity_type}s", id) is not None
+            except ConfigError:  # the id is in two files
+                exists = True
+            if not exists:
+                return found
+
+    if base_url is None:
+        # One state file per machine: use it only for the project it serves.
+        serve = running_serve()
+        ours = serve is not None and serve.project == str(root)
+        base_url = serve.url if serve and ours else "http://localhost:8000"
+    url = f"{base_url.rstrip('/')}{routes[entity_type]}"
 
     return {
         "success": True,
@@ -1633,20 +1673,20 @@ def events_query(
     try:
         since_dt = _parse_utc_timestamp(since) if since else None
         sid = UUID(session_id) if session_id else None
-        # ``role`` filtering happens client-side (it inspects event
-        # fields not directly indexed in SQL). Over-fetch a bit so
-        # role filters still produce ``limit`` final rows on
-        # average — a 4× headroom is cheap and avoids surprising
-        # under-fills on common role-filter queries.
-        sql_limit = limit * 4 if role else limit
-        events = store.events(
-            session_id=sid,
-            event_type=event_type,
-            role=role,
-            since=since_dt,
-            limit=sql_limit,
+        # The latest ``limit`` that match, every filter applied by the store. It reads a
+        # limit of 0 as no limit; here it asks for nothing.
+        events = (
+            store.events(
+                session_id=sid,
+                event_type=event_type,
+                role=role,
+                since=since_dt,
+                limit=limit,
+            )
+            if limit > 0
+            else []
         )
-        return {"events": events[:limit], "count": len(events[:limit])}
+        return {"events": events, "count": len(events)}
     finally:
         store.close()
 
@@ -2434,11 +2474,10 @@ def metrics_tool(
         profile_id: Filter by the test profile the run used.
         test_phase: Filter by test phase. With none, development is hidden only when the other
             filters leave data from another phase; 'all' = no filter.
-        since: Start date (ISO 8601 date or UTC timestamp, inclusive). The server is
-            UTC-only; date-only values (e.g. ``"2024-01-01"``) are compared against UTC
-            dates in DuckDB. Timestamps with explicit offsets are converted to UTC.
-        until: End date (ISO 8601 date or UTC timestamp, inclusive). Same UTC rules as
-            ``since``.
+        since: Start of the window, inclusive. A date (``"2024-01-01"``) is each station's
+            local day. A date with a time is compared with when the run started; it is UTC
+            unless it has an offset.
+        until: End of the window, inclusive. Read like ``since``.
         period: Time bucket — day, week, or month (default: day).
         top_n: Number of top failures for pareto (default: 10).
         min_samples: Minimum sample count for ppk (default: 10).

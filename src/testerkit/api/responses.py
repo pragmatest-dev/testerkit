@@ -632,7 +632,8 @@ class SaveResponse(BaseModel):
     ``diff`` is the change as a unified diff (empty when nothing changes) and ``version`` the
     file's version afterwards; with ``preview`` nothing is written and ``version`` is the
     current one, ``null`` for a new file. A test file has no ``id``, ``diff`` or ``version``;
-    ``warnings`` is present only when a station save has some.
+    ``warnings`` is present only when a station or sequence save has some; a sequence's name
+    each step whose test does not exist.
     """
 
     success: bool

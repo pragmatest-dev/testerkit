@@ -31,7 +31,7 @@ def _create_docs_layout(address: str):
     """Create docs layout with breadcrumb in header."""
     sidebar = written_sidebar(DOCS_DIR)
     topic = topic_of(sidebar, address)
-    from testerkit.ui.shared.layout import create_sidebar
+    from testerkit.ui.shared.layout import create_sidebar, sidebar_button
 
     # Cache-bust the stylesheet by mtime so end users always see CSS
     # updates without a hard refresh. Same pattern as shared/layout.py.
@@ -259,11 +259,12 @@ def _create_docs_layout(address: str):
     """)
     ui.query("body").classes("bg-slate-50")
 
-    create_sidebar()
+    drawer = create_sidebar()
 
     # Header with breadcrumb
     with ui.header().classes("bg-white border-b border-slate-200 shadow-sm"):
         with ui.row().classes("gap-2 text-sm items-center"):
+            sidebar_button(drawer)
             ui.link("Docs", "/docs").classes("text-slate-500 hover:text-blue-600")
             if topic:
                 entries = [e for e in topic.walk() if e.address]

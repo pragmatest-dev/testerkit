@@ -68,7 +68,7 @@ Measurements:
   input_current: 0.042 A [done]
 ```
 
-`measure` compares nothing, even with a limit from the call or a sequence. If the limit has a low or high end, the measurement is saved as done, but the test as passed if nothing else in it fails, whatever the value.
+`measure` compares nothing, even with a limit from the call or a sequence. The measurement is saved as done, whatever the value, and so is a test that judges nothing else. The limit is saved with it for reference, and `testerkit show` marks it `(not judged)`.
 
 ## Saved fields
 
@@ -95,7 +95,7 @@ Some readings carry no usable number:
 
 - **`None`:** the code that reads the instrument returned no value. `verify` saves an empty measurement as errored, unless a required limit is missing, and stops the test.
 - **`NaN`,** "not a number", fails every limit. It means no valid result, such as the rise time of a rail that never rose.
-- **`9.91E37`,** which many instruments send for "not a number", is compared like any number, so it passes a limit with only a low end. Give the limit a high end too, or turn the value into `NaN` where you read the instrument.
+- **`9.91E37`,** which many instruments send for "not a number", is compared like any number, so it passes a limit with only a low end. Give the limit a high end too, such as `{low: 3, high: 5}`, or turn the value into `NaN` where you read the instrument.
 
 `measure` saves each of these as done.
 

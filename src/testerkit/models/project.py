@@ -7,7 +7,15 @@ from __future__ import annotations
 
 from typing import Any, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.models.data_options import ChannelOptions, FileOptions, SessionOptions, StreamTuning
@@ -25,6 +33,7 @@ from testerkit.models.sequence import (
     check_marks,
     reject_propagate,
     reject_timeout_key,
+    unknown_key_error,
 )
 from testerkit.models.test_config import (
     MockEntry,
@@ -296,6 +305,19 @@ class ProfileConfig(Clearable):
                 _check_step_fields(entry, str(key))
         return data
 
+    @model_validator(mode="wrap")
+    @classmethod
+    def _say_which_keys(
+        cls, data: Any, handler: ModelWrapValidatorHandler[ProfileConfig]
+    ) -> ProfileConfig:
+        try:
+            return handler(data)
+        except ValidationError as exc:
+            error = unknown_key_error(exc, cls, "a profile")
+            if error is None:
+                raise
+            raise error from exc
+
     @model_validator(mode="after")
     def _check_needs_sequence(self) -> ProfileConfig:
         if self.sequence is None:
@@ -510,13 +532,14 @@ REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
     "no_sequence": ("--no-sequence", None),
     "operator": ("--operator", None),
     "data_dir": ("--data-dir", None),
-    "part": ("--part", None),
+    "part": ("--uut-part-number", "TESTERKIT_UUT_PART_NUMBER"),
     "mock_instruments": ("--mock-instruments", "TESTERKIT_MOCK_INSTRUMENTS"),
     "no_mock_instruments": ("--no-mock-instruments", None),
     "use_auto_answers": ("--use-auto-answers", "TESTERKIT_USE_AUTO_ANSWERS"),
     # The old name, kept only to say what replaces it.
     "auto_confirm": ("--use-auto-answers", "TESTERKIT_USE_AUTO_ANSWERS"),
     "rehearse": ("--rehearse", None),
+    "run_rehearsal": ("--rehearse", None),
     "fixture": ("--fixture", None),
     "fixture_serial": ("--fixture-serial", "TESTERKIT_FIXTURE_SERIAL"),
     "test_phase": ("--test-phase", "TESTERKIT_TEST_PHASE"),
@@ -572,6 +595,12 @@ REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
         )
     },
 }
+
+
+def _no_limit_schema(schema: dict[str, Any]) -> None:
+    """An editor marks a ``limit`` on a required input, as loading refuses it (Y327)."""
+    no_limit = {"properties": {"limit": {"type": "null"}}}
+    schema["additionalProperties"] = {"allOf": [schema["additionalProperties"], no_limit]}
 
 
 def _refused_fix(key: str) -> str:
@@ -646,8 +675,9 @@ class ProjectConfig(BaseModel):
         default_factory=dict,
         description=(
             "Questions that are asked when a run starts, by name, such as an order "
-            "number; the answers are saved with the run."
+            "number, with every key of a prompt except `limit`; the answers are saved with the run."
         ),
+        json_schema_extra=_no_limit_schema,
     )
     multi_site: MultiSiteConfig = Field(
         default_factory=MultiSiteConfig,
@@ -707,12 +737,21 @@ class ProjectConfig(BaseModel):
     @classmethod
     def _check_required_input_keys(cls, data: Any) -> Any:
         if isinstance(data, dict) and isinstance(data.get("required_inputs"), dict):
-            for key in data["required_inputs"]:
+            for key, prompt in data["required_inputs"].items():
                 if key in REFUSED_INPUT_KEYS:
                     raise ConfigError(
                         field=f"required_inputs.{key}",
                         problem=f"{key} is a run value TesterKit sets itself",
                         fix=_refused_fix(key),
+                    )
+                limit = prompt.get("limit") if isinstance(prompt, dict) else None
+                if limit is not None or getattr(prompt, "limit", None) is not None:  # Y327
+                    raise ConfigError(
+                        field=f"required_inputs.{key}.limit",
+                        problem="a required input is asked before the first step and not judged, "
+                        "so a limit has no effect",
+                        fix="remove `limit:`; to judge an answer, ask for it in a step with "
+                        "`prompt:`",
                     )
         return data
 

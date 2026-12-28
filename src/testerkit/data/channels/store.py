@@ -60,13 +60,31 @@ from testerkit.data.channels.models import (
 )
 from testerkit.data.channels.window import m4_table
 from testerkit.data.events import ChannelCheckpoint, ChannelEnded, ChannelStarted
+from testerkit.data.models import Waveform
 from testerkit.data.ref import classify_value, stream_uri
+from testerkit.execution.step_timeout import held_step_timeout
 from testerkit.models.data_options import ChannelOptions
 from testerkit.utils.renamed_keywords import renamed_keywords
 
 _WRITE_ERRORS = (OSError, pa.ArrowException)  # type: ignore[attr-defined]
 # Columns every segment row has; the others carry the written value.
 _ENVELOPE = {"received_at", "sampled_at", "source_method", "session_id", "sample_offset"}
+
+
+def _instead_of_a_channel(value: Any) -> str:
+    """What to do with a value no channel holds. The calls it prints run as written."""
+    if isinstance(value, Waveform):
+        return (
+            "Record it with observe, which puts it in a channel: in a test, "
+            "from testerkit import observe; observe(name, value); "
+            "in a connect() block, station.observe(name, value)"
+        )
+    # Lazy: the FileStore package is not needed to write a channel.
+    from testerkit.data.files.serializers import _is_pil_image
+
+    if isinstance(value, (bytes, Path)) or _is_pil_image(value):
+        return "Save it as a file: from testerkit import files; files.write(name, value)"
+    return "Use file:// refs for non-numeric data."
 
 
 class _ChannelWriter(BufferedIPCWriter):
@@ -855,12 +873,13 @@ class ChannelStore:
         if classify_value(first) == "blob":
             raise ValueError(
                 f"Channel {channel_id}: value type {type(first).__name__} is not numeric. "
-                "Use file:// refs for non-numeric data."
+                + _instead_of_a_channel(first)
             )
 
         # Lazy daemon spin: the first real append opens the store (Flight serve +
         # push thread). Idempotent — a no-op for an already-open store.
-        self.open()
+        with held_step_timeout():
+            self.open()
 
         now = datetime.now(UTC)
         sid = str(self._session_id)
@@ -1023,7 +1042,10 @@ class ChannelStore:
                     for i, (row, sample) in enumerate(zip(rows, samples, strict=True)):
                         stored = {name: columns[name][i] for name in names}
                         row.update(stored)
-                        sample.value = {k: stored.get(k, v) for k, v in sample.value.items()}
+                        if isinstance(sample.value, dict):
+                            sample.value = {k: stored.get(k, v) for k, v in sample.value.items()}
+                        else:
+                            sample.value = stored["value"]
             except ValueError as exc:
                 raise ValueError(f"Channel '{channel_id}': {exc}") from exc
             key = self._register(
@@ -1076,7 +1098,7 @@ class ChannelStore:
         another one that this one would wait for."""
         started: list[ChannelStarted] = []
         try:
-            with self._write_locks.setdefault(key, threading.RLock()):
+            with held_step_timeout(), self._write_locks.setdefault(key, threading.RLock()):
                 yield started
         finally:
             if self._event_log is not None:
@@ -1127,15 +1149,16 @@ class ChannelStore:
         if samples is not None and (self._subscribers.get(channel_id) or self._global_subscribers):
             for sample in samples:
                 self._notify(channel_id, sample)
-        if wire is not None and self._flight_location is not None:
-            if self._push_relay is not None:
-                self._push_relay.publish((key, wire))
-            else:
-                self._flight_push_batch(key, wire)
-        if self._index is not None and samples is not None:
-            self._index.extend_pending(
-                [self._index.index_row(channel_id, s, wiring=key.tag) for s in samples]
-            )
+        with held_step_timeout():  # the relay's queue and the index take locks
+            if wire is not None and self._flight_location is not None:
+                if self._push_relay is not None:
+                    self._push_relay.publish((key, wire))
+                else:
+                    self._flight_push_batch(key, wire)
+            if self._index is not None and samples is not None:
+                self._index.extend_pending(
+                    [self._index.index_row(channel_id, s, wiring=key.tag) for s in samples]
+                )
 
     @staticmethod
     def _normalize_value(
@@ -1212,9 +1235,13 @@ class ChannelStore:
             payload = normalized.get("value")
             if isinstance(payload, list) and "sample_interval" in normalized:
                 value_type = _value_type_for(payload)
+                # The live sample carries the list and its spacing apart, as a query
+                # reads them back.
+                sample_value = payload
+                sample_interval = normalized["sample_interval"]
             else:
                 value_type = "struct"
-            sample_value = normalized
+                sample_value = normalized
         elif isinstance(normalized, (bool, int, float, str)):
             # Per build item 14, leaf type is preserved on the row's
             # ``value`` column (no more int → float cast). The order
@@ -1691,6 +1718,10 @@ class ChannelStore:
 
     def __exit__(self, *_: object) -> None:
         self.close()
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
 
     def close(self) -> None:
         """Flush all writers, write channel registry, close.

@@ -10,9 +10,7 @@
   h1 { font-size: 20px; margin-bottom: 4px; }
   h2 { font-size: 15px; margin: 20px 0 8px; border-bottom: 1px solid #ddd; padding-bottom: 4px; }
   .outcome { display: inline-block; padding: 2px 10px; border-radius: 3px; font-weight: 600; font-size: 13px; text-transform: uppercase; }
-  .outcome-pass { background: #d4edda; color: #155724; }
-  .outcome-fail { background: #f8d7da; color: #721c24; }
-  .outcome-error { background: #fff3cd; color: #856404; }
+  .chip { display: inline-block; padding: 0 6px; border-radius: 3px; font-weight: 600; white-space: nowrap; }
   .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
   .meta-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-bottom: 16px; }
   .meta-card { background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 4px; padding: 10px; }
@@ -23,16 +21,18 @@
   .summary-item { text-align: center; }
   .summary-item .num { font-size: 22px; font-weight: 700; }
   .summary-item .label { font-size: 11px; color: #6c757d; text-transform: uppercase; }
-  .num-pass { color: #155724; }
-  .num-fail { color: #721c24; }
+  .num-pass { color: #065f46; }
+  .num-fail { color: #991b1b; }
   table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 12px; }
   th { background: #f8f9fa; text-align: left; padding: 6px 8px; border: 1px solid #dee2e6; font-weight: 600; }
   td { padding: 5px 8px; border: 1px solid #dee2e6; }
+  tr { break-inside: avoid; }
+  .long { white-space: pre-line; overflow-wrap: anywhere; }
+  .name { overflow-wrap: anywhere; }
   tr:nth-child(even) { background: #fdfdfe; }
-  .cell-pass { color: #155724; }
-  .cell-fail { color: #721c24; font-weight: 600; }
   .footer { margin-top: 24px; font-size: 11px; color: #999; border-top: 1px solid #eee; padding-top: 8px; }
-  @media print { body { padding: 12px; } .meta-grid { grid-template-columns: 1fr 1fr 1fr; } }
+  @media screen and (max-width: 600px) { body { padding: 8px; } .meta-grid { grid-template-columns: 1fr; } table { font-size: 10px; } th, td { padding: 4px 2px; } .chip { padding: 0 1px; } .wide { overflow-x: auto; } }
+  @media print { body { padding: 12px; } .meta-grid { grid-template-columns: 1fr 1fr 1fr; } * { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
 </style>
 </head>
 <body>
@@ -43,8 +43,7 @@
     <div style="color:#6c757d; font-size:12px;">{{ data.run_id }}</div>
   </div>
   <div>
-    {% set oc = data.outcome | lower %}
-    <span class="outcome {% if oc in ('passed', 'done') %}outcome-pass{% elif oc == 'failed' %}outcome-fail{% else %}outcome-error{% endif %}">{{ data.outcome }}</span>
+    {% set word = data.outcome or ('' if data.ended_at else 'running') %}{% if word %}<span class="outcome" style="{{ word | outcome_css }}">{{ word }}</span>{% endif %}
   </div>
 </div>
 
@@ -65,7 +64,7 @@
       <dt>Started</dt><dd>{{ data.started_at | fmt_dt }}</dd>
       <dt>Ended</dt><dd>{{ data.ended_at | fmt_dt }}</dd>
       {% if data.operator_id %}<dt>Operator</dt><dd>{{ data.operator_id }}</dd>{% endif %}
-      {% if data.test_phase %}<dt>Phase</dt><dd>{{ data.test_phase }}</dd>{% endif %}
+      {% if data.test_phase %}<dt>Phase</dt><dd>{% if data.run_rehearsal %}Rehearsal of {% endif %}{{ data.test_phase }}</dd>{% endif %}
       {% if data.git_commit %}<dt>Commit</dt><dd>{{ data.git_commit }}</dd>{% endif %}
       {% if data.git_branch %}<dt>Branch</dt><dd>{{ data.git_branch }}</dd>{% endif %}
       {% if data.git_remote %}<dt>Remote</dt><dd>{{ data.git_remote }}</dd>{% endif %}
@@ -90,6 +89,7 @@
 </div>
 
 <h2>Measurements</h2>
+<div class="wide">
 <table>
   <thead>
     <tr>
@@ -98,30 +98,31 @@
       <th>Measurement</th>
       <th>Value</th>
       <th>Units</th>
-      <th>Low</th>
-      <th>High</th>
+      <th>Conditions</th>
+      <th>Limit</th>
       <th>Outcome</th>
     </tr>
   </thead>
   <tbody>
     {% for m in data.measurements %}
     <tr>
-      <td>{{ m.get('step_name', '') }}</td>
+      <td class="name">{{ m.get('step_name', '') }}</td>
       {% if data.measurements | selectattr('step_section') | list %}<td>{{ m.get('step_section') or '' }}</td>{% endif %}
-      <td>{{ m.get('measurement_name', '') }}</td>
+      <td class="name">{{ m.get('measurement_name', '') }}</td>
       <td>{{ m.get('value') | fmt_value }}</td>
-      <td>{{ m.get('units', '') or '' }}</td>
-      <td>{{ m.get('limit_low') | fmt_value }}</td>
-      <td>{{ m.get('limit_high') | fmt_value }}</td>
-      {% set mo = m.get('outcome', '') %}
-      <td class="{% if mo == 'pass' %}cell-pass{% elif mo == 'fail' %}cell-fail{% endif %}">{{ mo }}</td>
+      <td>{{ m.get('unit') or '' }}</td>
+      <td class="name">{{ m | fmt_conditions }}</td>
+      <td>{{ m | fmt_limit }}</td>
+      <td>{% if m.get('outcome') %}<span class="chip" style="{{ m.get('outcome') | outcome_css }}">{{ m.get('outcome') }}</span>{% endif %}</td>
     </tr>
     {% endfor %}
   </tbody>
 </table>
+</div>
 
 {% if data.step_notes %}
 <h2>Steps</h2>
+<div class="wide">
 <table>
   <thead>
     <tr>
@@ -134,18 +135,20 @@
   <tbody>
     {% for s in data.step_notes %}
     <tr>
-      <td>{{ s.step_name }}</td>
-      <td>{{ s.outcome }}</td>
-      <td style="white-space: pre-line">{{ s.message }}</td>
-      <td style="white-space: pre-line">{{ s.observed }}</td>
+      <td class="name">{{ s.step_name }}</td>
+      <td><span class="chip" style="{{ s.outcome | outcome_css }}">{{ s.outcome }}</span></td>
+      <td class="long">{{ s.message }}</td>
+      <td class="long">{{ s.observed }}</td>
     </tr>
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% endif %}
 
 {% if data.instruments %}
 <h2>Instruments</h2>
+<div class="wide">
 <table>
   <thead>
     <tr>
@@ -160,14 +163,19 @@
     {% for inst in data.instruments %}
     <tr>
       <td>{{ inst.get('role', '') }}</td>
-      <td>{{ inst.get('manufacturer', '') }}</td>
-      <td>{{ inst.get('model', '') }}</td>
-      <td>{{ inst.get('serial_number', '') }}</td>
-      <td>{{ inst.get('cal_due', '') }}</td>
+      {% if inst.get('connected') %}
+      <td>{{ inst.get('manufacturer') or '—' }}</td>
+      <td>{{ inst.get('model') or '—' }}</td>
+      <td>{{ inst.get('serial_number') or '—' }}</td>
+      <td>{{ inst.get('cal_due') or '—' }}</td>
+      {% else %}
+      <td colspan="4">not connected</td>
+      {% endif %}
     </tr>
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% endif %}
 
 <div class="footer">
