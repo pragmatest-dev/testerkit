@@ -133,7 +133,8 @@ def test_pruning_runs_removes_from_a_linked_date_folder(data: Path) -> None:
     target = _to_other_disk(run.parent, data)
 
     assert _prune(data, "runs")["runs"] == [run]
-    assert run.parent.is_symlink() and not list(target.iterdir())
+    assert not run.parent.is_symlink() and target.is_dir() and not list(target.iterdir())
+    _prune(data, "files")  # the emptied link does not stop the next prune
 
 
 # ── What cannot be read ──────────────────────────────────────────────────
@@ -271,6 +272,34 @@ def test_runs_are_counted_wherever_the_scans_find_them(data: Path, layout: str) 
     _run(data, _OTHER)
 
     assert data_cmd._store_file_counts(str(data))["runs"] == (2, "parquet file")
+
+
+# ── Links to a disk that is not there ───────────────────────────────────
+
+
+@pytest.mark.parametrize("name", ["runs/runs/2020-01-02", "runs/runs/2020-01-05"])
+def test_prune_names_a_link_that_leads_nowhere(data: Path, name: str) -> None:
+    _run(data, _OTHER, link="file://none")
+    link = data / name
+    link.symlink_to(data.parent / "gone")
+
+    with pytest.raises(PermissionError, match=f"{link} is a link that leads nowhere"):
+        _prune(data, "files")
+
+
+@pytest.mark.parametrize("linked", ["runs", "runs/runs", "runs/runs/2020-01-02"])
+def test_prune_deletes_nothing_at_a_link_to_an_empty_folder(data: Path, linked: str) -> None:
+    _run(data)
+    folder = data / linked
+    empty = data.parent / "mount point"
+    empty.mkdir()
+    shutil.rmtree(folder)
+    folder.symlink_to(empty)
+
+    with pytest.raises(PermissionError, match=f"{folder} is a link to an empty folder"):
+        _prune(data, "files")
+
+    assert _stored(data).exists()
 
 
 # ── Subfolders ───────────────────────────────────────────────────────────

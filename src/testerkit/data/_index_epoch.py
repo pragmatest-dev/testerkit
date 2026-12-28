@@ -218,12 +218,15 @@ class _Listing(NamedTuple):
 def _list_folder(folder: Path, *, strict: bool) -> _Listing:
     """What is directly in *folder*; nothing when there is no such folder."""
     found = _Listing([], [], [])
+    nowhere: list[Path] = []  # reported below: the error would be caught as a folder's own
+    empty = True
     try:
         with os.scandir(folder) as entries:
             for entry in entries:
+                empty = False
                 linked = entry.is_symlink()
                 if linked and not os.path.exists(entry.path):
-                    _cannot_read(Path(entry.path), "is a link that leads nowhere", strict=strict)
+                    nowhere.append(Path(entry.path))
                 elif entry.is_dir():
                     (found.linked_folders if linked else found.folders).append(entry.name)
                 else:
@@ -235,6 +238,18 @@ def _list_folder(folder: Path, *, strict: bool) -> _Listing:
             _cannot_read(folder, "is a link that leads nowhere", strict=strict)
     except OSError as exc:
         _cannot_read(folder, f"cannot be read ({exc.strerror})", strict=strict)
+    else:
+        # A disk that isn't connected leaves its mount point, an empty folder. Only the runs
+        # folders and date folders count.
+        holds_runs = folder.name == "runs" or _DATE_FOLDER.match(folder.name)
+        if strict and empty and holds_runs and folder.is_symlink():
+            why = (
+                "is a link to an empty folder (connect its disk, or remove the link "
+                "if nothing belongs there)"
+            )
+            _cannot_read(folder, why, strict=strict)
+    for link in nowhere:
+        _cannot_read(link, "is a link that leads nowhere", strict=strict)
     return found
 
 

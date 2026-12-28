@@ -687,7 +687,9 @@ def _prune_runs(
                     if not dry_run:
                         _remove_empty_subfolders(run_file, folder)
                 if not dry_run and folder.is_dir() and not any(folder.iterdir()):
-                    if not folder.is_symlink():  # a date folder on another disk stays linked
+                    if folder.is_symlink():
+                        folder.unlink()  # left, the emptied link would stop the next prune
+                    else:
                         folder.rmdir()
     except BaseException:
         failed = True
