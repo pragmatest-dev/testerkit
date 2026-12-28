@@ -100,18 +100,26 @@ def _json_is_exempt(payload: str | None) -> bool:
 
 def _fence_post_seal(table: pa.Table, sealed: set[str]) -> tuple[pa.Table, list[str]]:
     """Drop post-seal PRODUCER writes — rows whose session is already sealed
-    (has a ``SessionEnded``) and which are NOT exempt (``derived`` completions or
-    ``replicated`` re-ingests ride through). Returns the kept table and the ``id``s
-    of the rejected rows (for the do_put disposition ack). Cheap fast-path: returns
-    the table untouched with no rejections unless some row actually targets a sealed
-    session (only then is the ``json`` parsed and the ``id`` column read)."""
-    if not sealed:
+    (has a ``SessionEnded``, in the index or earlier in this table) and which are
+    NOT exempt (``derived`` completions or ``replicated`` re-ingests ride through).
+    Returns the kept table and the ``id``s of the rejected rows (for the do_put
+    disposition ack). Cheap fast-path: returns the table untouched with no
+    rejections unless a session is sealed or ends in this table (only then is the
+    ``json`` parsed and the ``id`` column read)."""
+    event_types = table.column("event_type")
+    if not sealed and not pc.any(pc.equal(event_types, "session.ended")).as_py():  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
         return table, []
-    sids = table.column("session_id").to_pylist()
-    if not any(s in sealed for s in sids):
-        return table, []
-    jsons = table.column("json").to_pylist()
-    keep = [not (s in sealed and not _json_is_exempt(j)) for s, j in zip(sids, jsons, strict=True)]
+    ended = set(sealed)
+    keep: list[bool] = []
+    for sid, kind, payload in zip(
+        table.column("session_id").to_pylist(),
+        event_types.to_pylist(),
+        table.column("json").to_pylist(),
+        strict=True,
+    ):
+        keep.append(sid not in ended or _json_is_exempt(payload))
+        if kind == "session.ended" and sid:
+            ended.add(sid)
     if all(keep):
         return table, []
     ids = table.column("id").to_pylist()
@@ -1026,14 +1034,11 @@ def daemon_run(events_dir: Path) -> None:
         # cursor on inserted/deduped only, never on the fence-rejected ids).
         cur = _events_cursor()
         # Terminal fence: reject post-seal producer writes (revival) before they
-        # land. Fast-path returns the table untouched unless a row targets a
-        # sealed session; the check is a primary-key lookup per session in the batch.
-        rejected_ids: list[str] = []
-        sealed = _sealed_among(cur, table)
-        if sealed:
-            table, rejected_ids = _fence_post_seal(table, sealed)
-            if rejected_ids:
-                logger.info("Terminal fence rejected %d post-seal event(s)", len(rejected_ids))
+        # land. Fast-path returns the table untouched unless a session is sealed or
+        # ends in the batch; the check is a primary-key lookup per session in it.
+        table, rejected_ids = _fence_post_seal(table, _sealed_among(cur, table))
+        if rejected_ids:
+            logger.info("Terminal fence rejected %d post-seal event(s)", len(rejected_ids))
             if table.num_rows == 0:
                 return PutResult(None, BatchDisposition(rejected_ids=rejected_ids))
         inserted = _apply_batch(cur, table)

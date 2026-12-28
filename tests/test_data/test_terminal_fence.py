@@ -20,11 +20,12 @@ from testerkit.data._duckdb_daemon import _fence_post_seal, _json_is_derived, _j
 def _batch(rows: list[tuple[str, str]]) -> pa.Table:
     """rows = list of (session_id, json). Row ids are ``e0``, ``e1``, … in order,
     so rejection assertions can name the dropped rows. Shape mirrors the columns
-    the fence reads from a real events table (``id`` / ``session_id`` / ``json``)."""
+    the fence reads from a real table (``id``, ``session_id``, ``event_type``, ``json``)."""
     return pa.table(
         {
             "id": [f"e{i}" for i in range(len(rows))],
             "session_id": [r[0] for r in rows],
+            "event_type": ["test.measurement"] * len(rows),
             "json": [r[1] for r in rows],
         }
     )
