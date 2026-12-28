@@ -190,6 +190,33 @@ second reading of one name.
 last of repeated readings in a vector, and the export says so. A reading that only an earlier attempt took is
 kept. CSV, JSON, STDF and TDMS hold them all.
 
+**Y360 – Every new channel file name carries a counter from 0.** One file per stream, session and writer, e.g.
+`vout~a1b2c3d4_3f2a1b0c-9c1b7e22_0.arrow`; a second file of the same stream, writer and day takes the next number
+(`…_1.arrow`), after a whole-number channel widens to decimals or the same writer opens the stream again.
+*Why (owner, A):* an Arrow file can't change its column type partway, and a finished file is never changed, so
+both cases need a second file; a counter is the pattern event files already use, and only new names have the
+`-writer` part, so 0.7 names stay easy to tell apart. Adding it later would be a third name format to read
+forever. *Not built yet: #356.*
+
+**Y361 – An event file that ended properly is finished; an open one is checked against the process in its header.**
+Event files are named by writer (#356), not process, so each new file records its process id and start time once
+in its header when it is created. A file with the Arrow end marker (written when its log closes and at the UTC
+date change) is finished. A file without one may still grow only while that process runs and is no younger than
+the file; otherwise its writer crashed and the file is finished as far as it got. 0.7 files keep the process id
+in their names, e.g. `…-41872_0001.arrow`, and are checked by it as before. The forwarder still sends a growing
+file's complete batches as they come; the check only decides whether to come back for more (forwarder) and
+whether a folder is kept as "being written" or "unreadable" (`data prune`).
+*Why (owner, A):* the same test as today, read from the header instead of the name; names stay short with one
+identity, and it works for a folder copied from another computer. *Not built yet: #356.*
+
+**Y362 – A 0.7 event file and a new one are told apart by the file's header, not its name.** A file whose header
+holds the process entry (Y361) is new; one without it is a 0.7 file, and its process id comes from its name. Names
+stay `{session}-{writer8}_{n}.arrow`, e.g. `3f2a1b0c-…-9c1b7e22_0.arrow`, even when the writer's 8 characters are all
+digits (`…-12345678_0.arrow`, which also fits a 0.7 process id). Prune, promote, the clean-up sweep and the
+forwarder's order read only the session and the order, so they treat both kinds alike.
+*Why (owner, A):* no new naming rule, one small read only for files without an end marker, and the header is
+already written for Y361. *Not built yet: #356.*
+
 **Y367 – A channel sample names the driver method it came from: `driver_method` (2026-12-29).** It replaces
 `source_method` in channel files and in the event that starts a channel. It holds the method or attribute the
 test really used, such as `measure_current` or `set_current`, where a setting was saved as `current` before.
