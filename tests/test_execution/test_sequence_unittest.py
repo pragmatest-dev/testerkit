@@ -598,5 +598,6 @@ def test_a_method_and_its_tear_down_that_both_fail_keep_both_messages(
     _, run, rows = _run(pytester, _step("a", "test_pair", "TestPairs", extra), want=1)
     assert run.outcome == "errored"
     assert [r.outcome for r in rows] == ["failed"]
+    assert rows[0].message is not None
     assert "1 != 2" in rows[0].message
     assert "'down' != ''" in rows[0].message
