@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import re
 import string
+import threading
 from collections.abc import Mapping
 from contextvars import ContextVar
 from typing import Annotated, Any, Literal, Self, get_args, get_origin
@@ -112,6 +113,12 @@ def _check_timeout_seconds(value: Any) -> Any:
             field="timeout_seconds",
             problem=f"`timeout_seconds:` must be a positive number of seconds; got {value!r}",
             fix="write a number above zero, e.g. `timeout_seconds: 30`",
+        )
+    if value > threading.TIMEOUT_MAX:
+        raise ConfigError(
+            field="timeout_seconds",
+            problem=f"`timeout_seconds:` is longer than a timer can hold; got {value!r}",
+            fix=f"write at most {int(threading.TIMEOUT_MAX)}, or leave the key out for no limit",
         )
     return value
 
@@ -470,8 +477,8 @@ class SequenceStep(Clearable, _StepFields, _TestKey, _Name):
     timeout_seconds: TimeoutSeconds = Field(
         default=None,
         description=(
-            "Seconds that the step may take before it is stopped; waiting for an operator "
-            "doesn't count."
+            "Seconds that the step may take before it is stopped, or one run of the sequence "
+            "that the step calls; waiting for an operator doesn't count."
         ),
     )
 
@@ -514,8 +521,8 @@ class ActionStep(Clearable, _StepFields, _ActionKey, _Name):
     timeout_seconds: TimeoutSeconds = Field(
         default=None,
         description=(
-            "Seconds that the step may take before it is stopped; waiting for an operator "
-            "doesn't count."
+            "Seconds that the step may take before it is stopped, or one run of the sequence "
+            "that the step calls; waiting for an operator doesn't count."
         ),
     )
 

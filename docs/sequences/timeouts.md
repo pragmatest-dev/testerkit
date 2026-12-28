@@ -64,7 +64,9 @@ When the time is up:
 - The steps after it don't start: they are `never_ran`, with that message. `on_error: continue` on a step doesn't go on inside the sequence.
 - For the sequence you run, the run is `errored`. For a called sequence, the calling step is `errored`, and its [`on_error`](failures-and-errors.md) decides whether the caller goes on.
 
-A delay between two attempts is not cut short: the next attempt ends as `errored` after it.
+The limit also ends a delay between two attempts: no further attempt starts, the step is `errored`, and its fixtures are torn down as usual.
+
+A limit can run out where there is nothing to interrupt, in a teardown or between two steps. The run or the calling step is `errored` all the same, also when no step is left to start. pytest then exits with an error code.
 
 **Cleanup steps are never cut off by a sequence's limit,** also not those of a called sequence. A cleanup step's own `timeout_seconds` still applies. A call under `cleanup:` is a cleanup step too, so the value at the top of the called file doesn't apply there. Only a value on that call does.
 

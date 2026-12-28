@@ -931,13 +931,15 @@ class SequenceEditorPage(CompareView):
             whole = int(number) if number is not None and number.is_integer() else number
             self.apply(lambda e: e.set(name, "timeout_seconds", whole))
 
+        unset = "none"
         if name is None:
             label = "Timeout for the whole sequence, s"
         elif self.sequence.rows[name].kind == "call":
             label = "Timeout, s per pass"
+            unset = params.called_limit(self.sequence, name) or unset
         else:
             label = "Timeout, s per vector"
-        field = number_field(label, value(), typed, self.frame.note.refused, placeholder="none")
+        field = number_field(label, value(), typed, self.frame.note.refused, placeholder=unset)
         self.on_panel(lambda: field.set_value(value()))
         self._was(name, "timeout_seconds")
 

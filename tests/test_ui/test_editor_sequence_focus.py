@@ -88,7 +88,7 @@ async def test_a_time_limit_is_a_field_of_the_sequence_and_of_a_call_step(
             "sequences/seq.yaml": (
                 "timeout_seconds: 600\nsteps:\n  - {name: warm, sequence: other}\n"
             ),
-            "sequences/other.yaml": _SEQ,
+            "sequences/other.yaml": "timeout_seconds: 90\n" + _SEQ,
         },
     )
     monkeypatch.chdir(tmp_path)
@@ -101,5 +101,7 @@ async def test_a_time_limit_is_a_field_of_the_sequence_and_of_a_call_step(
         ui.page("/sequences/{sequence_id}/edit")(editor.sequence_editor_page)
         await user.open("/sequences/seq/edit?select=s|warm")
         await user.should_see("Timeout, s per pass", retries=50)
+        # The call states none, so the called file's applies.
+        await user.should_see("90 (from other)", retries=50)
         await user.open("/sequences/seq/edit?select=settings")
         await user.should_see("Timeout for the whole sequence, s", retries=50)

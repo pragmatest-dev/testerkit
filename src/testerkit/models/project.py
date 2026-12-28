@@ -165,8 +165,8 @@ class ProfileStep(Clearable):
     timeout_seconds: TimeoutSeconds = Field(
         default=None,
         description=(
-            "Seconds that the step may take before it is stopped; waiting for an operator "
-            "doesn't count. On a step that calls a sequence, the time for one run of it."
+            "Seconds that the step may take before it is stopped, or one run of the sequence "
+            "that the step calls; waiting for an operator doesn't count."
         ),
     )
     skip: SkipValue = Field(

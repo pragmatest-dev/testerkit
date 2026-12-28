@@ -21,6 +21,7 @@ import signal
 import sys
 import textwrap
 import threading
+import time
 import types
 import unittest
 import warnings
@@ -321,11 +322,13 @@ from testerkit.pytest_plugin.markers import (
 )
 from testerkit.pytest_plugin.phase_check import check_launch
 from testerkit.pytest_plugin.pytest_internals import (
+    cancel_rerun,
     conftest_definition,
     fixture_is_defined,
     is_projects_own,
     make_output_tolerant,
     merge_suspended_finalizers,
+    rerun_delay,
     restore_suspended_finalizers,
     test_file_definition,
     wider_requesters,
@@ -7019,14 +7022,20 @@ class _SequenceClocks:
         finally:
             interrupt_by(())
 
-    @pytest.hookimpl(wrapper=True, tryfirst=True)
+    @pytest.hookimpl(wrapper=True, trylast=True)
     def pytest_runtest_setup(self, item: pytest.Item) -> Any:
         """Around an attempt's fixtures: a sequence's limit interrupts their setup as a stop
-        does, and a teardown never. A retry of a sequence with no time left fails here."""
+        does, and a teardown never. The innermost wrapper, so that what other plugins set up
+        for the attempt is in place when a clock fires at once."""
         signals = item.session.stash.get(STOP_SIGNALS_KEY, None)
         try:
             with step_timeout(
-                None, _step_key(item), on_fire=signals.note_interrupted if signals else None
+                None,
+                _step_key(item),
+                on_fire=signals.note_interrupted if signals else None,
+                # Nothing fires before the run is open, or its record would be lost: the clock
+                # is armed as the fixture that opens it ends.
+                later=get_current_run_scope() is None,
             ):
                 return (yield)
         finally:
@@ -7078,21 +7087,22 @@ class _SequenceStepGate:
         self._clocks: dict[_ClockKey, SequenceClock] = {}
         # The clocks whose time is up: nothing more starts inside them but cleanup steps.
         self._timed_out: set[_ClockKey] = set()
+        # Why each of them ended, for the exit code.
+        self._time_ups: list[str] = []
         reset_sequence_clocks()
 
     def _steps_of(self, name: str, scope: tuple[int, ...]) -> list[Any]:
         """The recorded steps a requirement *name* stands for, in the groups' iteration *scope*.
 
-        A step; or a call, which stands for every step it ran, in every row of its sweeps.
+        A step; or a call, which stands for every step it ran, in every row of its sweeps, and
+        for itself where its own time ran out.
         """
-        exact = self._ran.get((name, scope), [])
-        under = [
+        return [
             step
             for (key, instance), steps in self._ran.items()
-            if key.startswith(f"{name}/") and instance[: len(scope)] == scope
+            if (key == name or key.startswith(f"{name}/")) and instance[: len(scope)] == scope
             for step in steps
         ]
-        return [*exact, *under]
 
     def _outcome_of(self, name: str, scope: tuple[int, ...]) -> Outcome | None:
         """The rolled-up outcome of requirement *name* in *scope*: SKIPPED when config skipped."""
@@ -7186,7 +7196,8 @@ class _SequenceStepGate:
         interrupt_by(self._clocks[key] for key, *_ in timed)
 
     def after_item(self, item: SequenceStepItem) -> bool:
-        """End every sequence whose limit interrupted *item*. True when one did."""
+        """End every sequence whose limit interrupted *item*, or ended its retry delay. True
+        when one did."""
         interrupt_by(())
         ended = False
         for key, position, _name, _limit in self._timed(item):
@@ -7196,30 +7207,111 @@ class _SequenceStepGate:
                 ended = True
         return ended
 
+    def _end_out_of_time(self, item: SequenceStepItem, nextitem: pytest.Item | None) -> None:
+        """End every sequence whose time ran out in *item* without interrupting anything (in a
+        teardown, say): also when nothing of it is left to start."""
+        for key, position, _name, _limit in self._timed(item):
+            clock = self._clocks.get(key)
+            if clock is None or key in self._timed_out or not clock.expired():
+                continue
+            # A call a `stop` inside has ended already is not running any more.
+            if position is not None and self._stopped_call(item, position):
+                continue
+            self._time_up(item, key, position, clock, nextitem=nextitem, interrupted=False)
+
+    def _stopped_call(self, item: SequenceStepItem, position: int) -> bool:
+        group = item.stash[_STEP_GROUPS][position].group
+        return (group, item.stash[_STEP_INSTANCE][:position]) in self.ended
+
     def _time_up(
         self,
         item: SequenceStepItem,
         key: _ClockKey,
         position: int | None,
         clock: SequenceClock,
+        *,
+        nextitem: pytest.Item | None = None,
+        interrupted: bool = True,
     ) -> None:
         """The time of a sequence around *item* is up: nothing more of it runs but its cleanup
-        steps, and its call step (the run, for the run's own) is errored."""
+        steps, and its call step (the run, for the run's own) is errored.
+
+        A call inside it around *item* is errored too when it did not finish: *item* or what
+        comes before it was cut off (*interrupted*), or *nextitem* is still in it."""
         self._timed_out.add(key)
+        self._time_ups.append(clock.message)
         scope = get_current_run_scope()
         stack: list[dict[str, Any]] = getattr(scope, _OPEN_CLASS_ATTR, None) or []
-        # Its own call, and every call inside it around *item*, did not finish.
+        wanted = _containers_for(item)
+        instance = item.stash[_STEP_INSTANCE]
         for at, ref in enumerate(item.stash[_STEP_GROUPS]):
-            if ref.group.kind == "call" and (position is None or at >= position):
-                self._timed_out.add((ref.group, item.stash[_STEP_INSTANCE][: at + 1]))
-                self._say_why_call_ended(at, clock.message)
-                if at < len(stack):
-                    stack[at]["timed_out"] = True
+            if ref.group.kind != "call" or (position is not None and at < position):
+                continue
+            row = instance[: at + 1]
+            if at != position and not (interrupted or _in_call_row(nextitem, ref.group, at, row)):
+                continue
+            # A call that has not started (its row is not open) has no outcome.
+            if scope is None or at >= len(stack) or not _same_container(stack[at], wanted[at]):
+                continue
+            self._timed_out.add((ref.group, row))
+            stack[at]["timed_out"] = True
+            self._say_why_call_ended(at, clock.message)
+            self._call_errored(item, at, scope.test_run.steps[stack[at]["first_step_index"]])
         if position is None:
             if scope is not None:
                 scope.record_run_message(clock.message)
                 scope.record_external_outcome(Outcome.ERRORED)
             request_stop(item.session, clock.message, fail=True)
+
+    def _call_errored(self, item: SequenceStepItem, position: int, call: Any) -> None:
+        """Tell a call's own error where a step's error is told: what `requires:` and the calls
+        around it read, and the setup rule."""
+        ref = item.stash[_STEP_GROUPS][position]
+        call.outcome = escalate_outcome(call.outcome, Outcome.ERRORED)
+        self._errored.add(id(call))
+        self._ran.setdefault(
+            (ref.group.path, item.stash[_STEP_INSTANCE][: position + 1]), []
+        ).append(call)
+        if self.cleanup is not None:
+            self.cleanup.note_failure(item, "errored", depth=_depth(item, position))
+
+    def pytest_sessionfinish(self, session: pytest.Session) -> None:
+        """A run in which a sequence ran out of time never ends as a pass."""
+        passes = (pytest.ExitCode.OK, pytest.ExitCode.NO_TESTS_COLLECTED)
+        if self._time_ups and session.exitstatus in passes:
+            session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+    @pytest.hookimpl(wrapper=True, tryfirst=True)
+    def pytest_runtest_makereport(self, item: pytest.Item, call: Any) -> Any:
+        """A sequence's limit ends a retry's delay: no further attempt starts, and what was
+        kept up for it is torn down.
+
+        The delay is pytest-rerunfailures' own sleep, so it is waited for here, before it, when
+        the limit ends first."""
+        report = yield
+        if call.when != "teardown" or not isinstance(item, SequenceStepItem):
+            return report
+        delay = rerun_delay(item)
+        if delay is None or (self.cleanup is not None and self.cleanup.stopping):
+            return report
+        clocks = [self._clocks.get(key) for key, *_ in self._timed(item)]
+        running = [clock for clock in clocks if clock is not None and not clock.off]
+        if not running:
+            return report
+        first = min(running, key=lambda clock: clock.deadline)
+        if first.left() > delay:
+            return report
+        time.sleep(max(first.left(), 0))
+        if not first.expired():  # a debugger is attached
+            return report
+        first.fired = True
+        scope = get_current_run_scope()
+        step = _find_step_for_item(scope, item) if scope is not None else None
+        if scope is not None and step is not None:
+            step.message = first.message
+            _escalate_step_and_run(scope, step, Outcome.ERRORED)
+            scope.amend_ended_step(step, clean_only=False)
+        return cancel_rerun(item, call, report)
 
     def in_ended_call(self, item: pytest.Item) -> bool:
         """Whether *item* is a step of a call that a ``stop`` inside, or its time limit, has
@@ -7391,6 +7483,9 @@ class _SequenceStepGate:
             ran = self._ran.setdefault((_step_key(item), item.stash[_STEP_INSTANCE]), [])
             if not any(step is seen for seen in ran):
                 ran.append(step)
+        stopping = self.cleanup is not None and self.cleanup.stopping
+        if self._stopped is None and not leaving and not stopping:
+            self._end_out_of_time(item, nextitem)
         if self._stopped is None and not leaving:
             self._stop_failed_calls(item, nextitem)
         if self._stopped is not None:

@@ -64,6 +64,15 @@ class TestTimeoutSeconds:
         assert "positive number" in error.problem
 
     @pytest.mark.parametrize(
+        ("model", "base"), [(SequenceStep, TEST), (CallStep, CALL), (ProfileStep, {})]
+    )
+    def test_more_than_a_timer_can_hold_is_refused(self, model: type, base: dict[str, Any]) -> None:
+        error = _refused(model, base | {"timeout_seconds": 1e12})
+        assert error.field == "timeout_seconds"
+        assert "longer than a timer can hold" in error.problem
+        assert model.model_validate(base | {"timeout_seconds": 1e9}).timeout_seconds == 1e9
+
+    @pytest.mark.parametrize(
         ("model", "data", "field"),
         [
             (SequenceStep, TEST | {"timeout_seconds": -3}, "timeout_seconds"),

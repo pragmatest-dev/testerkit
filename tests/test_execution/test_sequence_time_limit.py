@@ -167,10 +167,11 @@ def test_the_time_counts_over_retries_and_their_delays(pytester: pytest.Pytester
         f"timeout_seconds: 0.4\nsteps:\n{step('a', 'tests/test_rail.py::test_misses', retry)}"
         f"{step('b')}",
     )
-    _, _, rows = run(pytester, want=3)
+    _, _, rows = run(pytester, want=2)
     attempts = sorted((r.step_retry, r.outcome) for r in rows if r.step_name == "a")
-    # The delay uses the time up: the next attempt is errored, and no more follow.
-    assert attempts == [(0, "failed"), (1, "errored")]
+    # The limit ends the delay: the attempt that was made is errored, and no more follow.
+    assert attempts == [(0, "errored")]
+    assert ran_past("buck", "0.4") in message_of(rows, "a")
     assert outcomes(rows)["b"] is None
 
 

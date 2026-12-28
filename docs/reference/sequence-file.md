@@ -88,7 +88,7 @@ See [Steps](../sequences/steps.md).
 | <a id="step-keys-roles"></a>`roles` | map of name to text | `{}` |  | `test`, `action`, `sequence` | Which instrument of the station the step uses for a role that the test names. |
 | <a id="skip"></a>`skip` | true or false or text |  |  | all | `true` or a reason skips the step. |
 | <a id="step-keys-sweeps"></a>`sweeps` | list of [sweep entry](#sweep-entries) | `[]` |  | all | Values that the step is repeated with; every combination is one vector. |
-| <a id="step-keys-timeout_seconds"></a>`timeout_seconds` | number |  |  | `test`, `action`, `sequence` | Seconds that the step may take before it is stopped; waiting for an operator doesn't count. |
+| <a id="step-keys-timeout_seconds"></a>`timeout_seconds` | number |  |  | `test`, `action`, `sequence` | Seconds that the step may take before it is stopped, or one run of the sequence that the step calls; waiting for an operator doesn't count. |
 
 ## Prompt keys
 

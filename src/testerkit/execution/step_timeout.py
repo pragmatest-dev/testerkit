@@ -224,14 +224,16 @@ class _Clock:
 
     # --- arming ---
 
-    def start(self) -> None:
+    def start(self, *, later: bool = False) -> None:
+        """Start the clock; with *later*, armed only when a suspension ends."""
         if self._use_signal:
             previous = signal.signal(signal.SIGALRM, self._on_signal)
             self._saved = (previous, signal.getitimer(signal.ITIMER_REAL), time.monotonic())
         if self._main:
             self._wrap_stop_signals()
         self.active = True
-        self._arm(self._full())
+        if not later:
+            self._arm(self._full())
 
     def _full(self) -> float:
         return float("inf") if self.limit is None else self.limit
@@ -436,12 +438,19 @@ class step_timeout:  # noqa: N801  (a context manager used like a function)
     run to the end, with no second limit). A body that catches it and ends
     normally still ends in :class:`StepTimeout`; one that ends in any other exception (a
     Ctrl-C, an operator Stop) keeps that exception. *on_fire* is called as the time runs out,
-    so whoever handles Ctrl-C knows the body has been interrupted.
+    so whoever handles Ctrl-C knows the body has been interrupted. With *later*, nothing is
+    armed until a :func:`suspended_step_timeout` block inside ends.
     """
 
     def __init__(
-        self, limit: float | None, name: str, *, on_fire: Callable[[], None] | None = None
+        self,
+        limit: float | None,
+        name: str,
+        *,
+        on_fire: Callable[[], None] | None = None,
+        later: bool = False,
     ) -> None:
+        self._later = later
         timed = limit is not None or bool(_in_force)
         self._clock = _Clock(name, limit, on_fire) if timed else None
         self._outer: _Clock | None = None
@@ -453,7 +462,7 @@ class step_timeout:  # noqa: N801  (a context manager used like a function)
         self._outer = _current
         _current = self._clock
         try:
-            self._clock.start()
+            self._clock.start(later=self._later)
         except BaseException:
             # A limit so small that it fired while arming: end the clock here, the ``with``
             # body never began and ``__exit__`` will not run.

@@ -154,12 +154,19 @@ class SequenceCleanup:
                 return f"setup step {failed[0]!r} {failed[1]}"
         return None
 
-    def note_failure(self, item: pytest.Item, what: str) -> None:
-        for level in levels_of(item):
+    def note_failure(self, item: pytest.Item, what: str, *, depth: int | None = None) -> None:
+        """A step around *item* failed or errored (*what*): a setup step skips what follows it.
+        With *depth*, only the levels above it: the call that sits there failed."""
+        for level in levels_of(item)[:depth]:
             if level.section == "setup":
                 self._setup_failed.setdefault(level.scope, (level.name, what))
 
     # --- the stop ---
+
+    @property
+    def stopping(self) -> bool:
+        """Whether the run is stopping, or a stop has come that it has not taken yet."""
+        return self._stop is not None or self._pending
 
     def stop_run(self, reason: str, *, fail: bool = False) -> None:
         """The run is stopping: nothing more starts but the cleanup steps."""

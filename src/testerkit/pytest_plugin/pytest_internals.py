@@ -19,6 +19,8 @@ set up:
   output closes (public ``config.get_terminal_writer()`` only).
 * :func:`restore_suspended_finalizers` - put back a rerun's set-aside teardowns when a stop
   ends the run in the wait before the rerun.
+* :func:`rerun_delay` and :func:`cancel_rerun` - a sequence's time limit ends the delay
+  before a rerun (pytest-rerunfailures' own parts; without them the delay runs out first).
 * :func:`merge_suspended_finalizers` - keep a rerun's fixture teardowns when
   pytest-rerunfailures sets the failed attempt's aside (``session._setupstate``).
 
@@ -223,6 +225,31 @@ def wider_requesters(item: pytest.Function, name: str) -> list[str]:
             for definition in _definitions(item, other) or ()
         )
     ]
+
+
+def rerun_delay(item: pytest.Item) -> float | None:
+    """The seconds pytest-rerunfailures will wait before it runs *item* again, or None when it
+    will not. Ask once it has seen the teardown's report: it sets the wider teardowns aside
+    exactly when a rerun is coming."""
+    plugin = sys.modules.get("pytest_rerunfailures")
+    if plugin is None or not getattr(item, "_finalizers_suspended", False):
+        return None
+    count = getattr(item, "execution_count", 1)
+    return plugin.get_reruns_delay(item) * plugin.get_reruns_delay_backoff_factor(item) ** (
+        count - 1
+    )
+
+
+def cancel_rerun(item: pytest.Item, call: Any, report: pytest.TestReport) -> pytest.TestReport:
+    """No further attempt of *item*: this one's reports are its final ones, and the teardowns
+    set aside for the rerun run now. Returns the teardown's report."""
+    plugin = sys.modules["pytest_rerunfailures"]
+    # Its two ways to decide against a rerun: an error that rules one out, and a condition
+    # (`retry.when`) that no phase matched.
+    item._terminal_errors["call"] = True  # type: ignore[attr-defined]
+    results = getattr(item, "_rerun_condition_results", {})
+    item._rerun_condition_results = dict.fromkeys(results, False)  # type: ignore[attr-defined]
+    return plugin._teardown_suspended_finalizers(item, call, report)
 
 
 def restore_suspended_finalizers(item: pytest.Item) -> bool:
