@@ -1,5 +1,5 @@
 # ai-agents/connect-an-agent
-Checked: f1fa48c8
+Checked: 9ca1bf40
 Code:
 - src/testerkit/cli/setup_cmd.py
 Decisions: none recorded

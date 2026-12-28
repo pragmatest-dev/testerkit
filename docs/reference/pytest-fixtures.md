@@ -43,7 +43,7 @@ A name without a limit raises `KeyError`. A limit that only the part gives is no
 
 ### `vectors`
 
-The vectors of the test's sweeps, for a test that loops over them itself. Scope: test. Taking this fixture makes pytest run the test once, instead of once for each vector. Each item is a dictionary of the swept values and `_index`, its position; `vector.params()` leaves that out. `len(vectors)` is the number of vectors.
+The vectors of the test's sweeps, for a test that loops over them itself. Scope: test. Taking this fixture makes pytest run the test once for all vectors of its own sweep. A sweep on the whole sequence or, without a sequence, on the class still repeats it. Each item is a dictionary of the swept values and `_index`, its position; `vector.params()` leaves that out. `len(vectors)` is the number of vectors.
 
 ```python
 # tests/test_vectors.py
@@ -76,7 +76,7 @@ See [Sweeps](../tests/sweeps.md).
 
 ### Role fixtures
 
-For each [role](../stations/roles.md) in the station file, a fixture with the role's name, such as `dmm` or `psu`. Scope: session. It returns your driver, connected, or a mock. See [Instruments](../stations/instruments.md).
+For each [role](../stations/roles.md) in the station file, a fixture with the role's name, such as `dmm` or `psu`. The same goes for instruments built into the [test fixture](../fixtures/fixtures.md#fixture-hardware); a test fixture with its own driver has its id as the role. Scope: session. It returns your driver, connected, or a mock. See [Instruments](../stations/instruments.md).
 
 ### `instrument`
 
@@ -104,7 +104,7 @@ A dictionary of role to a record of the instrument: `role`, `driver`, `resource_
 
 ### `mock_instruments`
 
-`True` when the run uses mock instruments, otherwise `False`. Scope: session. See [Mocks](../stations/mocks.md).
+`True` when mocks are switched on for the whole run, otherwise `False`. It stays `False` when only one role has `mock: true` in the station file; `instrument_records["dmm"].mocked` tells it for one role. Scope: session. See [Mocks](../stations/mocks.md).
 
 ## Unit and part
 
@@ -120,7 +120,7 @@ The [part](../parts/parts.md) this run uses, with `part_number`, `pins` and `cha
 
 ### `pins`
 
-The [connections](../fixtures/connections.md) by the pin they are at, in the [fixture file](../fixtures/fixtures.md). Scope: session.
+The [connections](../fixtures/connections.md) by the pin they are at, in the [fixture file](../fixtures/fixtures.md). Scope: session. Without a fixture file or a station, taking it is an error.
 
 | Call | Returns |
 |---|---|
@@ -191,15 +191,15 @@ For a pin or connection without a route, `for_pin` and `activate` raise `KeyErro
 
 ### `fixture_manager`
 
-Finds connections and instruments by more than the pin. Scope: session.
+Finds connections and instruments by more than the pin. Scope: session. Without a fixture file or a station, taking it is an error.
 
 | Call | Returns |
 |---|---|
-| `get_connection(name)`, `get_connection_for_pin(pin)`, `get_connection_for_net(net)` | a connection |
+| `get_connection(name)`, `get_connection_for_pin(pin)`, `get_connection_for_net(net)` | the entry of the fixture file, with its fields. It has no `instrument`: use `get_instrument_for_connection` |
 | `get_instrument_for_connection(name)`, `get_instrument_for_pin(pin)` | an instrument, not the connection |
 | `get_channel_for_connection(name)`, `get_channel_for_pin(pin)` | the instrument channel, or `None` |
 | `has_pin(pin)`, `list_pins()`, `list_connections()` | whether a pin is wired, and the names |
-| `route(role)` | the active connection in a loop over `connections`, after closing its route, or `None` outside one. If the active connection belongs to another role, it raises `RuntimeError` |
+| `route(role)` | the fixture file's entry for the active connection in a loop over `connections`, after closing its route, or `None` outside one. If the active connection belongs to another role, it raises `RuntimeError` |
 
 ### `fixture_config`
 

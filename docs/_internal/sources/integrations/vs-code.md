@@ -1,5 +1,5 @@
 # integrations/vs-code
-Checked: d3a8a21b
+Checked: 9ca1bf40
 Code:
 - src/testerkit/pytest_plugin/vscode.py
 - src/testerkit/init.py

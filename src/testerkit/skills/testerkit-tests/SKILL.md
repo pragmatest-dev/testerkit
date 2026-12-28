@@ -71,8 +71,9 @@ def test_rail_readout(observe):
 
 Scaffold a starting file with `testerkit new-test <name>` (writes
 `tests/test_<name>.py` with a `context, <roles>, verify` signature), or just write
-it directly. `verify` with no resolvable limit raises — always supply one (inline,
-or from a part spec below).
+it directly. `verify` with no limit judges nothing: the reading is saved as `done`, with a
+warning, and in a phase that requires limits the step is an error. Always supply one
+(inline, or from a part spec below).
 
 ## 3. Where does the limit live? (right-size the config)
 
