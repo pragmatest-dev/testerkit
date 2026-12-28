@@ -11,7 +11,6 @@ import itertools
 import os
 import socket
 import threading
-import warnings
 import weakref
 from collections.abc import Callable, Hashable, Iterator, Sequence
 from contextlib import contextmanager
@@ -28,6 +27,7 @@ import pyarrow.compute as pc
 import pyarrow.flight as flight
 import pyarrow.ipc as ipc
 
+from testerkit.config_errors import warn
 from testerkit.data._ipc_writer import BufferedIPCWriter
 from testerkit.data._push_relay import PushRelay
 from testerkit.data.channels import flight_manager
@@ -211,7 +211,7 @@ class _ChannelWriter(BufferedIPCWriter):
             try:
                 self._writer.close()
             except _WRITE_ERRORS as exc:
-                warnings.warn(f"Failed to close IPC writer: {exc}", stacklevel=2)
+                warn(f"Failed to close IPC writer: {exc}", stacklevel=2)
             self._writer = None
         return self._row_count
 
@@ -1252,7 +1252,7 @@ class ChannelStore:
             value_type = _value_type_for(normalized)
             sample_value = normalized
         else:
-            warnings.warn(
+            warn(
                 f"Channel {channel_id}: cannot store {type(value).__name__}",
                 stacklevel=3,
             )
@@ -1281,7 +1281,7 @@ class ChannelStore:
             try:
                 cb(sample)
             except Exception as exc:  # noqa: BLE001 — subscriber isolation
-                warnings.warn(
+                warn(
                     f"Channel subscriber failed on '{channel_id}': {exc}",
                     stacklevel=2,
                 )
@@ -1289,7 +1289,7 @@ class ChannelStore:
             try:
                 cb(sample)
             except Exception as exc:  # noqa: BLE001 — subscriber isolation
-                warnings.warn(
+                warn(
                     f"Channel subscriber failed on '{channel_id}': {exc}",
                     stacklevel=2,
                 )
@@ -1336,7 +1336,7 @@ class ChannelStore:
             try:
                 cb(channel_id, batch)
             except Exception as exc:  # noqa: BLE001 — subscriber isolation
-                warnings.warn(
+                warn(
                     f"Channel batch subscriber failed on '{channel_id}': {exc}",
                     stacklevel=2,
                 )
@@ -1344,7 +1344,7 @@ class ChannelStore:
             try:
                 cb(channel_id, batch)
             except Exception as exc:  # noqa: BLE001 — subscriber isolation
-                warnings.warn(
+                warn(
                     f"Channel batch subscriber failed on '{channel_id}': {exc}",
                     stacklevel=2,
                 )
@@ -1653,7 +1653,7 @@ class ChannelStore:
             # the sample immediately — the stream stays open, not closed.
             writer.write_batch(batch)
         except (OSError, RuntimeError, pa.ArrowException) as exc:
-            warnings.warn(f"Channel Flight push failed (non-fatal): {exc}", stacklevel=2)
+            warn(f"Channel Flight push failed (non-fatal): {exc}", stacklevel=2)
             self._reset_flight()
 
     def _push_flush(self, key: StreamKey, items: list[tuple[str, pa.RecordBatch]]) -> None:
@@ -1757,7 +1757,7 @@ class ChannelStore:
             try:
                 writer.close()
             except _WRITE_ERRORS as exc:
-                warnings.warn(
+                warn(
                     f"ChannelStore failed to write '{writer.channel_id}': {exc}",
                     stacklevel=2,
                 )

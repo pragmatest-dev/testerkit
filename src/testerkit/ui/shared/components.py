@@ -21,6 +21,7 @@ from urllib.parse import quote, urlencode
 
 from nicegui import ui
 
+from testerkit.api.runner import served_project_root
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.channels.models import WiringFilter
@@ -1881,9 +1882,9 @@ def problem_table_rows(
 
 
 def _project_relative(file: str) -> str:
-    """*file* relative to the working directory (the project root), or as given outside it."""
-    path = Path(file)
-    return str(path.relative_to(Path.cwd())) if path.is_relative_to(Path.cwd()) else file
+    """*file* relative to the project folder, or as given outside it."""
+    path, root = Path(file), served_project_root()
+    return str(path.relative_to(root)) if path.is_relative_to(root) else file
 
 
 def _problem_location(problem: ConfigProblem) -> str:

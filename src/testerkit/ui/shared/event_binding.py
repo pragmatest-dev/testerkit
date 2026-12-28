@@ -24,7 +24,7 @@ Usage::
     )
 
     # Session / instrument events via EventStore:
-    ui_subscribe(store, handle_event, event_type="instrument.read")
+    ui_subscribe(store, handle_event, event_type="instrument.set")
 
     # Channel data — bind once, subscribe per-component:
     bind_channel_store(station.channel_store)

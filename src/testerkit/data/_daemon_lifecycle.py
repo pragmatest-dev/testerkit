@@ -23,7 +23,6 @@ import subprocess
 import sys
 import threading
 import time
-import warnings
 import zlib
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -31,6 +30,8 @@ from typing import Any
 
 import psutil
 from filelock import BaseFileLock, FileLock, Timeout
+
+from testerkit.config_errors import warn
 
 logger = logging.getLogger(__name__)
 
@@ -364,7 +365,7 @@ class DaemonManager:
     def _wait_for_maintenance(self, lock: BaseFileLock, marker: dict[str, Any]) -> None:
         """Take *lock* once the job that left *marker* is done."""
         what, pid = str(marker.get("what", "maintenance")), int(marker["pid"])
-        warnings.warn(
+        warn(
             f"Waiting for {what} (process {pid}, started "
             f"{time.strftime('%H:%M:%S', time.localtime(float(marker.get('started', 0))))}) "
             f"to finish before starting the daemon in {self._dir}.",
@@ -638,7 +639,7 @@ class DaemonManager:
                     data["pid"] = os.getpid()
                     write_state_atomic(state, data)
                 except (json.JSONDecodeError, OSError, TypeError) as exc:
-                    warnings.warn(
+                    warn(
                         f"Failed to update daemon state: {exc}",
                         stacklevel=2,
                     )
@@ -654,7 +655,7 @@ class DaemonManager:
                     data.update(extra)
                     write_state_atomic(state, data)
                 except (json.JSONDecodeError, OSError, TypeError) as exc:
-                    warnings.warn(
+                    warn(
                         f"Failed to update daemon state: {exc}",
                         stacklevel=2,
                     )

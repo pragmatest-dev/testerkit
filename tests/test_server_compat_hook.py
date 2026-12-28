@@ -106,8 +106,13 @@ def _decision(repo: Path, *, server_dir: str = "/does/not/exist") -> str:
     return lines[0].removeprefix("server-compat: decision=")
 
 
-def test_unrelated_file_is_not_touched(scratch_repo: Path) -> None:
-    (scratch_repo / "src" / "testerkit" / "data" / "unrelated.py").write_text("VALUE = 3\n")
+def test_files_that_no_entry_names_are_not_touched(scratch_repo: Path) -> None:
+    """All in one commit, as a match of any one would show: a module that is not in the
+    list, one that only starts with a listed name, and a file outside ``src``."""
+    data = scratch_repo / "src" / "testerkit" / "data"
+    (data / "unrelated.py").write_text("VALUE = 3\n")
+    (data / "read_models_extra.py").write_text("X = 1\n")
+    (scratch_repo / "README.md").write_text("docs change\n")
     assert _decision(scratch_repo) == "not-touched"
 
 
@@ -124,19 +129,6 @@ def test_gated_package_directory_member_is_touched(scratch_repo: Path) -> None:
         "X = 1\n"
     )
     assert _decision(scratch_repo) == "touched"
-
-
-def test_unrelated_module_named_as_a_prefix_is_not_touched(scratch_repo: Path) -> None:
-    """`read_models_extra.py` must not match the `read_models` entry just
-    because the filename starts with it (a naive substring/prefix check
-    would false-positive here)."""
-    (scratch_repo / "src" / "testerkit" / "data" / "read_models_extra.py").write_text("X = 1\n")
-    assert _decision(scratch_repo) == "not-touched"
-
-
-def test_file_outside_src_is_not_touched(scratch_repo: Path) -> None:
-    (scratch_repo / "README.md").write_text("docs change\n")
-    assert _decision(scratch_repo) == "not-touched"
 
 
 def test_missing_sibling_fails_hard_when_a_gated_module_is_touched(scratch_repo: Path) -> None:

@@ -42,7 +42,7 @@ from testerkit.execution.profiles import (
 )
 from testerkit.execution.value_sources import VALUE_SOURCES_ENV, encode_value_sources
 from testerkit.models.data_options import resolve_orphan_timeout
-from testerkit.models.names_and_units import find_project_root
+from testerkit.models.names_and_units import project_folder
 from testerkit.models.project import ProfileConfig, ProjectConfig
 from testerkit.prompts.core import TESTERKIT_USE_AUTO_ANSWERS, auto_answers_active
 from testerkit.serve_state import live_url
@@ -60,7 +60,7 @@ class ServerStopping(RuntimeError):
 
 def served_project_root() -> Path:
     """The project a server started from the current folder serves."""
-    return find_project_root(Path.cwd()) or Path.cwd()
+    return project_folder() or Path.cwd()
 
 
 def _check_inputs(request: LaunchRequest, project: ProjectConfig) -> None:

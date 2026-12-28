@@ -10,7 +10,6 @@ import re
 import shutil
 import tempfile
 import uuid
-import warnings
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -19,6 +18,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from filelock import FileLock
 
+from testerkit.config_errors import warn
 from testerkit.data._events_prune import prune_events_index
 from testerkit.data._index_epoch import runs_scan_roots
 from testerkit.data._runs_prune import prune_runs_index
@@ -694,7 +694,7 @@ def _prune_runs(
             except Exception as exc:
                 if not failed:
                     raise
-                warnings.warn(f"Runs index not updated after the failed prune: {exc}", stacklevel=2)
+                warn(f"Runs index not updated after the failed prune: {exc}", stacklevel=2)
     return removed
 
 
@@ -779,7 +779,7 @@ def prune_all(
                     except Exception as exc:
                         if not failed:
                             raise
-                        warnings.warn(
+                        warn(
                             f"Events index not updated after the failed prune: {exc}",
                             stacklevel=2,
                         )

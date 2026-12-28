@@ -15,11 +15,11 @@ Usage::
 
 from __future__ import annotations
 
-import warnings
 from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 
+from testerkit.config_errors import warn
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import Event
 
@@ -44,7 +44,7 @@ def replay_to_subscriber(
             try:
                 event = _event_adapter.validate_python(raw)
             except ValidationError:
-                warnings.warn(
+                warn(
                     f"Skipping invalid event: {raw.get('event_type', '?')}",
                     stacklevel=2,
                 )

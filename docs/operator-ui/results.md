@@ -18,7 +18,7 @@ The list updates when a run starts or ends.
 
 ## Actions
 
-- A click on a row opens the [run page](run-page.md).
+- A click on a row opens the [run page](run-page.md). The list doesn't show [warnings](../data/events.md#warnings); the run page does.
 - **Records per page** changes the length of the list.
 - If TesterKit couldn't read some saved runs, a notice says why. **Show runs** lists them, and **Try adding again** repeats the attempt. See [Refused runs](../data/refused-runs.md).
 
