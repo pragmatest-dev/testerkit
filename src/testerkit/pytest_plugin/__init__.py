@@ -110,6 +110,7 @@ from testerkit.pytest_plugin.helpers import (
 from testerkit.pytest_plugin.helpers import (
     resolve_station_id as _resolve_station_id,
 )
+from testerkit.pytest_plugin.helpers import run_folder as _run_folder
 from testerkit.pytest_plugin.helpers import (
     safe_get_session_fixture as _safe_get_session_fixture,
 )
@@ -255,7 +256,7 @@ def _build_run_metadata(config: pytest.Config, get: Callable[[str], Any]) -> dic
         fixture_config=fixture_config,
         part=part,
         operator_id=config.getoption("--operator"),
-        project_dir=config.rootpath,
+        project_dir=_run_folder(config),
         data_dir=config.getoption("--data-dir"),
         test_phase=test_phase,
         run_rehearsal=phase_rules(config).run_rehearsal or None,
@@ -272,7 +273,7 @@ def _build_run_config(config: pytest.Config, get: Callable[[str], Any]) -> RunCo
     records = get("instrument_records") or {}
     return build_run_config(
         config,
-        project_dir=config.rootpath,
+        project_dir=_run_folder(config),
         station_config=get("station_config"),
         fixture_config=get("fixture_config"),
         part=get("part"),
