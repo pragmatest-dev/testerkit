@@ -155,6 +155,11 @@ a specific topology". Without it, the meter read an open input and the test coul
 TestStand switch for the test too. Accepted: a loop that only reads names switches as well. The owner wants it
 tried in practice once it is built. *Not built yet: #271.*
 
+**Y321 – A test that takes the switch itself counts like one that takes `routes`:** TesterKit closes no
+route by itself in it. A test that uses the same switch for something else also connects its pins itself.
+*Why:* a loop that closes one path while the test closes another connects two pins of the unit to each
+other. It is known before the test starts and works with any driver. Completes Y319. *Not built yet: #271.*
+
 **Y316 – An instrument that the fixture routes through is a switch, also without `type: switch`.** A test
 that uses it directly follows the rules of Y48 and Y199, as routes already do without the word:
 `open_all()` is refused while another run has a route closed, and taking the whole switch waits for other
