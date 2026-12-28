@@ -25,3 +25,7 @@ grey, not green. Skipped, waiting and never run are a grey outline, because they
 green, failed and aborted red, errored and terminated amber, running blue. The word always stands beside
 the colour, except on a timeline bar, which has the name of the step. The operator UI, its timeline and
 the reports take the colours from one place. *Why:* green for done claims a pass that nobody checked.
+
+**Y330 – In the VS Code extension's side panel, a step or a reading says its outcome in its line unless
+it passed;** for a passed one the word shows when you point at the line. *Why:* problems stand out, and
+"passed" does not repeat down the list. *Amends Y326, whose word stands beside every colour.*
