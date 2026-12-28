@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from testerkit.data._catalog_keys import FILE_URI_SCHEME
+from testerkit.data._catalog_keys import FILE_URI_SCHEME, file_name_part
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.files._backend import BlobBackend, resolve_files_backend
 from testerkit.data.files.catalog import catalog_row
@@ -462,17 +462,19 @@ class FileStore:
         with :meth:`_release_key` once the artifact is published.
         """
         folder = f"{datetime.now(UTC).date().isoformat()}/{session_id}"
-        filename = f"{stem}{ext}"
+        tail = ext
         n = 1
         with held_step_timeout(), _claims_lock:
             while True:
+                # The reserve is what the sidecar's temporary name adds.
+                filename = f"{file_name_part(stem, suffix=tail, reserve=26)}{tail}"
                 key = f"{folder}/{filename}"
                 claim = (self._backend.root, key)
                 if claim not in _claims and not self._backend.exists(key):
                     _claims.add(claim)
                     return filename, key
                 n += 1
-                filename = f"{stem}_{n}{ext}"
+                tail = f"_{n}{ext}"
 
     def _release_key(self, key: str) -> None:
         with held_step_timeout(), _claims_lock:

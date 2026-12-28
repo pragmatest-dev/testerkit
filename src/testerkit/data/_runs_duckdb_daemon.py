@@ -1947,15 +1947,15 @@ def _ingest_parquet_files(
                     ).fetchall()
                 )
     disk_entries: list[tuple[str, float, int, os.stat_result]] = []
-    for folder in folders:
-        for pq_file in folder.glob("*.parquet"):
-            if pq_file.name.endswith(".tmp.parquet"):
-                continue
-            try:
-                stat = pq_file.stat()
-                disk_entries.append((str(pq_file), stat.st_mtime, stat.st_size, stat))
-            except OSError:
-                continue
+    found = [pq_file for folder in folders for pq_file in _index_epoch.run_files(folder)]
+    for root in _index_epoch.runs_scan_roots(runs_dir):
+        found += _index_epoch.loose_run_files(root)
+    for pq_file in found:
+        try:
+            stat = pq_file.stat()
+            disk_entries.append((str(pq_file), stat.st_mtime, stat.st_size, stat))
+        except OSError:
+            continue
 
     # Ledger rows for exactly the files under the scanned folders, read under the lock.
     with lock:

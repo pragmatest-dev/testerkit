@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
+from testerkit.data._catalog_keys import file_name_part
 from testerkit.data._json_numbers import dumps_numbers, fits_int64, loads_numbers
 from testerkit.data.models import Measurement, TestRun, TestVector
 from testerkit.data.ref import classify_value, is_ref
@@ -875,7 +876,7 @@ def save_ref_to_dir(ref_dir: Path, vector_id: str, key: str, value: Any) -> str:
         ext = value.suffix or serializer.extension
     else:
         ext = serializer.extension
-    filename = f"{vector_id}_{key}{ext}"
+    filename = f"{vector_id}_{file_name_part(key, prefix=f'{vector_id}_', suffix=ext)}{ext}"
     serializer.write(value, ref_dir / filename)
     return f"file://{REF_PATH_PREFIX}{filename}"
 
