@@ -21,7 +21,7 @@ from testerkit.data.measurement_text import never_ran_vectors
 from testerkit.data.models import RunSummary
 from testerkit.data.outcome_colors import outcome_number_class
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
-from testerkit.execution.phase_policy import rehearsal_line
+from testerkit.execution.phase_policy import phase_label, rehearsal_line
 from testerkit.execution.sites import site_label
 from testerkit.ui.components.artifact_grid import (
     SavedBy,
@@ -1289,9 +1289,16 @@ def _render_history_tab(container: Any, shown: list[RunSummary], history: _UnitH
             more = f"Only the newest {_HISTORY_LIMIT} other runs of {serial} are shown."
             ui.label(more).classes("text-sm text-amber-700 mb-2")
         columns = [
-            {"name": "project", "label": "Project", "field": "project", "align": "left"},
             {"name": "started", "label": "Started", "field": "started", "align": "left"},
             {"name": "outcome", "label": "Outcome", "field": "outcome", "align": "center"},
+            {
+                "name": "phase",
+                "label": "Phase",
+                "field": "phase",
+                "align": "left",
+                "style": "white-space: normal; min-width: 7rem",  # a rehearsal wraps on a phone
+            },
+            {"name": "project", "label": "Project", "field": "project", "align": "left"},
         ]
         if len(shown) > 1:
             columns.insert(
@@ -1303,6 +1310,7 @@ def _render_history_tab(container: Any, shown: list[RunSummary], history: _UnitH
                 "serial": r.uut_serial_number or "",
                 "project": r.project_name or "",
                 "started": format_datetime(r.started_at),
+                "phase": phase_label(r.test_phase, r.run_rehearsal),
                 "outcome": r.outcome or "",
             }
             for r in uut_runs

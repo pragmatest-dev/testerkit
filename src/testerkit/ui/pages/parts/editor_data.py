@@ -59,6 +59,8 @@ class SpecRow(BaseModel):
     inherited: bool
     first_low: float | None
     first_high: float | None
+    foreign: str = ""
+    """Why the row's numbers are in another unit than the spec's and cannot be changed."""
 
 
 class PinRow(BaseModel):
@@ -92,36 +94,103 @@ def number_of(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float)) and value is not True else None
 
 
+def row_unit(band: dict[str, Any], unit: str) -> str:
+    """The unit that the page shows the row's numbers in, the one a run states its limit in:
+    the spec's ``unit``, else the row's own, else its tolerance's."""
+    return str(unit or band.get("unit") or as_map(band.get("accuracy")).get("unit") or "")
+
+
+def _file_units(band: dict[str, Any], unit: str) -> tuple[str, str]:
+    """The units the file states the row's values and its fixed tolerance in."""
+    values = str(band.get("unit") or row_unit(band, unit))
+    return values, str(as_map(band.get("accuracy")).get("unit") or values)
+
+
+def foreign(band: dict[str, Any], unit: str) -> str:
+    """Why the row's numbers cannot be shown in its unit; empty when they can."""
+    shown = row_unit(band, unit)
+    values, fixed = _file_units(band, unit)
+    stated = [("The row", values)]
+    if as_map(band.get("accuracy")).get("absolute") is not None:
+        stated.append(("The row's tolerance", fixed))
+    for what, other in stated:
+        try:
+            _in_unit(1, other, shown)
+        except ConfigError:
+            return (
+                f"{what} is in {unit_text(other)}, which does not convert to "
+                f"{unit_text(shown)}. Correct the unit."
+            )
+    return ""
+
+
+def _in_unit(value: Any, unit: str, other: str) -> Any:
+    """A number of ``unit`` as one of ``other``, converted as a run does it; anything else, and
+    a number where a side has no unit, as it is."""
+    if unit == other or not unit or not other or number_of(value) is None:
+        return value
+    found = converted(value, unit, other, project_names_and_units())
+    return int(found) if found.is_integer() else found
+
+
+def as_shown(band: dict[str, Any], unit: str) -> dict[str, Any]:
+    """The row with every number in the unit the page shows, and no unit of its own. For a
+    row without a :func:`foreign` unit."""
+    shown = row_unit(band, unit)
+    values, fixed = _file_units(band, unit)
+    found = {key: value for key, value in band.items() if key != "unit"}
+    for key in _ROW_VALUES:
+        if key in found:
+            found[key] = _in_unit(found[key], values, shown)
+    if isinstance(accuracy := found.get("accuracy"), dict):
+        accuracy = {key: value for key, value in accuracy.items() if key != "unit"}
+        if "absolute" in accuracy:
+            accuracy["absolute"] = _in_unit(accuracy["absolute"], fixed, shown)
+        found["accuracy"] = accuracy
+    return found
+
+
+def _write_back(band: dict[str, Any], was: dict[str, Any], now: dict[str, Any], unit: str) -> None:
+    """Put what changed between two :func:`as_shown` rows into the file's row, in its units;
+    what did not change stays as the file has it."""
+    shown = row_unit(band, unit)
+    values, fixed = _file_units(band, unit)
+    for key in _ROW_VALUES:
+        if key not in now:
+            band.pop(key, None)
+        elif key not in was or now[key] != was[key]:
+            band[key] = _in_unit(now[key], shown, values)
+    accuracy = now.get("accuracy")
+    if "accuracy" not in now:
+        band.pop("accuracy", None)
+    elif accuracy != was.get("accuracy"):
+        own = as_map(band.get("accuracy")).get("unit")
+        if isinstance(accuracy, dict):
+            accuracy = dict(accuracy)
+            if "absolute" in accuracy:
+                accuracy["absolute"] = _in_unit(accuracy["absolute"], shown, fixed)
+            if own:
+                accuracy["unit"] = own
+        band["accuracy"] = accuracy
+    if shown and not row_unit(band, unit):  # only the tolerance that went stated it
+        band["unit"] = shown
+
+
 def window(band: dict[str, Any], unit: str = "") -> tuple[float | None, float | None]:
     """Low and high as a run judges them, in the spec's ``unit``: the row's own, else the
     nominal value with its tolerance; none without either, or with a unit that does not
     convert."""
-    own = str(band.get("unit") or unit)
-    low, high = _window(band, own)
-    if not unit or own == unit:
-        return low, high
-    names = project_names_and_units()
-    try:
-        return tuple(
-            None if end is None else converted(end, own, unit, names) for end in (low, high)
-        )  # pyright: ignore[reportReturnType]
-    except ConfigError:
+    if foreign(band, unit):
         return None, None
-
-
-def _window(band: dict[str, Any], unit: str) -> tuple[float | None, float | None]:
-    """:func:`window` in the row's own ``unit``."""
-    if band.get("low") is not None or band.get("high") is not None:
-        return number_of(band.get("low")), number_of(band.get("high"))
-    value = number_of(band.get("nominal"))
-    accuracy = band.get("accuracy")
+    found = as_shown(band, unit)
+    if found.get("low") is not None or found.get("high") is not None:
+        return number_of(found.get("low")), number_of(found.get("high"))
+    value = number_of(found.get("nominal"))
+    accuracy = found.get("accuracy")
     if value is None or not accuracy:
         return None, None
     try:
         spec = AccuracySpec.model_validate(accuracy)
-        if spec.unit and unit and spec.unit != unit and spec.absolute is not None:
-            size = converted(spec.absolute, spec.unit, unit, project_names_and_units())
-            spec = spec.model_copy(update={"absolute": size})
     except (ValidationError, ConfigError):
         return None, None
     low, high = tolerance_window(value, spec)
@@ -237,13 +306,24 @@ class Part:
         for name, spec in self.entries("characteristics").items():
             found = bands(spec)
             unit = str(spec.get("unit") or "")
-            first_low, first_high = window(found[0], unit)
             pin = spec.get("pin") or spec.get("net") or spec.get("signal_group") or ""
             if not pin and spec.get("pins"):
                 pin = plain(spec["pins"]) if isinstance(spec["pins"], str) else "pins"
             for index, band in enumerate(found):
-                low, high = window(band, unit)
-                value = band.get("nominal")
+                why = foreign(band, unit)
+                if why:  # the file's numbers, in the row's own unit
+                    said, shown = _file_units(band, unit)[0], band
+                    low, high = number_of(band.get("low")), number_of(band.get("high"))
+                    accuracy = as_map(band.get("accuracy"))
+                    tolerance = tolerance_text(accuracy)
+                    if accuracy.get("absolute") is not None:
+                        tolerance += f" {unit_text(accuracy.get('unit') or said)}"
+                else:
+                    said, shown = row_unit(band, unit), as_shown(band, unit)
+                    low, high = window(band, unit)
+                    tolerance = tolerance_text(shown.get("accuracy"))
+                first_low, first_high = window(found[0], said)
+                value = shown.get("nominal")
                 rows.append(
                     SpecRow(
                         name=name,
@@ -253,10 +333,11 @@ class Part:
                         conditional=bool(found[0].get("when")),
                         low=low,
                         nominal=value if isinstance(value, str) else number_of(value),
-                        typical=band.get("typical"),
+                        typical=shown.get("typical"),
                         high=high,
-                        tolerance=tolerance_text(band.get("accuracy")),
-                        unit=unit,
+                        tolerance=tolerance,
+                        unit=said,
+                        foreign=why,
                         inherited=self.inherited("characteristics", name),
                         first_low=first_low,
                         first_high=first_high,
@@ -705,7 +786,12 @@ class Editor(FileEditor):
         """A cell of the spec table: ``low``, ``nominal``, ``high`` or ``tolerance``.
         Returns what to say about it."""
         spec = self.entry("characteristics", name)
-        band = self._band(spec, index)
+        row = self._band(spec, index)
+        unit = str(spec.get("unit") or "")
+        if why := foreign(row, unit):
+            raise Refused(why)
+        was = as_shown(row, unit)
+        band = copy.deepcopy(was)
         said = f"{name} changed"
         if column == "nominal":
             if text.strip():
@@ -727,10 +813,10 @@ class Editor(FileEditor):
             else:
                 if band.get("low") is not None or band.get("high") is not None:
                     raise Refused(_TWO_LIMITS)
-                unit = as_map(band.get("accuracy")).get("unit")
-                band["accuracy"] = accuracy | ({"unit": unit} if unit else {})
+                band["accuracy"] = accuracy
         else:
             self._end(band, column, text)
+        _write_back(row, was, band, unit)
         self.commit(said, self.put("characteristics", {name: spec}))
         return said
 
@@ -792,21 +878,27 @@ class Editor(FileEditor):
             at += 1
             where = f"{spec_name} row {band_index + 1}" if band_index else spec_name
             spec = changed.get(spec_name) or self.entry("characteristics", spec_name)
-            band = self._band(spec, band_index)
-            before = dict(band)
-            unit = str(band.get("unit") or spec.get("unit") or "")
+            row = self._band(spec, band_index)
+            before = dict(row)
+            spec_unit = str(spec.get("unit") or "")
+            unit = row_unit(row, spec_unit)
             try:
+                if why := foreign(row, spec_unit):
+                    raise Refused(why)
                 for named in _heading_units(header, columns, unit):
                     _check_unit(named, unit)
+                was = as_shown(row, spec_unit)
+                band = copy.deepcopy(was)
                 _take(band, cells, columns, unit, headings)
+                _write_back(row, was, band, spec_unit)
             except Refused as refused:
                 left.append(f"{where} (line {line_number}): {refused}")
                 continue
-            if any(k in before and k not in band for k in ("low", "high")):
+            if any(k in before and k not in row for k in ("low", "high")):
                 endless.append(where)
-            if before.get("accuracy") and not band.get("accuracy"):
+            if before.get("accuracy") and not row.get("accuracy"):
                 bare.append(where)
-            if window(before) != (None, None) and window(band) == (None, None):
+            if window(before, spec_unit) != (None, None) and window(row, spec_unit) == (None, None):
                 idle.append(where)
             middle |= not columns and len(cells) > 2 and cells[1] not in _EMPTY_CELLS
             changed[spec_name] = spec

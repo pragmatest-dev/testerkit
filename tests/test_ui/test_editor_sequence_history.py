@@ -175,18 +175,25 @@ def test_a_full_answer_gives_no_readings(monkeypatch: pytest.MonkeyPatch) -> Non
     assert history.full and not history.readings
 
 
-def test_another_unit_is_converted_and_not_judged(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_another_prefix_is_converted_and_judged_as_a_run_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     rows = [
         _row("rail", 3300.0, measurement_unit="mV", run="a", uut_serial_number="a"),
         _row("rail", 1.0, measurement_unit="A", run="b", uut_serial_number="b"),
         _row("rail", 3.0, run="c", uut_serial_number="c"),
+        # exactly on the limit: converted the way a run converts it, not by a float factor
+        _row("rail", 3300.0, measurement_unit="mV", run="d", uut_serial_number="d"),
     ]
     history = _read(monkeypatch, rows)
-    found = readings.judge(history, Limit(high=3.2, unit="V"), "V")
-    # drawn converted; the run would compare 3300 with 3.2, so 3.3 V judges nothing here
-    assert found.marks == [3.3, 3.0]
-    assert [u.serial for u in found.units] == ["c"]
-    assert (found.unjudged, found.other_units) == (1, ["mV"])
+    found = readings.judge(history, Limit(high=3.3, unit="V"), "V")
+    assert found.marks == [3.3, 3.0, 3.3]  # amperes are not drawn against volts
+    assert sorted((u.serial, u.passes) for u in found.units) == [
+        ("a", True),
+        ("c", True),
+        ("d", True),
+    ]
+    assert (found.unjudged, found.other_units) == (1, ["A"])
 
 
 def test_a_limit_without_a_unit_judges_the_recorded_number(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -199,7 +206,7 @@ async def test_no_verdict_when_every_reading_is_in_another_unit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rows = [
-        _row("rail", 3300.0, measurement_unit="mV", run=f"r{n}", uut_serial_number=f"SN{n}")
+        _row("rail", 3.3, measurement_unit="A", run=f"r{n}", uut_serial_number=f"SN{n}")
         for n in range(3)
     ]
     ws = _project(tmp_path, {"tests/test_board.py": _TEST, "sequences/seq.yaml": _SEQ})
@@ -209,7 +216,7 @@ async def test_no_verdict_when_every_reading_is_in_another_unit(
     async with user_simulation(root=_root) as user:
         ui.page("/sequences/{sequence_id}/edit")(editor.sequence_editor_page)
         await user.open("/sequences/seq/edit?select=s|rail")
-        await user.should_see("3 units recorded in mV are not judged", retries=50)
+        await user.should_see("3 units recorded in A are not judged", retries=50)
         await user.should_not_see("Would pass")
         await user.should_not_see("Would fail")
 

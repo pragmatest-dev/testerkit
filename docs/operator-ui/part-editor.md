@@ -15,6 +15,8 @@ The part editor changes a [part file](../parts/parts.md). Open it at `/parts/<pa
 
 A row is judged by its Low and High, or by its Nominal value with a tolerance, not both. A tolerance is a number (`0.06`), a percentage (`2%`) or both (`1% + 0.01`). With a tolerance, Low and High show the ends it gives. To type your own ends, clear the tolerance first. With a tolerance, Nominal can't be emptied. Write decimals with a point; a number with a comma is refused.
 
+A row of a part file can have a unit of its own, such as mV in a spec in V. The page shows and takes its numbers in the spec's unit and saves them in the row's.
+
 A row with only a nominal value judges nothing by itself. Its strip has no limits, a thin mark at the nominal value and every past reading in grey. A band's `typical` value has no cell; the editor keeps it in the file.
 
 ## Pasting

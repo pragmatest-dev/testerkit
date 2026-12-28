@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict
 
-from testerkit.ui.editor.values import as_list, as_map, plain, words_text
+from testerkit.ui.editor.values import as_list, as_map, plain, unit_text, words_text
 
 if TYPE_CHECKING:
     from testerkit.ui.pages.sequences.editor_data import Sequence
@@ -68,7 +68,25 @@ def _judged_text(kind: str, limit: dict[str, Any], editable: bool) -> str:
     if kind == "text" and isinstance(nominal, str) and comparator in ("EQ", "NE"):
         said = "Right answer" if comparator == "EQ" else "Judged: any answer but"
         return f"{said}{':' if comparator == 'EQ' else ''} {nominal}. Set in the file."
+    if kind == "number" and (ends := _ends(limit)):
+        return f"Judged by the limit in the file, {ends}."
     return "Judged by the limit in the file."
+
+
+def _ends(limit: dict[str, Any]) -> str:
+    """A limit that is its ends and their unit, in words: "3.2 to 3.4 V"."""
+    low, high, unit = limit.get("low"), limit.get("high"), limit.get("unit")
+    if set(limit) - {"low", "high", "unit"} or not unit or not (_number(low) and _number(high)):
+        return ""
+    if low is not None and high is not None:
+        said = f"{plain(low)} to {plain(high)}"
+    elif low is not None:
+        said = f"from {plain(low)}"
+    elif high is not None:
+        said = f"up to {plain(high)}"
+    else:
+        return ""
+    return f"{said} {unit_text(unit)}"
 
 
 def question_of(sequence: Sequence, step: str) -> Question:
