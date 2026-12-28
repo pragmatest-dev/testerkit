@@ -23,7 +23,7 @@ with connect("bench_01", mock=True) as station:
     print(sorted(station.instruments))
 ```
 
-`bench_01` is the station file of the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments). **`mock=True` replaces the instruments with [mocks](../stations/mocks.md). Without it, the program controls whatever answers at the addresses in the file.** Check them, and change 5 V, 0.5 A and the settling time to what your unit needs. It prints:
+`bench_01` is the station file of the [`06-station-instruments` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/06-station-instruments). **`mock=True` replaces the instruments with [mocks](../stations/mocks.md). Without it, the program controls whatever answers at the station's addresses.** On a [second bench](../stations/assets.md#station-copies), those come from the bench's asset, if it has the computer's `hostname`. Check them, and change 5 V, 0.5 A and the settling time to what your unit needs. It prints:
 
 ```text
 3.31
@@ -36,21 +36,26 @@ with connect("bench_01", mock=True) as station:
 
 | Parameter | Meaning |
 |---|---|
-| `station` | the name of the station file; left out, `default_station` in `testerkit.yaml` |
+| `station` | the name of the station file; left out, the station a [test run](../stations/stations.md#station-selection) on this computer chooses |
 | `data_dir` | where to save; left out, the project's [data directory](../data/data-directory.md) |
 | `mock` | `True` replaces every instrument with a mock |
 
 Returns a station connection. A `with` block starts and stops it. Without one, call `start()` and `stop()`.
 
-A name without a station file raises `FileNotFoundError`. No name and no `default_station` raises `ValueError`:
+The addresses are those of a test run: the [asset](../stations/assets.md#station-copies) with this computer's `hostname` replaces those of the station file. An asset without a `hostname` isn't used.
+
+A name without a station file raises `FileNotFoundError`:
 
 ```text
 Station 'nope' not found. Searched:
   - ./stations/nope.yaml (project)
 ```
 
+`connect` raises `ConfigError`, a kind of `ValueError`, when it can't choose a station, for a station that is only a [base](../configuration/base-definitions.md), for a station or asset file that is wrong, and for an asset that leaves out an address. This one has no name and no station file:
+
 ```text
-No station specified and no default_station in testerkit.yaml. Pass a station ID: testerkit.connect('my-station')
+station: no station definition found
+  Fix: add stations/<name>.yaml, or run `testerkit station setup`
 ```
 
 ### `station.start`
@@ -69,7 +74,7 @@ Disconnects the instruments, ends their reservations and closes the session. It 
 
 `station.config → StationDefinition`
 
-The contents of the [station file](station-file.md).
+The contents of the [station file](station-file.md). On a [second bench](../stations/assets.md#station-copies), the addresses, serial numbers and location in its asset replace those of the file.
 
 ### `station.session_id`
 

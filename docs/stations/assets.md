@@ -87,9 +87,9 @@ instruments:
     resource_name: TCPIP::192.168.1.202::INSTR
 ```
 
-For a run on this bench, these values replace those in `stations/bench_01.yaml`. Per role, the asset can change the address and the serial number. It can't add a role or change a driver, so that the same tests run on every bench of the design.
+For a test run or a [bench session](../runs/bench-sessions.md) on this bench, these values replace those in `stations/bench_01.yaml`. Per role, the asset can change the address and the serial number. It can't add a role or change a driver, so that the same tests run on every bench of the design.
 
-**Give the address of every role.** Each role with a `resource_name` in the station file needs one in the asset, also when it is the same on both benches, such as an alias. When one is missing, a run stops before any instrument is connected, also with mocked instruments, so that it can't control the first bench's instrument. `testerkit station check` and `testerkit validate` report it too, here with the path shortened:
+**Give the address of every role.** Each role with a `resource_name` in the station file needs one in the asset, also when it is the same on both benches, such as an alias. When one is missing, a run or `testerkit.connect()` stops before any instrument is connected, also with mocked instruments, so that it can't control the first bench's instrument. `testerkit station check` and `testerkit validate` report it too, here with the path shortened:
 
 ```text
 assets/bench_01_BENCH-0002.yaml: no address for `psu`; the one in stations/bench_01.yaml belongs to the first bench

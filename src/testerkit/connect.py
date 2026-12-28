@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+from testerkit.copies import choose_project_station, station_on_copy
 from testerkit.data.channels.models import waveform_channel_fields
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import EventLog
@@ -46,7 +47,7 @@ from testerkit.models.project import ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import is_switch
 from testerkit.signals import deregister_cleanup, register_cleanup
-from testerkit.store import load_project_file
+from testerkit.store import find_station_config, load_project_file
 
 # Interactive sessions outlive long human pauses at the bench, so the owner
 # declares a patient lease floor — never shorter than this, though a project
@@ -613,32 +614,23 @@ def connect(
 ) -> StationConnection:
     """Connect to a test station. The main entry point for non-pytest usage.
 
+    The station and the addresses are those a run on this computer uses: a station asset
+    with this computer's ``hostname`` replaces the addresses of the station file.
+
     Args:
-        station: Station ID. If None, uses ``default_station`` from ``testerkit.yaml``.
+        station: Station ID. If None, the station a run without ``--station`` chooses.
         data_dir: Where to write events. Falls back to testerkit.yaml → TESTERKIT_HOME.
         mock: Use mock instruments.
 
     Returns:
         A ``StationConnection`` (usable as context manager or via start/stop).
+
+    Raises:
+        FileNotFoundError: If the project has no station *station*.
+        ConfigError: If no station can be chosen, or the station asset leaves out an address.
     """
-    from testerkit.store import find_station_config
-
-    if station is None:
-        station = _default_station_id()
-        if station is None:
-            raise ValueError(
-                "No station specified and no default_station in testerkit.yaml. "
-                "Pass a station ID: testerkit.connect('my-station')"
-            )
-
-    config = find_station_config(station)
+    if station is not None:
+        find_station_config(station)  # an unknown name raises FileNotFoundError
+    choice = choose_project_station(station)
+    config = station_on_copy(choice.path, choice.copy.asset)
     return StationConnection(config, data_dir=data_dir, mock=mock)
-
-
-def _default_station_id() -> str | None:
-    """Read default_station from testerkit.yaml in CWD ancestors."""
-    found = _find_project_config()
-    if found:
-        _, project = found
-        return getattr(project, "default_station", None)
-    return None

@@ -192,6 +192,10 @@ with testerkit.connect("cell-7", mock=True) as station:
     uri = station.observe("dmm.voltage", v, unit="V")   # -> channel:// URI
 ```
 
+The station and its addresses are those a pytest run on this computer uses (a station
+asset with this `hostname` replaces the file's addresses). `testerkit.connect()` without
+a name chooses the station as a run does.
+
 `station.instrument(role, reserve=True, timeout=0)` connects and locks by
 default (`reserve=False` for connect-only); `station.reserve(role)` /
 `.release_reservation(role)` manage the lock explicitly, and

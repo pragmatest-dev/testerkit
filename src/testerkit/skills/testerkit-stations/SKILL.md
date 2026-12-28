@@ -142,7 +142,7 @@ role's `definition:`, never by role name. A station asset (`hostname`,
 `instruments.<role>.{resource_name, serial_number}`, `location`) is a second bench of
 the same design; `--station-serial S` names it. It states a `resource_name` for every
 role that has one in the station file, also an identical one such as an alias, or the run,
-`station check` and `validate` refuse it (not needed when both files have the same
+`testerkit.connect()`, `station check` and `validate` refuse it (not needed when both files have the same
 `hostname`). `station setup` writes the addresses it finds; add a role that the scan missed by hand. A bench instrument belongs in the
 station's `instruments:`; one that leaves with a fixture belongs in the fixture's
 (roles share one namespace; a duplicate is a load error).
