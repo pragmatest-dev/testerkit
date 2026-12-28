@@ -121,6 +121,12 @@ These are now refused, when the file loads or when the line runs. `validate` nam
 | a number as the answer of a text or choice prompt | the answer in quotes |
 | a tolerance without a `nominal` or a `characteristic`, also without a part and in a band under `low` or `high` | add one of the two |
 
+## STDF files
+
+From 0.8.0, [STDF files](../reference/export-formats.md#stdf) have other test numbers, bins and flags. Set up again the programs that read the files. Don't put old and new files into one analysis: the same test has two numbers there, and bin 1 means two different things.
+
+A sweep over numpy integers or `float32` values starts a new history once: older runs hold the text `np.int64(5)` where newer runs hold the number 5.
+
 ## Editor schemas
 
 Your editor checks the YAML files against schemas, which stay as they were. Until you update them, it can mark a correct new setting as wrong:

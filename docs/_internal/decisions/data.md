@@ -81,7 +81,7 @@ time". So both halves are published standards: the text is canonical JSON (RFC 8
 32 bits of its SHA-256. One function builds the text for this purpose only, and a test holds fixed numbers.
 When TesterKit later changes how it names, saves or shows a step, the text keeps its old form. A change
 that can't be avoided goes into the upgrade guide. A
-number written by the user can be added when someone needs fixed ones. *Not built yet: #109.*
+number written by the user can be added when someone needs fixed ones.
 
 **Y310 – In a run without a sequence, a test is identified by its function name and its file,** wherever
 TesterKit itself groups results: failures by step, the history of a reading, rolled yield. The step is

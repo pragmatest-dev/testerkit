@@ -14,6 +14,7 @@ without reaching across module boundaries.
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 
@@ -21,6 +22,7 @@ def json_safe(value: Any, _visited: set[int] | None = None) -> Any:
     """Coerce a value to a JSON-serializable representation.
 
     * Scalars (``None`` / ``str`` / ``int`` / ``float`` / ``bool``) pass through.
+    * A numpy integer, float or bool becomes the plain number or bool.
     * Lists and tuples recurse element-wise; tuples become lists.
     * Dicts recurse value-wise; keys stringified.
     * Bytes / bytearray render as ``"<bytes:N>"``.
@@ -34,6 +36,13 @@ def json_safe(value: Any, _visited: set[int] | None = None) -> Any:
         return value
     if isinstance(value, (bytes, bytearray)):
         return f"<bytes:{len(value)}>"
+    # A numpy scalar can only exist where numpy is imported, so this never imports it.
+    numpy = sys.modules.get("numpy")
+    if numpy is not None and isinstance(value, (numpy.bool_, numpy.integer, numpy.floating)):
+        plain = value.item()
+        # numpy counts a timedelta64 as an integer: its number would lose the unit.
+        if not isinstance(value, numpy.timedelta64) and isinstance(plain, (bool, int, float)):
+            return plain
 
     visited = _visited if _visited is not None else set()
     if isinstance(value, (list, tuple, dict)):
