@@ -495,6 +495,7 @@ uv sync --all-extras
 
 # Install the pre-commit hooks once per clone. Hooks run ruff check,
 # ruff format, pyright, and a handful of safety checks on every commit.
+# A commit that changes editors/vscode also runs the extension's tests, which need Node.js 22.
 uv run pre-commit install
 
 # Run tests

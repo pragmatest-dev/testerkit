@@ -99,6 +99,17 @@ repos:
         require_serial: true
         stages: [commit-msg]
 
+      # The VS Code extension's own tests; the pytest hook knows nothing of them. CI runs the same.
+      - id: vscode-extension
+        name: vscode-extension
+        entry: >-
+          bash -c 'command -v npm >/dev/null || { echo "The tests of editors/vscode need Node.js 22 or later,
+          with npm (https://nodejs.org). Install it and commit again."; exit 1; };
+          npm --prefix editors/vscode test'
+        language: system
+        files: ^editors/vscode/
+        pass_filenames: false
+
       # Verify reference docs match what the generators would produce
       # from current source. Drift fails the commit; regenerate with
       # `uv run python scripts/generate_reference_docs.py --all`.
