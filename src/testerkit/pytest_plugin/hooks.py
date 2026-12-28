@@ -22,6 +22,7 @@ import sys
 import textwrap
 import threading
 import types
+import unittest
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -374,6 +375,7 @@ from testerkit.pytest_plugin.sweeps import (
     parametrize_calls_for_entry,
     sweep_to_parametrize_args,
 )
+from testerkit.pytest_plugin.unittest_step import CaseStep, case_item_class, case_of
 from testerkit.pytest_plugin.unused_limits import (
     body_ended,
     end_item,
@@ -5233,23 +5235,44 @@ class SequenceStepItem(pytest.Function):
         path, line, _ = super().reportinfo()
         return path, line, self.headline
 
+    def step_clock(self) -> AbstractContextManager[None]:
+        """The clock of one attempt of the step's body (its ``timeout_seconds``)."""
+        policy = self.stash.get(_STEP_POLICY, None)
+        limit = policy.timeout_seconds if policy is not None else None
+        signals = self.session.stash.get(STOP_SIGNALS_KEY, None)
+        # A timeout interrupts the test once, so a later Ctrl-C does not interrupt it again.
+        return step_timeout(
+            limit, _step_key(self), on_fire=signals.note_interrupted if signals else None
+        )
+
+    def clock_around_the_call(self) -> AbstractContextManager[None]:
+        return self.step_clock()
+
     def runtest(self) -> None:
         """Skip, with the reason, a step that was decided not to run; otherwise run the test."""
         reason = self.stash.get(_SKIP_REASON, None)
         if reason is not None:
             pytest.skip(reason)
-        policy = self.stash.get(_STEP_POLICY, None)
-        limit = policy.timeout_seconds if policy is not None else None
-        signals = self.session.stash.get(STOP_SIGNALS_KEY, None)
         try:
             # The clock covers this attempt of the step's body: not the fixtures around it.
-            # A timeout interrupts the test once, so a later Ctrl-C does not interrupt it again.
-            with step_timeout(
-                limit, _step_key(self), on_fire=signals.note_interrupted if signals else None
-            ):
+            with self.clock_around_the_call():
                 super().runtest()
         finally:
             stop_step_timeout()
+
+
+# The item class of the steps that name a ``TestCase`` method, made once per session.
+_CASE_STEP_ITEM: pytest.StashKey[type[SequenceStepItem]] = pytest.StashKey()
+
+
+def _case_step_item(home: pytest.Collector) -> type[SequenceStepItem]:
+    """:class:`SequenceStepItem` that is also pytest's item of a ``TestCase`` method."""
+    stash = home.config.stash
+    if _CASE_STEP_ITEM not in stash:
+        stash[_CASE_STEP_ITEM] = type(
+            "SequenceCaseStepItem", (CaseStep, SequenceStepItem, case_item_class(home)), {}
+        )
+    return stash[_CASE_STEP_ITEM]
 
 
 class StepPolicy(NamedTuple):
@@ -5708,6 +5731,7 @@ def _step_callable(
     func: Callable[..., Any],
     params: dict[str, Any],
     under_class: bool = False,
+    method: str | None = None,
 ) -> Callable[..., Any]:
     """The callable of one step item: *func* with its params applied.
 
@@ -5716,6 +5740,9 @@ def _step_callable(
     whose item sits under a class node (*under_class*) gets the leading ``self`` too.
     """
     instance = None
+    case = case_of(home)
+    if case is not None:
+        return _case_callable(case, method or func.__name__, params)
     if isinstance(home, pytest.Class):
         instance = home.obj()
         func = getattr(instance, func.__name__)
@@ -5735,6 +5762,30 @@ def _step_callable(
         signature.replace(parameters=[self_parameter, *signature.parameters.values()]),
         **attributes,
     )
+
+
+def _case_callable(
+    case: type[unittest.TestCase], method: str, params: dict[str, Any]
+) -> Callable[..., Any]:
+    """:func:`_step_callable` for a ``TestCase`` method: bound to an instance of its own, which
+    ``unittest`` then runs. It takes no fixtures, so it needs no ``self`` in its signature."""
+    instance = case(method)
+    func = getattr(instance, method)
+    applied = _with_params_applied(func, params)
+    if applied is func:
+        return func
+    if inspect.iscoroutinefunction(func):
+        # ``unittest`` awaits only what is a coroutine function itself.
+        call = applied
+
+        @functools.wraps(call)
+        async def awaited(*args: Any, **kwargs: Any) -> Any:
+            return await call(*args, **kwargs)
+
+        applied = awaited
+
+    applied.__self__ = instance  # type: ignore[attr-defined]
+    return applied
 
 
 def _test_uses_role(
@@ -5774,6 +5825,8 @@ def pytest_pycollect_makeitem(
     classes = _step_file_classes(collector)
     if classes is not None:
         if isinstance(collector, pytest.Module) and name in classes and isinstance(obj, type):
+            if issubclass(obj, unittest.TestCase):
+                return None  # pytest's own ``unittest`` support makes the class node
             return pytest.Class.from_parent(collector, name=name)
         return []
     if not callable(obj) or getattr(obj, "testerkit_params_applied", False):
@@ -6083,6 +6136,8 @@ class SequenceFile(pytest.File):
         it (:class:`_RoleFixtures`).
         """
         home = planned.home
+        case = case_of(home)
+        method = planned.step.test.rpartition("::")[2]
         params = {**_bound_answers(planned), **row}
         headline = f"{home.name}.{name}" if isinstance(home, pytest.Class) else name
 
@@ -6090,8 +6145,11 @@ class SequenceFile(pytest.File):
             return _StepNode.from_parent(parent, path=self.path, name="")
 
         def item_under(parent: pytest.Collector, under_class: bool = False) -> SequenceStepItem:
-            make = functools.partial(_step_callable, home, planned.func, params, under_class)
-            return SequenceStepItem.from_parent(
+            make = functools.partial(
+                _step_callable, home, planned.func, params, under_class, method
+            )
+            made = SequenceStepItem if case is None else _case_step_item(home)
+            item = made.from_parent(
                 parent,
                 name=name,
                 step_name=planned.step.name,
@@ -6100,6 +6158,9 @@ class SequenceFile(pytest.File):
                 rebuild=make if isinstance(home, pytest.Class) else None,
                 callobj=make(),
             )
+            if case is not None:
+                item.method = method  # type: ignore[attr-defined]
+            return item
 
         def finish(node: _StepNode, item: SequenceStepItem) -> _StepNode:
             item.stash[STEP_PARAMS] = _bound_answers(planned)
@@ -6374,12 +6435,16 @@ class SequenceFile(pytest.File):
 
     def _check_arguments(self, planned: _PlannedItem) -> None:
         """Every argument of a step's test has a value or a fixture, before any step runs (Y21)."""
-        supplied = {*planned.params, *planned.roles, *(k for row in planned.rows for k in row)}
+        case = case_of(planned.home) is not None
+        # ``unittest`` gives a method no fixtures, so a role fills no argument of it either.
+        roles = {} if case else planned.roles
+        supplied = {*planned.params, *roles, *(k for row in planned.rows for k in row)}
         for error in unfilled_arguments(
             planned.step,
             planned.arguments,
             supplied,
             lambda name: fixture_is_defined(planned.home, name),
+            unittest_method=case,
         ):
             raise with_file(error, self.path)
 
@@ -6421,7 +6486,11 @@ class SequenceFile(pytest.File):
         )
         roles = effective.roles
         check_roles(sequence, step, roles, get_registered_instrument_roles(), self.path)
-        walks_vectors = "vectors" in arguments and not is_projects_own(home, "vectors")
+        walks_vectors = (
+            "vectors" in arguments
+            and case_of(home) is None
+            and not is_projects_own(home, "vectors")
+        )
         known = {n: p for n, p in arguments.items() if walks_vectors or n != "vectors"}
         error = unknown_sweep(step, known, (name for row in rows for name in row))
         if error is not None:
@@ -6702,6 +6771,10 @@ class _SequenceCollection:
         """Keep the sequence file last: ``--lf`` sorts the files that failed first, and the
         sequence file is one of them, but it needs the step files collected before it."""
         report = yield
+        # pytest collects a ``TestCase``'s methods itself. Its class node is kept, for the steps to
+        # hang under; its methods are no tests of their own.
+        if _step_file_classes(collector) is not None and case_of(collector) is not None:
+            report.result[:] = []
         if isinstance(collector, pytest.Session):
             report.result[:] = sorted(
                 report.result, key=lambda node: getattr(node, "path", None) == self._path

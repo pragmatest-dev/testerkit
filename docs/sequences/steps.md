@@ -84,7 +84,25 @@ sequences/power_board.yaml: steps.rail_3v3.test: step 'rail_3v3' runs 'tests/tes
 
 **Name a method, not only its class.** A step with `TestIdle` alone is refused before the first step, and `testerkit validate` reports it too. A step can't name a method of a class inside another class: move the inner class to the top of the file.
 
-**For now, don't name a method of a `unittest.TestCase` class in a step.** In a sequence its `setUp` doesn't run, and `skipTest` and `@unittest.skip` are saved as `errored`. Write the test as a function, or as a method of a plain class.
+**A method of a [`unittest.TestCase`](https://docs.python.org/3/library/unittest.html) class runs as pytest runs it,** with `setUp`, `tearDown`, `setUpClass`, `tearDownClass` and `addCleanup`. `skipTest` and `@unittest.skip` are saved as `skipped`, and a failure that `@unittest.expectedFailure` expects as `passed`. A method marked this way that succeeds is saved as `errored`, as without a sequence.
+
+Such a method gets no [pytest fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are) as arguments. An argument gets its value from the step's `params` or `sweeps`, or has a default, and any other is refused before the first step. To use a fixture such as `verify`, give it to the class with an [autouse fixture](https://docs.pytest.org/en/stable/how-to/unittest.html#using-autouse-fixtures-and-accessing-other-fixtures):
+
+```python
+# tests/test_supply.py
+import unittest
+
+import pytest
+
+
+class TestSupply(unittest.TestCase):
+    @pytest.fixture(autouse=True)
+    def take_fixtures(self, verify):
+        self.verify = verify
+
+    def test_rail(self):
+        self.verify("v_rail", 3.3, unit="V", low=3.2, high=3.4)
+```
 
 ```text
 sequences/power_board.yaml: steps.idle.test: step 'idle' runs 'tests/test_power_board.py::TestIdle', which does not resolve (tests/test_power_board.py::TestIdle is a class, not a test)

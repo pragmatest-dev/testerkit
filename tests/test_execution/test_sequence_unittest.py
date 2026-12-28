@@ -1,0 +1,298 @@
+"""A step that names a method of a ``unittest.TestCase`` runs it as pytest runs it (#322)."""
+
+from __future__ import annotations
+
+import textwrap
+
+import pytest
+
+from testerkit.cli.validate import validate_project
+from tests.test_execution.inner_run import run_pytest
+from tests.test_execution.test_sequence_on_fail import outcomes, run_all_steps
+from tests.test_execution.test_sequence_roles import STATION
+from tests.test_execution.test_sequence_run import DEFAULTS, write_project
+
+pytest_plugins = ["pytester"]
+
+TESTS = textwrap.dedent(
+    """
+    import asyncio
+    import time
+    import unittest
+    import pytest
+
+    def log(*words):
+        with open("log", "a") as handle:
+            handle.write(" ".join(str(w) for w in words) + " ")
+
+    class TestSupply(unittest.TestCase):
+        @classmethod
+        def setUpClass(cls):
+            log("setUpClass")
+
+        @classmethod
+        def tearDownClass(cls):
+            log("tearDownClass")
+
+        def setUp(self):
+            self.rail = 3.3
+            log("setUp")
+
+        def tearDown(self):
+            log("tearDown")
+
+        def test_rail(self):
+            self.addCleanup(log, "cleanup")
+            self.assertEqual(self.rail, 3.3)
+            log("test")
+
+        def test_vin(self, vin=0):
+            self.assertEqual(self.rail, 3.3)
+            log("vin", vin)
+
+        def helper(self):
+            log("helper", self.rail)
+
+        def test_bad(self):
+            self.assertEqual(1, 2)
+
+        def test_skips(self):
+            self.skipTest("no load fitted")
+
+        @unittest.skip("broken jig")
+        def test_skipped(self):
+            log("never")
+
+        @unittest.expectedFailure
+        def test_known(self):
+            self.assertEqual(1, 2)
+
+        @unittest.expectedFailure
+        def test_fixed(self):
+            pass
+
+        @unittest.expectedFailure
+        def test_known_hangs(self):
+            time.sleep(30)
+
+        def test_hangs(self):
+            time.sleep(30)
+
+        def test_second_time(self):
+            with open("tried", "a") as tries:
+                tries.write("x")
+            with open("tried") as tries:
+                self.assertEqual(tries.read(), "xx")
+
+        def test_stopped(self):
+            raise KeyboardInterrupt
+
+        def test_needs(self, verify):
+            pass
+
+    class TestJudged(unittest.TestCase):
+        @pytest.fixture(autouse=True)
+        def _take(self, verify):
+            self.verify = verify
+
+        def test_rail(self):
+            self.verify("v_rail", 3.3)
+
+    class TestSlowAround(unittest.TestCase):
+        def setUp(self):
+            time.sleep(0.4)
+
+        def tearDown(self):
+            time.sleep(0.4)
+            log("switched-off")
+
+        def test_rail(self):
+            pass
+
+    class TestNoSupply(unittest.TestCase):
+        def setUp(self):
+            raise RuntimeError("no supply")
+
+        def test_rail(self):
+            pass
+
+    @unittest.skip("no such board")
+    class TestAbsent(unittest.TestCase):
+        def test_rail(self):
+            log("never")
+
+    class TestNotNamed(unittest.TestCase):
+        def test_rail(self):
+            log("not-a-step")
+
+    class TestAsync(unittest.IsolatedAsyncioTestCase):
+        async def asyncSetUp(self):
+            self.rail = 3.3
+
+        async def test_vin(self, vin=0):
+            await asyncio.sleep(0)
+            self.assertEqual(vin, 5)
+    """
+)
+
+
+def _step(name: str, method: str, case: str = "TestSupply", extra: str = "") -> str:
+    return f'  - {{name: {name}, test: "tests/test_rail.py::{case}::{method}"{extra}}}\n'
+
+
+def _run(pytester: pytest.Pytester, steps: str, *, want: int):
+    write_project(pytester, f"{DEFAULTS}\nsteps:\n{steps}", test_src=TESTS)
+    return run_all_steps(pytester, "--sequence", "buck", want=want)
+
+
+def _log(pytester: pytest.Pytester) -> str:
+    return (pytester.path / "log").read_text().strip()
+
+
+def test_a_method_runs_with_its_set_up_tear_down_and_cleanups(
+    pytester: pytest.Pytester,
+) -> None:
+    _, _, rows = _run(
+        pytester,
+        _step("rail", "test_rail")
+        + _step("vin", "test_vin", extra=", sweeps: [{vin: [1, 2]}]")
+        + _step("fixed", "test_vin", extra=", params: {vin: 7}")
+        + '  - {name: help, action: "tests/test_rail.py::TestSupply::helper"}\n',
+        want=4,
+    )
+    assert outcomes(rows) == {"rail": "done", "vin": "done", "fixed": "done", "help": "done"}
+    one = "setUp {} tearDown "
+    assert _log(pytester) == (
+        "setUpClass setUp test tearDown cleanup "
+        + one.format("vin 1")
+        + one.format("vin 2")
+        + one.format("vin 7")
+        + one.format("helper 3.3")
+        + "tearDownClass"
+    )
+
+
+def test_each_way_a_method_can_end_is_saved_as_pytest_reports_it(
+    pytester: pytest.Pytester,
+) -> None:
+    on = ", on_error: continue"
+    result, _, rows = _run(
+        pytester,
+        _step("no_supply", "test_rail", "TestNoSupply", on)
+        + _step("bad", "test_bad")
+        + _step("skips", "test_skips")
+        + _step("skipped", "test_skipped")
+        + _step("absent", "test_rail", "TestAbsent")
+        + _step("known", "test_known")
+        + _step("fixed", "test_fixed", extra=on)
+        + _step("hangs", "test_hangs", extra=", timeout_seconds: 0.3" + on)
+        + _step("known_hangs", "test_known_hangs", extra=", timeout_seconds: 0.3" + on)
+        + _step("again", "test_second_time", extra=", retry: {max_retries: 1}")
+        + _step("async", "test_vin", "TestAsync", ", params: {vin: 5}")
+        + _step("judged", "test_rail", "TestJudged")
+        + _step("slow", "test_rail", "TestSlowAround", ", timeout_seconds: 0.3"),
+        want=14,
+    )
+    ended = {(r.step_name, r.step_retry): r.outcome for r in rows}
+    assert ended == {
+        ("no_supply", 0): "errored",
+        ("bad", 0): "failed",
+        ("skips", 0): "skipped",
+        ("skipped", 0): "skipped",
+        ("absent", 0): "skipped",
+        ("known", 0): "passed",
+        ("fixed", 0): "errored",  # an unexpected success, as in a run without a sequence
+        ("hangs", 0): "errored",
+        ("known_hangs", 0): "errored",
+        ("again", 0): "failed",
+        ("again", 1): "done",
+        ("async", 0): "done",
+        ("judged", 0): "passed",  # an autouse fixture hands the case its ``verify``
+        ("slow", 0): "done",  # setUp and tearDown are not counted
+    }
+    said = {r.step_name: r.message or "" for r in rows if r.step_retry == 0}
+    assert "no supply" in said["no_supply"]
+    assert "no load fitted" in said["skips"]
+    assert "broken jig" in said["skipped"]
+    assert said["known"].startswith("expected failure")
+    assert "ran past its limit" in said["hangs"]
+    assert "ran past its limit" in said["known_hangs"]
+    assert "never" not in _log(pytester) and "not-a-step" not in _log(pytester)
+    # The step that ran out of time was torn down, and so was each attempt of the retried one.
+    assert "switched-off" in _log(pytester)
+    words = _log(pytester).split()
+    assert words.count("setUp") == words.count("tearDown")
+    assert "Unexpected success" in said["fixed"]
+    result.stdout.fnmatch_lines(["*no supply*"])
+
+
+def test_a_stop_in_a_method_runs_its_tear_down_and_the_cleanup_steps(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(
+        pytester,
+        f"{DEFAULTS}\nsteps:\n{_step('stop', 'test_stopped')}{_step('after', 'test_rail')}"
+        f"cleanup:\n{_step('power_off', 'helper')}",
+        test_src=TESTS,
+    )
+    _, run_row, rows = run_all_steps(pytester, "--sequence", "buck", want=3)
+    assert run_row.outcome == "terminated"
+    assert outcomes(rows) == {"stop": "terminated", "after": None, "power_off": "done"}
+    assert _log(pytester) == "setUpClass setUp tearDown setUp helper 3.3 tearDown tearDownClass"
+
+
+def test_an_argument_that_unittest_cannot_fill_is_refused_before_the_first_step(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(
+        pytester,
+        f"{DEFAULTS}\nsteps:\n{_step('rail', 'test_rail')}{_step('needs', 'test_needs')}",
+        test_src=TESTS,
+    )
+    result = run_pytest(pytester, "--sequence", "buck")
+    assert result.ret != 0
+    out = "\n".join(result.outlines + result.errlines)
+    assert "steps.needs.params.verify" in out and "no fixtures" in out
+    assert not (pytester.path / "log").exists()
+
+
+def test_validate_says_that_unittest_gives_a_method_no_fixtures(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(pytester, f"{DEFAULTS}\nsteps:\n{_step('needs', 'test_needs')}", test_src=TESTS)
+    (pytester.path / "testerkit.yaml").write_text("name: cases\n")
+    said = validate_project(pytester.path).model_dump_json()
+    assert "gets no value, and `unittest` gives a method no fixtures" in said
+
+
+def test_a_step_with_re_pointed_roles_runs_the_case(pytester: pytest.Pytester) -> None:
+    source = textwrap.dedent(
+        """
+        import unittest
+        import pytest
+
+        @pytest.mark.usefixtures("dmm")
+        class TestMeter(unittest.TestCase):
+            @classmethod
+            def setUpClass(cls):
+                cls.ready = True
+
+            def setUp(self):
+                self.assertTrue(self.ready)
+
+            def test_meter(self):
+                pass
+        """
+    )
+    write_project(
+        pytester,
+        f"{DEFAULTS}\nsteps:\n"
+        '  - {name: m, test: "tests/test_rail.py::TestMeter::test_meter", roles: {dmm: dmm_b}}\n',
+        test_src=source,
+    )
+    (pytester.path / "stations").mkdir()
+    (pytester.path / "stations" / "bench.yaml").write_text(STATION)
+    _, _, rows = run_all_steps(
+        pytester, "--sequence", "buck", "--station=bench", "--mock-instruments", want=1
+    )
+    assert outcomes(rows) == {"m": "done"}
