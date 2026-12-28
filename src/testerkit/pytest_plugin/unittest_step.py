@@ -90,6 +90,9 @@ class CaseStep:
         method = self.obj
         self.obj = _timed(method, self.step_clock)
         setattr(case, self.method, self.obj)
+        for setup in ("setUp", "asyncSetUp"):
+            if hasattr(case, setup):
+                setattr(case, setup, _timed(getattr(case, setup), self.set_up_clock))
         if hasattr(case, _ASYNC_CONTEXT):
             # So that ``verify`` and ``measure`` record on this step.
             setattr(case, _ASYNC_CONTEXT, contextvars.copy_context())
@@ -110,8 +113,8 @@ class CaseStep:
         finally:
             self.obj = method
             self.name, self.parent = name, parent
-            case.__dict__.pop(self.method, None)
-            case.__dict__.pop("subTest", None)
+            for held in (self.method, "setUp", "asyncSetUp", "subTest"):
+                case.__dict__.pop(held, None)
 
     def setup(self: Any) -> None:
         # The instance of a retry is made while the run is on. It is made in an empty context:

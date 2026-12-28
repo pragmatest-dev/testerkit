@@ -129,6 +129,7 @@ main:
     requires: [check_rail]
     roles: {}
     description: the other one
+    timeout_seconds: 60
     on_fail: continue
     on_error: stop
     skip: false

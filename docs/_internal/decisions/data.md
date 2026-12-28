@@ -115,7 +115,7 @@ digits, still marked `scalar:int`, and `value_int` is empty. A reader takes `val
 that TesterKit sends, such a number is text, because many programs would round it. A run whose file can't be written, for any
 reason, joins the list of refused runs with its cause, and is tried again when the service starts. *Why:* one such number
 lost the whole run without a word. Refusing the number when it is recorded was rejected: a register reading is valid.
-The saved form can't change after the release (#343). *The list and the new try are not built yet: #343.*
+The saved form can't change after the release (#343).
 
 **Y345 – An object as a sweep value doesn't count in the STDF test number.** A sweep value counts when it is saved
 as a value: a number, text, true, false, `None`, or a list, tuple or dictionary of these. An object, bytes, or a list

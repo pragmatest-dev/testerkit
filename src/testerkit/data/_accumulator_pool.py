@@ -172,6 +172,12 @@ class AccumulatorPool:
         # A run maps to its changed step paths, or ``None`` for all of it.
         self._dirty: dict[str, set[str] | None] = {}
         self._evicted: set[str] = set()
+        # The ids of the events each run has: replay, live push and a re-read index can all
+        # deliver one event, and it counts once.
+        self._seen: dict[str, set[str]] = {}
+        # Runs kept out of the live view: one that could not be saved is not shown while it
+        # is tried again.
+        self._hidden: set[str] = set()
 
     # ------------------------------------------------------------------
     # Write path — fed by the events-daemon subscription
@@ -224,6 +230,11 @@ class AccumulatorPool:
             acc = self._accs.get(run_id)
             if acc is None:
                 acc = self._accs[run_id] = self._accumulator_factory()
+            if event_id := evt_dict.get("id"):
+                seen = self._seen.setdefault(run_id, set())
+                if str(event_id) in seen:
+                    return
+                seen.add(str(event_id))
             acc.on_event(typed)
             # Source timestamp, not receive time: a replayed backlog on attach
             # must not re-stamp old runs as freshly active, and a forwarded run's
@@ -295,6 +306,7 @@ class AccumulatorPool:
         with self._lock:
             self._last_event_at.pop(run_id, None)
             self._run_session.pop(run_id, None)
+            self._seen.pop(run_id, None)
             acc = self._accs.pop(run_id, None)
             if acc is not None:
                 # Evicted runs must have their overlay rows removed; drop
@@ -303,6 +315,19 @@ class AccumulatorPool:
                 self._evicted.add(run_id)
                 self._generation += 1
             return acc
+
+    def hide(self, run_id: str) -> None:
+        """Keep ``run_id`` out of the live view until :meth:`unhide`."""
+        with self._lock:
+            self._hidden.add(run_id)
+            if run_id in self._accs:
+                self._dirty[run_id] = None
+                self._generation += 1
+
+    def unhide(self, run_id: str) -> None:
+        """Let ``run_id`` be shown again from its next change."""
+        with self._lock:
+            self._hidden.discard(run_id)
 
     def mark_changed(self, run_ids: set[str]) -> None:
         """Have the next drain rebuild ``run_ids`` whole (a drained delta was not applied)."""
@@ -330,8 +355,8 @@ class AccumulatorPool:
             meas_rows: list[dict[str, Any]] = []
             for rid, changed in dirty.items():
                 acc = self._accs.get(rid)
-                if acc is None:
-                    evicted.add(rid)  # vanished between dispatch and drain
+                if acc is None or rid in self._hidden:
+                    evicted.add(rid)  # vanished between dispatch and drain, or not shown
                     continue
                 if rr := acc.snapshot_run_row():
                     run_rows.append(rr)

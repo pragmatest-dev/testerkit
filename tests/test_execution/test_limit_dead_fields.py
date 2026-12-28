@@ -27,7 +27,10 @@ _F = "limits.f"
         ({"nominal": 3, "tolerance_pct": 1, "comparator": "EQ"}, "tolerance_pct"),
         ({"nominal": 3, "guardband_abs": 1, "comparator": "EQ"}, "guardband_abs"),
         ({"low": 0, "bands": [{"when": {"t": 1}, "callable": _F, "high": 5}]}, "bands\\[0\\].high"),
-        ({"characteristic": "rail", "bands": [{"when": {"t": 1}, "callable": _F}]}, "never called"),
+        (
+            {"bands": [{"when": {"t": 1}, "callable": _F, "characteristic": "rail"}]},
+            "bands\\[0\\].characteristic",
+        ),
     ],
 )
 def test_it_is_refused_and_named(entry: dict, field: str) -> None:

@@ -18,25 +18,76 @@ A step has no time limit unless you set one. If an instrument never replies and 
       v_rail: {low: 3.2, high: 3.4, unit: V}
 ```
 
-The value is a number above zero. You can write it on a `test` or `action` step, or at the top of a sequence or a [profile](../profiles/profiles.md) for all their tests and actions. The step's own value comes first, then the profile's, then the sequence's. `null` removes an inherited limit.
+The value is a number above zero. **It limits what you write it on.**
 
-A limit at the top applies to each step by itself, also to those in `setup` and `cleanup`.
+| Written | Limits |
+|---|---|
+| on a `test` or `action` step | one attempt at one [vector](../tests/sweeps.md#vector) of that step |
+| at the top of a sequence | the whole sequence |
+| on a step that [calls a sequence](called-sequences.md) | one pass of the called sequence |
+| at the top of a [profile](../profiles/profiles.md) | the whole sequence you run, in place of the value at its top |
+| under `steps:` in a profile | the step it names, in place of the step's value |
 
-**A limit at the top also cuts off cleanup steps.** A switch-off that takes longer is interrupted, and the output can stay on. Give every cleanup step a longer `timeout_seconds` of its own.
+A value at the top is not a default for the steps. A step has a limit of its own only where its entry states one.
 
-A step that calls another sequence can't have a limit. Set it on the steps inside. In a prompt, `timeout_seconds` has another meaning: how long to wait for the operator. [Prompts](../tests/prompts.md) explains it.
+The value on a call comes before the one at the top of the called file, and `null` removes that one.
+
+In a prompt, `timeout_seconds` has another meaning: how long to wait for the operator. [Prompts](../tests/prompts.md) explains it.
+
+## Sequence limit
+
+Here the sequence may take 10 minutes, and the called sequence `warm_board` 5 of them:
+
+```yaml
+# sequences/power_board.yaml
+timeout_seconds: 600
+steps:
+  - name: rail
+    test: tests/test_power_board.py::test_rail
+    params: {channel: 1}
+    timeout_seconds: 10
+  - name: warm_checks
+    sequence: warm_board
+    timeout_seconds: 300
+```
+
+The time of a sequence starts before its first setup step and ends when its last step under `steps:` ends. Every [sweep](../tests/sweeps.md), [retry](../tests/retries.md) and delay in it counts, and so do the setup and teardown of [fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are). With sweeps on the call, each pass has the full time. Sweeps inside the called file share one time.
+
+A module fixture is torn down with the last step before the run leaves its test file, and a session fixture with the last step of the run, so that teardown counts unless the step is a cleanup step.
+
+When the time is up:
+
+- The step that is running is interrupted once and is `errored`. So is a step whose fixtures are still being set up. A teardown is never interrupted. The message names the sequence:
+
+  ```text
+  sequence 'power_board' ran past its limit of 600 s (`timeout_seconds`)
+  ```
+
+- The steps after it don't start: they are `never_ran`, with that message. `on_error: continue` on a step doesn't go on inside the sequence.
+- For the sequence you run, the run is `errored`. For a called sequence, the calling step is `errored`, and its [`on_error`](failures-and-errors.md) decides whether the caller goes on.
+
+The limit also ends a delay between two attempts: no further attempt starts, the step is `errored`, and its fixtures are torn down as usual. With a `flaky` marker in your code, the delay you give the marker runs to its end first.
+
+A limit can run out where there is nothing to interrupt, in a teardown or between two steps. The run or the calling step is `errored` all the same, also when no step is left to start. pytest then exits with an error code.
+
+**Cleanup steps are never cut off by a sequence's limit,** also not those of a called sequence. A cleanup step's own `timeout_seconds` still applies. A call under `cleanup:` is a cleanup step too, so the value at the top of the called file doesn't apply there. Only a value on that call does.
+
+Several limits can run at once: the step's, the called sequence's and the caller's. The first one to run out counts.
 
 ## Counted time
 
-The limit is for one attempt at one [vector](../tests/sweeps.md#vector). With a limit of 10 seconds, three vectors and one [retry](../tests/retries.md), the step can take up to 60 seconds, plus the delay between attempts.
+The limit of a step is for one attempt at one vector. With a limit of 10 seconds, three vectors and one retry, the step can take up to 60 seconds, plus the delay between attempts.
 
-Only the time in the test or action itself counts. This time doesn't:
+Only the time in the test or action itself counts for a step's limit. These don't:
 
-- **Fixtures.** The setup and teardown of the step's [pytest fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are) have no limit.
-- **`setUp` and `tearDown`** of a [`unittest.TestCase`](steps.md#test-target), with its cleanups. The limit is for the method alone.
-- **A wait for an instrument** that another run is using, before the step starts.
+- **Fixtures.** The setup and teardown of the step's fixtures have no limit of the step.
+- **`setUp` and `tearDown`** of a [`unittest.TestCase`](steps.md#test-target), with its cleanups. The step's limit is for the method alone.
+
+No limit counts these:
+
+- **A wait for an instrument** that another run is using.
 - **A wait for a person.** While a prompt is open, the clock stands still, then goes on with the time that was left.
-- **A debugger.** While one is attached, the limit doesn't apply, so you can [stop at a breakpoint](../tests/debug-a-test.md).
+- **A debugger.** While one is attached, limits don't apply, so you can [stop at a breakpoint](../tests/debug-a-test.md).
 
 ## Timeout result
 

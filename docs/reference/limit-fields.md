@@ -5,7 +5,7 @@ Every key of a limit, in a file, a marker or `verify`.
 <!-- GENERATED:limit-fields:start -->
 See [Limits](../limits/limits.md).
 
-In a sequence or profile, `low`, `high`, `nominal` and `characteristic` also take `{param: name}`.
+In a sequence or profile, `low`, `high`, `nominal` and `characteristic` also take `{param: name}`. Each band under `bands` is a complete limit: of the keys beside `bands`, only `unit` holds for a band too. The others are the limit for conditions that no band fits, and have to be able to judge by themselves.
 
 ## Bounds
 

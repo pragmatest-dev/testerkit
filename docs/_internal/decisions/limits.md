@@ -85,12 +85,16 @@ true for all.
 without one lying inside the other are an error at load. *Why:* moving lines in a file must not
 change a verdict. *Replaces "first match wins" in Y23.*
 
-**Y23 – No band fits: an error,** never "no limit". A top-level value is the fallback when one is
-written. *Why:* a gap in the spec must not pass a unit.
+**Y23 – No band fits: an error,** never "no limit". The fields beside `bands` are a complete limit of
+their own, the fallback, used only when no band fits. `unit` may stand there alone; any other field there
+that cannot judge is an error at load, as in a band. *Why:* a gap in the spec must not pass a unit.
 
-**Y307 – A band that states one end keeps the other from the values above it, also when that end follows
-from a nominal and a tolerance.** With 3.3 V ±1 % above, a band with only `high: 3.5` accepts 3.267 to 3.5 V.
-*Why:* a band states only what differs (Y23), and a lost end passes a dead rail.
+**Y347 – Every band is a complete limit; only `unit` holds for the whole one.** A band takes nothing
+else from the fields beside `bands` or from another band: without a `low` there is no lower limit, with
+no `null` needed. A band with a unit of its own, another prefix only (Y306), has all its numbers in it.
+A band or limit with `characteristic` is exactly the part's limit at these conditions, unit included.
+The same in part files. No special warning or refusal for files written when a band took values.
+*Why (owner):* "full limit expectation, if you leave out a low then there is no low". *Replaces Y307.*
 
 **Y168, Y22 – Condition names are free and must match exactly.** No built-in list and no synonyms;
 a name that nothing supplies is an error. *Why:* TesterKit cannot know everyone's names, but a

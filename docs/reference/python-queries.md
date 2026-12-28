@@ -77,7 +77,7 @@ Pareto of failing runs grouped by `group_by` column.
 
 `RunsQuery.refused_files() → RefusedRunFiles`
 
-Count the run files the index refused, by reason.
+Count the runs that are not in the lists, by reason.
 
 #### `RunsQuery.refused_runs`
 
@@ -292,6 +292,12 @@ See [Read events](../data/read-events.md).
 Storage-agnostic event API.
 
 `EventStore()`
+
+#### `EventStore.caught_up`
+
+`EventStore.caught_up() → bool`
+
+Whether the events service has read every event file on disk into its index.
 
 #### `EventStore.close`
 

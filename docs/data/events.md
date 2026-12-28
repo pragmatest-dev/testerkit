@@ -64,7 +64,7 @@ The [run page](../operator-ui/run-page.md) and the [Live run](../operator-ui/liv
 
 ## Events and runs
 
-While a run is going on, its state in the operator UI comes from its events. When `run.ended` arrives, TesterKit collects the run's events, writes the [run file](../reference/run-file.md) and records `run.materialized`.
+While a run is going on, its state in the operator UI comes from its events. When `run.ended` arrives, TesterKit collects the run's events, writes the [run file](../reference/run-file.md) and records `run.materialized`. If the file can't be written, the run is listed as [not saved](refused-runs.md) and is tried again from its events.
 
 The events are saved during the test, so a run whose process was killed can still get a file: see [Crash behavior](data-stores.md#crash-behavior).
 

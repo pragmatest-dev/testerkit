@@ -11,12 +11,13 @@ See :mod:`testerkit.verbs` for the resolution contract.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Iterator
 from contextlib import contextmanager
 
 import pytest
 
-from testerkit import observe, stream, verify
+from testerkit import observe, stream, verbs, verify
 from testerkit.data.models import TestVector
 from testerkit.execution._state import (
     _current_context_var,
@@ -80,6 +81,25 @@ def test_top_level_verb_same_resolution_as_fixture(observe) -> None:  # type: ig
         observe("via_fixture", 1.0)
         observe_module("via_import", 2.0)
         assert vec.observations == {"via_fixture": 1.0, "via_import": 2.0}
+
+
+def _parameters(function) -> list[tuple[str, object]]:
+    """Names and defaults. Kinds differ: see the keyword-only parameters in ``verbs``."""
+    return [(p.name, p.default) for p in inspect.signature(function).parameters.values()]
+
+
+def test_imported_verbs_take_the_parameters_of_the_fixtures(
+    verify,  # noqa: F811
+    measure,
+    observe,  # noqa: F811
+    stream,  # noqa: F811
+) -> None:
+    fixtures = {"verify": verify, "measure": measure, "observe": observe, "stream": stream}
+    for name, fixture in fixtures.items():
+        expected = _parameters(fixture)
+        if name == "observe":  # the import calls the first parameter ``key``
+            expected[0] = ("key", expected[0][1])
+        assert _parameters(getattr(verbs, name)) == expected, name
 
 
 def test_top_level_verb_resolves_same_context_object() -> None:

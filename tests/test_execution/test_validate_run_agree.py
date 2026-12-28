@@ -70,12 +70,6 @@ _UNREACHED = _step(
     more="    sweeps:\n      - {temp: [25]}\n",
 )
 _NOPE = _step("{v: {callable: agree_limits.nope}}")
-_ONE_END = _step(
-    "{rail: {characteristic: rail, bands: [{when: {temp: 25}, low: 3.0},"
-    " {when: {temp: 55}, low: 3.0}]}}",
-    test="test_rail",
-    more="    sweeps:\n      - {temp: [25, 55]}\n",
-)
 
 
 def _project(root: Path, files: Mapping[str, str]) -> None:
@@ -119,22 +113,6 @@ def _validated(root: Path) -> tuple[int, str]:
             1,
             "limit callable 'agree_limits.nope': module 'agree_limits' has no function 'nope'",
             id="missing-callable",
-        ),
-        pytest.param(
-            {"sequences/s.yaml": _ONE_END},
-            1,
-            "characteristic 'rail' of part 'psu' has no spec band at temp=55",
-            id="part-band-gap-for-the-other-end",
-        ),
-        pytest.param(
-            {
-                "sequences/s.yaml": _ONE_END.replace(
-                    "{rail: {characteristic: rail,", "{rail: {callable: agree_limits.nope,"
-                )
-            },
-            1,
-            "limit callable 'agree_limits.nope': module 'agree_limits' has no function 'nope'",
-            id="missing-callable-for-the-other-end",
         ),
         pytest.param(
             {
@@ -234,14 +212,6 @@ _TWO_PARTS = {"parts/other.yaml": _PART.replace("when: {temp: 25}, ", "")}
             {"sequences/s.yaml": _SWEPT, "tests/test_a.py": _SKIPIF_MARK}, id="skipif-mark"
         ),
         pytest.param({"sequences/s.yaml": _UNREACHED}, id="band-no-vector-reaches"),
-        pytest.param(
-            {
-                "sequences/s.yaml": _ONE_END.replace(
-                    "characteristic: rail,", "characteristic: rail, low: 2.5,"
-                )
-            },
-            id="band-of-an-entry-with-its-own-low",
-        ),
         pytest.param(
             {"sequences/s.yaml": _NOPE.replace("    limits:", "    skip: later\n    limits:")},
             id="callable-of-a-skipped-step",

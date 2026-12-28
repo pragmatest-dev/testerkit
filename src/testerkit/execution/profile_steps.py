@@ -107,7 +107,17 @@ _TEST_FIELDS = frozenset(
 # An action states no limits of its own.
 _ACTION_FIELDS = _TEST_FIELDS - {"limits"}
 _CALL_FIELDS = frozenset(
-    {"params", "sweeps", "requires", "roles", "description", "on_fail", "on_error", "skip"}
+    {
+        "params",
+        "sweeps",
+        "requires",
+        "roles",
+        "description",
+        "on_fail",
+        "on_error",
+        "timeout_seconds",
+        "skip",
+    }
 )
 _PROMPT_FIELDS = frozenset(
     {

@@ -18,7 +18,7 @@ Decisions: none (no recorded reason for the stores and their formats; asked of t
 Claims:
 - the table of stores: src/testerkit/execution/harness.py, Context.observe; src/testerkit/data/ref.py, classify_value; src/testerkit/instruments/observer.py, _store_value; src/testerkit/files.py, stream
 - "Data is filed by date, in UTC": src/testerkit/data/event_log.py, EventLog.__init__; the run on 25 December local time, filed under 2026-12-26
-- "The file is written when the run ends", "made from the events of the run": src/testerkit/data/_runs_duckdb_daemon.py, _materialize_and_emit
+- "The file is written when the run ends", "made from the events of the run": src/testerkit/data/_runs_duckdb_daemon.py, RunSaver.save
 - "the last ones, which were not on disk yet": src/testerkit/data/_ipc_writer.py (buffered rows)
 - "ends the run with the outcome `aborted`", "until 15 minutes": src/testerkit/data/_runs_duckdb_daemon.py, _sweep_once, _classify_orphan; src/testerkit/data/_accumulator_pool.py, open_runs, mark_session_ended; src/testerkit/models/data_options.py, RUN_ORPHAN_TIMEOUT_SECONDS
 - "only while the operator UI is open or another test is running", "`testerkit runs` can leave the run out": src/testerkit/data/_runs_duckdb_daemon.py, _attach_loop (waits for the events service, never starts it), _sweep_loop; src/testerkit/api/app.py (the screens start the events service); src/testerkit/data/_daemon_lifecycle.py, monitor_refs

@@ -62,6 +62,8 @@ A [band](../parts/characteristics.md#bands) states `low` and `high`, or `nominal
 
 With `low`, `high` or `nominal`, the unit still comes from the part, unless the limit states one.
 
+A [band of a limit](bands.md) does not take the `characteristic` beside `bands`. Name it in each band that uses the part.
+
 A reading with the same name as a characteristic, such as `verify("rail_3v3", ...)`, gets the limit of the second row when no other place has a limit for it.
 
 ## Saved link

@@ -90,7 +90,7 @@ Then `kill` the process number of the line that runs pytest, without `-9`. Clean
 
 ## Forced end
 
-Cleanup has no time limit unless you set `timeout_seconds` on a step, because a limit could cut off a slow ramp-down. If a step or cleanup hangs, press **Ctrl-\\** on Linux or macOS. The run ends at once, without the rest of cleanup. **During a step, this skips every cleanup step.** Here it comes during `power_off`:
+Cleanup has no time limit unless you set `timeout_seconds` on a cleanup step, because a limit could cut off a slow ramp-down. If a step or cleanup hangs, press **Ctrl-\\** on Linux or macOS. The run ends at once, without the rest of cleanup. **During a step, this skips every cleanup step.** Here it comes during `power_off`:
 
 ```text
 sequences/board_check.yaml::power_off ^\Ending the run now: the rest of cleanup was skipped.

@@ -308,38 +308,17 @@ cleanup:
     assert outcomes(rows) == {"a": "passed", "off1": "errored", "off2": "passed"}
 
 
-def test_the_sequence_default_applies_and_a_step_overrides_it(pytester: pytest.Pytester) -> None:
+def test_a_profile_entry_replaces_the_limit_of_a_step(pytester: pytest.Pytester) -> None:
     write(
         pytester,
         """
-  - {name: a, test: "tests/test_rail.py::test_vec", on_error: continue}
-  - {name: b, test: "tests/test_rail.py::test_vec", timeout_seconds: 30}
+  - {name: a, test: "tests/test_rail.py::test_vec", timeout_seconds: 0.3, on_error: continue}
+  - {name: b, test: "tests/test_rail.py::test_vec", timeout_seconds: 0.3, on_error: continue}
 """,
-        top="\ntimeout_seconds: 0.3",
     )
+    write_default_profile(pytester, "sequence: buck\nsteps:\n  b: {timeout_seconds: 30}\n")
     _, _, rows = run(pytester, want=2)
     assert outcomes(rows) == {"a": "errored", "b": "passed"}
-
-
-def test_a_profile_default_replaces_the_sequence_default_and_a_profile_entry_the_step(
-    pytester: pytest.Pytester,
-) -> None:
-    write(
-        pytester,
-        """
-  - {name: a, test: "tests/test_rail.py::test_vec", on_error: continue}
-  - {name: b, test: "tests/test_rail.py::test_vec", timeout_seconds: 0.3, on_error: continue}
-  - {name: c, test: "tests/test_rail.py::test_vec", timeout_seconds: 0.3, on_error: continue}
-""",
-        top="\ntimeout_seconds: 0.3",
-    )
-    write_default_profile(
-        pytester, "sequence: buck\ntimeout_seconds: 30\nsteps:\n  c: {timeout_seconds: 30}\n"
-    )
-    _, _, rows = run(pytester, want=3)
-    # a: the profile's 30 replaces the sequence's 0.3; b: its own 0.3 beats the profile's;
-    # c: the profile's entry replaces its own.
-    assert outcomes(rows) == {"a": "passed", "b": "errored", "c": "passed"}
 
 
 def test_a_stop_in_the_body_is_not_swallowed_by_the_clock(pytester: pytest.Pytester) -> None:
@@ -596,7 +575,7 @@ def test_null_in_a_profile_cancels_an_inherited_limit_and_stop(
     pytester: pytest.Pytester,
 ) -> None:
     """A key written ``null`` is a clear, not an absent key: at the profile's top over the
-    sequence's default, and on a step over the step's own value."""
+    sequence's value, and on a step over the step's own value."""
     write(
         pytester,
         """

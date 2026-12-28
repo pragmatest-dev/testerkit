@@ -233,9 +233,10 @@ class RunRow(BaseModel):
 class RefusedRunFiles(BaseModel):
     """Run files the index refused, counted by reason.
 
-    Four reasons, one plain sentence and one next step each: ``older_format`` and
-    ``newer_format`` (the file's data-format stamp), ``unreadable`` (damaged contents) and
-    ``not_stored`` (TesterKit could not add the run).
+    One plain sentence and one next step per reason: ``older_format`` and
+    ``newer_format`` (the file's data-format stamp), ``unreadable`` (damaged contents),
+    ``not_stored`` (TesterKit could not add the run) and ``not_saved`` (the run's file
+    could not be written, so there is no file).
     """
 
     older_format: int = 0
@@ -244,10 +245,17 @@ class RefusedRunFiles(BaseModel):
     newer_versions: list[str] = []
     unreadable: int = 0
     not_stored: int = 0
+    not_saved: int = 0
 
     @property
     def total(self) -> int:
-        return self.older_format + self.newer_format + self.unreadable + self.not_stored
+        return (
+            self.older_format
+            + self.newer_format
+            + self.unreadable
+            + self.not_stored
+            + self.not_saved
+        )
 
     def notice_lines(self, where: str) -> list[str]:
         """The notice for the runs listings: one line per reason, none when nothing was refused.
@@ -293,6 +301,14 @@ class RefusedRunFiles(BaseModel):
                 f"{still} still on disk. `{LIST_REFUSED_COMMAND}` shows why; "
                 f"`{TRY_AGAIN_COMMAND}` tries {them} again."
             )
+        if self.not_saved:
+            n = self.not_saved
+            runs = "1 run" if n == 1 else f"{n} runs"
+            them = "it" if n == 1 else "them"
+            lines.append(
+                f"{runs} in {where} could not be saved. `{LIST_REFUSED_COMMAND}` shows why; "
+                f"`{TRY_AGAIN_COMMAND}` tries {them} again."
+            )
         return lines
 
 
@@ -311,6 +327,7 @@ _REASON_LABELS: dict[RefusalReason, str] = {
     RefusalReason.NEWER_FORMAT: "Newer format",
     RefusalReason.UNREADABLE: "Damaged file",
     RefusalReason.NOT_STORED: "Not added",
+    RefusalReason.NOT_SAVED: "Not saved",
 }
 
 
@@ -318,7 +335,8 @@ class RefusedRun(BaseModel):
     """One run the index refused, as recorded at refusal.
 
     The identity fields come from the run's own file, or from its file name when the file
-    will not open. ``file`` is ``<date folder>/<file name>``, never a data-directory path.
+    will not open. ``file`` is ``<date folder>/<file name>``, never a data-directory path,
+    and empty for a run whose file could not be written.
     """
 
     run_id: str | None = None
@@ -332,7 +350,8 @@ class RefusedRun(BaseModel):
     refused_version: str | None = None
     last_attempt: datetime | None = None
     file: str
-    # The run file's full path; used to try the run again, never serialized.
+    # The run file's full path (``unsaved:<run id>`` when there is none); used to try the run
+    # again, never serialized.
     file_path: str = Field(default="", exclude=True, json_schema_extra={"reference": "hidden"})
 
     @property
@@ -736,11 +755,12 @@ class RunsQuery:
         return out
 
     def refused_files(self) -> RefusedRunFiles:
-        """Count the run files the index refused, by reason.
+        """Count the runs that are not in the lists, by reason.
 
-        Four reasons: a data-format stamp older (or absent) or newer than this TesterKit
-        reads, damaged contents (``unreadable``), and a run TesterKit could not add
-        (``not_stored``). A reason this version does not know counts as ``unreadable``.
+        A data-format stamp older (or absent) or newer than this TesterKit reads, damaged
+        contents (``unreadable``), a run TesterKit could not add (``not_stored``), and a run
+        whose file could not be written (``not_saved``). A reason this version does not know
+        counts as ``unreadable``.
         """
         rows = self._query_dicts(
             "SELECT reason, refused_version FROM _ingested WHERE status = 'quarantined'"
@@ -766,6 +786,7 @@ class RunsQuery:
             newer_versions=sorted(newer),
             unreadable=counts[RefusalReason.UNREADABLE],
             not_stored=counts[RefusalReason.NOT_STORED],
+            not_saved=counts[RefusalReason.NOT_SAVED],
         )
 
     def refused_runs(self) -> list[RefusedRun]:
@@ -797,8 +818,10 @@ class RunsQuery:
                     error=row["error"],
                     refused_version=row["refused_version"],
                     last_attempt=row["last_attempt"],
-                    file=f"{path.parent.name}/{path.name}",
-                    file_path=str(path),
+                    file=""
+                    if reason is RefusalReason.NOT_SAVED
+                    else f"{path.parent.name}/{path.name}",
+                    file_path=str(row["path"]),
                 )
             )
         return out

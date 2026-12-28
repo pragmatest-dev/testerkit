@@ -21,6 +21,7 @@ import signal
 import sys
 import textwrap
 import threading
+import time
 import types
 import unittest
 from collections import Counter
@@ -181,10 +182,15 @@ from testerkit.execution.sidecar import check_limit_names
 from testerkit.execution.site_runner import is_orchestrator_mode, is_worker_mode
 from testerkit.execution.sites import site_label
 from testerkit.execution.step_timeout import (
+    SequenceClock,
     StepTimeout,
     drop_step_timeout,
+    interrupt_by,
+    paused_step_timeout,
+    reset_sequence_clocks,
     step_timeout,
     stop_step_timeout,
+    suspended_step_timeout,
     through_subtest,
     with_line_numbers,
 )
@@ -2473,8 +2479,40 @@ def _translate_retry_markers(items: list[pytest.Item]) -> None:
             marker is code for code in marks_of(getattr(item, "obj", None))
         )
         flaky_kwargs = retry_config_to_flaky_kwargs(retry_config)
+        # A sequence step's delay is waited for by the sequence, so that a stop or a time limit
+        # can end it (pytest-rerunfailures' own wait can't be ended).
+        delay = None
+        if isinstance(item, SequenceStepItem):
+            delay = flaky_kwargs.pop("reruns_delay", None)
         apply_when(item, retry_config, flaky_kwargs)
         item.add_marker(pytest.mark.flaky(**flaky_kwargs), append=not from_file)
+        if delay:
+            item.stash[_RETRY_DELAY] = (delay, flaky_kwargs)
+
+
+# The seconds between two attempts of a sequence step, with the retry mark they belong to.
+_RETRY_DELAY: pytest.StashKey[tuple[float, dict[str, Any]]] = pytest.StashKey()
+
+
+def _delay_before_retry(item: pytest.Item) -> float:
+    """The delay this plugin waits before the next attempt of *item*."""
+    seconds, retry_mark = item.stash.get(_RETRY_DELAY, (0.0, None))
+    mark = item.get_closest_marker("flaky")
+    if mark is None or mark.kwargs != retry_mark:
+        return 0.0  # a `flaky` written in code: its delay is pytest-rerunfailures'
+    return seconds
+
+
+def _tell_as_failed(report: pytest.TestReport, reason: str) -> None:
+    """No attempt follows the one *report* is of: report it failed, with *reason* first."""
+    report.outcome = "failed"
+    told: Any = report.longrepr
+    crash = getattr(told, "reprcrash", None)
+    if crash is None:
+        report.longrepr = f"{reason}: {told}"
+    else:
+        crash.message = f"{reason}: {crash.message}"
+        told.addsection("no further attempt", reason)
 
 
 _RETRIES_OFF: pytest.StashKey[bool] = pytest.StashKey()
@@ -3620,7 +3658,8 @@ def _reserve_before_setup(item: pytest.Item) -> None:
     step_idx, _vec_idx, _inputs = _step_vector_for_item(item)
     step_retry = getattr(item, "execution_count", 1) - 1
     try:
-        with _before_the_step(item):
+        # A wait for a busy instrument counts for no clock (Y320).
+        with _before_the_step(item), paused_step_timeout():
             _reserve_layers(item, pool, take, logger_inst, step_idx, step_retry)
     except Exception as exc:
         failure = ReservationError(f"resource unavailable: {exc or type(exc).__name__}")
@@ -4061,6 +4100,9 @@ def _stamp_container_outcome(logger_inst: Any, open_state: dict[str, Any]) -> No
         s for s in steps[first_idx + 1 :] if looped or _parent_of(s.step_path) == container_path
     ]
     container.outcome = retry_aware_rollup(eligible)
+    # A call whose time ran out has no verdict, also between two of its steps.
+    if open_state.get("timed_out"):
+        container.outcome = escalate_outcome(container.outcome, Outcome.ERRORED)
     # A call skipped by its own `skip:` keeps that reason (Y176 (1), Y218 (75)).
     if container.outcome == Outcome.SKIPPED and open_state.get("skip"):
         _keep_message(container, open_state["skip"])
@@ -5185,6 +5227,8 @@ _STEP_TEST: pytest.StashKey[str] = pytest.StashKey()
 # loop, a call step per row of its sweeps, a called sequence's own loop. Each with the row
 # of its sweeps the step runs in (equal rows are still separate iterations).
 _STEP_GROUPS: pytest.StashKey[list[_GroupRef]] = pytest.StashKey()
+# The name and limit of the run's own sequence, when it has a time limit.
+_SEQUENCE_LIMIT: pytest.StashKey[tuple[str, float] | None] = pytest.StashKey()
 # The index of each of the step's groups, in order: which iteration of every enclosing group.
 _STEP_INSTANCE: pytest.StashKey[tuple[int, ...]] = pytest.StashKey()
 # The step names the step ``requires:``, and how many of its groups the level of each shares.
@@ -5276,6 +5320,8 @@ class _Group:
         self.skip: str | None = None
         # The station roles the called sequence's ``reserve:`` keeps for each row of the call.
         self.reserve: tuple[str, ...] = ()
+        # The time each row of the call has (Y320).
+        self.limit: float | None = None
 
 
 @dataclass
@@ -5414,6 +5460,13 @@ class SequenceStepItem(pytest.Function):
     def clock_around_the_call(self) -> AbstractContextManager[None]:
         return self.step_clock()
 
+    def set_up_clock(self) -> AbstractContextManager[None]:
+        """What interrupts a ``TestCase``'s ``setUp``: a sequence's limit, not the step's own."""
+        signals = self.session.stash.get(STOP_SIGNALS_KEY, None)
+        return step_timeout(
+            None, _step_key(self), on_fire=signals.note_interrupted if signals else None
+        )
+
     def runtest(self) -> None:
         """Skip, with the reason, a step that was decided not to run; otherwise run the test."""
         reason = self.stash.get(_SKIP_REASON, None)
@@ -5450,15 +5503,18 @@ class StepPolicy(NamedTuple):
 
 
 def _policy_of(levels: tuple[StepLevel, ...], step: Any, profile: Any, sequence: Any) -> StepPolicy:
-    """A step's ``on_fail``, ``on_error`` and ``timeout_seconds``, in the order of
-    :func:`~testerkit.execution.sequence.cascade`. A cleanup step never stops anything, whatever
-    the sequence, the run or the profile say; only a test or an action step has a time limit."""
+    """A step's ``on_fail`` and ``on_error``, in the order of
+    :func:`~testerkit.execution.sequence.cascade`, and its own ``timeout_seconds``. A cleanup step
+    never stops anything, whatever the sequence, the run or the profile say; only a test or an
+    action step has a time limit."""
     on_fail = cascade("on_fail", step, profile, sequence, "continue")
     on_error = cascade("on_error", step, profile, sequence, "stop")
     if levels[-1].section == "cleanup":
         on_fail = on_error = "continue"
-    timeout = cascade("timeout_seconds", step, profile, sequence)
-    return StepPolicy(on_fail, on_error, timeout if isinstance(step, CODE_STEPS) else None)
+    # A step's time limit is its own (a profile's entry is laid over it); a sequence's limits
+    # the sequence, not its steps (Y320).
+    timeout = step.timeout_seconds if isinstance(step, CODE_STEPS) else None
+    return StepPolicy(on_fail, on_error, timeout)
 
 
 def _item_name(step_name: str, ident: dict[str, Any]) -> str:
@@ -6089,6 +6145,8 @@ class SequenceFile(pytest.File):
             # A param the sequence itself loops never held for the whole run: each pass records it.
             looped = {name for entry in sequence_loop(sequence, self.path) for name in entry.root}
             config.stash[_SEQUENCE_RESERVE] = _reserved_roles(sequence, profile_roles, self.path)
+            limit = cascade("timeout_seconds", None, profile, sequence)
+            config.stash[_SEQUENCE_LIMIT] = None if limit is None else (self.path.stem, limit)
             config.stash[SEQUENCE_PARAMS_KEY] = {
                 name: value for name, value in sequence.params.items() if name not in looped
             }
@@ -6477,6 +6535,12 @@ class SequenceFile(pytest.File):
             section=levels[-1].section if levels else None,
         )
         group.reserve = _reserved_roles(callee, role_maps, self.path)
+        # The value on the call comes before the called file's. A call under ``cleanup:`` is a
+        # cleanup step: only a value written on it limits it.
+        if any(level.section == "cleanup" for level in levels):
+            group.limit = call.timeout_seconds
+        else:
+            group.limit = cascade("timeout_seconds", call, None, callee)
         # The call's own ``requires:`` are among the caller's steps and gate everything inside.
         above = f"{parent_path}/" if parent_path else ""
         call_requires = [
@@ -7118,6 +7182,61 @@ class _SequenceNarrowing:
         )
 
 
+# One run of a sequence that has a clock: a call's group and the iteration of its row, ``None``
+# for the run's own sequence.
+_ClockKey = tuple[_Group, tuple[int, ...]] | None
+
+
+def _depth(item: pytest.Item, position: int | None) -> int:
+    """Where, in :func:`~testerkit.pytest_plugin.sequence_levels.levels_of`, the steps of the
+    call at group *position* of *item* sit; 0 for the run's own sequence."""
+    if position is None:
+        return 0
+    return 1 + sum(ref.group.kind == "call" for ref in item.stash[_STEP_GROUPS][:position])
+
+
+class _SequenceClocks:
+    """What a sequence's time limit needs around each step (Y320)."""
+
+    def __init__(self, gate: _SequenceStepGate) -> None:
+        self._gate = gate
+
+    @pytest.hookimpl(wrapper=True, tryfirst=True)
+    def pytest_runtest_protocol(self, item: pytest.Item, nextitem: pytest.Item | None) -> Any:
+        self._gate.before_item(item)
+        try:
+            return (yield)
+        finally:
+            interrupt_by(())
+
+    @pytest.hookimpl(wrapper=True, trylast=True)
+    def pytest_runtest_setup(self, item: pytest.Item) -> Any:
+        """Around an attempt's fixtures: a sequence's limit interrupts their setup as a stop
+        does, and a teardown never. The innermost wrapper, so that what other plugins set up
+        for the attempt is in place when a clock fires at once."""
+        signals = item.session.stash.get(STOP_SIGNALS_KEY, None)
+        try:
+            with step_timeout(
+                None,
+                _step_key(item),
+                on_fire=signals.note_interrupted if signals else None,
+                # Nothing fires before the run is open, or its record would be lost: the clock
+                # is armed as the fixture that opens it ends.
+                later=get_current_run_scope() is None,
+            ):
+                return (yield)
+        finally:
+            stop_step_timeout()
+
+    @pytest.hookimpl(wrapper=True)
+    def pytest_fixture_setup(self, fixturedef: Any) -> Any:
+        """Opening the run is never interrupted half way."""
+        if fixturedef.argname not in ("_run_scope", "_run_instruments"):
+            return (yield)
+        with suspended_step_timeout():
+            return (yield)
+
+
 class _SequenceStepGate:
     """Decides, before any fixture runs, that a step is skipped, and keeps what each step did.
 
@@ -7150,20 +7269,33 @@ class _SequenceStepGate:
         self._skipped = False
         # The recorded steps that errored, by identity, for the calls around them.
         self._errored: set[int] = set()
+        # The sequence clocks that have started (Y320): the run's own under ``None``, a call's
+        # under its group and the iteration of its row.
+        self._clocks: dict[_ClockKey, SequenceClock] = {}
+        # The clocks whose time is up: nothing more starts inside them but cleanup steps.
+        self._timed_out: set[_ClockKey] = set()
+        # Why each of them ended, for the exit code.
+        self._time_ups: list[str] = []
+        # The step in the protocol now, the attempt whose delay was waited for, and whether a
+        # limit ended that delay.
+        self._running: SequenceStepItem | None = None
+        self._waited = 0
+        self._cut_off = False
+        self._passing_over = False
+        reset_sequence_clocks()
 
     def _steps_of(self, name: str, scope: tuple[int, ...]) -> list[Any]:
         """The recorded steps a requirement *name* stands for, in the groups' iteration *scope*.
 
-        A step; or a call, which stands for every step it ran, in every row of its sweeps.
+        A step; or a call, which stands for every step it ran, in every row of its sweeps, and
+        for itself where its own time ran out.
         """
-        exact = self._ran.get((name, scope), [])
-        under = [
+        return [
             step
             for (key, instance), steps in self._ran.items()
-            if key.startswith(f"{name}/") and instance[: len(scope)] == scope
+            if (key == name or key.startswith(f"{name}/")) and instance[: len(scope)] == scope
             for step in steps
         ]
-        return [*exact, *under]
 
     def _outcome_of(self, name: str, scope: tuple[int, ...]) -> Outcome | None:
         """The rolled-up outcome of requirement *name* in *scope*: SKIPPED when config skipped."""
@@ -7208,17 +7340,231 @@ class _SequenceStepGate:
         item.stash[STEP_ROLE_ARGS_KEY] = []
         return True
 
+    def _timed(self, item: pytest.Item) -> list[tuple[_ClockKey, int | None, str, float]]:
+        """The sequences around *item* whose time limit covers it, the outermost first: the
+        clock's key, where the call stands (``None`` for the run's own sequence), the sequence's
+        name and the limit. A limit never covers a step under the ``cleanup:`` of its own
+        sequence, or of a sequence inside it."""
+        if not isinstance(item, SequenceStepItem):
+            return []
+        levels = levels_of(item)
+        instance = item.stash[_STEP_INSTANCE]
+        found: list[tuple[_ClockKey, int | None, str, float]] = []
+        own = item.config.stash.get(_SEQUENCE_LIMIT, None)
+        if own is not None:
+            found.append((None, None, *own))
+        for position, ref in enumerate(item.stash[_STEP_GROUPS]):
+            group = ref.group
+            if group.kind == "call" and group.limit is not None:
+                key = (group, instance[: position + 1])
+                found.append((key, position, group.target, group.limit))
+        return [
+            entry
+            for entry in found
+            if not any(level.section == "cleanup" for level in levels[_depth(item, entry[1]) :])
+        ]
+
+    def before_item(self, item: pytest.Item) -> None:
+        """Before *item* sets anything up: end a sequence whose time ran out since the step
+        before, start the clocks of the sequences that begin with it, and say which may
+        interrupt it."""
+        interrupt_by(())
+        cleanup = self.cleanup
+        if (
+            not isinstance(item, SequenceStepItem)
+            or _CONFIG_SKIP in item.stash
+            or _SKIP_REASON in item.stash
+            or (cleanup is not None and cleanup.passes_over(item))
+        ):
+            return
+        timed = self._timed(item)
+        for key, position, _name, _limit in timed:
+            clock = self._clocks.get(key)
+            if clock is not None and clock.expired():
+                self._time_up(item, key, position, clock)
+                return
+        for key, _position, name, limit in timed:
+            if key not in self._clocks:
+                self._clocks[key] = SequenceClock(name, limit)
+        interrupt_by(self._clocks[key] for key, *_ in timed)
+
+    def after_item(self, item: SequenceStepItem) -> bool:
+        """End every sequence whose limit interrupted *item*, or ended its retry delay. True
+        when one did."""
+        interrupt_by(())
+        ended = False
+        for key, position, _name, _limit in self._timed(item):
+            clock = self._clocks.get(key)
+            if clock is not None and clock.fired and key not in self._timed_out:
+                self._time_up(item, key, position, clock)
+                ended = True
+        return ended
+
+    def _end_out_of_time(self, item: SequenceStepItem, nextitem: pytest.Item | None) -> None:
+        """End every sequence whose time ran out in *item* without interrupting anything (in a
+        teardown, say): also when nothing of it is left to start."""
+        # A stopping run starts nothing more but cleanup steps, so only theirs can run out.
+        cleanup = self.cleanup
+        if cleanup is not None and cleanup.stopping and not cleanup.exempt(item):
+            return
+        for key, position, _name, _limit in self._timed(item):
+            clock = self._clocks.get(key)
+            if clock is None or key in self._timed_out or not clock.expired():
+                continue
+            # A call a `stop` inside has ended already is not running any more.
+            if position is not None and self._stopped_call(item, position):
+                continue
+            self._time_up(item, key, position, clock, nextitem=nextitem, interrupted=False)
+
+    def _stopped_call(self, item: SequenceStepItem, position: int) -> bool:
+        group = item.stash[_STEP_GROUPS][position].group
+        return (group, item.stash[_STEP_INSTANCE][:position]) in self.ended
+
+    def _time_up(
+        self,
+        item: SequenceStepItem,
+        key: _ClockKey,
+        position: int | None,
+        clock: SequenceClock,
+        *,
+        nextitem: pytest.Item | None = None,
+        interrupted: bool = True,
+    ) -> None:
+        """The time of a sequence around *item* is up: nothing more of it runs but its cleanup
+        steps, and its call step (the run, for the run's own) is errored.
+
+        A call inside it around *item* is errored too when it did not finish: *item* or what
+        comes before it was cut off (*interrupted*), or *nextitem* is still in it."""
+        self._timed_out.add(key)
+        self._time_ups.append(clock.message)
+        scope = get_current_run_scope()
+        stack: list[dict[str, Any]] = getattr(scope, _OPEN_CLASS_ATTR, None) or []
+        wanted = _containers_for(item)
+        instance = item.stash[_STEP_INSTANCE]
+        for at, ref in enumerate(item.stash[_STEP_GROUPS]):
+            if ref.group.kind != "call" or (position is not None and at < position):
+                continue
+            row = instance[: at + 1]
+            if at != position and not (interrupted or _in_call_row(nextitem, ref.group, at, row)):
+                continue
+            # A call that has not started (its row is not open) has no outcome.
+            if scope is None or at >= len(stack) or not _same_container(stack[at], wanted[at]):
+                continue
+            self._timed_out.add((ref.group, row))
+            stack[at]["timed_out"] = True
+            self._say_why_call_ended(at, clock.message)
+            self._call_errored(item, at, scope.test_run.steps[stack[at]["first_step_index"]])
+        if position is None:
+            if scope is not None:
+                scope.record_run_message(clock.message)
+                scope.record_external_outcome(Outcome.ERRORED)
+            request_stop(item.session, clock.message, fail=True)
+
+    def _call_errored(self, item: SequenceStepItem, position: int, call: Any) -> None:
+        """Tell a call's own error where a step's error is told: what `requires:` and the calls
+        around it read, and the setup rule."""
+        ref = item.stash[_STEP_GROUPS][position]
+        call.outcome = escalate_outcome(call.outcome, Outcome.ERRORED)
+        self._errored.add(id(call))
+        self._ran.setdefault(
+            (ref.group.path, item.stash[_STEP_INSTANCE][: position + 1]), []
+        ).append(call)
+        if self.cleanup is not None:
+            depth = _depth(item, position)
+            self.cleanup.note_failure(item, "errored", depth=depth)
+            # A call under `cleanup:` that runs out may leave something switched on, also where
+            # no step of it was interrupted.
+            around = levels_of(item)[:depth]
+            if any(level.section == "cleanup" for level in around):
+                self.cleanup.note_broken("/".join(level.name for level in around), "errored")
+
+    def pytest_sessionfinish(self, session: pytest.Session) -> None:
+        """A run in which a sequence ran out of time never ends as a pass."""
+        passes = (pytest.ExitCode.OK, pytest.ExitCode.NO_TESTS_COLLECTED)
+        if self._time_ups and session.exitstatus in passes:
+            session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+    @pytest.hookimpl(tryfirst=True, specname="pytest_runtest_logreport")
+    def pytest_runtest_before_told(self, report: pytest.TestReport) -> None:
+        """Before the terminal and the JUnit file read a report. Where a sequence's time runs
+        out in the delay before the next attempt, the delay is waited here: the attempt just
+        made is then told as the failure it is saved as, not as one to be tried again. The
+        attempt that is passed over after it is not told as a skip."""
+        item = self._running
+        if item is None or item.nodeid != report.nodeid:
+            return
+        if self._cut_off:
+            if report.skipped:
+                self._passing_over = True
+                report.outcome, report.longrepr = "passed", None
+            elif self._passing_over and report.when == "teardown" and report.passed:
+                # The JUnit file would take it for one more run of the step, one that passed.
+                report.when = "setup"
+        elif report.outcome == "rerun":
+            delay = _delay_before_retry(item)
+            clocks = (self._clocks.get(key) for key, *_ in self._timed(item))
+            if any(c is not None and c.left() <= delay for c in clocks):
+                self._wait_before_retry(item, report)
+
+    @pytest.hookimpl(trylast=True, specname="pytest_runtest_logreport")
+    def pytest_runtest_between_attempts(self, report: pytest.TestReport) -> None:
+        """An attempt that will be tried again is reported: wait the delay before the next one."""
+        item = self._running
+        if report.outcome == "rerun" and item is not None and item.nodeid == report.nodeid:
+            self._wait_before_retry(item, report)
+
+    def _wait_before_retry(self, item: SequenceStepItem, report: pytest.TestReport) -> None:
+        """Wait the delay before the next attempt of *item*. A stop ends the wait, and so does
+        a sequence's time limit; the next attempt is then passed over as a step that does not
+        start, and every fixture comes down as usual."""
+        attempt = getattr(item, "execution_count", 1)
+        if attempt == self._waited:
+            return  # a second report of the same attempt
+        self._waited = attempt
+        until = time.monotonic() + _delay_before_retry(item)
+        while True:
+            if self.cleanup is not None and self.cleanup.ends_wait(item):
+                return
+            clocks = [self._clocks.get(key) for key, *_ in self._timed(item)]
+            out = next((c for c in clocks if c is not None and c.expired()), None)
+            if out is not None:
+                self._end_retries(item, out)
+                _tell_as_failed(report, out.message)
+                return
+            left = until - time.monotonic()
+            if left <= 0:
+                return
+            time.sleep(min(left, 0.05))
+
+    def _end_retries(self, item: SequenceStepItem, clock: SequenceClock) -> None:
+        """A sequence's time ran out between two attempts of *item*: the attempt made is
+        errored, and no more follow."""
+        clock.fired = True
+        self._cut_off = True
+        scope = get_current_run_scope()
+        step = _find_step_for_item(scope, item) if scope is not None else None
+        if scope is not None and step is not None:
+            step.message = clock.message
+            _escalate_step_and_run(scope, step, Outcome.ERRORED)
+            scope.amend_ended_step(step, clean_only=False)
+        self.after_item(item)
+
     def in_ended_call(self, item: pytest.Item) -> bool:
-        """Whether *item* is a step of a call that a ``stop`` inside has ended."""
+        """Whether *item* is a step of a call that a ``stop`` inside, or its time limit, has
+        ended."""
         if not isinstance(item, SequenceStepItem):
             return False
         instance = item.stash[_STEP_INSTANCE]
         for position, ref in enumerate(item.stash[_STEP_GROUPS]):
+            if (ref.group, instance[: position + 1]) in self._timed_out:
+                depth = _depth(item, position)
+                if not any(level.section == "cleanup" for level in levels_of(item)[depth:]):
+                    return True
             stopper = self.ended.get((ref.group, instance[:position]))
             # Nothing more of an ended call runs, not even the stopping step's other vectors
             # (Y214); its cleanup steps still do.
             if stopper is not None:
-                depth = 1 + sum(r.group.kind == "call" for r in item.stash[_STEP_GROUPS][:position])
+                depth = _depth(item, position)
                 if not any(level.section == "cleanup" for level in levels_of(item)[depth:]):
                     return True
         return False
@@ -7284,7 +7630,7 @@ class _SequenceStepGate:
             # counts under ``on_fail``. A step recorded PASSED holds no failure, whatever its
             # measurements missed (an ``xfail``). What is recorded for the call does not change.
             finals = final_attempts(self._steps_of(group.path, row))
-            errored = any(id(s) in self._errored for s in finals)
+            errored = (group, row) in self._timed_out or any(id(s) in self._errored for s in finals)
             failed = any(
                 s.outcome == Outcome.FAILED
                 or (s.outcome == Outcome.ERRORED and id(s) not in self._errored)
@@ -7319,8 +7665,11 @@ class _SequenceStepGate:
         self, item: pytest.Item, nextitem: pytest.Item | None
     ) -> Iterator[None]:
         self._current_failure = None
-        self._phase_error = self._skipped = False
+        self._phase_error = self._skipped = self._cut_off = self._passing_over = False
+        self._running = item if isinstance(item, SequenceStepItem) else None
+        self._waited = 0
         outcome = yield
+        self._running = None
         if not isinstance(item, SequenceStepItem):
             return
         # ``pytest.exit`` or a Ctrl-C left the protocol: that ends the run with its own reason.
@@ -7337,11 +7686,16 @@ class _SequenceStepGate:
                 failure = _FAILURE_OF.get(step.outcome, failure)
             elif not self._skipped and step.outcome == Outcome.ERRORED:
                 failure = "errored"
+        # The last attempt was reported as one to be tried again, and none followed.
+        if self._cut_off:
+            failure, reported = "errored", True
         # A step that failed and also errored (or the other way round) did both.
         failed = failure == "failed" or (reported and step is not None and _also_failed(step))
         errored = failure is not None and (failure == "errored" or self._phase_error)
         if step is not None and errored:
             self._errored.add(id(step))
+        # A sequence whose time is up ends whatever the step's own settings say.
+        timed_out = self.after_item(item) or self._cut_off
         if failure is not None and self.cleanup is not None:
             self.cleanup.note_failure(item, failure)
         if _CONFIG_SKIP in item.stash or _XFAIL_NOT_RUN in item.stash:
@@ -7355,6 +7709,7 @@ class _SequenceStepGate:
             failure is not None
             and not leaving
             and not (failure == "errored" and in_setup)
+            and not timed_out
             and self._stopped is None
             and _SKIP_REASON not in item.stash
         ):
@@ -7370,6 +7725,8 @@ class _SequenceStepGate:
             ran = self._ran.setdefault((_step_key(item), item.stash[_STEP_INSTANCE]), [])
             if not any(step is seen for seen in ran):
                 ran.append(step)
+        if self._stopped is None and not leaving:
+            self._end_out_of_time(item, nextitem)
         if self._stopped is None and not leaving:
             self._stop_failed_calls(item, nextitem)
         if self._stopped is not None:
@@ -7465,3 +7822,5 @@ def _install_sequence(config: pytest.Config, path: Path, why: str) -> None:
     gate.cleanup = cleanup
     config.pluginmanager.register(_SequenceStepTeardown(), "testerkit-sequence-setup-errors")
     config.pluginmanager.register(cleanup, CLEANUP_PLUGIN)
+    # Registered last, so it is the outermost: before anything says whether a step starts.
+    config.pluginmanager.register(_SequenceClocks(gate), "testerkit-sequence-clocks")
