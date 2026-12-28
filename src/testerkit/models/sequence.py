@@ -558,6 +558,13 @@ class CallStep(Clearable, _SequenceKey, _Name):
     params: dict[str, Any] = Field(
         default_factory=dict, description="Values for the params of the called sequence, by name."
     )
+    timeout_seconds: TimeoutSeconds = Field(
+        default=None,
+        description=(
+            "Seconds that one run of the called sequence may take, in place of the value at the "
+            "top of its file; `null` removes that one."
+        ),
+    )
     sweeps: list[SequenceSweepEntry] = Field(
         default_factory=list,
         description=(
@@ -601,18 +608,6 @@ class CallStep(Clearable, _SequenceKey, _Name):
     def _check_raw(cls, data: Any) -> Any:
         reject_propagate(data)
         reject_timeout_key(data)
-        if isinstance(data, dict) and "timeout_seconds" in data:
-            raise ConfigError(
-                field="timeout_seconds",
-                problem=(
-                    "a call step cannot set `timeout_seconds:`; it would read as a limit on the "
-                    "whole called sequence"
-                ),
-                fix=(
-                    "set `timeout_seconds:` on the steps inside the called sequence, or at "
-                    "the top of it"
-                ),
-            )
         if isinstance(data, dict):
             for key in _CALL_REMOVED_KEYS:
                 if key in data:
@@ -1002,8 +997,8 @@ class SequenceConfig(Clearable):
     timeout_seconds: TimeoutSeconds = Field(
         default=None,
         description=(
-            "Seconds that each step may take before it is stopped, where a step doesn't "
-            "say otherwise."
+            "Seconds that the whole sequence may take, from its first setup step to the end of "
+            "its last step; cleanup steps are never cut off by it."
         ),
     )
     setup: list[Step] = Field(

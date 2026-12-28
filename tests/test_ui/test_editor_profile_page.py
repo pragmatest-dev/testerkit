@@ -74,7 +74,7 @@ async def test_a_new_profile_is_made_and_filled_on_the_page(page) -> None:  # no
         assert _profile(ws, "new_profile") == {"sequence": "seq", "test_phase": "development"}
         _type(user, "Description", "second line")
         assert _profile(ws, "new_profile")["description"] == "second line"
-        _type(user, "Step timeout, s", "12")
+        _type(user, "Timeout for the whole sequence, s", "12")
         assert _profile(ws, "new_profile")["timeout_seconds"] == 12
 
 

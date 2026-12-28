@@ -157,7 +157,9 @@ _LAYER_FIELDS = (*_ENTRY_FIELDS, "params", "auto_answers", "marks", "roles")
 
 
 def cascade(key: str, step: Any, profile: Any, sequence: Any, default: Any = None) -> Any:
-    """The setting *key* (``on_fail``, ``on_error``, ``timeout_seconds``) in force for *step*.
+    """The setting *key* (``on_fail``, ``on_error``) in force for *step*, and the order of a
+    sequence's ``timeout_seconds``: the value on the call (*step*; ``None`` for the run's own
+    sequence), else the profile's (the run's own only), else the one at the top of the sequence.
 
     The one place that says the order: the step's own value (a profile's entry for the step is
     already laid over it), else the profile's top level, else the sequence's own default, else

@@ -108,12 +108,17 @@ step fails (a missed limit or a failed `assert`), `on_error: stop` (the default)
 the step errors (any other exception, an empty reading, a timeout), so a crashing step stops a
 sequence unless it says `on_error: continue`; `{output: prompt_step}` in `params:` hands an operator's answer to a test.
 A prompt waits until answered; `timeout_seconds` inside `prompt:` caps the wait only when you set it.
-`timeout_seconds: N` on a `test:` or `action:` step (or at the top of a sequence or profile) ends
+`timeout_seconds` limits what it is written on. At the top of a sequence it is the time for the
+whole sequence, setup and all sweeps and retries included (never cleanup); on a call step, for one
+pass of the called sequence (before the callee's own top value); at the top of a profile it replaces
+the run sequence's. It is no default for the steps. When it runs out the running step is ERRORED
+naming the sequence, the rest never runs, and the call step (or the run) is ERRORED.
+`timeout_seconds: N` on a `test:` or `action:` step ends
 a step whose body runs longer than N seconds (not its fixtures, instrument wait or prompts): the
 step is ERRORED, with a message naming the step and the limit, and `on_error` decides. The test is
 interrupted once: its `finally:` blocks run to their end with no second limit, so cleanup that must
-have a limit belongs in a `cleanup:` step with its own `timeout_seconds`. A call step
-and a prompt step refuse it, and `marks: [{timeout: N}]` is refused.
+have a limit belongs in a `cleanup:` step with its own `timeout_seconds`. A prompt step
+refuses it on the step (it has one inside `prompt:`), and `marks: [{timeout: N}]` is refused.
 `pytest --sequence <id> --use-auto-answers` runs prompt steps without an operator, using
 each prompt's `auto_answer:`, in `development` only. Pages: `sequences/control-the-flow`,
 `sequences/called-sequences`, `tests/automatic-answers`.

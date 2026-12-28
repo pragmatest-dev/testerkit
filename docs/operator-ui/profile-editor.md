@@ -34,7 +34,7 @@ Select **Whole run**, the first line. **Profile** has:
 |---|---|
 | **Phase** | The [test phase](../reference/project-file.md) of the run. **chosen at the run** leaves it to the command line. |
 | **Description** | What the profile is for. |
-| **Step timeout, s** | The timeout of each step that states none of its own. |
+| **Timeout for the whole sequence, s** | The [time limit of the whole sequence](../sequences/timeouts.md#sequence-limit), in place of the sequence's. |
 | **Stations** | The stations the profile runs on. With none, any station. |
 | **Fixture** | The fixture of the run. |
 | **Mock instruments** | Whether the run uses mocks. |

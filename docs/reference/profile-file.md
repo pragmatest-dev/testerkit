@@ -39,7 +39,7 @@ See [Profiles](../profiles/profiles.md).
 | <a id="stations"></a>`stations` | list of text |  |  | Stations that the profile may run on, by file name; a run on another one doesn't start. |
 | <a id="steps"></a>`steps` | map of name to [step overrides](#step-overrides) | `{}` |  | Settings that the profile changes, by the name of the step. |
 | <a id="test_phase"></a>`test_phase` | text |  |  | Phase that the run belongs to when no option names one, such as `production`. |
-| <a id="timeout_seconds"></a>`timeout_seconds` | number |  |  | Seconds that each step may take before it is stopped, where a step doesn't say otherwise. |
+| <a id="timeout_seconds"></a>`timeout_seconds` | number |  |  | Seconds that the whole sequence of the run may take, in place of the value at the top of the sequence. |
 | <a id="use_auto_answers"></a>`use_auto_answers` | true or false |  |  | `true` gives the auto answers, so nothing is asked. |
 
 ## Step overrides

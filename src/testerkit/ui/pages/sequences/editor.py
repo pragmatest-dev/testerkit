@@ -931,14 +931,13 @@ class SequenceEditorPage(CompareView):
             whole = int(number) if number is not None and number.is_integer() else number
             self.apply(lambda e: e.set(name, "timeout_seconds", whole))
 
-        inherited = None if name is None else self.sequence.all.get("timeout_seconds")
-        field = number_field(
-            "Timeout, s per vector",
-            value(),
-            typed,
-            self.frame.note.refused,
-            placeholder=f"{inherited} (default)" if inherited else "none",
-        )
+        if name is None:
+            label = "Timeout for the whole sequence, s"
+        elif self.sequence.rows[name].kind == "call":
+            label = "Timeout, s per pass"
+        else:
+            label = "Timeout, s per vector"
+        field = number_field(label, value(), typed, self.frame.note.refused, placeholder="none")
         self.on_panel(lambda: field.set_value(value()))
         self._was(name, "timeout_seconds")
 
@@ -1002,6 +1001,9 @@ class SequenceEditorPage(CompareView):
                             small=True,
                         )
                     self._was(name, "connections")
+        if row.kind == "call":
+            with el("div", "tk-wasat"):
+                self._timeout(name)
         with el("div", "tk-row2"):
             with el("div", "tk-wasat"):
                 self._text("Skip reason", name, "skip", "not skipped")
@@ -1269,7 +1271,7 @@ class SequenceEditorPage(CompareView):
         self._settings_of(None)
         with el("div", "tk-row2"):
             self._choice("Retry", None, "retry")
-            self._timeout(None)
+        self._timeout(None)
         roles = [str(r) for r in found.get("roles") or []]
         picker(
             "Instrument roles",

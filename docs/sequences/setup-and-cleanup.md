@@ -103,7 +103,7 @@ The same goes for these cases, in which cleanup is skipped too:
 - a test calls `pytest.exit()`, or pytest's option `--stepwise` ends the run
 - the step is [skipped](skips.md), by `skip` in the sequence or a profile, or by a skip in its code
 
-Cleanup has no time limit of its own, because one would cut off a slow ramp-down. **[`timeout_seconds` at the top of a sequence](timeouts.md#time-limit) does cut off cleanup steps.**
+Cleanup has no time limit unless a cleanup step states its own, because a limit could cut off a slow ramp-down. [The limit of a sequence](timeouts.md#sequence-limit) never cuts off a cleanup step.
 
 ## Fixtures or lists
 

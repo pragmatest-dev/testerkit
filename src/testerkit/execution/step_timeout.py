@@ -1,4 +1,10 @@
-"""The clock on one attempt of one step's body (``timeout_seconds``, Y218 (192)).
+"""The clocks of ``timeout_seconds``: one on an attempt of a step's body (Y218 (192)), and one on a
+sequence (Y320).
+
+A sequence's clock (:class:`SequenceClock`) is a deadline: sweeps, retries, delays and fixtures
+count, a wait for a person or for an instrument does not, and a debugger turns it off. The plugin
+says which of them may interrupt the step that runs (:func:`interrupt_by`). The step's clock arms
+for whichever ends first and ends in :class:`SequenceTimeout` when that is a sequence's.
 
 TesterKit enforces it itself. On POSIX in the main thread a signal timer interrupts the body
 (``time.sleep`` and blocking reads included); elsewhere (Windows, a worker thread) a timer
@@ -39,7 +45,7 @@ import signal
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from types import TracebackType
 from typing import Any
@@ -48,8 +54,13 @@ from testerkit.execution.lifeline import takes_stops
 from testerkit.signals import STOP_SIGNALS
 
 __all__ = [
+    "SequenceClock",
+    "SequenceTimeout",
     "through_subtest",
     "StepTimeout",
+    "interrupt_by",
+    "reset_sequence_clocks",
+    "suspended_step_timeout",
     "drop_step_timeout",
     "held_step_timeout",
     "paused_step_timeout",
@@ -78,6 +89,47 @@ def through_subtest(subtest: AbstractContextManager[Any]) -> Iterator[None]:
         raise ended
 
 
+class SequenceTimeout(StepTimeout):
+    """A sequence ran past its ``timeout_seconds``; raised in the step that was running."""
+
+
+class SequenceClock:
+    """The time one run of a sequence has, from when this is made."""
+
+    def __init__(self, name: str, limit: float) -> None:
+        self.message = f"sequence {name!r} ran past its limit of {limit:g} s (`timeout_seconds`)"
+        self.deadline = time.monotonic() + limit
+        # It interrupted a step.
+        self.fired = False
+        # A test stopped at a ``breakpoint()``: no limit from there on.
+        self.off = False
+        _clocks.append(self)
+
+    def left(self) -> float:
+        return self.deadline - time.monotonic()
+
+    def expired(self) -> bool:
+        """Whether its time is up, which a debugger turns off (Y254)."""
+        return not self.off and self.left() <= 0 and not _being_debugged()
+
+
+# Every sequence clock of this run, and those that may interrupt what runs now.
+_clocks: list[SequenceClock] = []
+_in_force: tuple[SequenceClock, ...] = ()
+
+
+def reset_sequence_clocks() -> None:
+    global _in_force
+    _clocks.clear()
+    _in_force = ()
+
+
+def interrupt_by(clocks: Iterable[SequenceClock]) -> None:
+    """The sequence clocks around the step that runs now (none: nothing interrupts it)."""
+    global _in_force
+    _in_force = tuple(clocks)
+
+
 def _message(name: str, limit: float) -> str:
     return f"step {name!r} ran past its limit of {limit:g} s (`timeout_seconds`)"
 
@@ -97,12 +149,17 @@ def _being_debugged() -> bool:
 class _Clock:
     """One running clock: arms a timer, reads what is left, stops it."""
 
-    def __init__(self, name: str, limit: float, on_fire: Callable[[], None] | None) -> None:
+    def __init__(self, name: str, limit: float | None, on_fire: Callable[[], None] | None) -> None:
         # Called as the clock fires, possibly in a signal handler: it may only set a flag.
         self._on_fire = on_fire
         self.name = name
         self.limit = limit
-        self.message = _message(name, limit)
+        # The message of whichever clock fires.
+        self._own_message = "" if limit is None else _message(name, limit)
+        self.message = self._own_message
+        self._sequences = _in_force
+        # The sequence clock the timer is armed for, when it ends before the step's own.
+        self._armed_for: SequenceClock | None = None
         # It fired during the body (the step ends in the timeout, whatever the body does next).
         self.fired = False
         # It fired for the value being run: not armed again until a new value restarts it.
@@ -127,15 +184,43 @@ class _Clock:
         self._saved: tuple[object, tuple[float, float], float] | None = None
         # The Stop handlers (SIGINT, SIGTERM) in place before the clock wrapped them.
         self._stop_handlers: dict[int, tuple[Any, Any]] = {}
+
         # The exception the thread clock raises: the same one, with the message built in. Its
         # creation is its landing: from then on there is nothing left to take back.
-        self._exception: type[StepTimeout] = type(
-            "StepTimeout", (StepTimeout,), {"__init__": lambda this, *_args: self._landed(this)}
-        )
+        def landing(kind: type[StepTimeout]) -> type[StepTimeout]:
+            return type(
+                kind.__name__, (kind,), {"__init__": lambda this, *_args: self._landed(this)}
+            )
+
+        self._exceptions = {kind: landing(kind) for kind in (StepTimeout, SequenceTimeout)}
 
     def _landed(self, exc: StepTimeout) -> None:
         self._posted = False
         StepTimeout.__init__(exc, self.message)
+
+    def _kind(self) -> type[StepTimeout]:
+        return StepTimeout if self.message == self._own_message else SequenceTimeout
+
+    def error(self) -> StepTimeout:
+        return self._kind()(self.message)
+
+    def _target(self, seconds: float) -> float:
+        """What to arm the timer for: *seconds* of the step's own, or less when a sequence's
+        time ends first. Infinite: nothing to arm."""
+        self._armed_for = None
+        for clock in self._sequences:
+            if not clock.off and clock.left() < seconds:
+                seconds, self._armed_for = clock.left(), clock
+        return max(seconds, 1e-6)
+
+    def _fire(self) -> None:
+        self.fired = True
+        self._spent = True
+        if self._armed_for is not None:
+            self._armed_for.fired = True
+            self.message = self._armed_for.message
+        else:
+            self.message = self._own_message
 
     # --- arming ---
 
@@ -146,7 +231,10 @@ class _Clock:
         if self._main:
             self._wrap_stop_signals()
         self.active = True
-        self._arm(self.limit)
+        self._arm(self._full())
+
+    def _full(self) -> float:
+        return float("inf") if self.limit is None else self.limit
 
     def _wrap_stop_signals(self) -> None:
         """A Stop or Ctrl-C goes to whoever handled it; the clock ends only if that interrupts."""
@@ -194,7 +282,8 @@ class _Clock:
             elif self._spent:
                 return
             self._deadline = time.monotonic() + seconds
-            signal.setitimer(signal.ITIMER_REAL, seconds)
+            target = self._target(seconds)
+            signal.setitimer(signal.ITIMER_REAL, 0 if target == float("inf") else target)
         else:
             self._start_timer(seconds, fresh)
 
@@ -209,7 +298,11 @@ class _Clock:
             self._deadline = time.monotonic() + seconds
             if self._timer is not None:
                 self._timer.cancel()
-            self._timer = threading.Timer(seconds, self._on_timer)
+                self._timer = None
+            target = self._target(seconds)
+            if target == float("inf"):
+                return
+            self._timer = threading.Timer(target, self._on_timer)
             self._timer.daemon = True
             self._timer.start()
 
@@ -230,12 +323,12 @@ class _Clock:
     def resume(self, left: float) -> None:
         """Carry on with *left* seconds (a prompt ended); never once it has fired."""
         if self.active:
-            self._arm(left if left > 0 else self.limit)
+            self._arm(left if left > 0 else self._full())
 
     def restart(self) -> None:
         """A new sweep value: a full limit again, even if the one before ran out."""
-        if self.active:
-            self._arm(self.limit, fresh=True)
+        if self.active and not any(clock.fired for clock in self._sequences):
+            self._arm(self._full(), fresh=True)
 
     def stop(self) -> None:
         """End the clock and give back what was there before (an alarm, a handler)."""
@@ -291,7 +384,7 @@ class _Clock:
         if due and self.active:
             if not self._noted:
                 self._note_fired()
-            raise StepTimeout(self.message)
+            raise self.error()
 
     # --- firing ---
 
@@ -304,13 +397,12 @@ class _Clock:
         signal.setitimer(signal.ITIMER_REAL, 0)
         if _being_debugged():
             return
-        self.fired = True
-        self._spent = True
+        self._fire()
         if self.holds:
             self._due = True
             return
         self._note_fired()
-        raise StepTimeout(self.message)
+        raise self.error()
 
     def _note_fired(self) -> None:
         if self._on_fire is not None:
@@ -323,15 +415,14 @@ class _Clock:
                 return
             if _being_debugged():
                 return
-            self.fired = True
-            self._spent = True
+            self._fire()
             if self.holds:
                 self._due = True
                 return
             self._posted = True
             self._note_fired()
             ctypes.pythonapi.PyThreadState_SetAsyncExc(
-                ctypes.c_ulong(self._thread.ident), ctypes.py_object(self._exception)
+                ctypes.c_ulong(self._thread.ident), ctypes.py_object(self._exceptions[self._kind()])
             )
 
 
@@ -351,7 +442,8 @@ class step_timeout:  # noqa: N801  (a context manager used like a function)
     def __init__(
         self, limit: float | None, name: str, *, on_fire: Callable[[], None] | None = None
     ) -> None:
-        self._clock = _Clock(name, limit, on_fire) if limit is not None else None
+        timed = limit is not None or bool(_in_force)
+        self._clock = _Clock(name, limit, on_fire) if timed else None
         self._outer: _Clock | None = None
 
     def __enter__(self) -> None:
@@ -389,7 +481,7 @@ class step_timeout:  # noqa: N801  (a context manager used like a function)
         _current = self._outer
         if exc is None:
             if clock.fired:
-                raise StepTimeout(clock.message)
+                raise clock.error()
             return False
         if isinstance(exc, StepTimeout) and not exc.args:
             exc.args = (clock.message,)
@@ -417,7 +509,10 @@ def stop_step_timeout() -> None:
 
 
 def drop_step_timeout() -> None:
-    """No limit for the value being run: its test stopped at a ``breakpoint()``."""
+    """No limit for the value being run: its test stopped at a ``breakpoint()``. Nor for the
+    sequences around it."""
+    for clock in _clocks:
+        clock.off = True
     if _current is not None:
         _current.pause()
 
@@ -443,9 +538,9 @@ def held_step_timeout() -> Iterator[Callable[[], bool] | None]:
 
 
 @contextmanager
-def paused_step_timeout() -> Iterator[None]:
-    """Stop the running clock while a person is being waited for; it carries on with the time it
-    had left. An exception leaves it stopped: the step is ending anyway."""
+def suspended_step_timeout() -> Iterator[None]:
+    """Nothing interrupts the block, and the step's own clock stands still; a sequence's time
+    goes on. An exception leaves the clock stopped: the step is ending anyway."""
     clock = _current
     if clock is None or not clock.active:
         yield
@@ -453,3 +548,16 @@ def paused_step_timeout() -> Iterator[None]:
     left = clock.pause()
     yield
     clock.resume(left)
+
+
+@contextmanager
+def paused_step_timeout() -> Iterator[None]:
+    """Stop every clock while a person or an instrument is being waited for; each carries on
+    with the time it had left."""
+    began = time.monotonic()
+    with suspended_step_timeout():
+        try:
+            yield
+        finally:
+            for clock in _clocks:
+                clock.deadline += time.monotonic() - began

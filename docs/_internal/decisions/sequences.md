@@ -77,8 +77,7 @@ an error. Waiting for a person or an instrument does not count.
 sequence, setup included; on a step that calls a sequence, each pass of the called one. The value on the
 call comes before the one in the called file, and a profile's before the sequence's. When the time is up, the running step is errored, the rest does not start, and cleanup runs without this
 limit (Y238). There is no default for all steps. *Why (owner):* a limit on a sequence reads as "this
-sequence will timeout after", and "Steps are so very distinct". Completes Y218 (192). *Not built yet: #262.*
-
+sequence will timeout after", and "Steps are so very distinct". Completes Y218 (192).
 ## Running part of a sequence
 
 **Y137, Y219 – Test paths, `-k` and `-m` narrow the sequence;** they never turn it off or change its

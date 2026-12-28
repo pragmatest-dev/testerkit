@@ -60,8 +60,8 @@ A prompt with no text, a choice prompt with no choices, and a judged prompt with
 
 | Picked | What you set |
 |---|---|
-| A step | Needs (earlier steps only), on fail, on error, retry, timeout per vector, connections, skip reason, description. A step offers only what its kind takes. |
-| Whole sequence | Name, description, on fail, on error, retry and timeout for every step that doesn't set its own, instrument roles, and the roles reserved for the whole sequence. |
+| A step | Needs (earlier steps only), on fail, on error, retry, timeout (per vector, or per pass on a step that calls a sequence), connections, skip reason, description. A step offers only what its kind takes. |
+| Whole sequence | Name, description, on fail, on error and retry for every step that doesn't set its own, the [timeout of the whole sequence](../sequences/timeouts.md#sequence-limit), instrument roles, and the roles reserved for the whole sequence. |
 
 Choosing **default** takes the setting out of the file and names the value then in force. Connections come from the project's fixtures, and roles from its stations. Where a marker of the test gives a step a delay or condition of retry, a number chosen under **Retry** keeps them (unless [the page can't read the marker](#a-marker-the-page-cant-read)), and removing every connection writes `connections: []` over the marker's. What the file states and the panel has no field for is listed under **Also in the file**. A text under **Skip reason** skips the step and records the text.
 

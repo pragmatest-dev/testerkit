@@ -129,6 +129,10 @@ From 0.8.0, a step that names a method of a `unittest.TestCase` runs it [as pyte
 - `setUp`, `tearDown` and `setUpClass` run, so code in them that switches equipment now switches it.
 - A step can end differently: an error in `setUp` is `errored`, and `@unittest.skip` is `skipped`.
 
+## Time limits
+
+`timeout_seconds` is new in 0.8.0, so no file from 0.7.0 changes its meaning. It [limits what it is written on](../sequences/timeouts.md#time-limit): at the top of a sequence or profile it is the time for the whole sequence, not for each step.
+
 ## STDF files
 
 From 0.8.0, [STDF files](../reference/export-formats.md#stdf) have other test numbers, bins and flags. Set up again the programs that read the files. Don't put old and new files into one analysis: the same test has two numbers there, and bin 1 means two different things.
