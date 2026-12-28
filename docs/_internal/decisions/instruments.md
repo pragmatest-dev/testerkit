@@ -153,7 +153,8 @@ the only one the fixture has for its channel; where the channel can't be told, T
 **A route closed by hand,** with `routes` or the switch's driver, is never opened by TesterKit; if a call would need
 that, it is an error naming both pins. There is no separate mode for a test that takes either. Two more
 errors: a reading on an instrument wired only through routes while none applies, and a value saved for a
-pin whose route was never closed for a call (the value is kept). Routes open after the test's own cleanup.
+pin whose route was never closed for a call, checked at each save (the value is kept; a value of another
+instrument names its own with `connection=`, Y295). Routes open after the test's own cleanup.
 *Why (owner):* one single rule, after an audit of the scenarios; and "otherwise you're writing to a specific
 topology". Accepted: with the supply already on, the switch closes under voltage; where the order matters,
 use `routes`. Replaces Y319 and Y321, which were never built. *Not built yet: #271.*
