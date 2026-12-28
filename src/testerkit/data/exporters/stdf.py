@@ -15,6 +15,7 @@ equipment identity records beyond the MIR NODE_NAM field.
 from __future__ import annotations
 
 import calendar
+import json
 import math
 import warnings
 from collections.abc import Callable
@@ -26,7 +27,7 @@ from Semi_ATE.STDF import FAR, MIR, MRR, PCR, PIR, PRR, PTR  # pyright: ignore[r
 from Semi_ATE.STDF.STDR import STDFError  # pyright: ignore[reportMissingImports]
 
 from testerkit.data._atomic import atomic_output
-from testerkit.data._json_safe import json_safe, keeps_value, value_key
+from testerkit.data._json_safe import json_safe, value_key
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import (
     MeasurementRecorded,
@@ -414,20 +415,21 @@ class StdfSubscriber(EventSubscriber):
                     self._warn_no_value(m, f"swept input {name}")
                 continue
             # A live event can hold the object itself: take it as a saved event holds it.
-            if not keeps_value(value):
-                if isinstance(value, (bytes, bytearray)):
-                    value = value.decode(errors="replace")
-                else:
-                    value = to_jsonable_python(value, fallback=repr)
-            value = json_safe(value)
+            if isinstance(value, (bytes, bytearray)):
+                value = value.decode(errors="replace")
+            value = to_jsonable_python(value, fallback=json_safe)
             if name not in listed or value_key(value) in listed[name]:
                 counted[name] = value
             elif (*step, name) not in self._warned_values:
                 self._warned_values.add((*step, name))
+                if name in fixtures:
+                    why = "isn't a number, text, true or false"
+                else:
+                    why = "is or holds something other than a number, text, true, false or None"
                 warnings.warn(
-                    f"{m.step_path}/{m.measurement_name}: the value of {name} isn't a "
-                    "number, text, true or false, so the STDF test number doesn't count "
-                    f"it; readings that differ only in {name} share one number",
+                    f"{m.step_path}/{m.measurement_name}: the value of {name} {why}, "
+                    "so the STDF test number doesn't count it; "
+                    f"readings that differ only in {name} share one number",
                     stacklevel=2,
                 )
         return counted
@@ -452,7 +454,8 @@ class StdfSubscriber(EventSubscriber):
                 number = stdf_test_number(m.step_path, m.measurement_name, pin, values)
             except ValueError as exc:
                 raise ValueError(f"no test number for {text}: {exc}; export as csv") from exc
-            identity = (m.step_path, m.measurement_name, pin, values)
+            # As text: 1 and 1.0 are equal in Python and have one number, and are two values.
+            identity = (m.step_path, m.measurement_name, pin, json.dumps(values, sort_keys=True))
             label = text if pin is None else f"{text} at pin {pin}"
             first, first_label = named.setdefault(number, (identity, label))
             if first != identity:

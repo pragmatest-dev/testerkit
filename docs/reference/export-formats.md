@@ -123,11 +123,11 @@ Attempt, test site, instrument, channel, position, test file, unit, limits, code
 
 The formula is meant to stay the same in later versions, and a change would be in the [upgrade guide](../deployment/upgrades.md). It is the first 32 bits, big-endian and unsigned, of the SHA-256 of the [canonical JSON](https://www.rfc-editor.org/rfc/rfc8785) of `[step path, reading, pin, {name: value}]`, the names and values those of the sweep, of a pytest fixture's `params` and of `pytest_generate_tests`, with `null` for no pin. For example, `["rail","v_rail",null,{"vin":5}]` gives 3477078289.
 
-When two different readings get the same number, the export warns and names both. It writes the file and moves no number. A value of the sweep, of a pytest fixture's `params` or of `pytest_generate_tests` that is NaN or infinite has no canonical JSON, so the export stops with an error: export the run as CSV. A reading that a test takes before or after its own loop over a sweep has no value of that sweep: its number doesn't count it. When a run holds no value of any other swept input for a reading, as for a reading in a harness's vector inside a swept test, the export warns and the number doesn't count that input.
+When two different readings get the same number, the export warns and names both. Numbers that are equal count as one value, such as `1` and `1.0`, or `0.0` and `-0.0`: their readings get one number, with this warning. It writes the file and moves no number. A value of the sweep, of a pytest fixture's `params` or of `pytest_generate_tests` that is NaN or infinite has no canonical JSON, so the export stops with an error: export the run as CSV. A reading that a test takes before or after its own loop over a sweep has no value of that sweep: its number doesn't count it. When a run holds no value of any other swept input for a reading, as for a reading in a harness's vector inside a swept test, the export warns and the number doesn't count that input.
 
 #### Characters
 
-STDF text is ASCII. In every text of the file, such as the serial number, the lot number or `TEST_TXT`, a character outside ASCII is written as its code: `SN-µ1` becomes `SN-<U+00B5>1`. A `<` that begins `<U+` in your own text is written as `<U+003C>`, so two texts never become one. In the unit of a reading, the usual ASCII spelling is used instead:
+STDF text is ASCII. In every text of the file, such as the serial number, the lot number or `TEST_TXT`, a character outside ASCII is written as its code: `SN-µ1` becomes `SN-<U+00B5>1`. A `<` that begins `<U+` in your own text is written as `<U+003C>`, so a text of your own is never read as a code. In the unit of a reading, the usual ASCII spelling is used instead:
 
 | In the unit | Written as | Such as |
 |---|---|---|
@@ -136,7 +136,7 @@ STDF text is ASCII. In every text of the file, such as the serial number, the lo
 | `°` | `deg` | `°C` as `degC`, `°F` as `degF` |
 | `℃`, `℉` | `degC`, `degF` | |
 
-A text holds at most 255 characters. A longer one is cut off, never inside a code. When a text is written differently or cut, the export warns once. It names the serial number, the lot number, the part number and at most ten other texts, and counts the rest. The [test number](#test-number) is calculated from the text as it was. Spaces, tabs and line ends at the start and end of a text are written as codes too: `A1 ` becomes `A1<U+0020>`. Around the unit of a reading they are removed instead. Control characters inside a text are written as they are.
+A text holds at most 255 characters. A longer one is cut off, never inside a code, so two texts that differ only after that become one. When a text is written differently or cut, the export warns once. It names the serial number, the lot number, the part number and at most ten other texts, and counts the rest. The [test number](#test-number) is calculated from the text as it was. Spaces, tabs and line ends at the start and end of a text are written as codes too: `A1 ` becomes `A1<U+0020>`. Around the unit of a reading they are removed instead. Control characters inside a text are written as they are.
 
 ### Report fields
 

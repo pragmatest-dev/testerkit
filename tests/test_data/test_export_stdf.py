@@ -1006,6 +1006,13 @@ def _not_counted(name: str) -> str:
     )
 
 
+def _not_counted_sweep(name: str) -> str:
+    return _not_counted(name).replace(
+        "isn't a number, text, true or false",
+        "is or holds something other than a number, text, true, false or None",
+    )
+
+
 def test_an_object_is_left_out_and_warns_once(tmp_path: Path):
     run = _Run()
     run.step("rail", stdf_values={"psu": [5], "dut": []})
@@ -1264,7 +1271,7 @@ def test_a_mixed_sweep_keeps_the_numbers_of_its_values(tmp_path: Path):
         run.reading("rail", "v_rail", conditions={"vin": vin}, vector=index)
     with pytest.warns(UserWarning) as caught:
         ptrs = _ptrs(run.write(tmp_path))
-    assert [str(w.message) for w in caught] == [f"rail/v_rail: {_not_counted('vin')}"]
+    assert [str(w.message) for w in caught] == [f"rail/v_rail: {_not_counted_sweep('vin')}"]
     assert [p.text for p in ptrs] == ["rail/v_rail vin=5", "rail/v_rail"]
     assert ptrs[0].number == 3477078289
 
@@ -1273,7 +1280,7 @@ def test_a_reading_of_a_swept_class_leaves_an_object_out(tmp_path: Path):
     run = _Run()
     run.step("TestA/test_a", outer={"dut": ["<Dut 1>"], "vin": [5]}, stdf_values={"dut": []})
     run.reading("TestA", "v", enclosing={"dut": "<Dut 1>", "vin": 5}, outer=0)
-    with pytest.warns(UserWarning, match="the value of dut isn't"):
+    with pytest.warns(UserWarning, match="the value of dut is or holds"):
         [ptr] = _ptrs(run.write(tmp_path))
     assert ptr.text == "TestA/v vin=5"
 
@@ -1333,7 +1340,7 @@ def test_objects_in_the_sweeps_of_a_real_run(pytester: pytest.Pytester, tmp_path
     assert live == saved
     assert sorted({p.text.replace("/v_rail", "") for p in saved}) == OBJECTS_TEXTS
     assert sorted(warned) == sorted(
-        f"{step}/v_rail: {_not_counted(name)}"
+        f"{step}/v_rail: {_not_counted_sweep(name)}"
         for step, name in [
             ("test_marks", "dut"),
             ("test_step", "dut"),
@@ -1359,7 +1366,7 @@ def test_objects_in_the_sweeps_of_a_sequence_step(pytester: pytest.Pytester, tmp
     )
     _, saved, warned = _stdf_of_a_run(pytester, tmp_path, "--sequence=s")
     assert sorted({p.text for p in saved}) == ["marks/v_rail dut=5 vin=1", "marks/v_rail vin=1"]
-    assert warned == [f"marks/v_rail: {_not_counted('dut')}"]
+    assert warned == [f"marks/v_rail: {_not_counted_sweep('dut')}"]
 
 
 # ── Characters outside ASCII ─────────────────────────────────────────
@@ -1746,7 +1753,7 @@ def test_bytes_beside_the_text_they_are_listed_as_do_not_get_its_number(
     pytester.makepyfile(test_bytes=BYTES_PROJECT)
     live, saved, warned = _stdf_of_a_run(pytester, tmp_path)
     assert live == saved
-    assert warned == [f"test_bytes/v_rail: {_not_counted('v')}"]
+    assert warned == [f"test_bytes/v_rail: {_not_counted_sweep('v')}"]
     none = stdf_test_number("test_bytes", "v_rail", None, {})
     assert [p.number for p in saved] == [none, _number("test_bytes", "<bytes:2>")]
 
@@ -1793,3 +1800,57 @@ def test_one_part_count_record_for_all_sites_before_mrr(outcome: str, good: int,
     missing = 2**32 - 1
     counts = "HEAD_NUM PART_CNT RTST_CNT ABRT_CNT GOOD_CNT FUNC_CNT".split()
     assert [pcr.get_value(n) for n in counts] == [255, 1, missing, missing, good, missing]
+
+
+# ── Equal numbers, and values that are saved as other values ─────────
+
+
+EQUAL_PROJECT = """
+import pytest
+
+
+@pytest.mark.parametrize("v", [1, 1.0, 0, 0.0, -0.0, [1], [1.0]])
+def test_equal(v, verify):
+    verify("v_rail", 3.3, limit={"low": 3.0, "high": 3.6})
+"""
+
+
+def test_equal_numbers_share_a_number_and_warn(pytester: pytest.Pytester, tmp_path: Path):
+    pytester.makeini(INI)
+    pytester.makepyfile(test_equal=EQUAL_PROJECT)
+    live, saved, warned = _stdf_of_a_run(pytester, tmp_path)
+    assert live == saved
+    expected = [_number("test_equal", v) for v in (1, 1, 0, 0, 0, [1], [1])]
+    assert [p.number for p in saved] == expected
+    # 1.0; 0.0 and -0.0; [1.0]
+    assert [w.startswith("STDF test number") for w in warned] == [True] * 4
+
+
+STR_ENUM_PROJECT = """
+from enum import Enum
+
+import pytest
+
+
+class SE(str, Enum):
+    A = "a"
+
+
+@pytest.mark.parametrize("v", [SE.A])
+def test_step(v, verify):
+    verify("v_rail", 3.3, limit={"low": 3.0, "high": 3.6})
+
+
+@pytest.mark.parametrize("v", [SE.A])
+def test_loop(vectors, verify):
+    for _ in vectors:
+        verify("v_rail", 3.3, limit={"low": 3.0, "high": 3.6})
+"""
+
+
+def test_a_str_enum_is_written_as_it_is_saved(pytester: pytest.Pytester, tmp_path: Path):
+    pytester.makeini(INI)
+    pytester.makepyfile(test_str_enum=STR_ENUM_PROJECT)
+    live, saved, _ = _stdf_of_a_run(pytester, tmp_path)
+    assert live == saved
+    assert [p.text for p in saved] == ["test_step/v_rail v=a", "test_loop/v_rail v=a"]
