@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -32,6 +32,7 @@ from testerkit.config_errors import ConfigWarning, show_config_warning, warn
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import WarningRaised
 from testerkit.execution._state import push_current_step, reset_current_step
+from testerkit.execution.site_runner import SiteRunner
 from testerkit.mcp.tools import runs_tool
 from testerkit.pytest_plugin import saved_warnings
 from testerkit.pytest_plugin.saved_warnings import RunWarnings, capturing
@@ -213,18 +214,96 @@ def test_a_test_that_takes_a_warning_keeps_it_from_the_run(monkeypatch) -> None:
     assert _saved(body) == [("shown", None, None)]
 
 
-def test_the_sites_get_no_more_than_an_environment_variable_holds() -> None:
+def _handed_over(before: list[str], after: list[str]) -> tuple[list[str], list[WarningRaised]]:
+    """What the sites are handed, and what the parent saves in the session, of the warnings it
+    gives *before* the sites start and *after*."""
+    events: list[WarningRaised] = []
     run_warnings = RunWarnings()
-    for n in range(40):
-        run_warnings.note(f"{n} " + "x" * 1000)
-    run_warnings.note("short")
-    config = cast(
-        pytest.Config, SimpleNamespace(stash={saved_warnings.RUN_WARNINGS_KEY: run_warnings})
-    )
-    handed = saved_warnings.env_for_sites(config)[saved_warnings.PARENT_WARNINGS_ENV]
+    for text in before:
+        run_warnings.note(text)
+    stash = {saved_warnings.RUN_WARNINGS_KEY: run_warnings}
+    config = cast(pytest.Config, SimpleNamespace(stash=stash))
+    log = SimpleNamespace(event_log=None, emit=events.append)
+    env = saved_warnings.hand_to_sites(config, log, uuid4())
+    for text in after:
+        run_warnings.note(text)
+    run_warnings.close()
+    handed = env.get(saved_warnings.PARENT_WARNINGS_ENV, "[]")
     assert len(handed) <= 30_000
-    texts = json.loads(handed)
-    assert texts[0].startswith("0 ") and texts[-1] == "short" and len(texts) < 41
+    return json.loads(handed), events
+
+
+def test_the_parents_later_warnings_are_saved_without_a_run() -> None:
+    handed, events = _handed_over(["early", "twice"], ["late", "twice", "late"])
+    assert handed == ["early", "twice"]
+    assert [(e.message, e.run_id, e.step_path) for e in events] == [
+        ("late", None, None),
+        ("twice", None, None),
+    ]
+
+
+def test_what_does_not_fit_in_an_environment_variable_is_saved_in_the_session() -> None:
+    before = [f"{n} " + "x" * 1000 for n in range(40)]
+    handed, events = _handed_over([*before, "short"], [])
+    assert handed[0].startswith("0 ") and handed[-1] == "short"
+    assert [e.message for e in events] == [t for t in before if t not in handed]
+    assert events
+
+
+_TWO_SITES = {
+    "instruments/acme_m1.yaml": "manufacturer: Acme\nmodel: M1\ntype: dmm\n",
+    "stations/bench.yaml": (
+        "instruments:\n  dmm:\n    definition: acme_m1\n    driver: drivers.Dmm\n"
+        "    resource_name: R1\n"
+    ),
+    "fixtures/two.yaml": (
+        "stations: [bench]\n"
+        "connections:\n  vout: {instrument_role: dmm, instrument_channel: '1'}\n"
+        "sites:\n  - name: left\n  - name: right\n"
+    ),
+}
+
+
+def test_the_parent_saves_what_it_warns_of_after_the_sites_started(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The parent of two sites, with the sites themselves left out: they are processes."""
+    handed: list[str] = []
+
+    def no_sites(self: SiteRunner, child_cmd: list[str], env: dict[str, str], **kwargs: Any):
+        handed.extend(json.loads(env[saved_warnings.PARENT_WARNINGS_ENV]))
+        warn("after the sites started")
+        return {}
+
+    monkeypatch.setattr(SiteRunner, "run", no_sites)
+    pytester.makeini(INI)
+    (pytester.path / "testerkit.yaml").write_text("name: demo\n")
+    (pytester.path / "drivers.py").write_text(_CLOSE_FAILS)
+    for name, text in _TWO_SITES.items():
+        (pytester.path / name).parent.mkdir(exist_ok=True)
+        (pytester.path / name).write_text(text)
+    pytester.makeconftest(
+        "from testerkit.config_errors import warn\nwarn('before the sites started')\n"
+    )
+    (pytester.path / "test_x.py").write_text("def test_x(dmm):\n    pass\n")
+    session_id = str(uuid4())
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("_TESTERKIT_SESSION_ID", session_id)
+        run_pytest(pytester, "--station=bench", "--fixture=two", "--uut-serials=a,b")
+    events = EventStore.get_shared().events(
+        session_id=UUID(session_id), event_type="warning.raised"
+    )
+    saved = [e["message"] for e in events]
+    assert "before the sites started" in handed
+    assert "before the sites started" not in saved
+    assert "after the sites started" in saved
+    # The shared instrument is disconnected after the sites have ended.
+    assert [t for t in saved if "cleanup" in t and "the cable is out" in t], saved
+    assert not any(e.get("run_id") for e in events)
+    shown = CliRunner().invoke(
+        main, ["events", "--session-id", session_id, "--event-type", "warning.raised"]
+    )
+    assert shown.output.count("warning.raised") == len(saved)
 
 
 def _events(session_id: str) -> list[tuple[str, str | None]]:

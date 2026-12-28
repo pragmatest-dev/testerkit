@@ -574,7 +574,10 @@ class RunMaterialized(EventBase):
 
 
 class WarningRaised(EventBase):
-    """A warning of TesterKit during a run. The same text is saved once per step."""
+    """A warning of TesterKit, in a run or, after several sites have started, in their session.
+
+    The same text is saved once per step. With several sites, a warning that the starting
+    process gives after it has started them has no run."""
 
     event_type: Literal["warning.raised"] = "warning.raised"
     message: str = Field(description="Text of the warning.")

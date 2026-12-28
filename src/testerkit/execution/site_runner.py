@@ -1026,6 +1026,9 @@ def _run_subprocess_mode(
     from testerkit.data.events import SessionStarted
     from testerkit.execution.session_scope import open_session
 
+    # Lazy: importing the plugin package imports this module (a cycle at module level).
+    from testerkit.pytest_plugin import saved_warnings
+
     server = None
     shared_drivers: dict[str, Any] = {}
     shared_lock = threading.Lock()
@@ -1152,7 +1155,6 @@ def _run_subprocess_mode(
         from testerkit.execution._state import set_active_site_runner
 
         # Lazy: importing the plugin package imports this module (a cycle at module level).
-        from testerkit.pytest_plugin import saved_warnings
         from testerkit.pytest_plugin.stop_signals import STOP_SIGNALS_KEY
 
         signals = session.stash.get(STOP_SIGNALS_KEY, None)
@@ -1204,7 +1206,9 @@ def _run_subprocess_mode(
                 with console:
                     results = runner.run(
                         child_cmd,
-                        env=saved_warnings.env_for_sites(session.config),
+                        env=saved_warnings.hand_to_sites(
+                            session.config, scope.event_log, session_id
+                        ),
                         on_output=None if console.board else _stream_output,
                         on_chars=console.on_chars,
                         event_store=scope.event_store,
@@ -1219,17 +1223,22 @@ def _run_subprocess_mode(
 
         _report_site_results(session, results)
     finally:
-        scope.emit_ended()  # also for a stopped run: its own SessionEnded, before the log closes
-        scope.close_stores()  # closes log + (owned) EventStore client connection; daemon untouched
+        try:
+            if server is not None:
+                server.stop(force=True)
+                # The roles the server connected on demand are its own; they go once its
+                # clients have.
+                with shared_lock:
+                    shared_drivers.update(server.take_lazy_drivers())
 
-        if server is not None:
-            server.stop(force=True)
-            # The roles the server connected on demand are its own; they go once its clients have.
-            with shared_lock:
-                shared_drivers.update(server.take_lazy_drivers())
-
-        for role in list(shared_drivers):
-            _disconnect_shared(role)
+            for role in list(shared_drivers):
+                _disconnect_shared(role)
+        finally:
+            # The session ends last: a warning from a disconnect is still saved in it, and
+            # nothing can be written to a session that has ended.
+            saved_warnings.run_warnings_of(session.config).close()
+            scope.emit_ended()  # also for a stopped run: its own SessionEnded, before log close
+            scope.close_stores()  # closes log + (owned) EventStore client; daemon untouched
 
 
 def orchestrator_session_id(session: pytest.Session) -> UUID:

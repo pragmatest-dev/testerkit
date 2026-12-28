@@ -163,7 +163,7 @@ Only in runs from before 0.8.0.
 
 ### `warning.raised`
 
-A warning of TesterKit during a run.
+A warning of TesterKit, in a run or, after several sites have started, in their session.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|

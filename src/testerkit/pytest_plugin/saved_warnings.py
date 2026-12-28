@@ -8,6 +8,9 @@ place, and what it takes is not shown and not saved.
 A warning of a test item belongs to the item's step. A fixture's setup warns before that step
 opens and its teardown after it has closed, so what is raised outside it is held until the item
 is over, and is then given the step, or none when the item got no record.
+
+The parent process of several sites has no run. What it warned of before the sites start is
+handed to each site; what it warns of afterwards is saved in the session, without a run.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ import threading
 import warnings
 from collections.abc import Generator, Iterator
 from typing import Any, TextIO
+from uuid import UUID
 
 import pytest
 
@@ -133,19 +137,45 @@ class RunWarnings:
         if self._writer is not None or run_scope.event_log is None:
             return
         self._run_scope = run_scope
+        self._start_writer(run_scope.event_log, run_scope.session_id, run_scope.test_run.id)
+
+    def hand_over(self, event_log: Any, session_id: UUID) -> list[str]:
+        """The sites of this process are about to start: the texts for each of them to save in
+        its run, as many as fit in one environment variable. The others, and each warning from
+        now on, are saved in the session, without a run."""
+        with self._lock:
+            handed: list[str] = []
+            left_over: list[str] = []
+            for text in self.texts:
+                fits = len(json.dumps([*handed, text])) <= _PARENT_WARNINGS_CHARS
+                (handed if fits else left_over).append(text)
+            while not self._queue.empty():
+                self._queue.get()
+            self._seen.clear()  # one that comes again is saved once in the session too
+            self.texts = []
+        for text in left_over:
+            self._keep(text, _NO_STEP)
+        if self._writer is None:
+            self._start_writer(event_log, session_id, None)
+        return handed
+
+    def _start_writer(self, event_log: Any, session_id: UUID, run_id: UUID | None) -> None:
         self._writer = threading.Thread(
-            target=self._write, args=(run_scope,), name="testerkit-warnings", daemon=True
+            target=self._write,
+            args=(event_log, session_id, run_id),
+            name="testerkit-warnings",
+            daemon=True,
         )
         self._writer.start()
 
-    def _write(self, run_scope: Any) -> None:
+    def _write(self, event_log: Any, session_id: UUID, run_id: UUID | None) -> None:
         while (item := self._queue.get()) is not None:
             text, path, index = item
             try:
-                run_scope.event_log.emit(
+                event_log.emit(
                     WarningRaised(
-                        session_id=run_scope.session_id,
-                        run_id=run_scope.test_run.id,
+                        session_id=session_id,
+                        run_id=run_id,
                         message=text,
                         step_path=path,
                         step_index=index,
@@ -155,7 +185,8 @@ class RunWarnings:
                 logger.debug("A warning was not saved: %s", text, exc_info=True)
 
     def close(self) -> None:
-        """Write what is left, before the run ends. Later warnings are not part of it."""
+        """Write what is left, before the run or the session ends. Later warnings are not
+        saved."""
         self.end_item()
         self._closed = True
         if self._writer is not None:
@@ -262,19 +293,10 @@ def run_warnings_of(config: pytest.Config) -> RunWarnings:
     return config.stash[RUN_WARNINGS_KEY]
 
 
-def env_for_sites(config: pytest.Config) -> dict[str, str]:
-    """What hands the parent's warnings so far to the site processes: as many as fit in one
-    environment variable."""
-    texts = run_warnings_of(config).texts
-    handed: list[str] = []
-    for text in texts:
-        if len(json.dumps([*handed, text])) <= _PARENT_WARNINGS_CHARS:
-            handed.append(text)
-    if len(handed) < len(texts):
-        logger.warning(
-            "%d warnings of this process are too long to hand to the sites and are not saved",
-            len(texts) - len(handed),
-        )
+def hand_to_sites(config: pytest.Config, event_log: Any, session_id: UUID) -> dict[str, str]:
+    """What hands the parent's warnings so far to the site processes. From here on, the
+    parent's warnings are saved in the session."""
+    handed = run_warnings_of(config).hand_over(event_log, session_id)
     return {PARENT_WARNINGS_ENV: json.dumps(handed)} if handed else {}
 
 

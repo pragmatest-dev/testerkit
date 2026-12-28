@@ -57,7 +57,7 @@ Each warning that TesterKit gives in a `pytest` run, such as an instrument past 
 - The same text is saved once for a step, whatever the number of its vectors or attempts.
 - A warning that `filterwarnings` or `-W` filters out is neither shown nor saved. The same holds for one that a test takes itself with `pytest.warns`.
 - Warnings of other libraries, and those your code raises itself, are not saved.
-- A warning from before the run began, such as one about a file that was read, is saved when the run starts. With several sites, each site's run also has the warnings the starting process gave before it started the sites.
+- A warning from before the run began, such as one about a file that was read, is saved when the run starts. With several sites, each site's run also has the warnings the starting process gave before it started the sites; one it gives later, or one too long to hand to the sites, is saved once in the session, without a run, and shows on the [Events screen](../operator-ui/events.md) and in `testerkit events`.
 - A warning changes no outcome.
 
 The [run page](../operator-ui/run-page.md) and the [Live run](../operator-ui/live.md) screen show the number of warnings. `testerkit show`, the [reports](../analysis/reports.md), the HTTP API and the agent tool `testerkit_runs` list their texts with their steps.
