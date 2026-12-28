@@ -50,8 +50,10 @@ The samples of a channel are not events. `channel.started` is recorded once for 
 
 ## Warnings
 
-Each warning that TesterKit gives in a `pytest` run, such as an instrument past its calibration date or a limit that no measurement used, is saved as a `warning.raised` event. It has the text in `message` and, when a step was running, the step in `step_path` and `step_index`. A warning from before the first step, or from the setup or teardown of a fixture, can have no step.
+Each warning that TesterKit gives in a `pytest` run, such as an instrument past its calibration date or a limit that no measurement used, is saved as a `warning.raised` event. It has the text in `message` and the step in `step_path` and `step_index`.
 
+- A warning of a test belongs to the test's step, also when it comes from the setup or teardown of a fixture. A fixture that serves a whole class or file warns in the step of the first test for its setup, and of the last for its teardown.
+- A warning has no step when its test got no step record, or when it comes from outside the tests, such as while files are read or when the instruments are disconnected after the last test.
 - The same text is saved once for a step, whatever the number of its vectors or attempts.
 - A warning that `filterwarnings` or `-W` filters out is neither shown nor saved. The same holds for one that a test takes itself with `pytest.warns`.
 - Warnings of other libraries, and those your code raises itself, are not saved.

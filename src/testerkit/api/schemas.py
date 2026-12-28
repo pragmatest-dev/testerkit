@@ -18,6 +18,7 @@ Each layer is sourced independently so measurement-less runs
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
@@ -28,6 +29,8 @@ from pydantic import BaseModel, Field, PrivateAttr
 
 from testerkit.data._json_numbers import SPELLED, Number
 from testerkit.data.event_store import EventStore
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from testerkit.analysis.steps_query import StepNode, StepRow
@@ -51,12 +54,17 @@ class RunWarning(BaseModel):
 
 
 def load_run_warnings(run_id: str, *, data_dir: Path | str | None = None) -> list[RunWarning]:
-    """The warnings of the run, oldest first; none when its events are no longer kept."""
-    store = EventStore(_data_dir=Path(data_dir) if data_dir else None)
+    """The warnings of the run, oldest first; none when its events are no longer kept or
+    cannot be read."""
     try:
-        events = store.events(run_id=UUID(run_id), event_type="warning.raised")
-    finally:
-        store.close()
+        store = EventStore(_data_dir=Path(data_dir) if data_dir else None)
+        try:
+            events = store.events(run_id=UUID(run_id), event_type="warning.raised")
+        finally:
+            store.close()
+    except Exception:  # noqa: BLE001 — the run is shown without them
+        logger.warning("The warnings of run %s could not be read", run_id, exc_info=True)
+        return []
     return [RunWarning.model_validate(event) for event in events]
 
 

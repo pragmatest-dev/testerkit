@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from testerkit.analysis.steps_query import StepsQuery
-from testerkit.api.schemas import instruments_from_records, load_run_view
+from testerkit.api.schemas import RunWarning, instruments_from_records, load_run_view
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.measurement_text import (
@@ -79,7 +79,7 @@ class ReportData:
     # its vectors that never ran.
     step_notes: list[dict[str, str]] = field(default_factory=list)
     # TesterKit's warnings during the run, each with the step it belongs to.
-    warnings: list[dict[str, Any]] = field(default_factory=list)
+    warnings: list[RunWarning] = field(default_factory=list)
 
     # Summary stats
     total_measurements: int = 0
@@ -184,7 +184,7 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
         measurements=measurements,
         instruments=instruments,
         step_notes=step_notes,
-        warnings=[w.model_dump(mode="json") for w in run_view.warnings],
+        warnings=run_view.warnings,
         total_measurements=total,
         passed_measurements=passed,
         failed_measurements=failed,
@@ -449,7 +449,7 @@ def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
         # localized above to the report's zone.
         "measurements": measurements,
         "instruments": data.instruments,
-        "warnings": data.warnings,
+        "warnings": [w.model_dump(mode="json") for w in data.warnings],
     }
     # NaN and infinity are not JSON: written as their words, as HTTP and MCP send them.
     output.write_text(json.dumps(spell_non_finite(obj), indent=2, default=str) + "\n")

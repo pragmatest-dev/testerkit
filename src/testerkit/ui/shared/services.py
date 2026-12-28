@@ -3,6 +3,7 @@
 NO direct YAML parsing or Path I/O here — all persistence goes through testerkit.store.
 """
 
+import logging
 import os
 from collections import Counter
 from collections.abc import Collection, Sequence
@@ -102,6 +103,8 @@ from testerkit.store import (
 from testerkit.store import (
     resolve_catalog_ref as store_resolve_catalog_ref,
 )
+
+logger = logging.getLogger(__name__)
 
 # -----------------------------------------------------------------------------
 # Part Services
@@ -1542,12 +1545,16 @@ def get_run_events(run_ids: list[str], session_id: str, limit: int) -> list[dict
 
 def get_run_warnings(run_ids: list[str]) -> list[dict[str, Any]]:
     """The ``warning.raised`` events of the runs, oldest first of each."""
-    store = EventStore.get_shared(resolve_data_dir())
-    return [
-        event
-        for run_id in run_ids
-        for event in store.events(run_id=UUID(run_id), event_type="warning.raised")
-    ]
+    try:
+        store = EventStore.get_shared(resolve_data_dir())
+        return [
+            event
+            for run_id in run_ids
+            for event in store.events(run_id=UUID(run_id), event_type="warning.raised")
+        ]
+    except Exception:  # noqa: BLE001 — the page is shown without them
+        logger.warning("The warnings of runs %s could not be read", run_ids, exc_info=True)
+        return []
 
 
 def warnings_text(count: int) -> str:

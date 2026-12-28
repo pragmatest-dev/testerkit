@@ -39,7 +39,7 @@ occurred_at               event_type        session_id                          
 
 The table has only the main fields. `--json` prints them all, such as a measurement's name and value.
 
-A filter for an event type that doesn't exist is an error that names the closest one, not an empty list. This is so in the command, the agent tool, the HTTP API, the UI and Python. The types are in the [Events reference](../reference/event-types.md).
+A filter for an event type that doesn't exist is an error that names the closest one, not an empty list. This is so in the command, the agent tool, the HTTP API, the UI and Python. For a type that was removed in 0.8.0, the error says what to use, or that nothing ever wrote it. In the UI, the error stands in place of the table. The types are in the [Events reference](../reference/event-types.md).
 
 ## Agent tool
 

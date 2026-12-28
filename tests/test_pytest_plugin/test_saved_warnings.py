@@ -11,17 +11,38 @@ import threading
 import warnings
 from collections.abc import Iterator
 from contextlib import contextmanager
+from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
-from uuid import uuid4
+from typing import cast
+from uuid import UUID, uuid4
+
+import pytest
+from click.testing import CliRunner
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 import testerkit
+from testerkit.analysis.runs_query import RunsQuery
+from testerkit.api import schemas
+from testerkit.api.app import create_api_router
+from testerkit.api.schemas import RunWarning
+from testerkit.cli import main
 from testerkit.config_errors import ConfigWarning, show_config_warning, warn
+from testerkit.data.event_store import EventStore
 from testerkit.data.events import WarningRaised
 from testerkit.execution._state import push_current_step, reset_current_step
+from testerkit.mcp.tools import runs_tool
+from testerkit.pytest_plugin import saved_warnings
 from testerkit.pytest_plugin.saved_warnings import RunWarnings, capturing
 from testerkit.reports.core import ReportData, generate_report
 from testerkit.ui.pages.events.list import event_rows
+from testerkit.ui.shared.services import get_run_warnings, warnings_text
+from tests.polling import wait_until
+from tests.test_execution.inner_run import INI, run_pytest
+from tests.test_execution.test_sequence_run import write_project
+
+pytest_plugins = ["pytester"]
 
 
 def _run_scope(emit) -> SimpleNamespace:
@@ -123,12 +144,265 @@ def test_every_warning_of_testerkit_goes_through_one_function() -> None:
     assert elsewhere == []
 
 
+class _Structure(HTMLParser):
+    """The headings and classed blocks of a page, in order, and what each heading is inside."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.marks: list[str] = []
+        self.inside: dict[str, list[str]] = {}
+        self._open: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "div" and dict(attrs).get("class") == "summary-bar":
+            self.marks.append("summary")
+        if tag not in ("meta", "br", "img", "input", "link", "hr"):
+            self._open.append(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        assert self._open and self._open[-1] == tag, f"</{tag}> closes {self._open[-1:]}"
+        self._open.pop()
+
+    def handle_data(self, data: str) -> None:
+        if self._open and self._open[-1] == "h2":
+            self.marks.append(data.strip())
+            self.inside[data.strip()] = self._open[:-1]
+
+
 def test_reports_and_the_events_table_show_the_text_with_its_step(tmp_path: Path) -> None:
-    saved = [{"message": "dmm: calibration past due", "step_path": "test_rail", "step_index": 0}]
-    data = ReportData(run_id="abc", warnings=saved)
+    saved = RunWarning(message="dmm: calibration past due", step_path="test_rail", step_index=0)
+    data = ReportData(run_id="abc", warnings=[saved])
     report = generate_report(data, tmp_path / "r.json", fmt="json")
-    assert json.loads(report.read_text())["warnings"] == saved
+    assert json.loads(report.read_text())["warnings"] == [saved.model_dump()]
     html = generate_report(data, tmp_path / "r.html", fmt="html").read_text()
-    assert "<h2>Warnings</h2>" in html and "dmm: calibration past due" in html
-    event = {"event_type": "warning.raised", **saved[0]}
+    assert "dmm: calibration past due" in html
+    page = _Structure()
+    page.feed(html)
+    assert page.marks[: page.marks.index("Measurements") + 1] == [
+        "summary",
+        "Warnings",
+        "Measurements",
+    ]
+    assert page.inside["Warnings"] == page.inside["Measurements"]
+    event = {"event_type": "warning.raised", **saved.model_dump()}
     assert event_rows([event])[0]["summary"] == "test_rail: dmm: calibration past due"
+
+
+def test_warnings_that_cannot_be_read_leave_the_run_view_whole(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unreachable(**kwargs: object) -> None:
+        raise OSError("no events service")
+
+    monkeypatch.setattr(schemas, "EventStore", unreachable)
+    assert schemas.load_run_warnings(str(uuid4())) == []
+
+
+def test_a_test_that_takes_a_warning_keeps_it_from_the_run(monkeypatch) -> None:
+    """With a warnings list for each context, ``showwarning`` still sees what a test takes."""
+    logs = [object()]
+    monkeypatch.setattr(saved_warnings, "_warnings_log", lambda: logs[-1])
+
+    def body(start) -> None:
+        start()
+        warn("shown")
+        logs.append(object())  # as ``pytest.warns`` does
+        warn("taken")
+        logs.pop()
+
+    assert _saved(body) == [("shown", None, None)]
+
+
+def test_the_sites_get_no_more_than_an_environment_variable_holds() -> None:
+    run_warnings = RunWarnings()
+    for n in range(40):
+        run_warnings.note(f"{n} " + "x" * 1000)
+    run_warnings.note("short")
+    config = cast(
+        pytest.Config, SimpleNamespace(stash={saved_warnings.RUN_WARNINGS_KEY: run_warnings})
+    )
+    handed = saved_warnings.env_for_sites(config)[saved_warnings.PARENT_WARNINGS_ENV]
+    assert len(handed) <= 30_000
+    texts = json.loads(handed)
+    assert texts[0].startswith("0 ") and texts[-1] == "short" and len(texts) < 41
+
+
+def _events(session_id: str) -> list[tuple[str, str | None]]:
+    """What the runs of the session saved: each text and its step."""
+    events = EventStore.get_shared().events(
+        session_id=UUID(session_id), event_type="warning.raised"
+    )
+    assert all(e["run_id"] for e in events)
+    return [(e["message"], e.get("step_path")) for e in events]
+
+
+def _inner(pytester: pytest.Pytester, *args: str) -> str:
+    """Run the written project in this process; its session id."""
+    session_id = str(uuid4())
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("_TESTERKIT_SESSION_ID", session_id)
+        result = run_pytest(pytester, f"--uut-serial={uuid4().hex}", *args)
+    assert result.ret == pytest.ExitCode.OK, result.stdout.str()
+    print(result.stdout.str())
+    return session_id
+
+
+_STEPS = """\
+import pytest
+
+from testerkit.config_errors import warn
+
+
+@pytest.fixture
+def rig():
+    warn("rig setup")
+    yield
+    warn("rig teardown")
+
+
+class TestPower:
+    def test_efficiency(self, rig, verify, load):
+        warn("in the body")
+        verify("v_rail", 9.0)
+
+    def test_flaky(self, verify, tries=[]):
+        warn("in a retried body")
+        tries.append(1)
+        assert len(tries) > 1
+
+
+@pytest.fixture
+def no_record():
+    warn("before a skip in setup")
+    pytest.skip("no rig")
+
+
+def test_left_out(no_record):
+    pass
+"""
+
+_SEQUENCE = """\
+limits:
+  v_rail: {low: 0, high: 100}
+steps:
+  - name: power
+    test: "tests/test_rail.py::TestPower::test_efficiency"
+    sweeps: [{load: [1, 2, 3]}]
+    limits: {v_drop: {high: 1}}
+  - name: flaky
+    test: "tests/test_rail.py::TestPower::test_flaky"
+    retry: {max_retries: 1}
+  - name: left_out
+    test: "tests/test_rail.py::test_left_out"
+"""
+
+
+def test_each_step_saves_a_warning_once_over_its_vectors_and_retries(
+    pytester: pytest.Pytester,
+) -> None:
+    write_project(pytester, _SEQUENCE, sequence_id="s", test_src=_STEPS)
+    saved = _events(_inner(pytester, "--sequence=s"))
+    by_text: dict[str, list[str | None]] = {}
+    for text, path in saved:
+        by_text.setdefault(text.partition(": step ")[2] or text, []).append(path)
+    power, flaky = by_text["in the body"][0], by_text["in a retried body"][0]
+    assert (power, flaky) == ("power", "flaky")
+    assert by_text["in the body"] == [power]
+    assert by_text["rig setup"] == [power] and by_text["rig teardown"] == [power]
+    assert by_text["in a retried body"] == [flaky]
+    (unused,) = [text for text in by_text if "was not used" in text]
+    assert by_text[unused] == [power]
+    # A step that never reached its body still has a record, and its setup warning with it.
+    assert by_text["before a skip in setup"] == ["left_out"]
+
+
+_CLOSE_FAILS = """\
+class Dmm:
+    manufacturer = "Acme"
+    model = "M1"
+    serial = "SN-1"
+
+    def __init__(self, resource_name=""):
+        pass
+
+    def disconnect(self):
+        raise OSError("the cable is out")
+"""
+
+
+def test_a_fixtures_warnings_inside_a_class_are_the_tests(pytester: pytest.Pytester) -> None:
+    pytester.makeini(INI)
+    pytester.makepyfile(
+        test_x="""
+        import pytest
+        from testerkit.config_errors import warn
+
+        @pytest.fixture
+        def rig():
+            warn("rig setup")
+            yield
+            warn("rig teardown")
+
+        class TestPower:
+            def test_efficiency(self, rig):
+                pass
+        """
+    )
+    path = "TestPower/test_efficiency"
+    assert _events(_inner(pytester)) == [("rig setup", path), ("rig teardown", path)]
+
+
+def test_an_instrument_that_fails_to_close_at_the_end_is_in_the_run(
+    pytester: pytest.Pytester,
+) -> None:
+    pytester.makeini(INI)
+    (pytester.path / "drivers.py").write_text(_CLOSE_FAILS)
+    (pytester.path / "testerkit.yaml").write_text("name: demo\n")
+    (pytester.path / "instruments").mkdir()
+    (pytester.path / "instruments" / "acme_m1.yaml").write_text(
+        "manufacturer: Acme\nmodel: M1\ntype: dmm\n"
+    )
+    (pytester.path / "stations").mkdir()
+    (pytester.path / "stations" / "bench.yaml").write_text(
+        "instruments:\n  dmm:\n    definition: acme_m1\n    driver: drivers.Dmm\n"
+        "    resource_name: R1\n"
+    )
+    (pytester.path / "test_x.py").write_text("def test_x(dmm):\n    pass\n")
+    saved = _events(_inner(pytester, "--station=bench"))
+    assert [t for t, _ in saved if "cleanup" in t and "the cable is out" in t], saved
+
+
+def test_a_run_shows_its_warnings_and_a_sites_run_has_its_parents(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two real sites are two processes; what the parent hands each is read here."""
+    monkeypatch.setenv(saved_warnings.PARENT_WARNINGS_ENV, json.dumps(["from the parent"]))
+    pytester.makeini(INI)
+    pytester.makepyfile(
+        test_x="""
+        from testerkit.config_errors import warn
+
+        def test_rail():
+            warn("low battery")
+        """
+    )
+    session_id = _inner(pytester)
+    assert _events(session_id) == [("from the parent", None), ("low battery", "test_rail")]
+
+    def ended() -> str | None:
+        with RunsQuery() as runs:
+            rows = [r for r in runs.list_recent(limit=20) if r.session_id == session_id]
+        return rows[0].run_id if rows else None
+
+    run_id = wait_until(ended, timeout=30.0, what="the run")
+    expected = ["from the parent", "low battery"]
+    app = FastAPI()
+    app.include_router(create_api_router())
+    answer = TestClient(app).get(f"/api/runs/{run_id}").json()
+    assert [w["message"] for w in answer["warnings"]] == expected
+    assert answer["warnings"][1]["step_path"] == "test_rail"
+    tool = runs_tool(action="get", run_id=run_id)
+    assert [w["message"] for w in tool["run"]["warnings"]] == expected
+    shown = CliRunner().invoke(main, ["show", run_id])
+    assert "Warnings:\n  from the parent\n  test_rail: low battery" in shown.output
+    assert warnings_text(len(get_run_warnings([run_id]))) == "2 warnings"

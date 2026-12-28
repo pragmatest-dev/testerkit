@@ -23,7 +23,7 @@ import textwrap
 import threading
 import types
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from contextvars import Token
 from dataclasses import dataclass
@@ -2608,7 +2608,15 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     measurements. The run is finalised from the stash, NOT ``get_current_run_scope()``: a nested
     in-process pytester run restores the ContextVar to the OUTER run on teardown, so finalizing
     the current logger here would seal the outer run prematurely (mid-suite).
+
+    The warnings are captured here: inside pytest's own wrapper, which puts the original
+    ``showwarning`` back, and around all that this one does.
     """
+    with saved_warnings.capturing(saved_warnings.run_warnings_of(session.config)):
+        return (yield from _finish_session(session, exitstatus))
+
+
+def _finish_session(session: pytest.Session, exitstatus: int) -> Generator[None, Any, Any]:
     if hasattr(session.config, "workerinput") and exitstatus == pytest.ExitCode.INTERRUPTED:
         # xdist ends a worker 10 s after the controller stops, whatever it is doing: the run
         # closes now (before the fixtures come down) so it is recorded however long they take.
@@ -3956,6 +3964,7 @@ def _start_item_step(
     )
     step = logger_inst.test_run.steps[-1]
     step._item_id = item.nodeid
+    saved_warnings.item_step(item.config, step.step_path, logger_inst.current_step_index)
     # A skip or a failed reservation trims the fixture names; the full list is kept aside.
     names = item.stash.get(_FULL_FIXTURES, getattr(item, "fixturenames", ()))
     if "vectors" in names and not is_projects_own(item, "vectors"):

@@ -79,11 +79,11 @@ async def events_page(
     create_layout("Events")
     chosen = [s for s in request.query_params.getlist("session_id") if s]
 
-    initial_event_type = event_type if event_type in _EVENT_TYPE_OPTIONS else "(any)"
-    try:
-        check_event_type(event_type)
-    except ConfigError as exc:
-        ui.notify(str(exc), type="warning")
+    # A type from the address stays chosen, listed or not.
+    type_options = list(_EVENT_TYPE_OPTIONS)
+    if event_type and event_type not in type_options:
+        type_options.append(event_type)
+    initial_event_type = event_type or "(any)"
 
     with page_layout():
         page_header("Event Log", icon="event_note")
@@ -116,6 +116,18 @@ async def events_page(
                     "limit": current_limit if current_limit != 100 else "",
                 },
             )
+            try:
+                check_event_type(filters.event_type())
+            except ConfigError as exc:
+                count_label.text = ""
+                table_slot.clear()
+                render_no_data_card(
+                    table_slot,
+                    title=exc.problem[:1].upper() + exc.problem[1:],
+                    reason=exc.fix or "",
+                    icon="error_outline",
+                )
+                return
             events = _events_of(
                 sessions,
                 event_type=filters.event_type() or None,
@@ -142,7 +154,7 @@ async def events_page(
                     classes="w-64 sm:w-80",
                 )
                 filters.event_type_select = ui.select(
-                    _EVENT_TYPE_OPTIONS,
+                    type_options,
                     value=initial_event_type,
                     label="Event type",
                     on_change=lambda _: refresh(),

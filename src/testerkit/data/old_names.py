@@ -122,6 +122,16 @@ register_adapter(SchemaStore.EVENTS_ENVELOPE, "0.2", upgrade_event_table)
 register_adapter(SchemaStore.EVENT_CATALOG, "0.2", _as_saved)
 
 
+_NEVER_WRITTEN = "it was removed in 0.8.0 because nothing wrote it"
+# Types that no release ever wrote, and what to do about a filter that asks for one.
+_REMOVED_TYPES = {
+    "diagnostic.warning": "use 'warning.raised'",
+    "fixture.calibration_warning": "use 'warning.raised'",
+    "diagnostic.error": _NEVER_WRITTEN,
+    "fixture.uut_scanned": _NEVER_WRITTEN,
+}
+
+
 def check_event_type(event_type: str | None) -> None:
     """Refuse to filter by a type that no event has, or by an old name.
 
@@ -134,6 +144,12 @@ def check_event_type(event_type: str | None) -> None:
             field="event_type",
             problem=f"the event {event_type!r} is now {new!r}",
             fix=f"ask for {new!r}",
+        )
+    if event_type in _REMOVED_TYPES:
+        raise ConfigError(
+            field="event_type",
+            problem=f"there is no event type {event_type!r}",
+            fix=_REMOVED_TYPES[event_type],
         )
     if event_type and event_type not in _KNOWN_TYPES:
         near = did_you_mean(event_type, sorted(_KNOWN_TYPES))

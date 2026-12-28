@@ -330,8 +330,10 @@ def test_the_old_answer_option_gives_the_new_one() -> None:
 @pytest.mark.parametrize(
     ("unknown", "near"),
     [
-        ("diagnostic.warning", None),
-        ("fixture.uut_scanned", None),
+        ("diagnostic.warning", "use 'warning.raised'"),
+        ("fixture.calibration_warning", "use 'warning.raised'"),
+        ("diagnostic.error", "nothing wrote it"),
+        ("fixture.uut_scanned", "nothing wrote it"),
         ("test.step_start", "test.step_started"),
     ],
 )
