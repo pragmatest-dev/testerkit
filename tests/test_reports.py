@@ -8,6 +8,7 @@ back through ``load_run_data(run_id)`` with no explicit
 store the daemon already serves.
 """
 
+import csv
 import json
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -165,6 +166,34 @@ class TestGenerateReport:
         lines = out.read_text().strip().split("\n")
         assert len(lines) == 4  # header + 3 measurements
         assert "measurement_name" in lines[0]
+
+    def test_csv_preserves_nominal_and_comparator(self, tmp_path):
+        data = ReportData(
+            measurements=[
+                {
+                    "measurement_name": "ne",
+                    "value": 3.2,
+                    "limit_nominal": 3.3,
+                    "limit_comparator": "NE",
+                },
+                {
+                    "measurement_name": "zero",
+                    "value": 0,
+                    "limit_nominal": 0,
+                    "limit_comparator": "EQ",
+                },
+                {"measurement_name": "unlimited", "value": 1},
+            ]
+        )
+        out = generate_report(data, tmp_path / "report.csv", fmt="csv")
+        with out.open(newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        assert "nominal" not in rows[0]
+        assert [(r["limit_nominal"], r["limit_comparator"]) for r in rows] == [
+            ("3.3", "NE"),
+            ("0", "EQ"),
+            ("", ""),
+        ]
 
     def test_html(self, data_dir, run_id, tmp_path):
         data = load_run_data(run_id, str(data_dir))

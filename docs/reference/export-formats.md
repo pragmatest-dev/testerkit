@@ -23,7 +23,7 @@ Reports, with `testerkit show <id> -f <format>`:
 | `csv` | one row for each measurement |
 | `json` | the unit, the station, the measurements and the instruments |
 
-The CSV and the JSON of a report differ from those of an export. A report has its times in local time and names the time zone, or in UTC with `--utc`. The report's CSV has no times, run ID, serial number or station.
+The CSV and the JSON of a report differ from those of an export. A report has its times in local time and names the time zone, or in UTC with `--utc`. The report's CSV has no times, run ID, serial number or station. Both CSV formats use `limit_nominal` for the target value and `limit_comparator` for the comparison rule, such as `NE` for not equal.
 
 ## Contents
 
