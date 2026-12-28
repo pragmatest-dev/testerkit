@@ -96,6 +96,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `testerkit sbom` and `testerkit show --env` give the packages the run used, not those installed now. `pytest` saves them with each run, as `packages.json`. A run without that file says so: `sbom` writes nothing and exits 1 ([#139](https://github.com/pragmatest-dev/testerkit/issues/139)).
+- With `pytest --data-dir`, the run's `run_config.json` is saved in that folder with the run; before, it went to the project's data folder. Files saved there by earlier versions stay where they are and are listed as before ([#139](https://github.com/pragmatest-dev/testerkit/issues/139)).
 - An event that a program writes after its session has ended no longer comes back when the events index is rebuilt, also when it is in the same event file as the end ([#63](https://github.com/pragmatest-dev/testerkit/issues/63)).
 - A numpy number or bool, such as a sweep value from `numpy.arange`, is saved as that number, not as text such as `np.int64(1)`. A sweep over numpy integers or `float32` values starts a new history once, because older runs hold that text ([#109](https://github.com/pragmatest-dev/testerkit/issues/109)).
 - A stop during a `unittest.TestCase` in a run without a sequence now runs `tearDown` and the `addCleanup` functions; before, both were skipped and an output could stay on ([#105](https://github.com/pragmatest-dev/testerkit/issues/105)).

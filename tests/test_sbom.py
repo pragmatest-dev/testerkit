@@ -2,8 +2,10 @@
 
 import json
 
-from testerkit.environment import EnvironmentSnapshot
+from testerkit.environment import EnvironmentSnapshot, Package
 from testerkit.sbom import environment_from_parquet, format_environment_table, generate_cyclonedx
+
+_PACKAGES = [Package(name="alpha", version="1.2"), Package(name="beta", version="2.3")]
 
 
 def _make_snapshot(**overrides) -> EnvironmentSnapshot:
@@ -22,21 +24,21 @@ def _make_snapshot(**overrides) -> EnvironmentSnapshot:
 class TestFormatEnvironmentTable:
     def test_contains_key_fields(self):
         snap = _make_snapshot()
-        table = format_environment_table(snap)
+        table = format_environment_table(snap, _PACKAGES)
         assert "3.12.0" in table
         assert "Linux" in table
         assert "0.1.0" in table
-        assert "alpha>=1.0" in table
-        assert "beta>=2.0" in table
+        assert "alpha 1.2" in table
+        assert "beta 2.3" in table
 
     def test_includes_lockfile_hash(self):
         snap = _make_snapshot(lockfile_hash="abc123def456")
-        table = format_environment_table(snap)
+        table = format_environment_table(snap, _PACKAGES)
         assert "abc123def456" in table
 
     def test_omits_lockfile_when_none(self):
         snap = _make_snapshot(lockfile_hash=None)
-        table = format_environment_table(snap)
+        table = format_environment_table(snap, _PACKAGES)
         assert "Lockfile" not in table
 
 
@@ -76,31 +78,27 @@ class TestEnvironmentFromParquet:
 
 
 class TestGenerateCyclonedx:
-    """SBOM generation captures installed packages at call time.
-
-    These tests verify the CycloneDX structure, not specific package
-    contents (which depend on the test environment).
-    """
+    """The CycloneDX structure of an SBOM."""
 
     def test_returns_valid_json(self):
         snap = _make_snapshot()
-        result = generate_cyclonedx(snap)
+        result = generate_cyclonedx(snap, _PACKAGES)
         parsed = json.loads(result)
         assert isinstance(parsed, dict)
 
     def test_contains_bom_format(self):
         snap = _make_snapshot()
-        parsed = json.loads(generate_cyclonedx(snap))
+        parsed = json.loads(generate_cyclonedx(snap, _PACKAGES))
         assert parsed.get("bomFormat") == "CycloneDX"
 
     def test_spec_version_1_6(self):
         snap = _make_snapshot()
-        parsed = json.loads(generate_cyclonedx(snap))
+        parsed = json.loads(generate_cyclonedx(snap, _PACKAGES))
         assert parsed.get("specVersion") == "1.6"
 
     def test_metadata_component_is_test_environment(self):
         snap = _make_snapshot(lockfile_hash="abc123")
-        parsed = json.loads(generate_cyclonedx(snap))
+        parsed = json.loads(generate_cyclonedx(snap, _PACKAGES))
         meta_component = parsed["metadata"]["component"]
         assert meta_component["name"] == "test-environment"
         assert meta_component["version"] == "abc123"
@@ -108,14 +106,14 @@ class TestGenerateCyclonedx:
 
     def test_metadata_has_testerkit_tool(self):
         snap = _make_snapshot()
-        parsed = json.loads(generate_cyclonedx(snap))
+        parsed = json.loads(generate_cyclonedx(snap, _PACKAGES))
         tools = parsed["metadata"]["tools"]
         tool_names = [c["name"] for c in tools.get("components", [])]
         assert "testerkit" in tool_names
 
     def test_metadata_properties_contain_python_version(self):
         snap = _make_snapshot()
-        parsed = json.loads(generate_cyclonedx(snap))
+        parsed = json.loads(generate_cyclonedx(snap, _PACKAGES))
         props = {p["name"]: p["value"] for p in parsed["metadata"]["properties"]}
         assert props["python:version"] == "3.12.0"
         assert props["os:name"] == "Linux"
@@ -124,19 +122,19 @@ class TestGenerateCyclonedx:
 
     def test_metadata_properties_include_lockfile_hash(self):
         snap = _make_snapshot(lockfile_hash="deadbeef12345678")
-        parsed = json.loads(generate_cyclonedx(snap))
+        parsed = json.loads(generate_cyclonedx(snap, _PACKAGES))
         props = {p["name"]: p["value"] for p in parsed["metadata"]["properties"]}
         assert props["lockfile:hash"] == "deadbeef12345678"
 
     def test_metadata_properties_omit_lockfile_when_none(self):
         snap = _make_snapshot(lockfile_hash=None)
-        parsed = json.loads(generate_cyclonedx(snap))
+        parsed = json.loads(generate_cyclonedx(snap, _PACKAGES))
         prop_names = [p["name"] for p in parsed["metadata"]["properties"]]
         assert "lockfile:hash" not in prop_names
 
     def test_components_are_libraries(self):
         snap = _make_snapshot()
-        parsed = json.loads(generate_cyclonedx(snap))
+        parsed = json.loads(generate_cyclonedx(snap, _PACKAGES))
         components = parsed.get("components", [])
         # We're in a real Python env, should have packages
         assert len(components) > 0
@@ -145,7 +143,7 @@ class TestGenerateCyclonedx:
 
     def test_components_have_purl(self):
         snap = _make_snapshot()
-        parsed = json.loads(generate_cyclonedx(snap))
+        parsed = json.loads(generate_cyclonedx(snap, _PACKAGES))
         for comp in parsed.get("components", []):
             assert "purl" in comp
             assert comp["purl"].startswith("pkg:pypi/")

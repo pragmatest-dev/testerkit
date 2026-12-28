@@ -69,7 +69,7 @@ The policy `files_committed` refuses to start a run with such code. It is on by 
 
 ## Environment
 
-The run saves the versions of Python, TesterKit and the operating system. It also saves the dependencies listed in `pyproject.toml`, as written there, and a fingerprint of the lock file, such as `uv.lock`. It does not save the list of installed packages.
+The run saves the versions of Python, TesterKit and the operating system. It also saves the dependencies listed in `pyproject.toml`, as written there, and a fingerprint of the lock file, such as `uv.lock`. A `pytest` run also saves the list of installed packages, in the file `packages.json`, which [`testerkit sbom`](trace-a-unit.md#software-list) reads.
 
 ## Related pages
 

@@ -75,15 +75,18 @@ Environment:
   Python:    3.13.11
   OS:        Linux 6.18.58.1
   Machine:   x86_64
-  TesterKit:    0.7.2
+  TesterKit:    0.8.0
   Deps:      2
+  Packages:  84
 
   Dependencies:
-    pytest
-    testerkit
+    pytest 9.0.2
+    testerkit 0.8.0
 ```
 
-The dependencies are the ones in the project's `pyproject.toml` at the time of the run. If the project has a lock file, a `Lockfile` line shows its fingerprint. Runs with the same fingerprint used the same lock file. It doesn't prove that the same packages were installed.
+The dependencies are the ones in the project's `pyproject.toml` at the time of the run, each with the version that was installed. A dependency that wasn't installed has no version. `Packages` counts all installed packages; [`testerkit sbom`](#software-list) lists them. If the project has a lock file, a `Lockfile` line shows its fingerprint. Runs with the same fingerprint used the same lock file. It doesn't prove that the same packages were installed.
+
+`pytest` saves the installed packages with each run, in the file `packages.json` beside the run's [other files](files.md). A run without that file, such as one from an earlier TesterKit, shows `No package list was saved with this run.` in place of the dependencies.
 
 ## Software list
 
@@ -97,7 +100,9 @@ testerkit sbom ccd21fef -o sbom.json
 SBOM written to sbom.json
 ```
 
-**The packages in the list are the ones installed when you run this command, not when the run was made.** Only the versions of Python, TesterKit and the operating system, and the fingerprint of the lock file, come from the run. Create the list right after the run, in the same Python environment, and keep it.
+The list holds the packages that were installed when the run started, not when you run this command. For a run without `packages.json` the command says `No package list was saved with this run.`, writes no file and ends with exit code 1.
+
+[Pruning old files](manage-data.md#pruning) deletes `packages.json` even if you keep the run. To keep the list, create the SBOM first.
 
 ## Related pages
 

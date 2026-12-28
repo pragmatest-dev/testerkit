@@ -4,9 +4,9 @@
 Uses cyclonedx-python-lib for proper SBOM generation with schema validation.
 Install with: uv pip install 'testerkit[sbom]'
 
-SBOM needs the full installed-package list, which is intentionally excluded
-from ``EnvironmentSnapshot`` (the snapshot stores only top-level deps and
-a lockfile hash).  This module captures the full list on demand.
+SBOM needs the full installed-package list, which is not part of
+``EnvironmentSnapshot`` (the snapshot stores only top-level deps and a
+lockfile hash). The list is the run file ``packages.json``, saved at run start.
 
 Pyright note: ``cyclonedx-python-lib`` decorates all its models with
 ``@serializable.serializable_class`` which produces a union return type
@@ -19,10 +19,14 @@ Upstream tracking: https://github.com/CycloneDX/cyclonedx-python-lib
 
 from __future__ import annotations
 
-import importlib.metadata
+import re
 from pathlib import Path
 
-from testerkit.environment import EnvironmentSnapshot
+from testerkit.data.files import catalog_manager, run_file_store
+from testerkit.environment import EnvironmentSnapshot, Package, PackageList
+from testerkit.execution.run_config import PACKAGES_NAME
+
+NO_PACKAGE_LIST = "No package list was saved with this run."
 
 
 def environment_from_parquet(parquet_path: Path) -> EnvironmentSnapshot | None:
@@ -44,21 +48,24 @@ def environment_from_parquet(parquet_path: Path) -> EnvironmentSnapshot | None:
     return EnvironmentSnapshot.model_validate_json(raw)
 
 
-def _installed_packages() -> list[tuple[str, str]]:
-    """Return sorted (name, version) for all installed packages."""
-    seen: dict[str, str] = {}
-    for d in importlib.metadata.distributions():
-        name = d.metadata["Name"]
-        if name and name.lower() not in seen:
-            seen[name.lower()] = d.metadata["Version"]
-    return sorted(seen.items())
+def saved_packages(data_dir: Path | str, run_id: str) -> list[Package] | None:
+    """The packages saved with a run, or ``None`` when the run saved none."""
+    files_dir = Path(data_dir) / "files"
+    if not files_dir.is_dir():
+        return None
+    rows = catalog_manager.list_artifacts(files_dir, run_id=run_id, kind=PACKAGES_NAME, limit=1)
+    if not rows:
+        return None
+    raw = run_file_store(data_dir).read(rows[0]["uri"])
+    if raw is None:
+        return None
+    return PackageList.model_validate_json(raw).packages
 
 
-def generate_cyclonedx(snapshot: EnvironmentSnapshot) -> str:
+def generate_cyclonedx(snapshot: EnvironmentSnapshot, packages: list[Package]) -> str:
     """Convert EnvironmentSnapshot to CycloneDX 1.6 JSON string.
 
-    Captures the full installed-package list at call time for the SBOM
-    (not stored in the snapshot).
+    *packages* is the list saved with the run (:func:`saved_packages`).
 
     Requires cyclonedx-python-lib (install with ``uv pip install 'testerkit[sbom]'``).
 
@@ -107,7 +114,8 @@ def generate_cyclonedx(snapshot: EnvironmentSnapshot) -> str:
     # Add each installed package as a component
     root_dep = Dependency(ref=bom.metadata.component.bom_ref)
 
-    for name, version in _installed_packages():
+    for package in packages:
+        name, version = package.name, package.version
         comp = Component(
             name=name,
             type=ComponentType.LIBRARY,
@@ -123,20 +131,38 @@ def generate_cyclonedx(snapshot: EnvironmentSnapshot) -> str:
     return outputter.output_as_string(indent=2)
 
 
-def format_environment_table(snapshot: EnvironmentSnapshot) -> str:
-    """Format environment snapshot as a human-readable table."""
+def _normalized(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def format_environment_table(snapshot: EnvironmentSnapshot, packages: list[Package] | None) -> str:
+    """Format environment snapshot as a human-readable table.
+
+    The project's direct dependencies are shown with the versions in *packages*, the list
+    saved with the run; ``None`` (no list saved) shows no dependencies.
+    """
     lines = [
         "Environment:",
         f"  Python:    {snapshot.python_version}",
         f"  OS:        {snapshot.os_name} {snapshot.os_version}",
         f"  Machine:   {snapshot.platform_machine}",
         f"  TesterKit:    {snapshot.testerkit_version}",
-        f"  Deps:      {len(snapshot.dependencies)}",
     ]
+    if packages is not None:
+        lines.append(f"  Deps:      {len(snapshot.dependencies)}")
+        lines.append(f"  Packages:  {len(packages)}")
     if snapshot.lockfile_hash:
         lines.append(f"  Lockfile:  {snapshot.lockfile_hash}")
     lines.append("")
+    if packages is None:
+        lines.append(f"  {NO_PACKAGE_LIST}")
+        return "\n".join(lines)
+    versions = {_normalized(p.name): p.version for p in packages}
     lines.append("  Dependencies:")
-    for dep in snapshot.dependencies:
-        lines.append(f"    {dep}")
+    for requirement in snapshot.dependencies:
+        # The requirement as ``pyproject.toml`` writes it: its name comes first.
+        match = re.match(r"\s*([A-Za-z0-9._-]+)", requirement)
+        name = match.group(1) if match else requirement
+        version = versions.get(_normalized(name), "")
+        lines.append(f"    {name} {version}".rstrip())
     return "\n".join(lines)

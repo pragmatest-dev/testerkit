@@ -31,10 +31,11 @@ data/files/2026-12-26/<session>/
 ├── vendor_capture.bin
 ├── burn_log.jsonl
 ├── burn_report.json
+├── packages.json
 └── run_config.json
 ```
 
-`<session>` is the ID of the [session](sessions.md). TesterKit adds `run_config.json` to each run: it is the [run configuration](run-configuration.md).
+`<session>` is the ID of the [session](sessions.md). TesterKit adds two files to each `pytest` run: `run_config.json`, the [run configuration](run-configuration.md), and `packages.json`, the [packages the run used](trace-a-unit.md#environment).
 
 Beside each file is a second one whose name ends in `.meta.json`. It records the type and the size of the file. [File records](../reference/files-schema.md) lists its fields.
 
