@@ -105,6 +105,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A run whose process was killed is ended as `aborted` within seconds, also when the background services were killed with it or ended its session first ([#121](https://github.com/pragmatest-dev/testerkit/issues/121)). It could stay `RUNNING` for 15 minutes.
 - A step whose time limit runs out no longer ends the whole session with pytest's `INTERNALERROR` in rare cases. It happened when the time ran out between two lines of Python.
 - With several sites, a second stop that comes right after the first reaches the sites too. It could get lost.
 - A time limit ends a test that is inside a `subtests.test()` block. The block recorded it and went on, so the rest of the test ran with no limit.
