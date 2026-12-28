@@ -4,6 +4,7 @@
   "description": "Hardware test runs, units and project files beside your code.",
   "version": "0.0.1",
   "publisher": "pragmatest",
+  "icon": "media/icon.png",
   "private": true,
   "license": "Apache-2.0",
   "repository": {
