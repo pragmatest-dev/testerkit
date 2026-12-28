@@ -51,6 +51,12 @@ driver connects first. A serial also given must match, or the run stops.
 **Y63, Y167 – `base:` links designs only.** A second bench of the same design is an asset record, not
 another station file. A design with no addresses that others build on cannot be selected.
 
+**Y323 – A second bench states the address of every instrument.** If its asset leaves out a role that has a
+`resource_name` in the station file, the run stops before the first test, and `validate` reports it. An
+entry that is the same on both benches, such as an alias, is written in both. An asset for the station
+file's own bench (same `hostname`) need not repeat it. *Why:* the test controlled the other bench's supply,
+without a message. A warning would come after it. *Not built yet: #254.*
+
 **Y62, Y189 – Facts about one bench live in the project's files,** never in a file for the whole
 machine. The station is found by hostname; `--station` overrides.
 
@@ -144,6 +150,21 @@ and instruments that accept one connection only. *Not built yet: #259, #150.*
 **Y48, Y199 – A closed route belongs to the run that closed it.** Others wait; each run opens only its
 own routes. Whoever talks to the switch protects it. *Why:* opening everything would cut another
 site's power.
+
+**Y322 – The call to an instrument closes the route, not the loop.** Before every call TesterKit checks that
+the route of the call's connection is closed. If not, it first opens the routes it closed itself that share
+the instrument channel or a switch channel, then closes this one and waits for it to settle.
+`connection.instrument` uses its own connection. A bare instrument uses the connection the loop is at, else
+the only one the fixture has for its channel; where the channel can't be told, TesterKit doesn't guess.
+**A route closed by hand,** with `routes` or the switch's driver, is never opened by TesterKit; if a call would need
+that, it is an error naming both pins. There is no separate mode for a test that takes either. A
+value saved for a pin whose route was never closed for a call is an error, checked at each save (the value
+is kept; a value of another instrument names its own with `connection=`, Y295). An instrument wired only
+through routes that a test calls while none of them is ever closed gives a warning at the end of the test.
+Neither check looks at the names of a driver's methods: an error must not rest on a guess. Routes open after the test's own cleanup.
+*Why (owner):* one single rule, after an audit of the scenarios; and "otherwise you're writing to a specific
+topology". Accepted: with the supply already on, the switch closes under voltage; where the order matters,
+use `routes`. Replaces Y319 and Y321, which were never built. *Not built yet: #271.*
 
 **Y316 – An instrument that the fixture routes through is a switch, also without `type: switch`.** A test
 that uses it directly follows the rules of Y48 and Y199, as routes already do without the word:

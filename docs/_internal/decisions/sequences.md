@@ -64,8 +64,14 @@ action, and helper functions would fill the list.
 **Y19, Y162 – `requires:` is met only by a step that passed or is done, in this run.** Otherwise the
 step is skipped, with the reason. Requiring a later step is an error.
 
-**Y218 (192) – `timeout_seconds` limits one attempt at one vector.** None unless set. Running out is
+**Y218 (192) – `timeout_seconds` on a step limits one attempt at one vector.** None unless set. Running out is
 an error. Waiting for a person or an instrument does not count.
+
+**Y320 – `timeout_seconds` limits what it is written on.** At the top of a sequence it limits the whole
+sequence, setup included; on a step that calls a sequence, each pass of the called one. The value on the
+call comes before the one in the called file, and a profile's before the sequence's. When the time is up, the running step is errored, the rest does not start, and cleanup runs without this
+limit (Y238). There is no default for all steps. *Why (owner):* a limit on a sequence reads as "this
+sequence will timeout after", and "Steps are so very distinct". Completes Y218 (192). *Not built yet: #262.*
 
 ## Running part of a sequence
 

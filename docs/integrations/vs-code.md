@@ -67,6 +67,8 @@ cd editors/vscode
 npx @vscode/vsce package --skip-license
 ```
 
+**The extension was tried on Linux only so far.** On Windows or macOS, first check without a unit that **Stop** runs your cleanup steps.
+
 Then run **Extensions: Install from VSIX...** in VS Code, and choose the `.vsix` file this made.
 
 ## Related pages
