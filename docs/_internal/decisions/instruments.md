@@ -51,6 +51,12 @@ driver connects first. A serial also given must match, or the run stops.
 **Y63, Y167 – `base:` links designs only.** A second bench of the same design is an asset record, not
 another station file. A design with no addresses that others build on cannot be selected.
 
+**Y323 – A second bench states the address of every instrument.** If its asset leaves out a role that has a
+`resource_name` in the station file, the run stops before the first test, and `validate` reports it. An
+entry that is the same on both benches, such as an alias, is written in both. An asset for the station
+file's own bench (same `hostname`) need not repeat it. *Why:* the test controlled the other bench's supply,
+without a message. A warning would come after it. *Not built yet: #254.*
+
 **Y62, Y189 – Facts about one bench live in the project's files,** never in a file for the whole
 machine. The station is found by hostname; `--station` overrides.
 
