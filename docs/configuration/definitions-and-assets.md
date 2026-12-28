@@ -7,7 +7,7 @@ instruments/generic_psu.yaml               a model: its channels, voltage and cu
 assets/generic_psu_SIM-PSU-001.yaml        one supply: its serial number and calibration dates
 ```
 
-A second bench built like the first adds one asset, which holds only what differs, such as its instruments' addresses. The asset can't add or remove an instrument or change its driver, so tests find the same instrument names on both benches.
+A second bench built like the first adds one asset, which holds the address of each of its instruments and other facts about that bench. The asset can't add or remove an instrument or change its driver, so tests find the same instrument names on both benches.
 
 You also need an asset to save a bench's serial number or an instrument's calibration, except a due date that its driver reports.
 
@@ -99,7 +99,7 @@ instruments:
 
 On the computer named `bench-pc-2`, a run uses these addresses, unless you [name another station](../runs/run-selection.md), and saves `BENCH-0002` as the station's serial number.
 
-**Give every address that differs.** A role you leave out keeps the address in the station file, so a run there can control the first bench's instrument. So can one on a computer that no file names, when `bench_01` is the [default station](projects.md#defaults) or the only one.
+**Give every address.** Each role with a `resource_name` in the station file needs one in the asset too, even when it is the same, or the run stops before any instrument is connected. An asset with the station file's own `hostname` [doesn't need them](../stations/assets.md#station-copies). A computer that no file names still uses the station file's addresses when `bench_01` is the [default station](projects.md#defaults) or the only one, so a run there can control the first bench's instrument.
 
 For each role, this asset can set only the address and the instrument's serial number. Anything else stops the run before the first test. An instrument that [clearly reports another model](../stations/identity-checks.md) than its definition names stops the run, at the latest when a test first uses it.
 

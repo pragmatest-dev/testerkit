@@ -31,6 +31,8 @@ A change to a role that comes from the base station copies the role into this fi
 
 What the station builds on, its name, location, computer name, time zone, maker, model, revision, description and file name. Renaming the file is refused while a fixture, a profile, a station asset, another station's `base:` or `default_station` names it.
 
+A line at the top names each [copy of the station](../stations/assets.md#station-copies) whose saved asset file leaves out an address. An address that a copy doesn't have yet can stop a save: add the role without the address and save, give the copy its address in the [asset editor](asset-editor.md), then add the station's.
+
 ## Related pages
 
 - [Stations](stations.md): the screen that lists them.

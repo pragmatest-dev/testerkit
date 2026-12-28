@@ -126,7 +126,8 @@ def test_the_projects_own_driver_is_found_as_a_run_finds_it(project):
 
 def test_a_station_copy_by_serial_lays_its_resource_names_over_the_roles(project, connected):
     (project / "assets" / "bench_02.yaml").write_text(
-        "station: bench\nserial_number: '02'\ninstruments:\n  psu: {resource_name: R9}\n"
+        "station: bench\nserial_number: '02'\ninstruments:\n"
+        "  psu: {resource_name: R9}\n  dmm: {resource_name: R2}\n"
     )
     connected["drivers"] = {"psu": _Driver(), "dmm": _Driver(serial="S2")}
 
@@ -189,7 +190,7 @@ def test_the_check_says_which_copy_a_hostname_asset_selected(project, connected,
     _on_host(monkeypatch, "pc-2")
     (project / "assets" / "bench_02.yaml").write_text(
         "station: bench\nserial_number: '02'\nhostname: pc-2\n"
-        "instruments:\n  psu: {resource_name: R9}\n"
+        "instruments:\n  psu: {resource_name: R9}\n  dmm: {resource_name: R2}\n"
     )
     connected["drivers"] = {"psu": _Driver(), "dmm": _Driver(serial="S2")}
 

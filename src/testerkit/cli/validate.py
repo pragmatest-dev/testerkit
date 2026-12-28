@@ -375,6 +375,8 @@ def _validate_project(
             errors = [
                 err for err in project_errors.get(f.resolve(), []) if not _belongs_elsewhere(err, f)
             ]
+        if not errors and kind == "asset":
+            errors = _station_address_errors(root, f)
         if kind == "sequence":
             sequences_failed[f.resolve()] = bool(errors)
         if errors:
@@ -485,6 +487,18 @@ def _loaded_assets(root: Path) -> list[Asset]:
     from testerkit.store import scan_assets
 
     return scan_assets(project_root=root, skip_broken_definitions=True).items
+
+
+def _station_address_errors(root: Path, path: Path) -> list[Exception]:
+    """What a station asset's file lacks for a run to use it: an address for a role."""
+    from testerkit.models.asset import StationAsset
+    from testerkit.store import station_address_error
+
+    for asset in _loaded_assets(root):
+        if asset.id == path.stem and isinstance(asset, StationAsset):
+            error = station_address_error(asset, project_root=root)
+            return [error] if error else []
+    return []
 
 
 def _station_template_files(root: Path) -> set[Path]:
