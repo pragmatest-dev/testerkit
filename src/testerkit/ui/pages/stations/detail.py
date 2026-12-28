@@ -7,6 +7,7 @@ from nicegui import ui
 from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.execution.phase_policy import phase_label
 from testerkit.ui.shared.components import (
     config_error_card_for,
     data_table,
@@ -249,9 +250,16 @@ def _render_runs_tab(station_id: str):
     if station_runs:
         columns = [
             {"name": "uut", "label": "UUT", "field": "uut", "align": "left"},
+            {"name": "outcome", "label": "Outcome", "field": "outcome", "align": "center"},
+            {
+                "name": "phase",
+                "label": "Phase",
+                "field": "phase",
+                "align": "left",
+                "style": "white-space: normal; min-width: 7rem",  # a rehearsal wraps on a phone
+            },
             {"name": "project", "label": "Project", "field": "project", "align": "left"},
             {"name": "started", "label": "Started", "field": "started", "align": "left"},
-            {"name": "outcome", "label": "Outcome", "field": "outcome", "align": "center"},
         ]
         rows = [
             {
@@ -259,6 +267,7 @@ def _render_runs_tab(station_id: str):
                 "uut": r.uut_serial_number or "",
                 "project": r.project_name or "",
                 "started": format_datetime(r.started_at),
+                "phase": phase_label(r.test_phase, r.run_rehearsal),
                 "outcome": r.outcome or "",
             }
             for r in station_runs[:20]

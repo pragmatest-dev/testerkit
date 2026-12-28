@@ -853,6 +853,10 @@ class SequenceEditorPage(CompareView):
             if knock := self.sequence.knock_on.get(name):
                 why(f"Skipped: {knock}.")
 
+    def _ask_unit(self, step: str, unit: str) -> None:
+        if not self.apply(lambda e: e.ask_unit(step, unit)):
+            self.redraw_panel()  # refused: the dropdown shows what the file has again
+
     def _was(self, name: str | None, key: str, entry: str = "") -> None:
         """On a profile's tab, the arrow back under a field the profile states."""
         if self.layer:
@@ -1070,12 +1074,7 @@ class SequenceEditorPage(CompareView):
         with el("div", "tk-row2"):
             if asked.kind == "number":
                 units = {"": "none", **{u: unit_text(u) for u in UNITS}}
-                choice(
-                    "Unit",
-                    asked.unit,
-                    units,
-                    lambda u: self.apply(lambda e: e.ask_unit(name, u)),
-                )
+                choice("Unit", asked.unit, units, lambda u: self._ask_unit(name, u))
             if asked.editable:
                 segmented(
                     "Judge it?",

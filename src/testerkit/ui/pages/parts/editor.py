@@ -6,6 +6,7 @@ until Save. What all editors share is :class:`~testerkit.ui.editor.page.EditorPa
 
 from __future__ import annotations
 
+import html
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -262,6 +263,8 @@ class PartEditorPage(EditorPage):
         self.on_list(sync)
 
     def _strip(self, row: data.SpecRow) -> str:
+        if row.foreign:  # nothing is drawn against a limit no run can judge
+            return f'<span class="tk-nd">{html.escape(row.foreign.split(".")[0])}</span>'
         values = self._readings(row)
         nominal = data.number_of(row.nominal)
         base = (row.first_low, row.first_high)
@@ -535,14 +538,20 @@ class PartEditorPage(EditorPage):
         def sync() -> None:
             found = self._spec_rows[(name, index)]
             cells = [found.low, found.nominal, found.high, found.tolerance]
-            for field, value in zip(fields.values(), cells, strict=True):
+            said = f", {data.unit_text(found.unit)}" if found.foreign else ""
+            for (column, field), value in zip(fields.items(), cells, strict=True):
                 field.set_value(data.plain(value))
+                if column != "tolerance":  # the panel's unit is the spec's, not this row's
+                    field.set_label(_CELL_NAMES[column] + said)
             fields["nominal"].set_needed(_empty(found))
             hint.set_visibility(
-                found.low is None and found.high is None and found.nominal is not None
+                bool(found.foreign)
+                or (found.low is None and found.high is None and found.nominal is not None)
             )
             band = data.bands(spec())[index]
-            if not band.get("accuracy"):
+            if found.foreign:
+                hint.text = found.foreign
+            elif not band.get("accuracy"):
                 hint.text = (
                     "No tolerance here, so this row judges nothing by itself. A step can bring "
                     "its own tolerance, or type Low or High."
@@ -671,8 +680,9 @@ class PartEditorPage(EditorPage):
         if axis is None:
             return ""
         windows, axis_unit = [], ""
+        unit = data.row_unit(rows[0], str(spec.get("unit") or ""))  # one unit for the chart
         for row in rows:
-            low, high = data.window(row, str(spec.get("unit") or ""))
+            low, high = data.window(row, unit)
             if low is None or high is None:
                 continue
             when = data.as_map(data.as_map(row.get("when")).get(axis))
@@ -689,7 +699,7 @@ class PartEditorPage(EditorPage):
             return ""
         return condition_chart_svg(
             windows,
-            unit=data.unit_text(spec.get("unit")),
+            unit=data.unit_text(unit),
             axis_unit=axis_unit,
             label=f"Allowed range along {axis}",
         )

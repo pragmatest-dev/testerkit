@@ -5,6 +5,7 @@ import logging
 from nicegui import run, ui
 
 from testerkit.config_errors import ConfigError
+from testerkit.execution.phase_policy import phase_label
 from testerkit.ui.shared.components import (
     attach_status_chip,
     data_table,
@@ -179,9 +180,16 @@ def _render_recent_runs(runs: list) -> None:
         # rule — see feedback_operator_facing_identifiers.md.
         columns = [
             {"name": "uut", "label": "UUT", "field": "uut_serial_number", "align": "left"},
+            {"name": "outcome", "label": "Outcome", "field": "outcome", "align": "center"},
+            {
+                "name": "phase",
+                "label": "Phase",
+                "field": "phase",
+                "align": "left",
+                "style": "white-space: normal; min-width: 7rem",  # a rehearsal wraps on a phone
+            },
             {"name": "station", "label": "Station", "field": "station_hostname", "align": "left"},
             {"name": "started", "label": "Started", "field": "started_at", "align": "left"},
-            {"name": "outcome", "label": "Outcome", "field": "outcome", "align": "center"},
         ]
         rows = []
         for r in runs:
@@ -197,6 +205,7 @@ def _render_recent_runs(runs: list) -> None:
                     "uut_serial_number": r.uut_serial_number or "",
                     "station_hostname": r.station_hostname or "",
                     "started_at": format_datetime(r.started_at),
+                    "phase": phase_label(r.test_phase, r.run_rehearsal),
                     "outcome": status,
                     "outcome_class": status_chip_classes(status),
                     "prompt_count": prompt_count_by_run.get(run_id, 0),

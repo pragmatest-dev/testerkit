@@ -12,7 +12,7 @@ A station's own page has these tabs:
 
 - **Instruments:** each role with its driver, definition, resource name and the serial number the station file asks for (**Pinned serial number**). **Status** is **Mocked** for a role with `mock: true` in the station file, and **Ready** for every other role. It doesn't check that the instrument answers.
 - **Capabilities:** what the instruments can measure or source, from their definitions.
-- **Recent Runs:** up to 20 runs on this station, taken from the project's newest 100 runs.
+- **Recent Runs:** up to 20 runs on this station, taken from the project's newest 100 runs, each with its unit, outcome, phase, project and start time.
 
 ## Actions
 

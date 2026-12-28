@@ -53,6 +53,7 @@ from testerkit.ui.editor.values import (
     fitted_name,
     typed,
     typed_words,
+    unit_text,
 )
 from testerkit.ui.pages.sequences import params, profile_layer, question, sweeps
 from testerkit.ui.pages.sequences.library import Offer
@@ -1177,18 +1178,23 @@ class Editor(SequenceSweepEdits, LimitEdits):
 
         self._ask(step, ". ".join(said), change)
 
-    def ask_unit(self, step: str, unit: str) -> None:
+    def ask_unit(self, step: str, unit: str) -> bool:
         def change(asked: dict[str, Any]) -> None:
             limit = as_map(asked.get("limit"))
+            # without a unit of its own, the answer takes the limit's (Y306)
+            if not unit and (stated := limit.get("unit")):
+                said = unit_text(stated)
+                raise Refused(f"The limit is in {said}, so the answer is too.")
             if unit == str(asked.get("unit") or limit.get("unit") or ""):
                 return
-            limit.pop("unit", None)  # the prompt's unit is the limit's
+            # A limit with a unit of its own keeps it: its numbers are in it (Y306).
             if unit:
                 asked["unit"] = unit
             else:
                 asked.pop("unit", None)
 
         self._ask(step, f"{step}: unit changed", change)
+        return True
 
     def ask_judged(self, step: str, judged: bool) -> None:
         """A limit, empty until it is filled in, or none."""

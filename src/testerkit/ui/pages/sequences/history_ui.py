@@ -160,7 +160,7 @@ class HistoryPage(SweepPage):
         with el("div", "tk-pline"):
             if line:
                 why(line)
-            elif not found.marks:
+            elif not found.marks and not found.unjudged:
                 pass  # a step without history shows no number
             elif m.bound is None:
                 why(_range_line(found))
@@ -206,7 +206,7 @@ class HistoryPage(SweepPage):
     def _history_block(self, row: data.Row, m: data.Measure) -> None:
         line, history = self._history(row.name, m)
         found = self._judged(m, history)
-        if not line and not found.marks:
+        if not line and not found.marks and not found.unjudged:
             why(_NONE)
             return
         with el("div", "tk-pstrip tk-tall"):
