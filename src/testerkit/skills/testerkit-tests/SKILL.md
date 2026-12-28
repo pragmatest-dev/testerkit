@@ -102,6 +102,7 @@ three. Every cleanup step is attempted, after a failure, `on_fail: stop`, `on_er
 stop too; a failed or errored setup step skips the rest of setup and `main:`; `on_fail: stop`, `on_error: stop` and
 `requires:` on a cleanup step are load errors; Ctrl-C and SIGTERM never skip
 cleanup, however often they come. For one test or class, a `yield` fixture is the tool, not these lists.
+A supply that a setup step or class fixture leaves on must be wired directly: a `route:` opens after each step or test.
 `requires: [step, ...]` skips a step whose prerequisite did not pass (only PASSED or
 DONE counts as passed); `on_fail: stop` (step or top of file) ends the run after that
 step fails (a missed limit or a failed `assert`), `on_error: stop` (the default) ends it when
