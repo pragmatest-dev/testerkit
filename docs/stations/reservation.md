@@ -60,7 +60,7 @@ Between two tests, another test can use the instrument and change its settings. 
 
 A test waits only before it starts, never in the middle. When it needs several instruments, it takes all of them or none, so two sites can't each hold one and wait for the other's.
 
-A wait has no time limit and prints nothing. A run that seems to hang before a test can be waiting for another run or a script. Ctrl-C ends the wait. If the program that holds the instrument is killed, the reservation ends with it. Its outputs stay as they were, so check them before the next run.
+A wait has no time limit and prints nothing, except [in a cleanup step](#sequence-reservation). A run that seems to hang before a test can be waiting for another run or a script. Ctrl-C ends the wait. If the program that holds the instrument is killed, the reservation ends with it. Its outputs stay as they were, so check them before the next run.
 
 **Connecting and disconnecting aren't reserved.** A second run connects to its instruments when it starts, also while another run is measuring with them, and disconnects at its end. So don't reset the instrument, change its settings or switch its output off in `connect()` or `disconnect()`. Do it in the test.
 
@@ -83,6 +83,15 @@ cleanup:
 ```
 
 Two runs of this sequence at the same time take turns with the supply. Without `reserve`, the first run can switch it off just before the second one measures.
+
+**Reserve an instrument that a cleanup step switches off.** When the run is stopped or a step fails, another run that waits for the supply can get it before the cleanup step does. The output then stays on until that run lets go. With `reserve`, the supply is kept until the cleanup has ended. Without it, the waiting step says who has the supply (line breaks added):
+
+```text
+Cleanup step 'supply_off' waits for `psu`, which pid 4812 (station bench_01,
+run 52df3ce2-5f46-43e6-9a48-83f4c9ad6df3, since 14:02:11Z) holds. Until then, what the step
+switches off stays on. To keep `psu` until cleanup has ended, add it to `reserve:` at the top
+of the sequence file you run.
+```
 
 TesterKit adds nothing to `reserve` by itself. A name that isn't in the station file is an error (the path is shortened):
 

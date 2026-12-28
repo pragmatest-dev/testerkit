@@ -128,6 +128,11 @@ middle of a test.** A sequence keeps what its `reserve:` names until its cleanup
 *Why:* two sites waiting for each other would hang. *Amended by Y294: a lookup waits if the test gives
 it a `timeout`.*
 
+**Y329 – A cleanup step that waits for an instrument says so at once:** which instrument, which run holds
+it, and that `reserve:` keeps the instrument until cleanup has ended. The order stays: a run that is
+stopping doesn't pass others that wait. *Why:* the output it would switch off stays on meanwhile, and
+nobody was told. `reserve:` already closes the gap, and a priority can still be added later.
+
 **Y294 – Nothing talks to an instrument unless it holds the reservation, and that includes connecting.**
 - At run start each instrument is reserved, connected, identified and released, one at a time. A run
   waits for a busy one and says who has it.

@@ -11,7 +11,7 @@ import contextlib
 import functools
 import os
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -46,6 +46,7 @@ from testerkit.instruments.locks import (
     ResourceMeta,
     acquire_resource,
     disown,
+    note_run,
     release_resource,
 )
 from testerkit.instruments.observer import DriverObserver, InstrumentEventBuilder
@@ -73,6 +74,8 @@ from testerkit.store import resolve_catalog_ref
 
 # Between two tries for a switch that another run uses.
 _RETRY_SECONDS = 0.05
+# How long a waiting step waits for the holder's name before it says who that is.
+_NAMED_SECONDS = 0.5
 
 # How the multi-site orchestrator tells its site processes which roles an instrument server
 # serves: the server's address, the served role names, and each role's identity check.
@@ -132,6 +135,7 @@ class InstrumentPool:
         self._mock_all = mock_all
         self._station_definition = station_definition
         self._run_id = run_id
+        note_run(self._session_id, run_id)
         self._active: dict[str, Any] = {}
         self._ended = False  # the run is being ended (Ctrl-\\): nothing connects any more
         self._records: dict[str, InstrumentRecord] = {}
@@ -180,6 +184,7 @@ class InstrumentPool:
         Reservation events held back until now go out with it.
         """
         self._run_id = run_id
+        note_run(self._session_id, run_id)
         held, self._deferred_events = self._deferred_events, []
         for event in held:
             self._emit_reservation(event.model_copy(update={"run_id": run_id}))
@@ -341,6 +346,7 @@ class InstrumentPool:
         *,
         step_index: int | None = None,
         step_retry: int | None = None,
+        on_wait: Callable[[str, Exception], None] | None = None,
     ) -> Held:
         """Reserve everything a step takes before it starts: all together, waiting without limit.
 
@@ -356,6 +362,9 @@ class InstrumentPool:
         switch before the channels of the same switch, channels sorted.
 
         On a failure what was already taken is released and the error propagates.
+
+        *on_wait* is told once per role the step has to wait for, before the wait: the role and
+        the refusal, which names the holder when it is known.
         """
         plan: list[tuple[tuple[Any, ...], str, tuple[str, ...]]] = []
         for role in set(roles):
@@ -381,12 +390,12 @@ class InstrumentPool:
             for role, group in again:
                 self._take_entry(role, group, -1, step_index, step_retry)
                 held.taken.append((role, group))
-            if len(lacking) <= 1:
+            if len(lacking) <= 1 and on_wait is None:
                 for role, group in lacking:
                     self._take_entry(role, group, -1, step_index, step_retry)
                     held.taken.append((role, group))
             else:
-                self._take_together(lacking, held, step_index, step_retry)
+                self._take_together(lacking, held, step_index, step_retry, on_wait)
         except BaseException:
             self.release_all(held, step_index=step_index, step_retry=step_retry)
             raise
@@ -422,6 +431,7 @@ class InstrumentPool:
         held: Held,
         step_index: int | None,
         step_retry: int | None,
+        on_wait: Callable[[str, Exception], None] | None = None,
     ) -> None:
         """Take every one of *entries* or wait holding none of them.
 
@@ -435,6 +445,7 @@ class InstrumentPool:
         waited_since = 0.0
         carry: tuple[str, tuple[str, ...]] | None = None
         taken = Held()
+        told: set[str] = set()
         try:
             self._captured = []
             while True:
@@ -442,13 +453,14 @@ class InstrumentPool:
                     taken.taken.append(carry)
                     carry = None
                 blocked: tuple[str, tuple[str, ...]] | None = None
+                refusal: Exception | None = None
                 for entry in entries:
                     if entry in taken.taken:
                         continue
                     try:
                         self._take_entry(*entry, 0, step_index, step_retry)
-                    except (ResourceInUse, RouteConflictError):
-                        blocked = entry
+                    except (ResourceInUse, RouteConflictError) as exc:
+                        blocked, refusal = entry, exc
                         break
                     taken.taken.append(entry)
                 if blocked is None:
@@ -466,6 +478,18 @@ class InstrumentPool:
                 if blocker is None:
                     waited_since = time.monotonic()
                 blocker = blocked[0]
+                if on_wait is not None and refusal is not None and blocker not in told:
+                    if getattr(refusal, "holder", None) is None:
+                        # Another waiter is taking it just now: its note says who a moment later.
+                        try:
+                            self._take_entry(*blocked, _NAMED_SECONDS, step_index, step_retry)
+                            carry = blocked
+                            continue
+                        except (ResourceInUse, RouteConflictError) as exc:
+                            refusal = exc
+                            self._captured = []
+                    told.add(blocker)
+                    on_wait(blocker, refusal)
                 self._take_entry(*blocked, -1, step_index, step_retry)
                 carry = blocked
         finally:
@@ -629,6 +653,7 @@ class InstrumentPool:
             role=role,
             acquired_at=datetime.now(UTC),
             site=get_current_site_name() or "",
+            run_id=str(self._run_id or ""),
         )
 
     def note_record(self, role: str, record: InstrumentRecord) -> None:
@@ -752,17 +777,7 @@ class InstrumentPool:
             if raw is not None:
                 t0 = time.monotonic()
                 try:
-                    raw.reserve(
-                        timeout,
-                        holder=ResourceMeta(
-                            pid=os.getpid(),
-                            session_id=self._session_id,
-                            station_definition=self._station_definition,
-                            role=role,
-                            acquired_at=datetime.now(UTC),
-                            site=get_current_site_name() or "",
-                        ),
-                    )
+                    raw.reserve(timeout, holder=self._holder_meta(role))
                 except (RuntimeError, EOFError, ConnectionError) as exc:
                     # The server answered with an error (a served switch's gate timeout)
                     # or went away mid-wait.
@@ -805,13 +820,7 @@ class InstrumentPool:
                 )
             return
 
-        meta = ResourceMeta(
-            pid=os.getpid(),
-            session_id=self._session_id,
-            station_definition=self._station_definition,
-            role=role,
-            acquired_at=datetime.now(UTC),
-        )
+        meta = self._holder_meta(role)
         t0 = time.monotonic()
         lock = acquire_resource(record.resource_name, meta, timeout=timeout)
         waited_ms = (time.monotonic() - t0) * 1000.0

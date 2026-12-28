@@ -98,6 +98,8 @@ sequences/board_check.yaml::power_off ^\Ending the run now: the rest of cleanup 
 
 Then switch the outputs off at the instruments. Windows has no such key: end the Python process there, which runs no cleanup.
 
+A cleanup step can also wait for an instrument that another run uses. It then says which run has it, and the output stays on until that run lets go. To prevent this, [reserve the instrument](../stations/reservation.md#sequence-reservation) for the whole sequence.
+
 ## After a stop
 
 | What happened | Your cleanup | Output afterwards | [Outcome](outcomes.md) |

@@ -193,7 +193,7 @@ from testerkit.execution.verify import (
     stated_reason,
 )
 from testerkit.instruments.loader import check_identical_models_are_pinned
-from testerkit.instruments.locks import ReservationError, ResourceInUse
+from testerkit.instruments.locks import ReservationError, ResourceInUse, describe_holder
 from testerkit.instruments.pool import Held, served_roles
 from testerkit.instruments.visa_library import explain_connect_error
 from testerkit.models.names_and_units import (
@@ -3237,7 +3237,12 @@ def _step_take(item: pytest.Item, key: int | None) -> Take:
 
 
 def _reserve_step(
-    item: pytest.Item, pool: Any, take: Take, step_idx: int | None, step_retry: int
+    item: pytest.Item,
+    pool: Any,
+    take: Take,
+    step_idx: int | None,
+    step_retry: int,
+    on_wait: Callable[[str, Exception], None] | None = None,
 ) -> None:
     """Reserve *take* for *item*'s whole step, unless an earlier run of the step has.
 
@@ -3258,6 +3263,7 @@ def _reserve_step(
             take.channels,
             step_index=step_idx,
             step_retry=step_retry,
+            on_wait=on_wait,
         )
         hold = item.session.stash[_STEP_HOLD] = _StepHold(key, take, held, step_idx, step_retry)
     if not hold.take.covers(take):
@@ -3502,6 +3508,7 @@ def _reserve_layers(
     """Take the reservations of the sequence around the item, of the containers about to open,
     and of the item."""
     _reserve_sequence(item, pool, step_retry)
+    on_wait = _say_what_cleanup_waits_for(item)
     holds: list[Held] = []
     item.stash[_CLASS_HOLD] = holds
     for container_take in _pending_container_takes(logger_inst, item):
@@ -3511,12 +3518,46 @@ def _reserve_layers(
                 container_take.switches,
                 container_take.channels,
                 step_retry=step_retry,
+                on_wait=on_wait,
             )
             if container_take
             else Held()
         )
     if take:
-        _reserve_step(item, pool, take, step_idx, step_retry)
+        _reserve_step(item, pool, take, step_idx, step_retry, on_wait)
+
+
+def _say_what_cleanup_waits_for(
+    item: pytest.Item,
+) -> Callable[[str, Exception], None] | None:
+    """What tells the operator that cleanup step *item* waits, for which instrument and for
+    whom (Y329): until it is free, an output the step switches off stays on. ``None`` for any
+    other step."""
+    cleanup = next((level for level in levels_of(item) if level.section == "cleanup"), None)
+    if cleanup is None:
+        return None
+    reporter = item.config.pluginmanager.get_plugin("terminalreporter")
+
+    def say(role: str, refusal: Exception) -> None:
+        holder = getattr(refusal, "holder", None)
+        whom = describe_holder(holder) if holder is not None else "another run or script"
+        message = (
+            f"Cleanup step {levels_of(item)[-1].name!r} waits for `{role}`, which {whom} "
+            "holds. Until then, what the step switches off stays on. To keep "
+            f"`{role}` until cleanup has ended, add it to `reserve:` at the top of the "
+            "sequence file you run."
+        )
+        capture = item.config.pluginmanager.get_plugin("capturemanager")
+        # The step is in its setup phase, whose output pytest keeps until the step has ended.
+        with capture.global_and_fixture_disabled() if capture is not None else nullcontext():
+            if reporter is None:
+                print(message, flush=True)
+                return
+            reporter.ensure_newline()
+            reporter.write_line(message, yellow=True)
+            reporter.flush()
+
+    return say
 
 
 def _release_after_teardown(item: pytest.Item) -> None:
