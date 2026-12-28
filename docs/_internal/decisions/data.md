@@ -138,3 +138,10 @@ in commands and Python after 60 seconds without progress or when the index servi
 they show what has been read and say that it is incomplete. The limit is on the time without progress, not on
 the whole time, so that a large store can finish. *Why:* a part looks like a complete answer, and a wait
 without a sign of life looks like a hang. Not built yet: #120.
+
+**Y336 – `data prune` keeps the runs that this version can't show.** A refused run, whatever the reason, is kept
+by default. The command says how many it kept and why, and names the command that lists them and the one that
+deletes them: `--refused` deletes refused runs older than the given age, and only those. A run that waits for
+its upload to a server is still kept. *Why:* pruning can't be undone, and nobody should lose a run that was never in
+their list without asking for it. A run that was kept can still be deleted later.
+*Completes Y218 (179). Not built yet: #123.*
