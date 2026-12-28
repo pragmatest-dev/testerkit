@@ -151,3 +151,10 @@ their list without asking for it. A run that was kept can still be deleted later
 an error, and so is an argument that `Waveform` doesn't know. *Why:* the driver knows the unit when it makes
 the curve, and it is what people write first; until now it was dropped without a message.
 *Not built yet: #124.*
+
+**Y338 – A second `observe` of a name keeps the last value and warns.** This holds within one vector. The warning
+names both values and says how to keep both: two names, or `stream` for many values of one signal. The same
+value twice gives no warning. Calls that TesterKit records from an instrument by itself are not affected.
+*Why:* an observed value isn't judged, so a repeat can't make a bad unit pass, and updating a value can be
+intended. Stopping the test would lose more data than the repeat. `measure` and `verify` still refuse a
+second reading of one name. *Not built yet: #125.*
