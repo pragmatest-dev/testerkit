@@ -145,20 +145,18 @@ and instruments that accept one connection only. *Not built yet: #259, #150.*
 own routes. Whoever talks to the switch protects it. *Why:* opening everything would cut another
 site's power.
 
-**Y319 – A loop over the connections closes the route to each pin by itself,** when it gets there and before
-the test's code runs, whichever way the instrument is then used. If the next pin needs the same meter, the
-old route opens first. Other routes stay closed until the test ends. With `pins[...]` or
-`connections[...]` a route closes at the first use of the connection's instrument, because a test may look
-up several first. **A test that takes `routes` does all the switching itself;** a reading saved for a pin
-that was not connected is then an error. No setting for it now. *Why (owner):* "otherwise you're writing to
-a specific topology". Without it, the meter read an open input and the test could pass. ATLAS (1975) and
-TestStand switch for the test too. Accepted: a loop that only reads names switches as well. The owner wants it
-tried in practice once it is built. *Not built yet: #271.*
-
-**Y321 – A test that takes the switch itself counts like one that takes `routes`:** TesterKit closes no
-route by itself in it. A test that uses the same switch for something else also connects its pins itself.
-*Why:* a loop that closes one path while the test closes another connects two pins of the unit to each
-other. It is known before the test starts and works with any driver. Completes Y319. *Not built yet: #271.*
+**Y322 – The call to an instrument closes the route, not the loop.** Before every call TesterKit checks that
+the route of the call's connection is closed. If not, it first opens the routes it closed itself that share
+the instrument channel or a switch channel, then closes this one and waits for it to settle.
+`connection.instrument` uses its own connection. A bare instrument uses the connection the loop is at, else
+the only one the fixture has for its channel; where the channel can't be told, TesterKit doesn't guess.
+**A route closed by hand,** with `routes` or the switch's driver, is never opened by TesterKit; if a call would need
+that, it is an error naming both pins. There is no separate mode for a test that takes either. Two more
+errors: a reading on an instrument wired only through routes while none applies, and a value saved for a
+pin whose route was never closed for a call (the value is kept). Routes open after the test's own cleanup.
+*Why (owner):* one single rule, after an audit of the scenarios; and "otherwise you're writing to a specific
+topology". Accepted: with the supply already on, the switch closes under voltage; where the order matters,
+use `routes`. Replaces Y319 and Y321, which were never built. *Not built yet: #271.*
 
 **Y316 – An instrument that the fixture routes through is a switch, also without `type: switch`.** A test
 that uses it directly follows the rules of Y48 and Y199, as routes already do without the word:
