@@ -14,7 +14,7 @@ testerkit show ec0b3300 -f html
 Report generated: report_ec0b3300.html
 ```
 
-Open the file in a browser. It shows the unit, the run and the station, a summary, the measurements, the steps and the instruments. The times are in the computer's time zone, which the report names; `--utc` gives UTC.
+Open the file in a browser. It shows the unit, the run and the station, a summary, any [warnings](../data/events.md#warnings) of TesterKit, the measurements, the steps and the instruments. The times are in the computer's time zone, which the report names; `--utc` gives UTC.
 
 - A measurement has its value and unit, its conditions, its limit and its outcome. The conditions are the inputs of its [vector](../data/data-model.md#vector), such as `vin=5`, followed by `retry 1` for a repeated attempt. A limit that nothing checked says `(not judged)`.
 - Every step is listed with its outcome, its message and its observed values. A vector that never ran is listed after its step.

@@ -22,7 +22,6 @@ import sys
 import textwrap
 import threading
 import types
-import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
@@ -41,6 +40,7 @@ from testerkit.config_errors import (
     ConfigWarning,
     did_you_mean,
     show_config_warning,
+    warn,
     with_file,
 )
 from testerkit.data import runs_duckdb_manager
@@ -234,7 +234,13 @@ from testerkit.prompts.core import (
     set_agent_answers_allowed,
     set_terminal_scope,
 )
-from testerkit.pytest_plugin import nesting, run_records, unittest_cleanup, xdist_workers
+from testerkit.pytest_plugin import (
+    nesting,
+    run_records,
+    saved_warnings,
+    unittest_cleanup,
+    xdist_workers,
+)
 from testerkit.pytest_plugin.autouse import (
     CALL_PASSED,
     end_item_vector,
@@ -437,6 +443,7 @@ def _abort_session(session: pytest.Session) -> None:
     if run is not None:
         run.record_external_outcome(Outcome.ABORTED)
         run.record_run_message("the run was ended and its cleanup skipped (SIGQUIT)")
+        saved_warnings.run_warnings_of(session.config).close()
         run.finalize()
     scope = session.stash.get(SESSION_SCOPE_KEY, None)
     if scope is not None:
@@ -702,6 +709,7 @@ _kept_terminals: list[_Terminal] = []
 def pytest_unconfigure(config):
     """Hand the project root and the active part back: a nested pytest run must not leave
     its own set."""
+    saved_warnings.tear_down(config)
     if _PRIOR_PART_KEY in config.stash:
         set_active_part_context(config.stash[_PRIOR_PART_KEY])
         del config.stash[_PRIOR_PART_KEY]
@@ -743,6 +751,7 @@ def _agent_answers_allowed(config: pytest.Config) -> bool:
 
 def pytest_configure(config):
     """Register TesterKit markers and auto-register instrument role fixtures."""
+    saved_warnings.set_up(config)
     clear_selection_lines()
     # What the process inherited, before the flag or the profile switch auto answers on below.
     inherited_auto_answers = os.environ.get(TESTERKIT_USE_AUTO_ANSWERS)
@@ -2668,6 +2677,7 @@ def _end_session(session: pytest.Session, *, disconnect: bool = True) -> None:
             if crash is not None:
                 run.record_run_message(crash)
                 run.record_external_outcome(Outcome.ERRORED)
+            saved_warnings.run_warnings_of(session.config).close()
             run.finalize()
             set_current_run_scope(None)
     finally:
@@ -2757,6 +2767,8 @@ def pytest_load_initial_conftests(early_config, parser, args):
             "__pycache__ folders once"
         )
     _enable_hook_in_rewriter_cache_key()
+    if isinstance(early_config, pytest.Config):
+        saved_warnings.start_early(early_config)
 
 
 _TESTERKIT_REWRITER_TAG = "testerkit-asserthook-v1"
@@ -3426,7 +3438,7 @@ def warn_unreserved_support_roles(session: pytest.Session, shared: Iterable[str]
         for role in sorted(used - named):
             unnamed.setdefault(role, set()).add(f"{levels[-1].section}: {levels[-1].name}")
     for role, where in sorted(unnamed.items()):
-        warnings.warn(
+        warn(
             f"the sites share `{role}`, and the {', '.join(sorted(where))} step(s) use it, but "
             "the `reserve:` of their sequence does not name it, so another site can use it "
             "between this sequence's setup, steps and cleanup. Fix: add it to `reserve:` at "
@@ -5954,7 +5966,7 @@ class SequenceFile(pytest.File):
         except ConfigError as exc:
             raise pytest.UsageError(str(exc)) from exc
         for name in unused_params(sequence):
-            warnings.warn(
+            warn(
                 f"{self.path}: {unused_param_text(name)}",
                 ConfigWarning,
                 stacklevel=1,

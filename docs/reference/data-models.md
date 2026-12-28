@@ -83,6 +83,7 @@ A complete test run with nested steps, instruments, and measurements.
 | <a id="runview-test_phase"></a>`test_phase` | str or None |  | Phase of the run, such as `development` or `production`. |
 | <a id="runview-uut_part_number"></a>`uut_part_number` | str or None |  | Part number of the unit. |
 | <a id="runview-uut_serial_number"></a>`uut_serial_number` | str or None |  | Serial number of the unit. |
+| <a id="warnings"></a>`warnings` | list[[RunWarning](#runwarning)] | `[]` | Warnings of TesterKit during the run, oldest first. |
 
 ### `StepView`
 
@@ -103,6 +104,16 @@ A test step with its instruments and measurements.
 | <a id="step_retry"></a>`step_retry` | int | `0` | Attempt of the step: 0 for the first one, 1 for the first retry. |
 | <a id="step_section"></a>`step_section` | str or None |  | Part of the sequence that the step belongs to: `setup`, `main` (the `steps` list) or `cleanup`; empty without a sequence. |
 | <a id="vector_outer_index"></a>`vector_outer_index` | int or None |  | Number of the enclosing step's vector, when that step is repeated with several values. |
+
+### `RunWarning`
+
+A warning of TesterKit during a run (the run's `warning.raised` events).
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| <a id="runwarning-message"></a>`message` | str | required | Text of the warning. |
+| <a id="runwarning-step_index"></a>`step_index` | int or None |  | Position of the step in the run, counted from 0; empty outside a step. |
+| <a id="runwarning-step_path"></a>`step_path` | str or None |  | Path of the step that it belongs to; empty outside a step. |
 
 ### `InstrumentView`
 

@@ -23,6 +23,7 @@ Below are the tabs:
 - With no question open, no button stops the run. See [Stop a run](../runs/stop-a-run.md#stopped-server).
 - **Results** opens the unit's [run page](run-page.md). **View Full Results →** appears at the end, with several units one link for each site.
 - In **Events**, a click on a kind, such as **Channel**, hides or shows it.
+- When a run has [warnings](../data/events.md#warnings) of TesterKit, their number stands above the tabs, such as **2 warnings**. A click opens them on the run page.
 
 Leaving the page doesn't stop the run.
 

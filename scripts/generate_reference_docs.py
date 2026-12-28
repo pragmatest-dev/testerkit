@@ -120,7 +120,7 @@ def _write_or_check(path: Path, new_content: str, *, check: bool) -> bool:
 # The ordered list keeps the doc deterministic; sets don't preserve order.
 _EVENT_CATEGORIES: list[tuple[str, list[str]]] = [
     ("Session", ["SessionStarted", "SessionEnded"]),
-    ("Run", ["RunStarted", "RunEnded", "RunMaterialized"]),
+    ("Run", ["RunStarted", "RunEnded", "RunMaterialized", "WarningRaised"]),
     ("Site (multi-UUT)", ["SiteStarted", "SiteCompleted", "SyncArrived", "SyncRelease"]),
     (
         "Fixture",

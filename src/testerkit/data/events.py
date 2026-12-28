@@ -573,6 +573,20 @@ class RunMaterialized(EventBase):
     )
 
 
+class WarningRaised(EventBase):
+    """A warning of TesterKit during a run. The same text is saved once per step."""
+
+    event_type: Literal["warning.raised"] = "warning.raised"
+    message: str = Field(description="Text of the warning.")
+    step_path: str | None = Field(
+        default=None, description="Path of the step that it belongs to; empty outside a step."
+    )
+    step_index: int | None = Field(
+        default=None,
+        description="Position of the step in the run, counted from 0; empty outside a step.",
+    )
+
+
 # ---------------------------------------------------------------------------
 # Site events (multi-UUT)
 # ---------------------------------------------------------------------------
@@ -1476,7 +1490,7 @@ class PromptAnswered(EventBase):
 # ---------------------------------------------------------------------------
 
 SESSION_EVENTS = {SessionStarted, SessionEnded}
-RUN_EVENTS = {RunStarted, RunEnded, RunMaterialized}
+RUN_EVENTS = {RunStarted, RunEnded, RunMaterialized, WarningRaised}
 SITE_EVENTS = {SiteStarted, SiteCompleted, SyncArrived, SyncRelease}
 FIXTURE_EVENTS = {
     InstrumentConnected,
@@ -1517,6 +1531,7 @@ Event = Annotated[
     | RunStarted
     | RunEnded
     | RunMaterialized
+    | WarningRaised
     | SiteStarted
     | SiteCompleted
     | SyncArrived

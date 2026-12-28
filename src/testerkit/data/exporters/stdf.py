@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import calendar
 import math
-import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -24,6 +23,7 @@ from typing import Any
 from Semi_ATE.STDF import FAR, MIR, MRR, PIR, PRR, PTR  # pyright: ignore[reportMissingImports]
 from Semi_ATE.STDF.STDR import STDFError  # pyright: ignore[reportMissingImports]
 
+from testerkit.config_errors import warn
 from testerkit.data._atomic import atomic_output
 from testerkit.data._json_safe import value_key
 from testerkit.data.event_log import EventSubscriber
@@ -320,7 +320,7 @@ class StdfSubscriber(EventSubscriber):
                     counted[name] = before[name]
                 elif (*step, name) not in self._warned_params:
                     self._warned_params.add((*step, name))
-                    warnings.warn(
+                    warn(
                         f"{m.step_path}/{m.measurement_name}: the value of {name} isn't a "
                         "number, text, true or false, so the STDF test number doesn't count "
                         f"it; readings that differ only in {name} share one number",
@@ -337,7 +337,7 @@ class StdfSubscriber(EventSubscriber):
         return counted
 
     def _warn_no_value(self, m: MeasurementRecorded, what: str) -> None:
-        warnings.warn(
+        warn(
             f"{m.step_path}/{m.measurement_name}: the run holds no value of the {what}, "
             "so the STDF test number doesn't count it",
             stacklevel=3,
@@ -360,7 +360,7 @@ class StdfSubscriber(EventSubscriber):
             label = text if pin is None else f"{text} at pin {pin}"
             first, first_label = named.setdefault(number, (identity, label))
             if first != identity:
-                warnings.warn(
+                warn(
                     f"STDF test number {number} stands for two readings: {first_label} and {label}",
                     stacklevel=2,
                 )

@@ -1152,6 +1152,7 @@ def _run_subprocess_mode(
         from testerkit.execution._state import set_active_site_runner
 
         # Lazy: importing the plugin package imports this module (a cycle at module level).
+        from testerkit.pytest_plugin import saved_warnings
         from testerkit.pytest_plugin.stop_signals import STOP_SIGNALS_KEY
 
         signals = session.stash.get(STOP_SIGNALS_KEY, None)
@@ -1203,6 +1204,7 @@ def _run_subprocess_mode(
                 with console:
                     results = runner.run(
                         child_cmd,
+                        env=saved_warnings.env_for_sites(session.config),
                         on_output=None if console.board else _stream_output,
                         on_chars=console.on_chars,
                         event_store=scope.event_store,

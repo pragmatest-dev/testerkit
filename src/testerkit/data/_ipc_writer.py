@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import logging
 import threading
-import warnings
 from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.ipc as ipc
 
+from testerkit.config_errors import warn
 from testerkit.execution.step_timeout import held_step_timeout
 
 logger = logging.getLogger(__name__)
@@ -202,7 +202,7 @@ class BufferedIPCWriter:
         try:
             writer.close()
         except Exception as exc:  # noqa: BLE001 — cleanup: best-effort writer close
-            warnings.warn(f"Failed to close IPC writer: {exc}", stacklevel=2)
+            warn(f"Failed to close IPC writer: {exc}", stacklevel=2)
         return True
 
     def _on_flush(self, batch: pa.RecordBatch) -> None:

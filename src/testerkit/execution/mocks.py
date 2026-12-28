@@ -20,11 +20,11 @@ share the same mock-lifecycle without copy-pasting.
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Callable
 from difflib import get_close_matches
 from typing import Any
 
+from testerkit.config_errors import warn
 from testerkit.instruments.lifecycle import load_driver_class
 from testerkit.instruments.mocks import stand_in_replaces, stand_in_values
 from testerkit.models.test_config import MockEntry
@@ -55,7 +55,7 @@ def install_mocks(
         try:
             fixture_value = resolve_fixture(fixture_name)
         except fixture_lookup_error:
-            warnings.warn(
+            warn(
                 f"testerkit_mocks target {target!r}: fixture {fixture_name!r} not "
                 "found on this test — mock skipped. Check the entry `target:` "
                 "matches a fixture in the test's signature.",
@@ -93,7 +93,7 @@ def _warn_on_unknown_driver_name(target: str, stand_in: object, attr: str) -> No
         return
     close = get_close_matches(attr, [n for n in dir(driver) if not n.startswith("_")], n=1)
     meant = f" (closest name: {close[0]!r})" if close else ""
-    warnings.warn(
+    warn(
         f"mocks target {target!r}: driver class {driver_path} has no attribute {attr!r}{meant}. "
         "The mock is installed. A driver may also set the name when it starts, in which case "
         "ignore this warning.",

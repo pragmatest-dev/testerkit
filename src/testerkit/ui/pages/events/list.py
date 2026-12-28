@@ -57,6 +57,7 @@ _EVENT_TYPE_OPTIONS: list[str] = [
     "prompt.opened",
     "prompt.answer_offered",
     "prompt.answered",
+    "warning.raised",
 ]
 
 
@@ -276,6 +277,15 @@ class _Filters:
             return 100
 
 
+# A warning is marked in amber; it is not an error.
+_TYPE_CELL = r"""
+<q-td :props="props">
+  <q-badge v-if="props.value === 'warning.raised'" color="amber-8" :label="props.value" />
+  <span v-else>{{ props.value }}</span>
+</q-td>
+"""
+
+
 def render_events_table(
     slot: ui.column,
     events: list[dict[str, Any]],
@@ -305,13 +315,15 @@ def render_events_table(
         ]
         if sites:
             columns.insert(1, {"name": "site", "label": "Site", "field": "site", "align": "left"})
-        return data_table(
+        table = data_table(
             columns=columns,
             rows=event_rows(events, sites),
             row_key="id",
             on_row_click=lambda r: _show_detail_dialog(events[int(r["id"])]),
             time_columns=["occurred_at"],
         )
+        table.add_slot("body-cell-event_type", _TYPE_CELL)
+        return table
 
 
 def event_rows(
@@ -373,4 +385,7 @@ def _summarize(event: dict[str, Any]) -> str:
         return event.get("uut_serial_number") or event.get("station_definition") or ""
     if et.startswith("test.step"):
         return event.get("step_name") or ""
+    if et == "warning.raised":
+        where = event.get("step_path")
+        return f"{where}: {event.get('message')}" if where else str(event.get("message") or "")
     return ""

@@ -66,6 +66,7 @@ from testerkit.parts.context import PartContext
 from testerkit.prompts import NO_AUTO_ANSWER, PromptUnavailableError, record_answer
 from testerkit.prompts import ask as ask_prompt
 from testerkit.prompts.core import resolve_auto_answer
+from testerkit.pytest_plugin import saved_warnings
 from testerkit.pytest_plugin.autouse import (
     _reseat_current_run_scope,  # noqa: F401
     _route_cleanup,  # noqa: F401
@@ -444,6 +445,7 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
         write_run_config(manifest, run_id=run_scope.test_run.id, session_id=session_id)
         run_pool = session.config.stash.get(RUN_POOL_KEY, None)
         _emit_run_start_events(run_scope, run_pool.active.keys() if run_pool else ())
+        saved_warnings.run_warnings_of(session.config).start(run_scope)
 
     set_current_run_scope(run_scope)
     return run_scope

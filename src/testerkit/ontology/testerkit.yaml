@@ -986,6 +986,17 @@ concepts:
       - { kind: stored_in,     target: event_store }
       - { kind: inherits_from, target: event_base }
 
+  # ---- Warning events ----
+
+  - id: warning_raised
+    category: event
+    event_type: warning.raised
+    summary: A warning of TesterKit during a run, with the step it belongs to.
+    model: testerkit.data.events.WarningRaised
+    relationships:
+      - { kind: stored_in,     target: event_store }
+      - { kind: inherits_from, target: event_base }
+
   # ---- Route events ----
 
   - id: route_closed

@@ -107,15 +107,37 @@ class ConfigWarning(UserWarning):
     """A configuration warning the design names."""
 
 
-def show_config_warning(text: str) -> None:
-    """Show *text* as a :class:`ConfigWarning` that never stops the run, not even with
-    ``-W error``: for a point where an exception would end a session that is not at fault."""
+# Set on each warning TesterKit raises, so that a run saves those and no others.
+_TESTERKIT_WARNING = "_testerkit_warning"
+
+
+def warn(message: str, category: type[Warning] = UserWarning, stacklevel: int = 1) -> None:
+    """``warnings.warn`` for a warning of TesterKit: every one goes through here, so that a
+    run saves it (Y324)."""
+    warning = category(message)
+    setattr(warning, _TESTERKIT_WARNING, True)
+    warnings.warn(warning, stacklevel=stacklevel + 1)
+
+
+def is_testerkit_warning(warning: object) -> bool:
+    """Whether :func:`warn` raised *warning*."""
+    return getattr(warning, _TESTERKIT_WARNING, False) is True
+
+
+def show_warning(text: str, category: type[Warning] = UserWarning, stacklevel: int = 1) -> None:
+    """:func:`warn` with a warning that never stops the run, not even with ``-W error``: for a
+    point where an exception would end a session that is not at fault."""
     try:
-        warnings.warn(text, ConfigWarning, stacklevel=2)
-    except ConfigWarning:
+        warn(text, category, stacklevel=stacklevel + 1)
+    except Warning:
         with warnings.catch_warnings():
             warnings.simplefilter("always")
-            warnings.warn(text, ConfigWarning, stacklevel=2)
+            warn(text, category, stacklevel=stacklevel + 1)
+
+
+def show_config_warning(text: str) -> None:
+    """:func:`show_warning` of a :class:`ConfigWarning`."""
+    show_warning(text, ConfigWarning, stacklevel=2)
 
 
 def did_you_mean(word: str, choices: Iterable[str], *, cutoff: float = 0.6) -> str | None:

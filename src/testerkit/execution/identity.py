@@ -9,13 +9,12 @@ given as well must match it or the run stops. ``uut_identity_source`` records th
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Callable
 from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, warn
 from testerkit.execution.phase_policy import RequirementInForce
 from testerkit.instruments.lifecycle import (
     get_instrument_info,
@@ -55,7 +54,7 @@ def connect_unit_driver(
     driver_class = load_part_driver(part)
     if driver_class is None:
         if part.driver:
-            warnings.warn(f"UUT driver {part.driver!r} could not be imported", UserWarning)
+            warn(f"UUT driver {part.driver!r} could not be imported", UserWarning)
         return None
     if mocked:
         return Mock(driver_class)

@@ -101,7 +101,7 @@ Unknown argument outcom for testerkit_runs
 
 The two differ here:
 
-- **One run:** `GET /api/runs/{run_id}` includes the steps and readings. `testerkit_runs` with `action="get"` returns only the facts about the run, and `testerkit_steps` returns its steps.
+- **One run:** `GET /api/runs/{run_id}` includes the steps and readings. `testerkit_runs` with `action="get"` returns only the facts about the run and TesterKit's [warnings](../data/events.md#warnings) during it, and `testerkit_steps` returns its steps.
 - **Creating a project** is possible only with the tool.
 
 Each tool that reads results also has a command of the same name. `testerkit history` prints the data of `testerkit_history`, and with `--json` in the form the tool returns.

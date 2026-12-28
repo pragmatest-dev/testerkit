@@ -10,13 +10,13 @@ after a stop during ``setUpClass``: the class cleanups run here then.
 from __future__ import annotations
 
 import unittest
-import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
 import pytest
 
+from testerkit.config_errors import warn
 from testerkit.pytest_plugin.stop_signals import STOP_SIGNALS_KEY
 
 
@@ -56,7 +56,7 @@ def _cleaning_up(session: pytest.Session) -> Iterator[None]:
 
 def _warn(nodeid: str, raised: str) -> None:
     """The interrupt ends the session, so pytest reports no error of a cleanup."""
-    warnings.warn(f"{nodeid}: cleanup after a stop raised {raised}", stacklevel=2)
+    warn(f"{nodeid}: cleanup after a stop raised {raised}", stacklevel=2)
 
 
 def _keep_cleanup(item: pytest.Item, case: Any) -> None:

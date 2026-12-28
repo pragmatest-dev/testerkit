@@ -9,13 +9,12 @@ from __future__ import annotations
 import importlib.util
 import os
 import sys
-import warnings
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
-from testerkit.config_errors import ConfigError, ConfigWarning
+from testerkit.config_errors import ConfigError, ConfigWarning, warn
 from testerkit.execution import _git
 from testerkit.execution._state import get_active_profile, get_active_profile_name
 from testerkit.execution.inline import inline_profile_path, load_inline_bodies
@@ -229,7 +228,7 @@ def _band_problems(config: pytest.Config, part_file: Path, bands: RequirementInF
         return []
     match = band_findings(load_part(part_file), station)
     for text in match.unchecked:
-        warnings.warn(text, ConfigWarning, stacklevel=2)
+        warn(text, ConfigWarning, stacklevel=2)
     if not match.problems:
         return []
     gaps = "\n".join(f"      {text}" for text in match.problems)

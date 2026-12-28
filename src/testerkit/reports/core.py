@@ -78,6 +78,8 @@ class ReportData:
     # Every step with its outcome, why it ended that way and what it observed; after a step,
     # its vectors that never ran.
     step_notes: list[dict[str, str]] = field(default_factory=list)
+    # TesterKit's warnings during the run, each with the step it belongs to.
+    warnings: list[dict[str, Any]] = field(default_factory=list)
 
     # Summary stats
     total_measurements: int = 0
@@ -182,6 +184,7 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
         measurements=measurements,
         instruments=instruments,
         step_notes=step_notes,
+        warnings=[w.model_dump(mode="json") for w in run_view.warnings],
         total_measurements=total,
         passed_measurements=passed,
         failed_measurements=failed,
@@ -446,6 +449,7 @@ def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
         # localized above to the report's zone.
         "measurements": measurements,
         "instruments": data.instruments,
+        "warnings": data.warnings,
     }
     # NaN and infinity are not JSON: written as their words, as HTTP and MCP send them.
     output.write_text(json.dumps(spell_non_finite(obj), indent=2, default=str) + "\n")

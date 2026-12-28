@@ -44,7 +44,6 @@ import socket
 import sys
 import threading
 import time
-import warnings
 from collections.abc import Callable
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -56,6 +55,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from testerkit.config_errors import warn
 from testerkit.data import _index_epoch
 from testerkit.data._accumulator_pool import (
     EMPTY_INFLIGHT_MEASUREMENTS,
@@ -2004,7 +2004,7 @@ def _ingest_parquet_files(
                 continue
             freed.extend(_delete_file_rows(conn, path_str))
             if status == "ok":
-                warnings.warn(
+                warn(
                     f"Indexed run file gone from disk: {Path(path_str).name}",
                     stacklevel=2,
                 )

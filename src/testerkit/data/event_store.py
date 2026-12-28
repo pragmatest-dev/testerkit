@@ -24,7 +24,6 @@ from __future__ import annotations
 import json as json_mod
 import logging
 import threading
-import warnings
 import weakref
 from collections import OrderedDict
 from collections.abc import Callable
@@ -36,6 +35,7 @@ from uuid import UUID
 import pyarrow as pa
 import pyarrow.flight as flight
 
+from testerkit.config_errors import warn
 from testerkit.data import duckdb_manager
 from testerkit.data._duckdb_flight_server import FlightPutStream
 from testerkit.data._event_filters import event_matches_role
@@ -295,7 +295,7 @@ class EventStore:
             self._put_stream.write(batch)
         except Exception as exc:
             # Non-fatal: data is in IPC file, daemon will rebuild on restart
-            warnings.warn(f"Flight put failed (non-fatal): {exc}", stacklevel=2)
+            warn(f"Flight put failed (non-fatal): {exc}", stacklevel=2)
 
     # -- Write path ----------------------------------------------------------
 
@@ -314,7 +314,7 @@ class EventStore:
             try:
                 sub.callback(evt_dict)
             except Exception as exc:
-                warnings.warn(
+                warn(
                     f"Event subscriber failed: {exc}",
                     stacklevel=2,
                 )
@@ -762,7 +762,7 @@ class EventStore:
                                 while len(self._delivered_ids) > self._delivered_ids_max:
                                     self._delivered_ids.popitem(last=False)
                     except Exception as exc:  # noqa: BLE001
-                        warnings.warn(
+                        warn(
                             f"Event subscriber failed during replay: {exc}",
                             stacklevel=2,
                         )
@@ -912,14 +912,14 @@ class EventStore:
             try:
                 log.close()
             except Exception as exc:
-                warnings.warn(f"EventLog close failed: {exc}", stacklevel=2)
+                warn(f"EventLog close failed: {exc}", stacklevel=2)
         self._event_logs.clear()
         self._held.clear()
 
         try:
             self._put_stream.close()
         except Exception as exc:
-            warnings.warn(f"FlightPutStream close failed: {exc}", stacklevel=2)
+            warn(f"FlightPutStream close failed: {exc}", stacklevel=2)
 
         with self._lock:
             self._subscriptions.clear()
@@ -928,11 +928,11 @@ class EventStore:
         try:
             self._flight.close()
         except Exception as exc:
-            warnings.warn(f"FlightQueryClient close failed: {exc}", stacklevel=2)
+            warn(f"FlightQueryClient close failed: {exc}", stacklevel=2)
         try:
             duckdb_manager.release(self._events_dir)
         except Exception as exc:
-            warnings.warn(f"duckdb_manager.release failed: {exc}", stacklevel=2)
+            warn(f"duckdb_manager.release failed: {exc}", stacklevel=2)
 
     def __enter__(self) -> EventStore:
         return self

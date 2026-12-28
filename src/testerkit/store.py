@@ -33,7 +33,6 @@ import copy
 import os
 import re
 import time
-import warnings
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext, suppress
 from io import StringIO
@@ -47,11 +46,7 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.representer import RoundTripRepresenter
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
-from testerkit.config_errors import (
-    ConfigError,
-    ImpossibleValue,
-    did_you_mean,
-)
+from testerkit.config_errors import ConfigError, ImpossibleValue, did_you_mean, warn
 from testerkit.models.asset import (
     Asset,
     AssetKind,
@@ -3835,7 +3830,7 @@ def _known_catalog_types(*, project_root: Path | None = None) -> set[str]:
                 types.add(entry.type.lower())
         return types | _KNOWN_INSTRUMENT_TYPES
     except OSError as exc:
-        warnings.warn(
+        warn(
             f"Could not load instrument catalog: {exc}",
             RuntimeWarning,
             stacklevel=2,

@@ -1540,6 +1540,21 @@ def get_run_events(run_ids: list[str], session_id: str, limit: int) -> list[dict
     return [e for e in events if e.get("run_id") in (None, "", *run_ids)]
 
 
+def get_run_warnings(run_ids: list[str]) -> list[dict[str, Any]]:
+    """The ``warning.raised`` events of the runs, oldest first of each."""
+    store = EventStore.get_shared(resolve_data_dir())
+    return [
+        event
+        for run_id in run_ids
+        for event in store.events(run_id=UUID(run_id), event_type="warning.raised")
+    ]
+
+
+def warnings_text(count: int) -> str:
+    """How many warnings, as the result and the live page say it."""
+    return f"{count} warning{'' if count == 1 else 's'}"
+
+
 def load_artifact_ref(run_id: str, uri: str):
     """Resolve a measurement-output ref URI to its in-memory payload.
 

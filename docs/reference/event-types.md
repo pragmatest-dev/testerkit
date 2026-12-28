@@ -161,6 +161,16 @@ Only in runs from before 0.8.0.
 |---|---|---|---|
 | <a id="syncrelease-name"></a>`name` | str | required | Name of the point where the sites waited for each other. |
 
+### `warning.raised`
+
+A warning of TesterKit during a run.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| <a id="warningraised-message"></a>`message` | str | required | Text of the warning. |
+| <a id="step_index"></a>`step_index` | int or None |  | Position of the step in the run, counted from 0; empty outside a step. |
+| <a id="step_path"></a>`step_path` | str or None |  | Path of the step that it belongs to; empty outside a step. |
+
 ## Steps and measurements
 
 See [Step records](../data/step-records.md).
@@ -186,9 +196,9 @@ A single measurement.
 | <a id="testmeasurement-outputs"></a>`outputs` | dict[str, Any] | `{}` | Values that the test had recorded without judging them, by name. |
 | <a id="retry"></a>`retry` | int | `0` | Attempt of the vector: 0 for the first one, 1 for the first retry. |
 | <a id="spec_ref"></a>`spec_ref` | str or None |  | Where the limit stands in the specification. |
-| <a id="step_index"></a>`step_index` | int | required | Position of the step in the run, counted from 0. |
+| <a id="testmeasurement-step_index"></a>`step_index` | int | required | Position of the step in the run, counted from 0. |
 | <a id="step_name"></a>`step_name` | str | required | Name of the step. |
-| <a id="step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
+| <a id="testmeasurement-step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
 | <a id="step_retry"></a>`step_retry` | int | `0` | Attempt of the step: 0 for the first one, 1 for the first retry. |
 | <a id="unit"></a>`unit` | str or None |  | Unit of the value. |
 | <a id="uut_pin"></a>`uut_pin` | str or None |  | Pin of the unit where the value was read. |

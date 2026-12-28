@@ -6,7 +6,7 @@ The run page shows everything one run recorded. Open it with a click on a run in
 
 ## Contents
 
-The top has the outcome, part number, serial number, computer, project and times. While the run goes on, it says **Live** and the page updates.
+The top has the outcome, part number, serial number, computer, project and times. While the run goes on, it says **Live** and the page updates. A run with [warnings](../data/events.md#warnings) of TesterKit also has their number there, such as **2 warnings**. A click opens them on the **Events** tab.
 
 | Tab | Content |
 |---|---|
@@ -15,7 +15,7 @@ The top has the outcome, part number, serial number, computer, project and times
 | **Measurements** | Each value with its limits. A step with a [sweep](../tests/sweeps.md) has one row for each vector; its inputs are on the **Steps** tab. **Saved** counts the files and captures of the same step. |
 | **Files** | Pictures, logs and data the steps saved. |
 | **Channels** | The signals of the run, and the captures of each step. A capture is one saved reading of a signal, such as a [waveform](../tests/waveforms.md). |
-| **Events** | What happened, in order. |
+| **Events** | What happened, in order. **Show** narrows the list to the warnings. |
 | **Execution Timeline** | When each unit's steps ran. Only for several units. |
 | **UUT History** | The newest 100 other runs with the same serial number and part number. A run without a part number lists those without one. Each run has its phase, with a rehearsal marked. The tab says when there are more. |
 
@@ -35,6 +35,7 @@ On a phone, the **Measurements** tab is a list with one line for each value: its
 
 - **Sites**, for a launch that tested [several units](../fixtures/sites.md), shows one unit, some or all of them in every tab. The page opens on the run you clicked.
 - **Show**, on the Steps tab: **All**, **Ran** or **Didn't run**.
+- **Show**, on the Events tab: **All** or **Warnings**.
 - **Files from** and **Captures from** narrow to one step.
 
 The address keeps the tab and these choices.

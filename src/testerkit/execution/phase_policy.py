@@ -7,14 +7,13 @@ or off; ``development`` needs no entry and requires nothing by default.
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, get_args
 
 from pydantic import BaseModel
 
-from testerkit.config_errors import ConfigError, ConfigWarning, did_you_mean
+from testerkit.config_errors import ConfigError, ConfigWarning, did_you_mean, warn
 from testerkit.instruments.lifecycle import calibration_problems
 from testerkit.matching.service import MatchResult
 from testerkit.models.instrument import InstrumentRecord
@@ -165,7 +164,7 @@ def run_requirement(run_scope: Any, name: Requirement) -> RequirementInForce | N
 def enforce_band_coverage(match: MatchResult, requirement: RequirementInForce) -> None:
     """Stop the run on a band gap; warn on a point the bands can't be checked at (Y207)."""
     for text in match.unchecked:
-        warnings.warn(text, ConfigWarning, stacklevel=2)
+        warn(text, ConfigWarning, stacklevel=2)
     if match.problems:
         raise ConfigError(
             file=requirement.file,

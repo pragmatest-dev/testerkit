@@ -9,7 +9,6 @@ project uses, only so a typo can be caught.
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
@@ -19,7 +18,7 @@ from typing import Annotated, Any
 
 from pydantic import AfterValidator, BaseModel, Field, ValidationError, model_validator
 
-from testerkit.config_errors import ConfigError, ConfigWarning, did_you_mean
+from testerkit.config_errors import ConfigError, ConfigWarning, did_you_mean, warn
 from testerkit.models.config_problem import config_error_from_validation
 from testerkit.utils import pending
 
@@ -359,7 +358,7 @@ def check_when_name(name: str) -> None:
         return
     close = did_you_mean(name, declared, cutoff=0.8)
     if close is not None:
-        warnings.warn(
+        warn(
             f"`when:` name {name!r} is close to the project name {close!r}",
             ConfigWarning,
             stacklevel=2,
