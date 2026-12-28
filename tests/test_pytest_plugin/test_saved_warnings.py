@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import json
+import sys
 import threading
 import warnings
 from collections.abc import Iterator
@@ -212,6 +213,13 @@ def test_a_test_that_takes_a_warning_keeps_it_from_the_run(monkeypatch) -> None:
         logs.pop()
 
     assert _saved(body) == [("shown", None, None)]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="context-aware warnings came in 3.14")
+def test_python_still_has_the_name_the_warnings_list_is_read_by() -> None:
+    """``saved_warnings`` reads it under ``-X context_aware_warnings``; it has no public name."""
+    get_context = getattr(warnings, "_get_context", None)
+    assert get_context is not None and hasattr(get_context(), "log")
 
 
 def _handed_over(before: list[str], after: list[str]) -> tuple[list[str], list[WarningRaised]]:

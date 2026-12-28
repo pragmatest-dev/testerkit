@@ -56,9 +56,10 @@ def _warnings_log() -> object:
     tells whether a warning is shown. The list has no public name; without the flag this is
     ``None``, and ``showwarning`` itself is replaced by whoever takes warnings.
     """
-    if not sys.flags.context_aware_warnings:
+    if not getattr(sys.flags, "context_aware_warnings", False):
         return None
-    return warnings._get_context().log  # type: ignore[attr-defined]
+    get_context = getattr(warnings, "_get_context", None)
+    return None if get_context is None else get_context().log
 
 
 class RunWarnings:
