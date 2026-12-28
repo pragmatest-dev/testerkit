@@ -40,7 +40,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from types import TracebackType
 from typing import Any
 
@@ -48,6 +48,7 @@ from testerkit.execution.lifeline import takes_stops
 from testerkit.signals import STOP_SIGNALS
 
 __all__ = [
+    "through_subtest",
     "StepTimeout",
     "drop_step_timeout",
     "held_step_timeout",
@@ -60,6 +61,21 @@ __all__ = [
 
 class StepTimeout(BaseException):  # noqa: N818  (not an Exception on purpose)
     """A step ran past its ``timeout_seconds``."""
+
+
+@contextmanager
+def through_subtest(subtest: AbstractContextManager[Any]) -> Iterator[None]:
+    """*subtest* (a ``subTest`` block) that a time limit still leaves: the block records any
+    exception and goes on, which would run the rest of the test with no limit."""
+    ended: StepTimeout | None = None
+    with subtest:
+        try:
+            yield
+        except StepTimeout as exc:
+            ended = exc
+            raise
+    if ended is not None:
+        raise ended
 
 
 def _message(name: str, limit: float) -> str:

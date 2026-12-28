@@ -121,6 +121,14 @@ These are now refused, when the file loads or when the line runs. `validate` nam
 | a number as the answer of a text or choice prompt | the answer in quotes |
 | a tolerance without a `nominal` or a `characteristic`, also without a part and in a band under `low` or `high` | add one of the two |
 
+## Sequence steps with unittest
+
+From 0.8.0, a step that names a method of a `unittest.TestCase` runs it [as pytest does](../sequences/steps.md#test-target). Before, `setUp` and `setUpClass` didn't run, and the method got pytest fixtures as arguments. Now:
+
+- An argument such as `verify` or `context` is refused before the first step. Take it with an [autouse fixture](../sequences/steps.md#test-target).
+- `setUp`, `tearDown` and `setUpClass` run, so code in them that switches equipment now switches it.
+- A step can end differently: an error in `setUp` is `errored`, and `@unittest.skip` is `skipped`.
+
 ## STDF files
 
 From 0.8.0, [STDF files](../reference/export-formats.md#stdf) have other test numbers, bins and flags. Set up again the programs that read the files. Don't put old and new files into one analysis: the same test has two numbers there, and bin 1 means two different things.
