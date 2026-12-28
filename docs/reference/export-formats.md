@@ -32,26 +32,88 @@ Exports:
 | Fact | csv | json | stdf | hdf5 | tdms | mdf4 |
 |---|---|---|---|---|---|---|
 | reading, unit and limits | yes | yes | yes | yes | yes | yes |
-| outcome of the reading | yes | yes | passed or not | yes | yes | no |
-| conditions, such as `vin` | yes | yes | no | yes | yes | no |
+| outcome of the reading | yes | yes | [passed, failed or no verdict](#stdf) | yes | yes | no |
+| conditions, such as `vin` | yes | yes | [those of a sweep](#stdf) | yes | yes | no |
 | run ID | yes | yes | no | yes | yes | yes |
 | serial number | yes | yes | yes | yes | yes | yes |
 | part number | no | yes | yes | yes | yes | yes |
 | lot | no | yes | yes | yes | no | no |
 | station, operator and phase | yes | yes | yes | yes | yes | no |
 | start of the run | no | yes | yes | yes | yes | yes |
-| outcome of the run | no | yes | passed or not | yes | yes | yes |
+| outcome of the run | no | yes | [passed, failed or no verdict](#stdf) | yes | yes | yes |
 | outcome of the steps | no | yes | no | yes | yes | no |
 | pin and instrument role | yes | yes | no | yes | no | no |
 | address and driver of the instruments | no | no | no | yes | no | no |
 
 - **CSV:** columns that begin with `input_` are conditions and those with `output_` are [outputs](../tests/inputs-and-outputs.md). `run_input_` and `run_output_` are values of the sequence.
 - **Rehearsals:** an exported file holds them under their phase. A program that reads it has to check [`run_rehearsal`](../profiles/rehearsals.md#saved-phase).
-- **STDF** (`PTR`, bin and `MODE_COD` are names from its standard): the test number is the position of the step times 1000, plus the number of the vector. The test text is `step/measurement`. A unit with a failed reading is in bin 0, every other unit in bin 1. **A run that errored without a failed reading is in bin 1 too;** only its part flag says failed. The field `MODE_COD` is `D` for the phase `development` and for a [rehearsal](../profiles/rehearsals.md), and `P` for a run that counts.
+- **STDF:** see [STDF](#stdf).
 - **TDMS:** conditions are channels that begin with `in_`, and outputs begin with `out_`. Such a channel holds numbers, or text when a value can't be read as a number, so a text such as `007` becomes the number 7; a list or a group of values is written as JSON.
 - **MDF4:** the time axis is the number of the vector. The start time in the file is that of the run. The header of the file has the properties `run_id`, `started_at`, `outcome`, `uut_serial_number` and `uut_part_number`.
 
 A run without a station has an empty station name. An export that fails writes no file, and a file of the same name from an earlier export stays as it was.
+
+### STDF
+
+STDF version 4 is a format of semiconductor test. `PTR`, `PRR`, `TEST_FLG` and the other names in capitals are names from its standard. A file holds one part and one `PTR` record for each reading.
+
+The result of a reading is in the flag byte `TEST_FLG`, where 0x80 is the highest bit:
+
+| Result of the reading | `TEST_FLG` | Meaning of the bits |
+|---|---|---|
+| passed | 0x00 | |
+| failed | 0x80 | test failed |
+| done, so not judged | 0x40 | no pass/fail result |
+| skipped, or not run | 0x50 | not run (0x10), no pass/fail result |
+| errored, aborted or terminated | 0x42 | no valid value (0x02), no pass/fail result |
+
+A reading without a value, or whose value is NaN or infinite, has 0x02 too, and its `RESULT` is not to be used.
+
+The result of the unit follows the result of the run, also when no reading failed:
+
+| Result of the run | `PART_FLG` | `HARD_BIN` and `SOFT_BIN` |
+|---|---|---|
+| passed | 0x00 | 1 |
+| failed | 0x08, part failed | 0 |
+| done, errored, stopped, skipped or none | 0x10, no pass/fail result | 0 |
+
+Bin 1 means that the run passed. Bin 0 does not mean that the unit failed: read `PART_FLG`.
+
+With a limit, `OPT_FLAG` says which limits there are (0x40: no low limit, 0x80: no high limit) and that there are no specification limits (0x04 and 0x08). A limit compared with `EQ` or `NE` is marked as no limit, because STDF can't express it.
+
+`PARM_FLG` says where the value is and how the limits compare. 0x08 is a value above the high limit, 0x10 one below the low limit; a value equal to a limit is neither. 0x40 means that a value equal to the low limit passes, and 0x80 the same for the high limit. A skipped reading has 0.
+
+STDF holds values and limits as 32-bit numbers. One too large for that stops the export with an error.
+
+| Field | What it holds |
+|---|---|
+| `TEST_NUM` | the [test number](#test-number) |
+| `TEST_TXT` | the path of the step, the name of the reading and the values of the sweep, such as `rail/v_rail vin=5`. The pin is not in it. A character outside ASCII becomes a space, and text after 255 characters is cut off |
+| `SETUP_T`, `START_T` | the start of the run, in seconds since 1970 in UTC |
+| `FINISH_T` | the end of the run, in the same way; 0 for a run that never ended |
+| `JOB_REV` | the git commit of the project, with `-dirty` at the end when files had changes that were not committed; empty without git |
+| `MODE_COD` | `D` for the phase `development` and for a [rehearsal](../profiles/rehearsals.md), `P` for a run that counts |
+
+#### Test number
+
+Programs that analyze STDF files match a test across units by its number. TesterKit calculates it from four things:
+
+- the path of the step, such as `power/rail`
+- the name of the reading
+- the pin of the unit, when the reading has one
+- the names and values of the [sweep](../tests/sweeps.md), as written: those of `testerkit_sweeps`, `parametrize` and a sequence's `sweeps:`, also the sweeps around a step, such as a class's
+
+Other inputs don't count, also not a fixture's `params`, the values that `pytest_generate_tests` gives or the vectors of a [test harness](../integrations/test-harness.md) that a test runs itself. Readings that differ only in these share one number. The export doesn't warn about that.
+
+A reading that the test itself takes has the same number in every file, as long as these four stay the same. One case breaks this: a test that sets a value with `context.configure` under the name of a sweep around it, and then runs its own `vectors` loop, can give the loop's readings the number of the value that it set. A reading taken in a pytest fixture, before or after the test, is saved in a step of its own and has no stable number yet.
+
+Make sweep values numbers, text, true or false, or lists of them. Another object counts as the text that Python prints for it, which can change from run to run, and the number with it.
+
+Attempt, test site, instrument, channel, position, test file, unit, limits, code, date, run and station don't count. **Renaming a step, a reading or a swept input gives a new number,** and so does another value of the sweep or another pin. The numbers have no order.
+
+The formula is meant to stay the same in later versions, and a change would be in the [upgrade guide](../deployment/upgrades.md). It is the first 32 bits, big-endian and unsigned, of the SHA-256 of the [canonical JSON](https://www.rfc-editor.org/rfc/rfc8785) of `[step path, reading, pin, {sweep name: value}]`, with `null` for no pin. For example, `["rail","v_rail",null,{"vin":5}]` gives 3477078289.
+
+When two different readings get the same number, the export warns and names both. It writes the file and moves no number. A sweep value that is NaN or infinite has no canonical JSON, so the export stops with an error: export the run as CSV. A reading that a test takes before or after its own loop over a sweep has no value of that sweep: its number doesn't count it. When a run holds no value of any other swept input for a reading, as for a reading in a harness's vector inside a swept test, the export warns and the number doesn't count that input.
 
 ### Report fields
 
@@ -80,7 +142,6 @@ Some values differ from the saved run:
 
 - **Step with several vectors, or in a swept class:** JSON, HDF5 and TDMS have it once, with the most severe outcome of its vectors and passes.
 - **Retried step in JSON:** it is there once, with the outcome of its last attempt and the readings of all attempts.
-- **Retried step in STDF:** the unit is in bin 0 when a reading of any attempt failed, also when the run passed.
 - **Repeated reading in HDF5,** such as that of a retried test, of a test without its own sweep in a swept class, or of a fixture that records after each test of a class: the export stops with an error and writes no file. Export as CSV.
 - **Repeated reading in MDF4,** in the same cases: the last one is kept, without a warning.
 - **Output of a step without conditions:** it is missing from every export.

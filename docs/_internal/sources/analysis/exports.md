@@ -6,7 +6,7 @@ Code:
 Decisions: none; no recorded reason
 Claims:
 - "two folders deeper": __init__ of the stdf, hdf5, tdms and mdf4 exporters
-- "STDF marks the unit as failed when one attempt failed": exporters/stdf.py, _write
+- "STDF ... the result of the unit is that of the run": exporters/stdf.py, _write
 - "HDF5 stops with an error": exporters/hdf5.py, _write
 - "TDMS stops with an error": exporters/tdms.py, _build_step_channels
 - "one file" for a session: cli/runs.py, export
