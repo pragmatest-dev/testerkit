@@ -78,6 +78,26 @@ def _waiter(key: str) -> tuple[threading.Thread, dict[str, Any]]:
     return thread, result
 
 
+def _signal_in_the_wait(monkeypatch: pytest.MonkeyPatch, key: str, signum: signal.Signals) -> None:
+    """One *signum* once a take of *key* has found it busy and is waiting for it."""
+    real, once = FileLock.acquire, iter([True])
+    file = str(_lock_dir() / f"{_sanitize_resource(key)}.lock")
+
+    def acquire(lock: FileLock, *args: Any, **kwargs: Any) -> Any:
+        check = kwargs.get("cancel_check")
+        if lock.lock_file == file and check is not None:
+            # ``filelock`` asks this between two tries, so only while it waits.
+            def signalled() -> bool:
+                if next(once, False):
+                    signal.raise_signal(signum)
+                return check()
+
+            kwargs["cancel_check"] = signalled
+        return real(lock, *args, **kwargs)
+
+    monkeypatch.setattr(FileLock, "acquire", acquire)
+
+
 def test_a_waiter_holds_the_turn_and_a_no_wait_taker_is_refused_at_once() -> None:
     key = f"T::{uuid4().hex}"
     holder = acquire_resource(key, _meta(), timeout=0)
@@ -98,7 +118,9 @@ def test_a_waiter_holds_the_turn_and_a_no_wait_taker_is_refused_at_once() -> Non
             release_resource(key, result["lock"])
 
 
-def test_stop_ends_an_endless_wait_and_gives_up_the_turn() -> None:
+def test_stop_ends_an_endless_wait_and_gives_up_the_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     key = f"T::{uuid4().hex}"
     taken, let_go = threading.Event(), threading.Event()
 
@@ -116,14 +138,14 @@ def test_stop_ends_an_endless_wait_and_gives_up_the_turn() -> None:
         def stop(*_: object) -> None:
             raise KeyboardInterrupt
 
-        previous = signal.signal(signal.SIGALRM, stop)
-        signal.setitimer(signal.ITIMER_REAL, 0.4)
+        previous = signal.signal(signal.SIGINT, stop)
         try:
-            with pytest.raises(KeyboardInterrupt):
-                acquire_resource(key, _meta(), timeout=-1)
+            with monkeypatch.context() as patch:
+                _signal_in_the_wait(patch, key, signal.SIGINT)
+                with pytest.raises(KeyboardInterrupt):
+                    acquire_resource(key, _meta(), timeout=-1)
         finally:
-            signal.setitimer(signal.ITIMER_REAL, 0)
-            signal.signal(signal.SIGALRM, previous)
+            signal.signal(signal.SIGINT, previous)
         assert not _held(_turn_file(key))
     finally:
         let_go.set()
@@ -158,7 +180,9 @@ def test_an_interrupted_take_leaves_nothing_locked(
         return call
 
     def is_turn(lock: BaseFileLock, *_: Any) -> bool:
-        return lock.lock_file.endswith(".turn.lock")
+        # This take's own: a lock of an earlier test may be collected meanwhile, and a
+        # KeyboardInterrupt raised inside its ``__del__`` is swallowed.
+        return lock.lock_file == str(locks._turn_path(key))
 
     with monkeypatch.context() as patch:
         if after == "note written":
@@ -175,11 +199,12 @@ def test_an_interrupted_take_leaves_nothing_locked(
                 ),
             )
         else:
-            wanted = after == "turn taken"
+            name = _turn_file(key) if after == "turn taken" else f"{_sanitize_resource(key)}.lock"
+            file = str(_lock_dir() / name)
             patch.setattr(
                 FileLock,
                 "acquire",
-                interrupting(FileLock.acquire, lambda lock, *_: is_turn(lock) is wanted),
+                interrupting(FileLock.acquire, lambda lock, *_: lock.lock_file == file),
             )
         with pytest.raises(KeyboardInterrupt) as interrupted:  # keeps the frames, as pytest does
             acquire_resource(key, meta, timeout=-1)
@@ -248,7 +273,9 @@ def test_a_ctrl_c_inside_a_served_take_strands_nothing(
 
 
 @pytest.mark.parametrize("raising", [True, False])
-def test_a_ctrl_c_in_a_wait_is_acted_on_at_once(raising: bool) -> None:
+def test_a_ctrl_c_in_a_wait_is_acted_on_at_once(
+    raising: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A handler that raises ends the wait; one that only notes the stop leaves it waiting."""
     key, meta = f"T::{uuid4().hex}", _meta()
     taken, let_go, seen = threading.Event(), threading.Event(), []
@@ -269,9 +296,8 @@ def test_a_ctrl_c_in_a_wait_is_acted_on_at_once(raising: bool) -> None:
     holder.start()
     assert taken.wait(30)
     previous = signal.signal(signal.SIGINT, handler)
-    press = threading.Timer(0.2, signal.pthread_kill, (threading.get_ident(), signal.SIGINT))
+    _signal_in_the_wait(monkeypatch, key, signal.SIGINT)
     try:
-        press.start()
         started = time.monotonic()
         if raising:
             with pytest.raises(KeyboardInterrupt):
@@ -280,7 +306,6 @@ def test_a_ctrl_c_in_a_wait_is_acted_on_at_once(raising: bool) -> None:
             release_resource(key, acquire_resource(key, meta, timeout=-1))
         assert len(seen) == 1 and seen[0] - started < 5
     finally:
-        press.cancel()
         signal.signal(signal.SIGINT, previous)
         let_go.set()
         holder.join(30)

@@ -10,7 +10,7 @@ Read these files, but don't change them. For a script on this computer, the [que
 data/runs/runs/2026-12-26/20261226T082802Z_ec0b3300_SN002.parquet
 ```
 
-`data` is the project's [data directory](../data/data-directory.md). The folder is the date of the run, and the name has its start time, the first eight characters of its ID and the serial number. Date and time are in UTC. A run without a serial number has a name that ends after the ID.
+`data` is the project's [data directory](../data/data-directory.md). The folder is the date of the run, and the name has its start time, the first eight characters of its ID and the serial number. Date and time are in UTC. A run without a serial number has a name that ends after the ID. A character that isn't possible in a file name, such as `/`, is replaced with `_` in the name, and a very long serial number is cut there; the serial number inside the file is unchanged.
 
 ## Row kinds
 

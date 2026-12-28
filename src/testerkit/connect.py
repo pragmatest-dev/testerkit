@@ -260,17 +260,16 @@ class StationConnection:
         if self._pool:
             self._pool.disconnect_all()
 
-        # End the session via the primitive: emit SessionEnded (the close of the session
-        # — connect is the sole producer of its session), then close stores. The
-        # ChannelStore closes BEFORE the event log so its subscribers flush first.
-        if self._scope is not None:
-            self._scope.emit_ended()
-
+        # End the session via the primitive: close the ChannelStore, emit SessionEnded (the
+        # close of the session — connect is the sole producer of its session), then close
+        # stores. The ChannelStore closes BEFORE the end: closing emits ``channel.ended``,
+        # and an event after the session's end is dropped.
         if self._channel_store:
             self._channel_store.close()
             self._channel_store = None
 
         if self._scope is not None:
+            self._scope.emit_ended()
             # Resets both store ContextVar tokens (restoring any outer session's
             # bindings) + closes the owned EventStore.
             self._scope.close_stores()

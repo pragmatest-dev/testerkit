@@ -863,7 +863,7 @@ def test_private_pytest_allow_list_has_no_stale_entries():
 # test_stop_waits_for_cleanup.py (Ctrl-C, SIGTERM, Ctrl-\\ and multi-site stops) need a real
 # process each, because a stop ends its process; they start 52. 138: one launched xdist run that
 # finishes, which no run already started covers. 136: the stop tests joined runs. It only goes down.
-_PROCESS_STARTS = 136
+_PROCESS_STARTS = 134
 _STARTERS = {"runpytest_subprocess", "Popen", "popen", "get_context"}
 
 

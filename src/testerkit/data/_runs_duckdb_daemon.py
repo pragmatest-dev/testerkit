@@ -44,7 +44,6 @@ import socket
 import sys
 import threading
 import time
-import warnings
 from collections.abc import Callable
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -56,6 +55,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from testerkit.config_errors import warn
 from testerkit.data import _index_epoch
 from testerkit.data._accumulator_pool import (
     EMPTY_INFLIGHT_MEASUREMENTS,
@@ -1947,15 +1947,15 @@ def _ingest_parquet_files(
                     ).fetchall()
                 )
     disk_entries: list[tuple[str, float, int, os.stat_result]] = []
-    for folder in folders:
-        for pq_file in folder.glob("*.parquet"):
-            if pq_file.name.endswith(".tmp.parquet"):
-                continue
-            try:
-                stat = pq_file.stat()
-                disk_entries.append((str(pq_file), stat.st_mtime, stat.st_size, stat))
-            except OSError:
-                continue
+    found = [pq_file for folder in folders for pq_file in _index_epoch.run_files(folder)]
+    for root in _index_epoch.runs_scan_roots(runs_dir):
+        found += _index_epoch.loose_run_files(root)
+    for pq_file in found:
+        try:
+            stat = pq_file.stat()
+            disk_entries.append((str(pq_file), stat.st_mtime, stat.st_size, stat))
+        except OSError:
+            continue
 
     # Ledger rows for exactly the files under the scanned folders, read under the lock.
     with lock:
@@ -2004,7 +2004,7 @@ def _ingest_parquet_files(
                 continue
             freed.extend(_delete_file_rows(conn, path_str))
             if status == "ok":
-                warnings.warn(
+                warn(
                     f"Indexed run file gone from disk: {Path(path_str).name}",
                     stacklevel=2,
                 )

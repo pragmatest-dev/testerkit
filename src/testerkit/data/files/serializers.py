@@ -54,11 +54,11 @@ from __future__ import annotations
 import importlib.util as _ilu
 import pickle
 import shutil
-import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from testerkit.config_errors import warn
 from testerkit.data._json_numbers import dumps_numbers
 from testerkit.data.models import Waveform, XYData
 
@@ -386,7 +386,7 @@ def find_serializer(value: Any) -> Serializer:
         if predicate(value):
             return serializer
 
-    warnings.warn(
+    warn(
         f"FileStore: no registered serializer for {type(value).__name__}; "
         "falling back to pickle. Register a handler via "
         "`from testerkit.data.files import register_serializer` so the artifact "

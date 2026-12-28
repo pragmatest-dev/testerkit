@@ -55,13 +55,13 @@ that gives the new one. *Why (owner):* "consistency is king". Not built yet: #24
 The terminal, the result with its Events tab, `show`, the reports, API and MCP all have the same warning. Those
 of other libraries are not saved. The outcome doesn't change. *Why:* a rule warns instead of stopping so that
 tools stay flexible, and that only helps if somebody sees it; a person at the browser saw none. *Owner:* the
-events of a run are the place where it shows up. *Not built yet: #345.*
+events of a run are the place where it shows up.
 
 **Y325 – The reference lists only events that can occur.** Removed, because nothing ever wrote them:
 `fixture.uut_scanned`, `fixture.calibration_warning` (now a `warning.raised`, Y324), `diagnostic.error` and the
 fields `row_counts` and `site_names`. `sync.arrived` and `sync.release` were written by 0.7.x; they stay
 readable, and the reference says so. *Why:* a program that waits for an event that never comes waits for
-ever. An event comes back together with the code that writes it. *Not built yet: #307.*
+ever. An event comes back together with the code that writes it.
 
 **Y280 – A saved value says who or what it came from, not how it was entered,** in one of these words:
 

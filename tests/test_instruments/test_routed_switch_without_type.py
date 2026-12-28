@@ -7,7 +7,7 @@ import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -25,8 +25,9 @@ from testerkit.instruments.route_manager import RouteManager
 from testerkit.instruments.server import InstrumentServer, RemoteInstrumentProxy
 from testerkit.instruments.switch import channel_key, reserve_key
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
+from testerkit.pytest_plugin import run_records
 from testerkit.pytest_plugin.nesting import Edge, Nesting, whole_node
-from testerkit.pytest_plugin.run_records import start_run
+from testerkit.pytest_plugin.run_records import RunRecord, start_run
 from tests.test_execution.inner_run import INI, run_pytest
 from tests.test_instruments.test_served_switch import _Dmm, _ServedPool, _Switch
 
@@ -384,7 +385,7 @@ def test_a_channel_and_the_whole_switch_in_opposite_orders_are_refused_in_one_ru
 
 
 def test_a_run_waits_for_one_that_takes_the_switch_in_the_opposite_order(
-    pytester: pytest.Pytester, resource: str
+    pytester: pytest.Pytester, resource: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_crossing_bench(pytester, resource, _KEEPS_A_CHANNEL)
     pair = (
@@ -394,13 +395,23 @@ def test_a_run_waits_for_one_that_takes_the_switch_in_the_opposite_order(
     edge = Edge(source=pair[0], target=pair[1], holder="its class", taker="its test")
     other = start_run(Nesting(edges={pair: edge}), say=pytest.fail)
     assert other is not None
-    timer = threading.Timer(1.0, other.end)  # bounds the wait
-    timer.start()
+    say_waiting = run_records.waiting_message
+    waited: list[UUID] = []
+
+    def end_the_other_run(record: RunRecord, loop: list[Edge]) -> str:
+        """The run has found the other one and is about to wait for it: now it may end."""
+        waited.append(record.run_id)
+        other.end()
+        return say_waiting(record, loop)
+
+    monkeypatch.setattr(run_records, "waiting_message", end_the_other_run)
     try:
         result = _run(pytester)
     finally:
-        timer.join()
+        if not waited:
+            other.end()
 
+    assert waited == [other.record.run_id]
     result.assert_outcomes(passed=2)
     result.stdout.fnmatch_lines([f"*Waiting for the run {other.record.run_id}*"])
 

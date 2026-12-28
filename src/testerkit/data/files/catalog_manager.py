@@ -10,7 +10,6 @@ catalog is rebuilt from them on every daemon start.
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -18,6 +17,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.flight as flight
 
+from testerkit.config_errors import warn
 from testerkit.data._daemon_lifecycle import (
     DaemonManager,
     _installed_version,
@@ -185,7 +185,7 @@ def push_artifact(files_dir: Path, row: dict[str, Any]) -> None:
         writer.close()
     except (OSError, RuntimeError, pa.ArrowException) as exc:
         _drop_pooled_client(location)
-        warnings.warn(f"Files catalog push failed (non-fatal): {exc}", stacklevel=2)
+        warn(f"Files catalog push failed (non-fatal): {exc}", stacklevel=2)
     finally:
         release(files_dir)
 
@@ -233,7 +233,7 @@ def publish_frame(
         writer.close()
     except (OSError, RuntimeError, pa.ArrowException) as exc:
         _drop_pooled_client(location)
-        warnings.warn(f"Files frame publish failed (non-fatal): {exc}", stacklevel=2)
+        warn(f"Files frame publish failed (non-fatal): {exc}", stacklevel=2)
     finally:
         release(files_dir)
 
@@ -262,7 +262,7 @@ class _FrameTransport:
         except (OSError, RuntimeError, pa.ArrowException) as exc:
             _drop_pooled_client(self._location)
             self._client = _get_pooled_client(self._location)
-            warnings.warn(f"Files frame relay do_put failed (non-fatal): {exc}", stacklevel=2)
+            warn(f"Files frame relay do_put failed (non-fatal): {exc}", stacklevel=2)
 
 
 def open_frame_relay(files_dir: Path, options: FileOptions | None = None) -> PushRelay | None:

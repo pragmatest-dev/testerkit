@@ -133,10 +133,10 @@ class EventBase(BaseModel):
         description="Id of the run that the event belongs to; empty for an event outside a run.",
     )
     # ``True`` for events the spine itself derives (the reaper's synthetic closes,
-    # a materializer's ``RunMaterialized``) vs. a producer observation. The
-    # terminal fence rejects post-seal PRODUCER writes (revival) but lets derived
-    # completions through — so a run's async ``RunMaterialized`` still lands after
-    # its session has sealed. Producers never set it.
+    # a materializer's ``RunMaterialized``) vs. a producer observation. A derived
+    # event is never late, and a derived end makes nothing late — so a run's async
+    # ``RunMaterialized`` still lands after its session has ended. Producers never
+    # set it.
     derived: bool = Field(
         default=False,
         description=(
@@ -144,10 +144,10 @@ class EventBase(BaseModel):
             "session whose program died."
         ),
     )
-    # ``True`` for events arriving via the replication path — already fenced at
+    # ``True`` for events arriving via the replication path — already judged at
     # their source daemon and re-ingested here (re-ingest / replay after outage).
-    # The terminal fence exempts them for the same reason as ``derived``: both are
-    # trusted, non-producer origin, not post-seal revival. Stamped by the
+    # They are never late, for the same reason as ``derived``: both are trusted,
+    # non-producer origin. Stamped by the
     # replication ingest primitive (GH-65); local producers never set it. JSON-only
     # (no typed column) so the events DDL / projection fingerprint is unchanged.
     replicated: bool = Field(
@@ -240,9 +240,6 @@ class SessionStarted(EventBase):
     site_count: int = Field(
         default=1, description="Number of sites that are tested at the same time."
     )
-    site_names: list[str | None] = Field(
-        default_factory=list, description="Names of the sites, in order."
-    )
 
     # The will — the owner's liveness policy, read by the reaper off this event
     # (never config). ``process_uuid`` pairs with pid + station_hostname as the
@@ -287,7 +284,6 @@ class SessionStarted(EventBase):
         operator_name: str | None = None,
         fixture_definition: str | None = None,
         site_count: int | None = None,
-        site_names: list[str | None] | None = None,
         session_type: str = "test_run",
         idle_lease_seconds: float | None = None,
         abandon_grace_seconds: float | None = None,
@@ -320,7 +316,6 @@ class SessionStarted(EventBase):
             operator_name=operator_name,
             fixture_definition=fixture_definition,
             site_count=site_count,
-            site_names=site_names or [],
             session_type=session_type,
             pid=os.getpid(),
             process_uuid=process_uuid(),
@@ -577,8 +572,22 @@ class RunMaterialized(EventBase):
     materialized_at: datetime = Field(
         default_factory=_utcnow, description="When the run's file was written, in UTC."
     )
-    row_counts: dict[str, int] | None = Field(
-        default=None, description="Number of rows in the file, by kind of record; not filled today."
+
+
+class WarningRaised(EventBase):
+    """A warning of TesterKit, in a run or, after several sites have started, in their session.
+
+    The same text is saved once per step. With several sites, a warning that the starting
+    process gives after it has started them has no run."""
+
+    event_type: Literal["warning.raised"] = "warning.raised"
+    message: str = Field(description="Text of the warning.")
+    step_path: str | None = Field(
+        default=None, description="Path of the step that it belongs to; empty outside a step."
+    )
+    step_index: int | None = Field(
+        default=None,
+        description="Position of the step in the run, counted from 0; empty outside a step.",
     )
 
 
@@ -613,7 +622,7 @@ class SiteCompleted(EventBase):
 
 
 class SyncArrived(EventBase):
-    """Nothing emits this any more; it exists only to read older event logs."""
+    """Only in runs from before 0.8.0."""
 
     event_type: Literal["sync.arrived"] = "sync.arrived"
     site_index: int = Field(description="Number of the site, counted from 0.")
@@ -621,7 +630,7 @@ class SyncArrived(EventBase):
 
 
 class SyncRelease(EventBase):
-    """Nothing emits this any more; it exists only to read older event logs."""
+    """Only in runs from before 0.8.0."""
 
     event_type: Literal["sync.release"] = "sync.release"
     name: str = Field(description="Name of the point where the sites waited for each other.")
@@ -692,25 +701,6 @@ class IdentityVerified(EventBase):
     matches: bool = Field(default=True, description="True when the instrument is the expected one.")
     mismatches: list[str] = Field(
         default_factory=list, description="What differs, one text for each difference."
-    )
-
-
-class CalibrationWarning(EventBase):
-    event_type: Literal["fixture.calibration_warning"] = "fixture.calibration_warning"
-    role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
-    definition: str | None = Field(default=None, description="Instrument definition of the role.")
-    serial_number: str | None = Field(default=None, description="Serial number of the instrument.")
-    days_until_due: int | None = Field(
-        default=None, description="Days until the calibration expires; negative after it."
-    )
-    message: str = Field(default="", description="Text of the warning.")
-
-
-class UutScanned(EventBase):
-    event_type: Literal["fixture.uut_scanned"] = "fixture.uut_scanned"
-    uut_serial_number: str = Field(description="Serial number of the unit.")
-    scan_source: str | None = Field(
-        default=None, description="Where the serial number was scanned."
     )
 
 
@@ -1170,29 +1160,6 @@ class StepsDiscovered(EventBase):
 
 
 # ---------------------------------------------------------------------------
-# Diagnostic events
-# ---------------------------------------------------------------------------
-
-
-class DiagnosticWarning(EventBase):
-    event_type: Literal["diagnostic.warning"] = "diagnostic.warning"
-    source: str = Field(default="", description="Part of TesterKit that wrote the message.")
-    message: str = Field(default="", description="Text of the message.")
-    details: dict[str, Any] = Field(
-        default_factory=dict, description="Further information, by name."
-    )
-
-
-class DiagnosticError(EventBase):
-    event_type: Literal["diagnostic.error"] = "diagnostic.error"
-    source: str = Field(default="", description="Part of TesterKit that wrote the message.")
-    message: str = Field(default="", description="Text of the message.")
-    details: dict[str, Any] = Field(
-        default_factory=dict, description="Further information, by name."
-    )
-
-
-# ---------------------------------------------------------------------------
 # Route events (signal switching)
 # ---------------------------------------------------------------------------
 
@@ -1535,13 +1502,11 @@ class PromptAnswered(EventBase):
 # ---------------------------------------------------------------------------
 
 SESSION_EVENTS = {SessionStarted, SessionEnded}
-RUN_EVENTS = {RunStarted, RunEnded, RunMaterialized}
+RUN_EVENTS = {RunStarted, RunEnded, RunMaterialized, WarningRaised}
 SITE_EVENTS = {SiteStarted, SiteCompleted, SyncArrived, SyncRelease}
 FIXTURE_EVENTS = {
     InstrumentConnected,
     IdentityVerified,
-    CalibrationWarning,
-    UutScanned,
     InstrumentDisconnected,
 }
 TEST_EVENTS = {
@@ -1556,7 +1521,6 @@ TEST_EVENTS = {
 ROUTE_EVENTS = {RouteClosed, RouteOpened}
 INSTRUMENT_EVENTS = {InstrumentSet, InstrumentConfigure, InstrumentReserved, InstrumentReleased}
 CHANNEL_EVENTS = {ChannelStarted, ChannelEnded, ChannelCheckpoint}
-DIAGNOSTIC_EVENTS = {DiagnosticWarning, DiagnosticError}
 FILE_EVENTS = {FileStarted, FileEnded, FileCheckpoint}
 PROMPT_EVENTS = {PromptOpened, PromptAnswerOffered, PromptAnswered}
 ALL_EVENTS = (
@@ -1568,7 +1532,6 @@ ALL_EVENTS = (
     | ROUTE_EVENTS
     | INSTRUMENT_EVENTS
     | CHANNEL_EVENTS
-    | DIAGNOSTIC_EVENTS
     | FILE_EVENTS
     | PROMPT_EVENTS
 )
@@ -1580,14 +1543,13 @@ Event = Annotated[
     | RunStarted
     | RunEnded
     | RunMaterialized
+    | WarningRaised
     | SiteStarted
     | SiteCompleted
     | SyncArrived
     | SyncRelease
     | InstrumentConnected
     | IdentityVerified
-    | CalibrationWarning
-    | UutScanned
     | InstrumentDisconnected
     | StepStarted
     | MeasurementRecorded
@@ -1605,8 +1567,6 @@ Event = Annotated[
     | ChannelStarted
     | ChannelEnded
     | ChannelCheckpoint
-    | DiagnosticWarning
-    | DiagnosticError
     | FileStarted
     | FileEnded
     | FileCheckpoint

@@ -23,7 +23,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePath, PureWindowsPath
-from typing import Any
+from typing import Any, NamedTuple
 
 import duckdb
 
@@ -186,9 +186,129 @@ def runs_folders_to_scan(runs_dir: Path, watermark: str | None) -> tuple[list[Pa
     """``folders_to_scan`` over both run roots; the scan is full when the watermark is unset."""
     folders: list[Path] = []
     for root in runs_scan_roots(runs_dir):
-        if root.is_dir():
-            folders.extend(folders_to_scan(root, watermark)[0])
+        try:
+            if root.is_dir():
+                folders.extend(folders_to_scan(root, watermark)[0])
+        except OSError as exc:
+            _cannot_read(root, f"cannot be read ({exc.strerror})", strict=False)
     return folders, watermark is None
+
+
+# The start of a run file's name. Earlier versions put the serial number into the name as it
+# was, so one with a slash left the run file in a subfolder with such a name.
+_RUN_FILE_START = re.compile(r"^\d{8}T\d{6}Z_")
+
+
+def _cannot_read(path: Path, why: str, *, strict: bool) -> None:
+    """A folder or link whose run files stay unknown: a scan that decides what may be deleted
+    stops there, any other leaves it out and says so."""
+    if strict:
+        raise PermissionError(
+            f"Nothing was pruned: {path} {why}, so what the runs in it use is unknown."
+        )
+    logger.warning("Runs under %s are left out: it %s", path, why)
+
+
+class _Listing(NamedTuple):
+    files: list[Path]  # the run files directly in the folder
+    folders: list[str]
+    linked_folders: list[str]
+
+
+def _list_folder(folder: Path, *, strict: bool) -> _Listing:
+    """What is directly in *folder*; nothing when there is no such folder."""
+    found = _Listing([], [], [])
+    nowhere: list[Path] = []  # reported below: the error would be caught as a folder's own
+    empty = True
+    try:
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                empty = False
+                linked = entry.is_symlink()
+                if linked and not os.path.exists(entry.path):
+                    nowhere.append(Path(entry.path))
+                elif entry.is_dir():
+                    (found.linked_folders if linked else found.folders).append(entry.name)
+                else:
+                    name = os.path.normcase(entry.name)
+                    if name.endswith(".parquet") and not name.endswith(".tmp.parquet"):
+                        found.files.append(Path(entry.path))
+    except (FileNotFoundError, NotADirectoryError):
+        if folder.is_symlink():
+            _cannot_read(folder, "is a link that leads nowhere", strict=strict)
+    except OSError as exc:
+        _cannot_read(folder, f"cannot be read ({exc.strerror})", strict=strict)
+    else:
+        # A disk that isn't connected leaves its mount point, an empty folder. Only the runs
+        # folders and date folders count.
+        holds_runs = folder.name == "runs" or _DATE_FOLDER.match(folder.name)
+        if strict and empty and holds_runs and folder.is_symlink():
+            why = (
+                "is a link to an empty folder (connect its disk, or remove the link "
+                "if nothing belongs there)"
+            )
+            _cannot_read(folder, why, strict=strict)
+    for link in nowhere:
+        _cannot_read(link, "is a link that leads nowhere", strict=strict)
+    return found
+
+
+# The data files in a run's ``_ref`` folder are named after the vector that saved them.
+_REF_FILE = re.compile(r"^[0-9a-f]{8}_")
+
+
+def _files_below(folder: Path, *, strict: bool) -> list[Path]:
+    """The run files in a subfolder an earlier version made, and below it. Links to folders
+    are not followed here."""
+    ref_folder = folder.name.endswith("_ref")
+    # Beside its run file, a _ref folder holds that run's data.
+    if ref_folder and folder.with_name(f"{folder.name[:-4]}.parquet").is_file():
+        return []
+    files, folders, linked = _list_folder(folder, strict=strict)
+    if ref_folder:  # left behind when its run file was deleted, or a serial such as "q_ref/z"
+        files = [f for f in files if not _REF_FILE.match(f.name)]
+    for name in linked:
+        _cannot_read(folder / name, "is a linked folder", strict=strict)
+    for name in folders:
+        files += _files_below(folder / name, strict=strict)
+    return files
+
+
+def run_files(date_folder: Path, *, strict: bool = False) -> list[Path]:
+    """The run files of one date folder, also those in a subfolder an earlier version made.
+
+    The date folder may be a link. With ``strict``, anything that could hide a run file
+    raises ``PermissionError`` instead of being left out.
+    """
+    files, folders, linked = _list_folder(date_folder, strict=strict)
+    for name in linked:
+        if _RUN_FILE_START.match(name):
+            _cannot_read(date_folder / name, "is a linked folder", strict=strict)
+    for name in folders:
+        if _RUN_FILE_START.match(name):
+            files += _files_below(date_folder / name, strict=strict)
+    return files
+
+
+def loose_run_files(root: Path) -> list[Path]:
+    """The run files directly under a run root, outside every date folder."""
+    return _list_folder(root, strict=False).files
+
+
+def run_root_files(root: Path, *, strict: bool = False) -> list[Path]:
+    """Every run file under one run root (see :func:`runs_scan_roots`)."""
+    files, folders, linked = _list_folder(root, strict=strict)
+    for name in folders + linked:
+        files += run_files(root / name, strict=strict)
+    return files
+
+
+def all_run_files(runs_dir: Path, *, strict: bool = False) -> list[Path]:
+    """Every run file under both run roots."""
+    found: dict[Path, None] = {}
+    for root in runs_scan_roots(runs_dir):
+        found.update(dict.fromkeys(run_root_files(root, strict=strict)))
+    return list(found)
 
 
 def ledger_rows(

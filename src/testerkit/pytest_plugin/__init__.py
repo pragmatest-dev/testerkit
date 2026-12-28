@@ -6,6 +6,7 @@ import dis
 import os
 import sys
 from collections.abc import Callable, Collection, Generator, Iterator, Mapping
+from pathlib import Path
 from types import FrameType
 from typing import Any
 from uuid import UUID, uuid4
@@ -44,7 +45,7 @@ from testerkit.execution.harness import Context, _ScopedContext, attempt_broke
 from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
 from testerkit.execution.profiles import record_required_inputs
-from testerkit.execution.run_config import write_run_config
+from testerkit.execution.run_config import write_package_list, write_run_config
 from testerkit.execution.run_scope import RunScope
 from testerkit.execution.step_timeout import restart_step_timeout
 from testerkit.execution.verify import (
@@ -66,6 +67,7 @@ from testerkit.parts.context import PartContext
 from testerkit.prompts import NO_AUTO_ANSWER, PromptUnavailableError, record_answer
 from testerkit.prompts import ask as ask_prompt
 from testerkit.prompts.core import resolve_auto_answer
+from testerkit.pytest_plugin import saved_warnings
 from testerkit.pytest_plugin.autouse import (
     _reseat_current_run_scope,  # noqa: F401
     _route_cleanup,  # noqa: F401
@@ -267,13 +269,16 @@ def _build_run_metadata(config: pytest.Config, get: Callable[[str], Any]) -> dic
     )
 
 
-def _build_run_config(config: pytest.Config, get: Callable[[str], Any]) -> RunConfigManifest:
+def _build_run_config(
+    config: pytest.Config, get: Callable[[str], Any], data_dir: Path
+) -> RunConfigManifest:
     """The manifest of the config this run used (station, part, fixture and the instrument
     definitions its roles name come from the same session fixtures the metadata reads)."""
     records = get("instrument_records") or {}
     return build_run_config(
         config,
         project_dir=_run_folder(config),
+        data_dir=data_dir,
         station_config=get("station_config"),
         fixture_config=get("fixture_config"),
         part=get("part"),
@@ -402,13 +407,13 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
     from testerkit.pytest_plugin.hooks import _RUN_SCOPE_KEY, _config_errors_as_usage
 
     meta = _build_run_metadata(session.config, get)
-    manifest = _build_run_config(session.config, get)
-    meta["config_hash"] = manifest.config_hash()
     data_dir = meta["data_dir"]
     if not data_dir:
         with _config_errors_as_usage():
             data_dir = str(resolve_data_dir())
         meta["data_dir"] = data_dir
+    manifest = _build_run_config(session.config, get, Path(data_dir))
+    meta["config_hash"] = manifest.config_hash()
 
     # Session_id is minted by _open_session_for_pytest at sessionstart and stashed.
     # Fall back to env/uuid4 for collect-only / headless paths where no session opened.
@@ -446,9 +451,12 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
 
     if scope is not None:
         run_scope.event_log = scope.event_log
-        write_run_config(manifest, run_id=run_scope.test_run.id, session_id=session_id)
+        run_id = run_scope.test_run.id
+        write_run_config(manifest, run_id=run_id, session_id=session_id, data_dir=Path(data_dir))
+        write_package_list(run_id=run_id, session_id=session_id, data_dir=Path(data_dir))
         run_pool = session.config.stash.get(RUN_POOL_KEY, None)
         _emit_run_start_events(run_scope, run_pool.active.keys() if run_pool else ())
+        saved_warnings.run_warnings_of(session.config).start(run_scope)
 
     set_current_run_scope(run_scope)
     return run_scope

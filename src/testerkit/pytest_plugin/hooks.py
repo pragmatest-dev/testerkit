@@ -23,9 +23,8 @@ import textwrap
 import threading
 import types
 import unittest
-import warnings
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from contextvars import Token
 from dataclasses import dataclass
@@ -42,6 +41,7 @@ from testerkit.config_errors import (
     ConfigWarning,
     did_you_mean,
     show_config_warning,
+    warn,
     with_file,
 )
 from testerkit.data import runs_duckdb_manager
@@ -241,7 +241,13 @@ from testerkit.prompts.core import (
     set_agent_answers_allowed,
     set_terminal_scope,
 )
-from testerkit.pytest_plugin import nesting, run_records, unittest_cleanup, xdist_workers
+from testerkit.pytest_plugin import (
+    nesting,
+    run_records,
+    saved_warnings,
+    unittest_cleanup,
+    xdist_workers,
+)
 from testerkit.pytest_plugin.autouse import (
     CALL_PASSED,
     end_item_vector,
@@ -447,6 +453,7 @@ def _abort_session(session: pytest.Session) -> None:
     if run is not None:
         run.record_external_outcome(Outcome.ABORTED)
         run.record_run_message("the run was ended and its cleanup skipped (SIGQUIT)")
+        saved_warnings.run_warnings_of(session.config).close()
         run.finalize()
     scope = session.stash.get(SESSION_SCOPE_KEY, None)
     if scope is not None:
@@ -709,6 +716,7 @@ _kept_terminals: list[_Terminal] = []
 def pytest_unconfigure(config):
     """Hand the active part back: a nested pytest run must not leave
     its own set."""
+    saved_warnings.tear_down(config)
     if _PRIOR_PART_KEY in config.stash:
         set_active_part_context(config.stash[_PRIOR_PART_KEY])
         del config.stash[_PRIOR_PART_KEY]
@@ -748,6 +756,7 @@ def pytest_configure(config):
     """Register TesterKit markers and auto-register instrument role fixtures."""
     # A plugin that a conftest.py loads (`pytest_plugins`) is too late for the hook that does it.
     _keep_project_folder(config)
+    saved_warnings.set_up(config)
     clear_selection_lines()
     # What the process inherited, before the flag or the profile switch auto answers on below.
     inherited_auto_answers = os.environ.get(TESTERKIT_USE_AUTO_ANSWERS)
@@ -2688,7 +2697,15 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     measurements. The run is finalised from the stash, NOT ``get_current_run_scope()``: a nested
     in-process pytester run restores the ContextVar to the OUTER run on teardown, so finalizing
     the current logger here would seal the outer run prematurely (mid-suite).
+
+    The warnings are captured here: inside pytest's own wrapper, which puts the original
+    ``showwarning`` back, and around all that this one does.
     """
+    with saved_warnings.capturing(saved_warnings.run_warnings_of(session.config)):
+        return (yield from _finish_session(session, exitstatus))
+
+
+def _finish_session(session: pytest.Session, exitstatus: int) -> Generator[None, Any, Any]:
     if hasattr(session.config, "workerinput") and exitstatus == pytest.ExitCode.INTERRUPTED:
         # xdist ends a worker 10 s after the controller stops, whatever it is doing: the run
         # closes now (before the fixtures come down) so it is recorded however long they take.
@@ -2757,6 +2774,7 @@ def _end_session(session: pytest.Session, *, disconnect: bool = True) -> None:
             if crash is not None:
                 run.record_run_message(crash)
                 run.record_external_outcome(Outcome.ERRORED)
+            saved_warnings.run_warnings_of(session.config).close()
             run.finalize()
             set_current_run_scope(None)
     finally:
@@ -2877,6 +2895,8 @@ def pytest_load_initial_conftests(early_config, parser, args):
             "__pycache__ folders once"
         )
     _enable_hook_in_rewriter_cache_key()
+    if isinstance(early_config, pytest.Config):
+        saved_warnings.start_early(early_config)
 
 
 _TESTERKIT_REWRITER_TAG = "testerkit-asserthook-v1"
@@ -3548,7 +3568,7 @@ def warn_unreserved_support_roles(session: pytest.Session, shared: Iterable[str]
         for role in sorted(used - named):
             unnamed.setdefault(role, set()).add(f"{levels[-1].section}: {levels[-1].name}")
     for role, where in sorted(unnamed.items()):
-        warnings.warn(
+        warn(
             f"the sites share `{role}`, and the {', '.join(sorted(where))} step(s) use it, but "
             "the `reserve:` of their sequence does not name it, so another site can use it "
             "between this sequence's setup, steps and cleanup. Fix: add it to `reserve:` at "
@@ -4069,6 +4089,7 @@ def _start_item_step(
     )
     step = logger_inst.test_run.steps[-1]
     step._item_id = item.nodeid
+    saved_warnings.item_step(item.config, step.step_path, logger_inst.current_step_index)
     # A skip or a failed reservation trims the fixture names; the full list is kept aside.
     names = item.stash.get(_FULL_FIXTURES, getattr(item, "fixturenames", ()))
     if "vectors" in names and not is_projects_own(item, "vectors"):
@@ -6162,7 +6183,7 @@ class SequenceFile(pytest.File):
         except ConfigError as exc:
             raise pytest.UsageError(str(exc)) from exc
         for name in unused_params(sequence):
-            warnings.warn(
+            warn(
                 f"{self.path}: {unused_param_text(name)}",
                 ConfigWarning,
                 stacklevel=1,

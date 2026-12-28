@@ -88,6 +88,28 @@
   <div class="summary-item"><div class="num">{{ data.pass_rate }}%</div><div class="label">Pass Rate</div></div>
 </div>
 
+{% if data.warnings %}
+<h2>Warnings</h2>
+<div class="wide">
+<table>
+  <thead>
+    <tr>
+      <th>Step</th>
+      <th>Warning</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for w in data.warnings %}
+    <tr>
+      <td>{{ w.step_path or '' }}</td>
+      <td class="long">{{ w.message }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
 <h2>Measurements</h2>
 <div class="wide">
 <table>

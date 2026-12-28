@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import os
 import sys
-import warnings
 from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -21,7 +20,7 @@ from uuid import UUID
 import pytest
 from pydantic import BaseModel
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, warn
 from testerkit.copies import (
     FixtureCopy,
     StationCopy,
@@ -882,7 +881,7 @@ def _explicit_fixture(config) -> tuple[Path, str] | None:
     profile_fixture = profile.fixture if profile is not None else None
 
     if cli_fixture and profile_fixture and cli_fixture != profile_fixture:
-        warnings.warn(
+        warn(
             f"--fixture={cli_fixture!r} overrides active profile's "
             f"fixture={profile_fixture!r}. CLI wins (explicit beats "
             "declarative).",
@@ -1136,7 +1135,7 @@ def safe_get_session_fixture(request: pytest.FixtureRequest, name: str) -> Any:
     except pytest.FixtureLookupError:
         return None
     except (ValueError, TypeError, OSError) as exc:
-        warnings.warn(
+        warn(
             f"Fixture {name!r} setup failed: {exc}",
             RuntimeWarning,
             stacklevel=2,

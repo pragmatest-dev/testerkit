@@ -38,7 +38,6 @@ The client automatically:
 - Saves to Parquet via the configured backend
 """
 
-import warnings
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -48,7 +47,7 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, warn
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import (
@@ -351,7 +350,7 @@ def _warn_on_unknown_phase(test_phase: str) -> None:
     try:
         check_phase_name(test_phase, load_project_config())
     except ConfigError as exc:
-        warnings.warn(str(exc), stacklevel=3)
+        warn(str(exc), stacklevel=3)
 
 
 class RunBuilder:

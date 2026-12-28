@@ -62,8 +62,8 @@ def _whole_run_id(run_id: str, data_dir: str) -> str:
     return run.run_id if run is not None and run.run_id else run_id
 
 
-def _find_parquet_for_run(run_id: str, data_dir: str) -> Path | None:
-    """Find the measurement parquet path for a run ID via the daemon's index.
+def _find_run_with_file(run_id: str, data_dir: str) -> RunRow | None:
+    """The run that has a measurement parquet file, via the daemon's index.
 
     Goes through ``RunsQuery`` rather than ``ParquetBackend.find_run_file``
     so step-only runs (no measurement parquet on disk) resolve to
@@ -74,7 +74,7 @@ def _find_parquet_for_run(run_id: str, data_dir: str) -> Path | None:
 
     with RunsQuery(_data_dir=data_dir) as q:
         row = _run_named(q, run_id)
-    return Path(row.file_path) if row is not None and row.file_path else None
+    return row if row is not None and row.file_path else None
 
 
 # The options of ``testerkit runs`` that filter on a run column.
@@ -457,14 +457,28 @@ def show(
                 line += f"  at {conditions}"
             click.echo(line)
 
-    if env:
-        from testerkit.sbom import environment_from_parquet, format_environment_table
+    if data.warnings and not env:
+        click.echo("\nWarnings:")
+        for warning in data.warnings:
+            where = f"{warning.step_path}: " if warning.step_path else ""
+            first, *rest = warning.message.splitlines() or [""]
+            click.echo(f"  {where}{first}")
+            for text in rest:
+                click.echo(f"      {text}")
 
-        pq_path = _find_parquet_for_run(run_id, data_dir)
-        if pq_path:
-            snapshot = environment_from_parquet(pq_path)
+    if env:
+        from testerkit.sbom import (
+            environment_from_parquet,
+            format_environment_table,
+            saved_packages,
+        )
+
+        found = _find_run_with_file(run_id, data_dir)
+        if found and found.file_path:
+            snapshot = environment_from_parquet(Path(found.file_path))
             if snapshot:
-                click.echo(f"\n{format_environment_table(snapshot)}")
+                packages = saved_packages(data_dir, found)
+                click.echo(f"\n{format_environment_table(snapshot, packages)}")
             else:
                 click.echo("\nNo environment data captured for this run.")
         else:
@@ -606,29 +620,39 @@ def _list_export_formats() -> list[str]:
 def sbom(run_id: str, data_dir: str | None, output: str | None):
     """Export CycloneDX SBOM for a test run's software environment.
 
-    Reads the environment snapshot captured during the test run and
-    converts it to CycloneDX 1.6 JSON format.
+    Reads the environment and the package list saved with the run and
+    converts them to CycloneDX 1.6 JSON format.
 
     Examples:
         testerkit sbom abc123
         testerkit sbom abc123 -o sbom.json
     """
-    from testerkit.sbom import environment_from_parquet, generate_cyclonedx
+    from testerkit.sbom import (
+        NO_PACKAGE_LIST,
+        environment_from_parquet,
+        generate_cyclonedx,
+        saved_packages,
+    )
 
     data_dir = _get_data_dir(data_dir)
 
-    pq_path = _find_parquet_for_run(run_id, data_dir)
-    if not pq_path:
+    found = _find_run_with_file(run_id, data_dir)
+    if not found or not found.file_path:
         click.echo(f"Run {run_id} not found.", err=True)
         raise SystemExit(1)
 
-    snapshot = environment_from_parquet(pq_path)
+    snapshot = environment_from_parquet(Path(found.file_path))
     if not snapshot:
         click.echo("No environment data captured for this run.", err=True)
         raise SystemExit(1)
 
+    packages = saved_packages(data_dir, found)
+    if packages is None:
+        click.echo(NO_PACKAGE_LIST, err=True)
+        raise SystemExit(1)
+
     try:
-        sbom_str = generate_cyclonedx(snapshot)
+        sbom_str = generate_cyclonedx(snapshot, packages)
     except ImportError as e:
         click.echo(str(e), err=True)
         raise SystemExit(1)

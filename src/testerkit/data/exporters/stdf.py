@@ -17,7 +17,6 @@ from __future__ import annotations
 import calendar
 import json
 import math
-import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -26,6 +25,7 @@ from pydantic_core import to_jsonable_python
 from Semi_ATE.STDF import FAR, MIR, MRR, PCR, PIR, PRR, PTR  # pyright: ignore[reportMissingImports]
 from Semi_ATE.STDF.STDR import STDFError  # pyright: ignore[reportMissingImports]
 
+from testerkit.config_errors import warn
 from testerkit.data._atomic import atomic_output
 from testerkit.data._json_safe import json_safe, value_key
 from testerkit.data.event_log import EventSubscriber
@@ -426,7 +426,7 @@ class StdfSubscriber(EventSubscriber):
                     why = "isn't a number, text, true or false"
                 else:
                     why = "is or holds something other than a number, text, true, false or None"
-                warnings.warn(
+                warn(
                     f"{m.step_path}/{m.measurement_name}: the value of {name} {why}, "
                     "so the STDF test number doesn't count it; "
                     f"readings that differ only in {name} share one number",
@@ -435,7 +435,7 @@ class StdfSubscriber(EventSubscriber):
         return counted
 
     def _warn_no_value(self, m: MeasurementRecorded, what: str) -> None:
-        warnings.warn(
+        warn(
             f"{m.step_path}/{m.measurement_name}: the run holds no value of the {what}, "
             "so the STDF test number doesn't count it",
             stacklevel=3,
@@ -459,7 +459,7 @@ class StdfSubscriber(EventSubscriber):
             label = text if pin is None else f"{text} at pin {pin}"
             first, first_label = named.setdefault(number, (identity, label))
             if first != identity:
-                warnings.warn(
+                warn(
                     f"STDF test number {number} stands for two readings: {first_label} and {label}",
                     stacklevel=2,
                 )
@@ -547,7 +547,7 @@ class StdfSubscriber(EventSubscriber):
         records.append(_record(MRR(), changed, FINISH_T=_dt_to_epoch(finished)))
 
         if changed:
-            warnings.warn(_changed_warning(changed), stacklevel=2)
+            warn(_changed_warning(changed), stacklevel=2)
 
         run_id = self._short_run_id(s.run_id)
         out_file = self._output_dir / f"{run_id}.stdf"

@@ -9,11 +9,14 @@ unsubscribed module, reads the project's actual event log, and puts everything b
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import create_autospec
 
 import pytest
+from nicegui import background_tasks
 
 from testerkit.analysis import measured_names
 from testerkit.data.event_store import EventStore
@@ -31,6 +34,25 @@ def pytest_configure(config: pytest.Config) -> None:
         "real_event_log: the test reads the project's real event log through the UI's "
         "open-questions subscription instead of an empty one",
     )
+
+
+@pytest.fixture(autouse=True)
+def _tasks_start_before_the_simulation_cancels_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A simulated browser that closes cancels the page's tasks. NiceGUI runs an async handler
+    inside a task of its own: cancelled before its first step, the handler's coroutine is never
+    awaited, which fails whichever test is running when it is collected."""
+    cancel = background_tasks.teardown
+
+    async def teardown() -> None:
+        while any(
+            (coro := task.get_coro()) is not None
+            and inspect.getcoroutinestate(coro) == inspect.CORO_CREATED
+            for task in background_tasks.running_tasks
+        ):
+            await asyncio.sleep(0)
+        await cancel()
+
+    monkeypatch.setattr(background_tasks, "teardown", teardown)
 
 
 @pytest.fixture(autouse=True)

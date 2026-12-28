@@ -196,7 +196,7 @@ class TestTwoWritersEndOneSessionAtOnce:
 
         def violates(cur, table):
             for _ in range(2):  # a real violation: the same primary key twice
-                cur.execute("INSERT INTO sealed_sessions VALUES ('s')")
+                cur.execute("INSERT INTO sealed_sessions (session_id) VALUES ('s')")
 
         monkeypatch.setattr(daemon, "_maintain_derived_state", violates)
         with pytest.raises(duckdb.ConstraintException):

@@ -182,14 +182,14 @@ def test_roundtrip_read_then_ingest_is_exactly_once(tmp_path: Path) -> None:
 
 
 def test_ingest_replicated_rides_the_terminal_fence(tmp_path: Path) -> None:
-    """Replicated events for an already-sealed session ride the fence (they are
-    re-ingests, not post-seal producer revival) — this is what the ``replicated``
-    stamp buys, end to end through ingest_replicated."""
+    """Replicated events for an already-ended session are not left out as late (they
+    are re-ingests) — this is what the ``replicated`` stamp buys, end to end through
+    ingest_replicated."""
     sid = str(uuid4())
     dst = tmp_path / "b"
     dst_events = dst / "events"
     try:
-        # Seal the session on the receiver: ingest a batch ending it.
+        # End the session on the receiver: ingest a batch ending it.
         seal = _wal_table(
             [
                 {
@@ -204,7 +204,7 @@ def test_ingest_replicated_rides_the_terminal_fence(tmp_path: Path) -> None:
         )
         assert ingest_replicated(dst, seal).inserted == 1
 
-        # A later replicated event for the sealed session must still land.
+        # A later replicated event for the ended session must still land.
         late = _wal_table(
             [
                 {

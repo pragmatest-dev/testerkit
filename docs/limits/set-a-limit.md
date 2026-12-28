@@ -132,7 +132,7 @@ sequences/rail.yaml: step rail_within_spec: the limit for 'v_rial' was not used.
   Measured: v_rail
 ```
 
-The warning comes once for a step, after all its [vectors](../tests/sweep-a-condition.md), and changes no outcome. One `verify` of the name in any vector or retry is enough. A reading recorded with `measure` doesn't count.
+The warning comes once for a step, after all its [vectors](../tests/sweep-a-condition.md), changes no outcome and is [saved with the run](../data/events.md#warnings). One `verify` of the name in any vector or retry is enough. A reading recorded with `measure` doesn't count.
 
 A test that takes a measurement only sometimes, such as only above a certain temperature, gives the warning too in a run that didn't take it.
 
