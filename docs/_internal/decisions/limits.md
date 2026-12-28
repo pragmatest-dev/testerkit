@@ -7,7 +7,6 @@ inside by default. `min`/`max` and `lower`/`upper` are errors that name the righ
 
 **Y230 – A limit that cannot judge anything is an error before it is used.** A number with only
 `nominal`, `EQ` without `nominal`, an empty limit. *Why:* otherwise every value passes.
-*Not built: #85.*
 
 **Y242 – `NaN` fails every limit; no value at all is an error.** *Why:* `NaN` says "no valid
 result", such as the rise time of a rail that never rose; an empty reading is usually a mistake in

@@ -88,7 +88,7 @@ UserWarning: test_phase: unknown phase 'prodution'
 - **The run starts when you call `start_run()`.** You can't give another time, so old results get today's date.
 - **A measurement is a number.** A text such as `"PASS"` is an error, one such as `"3.3"` is converted, and there is no call for a waveform or a file.
 - **Limits come from the call only.** The limits in your sequences, profiles and parts are not used.
-- **`nominal` alone is not a limit.** `measure("v_3v3", 5.0, nominal=3.3)` is saved as `passed`. Give `low` and `high`.
+- **A limit that can't judge a value is an error.** `measure("v_3v3", 5.0, nominal=3.3)` records the reading as `errored` and raises `ConfigError`. Write `low` or `high`, or add `comparator="EQ"` or `"NE"` to `nominal`. It is the same rule as for `verify`.
 - **There are no [events](../data/events.md).** `testerkit export` needs them and finds nothing for these runs. `testerkit show <run id> -f csv` works.
 - **The computer's name, the project and the git commit are left empty.**
 

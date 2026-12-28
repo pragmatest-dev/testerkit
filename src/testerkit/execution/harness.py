@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import pytest
+from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.channels.models import waveform_channel_fields
@@ -54,7 +55,7 @@ from testerkit.execution._state import (
     set_current_run_scope,
 )
 from testerkit.execution.connections import Connection
-from testerkit.execution.limits import check_limit_can_judge, limit_in_unit
+from testerkit.execution.limits import check_limit_can_judge, limit_in_unit, refused_by_model
 from testerkit.execution.run_scope import _auto_traceability, _resolve_measurement_limit
 from testerkit.execution.sidecar import (
     check_one_unit,
@@ -1517,14 +1518,12 @@ class TestHarness:
 
         # Parse limits
         self._limits: dict[str, MeasurementLimitConfig | Limit] = {}
-        if limits is not None:
-            self._limits = limits
-        elif "limits" in self._config:
-            for name, limit_config in self._config["limits"].items():
-                if isinstance(limit_config, (Limit, MeasurementLimitConfig)):
-                    self._limits[name] = limit_config
-                else:
-                    self._limits[name] = MeasurementLimitConfig.model_validate(limit_config)
+        stated = limits if limits is not None else self._config.get("limits", {})
+        for name, limit_config in stated.items():
+            if isinstance(limit_config, (Limit, MeasurementLimitConfig)):
+                self._limits[name] = limit_config
+            else:
+                self._limits[name] = MeasurementLimitConfig.model_validate(limit_config)
 
         # Expand vectors from config
         vectors_config = self._config.get("vectors", {})
@@ -1717,12 +1716,17 @@ class TestHarness:
 
         # Resolve limit
         resolved_limit, refused = limit, None
+        refused_unit = limit.unit if limit else None  # kept on a refused reading, as verify does
+        what = f"the limit of measure({name!r}, ...)"
         try:
             if resolved_limit is None:
                 resolved_limit = self._resolve_limit(name)
-            else:
-                check_limit_can_judge(resolved_limit, f"the limit of measure({name!r}, ...)")
             if resolved_limit is not None:
+                try:
+                    check_limit_can_judge(resolved_limit, what)
+                except ConfigError:
+                    refused_unit = refused_unit or resolved_limit.unit
+                    raise
                 check_one_unit(
                     name,
                     unit or (limit.unit if limit else None),
@@ -1734,6 +1738,12 @@ class TestHarness:
                     named_char=get_named_characteristic(),
                 )
                 resolved_limit = limit_in_unit(resolved_limit, unit)
+        except ValidationError as exc:  # a vector's `_limits` entry is read here
+            resolved_limit, refused = None, refused_by_model(exc, what)
+            vector = self._current_vector.get("_limits", {}) if self._current_vector else {}
+            entry = vector.get(name)
+            if isinstance(entry, dict) and isinstance(entry.get("unit"), str):
+                refused_unit = refused_unit or entry["unit"]
         except ConfigError as exc:
             resolved_limit, refused = None, exc  # the reading is recorded first
 
@@ -1757,7 +1767,7 @@ class TestHarness:
         measurement = Measurement(
             name=name,
             value=value,
-            unit=unit or (resolved_limit.unit if resolved_limit else None),
+            unit=unit or (resolved_limit.unit if resolved_limit else refused_unit or None),
             limit_low=resolved_limit.low if resolved_limit else None,
             limit_high=resolved_limit.high if resolved_limit else None,
             limit_nominal=numeric_nominal(resolved_limit),

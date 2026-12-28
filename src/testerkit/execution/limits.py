@@ -11,6 +11,8 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
 
+from pydantic import ValidationError
+
 from testerkit.config_errors import ConfigError
 from testerkit.models.capability import (
     AccuracySpec,
@@ -80,6 +82,12 @@ def check_limit_can_judge(limit: Limit, what: str) -> None:
                     f"{limit.comparator.value}, which compares with `nominal` only",
                     fix=f"remove `{end}`",
                 )
+        if isinstance(limit.nominal, float) and math.isnan(limit.nominal):
+            raise ConfigError(
+                problem=f"{what}: the `nominal` of comparator {limit.comparator.value} is NaN, "
+                "which is no value to compare with",
+                fix="give `nominal` a value",
+            )
         if limit.nominal is not None:
             return
         raise ConfigError(
@@ -100,6 +108,17 @@ def check_limit_can_judge(limit: Limit, what: str) -> None:
         "`characteristic` alone takes its values from the part only in a sequence, a profile "
         "or a marker",
     )
+
+
+def refused_by_model(exc: ValidationError, what: str) -> ConfigError:
+    """What a limit model refused, as the ``ConfigError`` it says, naming `what`."""
+    first = exc.errors()[0]
+    cause = first.get("ctx", {}).get("error")
+    if isinstance(cause, ConfigError):
+        field, problem, fix = cause.field, cause.problem, cause.fix
+    else:
+        field, problem, fix = ".".join(map(str, first["loc"])) or None, first["msg"], None
+    return ConfigError(field=field, problem=f"{what}: {problem}", fix=fix)
 
 
 def part_unit(char: PartCharacteristic, band: PartBand | None) -> str | None:

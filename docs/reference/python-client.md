@@ -117,13 +117,15 @@ Saves what was recorded, with the outcome `aborted` and your message. Steps and 
 
 `step.measure(name: str, value: float | int | None, *, unit: str | None = None, low: float | int | None = None, high: float | int | None = None, nominal: float | int | None = None, comparator: str = 'GELE', spec_ref: str | None = None) → Measurement`
 
-Saves a [measurement](../tests/measurements.md) and returns it. With `low` or `high` the value is judged, and with `nominal` if `comparator` is `EQ` or `NE`. **`nominal` alone passes every value.** Without a limit the outcome is `done`, or none if the value is `None`. A value outside the limit is saved as `failed` and raises nothing. `None` with a limit is `errored`.
+Saves a [measurement](../tests/measurements.md) and returns it. With `low` or `high` the value is judged, and with `nominal` if `comparator` is `EQ` or `NE`. Without a limit the outcome is `done`, or none if the value is `None`. A value outside the limit is saved as `failed` and raises nothing. `None` with a limit is `errored`.
 
 | Parameter | Meaning |
 |---|---|
 | `low`, `high`, `nominal` | the limit |
 | `comparator` | the rule for comparing; by default both ends are included. See [Comparators](../limits/comparators.md) |
 | `spec_ref` | the place in the specification, as text |
+
+**A limit that can't judge a value raises `ConfigError`,** and the reading is recorded as `errored`, without the limit. These are `nominal` alone, `EQ` or `NE` without `nominal` or with `low` or `high`, a one-sided comparator without its own end or with the other one, and any other comparator without `low`, `high` or `nominal`, the default `GELE` excepted.
 
 An unknown comparator raises `ValueError`: `'ZZ' is not a valid Comparator`.
 

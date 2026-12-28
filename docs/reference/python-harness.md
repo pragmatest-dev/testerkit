@@ -141,7 +141,7 @@ Opens a step and calls `run_with_retry` for each vector. Returns the step.
 
 `harness.measure(name: str, value: float | None, unit: str | None = None, limit: Limit | None = None, uut_pin: str | None = None, instrument_channel: str | None = None, fixture_connection: str | None = None) → Measurement`
 
-Saves a reading for the current vector and judges it. Returns the measurement. A value outside the limit is `failed` and raises nothing. A reading without a limit is `done`, and `None` is `errored`.
+Saves a reading for the current vector and judges it. Returns the measurement. A value outside the limit is `failed` and raises nothing. A reading without a limit is `done`, and `None` is `errored`. A limit that can't judge a value, such as `nominal` alone, raises `ConfigError` after the reading is saved as `errored`.
 
 | Parameter | Meaning |
 |---|---|

@@ -125,10 +125,14 @@ run = TesterKitClient().start_run(
     uut_part_number=result.get("part_number"),
     test_phase="production",
 )
-for name, readings in result["steps"].items():
-    with run.step(name) as step:
-        for reading in readings:
-            step.measure(**reading)
+try:
+    for name, readings in result["steps"].items():
+        with run.step(name) as step:
+            for reading in readings:
+                step.measure(**reading)
+except BaseException as error:
+    run.abort(f"{type(error).__name__}: {error}")
+    raise
 
 saved = run.finish()
 print(saved.outcome, saved.id)
@@ -142,7 +146,7 @@ python scripts/save_result.py result.json
 failed 4d0c6902-1bca-4e6b-a577-a2fa7f8432f3
 ```
 
-Write `null` for a reading that is missing. With a limit, it is saved as `errored`, and so is the run. Start the script from the other program as a command, with the project folder as the working directory, also for units that failed.
+Write `null` for a reading that is missing. With a limit, it is saved as `errored`, and so is the run. A [limit that can't judge a value](results-client.md#client-limits), such as `nominal` alone, stops the script: the run is saved as `aborted`, with the readings up to that one. Start the script from the other program as a command, with the project folder as the working directory, also for units that failed.
 
 ## Related pages
 
