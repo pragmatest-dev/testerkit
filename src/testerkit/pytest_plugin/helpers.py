@@ -28,6 +28,7 @@ from testerkit.copies import (
     choose_fixture_copy,
     choose_station,
     no_such_fixture,
+    station_on_copy,
 )
 from testerkit.data._process import site_count as launch_site_count
 from testerkit.execution._state import (
@@ -52,6 +53,7 @@ from testerkit.execution.profiles import (
 )
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.sites import site_label
+from testerkit.models.asset import Asset
 from testerkit.models.project import DEVELOPMENT, ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
@@ -70,15 +72,14 @@ from testerkit.store import (
     fixture_parts_to_check,
     fixture_roles,
     kind_yaml_files,
+    list_assets,
     load_fixture,
     load_part,
     load_station,
     load_strict,
     overlay_fixture_asset,
-    overlay_station_asset,
     part_base_chain,
     select_part_file,
-    station_address_error,
     station_base_chain,
     station_with_fixture,
 )
@@ -190,6 +191,16 @@ def config_search_roots(config) -> list[Path]:
     return [config.rootpath, Path(config.invocation_params.dir)]
 
 
+def _asset_roots(config) -> list[Path]:
+    """The search roots, each once: a run finds assets where it finds the definitions, also
+    when it starts in a subfolder of the project."""
+    return list(dict.fromkeys(root.resolve() for root in config_search_roots(config)))
+
+
+def _run_assets(config) -> list[Asset]:
+    return [asset for root in _asset_roots(config) for asset in list_assets(project_root=root)]
+
+
 def find_yaml_in_subdir(config, subdir: str, filename: str) -> Path | None:
     """Return ``<root>/<subdir>/**/<filename>`` for the first root that has it, or ``None``.
 
@@ -299,14 +310,12 @@ def load_chosen_station(config) -> StationDefinition | None:
     path = find_station_file(config)
     if path is None:
         return None
-    station = load_station(path)
     asset = select_station_copy(config).asset
     if asset is None:
-        return station
-    station = overlay_station_asset(station, asset)
-    if error := station_address_error(asset, station_file=path):
-        raise error
-    return station
+        return load_station(path)
+    # By the whole asset, not its id: another folder may hold a different asset of that name.
+    root = next(r for r in _asset_roots(config) if asset in list_assets(project_root=r))
+    return station_on_copy(path, asset, project_root=root)
 
 
 def load_run_station(config) -> StationDefinition | None:
@@ -327,6 +336,7 @@ def _choose_station(config) -> tuple[tuple[Path, str] | None, StationCopy]:
         lambda value: resolve_id_or_path(config, value, "stations"),
         name=config.getoption("--station"),
         serial=config.getoption("--station-serial"),
+        assets=_run_assets(config),
     )
     if choice is None:
         return None, StationCopy()
@@ -894,7 +904,7 @@ def select_fixture_copy(config) -> FixtureCopy:
     path = find_fixture_file(config)
     if path is None:
         return FixtureCopy()
-    return choose_fixture_copy(path, serial)
+    return choose_fixture_copy(path, serial, assets=_run_assets(config) if serial else [])
 
 
 def load_chosen_fixture(config) -> FixtureDefinition | None:

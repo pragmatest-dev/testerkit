@@ -2,7 +2,7 @@
 
 A bench session is a connection from your own Python code to the instruments of a [station](../stations/stations.md), without a test. For example, a script reads a multimeter ten times a second while you adjust a supply.
 
-`testerkit.connect()` takes the address from the station file, reserves the instrument and records its readings. To judge a unit, write a [test](../tests/tests.md) instead: a bench session has no pass or fail.
+`testerkit.connect()` takes the address from the station's files, reserves the instrument and records its readings. To judge a unit, write a [test](../tests/tests.md) instead: a bench session has no pass or fail.
 
 ## Bench session
 
@@ -16,8 +16,10 @@ with connect("bench_01") as station:
     print(dmm.measure_voltage())
 ```
 
-- `bench_01` is the station, defined in `stations/bench_01.yaml`. Without a name, `connect()` takes the `default_station` in `testerkit.yaml`.
+- `bench_01` is the station, defined in `stations/bench_01.yaml`. Without a name, `connect()` [chooses the station](../stations/stations.md#station-selection) as a test run on this computer does.
 - `dmm` is the [role](../stations/roles.md) of the multimeter, its name in the station file.
+
+On a [second bench](../stations/assets.md#station-copies), the addresses come from that bench's asset, a file about one physical bench. As in a test run, it is found by its `hostname`, the computer's name; a script can't name it another way, so an asset without one isn't used. An asset that leaves out an address raises `ConfigError` before any instrument is connected, also with `mock=True`.
 
 [Use the bench from Python](use-the-bench.md) has a whole script.
 

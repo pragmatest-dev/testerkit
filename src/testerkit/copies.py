@@ -1,8 +1,7 @@
 """Choosing the physical copy of a station or a fixture: one set of rules for every caller.
 
-A run (``pytest``), ``station check`` and ``fixture check`` all choose the same way, so what
-a check proves is what a run will do. The functions take the definition files and the assets
-already loaded; none reads a pytest config.
+A run (``pytest``), ``testerkit.connect()``, ``station check`` and ``fixture check`` all choose
+the same way, so what a check proves is what a run will do. No function reads a pytest config.
 
 Station order (Y64, ruling 3, decisions 19a/19b): ``--station-serial``, then a station asset
 naming this machine's hostname, then a station file's ``hostname:``, then
@@ -21,13 +20,19 @@ from testerkit.config_errors import ConfigError
 from testerkit.execution._state import get_active_profile
 from testerkit.execution.profiles import load_project_defaults
 from testerkit.models.asset import Asset, FixtureAsset, StationAsset, asset_definition
+from testerkit.models.station import StationDefinition
 from testerkit.store import (
     find_asset_in,
+    find_definition_file,
     fixture_base_chain,
+    get_station_paths,
+    kind_yaml_files,
     list_assets,
     load_station,
+    overlay_station_asset,
     same_hostname,
     same_serial,
+    station_address_error,
     station_base_chain,
     station_templates,
 )
@@ -318,6 +323,48 @@ def choose_station(
             fix="pass --station <id>, or set default_station in testerkit.yaml",
         )
     return None
+
+
+def choose_project_station(name: str | None = None, serial: str | None = None) -> StationChoice:
+    """:func:`choose_station` among the current folder's station files, outside a run.
+
+    No station to choose is a :class:`ConfigError`.
+    """
+    files = [file for folder in get_station_paths() for file in kind_yaml_files(folder)]
+
+    def resolve(value: str) -> Path | None:
+        for folder in get_station_paths():
+            hit = find_definition_file(folder, value)
+            if hit is not None:
+                return hit
+        return None
+
+    choice = choose_station(files, resolve, name=name, serial=serial)
+    if choice is None:
+        raise ConfigError(
+            field="station",
+            problem="no station definition found",
+            fix="add stations/<name>.yaml, or run `testerkit station setup`",
+        )
+    return choice
+
+
+def station_on_copy(
+    path: Path, asset: StationAsset | None, *, project_root: Path | None = None
+) -> StationDefinition:
+    """The station of *path* as it is used on the copy *asset*, ready to connect.
+
+    *project_root* is the project that holds the asset's file, by default the current folder.
+
+    A :class:`ConfigError` when the asset leaves out an address (Y323).
+    """
+    station = load_station(path)
+    if asset is None:
+        return station
+    station = overlay_station_asset(station, asset)
+    if error := station_address_error(asset, station_file=path, project_root=project_root):
+        raise error
+    return station
 
 
 def choose_fixture_copy(
