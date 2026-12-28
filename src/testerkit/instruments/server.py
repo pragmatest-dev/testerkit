@@ -1943,7 +1943,7 @@ class RemoteInstrumentProxy:
             else:
                 what = f"channel {result.channel} on switch {result.resource} is held by {owner}"
             raise RouteConflictError(
-                f"cannot reserve switch {result.resource} (role '{role}'): {what}"
+                f"cannot reserve switch {result.resource} (role '{role}'): {what}", result.holder
             )
 
     def release_channels(self, channels: list[str]) -> None:

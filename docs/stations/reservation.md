@@ -90,7 +90,7 @@ Two runs of this sequence at the same time take turns with the supply. Without `
 Cleanup step 'supply_off' waits for `psu`, which pid 4812 (station bench_01,
 run 52df3ce2-5f46-43e6-9a48-83f4c9ad6df3, since 14:02:11Z) holds. Until then, what the step
 switches off stays on. To keep `psu` until cleanup has ended, add it to `reserve:` at the top
-of the sequence file.
+of the sequence file you run.
 ```
 
 TesterKit adds nothing to `reserve` by itself. A name that isn't in the station file is an error (the path is shortened):

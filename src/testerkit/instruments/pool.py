@@ -74,6 +74,8 @@ from testerkit.store import resolve_catalog_ref
 
 # Between two tries for a switch that another run uses.
 _RETRY_SECONDS = 0.05
+# How long a waiting step waits for the holder's name before it says who that is.
+_NAMED_SECONDS = 0.5
 
 # How the multi-site orchestrator tells its site processes which roles an instrument server
 # serves: the server's address, the served role names, and each role's identity check.
@@ -181,8 +183,7 @@ class InstrumentPool:
         Reservation events held back until now go out with it.
         """
         self._run_id = run_id
-        for role in self._locks:
-            note_run(self._resource_of(role), self._session_id, run_id)
+        note_run(self._session_id, run_id)
         held, self._deferred_events = self._deferred_events, []
         for event in held:
             self._emit_reservation(event.model_copy(update={"run_id": run_id}))
@@ -477,6 +478,15 @@ class InstrumentPool:
                     waited_since = time.monotonic()
                 blocker = blocked[0]
                 if on_wait is not None and refusal is not None and blocker not in told:
+                    if getattr(refusal, "holder", None) is None:
+                        # Another waiter is taking it just now: its note says who a moment later.
+                        try:
+                            self._take_entry(*blocked, _NAMED_SECONDS, step_index, step_retry)
+                            carry = blocked
+                            continue
+                        except (ResourceInUse, RouteConflictError) as exc:
+                            refusal = exc
+                            self._captured = []
                     told.add(blocker)
                     on_wait(blocker, refusal)
                 self._take_entry(*blocked, -1, step_index, step_retry)

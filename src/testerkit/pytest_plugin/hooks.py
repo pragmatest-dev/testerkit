@@ -3515,13 +3515,17 @@ def _say_what_cleanup_waits_for(
             f"Cleanup step {levels_of(item)[-1].name!r} waits for `{role}`, which {whom} "
             "holds. Until then, what the step switches off stays on. To keep "
             f"`{role}` until cleanup has ended, add it to `reserve:` at the top of the "
-            "sequence file."
+            "sequence file you run."
         )
-        if reporter is None:
-            print(message)
-            return
-        reporter.ensure_newline()
-        reporter.write_line(message, yellow=True)
+        capture = item.config.pluginmanager.get_plugin("capturemanager")
+        # The step is in its setup phase, whose output pytest keeps until the step has ended.
+        with capture.global_and_fixture_disabled() if capture is not None else nullcontext():
+            if reporter is None:
+                print(message, flush=True)
+                return
+            reporter.ensure_newline()
+            reporter.write_line(message, yellow=True)
+            reporter.flush()
 
     return say
 

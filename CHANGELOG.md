@@ -12,7 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
-- A cleanup step that waits for an instrument says which run holds it, and that `reserve:` keeps the instrument until cleanup has ended. Before, it waited without a word while the output stayed on. A reservation's holder is shown with its run ID.
+- A cleanup step that waits for an instrument says which run holds it, and that `reserve:` keeps the instrument until cleanup has ended. Before, it waited without a word while the output stayed on. Messages about an instrument in use also give the run ID of the holder when it is known.
 - **Breaking:** a `limit` on one of the `required_inputs` in `testerkit.yaml` is an error. It was accepted and never checked, so any answer passed. Remove it; to judge an answer, ask for it in a step with `prompt:`.
 - **Breaking:** the results client and `TestHarness.measure` refuse a limit that can't judge a value, as `verify` does ([#85](https://github.com/pragmatest-dev/testerkit/issues/85)): the reading is `errored` and the call raises `ConfigError`. Write `low` or `high` in place of `nominal` alone, or add `comparator="EQ"` or `"NE"`, which take `nominal` only. A client script saves the reading only if it calls `finish()` or `abort()`, so call `abort()` when an error stops it.
 - **Breaking:** `EQ` or `NE` with a `nominal` of NaN is refused, also by `verify` ([#85](https://github.com/pragmatest-dev/testerkit/issues/85)). Give `nominal` a value.

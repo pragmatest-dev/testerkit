@@ -1456,8 +1456,8 @@ def test_two_sites_ctrl_backslash_ends_both_without_cleanup(bench: Bench) -> Non
         assert "run off2" not in log, (site, " | ".join(log))
 
 
-def test_ctrl_backslash_while_a_later_step_waits_for_its_instrument(bench: Bench) -> None:
-    holder = _holder(bench, 8, after="at_a_0")
+def test_ctrl_backslash_while_a_cleanup_step_waits_for_its_instrument(bench: Bench) -> None:
+    holder = _holder(bench, 30, after="at_a_0")
     try:
         bench.start(main=seq(step("a", "idle") + step("b")), process=True)
         bench.reached("a")
@@ -1466,6 +1466,11 @@ def test_ctrl_backslash_while_a_later_step_waits_for_its_instrument(bench: Bench
             assert time.monotonic() < deadline, bench.text()
             time.sleep(0.02)
         time.sleep(2.5)  # step a is over; step b waits for the instrument the holder has
+        bench.send(signal.SIGINT)
+        # Cleanup waits for it too, and says so while it waits, not once the step has ended.
+        while "Cleanup step 'off1' waits for `dmm`" not in bench.text():
+            assert time.monotonic() < deadline, bench.text()
+            time.sleep(0.02)
         bench.send(signal.SIGQUIT)
         assert bench.finish() == 2, bench.text()
         run_outcome, _ = bench.records()[0]

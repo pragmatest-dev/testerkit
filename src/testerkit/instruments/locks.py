@@ -17,7 +17,7 @@ import signal
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from types import FrameType
@@ -304,23 +304,34 @@ def _abandon(holder_key: tuple[str, int, UUID], lock: BaseFileLock, turn: BaseFi
     lock.release(force=True)
 
 
-def note_run(key: str, session_id: UUID, run_id: UUID) -> None:
-    """Add the run to this session's holder note of *key*, for a lock taken before the run
-    had its id."""
-    note = lock_holder(key)
-    if note is None or (note.pid, note.session_id) != (os.getpid(), session_id):
-        return
-    try:
-        named = note.model_copy(update={"run_id": str(run_id)})
-        _holder_path(key).write_text(named.model_dump_json())
-    except OSError:
-        pass
+# The run each session of this process has open, for the holder notes.
+_session_runs: dict[UUID, str] = {}
+
+
+def note_run(session_id: UUID, run_id: UUID) -> None:
+    """From here on the holder notes of *session_id* in this process name the run, also those
+    of the locks it took before the run had its id."""
+    with _registry_lock:
+        _session_runs[session_id] = str(run_id)
+        for key, pid, session in _registry:
+            if session != session_id:
+                continue
+            note = lock_holder(key)
+            if note is not None and (note.pid, note.session_id) == (pid, session):
+                with suppress(OSError):
+                    named = note.model_copy(update={"run_id": str(run_id)})
+                    _holder_path(key).write_text(named.model_dump_json())
 
 
 def _write_holder(key: str, meta: ResourceMeta) -> None:
     """Write the holder note of *key*: since when the holder has it, not since it began waiting."""
+    run_id = meta.run_id
+    if not run_id and meta.pid == os.getpid():  # not a note written for a server's client
+        run_id = _session_runs.get(meta.session_id, "")
     try:
-        granted = meta.model_copy(update={"key": key, "acquired_at": datetime.now(UTC)})
+        granted = meta.model_copy(
+            update={"key": key, "acquired_at": datetime.now(UTC), "run_id": run_id}
+        )
         _holder_path(key).write_text(granted.model_dump_json())
     except OSError:
         pass
