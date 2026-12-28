@@ -206,13 +206,13 @@
         "category": "TesterKit"
       },
       {
-        "command": "testerkit.choosePartNumber",
-        "title": "Choose Part Number",
+        "command": "testerkit.choosePart",
+        "title": "Choose Part",
         "category": "TesterKit"
       },
       {
-        "command": "testerkit.chooseSerialNumber",
-        "title": "Choose Serial Number",
+        "command": "testerkit.chooseUut",
+        "title": "Choose UUT",
         "category": "TesterKit"
       },
       {
@@ -370,11 +370,11 @@
           "when": "testerkit.project"
         },
         {
-          "command": "testerkit.choosePartNumber",
+          "command": "testerkit.choosePart",
           "when": "testerkit.project"
         },
         {
-          "command": "testerkit.chooseSerialNumber",
+          "command": "testerkit.chooseUut",
           "when": "testerkit.project"
         },
         {

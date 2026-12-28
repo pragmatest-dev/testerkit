@@ -259,8 +259,8 @@ class Project {
       row('Sequence', sequence || 'none', 'chooseSequence', 'list-ordered'),
       row('Station', station || 'none', 'chooseStation', 'server-environment'),
       row('Instruments', mock ? 'Mock (simulated)' : 'Real', 'chooseInstruments', mock ? 'beaker' : 'zap'),
-      row('Part number', part || 'none', 'choosePartNumber', 'circuit-board'),
-      row('Serial number', serial || 'asked at each run', 'chooseSerialNumber', 'tag'),
+      row('Part', part || 'none', 'choosePart', 'circuit-board'),
+      row('UUT', serial || 'asked at each run', 'chooseUut', 'tag'),
     ];
   }
 
@@ -991,21 +991,21 @@ async function activate(context) {
       ], { title: 'Instruments for the next run' });
       if (got) project.choose({ mock: got.mock });
     },
-    choosePartNumber: async () => {
+    choosePart: async () => {
       const other = { label: '$(edit) Another part number…', other: true };
       const known = (project.lists.part || []).map((p) => ({ label: p.part_number, description: p.name || '' }));
-      const got = await vscode.window.showQuickPick([{ label: 'No part number', none: true }, ...known, other], { title: 'Part number for the next runs' });
+      const got = await vscode.window.showQuickPick([{ label: 'No part', none: true }, ...known, other], { title: 'Part for the next runs' });
       if (!got) return;
-      const part = got.other ? await vscode.window.showInputBox({ title: 'Part number for the next runs', value: project.chosen.part }) : got.none ? '' : got.label;
+      const part = got.other ? await vscode.window.showInputBox({ title: 'Part for the next runs', prompt: 'Part number', value: project.chosen.part }) : got.none ? '' : got.label;
       if (part !== undefined) project.choose({ part: part.trim() });
     },
-    chooseSerialNumber: async () => {
+    chooseUut: async () => {
       if (!project.develops(project.upNext().profile)) {
-        vscode.window.showInformationMessage('This profile is not for development, so each run asks for its serial number.');
+        vscode.window.showInformationMessage('This profile is not for development, so each run asks for its UUT.');
         return;
       }
       const serial = await vscode.window.showInputBox({
-        title: 'Serial number for the next development runs', prompt: 'Runs use it without asking. Empty: ask at each run.',
+        title: 'UUT for the next development runs', prompt: 'Serial number. Runs use it without asking. Empty: ask at each run.',
         placeHolder: 'SN-0001', value: project.chosen.serial,
       });
       if (serial !== undefined) project.choose({ serial: serial.trim() });

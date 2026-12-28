@@ -5,8 +5,8 @@ Run TesterKit sequences from the editor and see what happened.
 **Tried on Linux only so far,** in VS Code in the browser. Nobody has tried it on Windows, on macOS or in the desktop
 program yet. If you use it there, check first that **Stop** runs your cleanup, with no unit connected.
 
-- **Run**: the profile, sequence, station, instruments, part number and serial number the next run uses. Click one to change it.
-  Development runs use the serial number you set there without asking, so you can repeat a test on one unit. Runs in any
+- **Run**: the profile, sequence, station, instruments, part and UUT the next run uses. Click one to change it.
+  Development runs use the UUT you set there without asking, so you can repeat a test on it. Runs in any
   other phase ask each time.
 - **Needs Attention**: files that do not load, and units that failed a sequence and have not passed the whole of it since,
   with the reading and its limit.
