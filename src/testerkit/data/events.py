@@ -133,10 +133,10 @@ class EventBase(BaseModel):
         description="Id of the run that the event belongs to; empty for an event outside a run.",
     )
     # ``True`` for events the spine itself derives (the reaper's synthetic closes,
-    # a materializer's ``RunMaterialized``) vs. a producer observation. The
-    # terminal fence rejects post-seal PRODUCER writes (revival) but lets derived
-    # completions through — so a run's async ``RunMaterialized`` still lands after
-    # its session has sealed. Producers never set it.
+    # a materializer's ``RunMaterialized``) vs. a producer observation. A derived
+    # event is never late, and a derived end makes nothing late — so a run's async
+    # ``RunMaterialized`` still lands after its session has ended. Producers never
+    # set it.
     derived: bool = Field(
         default=False,
         description=(
@@ -144,10 +144,10 @@ class EventBase(BaseModel):
             "session whose program died."
         ),
     )
-    # ``True`` for events arriving via the replication path — already fenced at
+    # ``True`` for events arriving via the replication path — already judged at
     # their source daemon and re-ingested here (re-ingest / replay after outage).
-    # The terminal fence exempts them for the same reason as ``derived``: both are
-    # trusted, non-producer origin, not post-seal revival. Stamped by the
+    # They are never late, for the same reason as ``derived``: both are trusted,
+    # non-producer origin. Stamped by the
     # replication ingest primitive (GH-65); local producers never set it. JSON-only
     # (no typed column) so the events DDL / projection fingerprint is unchanged.
     replicated: bool = Field(

@@ -25,8 +25,14 @@ import pyarrow.ipc as ipc
 import pytest
 from pydantic import BaseModel
 
+from testerkit.data import _duckdb_daemon as daemon
 from testerkit.data._accumulator_pool import AccumulatorPool
-from testerkit.data._duckdb_daemon import _apply_batch, _ensure_schema, _ingest_ipc_files
+from testerkit.data._duckdb_daemon import (
+    _apply_batch,
+    _ensure_schema,
+    _ingest_ipc_files,
+    _insert_events,
+)
 from testerkit.data.event_log import _IPC_SCHEMA, EVENT_LOG_SCHEMA_VERSION
 from testerkit.data.events import (
     EVENT_CATALOG_VERSION,
@@ -131,13 +137,11 @@ def test_workers_events_in_their_own_file_stay(tmp_path: Path) -> None:
 def test_several_sites_keep_what_happened_before_the_end(tmp_path: Path) -> None:
     rows = [
         _Row(id="end", writer="100", offset=0, at=30, event_type=_END),
-        _Row(id="site0", writer="200", offset=0, at=10),
-        _Row(id="site1", writer="300", offset=0, at=29),
+        _Row(id="site0", writer="200", offset=0, at=29),
+        _Row(id="site1", writer="300", offset=0, at=30),  # the same time is not late
         _Row(id="site1-late", writer="300", offset=1, at=31),
-        _Row(id="site2", writer="400", offset=0, at=30),  # the same time is not late
-        _Row(id="site2-late", writer="400", offset=1, at=40),
     ]
-    _check(tmp_path, rows, {"end", "site0", "site1", "site2"})
+    _check(tmp_path, rows, {"end", "site0", "site1"})
 
 
 def test_a_clock_set_back_drops_nothing_the_ending_writer_wrote_before_the_end(
@@ -229,5 +233,108 @@ def test_a_run_with_late_events_stays_listed_and_the_count_is_logged(
         pool.dispatch(json.loads(payload))
     assert [row["run_id"] for row in pool.snapshot_run_rows()] == [run]
     assert [r.message for r in caplog.records if sid in r.message] == [
-        f"Left 1 event(s) of session {sid} out of the index: they happened after its end"
+        f"Left 1 event(s) of session {sid} out of the index: they happened after its end. "
+        "Later ones of this session are not logged."
     ]
+
+
+def test_two_real_ends_at_the_same_time_leave_the_same_rows_in_every_order(
+    tmp_path: Path,
+) -> None:
+    """The writer named first gives the end, whichever end arrives first."""
+    sid = str(uuid4())
+    rows = [
+        _Row(id="end-a", writer="100", offset=0, at=30, event_type=_END),
+        # Its own writer's end protects this row; the end that counts does not.
+        _Row(id="set-back", writer="200", offset=0, at=50),
+        _Row(id="end-b", writer="200", offset=1, at=30, event_type=_END),
+    ]
+    for arrivals in permutations(rows):
+        conn = _live(sid, arrivals)
+        assert _ids(conn) == {"end-a", "end-b"}, [r.id for r in arrivals]
+        assert conn.execute("SELECT writer_key FROM sealed_sessions").fetchall() == [("100",)]
+    assert _ids(_rebuilt(tmp_path, sid, rows)) == {"end-a", "end-b"}
+
+
+def test_live_batches_of_several_rows_and_sessions() -> None:
+    ended, other = str(uuid4()), str(uuid4())
+    conn = _index()
+    first = [
+        _Row(id="early", writer="200", offset=0, at=10),
+        _Row(id="after", writer="200", offset=1, at=40),
+    ]
+    second = [
+        _Row(id="end", writer="100", offset=0, at=30, event_type=_END),
+        _Row(id="on-time", writer="100", offset=1, at=20),
+        _Row(id="late", writer="300", offset=0, at=31),
+    ]
+    elsewhere = _table(other, [_Row(id="other-after", writer="400", offset=0, at=40)])
+
+    assert _apply_batch(conn, pa.concat_tables([_table(ended, first), elsewhere])) == (3, [])
+    inserted, left_out = _apply_batch(conn, _table(ended, second))
+
+    assert (inserted, left_out) == (2, ["late"])
+    assert _ids(conn) == {"early", "end", "on-time", "other-after"}
+
+
+def test_a_rebuild_in_several_groups_removes_rows_an_earlier_group_indexed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One file for each group, and both file orders: in one the end's file is read last."""
+    monkeypatch.setattr(daemon, "_GROUP_FILES", 1)
+    rows = [
+        _Row(id="early", writer="100", offset=0, at=10),
+        _Row(id="after", writer="100", offset=1, at=40),
+        _Row(id="end", writer="200", offset=0, at=30, event_type=_END),
+    ]
+    _check(tmp_path, rows, {"early", "end"})
+
+
+_LATE = _Row(id="late", writer="200", offset=0, at=40, event_type="run.started", run_id="r")
+_ENDING = _Row(id="end", writer="100", offset=0, at=30, event_type=_END)
+
+
+def test_an_end_saved_between_reading_the_ends_and_inserting_still_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sid = str(uuid4())
+    conn = _index()
+    read_ends = daemon._ends_known
+    raced = False
+
+    def read_then_lose_the_race(cur, table):  # noqa: ANN001, ANN202
+        nonlocal raced
+        ends = read_ends(cur, table)
+        if not raced:
+            raced = True
+            _apply_batch(conn.cursor(), _table(sid, [_ENDING]))  # the other writer
+        return ends
+
+    monkeypatch.setattr(daemon, "_ends_known", read_then_lose_the_race)
+
+    assert _apply_batch(conn, _table(sid, [_LATE])) == (0, ["late"])
+    assert _ids(conn) == {"end"}
+    assert conn.execute("SELECT count(*) FROM unmaterialized_runs").fetchone() == (0,)
+
+
+def test_reading_a_late_row_again_removes_it_from_the_index() -> None:
+    sid = str(uuid4())
+    conn = _live(sid, [_ENDING])
+    _insert_events(conn, _table(sid, [_LATE]))  # a row that got past the rule
+    conn.execute("INSERT INTO unmaterialized_runs VALUES ('r')")
+
+    assert _apply_batch(conn, _table(sid, [_LATE])) == (0, ["late"])
+    assert _ids(conn) == {"end"}
+    assert conn.execute("SELECT count(*) FROM unmaterialized_runs").fetchone() == (0,)
+
+
+def test_one_log_line_for_each_session(caplog: pytest.LogCaptureFixture) -> None:
+    sid = str(uuid4())
+    conn = _live(sid, [_ENDING])
+
+    with caplog.at_level(logging.WARNING):
+        for offset in range(3):
+            late = _Row(id=f"late{offset}", writer="200", offset=offset, at=40)
+            _apply_batch(conn, _table(sid, [late]))
+
+    assert len([r for r in caplog.records if sid in r.message]) == 1

@@ -36,10 +36,10 @@ _ACK = b"\x01"
 
 class BatchDisposition(BaseModel):
     """Per-batch outcome returned in the do_put ack for hooks that report one
-    (the events terminal fence). ``inserted`` + ``deduped`` + ``len(rejected_ids)``
+    (the events daemon). ``inserted`` + ``deduped`` + ``len(rejected_ids)``
     accounts for every submitted row: ``inserted`` landed new, ``deduped`` were
-    already present (``ON CONFLICT DO NOTHING``), ``rejected_ids`` were dropped by
-    the fence (post-seal producer revival). A replication client advances its
+    already present (``ON CONFLICT DO NOTHING``), ``rejected_ids`` were left out as
+    late (they happened after their session's end). A replication client advances its
     cursor on ``inserted``/``deduped`` only, never on ``rejected_ids``.
 
     Serialized to JSON on the ack wire; hooks that don't report a disposition keep

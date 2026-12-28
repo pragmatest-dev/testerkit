@@ -26,7 +26,7 @@ import time
 import warnings
 from collections import Counter
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -76,7 +76,7 @@ _REAPER_INTERVAL = 60.0
 
 def _json_is_derived(payload: str | None) -> bool:
     """True if an event's ``json`` payload is spine-derived (reaper close,
-    materializer completion) — exempt from the terminal fence."""
+    materializer completion). Such an event is never late, and such an end makes nothing late."""
     if not payload:
         return False
     try:
@@ -86,10 +86,9 @@ def _json_is_derived(payload: str | None) -> bool:
 
 
 def _json_is_exempt(payload: str | None) -> bool:
-    """True if an event's ``json`` payload is exempt from the terminal fence —
-    ``derived`` (the daemon's own spine writes) OR ``replicated`` (already fenced
-    at its source daemon, re-ingested via replication). Both are trusted,
-    non-producer origin, not post-seal revival. One parse per row."""
+    """True if an event's ``json`` payload is never late: ``derived`` (the daemon's own
+    spine writes) or ``replicated`` (already judged at its source daemon, re-ingested via
+    replication). One parse per row."""
     if not payload:
         return False
     try:
@@ -361,7 +360,9 @@ def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> 
         "INSERT INTO sealed_sessions VALUES (?, ?, ?, ?) ON CONFLICT (session_id) DO UPDATE "
         "SET ended_us=excluded.ended_us, writer_key=excluded.writer_key, "
         "event_offset=excluded.event_offset WHERE excluded.ended_us IS NOT NULL AND "
-        "(sealed_sessions.ended_us IS NULL OR excluded.ended_us < sealed_sessions.ended_us)",
+        "(sealed_sessions.ended_us IS NULL OR "
+        "(excluded.ended_us, excluded.writer_key, excluded.event_offset) < "
+        "(sealed_sessions.ended_us, sealed_sessions.writer_key, sealed_sessions.event_offset))",
         [[sid, *(end or (None, None, None))] for sid, end in ends.items()],
     )
     started = table.filter(pc.equal(ets, "session.started")).select(  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
@@ -482,38 +483,76 @@ def _maintain_open_prompts(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> N
     )
 
 
-def _remove_late_rows(cur: duckdb.DuckDBPyConnection, ends: dict[str, _End]) -> dict[str, int]:
-    """Remove the indexed rows that *ends* make late; returns how many per session.
-
-    Rows that reached the index before the end of their session did. Only the index
-    changes: the event files keep them.
-    """
-    view = f"_ends_{threading.get_ident()}"
-    cur.register(
-        view,
-        pa.table({"session_id": list(ends), "ended_us": pa.array([e.at for e in ends.values()])}),
-    )
-    try:
-        rows = cur.execute(
-            "SELECT e.id, e.session_id, e.event_type, e.run_id, epoch_us(e.occurred_at), "
-            "e.writer_key, e.event_offset, e.json FROM events e "
-            f"JOIN {view} n ON e.session_id = n.session_id AND epoch_us(e.occurred_at) > n.ended_us"
-        ).fetchall()
-    finally:
-        cur.unregister(view)
-    late = [r for r in rows if _is_late(ends[r[1]], r[4], r[5], r[6], r[7])]
-    if not late:
-        return {}
-    _many(cur, "DELETE FROM events WHERE id = ?", [[r[0]] for r in late])
-    _many(cur, "DELETE FROM open_prompts WHERE id = ?", [[r[0]] for r in late])
+def _delete_rows(cur: duckdb.DuckDBPyConnection, rows: list[tuple[str, str, str, Any]]) -> None:
+    """Remove the rows ``(id, session_id, event_type, run_id)`` from the index and from the
+    derived state. Only the index changes: the event files keep them."""
+    for i in range(0, len(rows), _LOOKUP_CHUNK):
+        chunk = [r[0] for r in rows[i : i + _LOOKUP_CHUNK]]
+        marks = ",".join("?" * len(chunk))
+        cur.execute(f"DELETE FROM events WHERE id IN ({marks})", chunk)
+        cur.execute(f"DELETE FROM open_prompts WHERE id IN ({marks})", chunk)
     # A run whose start was removed waits for no file.
     _many(
         cur,
         "DELETE FROM unmaterialized_runs WHERE run_id = ? AND run_id NOT IN "
         "(SELECT run_id FROM events WHERE event_type = 'run.started' AND run_id IS NOT NULL)",
-        [[r[3]] for r in late if r[2] == "run.started"],
+        [[r[3]] for r in rows if r[2] == "run.started"],
     )
+
+
+def _rows_of(table: pa.Table, ids: set[str]) -> list[tuple[str, str, str, Any]]:
+    """``(id, session_id, event_type, run_id)`` of the rows of *table* with an id in *ids*."""
+    if not ids:
+        return []
+    cols = (_column(table, c) for c in ("id", "session_id", "event_type", "run_id"))
+    return [row for row in zip(*cols, strict=True) if row[0] in ids]
+
+
+def _remove_late_rows(cur: duckdb.DuckDBPyConnection, ends: dict[str, _End]) -> dict[str, int]:
+    """Remove the indexed rows that *ends* make late; returns how many per session.
+
+    Rows that reached the index before the end of their session did. The time bound is a
+    literal, so DuckDB skips the row groups that hold nothing that late.
+    """
+    # A row removed against a provisional end is not restored when an earlier real end from
+    # another writer arrives later, even one that keeps the row. That takes two real ends
+    # and a clock set back; a reindex restores the row (#351).
+    late: list[tuple[str, str, str, Any]] = []
+    sessions = list(ends)
+    for i in range(0, len(sessions), _LOOKUP_CHUNK):
+        chunk = sessions[i : i + _LOOKUP_CHUNK]
+        after = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(
+            microseconds=min(ends[s].at for s in chunk)
+        )
+        rows = cur.execute(
+            "SELECT id, session_id, event_type, run_id, epoch_us(occurred_at), writer_key, "
+            "event_offset, json FROM events "
+            f"WHERE session_id IN ({','.join('?' * len(chunk))}) "
+            f"AND occurred_at > TIMESTAMPTZ '{after.isoformat()}'",
+            chunk,
+        ).fetchall()
+        late.extend(r[:4] for r in rows if _is_late(ends[r[1]], r[4], r[5], r[6], r[7]))
+    _delete_rows(cur, late)
     return dict(Counter(r[1] for r in late))
+
+
+_late_logged: set[str] = set()
+_late_logged_lock = threading.Lock()
+
+
+def _log_late(counts: dict[str, int]) -> None:
+    """One line for each session that has late events, once in the life of the daemon."""
+    for sid, count in counts.items():
+        with _late_logged_lock:
+            if sid in _late_logged:
+                continue
+            _late_logged.add(sid)
+        logger.warning(
+            "Left %d event(s) of session %s out of the index: they happened after its end. "
+            "Later ones of this session are not logged.",
+            count,
+            sid,
+        )
 
 
 def _apply_batch(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> tuple[int, list[str]]:
@@ -522,22 +561,33 @@ def _apply_batch(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> tuple[int, 
     brings an earlier real end. Live writes and file reads both come through here, so
     neither the order of arrival nor that of the files decides what the index holds.
 
+    Writers run side by side, so another cursor can save an end between the read of the
+    ends and the insert here. The ends are therefore read again after the insert: either
+    that read sees the end, or the writer of the end sees these rows.
+
     Returns the number of rows actually inserted and the ``id``s of ``table``'s rows left out.
     """
-    stored = _ends_known(cur, table)
-    ends = dict(stored)
-    earlier: dict[str, _End] = {}  # ends that this batch brings or moves to an earlier time
+    ends = _ends_known(cur, table)
+    earlier: dict[str, _End] = {}  # ends that this batch brings or moves to an earlier one
     for sid, end in _ends_in(table).items():
         if end is not None and (sid not in ends or end < ends[sid]):
             ends[sid] = earlier[sid] = end
     kept, left_out = _fence_late(table, ends)
     inserted = _insert_events(cur, kept) if kept.num_rows else 0
+    # A left-out row can be in the index already, from a write that did not see the end.
+    stale = _rows_of(table, set(left_out) - set(_column(kept, "id"))) if left_out else []
     removed: dict[str, int] = {}
+    slipped: list[str] = []  # rows inserted here that another writer's end makes late
     for i in range(25):
         try:
             _maintain_derived_state(cur, kept)
+            _delete_rows(cur, stale)
             if earlier:
                 removed = _remove_late_rows(cur, earlier)
+            latest = _ends_known(cur, kept)
+            if any(ends.get(sid) != end for sid, end in latest.items()):
+                slipped = _fence_late(kept, latest)[1]
+                _delete_rows(cur, _rows_of(kept, set(slipped)))
             break
         except (duckdb.TransactionException, duckdb.ConstraintException):
             # Two writers end one session at once: each folds the same
@@ -548,24 +598,10 @@ def _apply_batch(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> tuple[int, 
                 raise
             time.sleep(0.002 * (i + 1))
     counts = Counter(removed)
-    if left_out:
-        rejected = set(left_out)
-        counts.update(
-            sid
-            for sid, i in zip(
-                table.column("session_id").to_pylist(),
-                table.column("id").to_pylist(),
-                strict=True,
-            )
-            if i in rejected
-        )
-    for sid, count in counts.items():
-        logger.warning(
-            "Left %d event(s) of session %s out of the index: they happened after its end",
-            count,
-            sid,
-        )
-    return inserted, left_out
+    counts.update(r[1] for r in stale)
+    counts.update(r[1] for r in _rows_of(kept, set(slipped)))
+    _log_late(counts)
+    return max(0, inserted - len(slipped)), left_out + slipped
 
 
 # ── Schema management ────────────────────────────────────────────────
@@ -757,7 +793,7 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
         )
     """)
     # Derived state maintained at write time (``_maintain_derived_state``) so the
-    # reaper, the terminal fence and the unmaterialised-run replay each read a
+    # reaper, the late-event rule and the unmaterialised-run replay each read a
     # set bounded by what is OPEN, not by all history:
     #   open_sessions       — started, not yet ended (lease/grace/reason = the will,
     #                         last_event = newest event). The reaper's only input.
@@ -1125,11 +1161,11 @@ def daemon_run(events_dir: Path) -> None:
     _index_epoch.stamp_epochs_ledger(events_dir, fingerprint, _installed_version())
 
     # Fully lock-free (``parallel=True``): reads AND writes run on
-    # per-thread cursors under DuckDB MVCC, no Python mutex. Events
-    # qualify because one batch = one atomic ``executemany`` (invariants
-    # rule E1) — there is no multi-statement unit to protect. Concurrent
-    # appends from sibling cursors are reconciled by ``_insert_events``'s
-    # ``TransactionException`` retry.
+    # per-thread cursors under DuckDB MVCC, no Python mutex. One batch's
+    # rows go in with one atomic insert (invariants rule E1); the derived
+    # state and the removal of late rows are separate statements, which
+    # ``_apply_batch`` orders so that writers side by side leave the same
+    # rows. Conflicts between sibling cursors are retried.
     srv_cell: dict[str, DuckDBFlightServer] = {}
     _put_tls = threading.local()
 
@@ -1146,7 +1182,7 @@ def daemon_run(events_dir: Path) -> None:
         # than the old row-by-row executemany; no large-string segfault in
         # DuckDB >= 1.5). Returns the fan-out rows (or None) plus a per-batch
         # disposition for the do_put ack (a replication client advances its
-        # cursor on inserted/deduped only, never on the fence-rejected ids).
+        # cursor on inserted/deduped only, never on the ids left out as late).
         cur = _events_cursor()
         # Late events (after their session's end) are left out, as on a file read.
         inserted, rejected_ids = _apply_batch(cur, table)
