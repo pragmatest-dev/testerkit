@@ -891,25 +891,6 @@ concepts:
       - { kind: stored_in,     target: event_store }
       - { kind: inherits_from, target: event_base }
 
-  - id: calibration_warning
-    category: event
-    event_type: fixture.calibration_warning
-    summary: Calibration is near or past due for a role's instrument.
-    model: testerkit.data.events.CalibrationWarning
-    relationships:
-      - { kind: stored_in,     target: event_store }
-      - { kind: inherits_from, target: event_base }
-
-  - id: uut_scanned
-    category: event
-    event_type: fixture.uut_scanned
-    summary: UUT serial scanned at run start (operator or barcode).
-    model: testerkit.data.events.UutScanned
-    relationships:
-      - { kind: stored_in,     target: event_store }
-      - { kind: inherits_from, target: event_base }
-      - { kind: records,         target: uut }
-
   - id: instrument_disconnected
     category: event
     event_type: fixture.instrument_disconnected
@@ -1001,26 +982,6 @@ concepts:
       Full pytest-collected item list, emitted after instruments connect
       and before steps execute. One per run.
     model: testerkit.data.events.StepsDiscovered
-    relationships:
-      - { kind: stored_in,     target: event_store }
-      - { kind: inherits_from, target: event_base }
-
-  # ---- Diagnostic events ----
-
-  - id: diagnostic_warning
-    category: event
-    event_type: diagnostic.warning
-    summary: Free-form warning with source/message/details.
-    model: testerkit.data.events.DiagnosticWarning
-    relationships:
-      - { kind: stored_in,     target: event_store }
-      - { kind: inherits_from, target: event_base }
-
-  - id: diagnostic_error
-    category: event
-    event_type: diagnostic.error
-    summary: Free-form error with source/message/details.
-    model: testerkit.data.events.DiagnosticError
     relationships:
       - { kind: stored_in,     target: event_store }
       - { kind: inherits_from, target: event_base }
@@ -1299,7 +1260,6 @@ slices:
       - step_started
       - step_ended
       - measurement_recorded
-      - uut_scanned
       - uut
 
   - id: config-layering

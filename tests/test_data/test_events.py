@@ -7,7 +7,6 @@ import pytest
 from testerkit.data.events import (
     ALL_EVENTS,
     CHANNEL_EVENTS,
-    DIAGNOSTIC_EVENTS,
     FILE_EVENTS,
     FIXTURE_EVENTS,
     INSTRUMENT_EVENTS,
@@ -202,7 +201,6 @@ class TestEventModels:
             + len(ROUTE_EVENTS)
             + len(INSTRUMENT_EVENTS)
             + len(CHANNEL_EVENTS)
-            + len(DIAGNOSTIC_EVENTS)
             + len(FILE_EVENTS)
             + len(PROMPT_EVENTS)
         )

@@ -433,7 +433,7 @@ class EventStore:
         ASC for the caller). ``None`` returns all matching rows.
 
         Raises:
-            ConfigError: *event_type* is an old name.
+            ConfigError: *event_type* is an old name, or no event type.
         """
         check_event_type(event_type)
         # Flush any buffered events to IPC + Flight before querying

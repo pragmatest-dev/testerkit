@@ -428,7 +428,7 @@ class EventLog:
             List of event dicts, oldest first.
 
         Raises:
-            ConfigError: *event_type* is an old name.
+            ConfigError: *event_type* is an old name, or no event type.
         """
         check_event_type(event_type)
         events: list[dict] = []

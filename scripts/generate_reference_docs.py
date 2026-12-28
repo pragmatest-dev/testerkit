@@ -127,8 +127,6 @@ _EVENT_CATEGORIES: list[tuple[str, list[str]]] = [
         [
             "InstrumentConnected",
             "IdentityVerified",
-            "CalibrationWarning",
-            "UutScanned",
             "InstrumentDisconnected",
         ],
     ),
@@ -154,7 +152,6 @@ _EVENT_CATEGORIES: list[tuple[str, list[str]]] = [
         ["InstrumentReserved", "InstrumentReleased"],
     ),
     ("Channel (lifecycle)", ["ChannelStarted", "ChannelEnded", "ChannelCheckpoint"]),
-    ("Diagnostic", ["DiagnosticWarning", "DiagnosticError"]),
     ("File", ["FileStarted", "FileEnded", "FileCheckpoint"]),
     ("Prompt", ["PromptOpened", "PromptAnswerOffered", "PromptAnswered"]),
 ]
@@ -1496,8 +1493,6 @@ _EVENT_SECTION_OF = {
     "Session": "Session and run",
     "Run": "Session and run",
     "Site (multi-UUT)": "Session and run",
-    "Diagnostic": "Session and run",
-    "UutScanned": "Session and run",
     "Test": "Steps and measurements",
     "Fixture": "Instruments",
     "Route (switching)": "Instruments",

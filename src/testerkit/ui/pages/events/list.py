@@ -57,8 +57,6 @@ _EVENT_TYPE_OPTIONS: list[str] = [
     "prompt.opened",
     "prompt.answer_offered",
     "prompt.answered",
-    "diagnostic.warning",
-    "diagnostic.error",
 ]
 
 

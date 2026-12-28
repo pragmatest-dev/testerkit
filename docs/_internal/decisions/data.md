@@ -61,7 +61,7 @@ events of a run are the place where it shows up. *Not built yet: #345.*
 `fixture.uut_scanned`, `fixture.calibration_warning` (now a `warning.raised`, Y324), `diagnostic.error` and the
 fields `row_counts` and `site_names`. `sync.arrived` and `sync.release` were written by 0.7.x; they stay
 readable, and the reference says so. *Why:* a program that waits for an event that never comes waits for
-ever. An event comes back together with the code that writes it. *Not built yet: #307.*
+ever. An event comes back together with the code that writes it.
 
 **Y280 – A saved value says who or what it came from, not how it was entered,** in one of these words:
 
