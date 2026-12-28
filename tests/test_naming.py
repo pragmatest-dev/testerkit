@@ -76,6 +76,11 @@ def test_no_command_tool_route_or_event_uses_an_old_word() -> None:
     )
 
 
+def test_creating_the_app_again_adds_no_route_twice() -> None:
+    before = len(create_app().routes)
+    assert len(create_app().routes) == before
+
+
 def test_nothing_about_a_prompt_says_cancel() -> None:
     """Ending a run is "stop" (Y276). "Cancel" still closes a form without saving."""
     wrong = [

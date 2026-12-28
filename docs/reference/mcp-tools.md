@@ -86,7 +86,7 @@ The operator prompts waiting in the project: read them, answer them.
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="testerkit_prompts-action"></a>`action` | string | required | `list`, `get`, `answer` | What to do: `list` the open prompts, `get` one or `answer` one. |
-| <a id="answered_by"></a>`answered_by` | string | `operator` | `operator`, `agent` | Who chose the answer: `operator`, also when an AI agent passes on a person's answer, or `agent` for an agent's own answer, which is accepted only with mocks. |
+| <a id="answered_by"></a>`answered_by` | string |  |  | Required for `answer`: `agent_relayed` when you pass on an answer that the user named or said yes to, `agent` when you chose it or worked it out yourself. |
 | <a id="choice"></a>`choice` | integer |  |  | Position of the chosen answer in `choices`, counted from 0. |
 | <a id="confirmed"></a>`confirmed` | boolean | `false` |  | `true` to continue, for a confirm prompt. |
 | <a id="testerkit_prompts-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
@@ -114,6 +114,7 @@ Start a run and return at once with `{run_id, status}`.
 | <a id="operator_id"></a>`operator_id` | string |  |  | Who runs the test, such as a login name or badge number. |
 | <a id="testerkit_run-project"></a>`project` | string | required |  | Folder of the project, as `testerkit_project(action="init")` returned it. |
 | <a id="rehearse"></a>`rehearse` | boolean | `false` |  | `true` asks for all that the phase asks for, and saves the run as a rehearsal, which does not count. |
+| <a id="relayed"></a>`relayed` | list of string |  |  | Of the values you send, those that the user named or said yes to, by their name in this call: a key of `inputs` (such as "cable") or an argument (such as "uut_serial_number"). |
 | <a id="testerkit_run-sequence"></a>`sequence` | string |  |  | Sequence that runs: its file name in `sequences/` without `.yaml`; left out, the project's `default_sequence`. |
 | <a id="site"></a>`site` | string |  |  | Only this site, by its number from 0 or its name. |
 | <a id="testerkit_run-station_definition"></a>`station_definition` | string |  |  | Station that the run uses: its file name in `stations/` without `.yaml`. |

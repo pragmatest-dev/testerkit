@@ -8,8 +8,10 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
+from testerkit.data.events import AnsweredBy
 from testerkit.data.models import Outcome
 from testerkit.execution.inline import check_inline_limits, check_inline_marks
+from testerkit.execution.value_sources import SourceWord
 from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import SequenceConfig
 
@@ -26,6 +28,11 @@ class InlineSequence(SequenceConfig):
         if isinstance(data, dict) and "id" in data:
             raise ValueError("an inline sequence has no id; it runs as `inline`")
         return data
+
+
+# The launch fields, besides `inputs`, whose value is saved with who gave it: an agent that sends
+# one has to say in `relayed` whether it only passed it on.
+_FIELDS_SAVED_WITH_A_SOURCE = ("uut_serial_number", "uut_serial_numbers", "uut_part_number")
 
 
 class LaunchRequest(BaseModel):
@@ -155,6 +162,74 @@ class LaunchRequest(BaseModel):
         default=None,
         description="Answers to the project's `required_inputs`, by name; these are not asked.",
     )
+    relayed: list[str] | None = Field(
+        default=None,
+        description=(
+            "Only for `started_by: agent`: of the values the request sends, those that the user "
+            "named or said yes to, by their name in the request (a key of `inputs`, or a field "
+            "such as `uut_serial_number`). They are saved as `agent_relayed`, every other one as "
+            "`agent`. Required, also when empty, if the request sends `inputs`, "
+            "`uut_serial_number`, `uut_serial_numbers` or `uut_part_number`."
+        ),
+    )
+
+    def _sends(self, name: str) -> bool:
+        """Whether the request gives *name* a value; the run takes a blank text for none."""
+        value = getattr(self, name)
+        if isinstance(value, str):
+            return bool(value.strip())
+        return bool(value) or value is False
+
+    def _names_saved_with_a_source(self) -> list[str]:
+        fields = [name for name in _FIELDS_SAVED_WITH_A_SOURCE if self._sends(name)]
+        return list(dict.fromkeys([*fields, *(self.inputs or {})]))
+
+    def value_sources(self) -> dict[str, SourceWord]:
+        """Who gave each value of an agent's launch that is saved with its source, by name."""
+        if self.started_by != "agent":
+            return {}
+        relayed = set(self.relayed or [])
+        return {
+            name: "agent_relayed" if name in relayed else "agent"
+            for name in self._names_saved_with_a_source()
+        }
+
+    @model_validator(mode="after")
+    def _relayed_fits(self) -> LaunchRequest:
+        if self.started_by != "agent":
+            if self.relayed is not None:
+                raise ValueError(
+                    "`relayed` is only for a run that an agent starts (`started_by: agent`); "
+                    "leave it out"
+                )
+            return self
+        if self.relayed is None:
+            if names := self._names_saved_with_a_source():
+                listed = ", ".join(f'"{name}"' for name in names)
+                raise ValueError(
+                    "an agent's start has to say which values it only passes on: add "
+                    f'`"relayed": [...]` with those of {listed} that the user named or said yes '
+                    'to, or `"relayed": []` if you chose them all yourself'
+                )
+            return self
+        if "inputs" in self.relayed and "inputs" not in (self.inputs or {}):
+            raise ValueError(
+                "`relayed` names `inputs`; name the inputs themselves, such as "
+                + ", ".join(f'"{name}"' for name in self.inputs or {"cable": ""})
+            )
+        sent = {
+            name
+            for name, field in type(self).model_fields.items()
+            if getattr(self, name) != field.default and self._sends(name)
+        } | set(self.inputs or {})
+        sent.discard("relayed")
+        if unknown := [name for name in self.relayed if name not in sent]:
+            listed = ", ".join(f'"{name}"' for name in unknown)
+            raise ValueError(
+                f"`relayed` names {listed}, which the request does not send; list only names "
+                "of values that it sends"
+            )
+        return self
 
     @model_validator(mode="after")
     def _inline_excludes_named(self) -> LaunchRequest:
@@ -223,12 +298,12 @@ class PromptAnswerRequest(BaseModel):
     )
     value: str | None = Field(default=None, description="Text or number that was entered.")
     stopped: bool = Field(default=False, description="`true` stops the run.")
-    answered_by: Literal["operator", "agent"] = Field(
+    answered_by: AnsweredBy = Field(
         default="operator",
         description=(
-            "Who chose the answer: `operator`, also when an AI agent passes on a person's "
-            "answer, or `agent` for an agent's own answer, which is accepted only with "
-            "mocks."
+            "Who chose the answer: `operator`, a person; `agent_relayed`, an AI agent that "
+            "passes on an answer the user named or said yes to; or `agent`, an AI agent that "
+            "chose it or worked it out, which is accepted only with mocks."
         ),
     )
 

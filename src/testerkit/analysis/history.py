@@ -18,6 +18,7 @@ import io
 import math
 import random
 import statistics
+import sys
 import time
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
@@ -31,6 +32,7 @@ from testerkit.analysis.runs_query import RunRow, RunsQuery
 from testerkit.api.schemas import load_run_view
 from testerkit.data._json_numbers import SPELLED, Number, plain_json
 from testerkit.data._sql_helpers import sql_escape
+from testerkit.data.backends._row_helpers import int_value
 from testerkit.data.measurement_text import conditions_text, limit_text, number_text
 from testerkit.data.read_models import (
     InputSetValuesRequest,
@@ -216,7 +218,9 @@ def _groups(values: Sequence[Recorded | None]) -> list[Recorded | None]:
     high; anything else as it is."""
     values = [None if type(v) is float and not math.isfinite(v) else v for v in values]
     known = [v for v in values if v is not None]
-    if len(set(known)) <= 3 or any(isinstance(v, str | bool) for v in known):
+    if len(set(known)) <= 3 or any(
+        isinstance(v, str | bool) or abs(v) > sys.float_info.max for v in known
+    ):
         return values
     low, high = statistics.quantiles([float(v) for v in known], n=3)
     return [
@@ -549,6 +553,7 @@ class _InputEntry(BaseModel):
 
     name: str
     unit: str | None = None
+    value_type: str | None = None
     value_int: int | None = None
     value_double: float | None = None
     value_bool: bool | None = None
@@ -563,6 +568,8 @@ _INPUT_SET = TypeAdapter(list[_InputEntry])
 def _input_set_values(input_set: str) -> dict[str, object]:
     values: dict[str, object] = {}
     for entry in _INPUT_SET.validate_json(input_set):
+        if entry.value_type == "scalar:int":
+            entry.value_int = int_value(entry.value_int, entry.value_text)
         value = next(
             (
                 v
@@ -770,6 +777,8 @@ def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
 def _entry_value(entry: dict[str, Any]) -> Recorded | None:
     """The plain value of an ``inputs`` / ``outputs`` row; ``None`` for a stored file, a
     waveform or a structure."""
+    if entry["value_type"] == "scalar:int":
+        return int_value(entry["value_int"], entry["value_text"])
     for name in ("value_int", "value_double", "value_bool", "value_text"):
         value = entry[name]
         if value is not None:
@@ -837,7 +846,7 @@ def _add_recorded(
     observed: dict[tuple[Any, ...], dict[str, Recorded]] = {}
     for entry in runs._query_dicts(
         "SELECT run_id, step_path, step_retry, vector_index, vector_outer_index, "
-        "vector_retry, name, value_int, value_double, value_bool, value_text "
+        "vector_retry, name, value_type, value_int, value_double, value_bool, value_text "
         f"FROM outputs WHERE run_id IN ({ids}) ORDER BY name"
     ):
         value = _entry_value(entry)

@@ -60,7 +60,7 @@ Take the instrument as an argument instead, as in `def test_rail(dmm):`.
 
 A [pytest fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html#scope-sharing-fixtures-across-classes-modules-packages-or-session) of your own, a function that prepares something for tests, is also refused if it takes a shared instrument and has the scope `module`, `package` or `session`. It would hold the instrument between tests, while another site changes its settings. Give it the scope `class`, or none.
 
-**Between two tests, another site can use the instrument.** If one step switches a shared supply on and a later one relies on it, name the supply in the [`reserve`](../stations/reservation.md#sequence-reservation) of the sequence.
+**Between two tests, another site can use the instrument.** If one step switches a shared supply on and a later one relies on it, name the supply in the [`reserve`](../stations/reservation.md#sequence-reservation) of the sequence. Wire it directly: [a route opens after each step](routes.md#supply-through-a-switch).
 
 ## Identity check
 

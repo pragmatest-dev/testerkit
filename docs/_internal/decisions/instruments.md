@@ -54,7 +54,8 @@ another station file. A design with no addresses that others build on cannot be 
 **Y323 – A second bench states the address of every instrument.** If its asset leaves out a role that has a
 `resource_name` in the station file, the run stops before the first test, and `validate` reports it. An
 entry that is the same on both benches, such as an alias, is written in both. An asset for the station
-file's own bench (same `hostname`) need not repeat it. *Why:* the test controlled the other bench's supply,
+file's own bench (same `hostname`) need not repeat it. It holds for `testerkit.connect()` too, which
+chooses the station as a run does. *Why:* the test controlled the other bench's supply,
 without a message. A warning would come after it.
 
 **Y62, Y189 – Facts about one bench live in the project's files,** never in a file for the whole

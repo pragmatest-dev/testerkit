@@ -88,7 +88,7 @@ def test_a_choice_input_takes_one_of_its_choices() -> None:
     cso = PromptConfig(message="CSO?", prompt_type="choice", choices=["RFB"])
     project = ProjectConfig(name="demo", required_inputs={"cso_code": cso})
     config = _StubConfig({"--cso-code": "RFB"})
-    assert resolve_required_inputs(project, config) == {"cso_code": "RFB"}
+    assert resolve_required_inputs(project, config)["cso_code"].value == "RFB"
 
 
 def test_the_refusal_names_the_option_that_gave_a_run_column() -> None:
@@ -126,7 +126,7 @@ def test_cli_flag_wins_over_env(monkeypatch: pytest.MonkeyPatch) -> None:
         required_inputs={"lot_number": PromptConfig(message="lot?", prompt_type="text")},
     )
     config = _StubConfig({"--lot-number": "from_flag"})
-    assert resolve_required_inputs(project, config) == {"lot_number": "from_flag"}
+    assert resolve_required_inputs(project, config)["lot_number"].value == "from_flag"
 
 
 def test_env_var_wins_when_no_flag(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -136,7 +136,7 @@ def test_env_var_wins_when_no_flag(monkeypatch: pytest.MonkeyPatch) -> None:
         required_inputs={"lot_number": PromptConfig(message="lot?", prompt_type="text")},
     )
     config = _StubConfig({})
-    assert resolve_required_inputs(project, config) == {"lot_number": "L42"}
+    assert resolve_required_inputs(project, config)["lot_number"].value == "L42"
 
 
 def test_prompt_handler_fallthrough_when_no_flag_or_env(
@@ -150,7 +150,7 @@ def test_prompt_handler_fallthrough_when_no_flag_or_env(
             required_inputs={"wafer_id": PromptConfig(message="wafer?", prompt_type="text")},
         )
         config = _StubConfig({})
-        assert resolve_required_inputs(project, config) == {"wafer_id": "W17"}
+        assert resolve_required_inputs(project, config)["wafer_id"].value == "W17"
     finally:
         set_prompt_handler(None)
 
@@ -206,9 +206,8 @@ def test_not_required_is_never_asked(monkeypatch: pytest.MonkeyPatch) -> None:
     assert resolve_required_inputs(project, _StubConfig({}), phase="production", asker=asker) == {}
     assert calls == []
     config = _StubConfig({"--lot-number": "L1"})
-    assert resolve_required_inputs(project, config, phase="production", asker=asker) == {
-        "lot_number": "L1"
-    }
+    found = resolve_required_inputs(project, config, phase="production", asker=asker)
+    assert found["lot_number"].value == "L1"
 
 
 def test_development_may_require_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -226,7 +225,7 @@ def test_development_may_require_inputs(monkeypatch: pytest.MonkeyPatch) -> None
     )
     resolved = resolve_required_inputs(project, _StubConfig({}), phase="development", asker=asker)
     assert calls == ["lot_number"]
-    assert resolved == {"lot_number": "asked"}
+    assert resolved == {"lot_number": ("asked", "operator")}
 
 
 # ---------------------------------------------------------------------------
@@ -302,7 +301,7 @@ def test_a_required_operator_id_is_asked_and_fills_the_operator() -> None:
         project = ProjectConfig(name="p", required_inputs={"operator_id": _text("Who?")})
         config = _OptionConfig()
         inputs = install_session_inputs(project, config, phase="production")
-        assert inputs == {"operator_id": "badge-7"}
+        assert inputs == {"operator_id": ("badge-7", "operator")}
         assert config.option.operator == "badge-7"
     finally:
         set_prompt_handler(None)
@@ -364,7 +363,11 @@ def test_another_key_stays_in_the_session_inputs_only() -> None:
         set_session_inputs({})
 
 
-def test_the_operator_flag_wins_and_the_input_is_not_asked() -> None:
+def test_the_operator_flag_wins_and_the_input_is_not_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("CI", raising=False)
+
     def refuse(cfg: object) -> str:
         raise AssertionError("must not ask")
 
@@ -374,7 +377,7 @@ def test_the_operator_flag_wins_and_the_input_is_not_asked() -> None:
         config = _OptionConfig({"--operator": "flagged"})
         config.option.operator = "flagged"
         assert install_session_inputs(project, config, phase="production") == {
-            "operator_id": "flagged"
+            "operator_id": ("flagged", "operator")
         }
         assert config.option.operator == "flagged"
     finally:
@@ -385,7 +388,7 @@ def test_the_operator_flag_wins_and_the_input_is_not_asked() -> None:
 def test_the_lot_flag_wins_and_the_input_is_not_asked() -> None:
     project = ProjectConfig(name="p", required_inputs={"uut_lot_number": _text("Lot?")})
     config = _OptionConfig({"--uut-lot-number": "L1"})
-    assert resolve_required_inputs(project, config) == {"uut_lot_number": "L1"}
+    assert resolve_required_inputs(project, config)["uut_lot_number"].value == "L1"
 
 
 def test_the_operator_falls_back_to_the_os_login_user(monkeypatch: pytest.MonkeyPatch) -> None:

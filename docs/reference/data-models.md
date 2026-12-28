@@ -55,7 +55,7 @@ One row from the `runs` table — denormalized run-level summary.
 | <a id="station_utc_offset_minutes"></a>`station_utc_offset_minutes` | int or None |  | Local time of the station at the start of the run, in minutes ahead of UTC; negative west of it. |
 | <a id="test_phase"></a>`test_phase` | str or None |  | Phase of the run, such as `development` or `production`. |
 | <a id="testerkit_version"></a>`testerkit_version` | str or None |  | Version of TesterKit. |
-| <a id="uut_identity_source"></a>`uut_identity_source` | str or None |  | Where the serial number and part number came from: `reported` by the unit, `entered` by a person or `config`. |
+| <a id="uut_identity_source"></a>`uut_identity_source` | str or None |  | Where the serial number and part number came from: `reported` by the unit, `entered` by a person or `config`; in a run that an AI agent started, a number that the agent sent is `agent` or `agent_relayed` instead of `entered`. |
 | <a id="uut_lot_number"></a>`uut_lot_number` | str or None |  | Lot number of the unit. |
 | <a id="uut_part_number"></a>`uut_part_number` | str or None |  | Part number of the unit. |
 | <a id="uut_revision"></a>`uut_revision` | str or None |  | Revision of the unit. |
@@ -282,7 +282,7 @@ See [Measurements](../tests/measurements.md).
 | <a id="step_started_at"></a>`step_started_at` | datetime or None |  | When the step started, in UTC. |
 | <a id="measurementrow-test_phase"></a>`test_phase` | str or None |  | Phase of the run, such as `development` or `production`. |
 | <a id="measurementrow-testerkit_version"></a>`testerkit_version` | str or None |  | Version of TesterKit. |
-| <a id="measurementrow-uut_identity_source"></a>`uut_identity_source` | str or None |  | Where the serial number and part number came from: `reported` by the unit, `entered` by a person or `config`. |
+| <a id="measurementrow-uut_identity_source"></a>`uut_identity_source` | str or None |  | Where the serial number and part number came from: `reported` by the unit, `entered` by a person or `config`; in a run that an AI agent started, a number that the agent sent is `agent` or `agent_relayed` instead of `entered`. |
 | <a id="measurementrow-uut_lot_number"></a>`uut_lot_number` | str or None |  | Lot number of the unit. |
 | <a id="measurementrow-uut_part_number"></a>`uut_part_number` | str or None |  | Part number of the unit. |
 | <a id="measurementrow-uut_pin"></a>`uut_pin` | str or None |  | Pin of the unit where the value was read. |

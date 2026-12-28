@@ -3,6 +3,7 @@ and the asking run as sole judge of the offers made to it."""
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import os
 import queue
@@ -71,7 +72,10 @@ class FakeStore:
         return lambda: self.callbacks.remove(callback)
 
     def offer(
-        self, prompt_id: Any, answer: PromptAnswer, by: Literal["operator", "agent"] = "operator"
+        self,
+        prompt_id: Any,
+        answer: PromptAnswer,
+        by: Literal["operator", "agent", "agent_relayed"] = "operator",
     ) -> None:
         evt = PromptAnswerOffered(
             session_id=uuid.uuid4(), prompt_id=prompt_id, answer=answer, answered_by=by
@@ -221,6 +225,27 @@ def test_an_agents_own_offer_is_taken_where_the_run_allows_it(relay: Any) -> Non
     assert opened.agent_answers_allowed is True
     (responded,) = _emitted(relay.scope, PromptAnswered)
     assert responded.response_type == "agent_answered"
+
+
+@pytest.mark.usefixtures("prompts_may_wait")
+def test_a_passed_on_answer_needs_no_mocks_and_is_marked_as_passed_on(relay: Any) -> None:
+    _offer_when_asked(relay, (PromptAnswer(value="14"), "agent_relayed"))
+    assert ask(PromptConfig(message="Cable?", prompt_type="text")) == "14"
+    assert answered_by() == "agent_relayed"
+    (responded,) = _emitted(relay.scope, PromptAnswered)
+    assert responded.response_type == "answered"
+
+
+def test_an_answer_over_mcp_has_to_say_who_chose_it() -> None:
+    from testerkit.mcp.server import create_mcp_server
+
+    tool = asyncio.run(create_mcp_server().get_tool("testerkit_prompts"))
+    assert tool is not None
+    for said in ({}, {"answered_by": "operator"}):
+        call = {"action": "answer", "prompt_id": str(uuid.uuid4()), "value": "1", **said}
+        result = str(asyncio.run(tool.run(call)).structured_content)
+        assert "agent_relayed" in result and "answered_by" in result
+    assert PromptAnswerRequest(value="1").answered_by == "operator"  # HTTP and the command line
 
 
 @pytest.mark.usefixtures("prompts_may_wait")
@@ -1003,14 +1028,19 @@ def test_an_answer_that_cannot_answer_the_question_is_refused_up_front_and_never
     )
     store.flush()
     try:
-        for answer in (PromptAnswerRequest(), PromptAnswerRequest(value="abc")):
+        by = "agent_relayed"
+        for answer in (
+            PromptAnswerRequest(answered_by=by),
+            PromptAnswerRequest(value="abc", answered_by=by),
+        ):
             refused = prompts_tool("answer", str(prompt_id), answer=answer)
             assert refused["status"] == 422 and "number" in refused["detail"]
         no_flags = CliRunner().invoke(main, ["prompts", "answer", str(prompt_id)])
         assert no_flags.exit_code != 0 and "number prompt" in no_flags.output
         offers = store.events(session_id=session, event_type="prompt.answer_offered")
         assert offers == [], "nothing was offered for an answer that does not fit"
-        ack = prompts_tool("answer", str(prompt_id), answer=PromptAnswerRequest(value="2"))
+        answer = PromptAnswerRequest(value="2", answered_by=by)
+        ack = prompts_tool("answer", str(prompt_id), answer=answer)
         assert ack == {"status": "offered"}
         offers = store.events(session_id=session, event_type="prompt.answer_offered")
         assert [o["answer"]["value"] for o in offers] == ["2"]

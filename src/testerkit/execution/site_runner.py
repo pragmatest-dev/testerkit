@@ -45,6 +45,7 @@ from testerkit.execution._state import get_current_run_scope
 from testerkit.execution.phase_policy import enforce_calibration
 from testerkit.execution.site_console import SiteConsole
 from testerkit.execution.sites import ResolvedSite, site_label
+from testerkit.execution.value_sources import VALUE_SOURCES_ENV, encode_value_sources
 from testerkit.instruments.lifecycle import (
     IdentityMismatch,
     check_identity,
@@ -339,8 +340,8 @@ class SiteRunner:
             if quit_done and not any(p.poll() is None for p in self._processes.values()):
                 break  # every site is gone; output threads blocked on a paused terminal stay so
             if self._stops > pressed:
+                pressed = self._stops  # read before forwarding: a press that comes during it counts
                 self._propagate_termination()  # every press is forwarded; a repeat is harmless
-                pressed = self._stops
                 shown = ""  # a press prints the status again, changed or not
                 continue  # the sites take the signal; the next look sees what they run
             if pressed:
@@ -761,6 +762,19 @@ def _build_child_cmd(config) -> list[str]:
 
     filtered.extend(_resolved_flags(config, filtered))
     return [sys.executable, "-m", "pytest"] + filtered
+
+
+def _value_sources_env(config) -> dict[str, str]:
+    """Who gave each value the sites get as a flag: a site saves the same source as a run with
+    one site would."""
+    from testerkit.execution._state import get_resolved_session_inputs
+    from testerkit.pytest_plugin.helpers import VALUE_SOURCES_KEY
+
+    sources = {
+        **config.stash.get(VALUE_SOURCES_KEY, {}),
+        **{key: found.source for key, found in get_resolved_session_inputs().items()},
+    }
+    return {VALUE_SOURCES_ENV: encode_value_sources(sources)} if sources else {}
 
 
 def _resolved_flags(config, args: list[str]) -> list[str]:
@@ -1206,9 +1220,12 @@ def _run_subprocess_mode(
                 with console:
                     results = runner.run(
                         child_cmd,
-                        env=saved_warnings.hand_to_sites(
-                            session.config, scope.event_log, session_id
-                        ),
+                        env={
+                            **_value_sources_env(session.config),
+                            **saved_warnings.hand_to_sites(
+                                session.config, scope.event_log, session_id
+                            ),
+                        },
                         on_output=None if console.board else _stream_output,
                         on_chars=console.on_chars,
                         event_store=scope.event_store,

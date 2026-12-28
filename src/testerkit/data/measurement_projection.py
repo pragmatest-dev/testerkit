@@ -558,7 +558,8 @@ def _io_value_json_expr(alias: str) -> str:
     return f"""CASE
                 WHEN {alias}.value_type IN ('list', 'dict') THEN {alias}.value_json
                 WHEN {alias}.value_type = 'scalar:bool' THEN to_json({alias}.value_bool)
-                WHEN {alias}.value_type = 'scalar:int' THEN to_json({alias}.value_int)
+                WHEN {alias}.value_type = 'scalar:int'
+                    THEN COALESCE(to_json({alias}.value_int), CAST({alias}.value_text AS JSON))
                 WHEN {alias}.value_type = 'scalar:float' AND NOT isfinite({alias}.value_double)
                     THEN '{{"$numberDouble":"'
                         || CASE WHEN isnan({alias}.value_double) THEN 'NaN'

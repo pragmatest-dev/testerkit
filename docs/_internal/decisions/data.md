@@ -76,7 +76,8 @@ ever. An event comes back together with the code that writes it.
 Over MCP an agent has to say which of its two applies; there is no default. TesterKit can't check that,
 and an agent or a script that types a command looks like a person: the docs say both. *Why (owner):* the
 agent is sometimes the "middle man" and sometimes decides by itself. *Replaces the source words of Y175
-and Y236, and in Y218 (83) that a passed-on answer is the operator's.* Not built yet: #250, #231.
+and Y236, and in Y218 (83) that a passed-on answer is the operator's.* Not built yet: #231, and `config` for `params:` and `sweeps:`
+of a sequence or profile, which 0.8.0 saves as `code`: #349.
 
 **Y297 – An integer channel becomes a float channel when the first float arrives,** for the rest of the
 session. It never goes back. Once promoted, every number is saved as a float. A number that a float can't
@@ -108,6 +109,14 @@ can be changed by a test while it runs, and an object's text can change from run
 too. Nothing can change these numbers after the release; leaving out what is unsure keeps room to count it later.
 *Completes Y304.*
 
+**Y342 – A whole number of any size is saved exactly, and a run that can't be saved is never just missing.** A number that
+fits in 64 bits is in `value_int`. A larger one, such as a register that reads `0xFFFFFFFFFFFFFFFF`, is in `value_text` as
+digits, still marked `scalar:int`, and `value_int` is empty. A reader takes `value_int`, else `value_text`. In the JSON
+that TesterKit sends, such a number is text, because many programs would round it. A run whose file can't be written, for any
+reason, joins the list of refused runs with its cause, and is tried again when the service starts. *Why:* one such number
+lost the whole run without a word. Refusing the number when it is recorded was rejected: a register reading is valid.
+The saved form can't change after the release (#343). *The list and the new try are not built yet: #343.*
+
 **Y310 – In a run without a sequence, a test is identified by its function name and its file,** wherever
 TesterKit itself groups results: failures by step, the history of a reading, rolled yield. The step is
 still called `test_voltage`; a list adds the file where two share a name. A test moved to another file
@@ -129,3 +138,34 @@ true or false; never what a fixture gives. *Why:* the test did run at 5 V. When 
 to 12, both kinds of reading were in one history and one average, without a sign. Accepted: the history of
 a test with such a default starts again once after the upgrade; the upgrade guide says so (#295).
 *Completes Y13. Not built yet: #142.*
+
+**Y335 – A query during an index build gives everything or an error, never a part.** While an index is built,
+commands, Python, the HTTP API and the MCP tools wait until it is complete. Commands show the files read, the
+total and the seconds; a Python call gives one warning. The wait ends with an error that has both counts:
+in commands and Python after 60 seconds without progress or when the index service stops, in the HTTP API
+(status 503 with `Retry-After`) and the MCP tools after 10 seconds. What a call returns doesn't change. Screens don't wait:
+they show what has been read and say that it is incomplete. The limit is on the time without progress, not on
+the whole time, so that a large store can finish. *Why:* a part looks like a complete answer, and a wait
+without a sign of life looks like a hang. Not built yet: #120.
+
+**Y336 – `data prune` keeps the runs that this version can't show.** A refused run, whatever the reason, is kept
+by default. The command says how many it kept and why, and names the command that lists them and the one that
+deletes them: `--refused` deletes refused runs older than the given age, and only those. A run that waits for
+its upload to a server is still kept. *Why:* pruning can't be undone, and nobody should lose a run that was never in
+their list without asking for it. A run that was kept can still be deleted later.
+*Completes Y218 (179). Not built yet: #123.*
+
+**Y337 – A `Waveform` takes its unit: `Waveform(dt=..., Y=[...], unit="V")`.** The unit is saved with the curve.
+`attributes={"unit": "V"}` keeps working, but the docs teach only `unit=`. Two different units for one curve are
+an error, and so is an argument that `Waveform` doesn't know. *Why:* the driver knows the unit when it makes
+the curve, and it is what people write first; until now it was dropped without a message.
+*Not built yet: #124.*
+
+**Y338 – A second `observe` of a name in the same place keeps the last value and warns.** Each vector of a loop
+is a place of its own, and so is the test around the loop: a name observed in several of them is saved for
+each, and nothing warns. The warning
+names both values and says how to keep both: two names, or `stream` for many values of one signal. The same
+value twice gives no warning. Calls that TesterKit records from an instrument by itself are not affected.
+*Why:* an observed value isn't judged, so a repeat can't make a bad unit pass, and updating a value can be
+intended. Stopping the test would lose more data than the repeat. `measure` and `verify` still refuse a
+second reading of one name. *Not built yet: #125.*

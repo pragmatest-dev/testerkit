@@ -24,11 +24,13 @@ import itertools
 import math
 import os
 import re
+import unittest
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeVar
+from unittest import mock
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -1275,6 +1277,24 @@ def fixture_arguments(func: Callable[..., Any]) -> set[str]:
 _BUILTIN_ARGUMENTS = frozenset({"request"})
 
 
+def case_arguments(
+    method: Callable[..., Any], parameters: Mapping[str, inspect.Parameter]
+) -> Mapping[str, inspect.Parameter]:
+    """The arguments of a ``unittest.TestCase`` method that need a value: not one a decorator
+    passes. ``mock.patch`` passes its mocks first, which is how pytest reads them too. What
+    another decorator passes can't be told (nor ``mock.patch.multiple``, which passes by name),
+    so a method with one is asked for none."""
+    wrapped = getattr(method, "__wrapped__", None)
+    if wrapped is None:
+        return parameters
+    patchings = getattr(method, "patchings", [])
+    by_position = [p for p in patchings if not p.attribute_name]
+    if not patchings or len(by_position) < len(patchings) or hasattr(wrapped, "__wrapped__"):
+        return {}
+    mocked = sum(p.new is mock.DEFAULT for p in by_position)
+    return dict(list(parameters.items())[mocked:])
+
+
 def unfilled_arguments(
     step: CodeStep,
     parameters: Mapping[str, inspect.Parameter],
@@ -1282,25 +1302,30 @@ def unfilled_arguments(
     is_fixture: Callable[[str], bool],
     name: str = "",
     all_fixtures_known: bool = True,
+    unittest_method: bool = False,
 ) -> list[ConfigError]:
     """An error for each argument of a step's test that gets no value (Y21).
 
     *supplied* are the names the step's params, roles and sweeps give. *name* is how to name
-    the step, its own name by default. Only a run knows every fixture.
+    the step, its own name by default. Only a run knows every fixture. A method of a
+    ``unittest.TestCase`` (*unittest_method*) gets none.
     """
     said = (
         "is not a fixture and gets no value"
         if all_fixtures_known
         else "gets no value, and no fixture with that name was found"
     )
+    remove = "give it a default in the test"
+    if unittest_method:
+        said = "gets no value, and `unittest` gives a method no fixtures"
+        remove = "remove the argument"
     errors = []
     for argument, parameter in parameters.items():
         if (
             argument in supplied
-            or argument in _BUILTIN_ARGUMENTS
             or parameter.default is not inspect.Parameter.empty
             or parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
-            or is_fixture(argument)
+            or (not unittest_method and (argument in _BUILTIN_ARGUMENTS or is_fixture(argument)))
         ):
             continue
         errors.append(
@@ -1311,7 +1336,7 @@ def unfilled_arguments(
                 ),
                 fix=(
                     f"give it one under the step's `params:` (arguments: {', '.join(parameters)}), "
-                    "or give it a default in the test"
+                    f"or {remove}"
                 ),
             )
         )
@@ -1364,6 +1389,9 @@ def _check_test_arguments(
         return []
     supplied = {*effective.params, *effective.roles, *given, *(key for row in rows for key in row)}
     known = {*code.fixtures, *roles}
+    case = isinstance(getattr(func, "__self__", None), unittest.TestCase)
+    if case:
+        supplied -= set(effective.roles)
     return [
         StepWarning(
             step=name,
@@ -1372,7 +1400,13 @@ def _check_test_arguments(
             argument=(e.field or "").rpartition(".")[2],
         )
         for e in unfilled_arguments(
-            step, parameters, supplied, known.__contains__, name, all_fixtures_known=False
+            step,
+            case_arguments(func, parameters) if case else parameters,
+            supplied,
+            known.__contains__,
+            name,
+            all_fixtures_known=False,
+            unittest_method=case,
         )
     ]
 

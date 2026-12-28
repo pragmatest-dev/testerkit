@@ -9,7 +9,12 @@ from pathlib import Path
 from pyvisa.resources import MessageBasedResource
 
 from testerkit.config_errors import ConfigError
-from testerkit.copies import FixtureCopy, StationChoice, choose_fixture_copy, choose_station
+from testerkit.copies import (
+    FixtureCopy,
+    StationChoice,
+    choose_fixture_copy,
+    choose_project_station,
+)
 from testerkit.instruments.lifecycle import IdentityMismatch, project_drivers
 from testerkit.instruments.loader import (
     check_identical_models_are_pinned,
@@ -25,8 +30,6 @@ from testerkit.store import (
     find_definition_file,
     get_fixture,
     get_fixture_paths,
-    get_station_paths,
-    kind_yaml_files,
     load_station,
     overlay_station_asset,
 )
@@ -123,22 +126,7 @@ def select_station(name: str | None, serial: str | None) -> tuple[StationDefinit
     then a station asset naming this machine, a station file's ``hostname:``,
     ``default_station`` and the only selectable definition.
     """
-    files = [file for folder in get_station_paths() for file in kind_yaml_files(folder)]
-
-    def resolve(value: str):
-        for folder in get_station_paths():
-            hit = find_definition_file(folder, value)
-            if hit is not None:
-                return hit
-        return None
-
-    choice = choose_station(files, resolve, name=name, serial=serial)
-    if choice is None:
-        raise ConfigError(
-            field="station",
-            problem="no station definition found",
-            fix="add stations/<name>.yaml, or run `testerkit station setup`",
-        )
+    choice = choose_project_station(name, serial)
     station = load_station(choice.path)
     if choice.copy.asset is not None:
         station = overlay_station_asset(station, choice.copy.asset)

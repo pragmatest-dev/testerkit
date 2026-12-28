@@ -18,6 +18,7 @@ import pytest
 
 from testerkit.config_errors import warn
 from testerkit.pytest_plugin.stop_signals import STOP_SIGNALS_KEY
+from testerkit.pytest_plugin.unittest_step import case_of
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -36,7 +37,12 @@ def pytest_fixture_setup(
     except KeyboardInterrupt:
         # pytest runs ``setUpClass`` in a fixture of this name, and no class cleanup after a stop.
         if fixturedef.argname.startswith("_unittest_setUpClass_fixture_"):
-            case: Any = request.cls
+            # The case's own node: a step with re-pointed roles has a class node below it.
+            case: Any = next(
+                found
+                for node in reversed(request.node.listchain())
+                if (found := case_of(node)) is not None
+            )
             with _cleaning_up(request.session):
                 case.doClassCleanups()
             for _, failed, _ in case.tearDown_exceptions:

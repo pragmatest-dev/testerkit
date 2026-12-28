@@ -25,7 +25,7 @@ The `test_` functions are your own code. A `test` judges the unit. An `action` o
 
 Without a sequence, use a [pytest fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html#yield-fixtures-recommended), a function that prepares something a test needs. The code after its `yield` runs when the test ends or is stopped, but not if the stop comes before the `yield`.
 
-In a `unittest.TestCase` run without a sequence, a stop also runs `tearDown` and the `addCleanup` functions, but not `tearDown` if the stop comes during `setUp`. A first Ctrl-C during `tearDown` or an `addCleanup` function lets it finish.
+In a `unittest.TestCase`, with a sequence or without, a stop also runs `tearDown` and the `addCleanup` functions, but not `tearDown` if the stop comes during `setUp`. A first Ctrl-C during `tearDown` or an `addCleanup` function lets it finish.
 
 ## Ctrl-C
 

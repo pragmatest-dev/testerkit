@@ -148,7 +148,7 @@ and `testerkit prompts answer <id> ...`, then waits. Under `CI` a prompt with no
 needs an auto answer, else a `ConfigError` names the step), or answer it:
 `testerkit prompts list` shows every open question. A run you started with
 `testerkit_run` asks through `testerkit_prompts`: list the open questions, relay each
-to the user, answer with what they said. A `timeout_seconds` on
+to the user, answer with what they said and `answered_by="agent_relayed"`. A `timeout_seconds` on
 the prompt ends the run `TERMINATED` instead of hanging forever — see
 `testerkit-interactive`.
 

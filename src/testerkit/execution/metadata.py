@@ -15,11 +15,13 @@ own way and calls in.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from testerkit.environment import capture_environment
 from testerkit.execution._git import get_project_name
+from testerkit.execution.value_sources import SourceWord
 
 
 def build_run_metadata(
@@ -27,6 +29,7 @@ def build_run_metadata(
     uut_serial: str | None,
     uut_reported: bool = False,
     uut_serial_entered: bool = False,
+    value_sources: Mapping[str, SourceWord] | None = None,
     uut_part_number: str | None = None,
     uut_revision: str | None = None,
     uut_lot_number: str | None = None,
@@ -52,7 +55,7 @@ def build_run_metadata(
     station fields from ``station_config``, environment capture, git
     project name) so the runner's plugin doesn't have to. ``uut_part_number``
     and ``uut_revision`` fall back to the active part when not
-    supplied explicitly.
+    supplied explicitly. *value_sources* names the values an agent's launch sent, by name.
     """
     # Part identity from the active Part
     part_definition = part_name = part_revision = None
@@ -93,10 +96,16 @@ def build_run_metadata(
     # An entered serial counts as entered even when the part number was copied from the part
     # file; anything the unit's own driver reported makes the identity ``reported`` unless the
     # serial (the traceability key) was typed: then it is ``entered``.
+    # A serial or part number that an agent's launch sent is the agent's, not ``entered``.
+    sent = value_sources or {}
     if uut_serial_entered:
-        uut_identity_source = "entered"
+        uut_identity_source = (
+            sent.get("uut_serial_number") or sent.get("uut_serial_numbers") or "entered"
+        )
     elif uut_reported:
         uut_identity_source = "reported"
+    elif uut_identity_source == "entered":
+        uut_identity_source = sent.get("uut_part_number", "entered")
 
     return {
         # A serial nobody gave stays empty; it is never filled with a made-up one.

@@ -40,6 +40,7 @@ from testerkit.execution.lifeline import Lifeline
 from testerkit.execution.profiles import (
     required_input_key_to_cli_flag,
 )
+from testerkit.execution.value_sources import VALUE_SOURCES_ENV, encode_value_sources
 from testerkit.models.data_options import resolve_orphan_timeout
 from testerkit.models.names_and_units import find_project_root
 from testerkit.models.project import ProfileConfig, ProjectConfig
@@ -463,6 +464,12 @@ class TestRunner:
             env[STARTED_BY_ENV] = STARTED_BY_AGENT
         else:
             env.pop(STARTED_BY_ENV, None)
+
+        # Who gave each value an agent's run is given as a flag.
+        if sources := req.value_sources():
+            env[VALUE_SOURCES_ENV] = encode_value_sources(sources)
+        else:
+            env.pop(VALUE_SOURCES_ENV, None)
 
         # The run's standard input is a pipe from this process, never its own stdin (under the
         # MCP server that is the protocol): the run stops when this process is gone.

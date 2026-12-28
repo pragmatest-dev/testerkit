@@ -32,6 +32,7 @@ A run has the unit's serial number, part number, revision and lot number. If nob
 - `reported`: the unit's own driver read it.
 - `entered`: it was scanned, typed or given on the command line.
 - `config`: only the part number is known, copied from the part file.
+- `agent_relayed` or `agent`: an AI assistant sent the number when it [started the run](../ai-agents/agent-runs.md#values-from-an-assistant). It passed on your number, or chose it itself. The serial number decides when it was given, else the part number.
 
 [Unit identity](../runs/unit-identity.md) explains how the serial number is found.
 

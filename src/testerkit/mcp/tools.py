@@ -1551,9 +1551,14 @@ def prompts_tool(
         if action == "get":
             return get_prompt(prompt_id, data_dir=data_dir).model_dump(mode="json")
         if action == "answer":
-            return answer_prompt(
-                prompt_id, answer or PromptAnswerRequest(), data_dir=data_dir
-            ).model_dump(mode="json")
+            if answer is None or answer.answered_by == "operator":
+                return problem(
+                    400,
+                    "an answer needs answered_by: 'agent_relayed' when you pass on an answer "
+                    "that the user named or said yes to, 'agent' when you chose it or worked "
+                    "it out yourself",
+                )
+            return answer_prompt(prompt_id, answer, data_dir=data_dir).model_dump(mode="json")
         return problem(400, f"Unknown prompts action {action!r}")
     except PromptRefused as exc:
         return problem(exc.status, exc.detail)

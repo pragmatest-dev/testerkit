@@ -219,21 +219,16 @@ _answered_by_var: ContextVar[str] = ContextVar("_answered_by_var", default="oper
 
 
 def answered_by() -> str:
-    """Where the last answer came from: ``operator``; ``agent`` when an agent chose the
-    answer itself; ``auto_answer`` when the auto-answers switch gave it. Set by :func:`ask` and
-    an offer taken from the event log, read by :func:`record_answer`."""
+    """Where the last answer came from: ``operator``; ``agent_relayed`` when an agent passed on
+    a person's answer; ``agent`` when an agent chose the answer itself; ``auto_answer`` when the
+    auto-answers switch gave it. Set by :func:`ask` and an offer taken from the event log, read by
+    :func:`record_answer`."""
     return _answered_by_var.get()
 
 
 def mark_auto_answer() -> None:
     """Record that the answer being given now is an auto answer, not an operator's."""
     _answered_by_var.set("auto_answer")
-
-
-def mark_agent_answer() -> None:
-    """Record that the answer being given now is an agent's own, not an operator's (an
-    answer an agent relays from the operator stays the operator's)."""
-    _answered_by_var.set("agent")
 
 
 def auto_answers_active() -> bool:
@@ -290,7 +285,7 @@ def _recent_values(root: Path, field: str) -> list[str]:
 
 
 def _remember(root: Path, field: str, answer: Any) -> None:
-    """Record an operator's answer; the file is tool state, so a failure never breaks a run."""
+    """Record a person's answer; the file is tool state, so a failure never breaks a run."""
     try:
         state = load_local_state(root)
     except (ConfigError, OSError):
@@ -349,7 +344,7 @@ def _ask_and_remember(config: PromptConfig, written: Any, field: str | None) -> 
         answer = _ask(config, written, recent)
     finally:
         _suggestions_var.reset(token)
-    if root is not None and field is not None and answered_by() == "operator":
+    if root is not None and field is not None and answered_by() in ("operator", "agent_relayed"):
         _remember(root, field, answer)
     return answer
 
@@ -766,7 +761,7 @@ def terminal_scope() -> AbstractContextManager[None]:
     return _terminal_scope()
 
 
-def _in_ci() -> bool:
+def in_ci() -> bool:
     """Whether the standard ``CI`` environment variable is set (truthy)."""
     return os.environ.get("CI", "").strip().lower() not in ("", "0", "false")
 
@@ -780,7 +775,7 @@ def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
     neither a terminal nor a session to publish into has no way to ask. Under ``CI`` a prompt
     with no timeout fails at once (Y218 (120)): nobody is there to answer it.
     """
-    if config.timeout_seconds is None and _in_ci():
+    if config.timeout_seconds is None and in_ci():
         rules = getattr(get_current_run_scope(), "phase_rules", None)
         use_switch = (
             f"set {TESTERKIT_USE_AUTO_ANSWERS}=1 (--use-auto-answers) with an auto answer, "
@@ -932,9 +927,8 @@ def _take_offer(config: PromptConfig, record: _Exchange, watch: OfferWatch) -> A
     """The value the accepted offer gives; a stop ends the run."""
     offer = watch.offer
     assert offer is not None
-    if offer.answered_by == "agent":
-        mark_agent_answer()
-        record.answered_by = "agent"
+    _answered_by_var.set(offer.answered_by)
+    record.answered_by = offer.answered_by
     if offer.answer.stopped:
         record.stopped = True
         raise PromptStoppedError(f"The run was stopped at prompt {config.message!r}.")

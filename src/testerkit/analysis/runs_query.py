@@ -112,7 +112,8 @@ class RunRow(BaseModel):
         default=None,
         description=(
             "Where the serial number and part number came from: `reported` by the unit, "
-            "`entered` by a person or `config`."
+            "`entered` by a person or `config`; in a run that an AI agent started, a number that "
+            "the agent sent is `agent` or `agent_relayed` instead of `entered`."
         ),
     )
     station_definition: str | None = Field(

@@ -20,7 +20,7 @@ from typing import Any
 import h5py  # pyright: ignore[reportMissingImports]
 
 from testerkit.data._atomic import atomic_output
-from testerkit.data._json_numbers import spell_non_finite
+from testerkit.data._json_numbers import fits_int64, spell_non_finite
 from testerkit.data.backends._event_accumulator import fold_instrument_events
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import (
@@ -52,8 +52,11 @@ def _h5_attr(val: Any) -> Any:
     h5py attributes accept scalars (int/float/str/bool/bytes); the
     ``inputs`` / ``outputs`` dicts are ``dict[str, Any]``,
     so a list/dict/datetime/UUID value would raise mid-export. Scalars pass
-    through; everything else is JSON-encoded to a string.
+    through; everything else is JSON-encoded to a string. A whole number outside
+    64 bits, which h5py can't store, is its digits.
     """
+    if isinstance(val, int) and not fits_int64(val):
+        return str(val)
     if isinstance(val, (int, float, str, bool, bytes)):
         return val
     return json.dumps(spell_non_finite(val), default=str)
