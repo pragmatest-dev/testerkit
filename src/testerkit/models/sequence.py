@@ -343,7 +343,8 @@ class SequenceLimit(MeasurementLimitConfig):
         default_factory=list,
         description=(
             "Limits that each hold under their own conditions (`when`); the narrowest one "
-            "that fits is used."
+            "that fits is used. Each is complete by itself; of the fields beside `bands`, "
+            "only `unit` holds for it too."
         ),
     )
 

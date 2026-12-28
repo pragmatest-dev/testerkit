@@ -5,9 +5,9 @@ Code:
 - src/testerkit/models/capability.py
 - src/testerkit/execution/sidecar.py
 - src/testerkit/execution/sequence.py
-Decisions: Y34, Y23, Y81
+Decisions: Y34, Y23, Y81, Y347
 Claims:
-- what a band takes over: src/testerkit/execution/sidecar.py, _inherit (issue 90: nominal and guardband are not taken over)
+- a band takes only the unit: src/testerkit/models/test_config.py, band_limit, _check_band; reason: Y347
 - no bands in a call: src/testerkit/models/test_config.py, Limit, extra forbid (issue 159)
 - every step has to supply the condition of a band at the top: src/testerkit/execution/sequence.py, check_when_names (issue 154)
 - the forms of when, all have to hold: src/testerkit/models/capability.py, parse_when_value, band_matches

@@ -27,14 +27,13 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.config_errors import ConfigError, EmptyRoute, ImpossibleValue
-from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides, window_ends
+from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides
 from testerkit.models.capability import check_band_list, parse_when_value
 from testerkit.models.enums import Comparator, InstrumentType, MeasurementFunction
 from testerkit.models.names_and_units import (
     UnitSymbol,
     check_units_meet,
     check_when_keys,
-    converted,
     project_names_and_units,
 )
 from testerkit.models.station import StationInstrumentConfig
@@ -1346,8 +1345,8 @@ class MeasurementLimitConfig(BaseModel):
         ``when:`` predicate. The band whose ``when:`` holds the active
         vector params resolves; **if none does, the parent config itself
         is the fallback** — its sibling fields (the ones next to
-        ``bands:``) define the limit. A row states only what differs: what it
-        leaves out comes from those fields (:func:`inherit_band`).
+        ``bands:``) define the limit. A band is a complete limit: of the sibling
+        fields only ``unit`` holds for it too (:func:`band_limit`).
       * **Callable** — ``callable: "pkg.module.function"`` — dotted
         path returning a :class:`Limit` per active vector params.
 
@@ -1372,7 +1371,8 @@ class MeasurementLimitConfig(BaseModel):
         default_factory=list,
         description=(
             "Limits that each hold under their own conditions (`when`); the narrowest one "
-            "that fits is used."
+            "that fits is used. Each is complete by itself; of the fields beside `bands`, "
+            "only `unit` holds for it too."
         ),
     )
 
@@ -1444,8 +1444,8 @@ class MeasurementLimitConfig(BaseModel):
     def _check_it_can_judge(cls, data: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
         """Refuse a limit that cannot judge anything (Y230).
 
-        Only the outermost entry is checked, with its band rows: a row is judged together
-        with what it takes from the entry, so it cannot be judged alone.
+        Only the outermost entry is checked, with its band rows: a row's error names the
+        row, and a row has the `unit` of its entry.
         """
         token = _BAND_DEPTH.set(_BAND_DEPTH.get() + 1)
         try:
@@ -1485,7 +1485,7 @@ class MeasurementLimitConfig(BaseModel):
                     problem=f"comparator {code} beside `bands:` has no `{own}` of its own",
                     fix=f"{'' if each else move}remove `comparator: {code}` beside `bands:`",
                 )
-            # A band may take its own end from the entry; it is checked again with it.
+            # A band is checked again by its entry, which names the row.
             own_required = not from_spec and _BAND_DEPTH.get() == 0
             check_bound_sides(self.low, self.high, self.comparator, own_required=own_required)
         return self
@@ -1677,7 +1677,7 @@ class MeasurementLimitConfig(BaseModel):
         return no Limit at resolve time, which is almost certainly a
         YAML typo or a stub the user forgot to fill in. Fail at load.
         """
-        # A band is judged with what it takes from the entry, once the entry is read.
+        # A band is judged once the entry is read.
         if _BAND_DEPTH.get() == 0 and not self.has_direct_policy() and not self.bands:
             raise ConfigError(
                 problem="the limit has nothing to judge by",
@@ -1691,129 +1691,45 @@ class MeasurementLimitConfig(BaseModel):
 _BAND_DEPTH: ContextVar[int] = ContextVar("limit_band_depth", default=0)
 
 
-def inherit_band(
-    parent: MeasurementLimitConfig, row: MeasurementLimitConfig
+def band_limit(
+    entry: MeasurementLimitConfig, row: MeasurementLimitConfig
 ) -> MeasurementLimitConfig:
-    """A band row states only what differs: what it leaves out comes from the entry (Y23).
-
-    A row that names a `characteristic` of its own takes its values from that one. An
-    end that follows from the entry's `nominal` and tolerance is worked out here; one
-    that follows from a part or a function is filled where the limit is resolved.
-    ``EQ`` and ``NE`` compare with `nominal` only, so no window comes down to them.
-    """
-    update: dict[str, Any] = {}
-
-    def take(*names: str) -> None:
-        for name in names:
-            value = getattr(parent, name)
-            if getattr(row, name) is None and value is not None:
-                update[name] = _in_band_unit(name, value, parent, row)
-
-    take("characteristic", "unit", "comparator", "spec_ref")
-    comparator = row.comparator or parent.comparator
-    own_source = row.characteristic is not None
-    stated = [row.low, row.high, row.nominal, row.tolerance_pct, row.tolerance_abs]
-    if not own_source and all(value is None for value in (*stated, row.callable)):
-        take("callable")
-    if comparator in (Comparator.EQ, Comparator.NE):
-        if not own_source:
-            take("nominal")
-        return row.model_copy(update=update) if update else row
-
-    text = isinstance(row.nominal, str)
-    states_edge = row.low is not None or row.high is not None
-    states_tolerance = row.tolerance_pct is not None or row.tolerance_abs is not None
-    if not text and row.guardband_pct is None and row.guardband_abs is None:
-        take("guardband_pct", "guardband_abs")
-    if not text and not states_edge and row.callable is None and not states_tolerance:
-        take("tolerance_pct", "tolerance_abs")
-    if not own_source and not (
-        isinstance(parent.nominal, str) and (states_edge or states_tolerance)
-    ):
-        take("nominal")
-    if own_source or text or states_tolerance or row.callable is not None:
-        return row.model_copy(update=update) if update else row
-
-    read = {"LE": ("high",), "LT": ("high",), "GE": ("low",), "GT": ("low",)}.get(
-        comparator.value if comparator else "", ("low", "high")
-    )
-    take(*(end for end in read if getattr(row, end) is None))
-    missing = [end for end in read if getattr(row, end) is None and end not in update]
-    nominal = update.get("nominal", row.nominal)
-    tolerance = (parent.tolerance_pct, parent.tolerance_abs)
-    if parent.tolerance_abs is not None:
-        tolerance = (None, _in_band_unit("tolerance_abs", parent.tolerance_abs, parent, row))
-    if (
-        states_edge
-        and missing
-        and isinstance(nominal, (int, float))
-        and any(value is not None for value in tolerance)
-    ):
-        low, high = window_ends(nominal, *tolerance)
-        window: dict[str, float] = {"low": low, "high": high}
-        update.update({end: window[end] for end in missing})
-    return row.model_copy(update=update) if update else row
-
-
-_AMOUNTS = frozenset({"low", "high", "nominal", "tolerance_abs", "guardband_abs"})
-
-
-def _in_band_unit(
-    name: str, value: Any, parent: MeasurementLimitConfig, row: MeasurementLimitConfig
-) -> Any:
-    """A value that a band takes from its entry, in the band's own unit if it has one (Y306)."""
-    if name not in _AMOUNTS or not isinstance(value, (int, float)):
-        return value
-    if not parent.unit or not row.unit or parent.unit == row.unit:
-        return value
-    try:
-        return converted(value, parent.unit, row.unit, project_names_and_units())
-    except ConfigError as error:
-        raise ConfigError(
-            field="unit",
-            problem=f"the band is in {row.unit} and takes `{name}` from a limit in "
-            f"{parent.unit}, which does not convert",
-            fix=f"write the band in {parent.unit}, or in a unit that differs only in the prefix",
-        ) from error
+    """A band row as the limit it is: only the `unit` beside `bands:` holds for it too (Y347)."""
+    if row.unit or not entry.unit:
+        return row
+    return row.model_copy(update={"unit": entry.unit})
 
 
 def _check_band(entry: MeasurementLimitConfig, row: MeasurementLimitConfig, field: str) -> None:
-    """A band with what it takes from the entry is a limit that can judge."""
+    """A band is a complete limit, which can judge without the fields beside `bands:`."""
     try:
-        merged = inherit_band(entry, row)
-        above = (entry.low, entry.high, entry.callable)
-        if (
-            (row.tolerance_pct is not None or row.tolerance_abs is not None)
-            and any(value is not None for value in above)
-            and merged.nominal is None
-            and merged.characteristic is None
-        ):
-            raise ConfigError(
-                problem="the band states a tolerance but no `nominal` and no `characteristic:`",
-                fix="state `nominal` or name a `characteristic:`, in the band or beside `bands:`",
-            )
-        if not merged.has_direct_policy():
+        try:
+            check_units_meet(entry.unit, row.unit, project_names_and_units())
+        except ConfigError as error:
+            raise ConfigError(field="unit", problem=error.problem, fix=error.fix) from error
+        limit = band_limit(entry, row)
+        if not limit.has_direct_policy():
             raise ConfigError(
                 problem="the limit has nothing to judge by",
-                fix="add `low` or `high`, here or beside `bands:`",
+                fix="add `low` or `high`, a `nominal` with a tolerance or with "
+                "`comparator: EQ`, or a `characteristic:`",
             )
-        merged._check_bound_sides()  # pyright: ignore[reportCallIssue]
-        merged._check_limit_shape()  # pyright: ignore[reportCallIssue]
-        merged._check_values()  # pyright: ignore[reportCallIssue]
+        limit._check_bound_sides()  # pyright: ignore[reportCallIssue]
+        limit._check_limit_shape()  # pyright: ignore[reportCallIssue]
+        limit._check_values()  # pyright: ignore[reportCallIssue]
+        _check_entry_judges(limit)
     except ConfigError as error:
         raise ConfigError(
             field=f"{field}.{error.field}" if error.field else field,
-            problem=error.problem,
+            problem=f"{error.problem}; a band takes nothing from the fields beside `bands`",
             fix=error.fix,
         ) from error
-    _check_entry_judges(merged, field)
 
 
 def _check_no_dead_field(entry: MeasurementLimitConfig, row: str | None = None) -> None:
     """A field written beside one that makes it have no effect is refused.
 
-    With ``bands:``, the rows take the entry's ``comparator``, ``characteristic`` and
-    tolerance, so those have an effect there.
+    With ``bands:``, the rows use the entry's ``unit``, so that has an effect there.
     """
     amounts = ("low", "high", "nominal", "tolerance_abs", "guardband_abs", "callable")
     if (
@@ -1830,9 +1746,10 @@ def _check_no_dead_field(entry: MeasurementLimitConfig, row: str | None = None) 
         )
     if entry.callable is None:
         return
-    dead = ["low", "high", "nominal"]
+    dead = ["low", "high", "nominal", "characteristic", "comparator"]
+    dead += ["tolerance_pct", "tolerance_abs"]
     if not entry.bands:
-        dead += ["characteristic", "comparator", "tolerance_pct", "tolerance_abs", "unit"]
+        dead.append("unit")
     for name in dead:
         if getattr(entry, name) is not None:
             raise ConfigError(
@@ -1856,17 +1773,11 @@ def _check_compared_fields(entry: MeasurementLimitConfig, row: str | None) -> No
 
 
 def _check_entry_judges(entry: MeasurementLimitConfig, field: str | None = None) -> None:
-    """An entry, or a band row with what it inherits, holds what its comparison needs.
+    """An entry, or a band row, holds what its comparison needs.
 
     What comes from a part or a function is judged where it is read.
     """
     if entry.callable is not None:
-        if entry.characteristic is not None:  # a row's, taken from the entry
-            raise ConfigError(
-                field=field,
-                problem="`callable` is never called in a limit that has a `characteristic`",
-                fix="remove `characteristic`, or write the function in a limit of its own",
-            )
         return
     has_tolerance = entry.tolerance_pct is not None or entry.tolerance_abs is not None
     has_edge = entry.low is not None or entry.high is not None

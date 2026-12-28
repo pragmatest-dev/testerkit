@@ -1515,10 +1515,7 @@ def _check_bare_tolerance(
         return
     for name in sorted({*step.limits, *sequence.limits} - set(set_by_profile)):
         limit = limits.get(name)
-        if limit is None or (limit.tolerance_pct is None and limit.tolerance_abs is None):
-            continue
-        stated = (limit.low, limit.high, limit.nominal, limit.callable)
-        if limit.bands or any(value is not None for value in stated):
+        if limit is None or not any(map(_bare_tolerance, (limit, *limit.bands))):
             continue
         if f'"{name}"' not in source and f"'{name}'" not in source:
             continue
@@ -1529,6 +1526,13 @@ def _check_bare_tolerance(
             "`characteristic:`; the run errors where the step judges it",
             fix=error.fix or "",
         )
+
+
+def _bare_tolerance(limit: MeasurementLimitConfig) -> bool:
+    """Whether the limit, or the band, states a tolerance and nothing to be a tolerance of."""
+    stated = (limit.low, limit.high, limit.nominal, limit.callable)
+    tolerance = limit.tolerance_pct is not None or limit.tolerance_abs is not None
+    return tolerance and all(value is None for value in stated)
 
 
 def _takes_verify_warning(name: str) -> StepWarning:

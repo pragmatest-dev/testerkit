@@ -97,23 +97,8 @@ def test_a_tolerance_in_another_quantity_is_refused() -> None:
         )
 
 
-def test_a_band_in_another_prefix_converts_what_it_takes() -> None:
-    limit = _resolve(
-        {"low": 3, "high": 4, "unit": "V", "bands": [{"unit": "mV", "high": 3500}]},
-    )
-    assert (limit.low, limit.high, limit.unit) == (3000, 3500, "mV")
-
-
-def test_a_band_under_the_part_in_another_prefix() -> None:
-    limit = _resolve(
-        {"characteristic": "rail", "bands": [{"unit": "mV", "high": 3500}]},
-        part={"low": 3.2, "high": 3.4},
-    )
-    assert (limit.low, limit.high, limit.unit) == (3200, 3500, "mV")
-
-
-def test_a_band_that_takes_a_value_of_another_quantity_is_refused() -> None:
-    with pytest.raises(ValueError, match="does not convert"):
+def test_a_band_in_another_quantity_than_the_limit_is_refused() -> None:
+    with pytest.raises(ValueError, match="cannot convert"):
         MeasurementLimitConfig.model_validate(
             {"low": 3, "unit": "V", "bands": [{"unit": "mA", "high": 5}]}
         )

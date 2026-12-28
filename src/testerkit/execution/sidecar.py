@@ -30,7 +30,6 @@ from testerkit.execution.limits import (
     check_limit_can_judge,
     derive_limit,
     evaluate_callable_limit,
-    limit_in_unit,
     part_unit,
     unsupplied_name_error,
 )
@@ -52,7 +51,7 @@ from testerkit.models.part import band_in_unit
 from testerkit.models.test_config import (
     Limit,
     MeasurementLimitConfig,
-    inherit_band,
+    band_limit,
 )
 
 
@@ -159,7 +158,7 @@ def characteristics_read(
         return set()  # the entry itself has a gap there
     if band is None:
         return limit_characteristics(name, cfg.model_copy(update={"bands": []}))
-    found = _band_characteristic(cfg, band)
+    found = _band_characteristic(band)
     return set() if found is None else {found}
 
 
@@ -172,9 +171,7 @@ def callable_read(cfg: MeasurementLimitConfig, params: Mapping[str, Any]) -> str
     band = select_band(cfg.bands, dict(params)) if cfg.bands else None
     if band is None and cfg.bands and not cfg.has_direct_policy():
         return None
-    single = cfg if band is None else inherit_band(cfg, band)
-    if band is not None and _takes_an_end(single, cfg, band) and not band.characteristic:
-        return cfg.callable  # the function gives the end that the band leaves out
+    single = cfg if band is None else band_limit(cfg, band)
     stated = (single.low, single.high, single.nominal, single.characteristic)
     return single.callable if all(value is None for value in stated) else None
 
@@ -230,16 +227,14 @@ def check_characteristic_units(name: str, cfg: MeasurementLimitConfig, part: Any
     Raises:
         ConfigError: one does not.
     """
-    rows = [(cfg, False), *((row, True) for row in _with_bands(cfg)[1:])]
-    named = {row.characteristic for row, _ in rows if isinstance(row.characteristic, str)}
+    rows = [cfg, *(band_limit(cfg, band) for band in cfg.bands)]
+    named = {row.characteristic for row in rows if isinstance(row.characteristic, str)}
     for char_id in sorted(named | limit_characteristics(name, cfg)):
         char = part.characteristics.get(char_id)
         if char is None:
             continue
-        for row, is_band in rows:
-            # From the part: every number, or the end that a band leaves out.
+        for row in rows:
             from_part = row.low is None and row.high is None and row.nominal is None
-            from_part = from_part or (is_band and bool(_missing_ends(row)))
             if row.characteristic == char_id or (row.characteristic is None and from_part):
                 _check_entry_unit(row, char.unit)
 
@@ -277,7 +272,7 @@ def _tolerance_limit(
 def _with_bands(entry: Limit | MeasurementLimitConfig) -> list[Limit | MeasurementLimitConfig]:
     if isinstance(entry, Limit):
         return [entry]
-    return [entry, *(inherit_band(entry, band) for band in entry.bands)]
+    return [entry, *(band_limit(entry, band) for band in entry.bands)]
 
 
 def limit_units(
@@ -401,20 +396,6 @@ def unjudging_band_note(name: str) -> str:
     spec_ctx = get_active_part_context()
     cfg = get_active_limits().get(name)
     if spec_ctx is None:
-        if cfg is None:
-            return ""
-        params = dict(get_active_vector_params())
-        band = select_band(cfg.bands, params) if cfg.bands else None
-        if band is None:
-            return ""
-        state: dict[str, Any] = {
-            "spec_ctx": None,
-            "params": params,
-            "test_char": get_active_characteristic(),
-            "context": None,
-        }
-        if _with_ends_from_above(inherit_band(cfg, band), cfg, band, **state) is None:
-            return "The band takes its other end from the part, and no part is loaded. "
         return ""
     char_id = name if cfg is None else _named_characteristic(cfg, get_active_characteristic())
     char = spec_ctx.part.characteristics.get(char_id or "")
@@ -438,82 +419,20 @@ def _named_characteristic(cfg: MeasurementLimitConfig, test_char: str | None) ->
     return cfg.characteristic or (None if states_own or cfg.callable else test_char)
 
 
-def _missing_ends(row: MeasurementLimitConfig) -> tuple[str, ...]:
-    """The ends that the comparator of *row* reads and *row* does not have."""
-    code = row.comparator.value if row.comparator else "GELE"
-    read = {"LE": ("high",), "LT": ("high",), "GE": ("low",), "GT": ("low",)}
-    if code in ("EQ", "NE") or row.tolerance_pct is not None or row.tolerance_abs is not None:
-        return ()
-    return tuple(end for end in read.get(code, ("low", "high")) if getattr(row, end) is None)
-
-
-def _with_ends_from_above(
-    row: MeasurementLimitConfig,
-    entry: MeasurementLimitConfig,
-    band: MeasurementLimitConfig,
-    **state: Any,
-) -> MeasurementLimitConfig | None:
-    """A band with one end of its own, under an entry whose ends come from the part or from a
-    function, takes the other end from there (Y307)."""
-    if not _takes_an_end(row, entry, band):
-        return row
-    missing = _missing_ends(row)
-    update: dict[str, Any] = {
-        "guardband_pct": None,
-        "guardband_abs": None,
-        "comparator": row.comparator,
-    }
-    if band.characteristic:  # the band names its source; the entry's own values are not it
-        update |= dict.fromkeys(("low", "high", "nominal", "callable"))
-        update["characteristic"] = band.characteristic
-    source = entry.model_copy(update=update)
-    above = _resolve_single(source, **state)
-    if above is None:
-        # A part that is not loaded would give the other end, so one end alone judges nothing.
-        named = _named_characteristic(source, state["test_char"])
-        no_part = state["spec_ctx"] is None and named is not None and not source.callable
-        return None if no_part else row
-    above = limit_in_unit(above, row.unit)
-    update: dict[str, Any] = {
-        end: getattr(above, end) for end in missing if getattr(above, end) is not None
-    }
-    update["characteristic"] = row.characteristic or above.characteristic
-    update["nominal"] = above.nominal if row.nominal is None else row.nominal
-    update["unit"] = above.unit or None
-    update["spec_ref"] = row.spec_ref or above.spec_ref
-    merged = row.model_copy(update=update)
-    merged._check_values()  # pyright: ignore[reportCallIssue]
-    return merged
-
-
 def _states_values(cfg: MeasurementLimitConfig) -> bool:
     return any(value is not None for value in (cfg.low, cfg.high, cfg.nominal))
 
 
-def _takes_an_end(
-    row: MeasurementLimitConfig, entry: MeasurementLimitConfig, band: MeasurementLimitConfig
-) -> bool:
-    """Whether *band* has one end of its own and takes the other from the part or function of
-    its entry, or from the characteristic it names (Y307). *row* is the band with what it
-    inherits."""
-    if _states_values(entry) and not band.characteristic:
-        return False  # the entry's own values, which *row* has already
-    return bool(_missing_ends(row)) and (band.low, band.high) != (None, None)
-
-
-def _band_characteristic(entry: MeasurementLimitConfig, band: MeasurementLimitConfig) -> str | None:
-    """The characteristic that a band of *entry* reads; ``None`` when it has its own values."""
-    row = inherit_band(entry, band)
-    if _states_values(row) and not _takes_an_end(row, entry, band):
-        return None
-    return row.characteristic
+def _band_characteristic(band: MeasurementLimitConfig) -> str | None:
+    """The characteristic that a band reads; ``None`` when it has its own values."""
+    return None if _states_values(band) else band.characteristic
 
 
 def limit_characteristics(name: str, cfg: MeasurementLimitConfig) -> set[str]:
     """The part characteristics whose bands the limit entry of measurement *name* reads, as far
     as the entry alone says: the ones it or its bands name (unless they state their own
     values), and *name* itself for an entry that states nothing to judge by."""
-    read = [_band_characteristic(cfg, band) for band in cfg.bands]
+    read = [_band_characteristic(band) for band in cfg.bands]
     if (not cfg.bands or cfg.has_direct_policy()) and not _states_values(cfg):
         read.append(cfg.characteristic)
     found = {char_id for char_id in read if char_id is not None}
@@ -635,14 +554,13 @@ def resolve_limit_config(
     _check_band_names(name, cfg, params)
     band = select_band(cfg.bands, dict(params)) if cfg.bands else None
     if band is not None:
-        state: dict[str, Any] = {
-            "spec_ctx": spec_ctx,
-            "params": params,
-            "test_char": test_char,
-            "context": context,
-        }
-        row = _with_ends_from_above(inherit_band(cfg, band), cfg, band, **state)
-        return None if row is None else _resolve_single(row, **state)
+        return _resolve_single(
+            band_limit(cfg, band),
+            spec_ctx=spec_ctx,
+            params=params,
+            test_char=test_char,
+            context=context,
+        )
 
     fallback = _resolve_single(
         cfg, spec_ctx=spec_ctx, params=params, test_char=test_char, context=context

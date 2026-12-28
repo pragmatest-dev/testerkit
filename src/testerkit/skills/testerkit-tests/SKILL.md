@@ -158,6 +158,10 @@ limits:
 - `guardband_abs: N` in place of `guardband_pct` is a margin in the limit's unit, off each
   end (a known measurement uncertainty); one limit takes only one of the two.
 - reference the characteristic with no band → inherits the spec band 1:1.
+- under `bands:`, every band is a complete limit. Of the fields beside `bands` only `unit`
+  holds for a band too; they apply as a limit of their own when no band fits.
+  `{unit: V, low: 3.2, high: 3.4, bands: [{when: {temperature: 85}, high: 3.5}]}` has no
+  `low` at 85.
 - in a sequence, `low`, `high`, `nominal` and `characteristic:` can be
   `{param: name}`, reading a param declared under the sequence's `params:`
   (`v_rail: {low: {param: vmin}, high: {param: vmax}, unit: V}`).

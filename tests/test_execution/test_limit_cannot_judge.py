@@ -21,7 +21,7 @@ _UNJUDGEABLE: list[tuple[dict[str, Any], str]] = [
     ({"high": 5, "comparator": "EQ"}, "needs a `nominal`"),
     ({"high": 5, "comparator": "NE"}, "needs a `nominal`"),
     ({"characteristic": "rail", "nominal": 3.3}, "comparator: EQ"),
-    ({"comparator": "EQ", "bands": [{"when": {"t": 85}, "high": 3}]}, "needs a `nominal`"),
+    ({"bands": [{"when": {"t": 85}, "high": 3, "comparator": "EQ"}]}, "needs a `nominal`"),
 ]
 
 
@@ -54,8 +54,8 @@ def test_a_file_refuses_it(entry: dict, says: str) -> None:
         {"low": 1},
         {"characteristic": "rail"},
         {"characteristic": "rail", "comparator": "EQ"},
-        {"comparator": "EQ", "bands": [{"when": {"t": 85}, "nominal": 3}]},
-        {"nominal": 3.3, "tolerance_pct": 1, "bands": [{"when": {"t": 85}, "nominal": 5}]},
+        {"bands": [{"when": {"t": 85}, "comparator": "EQ", "nominal": 3}]},
+        {"bands": [{"when": {"t": 85}, "nominal": 5, "tolerance_pct": 1}]},
     ],
 )
 def test_what_can_judge_loads(entry: dict) -> None:
