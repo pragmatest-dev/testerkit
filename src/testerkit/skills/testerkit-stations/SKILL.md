@@ -47,6 +47,9 @@ for it.
    run.
 7. **Check the wiring before the first real test,** as an ordinary test: low voltage, low
    current limit, one lead's effect at a time. A confirm only says that somebody clicked.
+   Collect all readings that can be taken safely before judging them with `verify`,
+   so the first failed check does not prevent the other readings from being taken.
+   Stop immediately if a safety limit or the agreed safe procedure requires it.
    When a reading is wrong, name the leads whose exchange explains all the readings, then
    have the user move them and run the check again. Never correct for it in code.
 
