@@ -64,7 +64,8 @@ unit; the reading is saved as the test gave it, also when the units don't fit. A
 the other's. The unit in the `verify` call stays the reading's unit when a file replaces the limit (Y289).
 If the call states none and the limits for it state two different units, it is an error. *Why:* comparing
 the bare numbers passes 60 mV on a limit of 50 mV, and refusing what can be calculated exactly would stop
-good tests. *Says for readings what Y25 said for conditions.*
+good tests. Refused too, for now: a tolerance or guardband in K on a value in degC, or in dB on a value in
+dBm. *Why (owner):* "more conservative and we can change in future". *Says for readings what Y25 said for conditions.*
 
 **Y72 – An unknown unit in a file is an error at load,** never during the run.
 
