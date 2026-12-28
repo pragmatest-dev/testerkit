@@ -46,6 +46,12 @@ thing is the word used in the saved data. No `test.` or `fixture.` in front of a
 saved by 0.7.0 or newer are shown under the new names (Y272); a filter with an old name is an error
 that gives the new one. *Why (owner):* "consistency is king". Not built yet: #243.
 
+**Y324 – TesterKit's warnings are saved as events of the run,** `warning.raised`, with the text and the step.
+The terminal, the result with its Events tab, `show`, the reports, API and MCP all have the same warning. Those
+of other libraries are not saved. The outcome doesn't change. *Why:* a rule warns instead of stopping so that
+tools stay flexible, and that only helps if somebody sees it; a person at the browser saw none. *Owner:* the
+events of a run are the place where it shows up. *Not built yet: #345.*
+
 **Y280 – A saved value says who or what it came from, not how it was entered,** in one of these words:
 
 - `operator`: a person. A prompt was answered, or an option or a variable was given.
