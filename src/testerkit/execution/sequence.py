@@ -30,6 +30,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeVar
+from unittest import mock
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -1276,6 +1277,19 @@ def fixture_arguments(func: Callable[..., Any]) -> set[str]:
 _BUILTIN_ARGUMENTS = frozenset({"request"})
 
 
+def case_arguments(
+    method: Callable[..., Any], parameters: Mapping[str, inspect.Parameter]
+) -> Mapping[str, inspect.Parameter]:
+    """The arguments of a ``unittest.TestCase`` method that need a value: not one a decorator
+    passes. ``mock.patch`` passes its mocks first, which is how pytest reads them too; what
+    another decorator passes can't be told, so none of its method's arguments is asked for."""
+    patchings = getattr(method, "patchings", None)
+    if patchings:
+        mocked = sum(not p.attribute_name and p.new is mock.DEFAULT for p in patchings)
+        return dict(list(parameters.items())[mocked:])
+    return {} if hasattr(method, "__wrapped__") else parameters
+
+
 def unfilled_arguments(
     step: CodeStep,
     parameters: Mapping[str, inspect.Parameter],
@@ -1382,7 +1396,7 @@ def _check_test_arguments(
         )
         for e in unfilled_arguments(
             step,
-            parameters,
+            case_arguments(func, parameters) if case else parameters,
             supplied,
             known.__contains__,
             name,

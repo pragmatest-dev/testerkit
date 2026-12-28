@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import signal
 import textwrap
+import unittest
 
 import pytest
 
 from testerkit.cli.validate import validate_project
+from testerkit.pytest_plugin import unittest_step
 from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_on_fail import outcomes, run_all_steps
 from tests.test_execution.test_sequence_roles import STATION
@@ -17,9 +20,19 @@ pytest_plugins = ["pytester"]
 TESTS = textwrap.dedent(
     """
     import asyncio
+    import functools
+    import os
+    import signal
     import time
     import unittest
+    from unittest import mock
     import pytest
+
+    def passes_three(method):
+        @functools.wraps(method)
+        def wrapper(self):
+            return method(self, 3)
+        return wrapper
 
     def log(*words):
         with open("log", "a") as handle:
@@ -124,6 +137,78 @@ TESTS = textwrap.dedent(
     class TestNotNamed(unittest.TestCase):
         def test_rail(self):
             log("not-a-step")
+
+    class TestLoops(unittest.TestCase):
+        def tearDown(self):
+            log("tearDown")
+
+        def test_sweeps_itself(self):
+            for i in range(4):
+                with self.subTest(i=i):
+                    log(i)
+                    time.sleep(1.5)
+
+        def test_stopped_inside(self):
+            for i in range(4):
+                with self.subTest(i=i):
+                    log(i)
+                    os.kill(os.getpid(), signal.SIGINT)
+                    time.sleep(5)
+
+        def test_second_time(self):
+            with self.subTest("jig"):
+                with open("tried", "a") as tries:
+                    tries.write("x")
+                with open("tried") as tries:
+                    self.assertEqual(tries.read(), "xx")
+
+    def test_blocks(subtests):
+        for i in range(4):
+            with subtests.test(i=i):
+                log(i)
+                time.sleep(1.5)
+
+    class TestDecorated(unittest.TestCase):
+        @mock.patch("os.getcwd", return_value="here")
+        @mock.patch("os.getpid")
+        def test_patched(self, getpid, getcwd):
+            self.assertTrue(getpid is not None and getcwd is not None)
+
+        @mock.patch("os.getcwd")
+        def test_patched_and_more(self, getcwd, vin):
+            pass
+
+        @passes_three
+        def test_passed(self, value):
+            self.assertEqual(value, 3)
+
+        def test_vectors(self, vectors):
+            pass
+
+    class TestAsyncJudged(unittest.IsolatedAsyncioTestCase):
+        @pytest.fixture(autouse=True)
+        def _take(self, verify, measure, context, observe):
+            self.verify, self.measure = verify, measure
+            self.context, self.observe = context, observe
+
+        async def asyncSetUp(self):
+            self.context.configure("vin", 12)
+
+        async def test_rail(self):
+            await asyncio.sleep(0)
+            self.observe("ambient", 21)
+            self.measure("i_in", 0.5)
+            self.verify("v_rail", 3.3)
+
+        async def test_bad(self):
+            self.verify("v_rail", 9.9)
+
+        async def test_hangs(self):
+            await asyncio.sleep(30)
+
+        async def test_stopped(self):
+            os.kill(os.getpid(), signal.SIGINT)
+            await asyncio.sleep(5)
 
     class TestAsync(unittest.IsolatedAsyncioTestCase):
         async def asyncSetUp(self):
@@ -296,3 +381,119 @@ def test_a_step_with_re_pointed_roles_runs_the_case(pytester: pytest.Pytester) -
         pytester, "--sequence", "buck", "--station=bench", "--mock-instruments", want=1
     )
     assert outcomes(rows) == {"m": "done"}
+
+
+@pytest.mark.parametrize(
+    "test", ["TestLoops::test_sweeps_itself", "test_blocks"], ids=["subTest", "subtests"]
+)
+def test_a_time_limit_leaves_a_loop_of_subtests(pytester: pytest.Pytester, test: str) -> None:
+    step = f'  - {{name: a, test: "tests/test_rail.py::{test}", timeout_seconds: 0.5}}\n'
+    _, _, rows = _run(pytester, step, want=1)
+    assert outcomes(rows) == {"a": "errored"}
+    assert _log(pytester) == ("0 tearDown" if "::" in test else "0")
+
+
+def test_a_stop_leaves_a_loop_of_subtests(pytester: pytest.Pytester) -> None:
+    held = signal.getsignal(signal.SIGINT)
+    signal.signal(signal.SIGINT, signal.SIG_DFL)  # the inner run takes it, as a process of its own
+    try:
+        _, _, rows = _run(pytester, _step("a", "test_stopped_inside", "TestLoops"), want=1)
+    finally:
+        signal.signal(signal.SIGINT, held)
+    assert outcomes(rows) == {"a": "terminated"}
+    assert _log(pytester) == "0 tearDown"
+
+
+def test_a_failed_subtest_is_retried(pytester: pytest.Pytester) -> None:
+    step = _step("a", "test_second_time", "TestLoops", ", retry: {max_retries: 1}")
+    _, _, rows = _run(pytester, step, want=2)
+    assert sorted((r.step_retry, r.outcome) for r in rows) == [(0, "failed"), (1, "done")]
+
+
+@pytest.mark.parametrize("method", ["test_patched", "test_passed"])
+def test_an_argument_a_decorator_passes_is_not_asked_for(
+    pytester: pytest.Pytester, method: str
+) -> None:
+    _, _, rows = _run(pytester, _step("a", method, "TestDecorated"), want=1)
+    assert outcomes(rows) == {"a": "done"}
+
+
+@pytest.mark.parametrize(
+    ("method", "extra", "argument"),
+    [("test_patched_and_more", "", "vin"), ("test_vectors", ", sweeps: [{vin: [1]}]", "vectors")],
+)
+def test_the_run_and_validate_name_the_argument_unittest_cannot_fill(
+    pytester: pytest.Pytester, method: str, extra: str, argument: str
+) -> None:
+    write_project(
+        pytester,
+        f"{DEFAULTS}\nsteps:\n{_step('a', method, 'TestDecorated', extra)}",
+        test_src=TESTS,
+    )
+    (pytester.path / "testerkit.yaml").write_text("name: cases\n")
+    why = f"argument `{argument}` of `tests/test_rail.py::TestDecorated::{method}` gets no value"
+    result = run_pytest(pytester, "--sequence", "buck")
+    assert result.ret != 0 and why in "\n".join(result.outlines + result.errlines)
+    assert why in validate_project(pytester.path).model_dump_json()
+
+
+def test_an_async_method_records_on_its_step(pytester: pytest.Pytester) -> None:
+    _, _, rows = _run(pytester, _step("rail", "test_rail", "TestAsyncJudged"), want=1)
+    assert outcomes(rows) == {"rail": "passed"}
+    row = rows[0]
+    assert (row.inputs, row.outputs, row.measurement_count) == ({"vin": 12}, {"ambient": 21}, 2)
+
+
+def test_a_time_limit_and_a_stop_interrupt_an_async_method(pytester: pytest.Pytester) -> None:
+    held = signal.getsignal(signal.SIGINT)
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    try:
+        _, _, rows = _run(
+            pytester,
+            _step(
+                "hangs",
+                "test_hangs",
+                "TestAsyncJudged",
+                ", timeout_seconds: 0.3, on_error: continue",
+            )
+            + _step("stop", "test_stopped", "TestAsyncJudged"),
+            want=2,
+        )
+    finally:
+        signal.signal(signal.SIGINT, held)
+    assert outcomes(rows) == {"hangs": "errored", "stop": "terminated"}
+
+
+@pytest.mark.parametrize("handed_over", [True, False])
+def test_a_retried_async_method_never_ends_pytest(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, handed_over: bool
+) -> None:
+    """Without the attribute ``unittest`` keeps its context in, ``verify`` refuses, and the run
+    goes on."""
+    if not handed_over:
+        monkeypatch.setattr(unittest_step, "_ASYNC_CONTEXT", "_gone")
+    steps = _step(
+        "a",
+        "test_bad",
+        "TestAsyncJudged",
+        ", retry: {max_retries: 1}, on_fail: continue, on_error: continue",
+    )
+    steps += _step("after", "test_rail")
+    result, _, rows = _run(pytester, steps, want=3)
+    assert "INTERNALERROR" not in result.stdout.str()
+    ended = "failed" if handed_over else "errored"
+    assert sorted((r.step_name, r.step_retry, r.outcome) for r in rows) == [
+        ("a", 0, ended),
+        ("a", 1, ended),
+        ("after", 0, "done"),
+    ]
+    if not handed_over:
+        assert all("run scope" in (r.message or "") for r in rows if r.step_name == "a")
+
+
+def test_python_keeps_the_context_of_an_async_case_where_testerkit_hands_it_over() -> None:
+    case = type("Case", (unittest.IsolatedAsyncioTestCase,), {"test": lambda self: None})("test")
+    assert hasattr(case, unittest_step._ASYNC_CONTEXT), (
+        f"this Python's IsolatedAsyncioTestCase has no `{unittest_step._ASYNC_CONTEXT}`: "
+        "`verify` and `measure` no longer work in an async method that a step runs"
+    )

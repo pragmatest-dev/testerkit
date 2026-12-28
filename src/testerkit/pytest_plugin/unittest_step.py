@@ -7,6 +7,7 @@ subclass of that class, so ``setUp``, ``tearDown``, ``setUpClass``, the cleanups
 
 from __future__ import annotations
 
+import contextvars
 import functools
 import inspect
 import unittest
@@ -16,7 +17,11 @@ from typing import Any
 
 import pytest
 
-from testerkit.execution.step_timeout import StepTimeout
+from testerkit.execution.step_timeout import StepTimeout, through_subtest
+
+# Where ``IsolatedAsyncioTestCase`` keeps the context it runs ``setUp`` and the method in: a copy
+# made with the instance, which does not know the step that runs.
+_ASYNC_CONTEXT = "_asyncioTestContext"
 
 
 def case_of(node: pytest.Collector) -> type[unittest.TestCase] | None:
@@ -85,12 +90,37 @@ class CaseStep:
         method = self.obj
         self.obj = _timed(method, self.step_clock)
         setattr(case, self.method, self.obj)
+        if hasattr(case, _ASYNC_CONTEXT):
+            # So that ``verify`` and ``measure`` record on this step.
+            setattr(case, _ASYNC_CONTEXT, contextvars.copy_context())
+        subtest = case.subTest
+        case.subTest = lambda *args, **params: through_subtest(subtest(*args, **params))
+        self._failed_subtest = None
         try:
             super().runtest()  # type: ignore[misc]
+            # pytest reports a failed subtest apart and passes the method's own report, so a
+            # retry would not see it. A step with a retry says it in that report too.
+            if self._failed_subtest is not None and self.get_closest_marker("flaky"):
+                self.addFailure(case, self._failed_subtest)
         finally:
             self.obj = method
             self.name, self.parent = name, parent
             case.__dict__.pop(self.method, None)
+            case.__dict__.pop("subTest", None)
+
+    def setup(self: Any) -> None:
+        # The instance of a retry is made while the run is on. It is made in an empty context:
+        # where ``unittest`` keeps a copy of it and the step's own can't be handed over,
+        # ``verify`` says that no run is active rather than recording on a stale step.
+        contextvars.Context().run(lambda: self.instance)
+        super().setup()  # type: ignore[misc]
+
+    def addSubTest(self: Any, test_case: Any, test: Any, exc_info: Any) -> None:
+        if exc_info is not None and self._failed_subtest is None:
+            left_out = (unittest.SkipTest, pytest.skip.Exception, pytest.xfail.Exception)
+            if not issubclass(exc_info[0], left_out):
+                self._failed_subtest = exc_info
+        super().addSubTest(test_case, test, exc_info)  # type: ignore[misc]
 
     def clock_around_the_call(self) -> AbstractContextManager[None]:
         return nullcontext()

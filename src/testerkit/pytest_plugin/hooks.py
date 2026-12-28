@@ -147,6 +147,7 @@ from testerkit.execution.sequence import (
     action_judges_text,
     called_sequence,
     cascade,
+    case_arguments,
     check_auto_answer_names,
     check_calls,
     check_declared_params,
@@ -184,6 +185,7 @@ from testerkit.execution.step_timeout import (
     drop_step_timeout,
     step_timeout,
     stop_step_timeout,
+    through_subtest,
 )
 from testerkit.execution.uut_provider import CLIUUTProvider, UUTProviderError
 from testerkit.execution.vectors import Vector
@@ -5805,6 +5807,16 @@ def _test_uses_role(
     return any(isinstance(n, ast.Constant) and n.value == name for n in ast.walk(tree))
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_fixture_setup(fixturedef: Any) -> Any:
+    """A time limit leaves a block of pytest's ``subtests`` too (see :func:`through_subtest`)."""
+    value = yield
+    if fixturedef.argname == "subtests" and isinstance(value, getattr(pytest, "Subtests", ())):
+        block = value.test
+        value.test = lambda *args, **params: through_subtest(block(*args, **params))
+    return value
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_enter_pdb() -> None:
     """A test that stopped at ``breakpoint()`` has no time limit from there on."""
@@ -6441,7 +6453,7 @@ class SequenceFile(pytest.File):
         supplied = {*planned.params, *roles, *(k for row in planned.rows for k in row)}
         for error in unfilled_arguments(
             planned.step,
-            planned.arguments,
+            case_arguments(planned.func, planned.arguments) if case else planned.arguments,
             supplied,
             lambda name: fixture_is_defined(planned.home, name),
             unittest_method=case,
@@ -6491,7 +6503,13 @@ class SequenceFile(pytest.File):
             and case_of(home) is None
             and not is_projects_own(home, "vectors")
         )
-        known = {n: p for n, p in arguments.items() if walks_vectors or n != "vectors"}
+        # A ``TestCase`` method that takes ``vectors`` is refused for that argument, as
+        # ``validate`` refuses it, not for the sweeps it cannot walk.
+        known = {
+            n: p
+            for n, p in arguments.items()
+            if walks_vectors or n != "vectors" or case_of(home) is not None
+        }
         error = unknown_sweep(step, known, (name for row in rows for name in row))
         if error is not None:
             raise with_file(error, self.path)
