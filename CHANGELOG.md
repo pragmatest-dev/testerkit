@@ -105,6 +105,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- Ctrl-C or Stop during the delay before a retry, in a sequence run, ends the delay at once and tears down every fixture. The delay ran to its end, and the module and session fixtures were then never torn down, which could leave an output on.
 - A step whose time limit runs out no longer ends the whole session with pytest's `INTERNALERROR` in rare cases. It happened when the time ran out between two lines of Python.
 - With several sites, a second stop that comes right after the first reaches the sites too. It could get lost.
 - A time limit ends a test that is inside a `subtests.test()` block. The block recorded it and went on, so the rest of the test ran with no limit.

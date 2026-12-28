@@ -27,6 +27,8 @@ TESTS = textwrap.dedent(
     import time
     import unittest
     import pytest
+    from testerkit.execution import step_timeout
+    from testerkit.execution.step_timeout import paused_step_timeout
 
     @pytest.fixture
     def slow_setup():
@@ -52,6 +54,13 @@ TESTS = textwrap.dedent(
 
     def test_off(context):
         time.sleep(1.2)
+
+    def test_hangs_with_little_time_left(context):
+        # The limit is made to run out 0.3 s from here, however long opening the run took.
+        with paused_step_timeout():
+            for clock in step_timeout._clocks:
+                clock.deadline = time.monotonic() + 0.3
+        time.sleep(30)
 
     def test_takes_a_while(context):
         time.sleep(0.4)
@@ -268,7 +277,9 @@ def test_a_called_sequence_out_of_time_between_two_steps_errors_the_call(
 
 
 def test_the_callers_limit_leaves_the_called_cleanup_alone(pytester: pytest.Pytester) -> None:
-    write(pytester, "timeout_seconds: 0.7\n" + call(), warm=SLOW)
+    short = "tests/test_rail.py::test_hangs_with_little_time_left"
+    warm = f"steps:\n{step('one')}{step('two', short)}cleanup:\n{step('power_off', OFF)}"
+    write(pytester, "timeout_seconds: 60\n" + call(), warm=warm)
     _, run_row, rows = run(pytester, want=4)
     assert outcomes(rows) == {
         "warm": "errored",
@@ -276,8 +287,8 @@ def test_the_callers_limit_leaves_the_called_cleanup_alone(pytester: pytest.Pyte
         "two": "errored",
         "power_off": "done",
     }
-    assert ran_past("buck", "0.7") in message_of(rows, "two")
-    assert ran_past("buck", "0.7") in (run_row.message or "")
+    assert ran_past("buck", "60") in message_of(rows, "two")
+    assert ran_past("buck", "60") in (run_row.message or "")
 
 
 @pytest.mark.parametrize(("on_call", "ran"), [("", "done"), (", timeout_seconds: 0.3", "errored")])

@@ -168,6 +168,11 @@ class SequenceCleanup:
         """Whether the run is stopping, or a stop has come that it has not taken yet."""
         return self._stop is not None or self._pending
 
+    def ends_wait(self, item: pytest.Item) -> bool:
+        """Whether a stop ends the wait before *item* is tried again: it does not start then."""
+        self._take_pending()
+        return self.passes_over(item)
+
     def stop_run(self, reason: str, *, fail: bool = False) -> None:
         """The run is stopping: nothing more starts but the cleanup steps."""
         if self._stop is None:
@@ -354,6 +359,9 @@ class SequenceCleanup:
     def pytest_runtest_setup(self, item: pytest.Item) -> Any:
         if not self.active:
             return (yield)
+        # A stop that came since the protocol began (before a retry, say) passes the step over:
+        # raised from here, before pytest's own setup, the teardowns would be lost.
+        self._take_pending()
         with self._window(item):
             return (yield)
 
@@ -451,7 +459,14 @@ class SequenceCleanup:
         how = _BROKE.get(self._recorded(item), made[2])
         if how is None:
             return
-        path = "/".join(level.name for level in levels_of(item))
+        self._add_broken("/".join(level.name for level in levels_of(item)), how)
+
+    def note_broken(self, path: str, how: str) -> None:
+        """The call at *path* under `cleanup:` broke: noted unless a step of it already is."""
+        if not any(name == path or name.startswith(f"{path}/") for name in self._broken):
+            self._add_broken(path, how)
+
+    def _add_broken(self, path: str, how: str) -> None:
         if self._broken.get(path) != "errored":
             self._broken[path] = how
         scope = get_current_run_scope()

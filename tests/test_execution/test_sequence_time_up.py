@@ -5,6 +5,7 @@ starts, and everything that was switched on is switched off."""
 from __future__ import annotations
 
 import textwrap
+import time
 
 import pytest
 
@@ -16,6 +17,7 @@ pytest_plugins = ["pytester"]
 
 TESTS = textwrap.dedent(
     """
+    import threading
     import time
     import pytest
 
@@ -76,6 +78,13 @@ TESTS = textwrap.dedent(
 
     def test_misses(context, verify):
         note("attempt")
+        verify("v_rail", 9.9)
+
+    def test_stopped_in_the_delay(context, verify, request):
+        note("attempt")
+        # What the handler of Ctrl-C and of the operator's Stop does.
+        gate = request.config.pluginmanager.get_plugin("testerkit-sequence-cleanup")
+        threading.Timer(0.3, gate.stop_arrived).start()
         verify("v_rail", 9.9)
 
     def test_function_setup(context, function_setup):
@@ -289,3 +298,62 @@ def test_a_limit_too_short_for_anything_errors_the_run(pytester: pytest.Pytester
     assert run_row.outcome == "errored"
     assert ran_past("buck", "1e-06") in (run_row.message or "")
     assert "StashKey" not in result.stdout.str()
+
+
+# --- a delay before a retry ---
+
+
+@pytest.mark.parametrize("limit", [None, 20], ids=["no limit", "a longer limit"])
+def test_a_stop_ends_the_delay_and_wins(pytester: pytest.Pytester, limit: int | None) -> None:
+    top = f"timeout_seconds: {limit}\n" if limit else ""
+    retried = step("a", f"{RAIL}test_stopped_in_the_delay", ", retry: {max_retries: 1, delay: 30}")
+    write(pytester, f"{top}steps:\n{retried}{step('b')}")
+    began = time.monotonic()
+    result, run_row, rows = run(pytester, want=2)
+    assert time.monotonic() - began < 20
+    assert result.ret == pytest.ExitCode.INTERRUPTED
+    assert run_row.outcome == "terminated"
+    assert outcomes(rows) == {"a": "failed", "b": None}
+    assert "StashKey" not in result.stdout.str()
+    switched_off(pytester)
+
+
+def test_an_attempt_that_fails_before_its_setup_waits_no_longer_than_the_limit(
+    pytester: pytest.Pytester,
+) -> None:
+    retried = step("b", extra=", retry: {max_retries: 1, delay: 30}")
+    write(pytester, f"timeout_seconds: 2\nsteps:\n{step('a')}{retried}")
+    conftest = pytester.path / "conftest.py"
+    conftest.write_text(
+        (conftest.read_text() if conftest.exists() else "")
+        + "\nimport pytest\n\n@pytest.hookimpl(tryfirst=True)\n"
+        "def pytest_runtest_setup(item):\n"
+        "    if item.name == 'b':\n        raise RuntimeError('hook')\n"
+    )
+    began = time.monotonic()
+    result, run_row, rows = run(pytester, want=2)
+    assert time.monotonic() - began < 20
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    assert run_row.outcome == "errored"
+    assert [(r.step_name, r.outcome) for r in rows] == [("a", "done"), ("b", "errored")]
+
+
+@pytest.mark.parametrize("before", ["test_ok", "test_misses"], ids=["passing", "stopping"])
+@pytest.mark.parametrize("where", ["function fixture teardown", "retry delay"])
+def test_a_call_under_cleanup_that_runs_out_warns_of_the_rig(
+    pytester: pytest.Pytester, where: str, before: str
+) -> None:
+    write(
+        pytester,
+        f"steps:\n{step('a', RAIL + before)}cleanup:\n"
+        f"  - {{name: warm, sequence: warm, timeout_seconds: {LIMIT_S}}}\n",
+        warm=f"steps:\n{the_step(where, 'ramp')}{step('power_off')}",
+    )
+    result, _, rows = run(pytester, want=4)
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    assert outcomes(rows)["power_off"] is None
+    assert "cleanup step 'warm' errored" in result.stdout.str()
+    assert "The rig may not be in a safe state" in result.stdout.str()
+    log = (pytester.path / "log").read_text().splitlines()
+    assert log.count("on") == log.count("off")
+    assert log.count("BENCH ON") == log.count("BENCH OFF") == 1

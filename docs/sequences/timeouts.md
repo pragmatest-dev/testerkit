@@ -53,6 +53,8 @@ steps:
 
 The time of a sequence starts before its first setup step and ends when its last step under `steps:` ends. Every [sweep](../tests/sweeps.md), [retry](../tests/retries.md) and delay in it counts, and so do the setup and teardown of [fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are). With sweeps on the call, each pass has the full time. Sweeps inside the called file share one time.
 
+A module fixture is torn down with the last step before the run leaves its test file, and a session fixture with the last step of the run, so that teardown counts unless the step is a cleanup step.
+
 When the time is up:
 
 - The step that is running is interrupted once and is `errored`. So is a step whose fixtures are still being set up. A teardown is never interrupted. The message names the sequence:
