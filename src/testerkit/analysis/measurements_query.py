@@ -47,6 +47,7 @@ from testerkit.data._sql_helpers import (
     partition_exact_and_glob,
     sql_escape,
 )
+from testerkit.data.backends._row_helpers import _coerce_io_map_value
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import ensure_utc
 from testerkit.data.read_models import (
@@ -223,7 +224,10 @@ def _eav_typed_expr(ref: FieldRef, alias: str) -> str:
     if vt == "scalar:bool":
         return f"{alias}.value_bool"
     if vt == "scalar:int":
-        return f"CAST({alias}.value_int AS DOUBLE)"
+        # A number outside 64 bits is digits in value_text; rounded here, as for a plot.
+        return (
+            f"COALESCE(CAST({alias}.value_int AS DOUBLE), TRY_CAST({alias}.value_text AS DOUBLE))"
+        )
     if vt == "scalar:float":
         return f"{alias}.value_double"
     if vt == "scalar:datetime":
@@ -1833,6 +1837,7 @@ class MeasurementsQuery:
         whose rows come back even when it is one."""
         joins = _EAVJoins()
         included: list[tuple[str, FieldRef]] = []  # (result column, ref)
+        whole: set[str] = set()  # the columns of whole numbers, read as digits to stay exact
         select = ""
         for i, ref in enumerate(request.include or []):
             column = f"include_{i}"
@@ -1841,7 +1846,12 @@ class MeasurementsQuery:
                 expr = "CAST(NULL AS DOUBLE)"
             else:
                 typed = ref.model_copy(update={"value_type": vt})
-                expr = _eav_typed_expr(typed, joins.register(typed))
+                alias = joins.register(typed)
+                if vt == "scalar:int":
+                    expr = f"COALESCE(CAST({alias}.value_int AS VARCHAR), {alias}.value_text)"
+                    whole.add(column)
+                else:
+                    expr = _eav_typed_expr(typed, alias)
             select += f", {expr} AS {column}"
             included.append((column, ref))
         sql = local_input_set_values_select(
@@ -1851,7 +1861,10 @@ class MeasurementsQuery:
         for raw in self._query_dicts(sql):
             values: dict[str, dict[str, Any]] = {"input": {}, "output": {}}
             for column, ref in included:
-                values[ref.role.value][ref.name] = raw.pop(column)
+                value = raw.pop(column)
+                if column in whole:
+                    value = _coerce_io_map_value(value)
+                values[ref.role.value][ref.name] = value
             rows.append(
                 InputSetValueRow.model_validate(
                     {**raw, "inputs": values["input"], "outputs": values["output"]}

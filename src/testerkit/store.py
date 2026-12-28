@@ -205,6 +205,7 @@ __all__ = [
     "find_asset",
     "find_instrument_asset",
     "overlay_station_asset",
+    "station_address_error",
     "overlay_fixture_asset",
     "fixture_base_chain",
     "fixture_roles",
@@ -2872,6 +2873,64 @@ def overlay_station_asset(station: StationDefinition, asset: StationAsset) -> St
         roles[role] = roles[role].model_copy(update=facts.model_dump(exclude_none=True))
     return station.model_copy(
         update={"instruments": roles, "location": asset.location or station.location}
+    )
+
+
+def station_address_error(
+    asset: StationAsset, *, station_file: Path | None = None, project_root: Path | None = None
+) -> ConfigError | None:
+    """The error when *asset* gives no address for a role that has one in the station file.
+
+    The kept address is another bench's instrument, unless the asset and the station file
+    name one ``hostname``. *station_file* is the station the run chose; left out, the one
+    the asset names. ``None`` too when that file is missing or does not load (it is
+    reported itself).
+    """
+    root = _resolve_root(project_root).resolve()
+    try:
+        own_file = _unique_hit(get_station_paths(project_root), asset.station, "station")
+        station_file = station_file or own_file
+        if station_file is None or own_file is None:
+            return None
+        station = load_station(station_file)
+        can_name = load_station(own_file).instruments
+    except _YAML_LOAD_ERRORS:
+        return None
+    if asset.hostname and station.hostname and same_hostname(asset.hostname, station.hostname):
+        return None
+    roles = [
+        role
+        for role, config in station.instruments.items()
+        if config.resource_name
+        and not ((facts := asset.instruments.get(role)) and facts.resource_name)
+    ]
+    if not roles:
+        return None
+
+    def shown(path: Path) -> str:
+        path = path.resolve()
+        return (path.relative_to(root) if path.is_relative_to(root) else path).as_posix()
+
+    missing = ", ".join(f"`{role}`" for role in roles)
+    fix = (
+        f"add `resource_name:` for {missing} under `instruments:`. If both benches use "
+        "the same entry, such as an alias, repeat it here"
+    )
+    # A station that builds on the asset's own can have roles the asset cannot name.
+    added = ", ".join(f"`{role}`" for role in roles if role not in can_name)
+    if added:
+        fix += (
+            f". This asset is for station `{asset.station}`, which has no {added}: first add "
+            f"the role to {shown(own_file)}"
+        )
+    asset_file = next(
+        path for path in _find_yaml_files(get_asset_paths(project_root)) if path.stem == asset.id
+    )
+    return ConfigError(
+        file=asset_file,
+        problem=f"no address for {missing}; the one in {shown(station_file)} "
+        "belongs to the first bench",
+        fix=fix,
     )
 
 

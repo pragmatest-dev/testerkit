@@ -11,6 +11,7 @@ Claims:
 - columns and types: data/schemas.py, RUN_ROW_SCHEMA
 - value types: data/schemas.py and the writer of inputs and outputs
 - NaN and infinity: src/testerkit/data/_json_numbers.py, wrap_numbers; src/testerkit/data/backends/_row_helpers.py
+- whole numbers outside 64 bits: src/testerkit/data/backends/_row_helpers.py, _io_entry, int_value; value_json: _json_numbers.py, dumps_numbers; tests/test_data/test_large_whole_numbers.py; Y342
 - machine_id: src/testerkit/data/data_dir.py, get_or_create_machine_id
 Runs (one project: the 07-profiles example with a sequence of a sweep, a retry and simulated instruments):
 - the script on the page; schema, metadata and row kinds read with pyarrow

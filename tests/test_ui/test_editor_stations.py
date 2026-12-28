@@ -232,3 +232,15 @@ async def test_the_page(tmp_path: Path, monkeypatch: Any) -> None:
         with user:
             page_.drop_new()
         assert page_.ws.changed() == []
+
+
+def test_the_page_names_a_copy_that_leaves_out_an_address(tmp_path: Path) -> None:
+    _project(tmp_path)
+    (tmp_path / "assets/two.yaml").write_text(
+        'station: bench\nserial_number: "2"\n', encoding="utf-8"
+    )
+
+    notes = editor.StationEditorPage("bench", tmp_path, "", "").file_notes()
+
+    assert len(notes) == 1
+    assert notes[0].startswith("assets/two.yaml: no address for `meter`;")

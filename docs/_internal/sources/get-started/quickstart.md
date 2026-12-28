@@ -1,5 +1,5 @@
 # get-started/quickstart
-Checked: 644d438b
+Checked: 9ca1bf40
 Code:
 - src/testerkit/init.py
 - src/testerkit/cli/project.py

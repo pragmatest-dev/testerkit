@@ -118,7 +118,7 @@ scan cannot know: the station id, a role per instrument (`skip` leaves it out; a
 already at that `resource_name` keeps its name), the type of a model with no
 definition in the project, and a calibration due date per instrument that reports a
 serial (blank skips). It lists what differs and writes only after you confirm
-(`--yes` skips the question); comments in a station file it rewrites are not kept.
+(`--yes` skips the question); comments in the station file are kept.
 It writes roles with `type`, `definition` and `resource_name`, a definition file for
 a new model, and an instrument asset (`assets/<definition>_<serial>.yaml`) for each
 due date. When the station file has no `hostname:`, it also writes this machine's name
@@ -140,7 +140,10 @@ An **asset** is one physical copy: `assets/<any name>.yaml` with exactly one of
 `cal_lab`, `location`) is found at connect by the serial the driver reports and the
 role's `definition:`, never by role name. A station asset (`hostname`,
 `instruments.<role>.{resource_name, serial_number}`, `location`) is a second bench of
-the same design; `--station-serial S` names it. A bench instrument belongs in the
+the same design; `--station-serial S` names it. It states a `resource_name` for every
+role that has one in the station file, also an identical one such as an alias, or the run,
+`testerkit.connect()`, `station check` and `validate` refuse it (not needed when both files have the same
+`hostname`). `station setup` writes the addresses it finds; add a role that the scan missed by hand. A bench instrument belongs in the
 station's `instruments:`; one that leaves with a fixture belongs in the fixture's
 (roles share one namespace; a duplicate is a load error).
 
@@ -175,6 +178,13 @@ part (a sequence step with a characteristic limit and `for connection in
 connections:`). `connection=` in `verify` / `measure` saves the pin, instrument and
 channel with the reading; a loop does that by itself. Use `dmm` directly for setup,
 power and calls that read many channels at once.
+
+Wire a supply directly to its pin, not through a `route:`, when it must stay on over
+several tests, steps or a class fixture. The route that `connection.instrument` closed
+opens at the end of each test, and each sequence step is a test: the relay opens under
+load, the next step measures an unpowered unit without a message, and `reserve:` doesn't
+prevent it. If the supply has to be switched, switch it on and off in one
+test, with the switch-off in a `finally:`.
 
 `uut_pin` references a pin key from the part spec — write the part
 (`testerkit-parts`) before the fixture. `parts: [..]` scopes the fixture to the

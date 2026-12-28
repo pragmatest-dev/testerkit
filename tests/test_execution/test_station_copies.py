@@ -10,16 +10,21 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from click.testing import CliRunner
 
-from testerkit import copies
+from testerkit import connect, copies
+from testerkit.cli import station as station_cli
 from testerkit.config_errors import ConfigError
 from testerkit.execution.metadata import build_run_metadata
 from testerkit.execution.run_scope import RunScope
+from testerkit.models.asset import StationAsset
 from testerkit.pytest_plugin.helpers import (
     load_chosen_station,
+    select_fixture_copy,
     select_station,
     select_station_copy,
 )
+from testerkit.store import load_asset, station_address_error
 
 _STATION = (
     "name: Bench\n"
@@ -296,7 +301,7 @@ def test_a_station_with_a_copy_is_not_a_template(project):
 
 def test_run_metadata_carries_the_serial_make_and_model(project):
     _write(project, "stations", "bench", _STATION)
-    _asset(project, "bench_n7", "NEW-7")
+    _asset(project, "bench_n7", "NEW-7", extra="instruments:\n  dmm: {resource_name: DMM-N7}\n")
     config = _config(project, station="bench", station_serial="NEW-7")
     station = load_chosen_station(config)
 
@@ -324,3 +329,210 @@ def _scope_kwargs(meta: dict) -> dict:
         "station_location",
     }
     return {"uut_serial": "U1", **{k: v for k, v in meta.items() if k in keys}}
+
+
+_TWO_ROLES = (
+    "hostname: bench-one\n"
+    "instruments:\n"
+    "  dmm: {type: dmm, resource_name: DMM-ONE}\n"
+    "  psu: {type: psu, resource_name: PSU-ONE}\n"
+    "  chamber: {type: other, mock: true}\n"
+)
+
+
+def _second_bench(root: Path, extra: str = "", *, station: str = _TWO_ROLES) -> SimpleNamespace:
+    _write(root, "stations", "bench", station)
+    _asset(root, "bench_02", "02", extra=extra)
+    return _config(root, station_serial="02")
+
+
+def test_a_second_bench_that_leaves_out_a_role_stops_the_run(project):
+    config = _second_bench(
+        project, "hostname: this-host\ninstruments:\n  dmm: {resource_name: DMM-TWO}\n"
+    )
+
+    with pytest.raises(ConfigError) as info:
+        load_chosen_station(config)
+
+    assert str(info.value) == (
+        f"{project / 'assets' / 'bench_02.yaml'}: no address for `psu`; "
+        "the one in stations/bench.yaml belongs to the first bench\n"
+        "  Fix: add `resource_name:` for `psu` under `instruments:`. If both benches use "
+        "the same entry, such as an alias, repeat it here"
+    )
+
+
+def test_every_missing_role_is_in_one_message_also_when_mocked(project):
+    """No ``instruments:`` at all, a role with only a serial number, and mocked roles."""
+    mocked = _TWO_ROLES.replace("type: psu,", "type: psu, mock: true,")
+    for extra in ("", "instruments:\n  dmm: {serial_number: S1}\n"):
+        config = _second_bench(project, extra, station=mocked)
+        with pytest.raises(ConfigError, match="no address for `dmm`, `psu`;"):
+            load_chosen_station(config)
+
+
+@pytest.mark.parametrize(
+    ("extra", "station"),
+    [
+        (
+            "instruments:\n  dmm: {resource_name: DMM-ONE}\n  psu: {resource_name: PSU-ONE}\n",
+            _TWO_ROLES,
+        ),
+        ("hostname: Bench-One\n", _TWO_ROLES),
+    ],
+    ids=["same address written", "same hostname"],
+)
+def test_an_asset_that_may_run_as_it_is(project, extra, station):
+    assert load_chosen_station(_second_bench(project, extra, station=station)) is not None
+
+
+def test_station_check_stops_before_it_connects(project, monkeypatch):
+    _second_bench(project, "hostname: this-host\n")
+    monkeypatch.setattr(station_cli, "check_roles", lambda _: pytest.fail("connected"))
+
+    result = CliRunner().invoke(station_cli.station, ["check", "bench"])
+
+    assert result.exit_code == 1
+    assert "no address for `dmm`, `psu`" in result.output
+
+
+def test_a_role_the_asset_cannot_name_gets_advice_that_works(project):
+    """`child` builds on `bench` and adds a role; the asset is for `bench`."""
+    _second_bench(project, "instruments:\n  dmm: {resource_name: D2}\n  psu: {resource_name: P2}\n")
+    child = "base: bench\ninstruments:\n  load: {type: other, resource_name: LOAD}\n"
+    path = _write(project, "stations", "child", child)
+    asset = load_asset(project / "assets" / "bench_02.yaml")
+    assert isinstance(asset, StationAsset)
+
+    error = station_address_error(asset, station_file=path)
+
+    assert error is not None
+    assert "no address for `load`;" in error.problem
+    assert "first add the role to stations/bench.yaml" in (error.fix or "")
+
+
+# connect() opens no session until it is used, so nothing here starts a service.
+
+
+def _addresses(name: str | None = None, *, mock: bool = False) -> dict[str, str | None]:
+    config = connect(name, mock=mock).config
+    return {role: inst.resource_name for role, inst in config.instruments.items()}
+
+
+def test_connect_uses_the_addresses_of_this_computers_asset(project):
+    _write(project, "stations", "bench", _STATION)
+    _asset(
+        project,
+        "bench_02",
+        "02",
+        extra="hostname: this-host\nlocation: Lab B\n"
+        "instruments:\n  dmm: {resource_name: DMM-TWO}\n",
+    )
+
+    assert _addresses("bench") == {"dmm": "DMM-TWO"}
+    assert connect("bench").config.location == "Lab B"
+
+
+@pytest.mark.parametrize("mock", [False, True])
+def test_connect_stops_when_the_asset_leaves_out_an_address(project, mock):
+    _second_bench(project, "hostname: this-host\n")
+
+    with pytest.raises(ConfigError, match="no address for `dmm`, `psu`;"):
+        connect("bench", mock=mock)
+
+
+def test_connect_keeps_the_file_addresses_on_the_station_files_own_computer(project):
+    station = _TWO_ROLES.replace("bench-one", "this-host")
+    _second_bench(
+        project,
+        "hostname: this-host\ninstruments:\n  psu: {resource_name: PSU-NEW}\n",
+        station=station,
+    )
+
+    assert _addresses("bench") == {"dmm": "DMM-ONE", "psu": "PSU-NEW", "chamber": None}
+
+
+def test_connect_without_a_station_chooses_as_a_run_does(project):
+    """The computer's name comes before ``default_station``."""
+    _write(project, "stations", "bench", _STATION)
+    _write(project, "stations", "other", "name: Other\n")
+    (project / "testerkit.yaml").write_text("name: demo\ndefault_station: other\n")
+    _asset(
+        project,
+        "bench_02",
+        "02",
+        extra="hostname: this-host\ninstruments:\n  dmm: {resource_name: DMM-TWO}\n",
+    )
+
+    assert _addresses() == {"dmm": "DMM-TWO"}
+
+
+def test_connect_on_a_station_without_assets_is_unchanged(project):
+    _write(project, "stations", "bench", _STATION)
+
+    assert _addresses("bench") == {"dmm": "GPIB::1::INSTR"}
+    assert _addresses() == {"dmm": "GPIB::1::INSTR"}
+
+
+def test_connect_keeps_its_error_for_an_unknown_station(project):
+    _write(project, "stations", "bench", _STATION)
+
+    with pytest.raises(FileNotFoundError, match="Station 'nope' not found"):
+        connect("nope")
+
+
+def _config_in_subfolder(project, **options):
+    config = _config(project, **options)
+    (project / "sub").mkdir()
+    config.invocation_params = SimpleNamespace(dir=project / "sub")
+    return config
+
+
+def test_a_run_from_a_subfolder_uses_the_second_benchs_addresses(project, monkeypatch):
+    _second_bench(
+        project,
+        "hostname: this-host\ninstruments:\n"
+        "  dmm: {resource_name: DMM-TWO}\n  psu: {resource_name: PSU-TWO}\n",
+    )
+    config = _config_in_subfolder(project)
+    monkeypatch.chdir(project / "sub")
+
+    station = load_chosen_station(config)
+
+    assert station is not None
+    assert station.instruments["psu"].resource_name == "PSU-TWO"
+    assert station.instruments["dmm"].resource_name == "DMM-TWO"
+
+
+def test_a_run_from_a_subfolder_stops_when_an_address_is_missing(project, monkeypatch):
+    _second_bench(project, "hostname: this-host\n")
+    config = _config_in_subfolder(project)
+    monkeypatch.chdir(project / "sub")
+
+    with pytest.raises(ConfigError, match="no address for `dmm`, `psu`;"):
+        load_chosen_station(config)
+
+
+def test_a_run_from_a_subfolder_finds_the_fixtures_asset(project, monkeypatch):
+    _write(project, "fixtures", "jig", "name: Jig\n")
+    _write(project, "assets", "jig_07", "fixture: jig\nserial_number: 'FX-07'\n")
+    config = _config_in_subfolder(project, fixture="jig", fixture_serial="FX-07")
+    monkeypatch.chdir(project / "sub")
+
+    copy = select_fixture_copy(config)
+
+    assert copy.asset is not None
+    assert copy.asset.id == "jig_07"
+
+
+def test_the_address_check_reads_the_asset_it_chose(project, monkeypatch):
+    """The project folder has an asset with the same file name, for something else."""
+    _write(project, "fixtures", "jig", "name: Jig\n")
+    _write(project, "assets", "bench_02", "fixture: jig\nserial_number: 'FX-07'\n")
+    config = _config_in_subfolder(project)
+    _write(project / "sub", "stations", "bench", _TWO_ROLES)
+    _asset(project / "sub", "bench_02", "02", extra="hostname: this-host\n")
+    monkeypatch.chdir(project / "sub")
+
+    with pytest.raises(ConfigError, match="no address for `dmm`, `psu`;"):
+        load_chosen_station(config)

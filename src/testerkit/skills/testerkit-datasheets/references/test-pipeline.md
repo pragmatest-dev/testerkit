@@ -51,7 +51,7 @@ This is a collaborative workflow — the user approves at every gate. After rung
 | testerkit_schema(yaml_type="part\|station\|instrument\|sequence\|fixture") | JSON Schema for a YAML kind |
 | testerkit_discover() | Scan for connected instruments |
 | testerkit_match(part_definition="...", project=...) | Check part against the project's stations |
-| testerkit_run(project=..., test_path="..." or sequence="...", station_definition="...", uut_serial_number="...") | Start a run, returns `{run_id, status}` |
+| testerkit_run(project=..., test_path="..." or sequence="...", station_definition="...", uut_serial_number="...", relayed=[...]) | Start a run, returns `{run_id, status}` |
 | testerkit_run_status(run_id="...") | Status, outcome and progress of any run in the project |
 | testerkit_open(type="...", id="...") | Get browser URL for viewing |
 </tools>
@@ -184,7 +184,7 @@ testerkit_project(action="save", type="test", id="tests/test_<part>.py", content
 </step>
 
 <step id="2.6">
-Run it on the mock instruments: testerkit_run(project=project_root, test_path="tests/test_<part>.py", no_sequence=True, uut_serial_number="TEST001"), poll testerkit_run_status(run_id=...), then show the results table and suggest next steps. The fixtures from step 2.2 are mocks, so no hardware is needed.
+Run it on the mock instruments: testerkit_run(project=project_root, test_path="tests/test_<part>.py", no_sequence=True, uut_serial_number="TEST001", relayed=[]), poll testerkit_run_status(run_id=...), then show the results table and suggest next steps. The fixtures from step 2.2 are mocks, so no hardware is needed.
 </step>
 
 <gate id="2-run">
@@ -233,7 +233,7 @@ Save it: testerkit_project(action="save", type="sequence", id="<part>", content=
 </step>
 
 <step id="3.4">
-Run it: testerkit_run(project=project_root, sequence="<part>", uut_serial_number="TEST001"), poll testerkit_run_status(run_id=...), show results. Then ask whether to continue to the next rung.
+Run it: testerkit_run(project=project_root, sequence="<part>", uut_serial_number="TEST001", relayed=[]), poll testerkit_run_status(run_id=...), show results. Then ask whether to continue to the next rung.
 </step>
 
 </phase>
@@ -312,7 +312,7 @@ Save with testerkit_project(action="save", type="station", id="<station_id>", co
 </step>
 
 <step id="5.7">
-Confirm run parameters with the user, then testerkit_run(project=project_root, test_path=... or sequence=..., station_definition="<station_id>", uut_serial_number="SERIAL"). Poll testerkit_run_status(run_id=...), then read the stored run with testerkit_runs. With no `sequence` the project's `default_sequence` runs, and `test_path` narrows it; `no_sequence=True` runs the path without a sequence. Show results and suggest next steps.
+Confirm run parameters with the user, then testerkit_run(project=project_root, test_path=... or sequence=..., station_definition="<station_id>", uut_serial_number="SERIAL", relayed=["uut_serial_number"]). Name in `relayed` only what the user named or said yes to (`[]` if you chose it). Poll testerkit_run_status(run_id=...), then read the stored run with testerkit_runs. With no `sequence` the project's `default_sequence` runs, and `test_path` narrows it; `no_sequence=True` runs the path without a sequence. Show results and suggest next steps.
 </step>
 
 </phase>

@@ -1,5 +1,5 @@
 # integrations/record-external-runs
-Checked: d3a8a21b
+Checked: 9ca1bf40
 Code:
 - src/testerkit/client.py
 - src/testerkit/api/app.py

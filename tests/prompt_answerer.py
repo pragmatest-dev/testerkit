@@ -20,7 +20,7 @@ def answer_in_background(
     session_id: str,
     answers: list[dict[str, Any]],
     *,
-    answered_by: Literal["operator", "agent"] = "operator",
+    answered_by: Literal["operator", "agent", "agent_relayed"] = "operator",
 ) -> threading.Thread:
     """Offer each of *answers* (``PromptAnswer`` fields) to the session's questions, oldest
     question first, one answer per question."""

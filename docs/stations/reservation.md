@@ -82,6 +82,8 @@ cleanup:
     test: tests/test_supply.py::test_supply_off
 ```
 
+Here the supply is wired directly to the unit. `reserve` doesn't keep a route through a switch closed: [it opens after each step](../fixtures/routes.md#supply-through-a-switch), also while the supply is on.
+
 Two runs of this sequence at the same time take turns with the supply. Without `reserve`, the first run can switch it off just before the second one measures.
 
 **Reserve an instrument that a cleanup step switches off.** When the run is stopped or a step fails, another run that waits for the supply can get it before the cleanup step does. The output then stays on until that run lets go. With `reserve`, the supply is kept until the cleanup has ended. Without it, the waiting step says who has the supply (line breaks added):

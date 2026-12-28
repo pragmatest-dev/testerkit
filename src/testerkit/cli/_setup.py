@@ -333,9 +333,11 @@ def _plan_copy_facts(
     effective: dict[str, StationInstrumentConfig],
     copy: StationAsset,
     copy_exists: bool,
+    own_bench: bool,
 ) -> None:
-    """A further copy's roles: what differs from the station as this copy runs it goes into
-    its asset record."""
+    """A further copy's roles: each found address goes into its asset record, also one that is
+    the same in the station file (Y323), and a serial number that differs. *own_bench*: the
+    station file names this very computer, so only an address that differs is written."""
     asset_roles = dict(copy.instruments)
     changed = False
     name = f"assets/{copy.id}.yaml"
@@ -347,7 +349,8 @@ def _plan_copy_facts(
     for a in answers:
         current = effective[a.role]
         facts: dict[str, str] = {}
-        if current.resource_name != a.resource_name:
+        stated = asset_roles.get(a.role, AssetRole()).resource_name
+        if (current.resource_name if own_bench else stated) != a.resource_name:
             facts["resource_name"] = a.resource_name
         if current.serial_number and a.info.serial and current.serial_number != a.info.serial:
             facts["serial_number"] = a.info.serial
@@ -367,13 +370,16 @@ def plan_instrument_setup(
     ask_belongs: bool = False,
     copy: StationAsset | None = None,
     copy_exists: bool = True,
+    own_bench: bool = False,
 ) -> SetupPlan:
     """Ask about each answering instrument and list what differs from *existing* roles.
 
     With *copy* (a further station copy's asset record, per Y62 and Y68) the roles of
-    *existing* are the station as this copy runs it; what differs is written into the
-    asset's per-role ``resource_name`` / ``serial_number``, never into the shared
-    definition. *copy_exists* is ``False`` when the asset file is yet to be written.
+    *existing* are the station as this copy runs it; every found address, and a serial
+    number that differs, is written into the asset's per-role ``resource_name`` /
+    ``serial_number``, never into the shared definition. *copy_exists* is ``False``
+    when the asset file is yet to be written; *own_bench* is ``True`` when the station file
+    names this very computer.
     """
     answers: list[Answer] = []
     taken: set[str] = set()
@@ -394,7 +400,7 @@ def plan_instrument_setup(
 
     plan = SetupPlan()
     if copy is not None:
-        _plan_copy_facts(plan, answers, existing, copy, copy_exists)
+        _plan_copy_facts(plan, answers, existing, copy, copy_exists, own_bench)
     else:
         _plan_roles(plan, answers, existing)
 

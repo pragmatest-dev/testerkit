@@ -45,6 +45,8 @@ To always get UTC, set the environment variable `TESTERKIT_UTC=1`. A date you gi
 
 A station day is the calendar date at the [station](../stations/stations.md) when a run started. [Metrics](../analysis/metrics.md) such as the yield per day use it. A day's figures are therefore the same for everybody who looks at them.
 
+**The Assets tab of the [Metrics screen](../operator-ui/metrics.md#filters) is different.** Its **Since** and **Until** are days in the time zone of the computer that runs `testerkit serve`.
+
 Each run saves the station's offset from UTC when it starts. TesterKit takes the offset from the computer that runs the test. If that computer is not set to the time zone of the bench, for example because it is set to UTC, name the zone in the station file:
 
 ```yaml

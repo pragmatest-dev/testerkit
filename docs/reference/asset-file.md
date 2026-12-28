@@ -39,7 +39,7 @@ See [Assets](../stations/assets.md).
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="hostname"></a>`hostname` | text |  |  | Network name of the station's computer; a run on that computer picks this station when no option names another. |
-| <a id="instruments"></a>`instruments` | map of name to [role keys](#role-keys) | `{}` |  | Values that differ on this station, by role: the address or the serial number of the instrument. |
+| <a id="instruments"></a>`instruments` | map of name to [role keys](#role-keys) | `{}` |  | This station's own values, by role: the address, for every role that has one in the station definition, and the serial number of the instrument. |
 | <a id="station-asset-keys-location"></a>`location` | text |  |  | Where the item is, as free text such as a room or a shelf. |
 | <a id="station-asset-keys-serial_number"></a>`serial_number` | text | required |  | Serial number on the item's label, as text; put a number in quotes. |
 | <a id="station"></a>`station` | text | required |  | Station definition that this station is a copy of: its file name in `stations/` without `.yaml`. |

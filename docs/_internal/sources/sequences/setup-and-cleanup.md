@@ -1,5 +1,5 @@
 # sequences/setup-and-cleanup
-Checked: c6194c1e
+Checked: 9ca1bf40
 Code:
 - src/testerkit/models/sequence.py
 - src/testerkit/pytest_plugin/sequence_cleanup.py

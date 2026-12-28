@@ -1,5 +1,5 @@
 # tests/prompts
-Checked: 67b1c66c
+Checked: 9ca1bf40
 Code:
 - examples/04-sequence/testerkit.yaml
 - examples/04-sequence/conftest.py

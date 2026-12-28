@@ -8,6 +8,7 @@ Every HTTP route, what it takes and what it returns.
 See [Launch requests](../runs/launch-requests.md).
 
 - Every route is under `/api`. It reads and writes JSON, except a route that sends a saved file or a web page.
+- A whole number outside the signed 64-bit range, such as a register value of `18446744073709551615`, is sent as text with its digits.
 - A query parameter the route does not list is refused with `400`.
 - A list that takes `limit` returns at most that many rows.
 - Every error is an `application/problem+json` body (RFC 9457).
@@ -811,6 +812,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="no_test_profile"></a>`no_test_profile` | bool | `false` | `true` runs without a profile, also when the project has a `default_profile`. |
 | <a id="operator_id"></a>`operator_id` | str or None |  | Who runs the test, such as a login name or badge number. |
 | <a id="rehearse"></a>`rehearse` | bool | `false` | `true` asks for all that the phase asks for, and saves the run as a rehearsal, which does not count. |
+| <a id="relayed"></a>`relayed` | list[str] or None |  | Required with `started_by: agent`, also when empty, if the request sends `inputs`, `uut_serial_number`, `uut_serial_numbers` or `uut_part_number`: the names of those that the user named or said yes to. |
 | <a id="launchrequest-sequence"></a>`sequence` | str or None |  | Sequence that runs: its file name in `sequences/` without `.yaml`; left out, the project's `default_sequence`. |
 | <a id="launchrequest-site"></a>`site` | str or None |  | Only this site, by its number from 0 or its name. |
 | <a id="started_by"></a>`started_by` | `operator` or `agent` | `operator` | Who starts the run: `operator` for a person, `agent` for an AI agent. |
@@ -853,7 +855,7 @@ See [Launch requests](../runs/launch-requests.md).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="answered_by"></a>`answered_by` | `operator` or `agent` | `operator` | Who chose the answer: `operator`, also when an AI agent passes on a person's answer, or `agent` for an agent's own answer, which is accepted only with mocks. |
+| <a id="answered_by"></a>`answered_by` | `operator` or `agent` or `agent_relayed` | `operator` | Who chose the answer: `operator`, a person; `agent_relayed`, an AI agent that passes on an answer the user named or said yes to; or `agent`, an AI agent that chose it or worked it out, which is accepted only with mocks. |
 | <a id="choice"></a>`choice` | int or None |  | Position of the chosen answer in `choices`, counted from 0. |
 | <a id="confirmed"></a>`confirmed` | bool | `false` | `true` to continue, for a confirm prompt. |
 | <a id="stopped"></a>`stopped` | bool | `false` | `true` stops the run. |

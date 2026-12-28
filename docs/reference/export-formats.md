@@ -46,9 +46,10 @@ Exports:
 | address and driver of the instruments | no | no | no | yes | no | no |
 
 - **CSV:** columns that begin with `input_` are conditions and those with `output_` are [outputs](../tests/inputs-and-outputs.md). `run_input_` and `run_output_` are values of the sequence.
-- **Rehearsals:** an exported file holds them under their phase. A program that reads it has to check [`run_rehearsal`](../profiles/rehearsals.md#saved-phase).
+- **Rehearsals:** CSV, JSON, HDF5 and TDMS hold them under their phase, marked in [`run_rehearsal`](../profiles/rehearsals.md#saved-phase), which a program that reads them has to check. In STDF, `MODE_COD` is `D` for a rehearsal, as for `development`. An MDF4 file has neither the phase nor a mark.
 - **STDF:** see [STDF](#stdf).
 - **TDMS:** conditions are channels that begin with `in_`, and outputs begin with `out_`. Such a channel holds numbers, or text when a value can't be read as a number, so a text such as `007` becomes the number 7; a list or a group of values is written as JSON.
+- **Large whole numbers:** a condition or output that is a whole number outside the signed 64-bit range is text with its digits in `json`, `hdf5` and `tdms`, so the whole TDMS channel is text. `csv` has the digits as they are.
 - **MDF4:** the time axis is the number of the vector. The start time in the file is that of the run. The header of the file has the properties `run_id`, `started_at`, `outcome`, `uut_serial_number` and `uut_part_number`.
 
 A run without a station has an empty station name. An export that fails writes no file, and a file of the same name from an earlier export stays as it was.
@@ -128,6 +129,7 @@ A report template gets the run as `data`:
 | `part_definition`, `part_name`, `part_revision` | the part |
 | `station_definition`, `station_location`, `fixture_definition` | the station and the test fixture |
 | `operator_id`, `project_name`, `test_phase` | who, where and in which phase |
+| `run_rehearsal` | `true` for a [rehearsal](../profiles/rehearsals.md), else `false` |
 | `git_commit`, `git_branch`, `git_remote` | the version of the project |
 | `measurements` | a list of the measurements |
 | `instruments` | a list of the instruments, with the fields in [Run file](run-file.md#nested-values) |

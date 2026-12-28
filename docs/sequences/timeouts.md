@@ -33,6 +33,7 @@ The limit is for one attempt at one [vector](../tests/sweeps.md#vector). With a 
 Only the time in the test or action itself counts. This time doesn't:
 
 - **Fixtures.** The setup and teardown of the step's [pytest fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are) have no limit.
+- **`setUp` and `tearDown`** of a [`unittest.TestCase`](steps.md#test-target), with its cleanups. The limit is for the method alone.
 - **A wait for an instrument** that another run is using, before the step starts.
 - **A wait for a person.** While a prompt is open, the clock stands still, then goes on with the time that was left.
 - **A debugger.** While one is attached, the limit doesn't apply, so you can [stop at a breakpoint](../tests/debug-a-test.md).

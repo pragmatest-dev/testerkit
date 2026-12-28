@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import pyarrow.parquet as pq
 import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
@@ -19,7 +20,11 @@ from tests.polling import wait_until
 def test_the_mcp_run_tool_returns_before_the_run_ends_and_the_run_is_stored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "testerkit.yaml").write_text("name: demo\n")
+    (tmp_path / "testerkit.yaml").write_text(
+        "name: demo\nrequired_inputs:\n"
+        "  cable: {message: Cable, prompt_type: text}\n"
+        "  room: {message: Room, prompt_type: text}\n"
+    )
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "test_ok.py").write_text("def test_ok():\n    assert True\n")
     runner = TestRunner()
@@ -31,6 +36,8 @@ def test_the_mcp_run_tool_returns_before_the_run_ends_and_the_run_is_stored(
             str(tmp_path),
             {
                 "uut_serial_number": serial,
+                "inputs": {"cable": "14", "room": "B2"},
+                "relayed": ["uut_serial_number", "cable"],
                 "test_path": "tests/test_ok.py",
                 "mock_instruments": True,
             },
@@ -53,3 +60,15 @@ def test_the_mcp_run_tool_returns_before_the_run_ends_and_the_run_is_stored(
         lambda: RunsQuery().get(answer["run_id"]), timeout=60, what="the launched run in the store"
     )
     assert run.uut_serial_number == serial
+    # Who gave each value arrives with the values: nothing the agent sent reads as a person's.
+    assert run.uut_identity_source == "agent_relayed"
+    path = wait_until(
+        lambda: getattr(RunsQuery().get(answer["run_id"]), "file_path", None),
+        timeout=60,
+        what="the launched run's file",
+    )
+    (saved,) = [r for r in pq.read_table(path).to_pylist() if r["record_type"] == "run"]
+    assert {i["name"]: i["source_method"] for i in saved["inputs"]} == {
+        "cable": "agent_relayed",
+        "room": "agent",
+    }

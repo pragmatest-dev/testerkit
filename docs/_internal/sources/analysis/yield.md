@@ -12,6 +12,7 @@ Claims:
 - one group on the screen: metrics_page.py, _fetch_yield_data; measurements_query.py, yield_overall
 Runs (one project, a sequence of three steps, drivers that return made-up readings):
 - the ten boards: summary and trend, compared with the hand calculation
+- one run done (only measure, with a limit) and one passed: FPY and Final 50% (dev at 451b20fd)
 - one unit on two stations: FPY N/A, and 100% with only the second station
 - one unit in two sequences, one failed: FPY and Final 100%
 - a retry inside a run: RTY 50%, FPY 100%
