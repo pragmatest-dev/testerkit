@@ -29,7 +29,7 @@ dirs lands in 1d.
 
 from __future__ import annotations
 
-import threading
+import hashlib
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -57,11 +57,6 @@ _SIDECAR_SUFFIX = ".meta.json"
 # without bloating). Matches existing ``VECTOR_ID_LENGTH`` convention
 # in ``data/backends/_row_helpers.py``.
 _VECTOR_ID_LENGTH = 8
-
-
-# ``(backend root, key)`` of the writes of this process that are not yet published.
-_claims: set[tuple[str, str]] = set()
-_claims_lock = threading.Lock()
 
 
 class FileStore:
@@ -458,22 +453,39 @@ class FileStore:
         …, so a repeated put never overwrites an existing artifact's bytes.
 
         The backend answers what exists. The claim covers the time until it does:
-        an object store shows nothing before the upload completes. Release it
-        with :meth:`_release_key` once the artifact is published.
+        an object store shows nothing before the upload completes. It is a file that
+        only one can create, because the sites of a session are processes of their own.
+        Release it with :meth:`_release_key` once the artifact is published. The claim of
+        a process that was killed stays, and only its name is skipped.
         """
         folder = f"{datetime.now(UTC).date().isoformat()}/{session_id}"
         filename = f"{stem}{ext}"
         n = 1
-        with held_step_timeout(), _claims_lock:
+        with held_step_timeout():
             while True:
                 key = f"{folder}/{filename}"
-                claim = (self._backend.root, key)
-                if claim not in _claims and not self._backend.exists(key):
-                    _claims.add(claim)
-                    return filename, key
+                if self._claim(key):
+                    # Asked after the claim: another process publishes before it releases.
+                    if not self._backend.exists(key):
+                        return filename, key
+                    self._release_key(key)
                 n += 1
                 filename = f"{stem}_{n}{ext}"
 
+    def _claim_file(self, key: str) -> Path:
+        # A folder of its own: with an object store, no folder of the session is on this disk.
+        return self._files_dir / "_claims" / hashlib.sha256(key.encode()).hexdigest()[:32]
+
+    def _claim(self, key: str) -> bool:
+        """Whether *key* was free to claim, for every process that uses this data folder."""
+        path = self._claim_file(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            path.touch(exist_ok=False)
+        except FileExistsError:
+            return False
+        return True
+
     def _release_key(self, key: str) -> None:
-        with held_step_timeout(), _claims_lock:
-            _claims.discard((self._backend.root, key))
+        with held_step_timeout():
+            self._claim_file(key).unlink(missing_ok=True)
