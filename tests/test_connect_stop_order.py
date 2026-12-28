@@ -8,8 +8,10 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import duckdb
+
 from testerkit.connect import StationConnection
-from testerkit.data._duckdb_daemon import _fence_post_seal
+from testerkit.data._duckdb_daemon import _apply_batch, _ensure_schema
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import EventLog, read_event_file
 from testerkit.data.events import SessionEnded
@@ -32,6 +34,11 @@ def test_stop_keeps_the_channel_ended_of_the_session(tmp_path: Path) -> None:
 
     table, _ = read_event_file(log.path)
     assert table is not None
-    kept, _ = _fence_post_seal(table, set())
-    types = kept.column("event_type").to_pylist()
+    index = duckdb.connect()
+    _ensure_schema(index)
+    _apply_batch(index, table)
+    types = [
+        r[0]
+        for r in index.execute("SELECT event_type FROM events ORDER BY event_offset").fetchall()
+    ]
     assert types[-2:] == ["channel.ended", "session.ended"]

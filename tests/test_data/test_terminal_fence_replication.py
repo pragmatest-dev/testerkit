@@ -22,9 +22,8 @@ schema-dispatch suite) — no daemon, no shared data dir.
 from __future__ import annotations
 
 import os
-import threading
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -34,12 +33,6 @@ import pyarrow.flight as flight
 import pyarrow.ipc as ipc
 
 from testerkit.data import duckdb_manager
-from testerkit.data._duckdb_daemon import (
-    _apply_batch,
-    _fence_post_seal,
-    _ingest_ipc_files,
-    _sealed_among,
-)
 from testerkit.data._duckdb_daemon import _ensure_schema as _ensure_events_schema
 from testerkit.data._duckdb_daemon import _ingest_one_file as _ingest_events_file
 from testerkit.data._duckdb_flight_server import FlightPutStream
@@ -146,15 +139,16 @@ def test_put_path_disposition_fences_producer_but_keeps_replicated(tmp_path: Pat
 # --------------------------------------------------------------------------- #
 
 
-def _events_ipc_file(path: Path, rows: Sequence[Mapping[str, str | None]]) -> None:
+def _events_ipc_file(path: Path, rows: Sequence[Mapping[str, str | None]], *, at: int = 0) -> None:
     """Write a schema-stamped events IPC file (so ingest's version dispatch
-    accepts it). Each row dict carries id / session_id / event_type / json."""
+    accepts it). Each row dict carries id / session_id / event_type / json. Every row
+    happened *at* seconds after one fixed time."""
     meta = {
         EVENT_CATALOG_VERSION_KEY: EVENT_CATALOG_VERSION.encode(),
         b"schema_version": EVENT_LOG_SCHEMA_VERSION.encode(),
     }
     schema = _IPC_SCHEMA.with_metadata(meta)
-    now = datetime(2026, 7, 2, tzinfo=UTC)
+    now = datetime(2026, 7, 2, tzinfo=UTC) + timedelta(seconds=at)
     n = len(rows)
     data: dict[str, list[object]] = {name: [None] * n for name in schema.names}
     data["id"] = [r["id"] for r in rows]
@@ -198,7 +192,7 @@ def test_file_ingest_fences_presealed_producer_keeps_exempt(tmp_path: Path) -> N
             },
         ],
     )
-    conn.execute("INSERT INTO sealed_sessions VALUES (?)", [sid])
+    conn.execute("INSERT INTO sealed_sessions VALUES (?, 0, 'w9', 0)", [sid])
     _ingest_events_file(conn, fpath, os.stat(fpath))
 
     assert _ingested_ids(conn) == {"repl", "deriv"}  # "prod" fenced
@@ -247,38 +241,3 @@ def test_file_ingest_without_sealed_state_skips_fence(tmp_path: Path) -> None:
     _ingest_events_file(conn, fpath, os.stat(fpath))
     assert _ingested_ids(conn) == {"only"}
     conn.close()
-
-
-def test_late_event_in_the_same_file_as_the_end_is_dropped(tmp_path: Path) -> None:
-    """A file holding ``m1``, ``session.ended``, ``late`` rebuilds to what live
-    writing holds: ``late`` is dropped, ``m1`` (before the end) stays."""
-    sid = str(uuid4())
-    rows = [
-        {"id": "m1", "session_id": sid, "event_type": "test.measurement"},
-        {"id": "end", "session_id": sid, "event_type": "session.ended"},
-        {"id": "late", "session_id": sid, "event_type": "test.measurement"},
-    ]
-    folder = tmp_path / "events" / "2026-07-02"
-    folder.mkdir(parents=True)
-    fpath = folder / f"{sid}-w0.arrow"
-    _events_ipc_file(fpath, rows)
-
-    # Live writing: one event per batch, fenced as the put hook fences it.
-    live = duckdb.connect()
-    _ensure_events_schema(live)
-    for row in rows:
-        batch = pa.Table.from_batches([_put_batch(row["id"], sid, row["event_type"])])
-        kept, _ = _fence_post_seal(batch, _sealed_among(live, batch))
-        _apply_batch(live, kept)
-
-    rebuilt = duckdb.connect()
-    _ensure_events_schema(rebuilt)
-    _ingest_ipc_files(rebuilt, tmp_path / "events", threading.Lock())
-
-    one_file = duckdb.connect()
-    _ensure_events_schema(one_file)
-    _ingest_events_file(one_file, fpath, os.stat(fpath))
-
-    assert _ingested_ids(live) == {"m1", "end"}
-    assert _ingested_ids(rebuilt) == _ingested_ids(live)
-    assert _ingested_ids(one_file) == _ingested_ids(live)

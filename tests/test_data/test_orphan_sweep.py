@@ -322,7 +322,7 @@ def test_the_events_daemon_reads_named_files_and_reports_the_rows_it_added(
     conn = duckdb.connect()
     _ensure_schema(conn)
     if sealed:  # the terminal fence drops these rows; the file still counts as read
-        conn.execute("INSERT INTO sealed_sessions VALUES (?)", [str(session_id)])
+        conn.execute("INSERT INTO sealed_sessions VALUES (?, 0, '', 0)", [str(session_id)])
 
     read, added = _ingest_named_files(conn, [path])
     again = _ingest_named_files(conn, [path])

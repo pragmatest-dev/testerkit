@@ -24,10 +24,11 @@ import sys
 import threading
 import time
 import warnings
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import duckdb
 import pyarrow as pa
@@ -98,33 +99,89 @@ def _json_is_exempt(payload: str | None) -> bool:
         return False
 
 
-def _fence_post_seal(table: pa.Table, sealed: set[str]) -> tuple[pa.Table, list[str]]:
-    """Drop post-seal PRODUCER writes — rows whose session is already sealed
-    (has a ``SessionEnded``, in the index or earlier in this table) and which are
-    NOT exempt (``derived`` completions or ``replicated`` re-ingests ride through).
-    Returns the kept table and the ``id``s of the rejected rows (for the do_put
-    disposition ack). Cheap fast-path: returns the table untouched with no
-    rejections unless a session is sealed or ends in this table (only then is the
-    ``json`` parsed and the ``id`` column read)."""
-    event_types = table.column("event_type")
-    if not sealed and not pc.any(pc.equal(event_types, "session.ended")).as_py():  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
-        return table, []
-    ended = set(sealed)
-    keep: list[bool] = []
-    for sid, kind, payload in zip(
-        table.column("session_id").to_pylist(),
-        event_types.to_pylist(),
-        table.column("json").to_pylist(),
+class _End(NamedTuple):
+    """The end of a session that makes later events late: its time in microseconds since
+    the epoch, and its writer and position. Ends order by time, so the earliest is ``min``."""
+
+    at: int
+    writer_key: str
+    offset: int
+
+
+def _column(table: pa.Table, name: str) -> list[Any]:
+    """The values of *name*; all ``None`` for a table that has no such column."""
+    if name not in table.column_names:
+        return [None] * table.num_rows
+    return table.column(name).to_pylist()
+
+
+def _times(table: pa.Table) -> list[int]:
+    """``occurred_at`` of each row, in microseconds since the epoch."""
+    at = table.column("occurred_at").cast(pa.timestamp("us", tz="UTC"))
+    return at.cast(pa.int64()).to_pylist()
+
+
+def _ends_in(table: pa.Table) -> dict[str, _End | None]:
+    """The sessions that *table* ends: the earliest real end of each, or ``None`` when it
+    holds only the reaper's (``derived``) one, which makes no event late."""
+    ends: dict[str, _End | None] = {}
+    if not pc.any(pc.equal(table.column("event_type"), "session.ended")).as_py():  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
+        return ends
+    rows = table.filter(pc.equal(table.column("event_type"), "session.ended"))  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
+    for sid, at, writer, offset, payload in zip(
+        rows.column("session_id").to_pylist(),
+        _times(rows),
+        _column(rows, "writer_key"),
+        _column(rows, "event_offset"),
+        rows.column("json").to_pylist(),
         strict=True,
     ):
-        keep.append(sid not in ended or _json_is_exempt(payload))
-        if kind == "session.ended" and sid:
-            ended.add(sid)
+        if not sid:
+            continue
+        known = ends.setdefault(sid, None)
+        if _json_is_derived(payload):
+            continue
+        end = _End(at, writer or "", -1 if offset is None else offset)
+        ends[sid] = end if known is None else min(known, end)
+    return ends
+
+
+def _is_late(
+    end: _End, at: int, writer_key: str | None, offset: int | None, payload: str | None
+) -> bool:
+    """Whether an event of an ended session is left out of the index.
+
+    It is late when it happened after the session's end (not at the same time), unless the
+    end's own writer wrote it before the end (a clock set back), or it is exempt
+    (``derived`` completions and ``replicated`` re-ingests).
+    """
+    if at <= end.at:
+        return False
+    if writer_key == end.writer_key and offset is not None and offset < end.offset:
+        return False
+    return not _json_is_exempt(payload)
+
+
+def _fence_late(table: pa.Table, ends: dict[str, _End]) -> tuple[pa.Table, list[str]]:
+    """Drop the late rows of *table* (:func:`_is_late`), judged by *ends*. Returns the kept
+    table and the ``id``s of the rows left out (for the do_put disposition ack)."""
+    if not ends:
+        return table, []
+    keep = [
+        sid not in ends or not _is_late(ends[sid], at, writer, offset, payload)
+        for sid, at, writer, offset, payload in zip(
+            table.column("session_id").to_pylist(),
+            _times(table),
+            _column(table, "writer_key"),
+            _column(table, "event_offset"),
+            table.column("json").to_pylist(),
+            strict=True,
+        )
+    ]
     if all(keep):
         return table, []
     ids = table.column("id").to_pylist()
-    rejected_ids = [str(i) for i, k in zip(ids, keep, strict=True) if not k]
-    return table.filter(keep), rejected_ids
+    return table.filter(keep), [str(i) for i, k in zip(ids, keep, strict=True) if not k]
 
 
 # Columns to narrow an IPC-loaded Arrow table to before inserting. The
@@ -244,14 +301,20 @@ def _members(cur: duckdb.DuckDBPyConnection, sql: str, ids: list[str]) -> set[st
     return found
 
 
-def _sealed_among(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> set[str]:
-    """The sessions in ``table`` that already have a ``SessionEnded`` — a
-    primary-key lookup per distinct session in the batch, never a set of every
-    ended session."""
+def _ends_known(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> dict[str, _End]:
+    """The real ends the index holds for the sessions in ``table`` — a primary-key lookup
+    per distinct session in the batch, never a set of every ended session."""
     ids = [s for s in pc.unique(table.column("session_id")).to_pylist() if s]  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
-    if not ids:
-        return set()
-    return _members(cur, "SELECT session_id FROM sealed_sessions WHERE session_id IN ({ph})", ids)
+    ends: dict[str, _End] = {}
+    for i in range(0, len(ids), _LOOKUP_CHUNK):
+        chunk = ids[i : i + _LOOKUP_CHUNK]
+        rows = cur.execute(
+            "SELECT session_id, ended_us, writer_key, event_offset FROM sealed_sessions "
+            f"WHERE ended_us IS NOT NULL AND session_id IN ({','.join('?' * len(chunk))})",
+            chunk,
+        ).fetchall()
+        ends.update({str(sid): _End(at, writer, offset) for sid, at, writer, offset in rows})
+    return ends
 
 
 def _will_of(payload: str | None) -> tuple[float, float, str]:
@@ -291,13 +354,16 @@ def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> 
         sel = table.filter(pc.equal(ets, event_type)).column(col)  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
         return [s for s in pc.unique(sel).to_pylist() if s]  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
 
-    ended = _ids("session.ended", "session_id")
-    if ended:
-        _many(
-            cur,
-            "INSERT INTO sealed_sessions VALUES (?) ON CONFLICT DO NOTHING",
-            [[s] for s in ended],
-        )
+    ends = _ends_in(table)
+    ended = list(ends)
+    _many(
+        cur,
+        "INSERT INTO sealed_sessions VALUES (?, ?, ?, ?) ON CONFLICT (session_id) DO UPDATE "
+        "SET ended_us=excluded.ended_us, writer_key=excluded.writer_key, "
+        "event_offset=excluded.event_offset WHERE excluded.ended_us IS NOT NULL AND "
+        "(sealed_sessions.ended_us IS NULL OR excluded.ended_us < sealed_sessions.ended_us)",
+        [[sid, *(end or (None, None, None))] for sid, end in ends.items()],
+    )
     started = table.filter(pc.equal(ets, "session.started")).select(  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
         ["session_id", "occurred_at", "json"]
     )
@@ -416,13 +482,62 @@ def _maintain_open_prompts(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> N
     )
 
 
-def _apply_batch(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> int:
-    """Insert ``table`` into ``events`` and fold it into the derived state.
-    Returns the number of rows actually inserted."""
-    inserted = _insert_events(cur, table)
+def _remove_late_rows(cur: duckdb.DuckDBPyConnection, ends: dict[str, _End]) -> dict[str, int]:
+    """Remove the indexed rows that *ends* make late; returns how many per session.
+
+    Rows that reached the index before the end of their session did. Only the index
+    changes: the event files keep them.
+    """
+    view = f"_ends_{threading.get_ident()}"
+    cur.register(
+        view,
+        pa.table({"session_id": list(ends), "ended_us": pa.array([e.at for e in ends.values()])}),
+    )
+    try:
+        rows = cur.execute(
+            "SELECT e.id, e.session_id, e.event_type, e.run_id, epoch_us(e.occurred_at), "
+            "e.writer_key, e.event_offset, e.json FROM events e "
+            f"JOIN {view} n ON e.session_id = n.session_id AND epoch_us(e.occurred_at) > n.ended_us"
+        ).fetchall()
+    finally:
+        cur.unregister(view)
+    late = [r for r in rows if _is_late(ends[r[1]], r[4], r[5], r[6], r[7])]
+    if not late:
+        return {}
+    _many(cur, "DELETE FROM events WHERE id = ?", [[r[0]] for r in late])
+    _many(cur, "DELETE FROM open_prompts WHERE id = ?", [[r[0]] for r in late])
+    # A run whose start was removed waits for no file.
+    _many(
+        cur,
+        "DELETE FROM unmaterialized_runs WHERE run_id = ? AND run_id NOT IN "
+        "(SELECT run_id FROM events WHERE event_type = 'run.started' AND run_id IS NOT NULL)",
+        [[r[3]] for r in late if r[2] == "run.started"],
+    )
+    return dict(Counter(r[1] for r in late))
+
+
+def _apply_batch(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> tuple[int, list[str]]:
+    """Insert ``table`` into ``events`` and fold it into the derived state, leaving out
+    the late rows: those of ``table``, and those the index already holds when ``table``
+    brings an earlier real end. Live writes and file reads both come through here, so
+    neither the order of arrival nor that of the files decides what the index holds.
+
+    Returns the number of rows actually inserted and the ``id``s of ``table``'s rows left out.
+    """
+    stored = _ends_known(cur, table)
+    ends = dict(stored)
+    earlier: dict[str, _End] = {}  # ends that this batch brings or moves to an earlier time
+    for sid, end in _ends_in(table).items():
+        if end is not None and (sid not in ends or end < ends[sid]):
+            ends[sid] = earlier[sid] = end
+    kept, left_out = _fence_late(table, ends)
+    inserted = _insert_events(cur, kept) if kept.num_rows else 0
+    removed: dict[str, int] = {}
     for i in range(25):
         try:
-            _maintain_derived_state(cur, table)
+            _maintain_derived_state(cur, kept)
+            if earlier:
+                removed = _remove_late_rows(cur, earlier)
             break
         except (duckdb.TransactionException, duckdb.ConstraintException):
             # Two writers end one session at once: each folds the same
@@ -432,7 +547,25 @@ def _apply_batch(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> int:
             if i == 24:
                 raise
             time.sleep(0.002 * (i + 1))
-    return inserted
+    counts = Counter(removed)
+    if left_out:
+        rejected = set(left_out)
+        counts.update(
+            sid
+            for sid, i in zip(
+                table.column("session_id").to_pylist(),
+                table.column("id").to_pylist(),
+                strict=True,
+            )
+            if i in rejected
+        )
+    for sid, count in counts.items():
+        logger.warning(
+            "Left %d event(s) of session %s out of the index: they happened after its end",
+            count,
+            sid,
+        )
+    return inserted, left_out
 
 
 # ── Schema management ────────────────────────────────────────────────
@@ -628,7 +761,9 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
     # set bounded by what is OPEN, not by all history:
     #   open_sessions       — started, not yet ended (lease/grace/reason = the will,
     #                         last_event = newest event). The reaper's only input.
-    #   sealed_sessions     — a SessionEnded landed; PK lookup is the fence check.
+    #   sealed_sessions     — a SessionEnded landed; PK lookup gives the time after
+    #                         which events are late: that of the earliest real end, NULL
+    #                         when there is only the reaper's (derived) one.
     #   unmaterialized_runs — RunStarted seen, no RunMaterialized yet.
     conn.execute("""
         CREATE TABLE IF NOT EXISTS open_sessions (
@@ -639,7 +774,14 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
             last_event TIMESTAMPTZ NOT NULL
         )
     """)
-    conn.execute("CREATE TABLE IF NOT EXISTS sealed_sessions (session_id VARCHAR PRIMARY KEY)")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS sealed_sessions (
+            session_id VARCHAR PRIMARY KEY,
+            ended_us BIGINT,
+            writer_key VARCHAR,
+            event_offset BIGINT
+        )
+    """)
     conn.execute("CREATE TABLE IF NOT EXISTS unmaterialized_runs (run_id VARCHAR PRIMARY KEY)")
     #   open_prompts        — a prompt.opened with no prompt.answered, whose run and
     #                         session have not ended. ``id`` is the opened event's id.
@@ -697,10 +839,8 @@ def _ingest_ipc_files(
     ingest exposes under GIL contention. Per-file ingest releases the
     lock between files so Flight queries can interleave.
 
-    File-ingest applies the SAME terminal fence as the live put-hook (#63
-    parity), looked up in the index's ``sealed_sessions``, so a post-seal
-    producer revival that reached an IPC file is not resurrected on a later
-    re-derive; each ``session.ended`` it ingests seals its session.
+    File-ingest and the live put-hook write through :func:`_apply_batch`, which leaves
+    the same late events out, so a re-derive ends in the state live writing left (#63).
     """
     with lock:
         watermark = _index_epoch.get_scan_watermark(conn)
@@ -749,13 +889,11 @@ def _ingest_new_files(
 ) -> None:
     """Ingest ``files`` in order, in groups, with the result of one at a time.
 
-    The terminal fence looks a file's sessions up before the file lands, so a group
-    closes before any file whose session an earlier file in it ended. A group that
-    fails is ingested again file by file, which leaves the fault on its own file.
+    A group that fails is ingested again file by file, which leaves the fault on its
+    own file.
     """
     group: list[_EventFile] = []
     rows = 0
-    ended: set[str] = set()
 
     def _flush() -> None:
         nonlocal rows
@@ -772,7 +910,6 @@ def _ingest_new_files(
                 except Exception as exc:  # noqa: BLE001
                     warnings.warn(f"Ingest skipped {f.path}: {exc}", stacklevel=2)
         group.clear()
-        ended.clear()
         rows = 0
 
     for fpath, stat in files:
@@ -781,38 +918,28 @@ def _ingest_new_files(
                 table = _read_event_file(conn, fpath, stat)
             if table is None:
                 continue
-            sessions = table.column("session_id").to_pylist()
-            types = table.column("event_type").to_pylist()
         except Exception as exc:  # noqa: BLE001
             warnings.warn(f"Ingest skipped {fpath}: {exc}", stacklevel=2)
             continue
-        if (
-            len(group) >= _GROUP_FILES
-            or rows + table.num_rows > _GROUP_ROWS
-            or not ended.isdisjoint(sessions)
-        ):
+        if len(group) >= _GROUP_FILES or rows + table.num_rows > _GROUP_ROWS:
             _flush()
         group.append(_EventFile(fpath, stat, table))
         rows += table.num_rows
-        ended.update(
-            s for s, kind in zip(sessions, types, strict=True) if kind == "session.ended" and s
-        )
     _flush()
 
 
 def _ingest_group(conn: duckdb.DuckDBPyConnection, group: list[_EventFile]) -> None:
-    """Fence, insert and ledger ``group`` as one batch. Raises with nothing ledgered."""
-    sealed = _sealed_among(conn, pa.concat_tables([f.table.select(["session_id"]) for f in group]))
-    kept = [_fence_file(f.table, sealed, f.path) for f in group]
-    table = pa.concat_tables(kept).combine_chunks()
+    """Insert and ledger ``group`` as one batch. Raises with nothing ledgered."""
+    table = pa.concat_tables([f.table for f in group]).combine_chunks()
+    left_out: set[str] = set()
     if table.num_rows:
-        _apply_batch(conn, table)
+        left_out = set(_apply_batch(conn, table)[1])
     ledger = pa.table(
         {
             "path": [str(f.path) for f in group],
             "mtime": [f.stat.st_mtime for f in group],
             "size": [f.stat.st_size for f in group],
-            "row_count": [t.num_rows for t in kept],
+            "row_count": [_rows_kept(f.table, left_out) for f in group],
         }
     )
     conn.register("_group_ledger", ledger)
@@ -849,17 +976,11 @@ def _mark_file(
     )
 
 
-def _fence_file(table: pa.Table, sealed: set[str], fpath: Path) -> pa.Table:
-    """Terminal fence — identical to the live put-hook (#63 parity): drop post-seal
-    producer revival that reached this file, so a re-derive can't resurrect it."""
-    kept, rejected_ids = _fence_post_seal(table, sealed)
-    if rejected_ids:
-        logger.info(
-            "Terminal fence rejected %d post-seal event(s) on ingest of %s",
-            len(rejected_ids),
-            fpath.name,
-        )
-    return kept
+def _rows_kept(table: pa.Table, left_out: set[str]) -> int:
+    """How many rows of one file are not in *left_out*."""
+    if not left_out:
+        return table.num_rows
+    return sum(i not in left_out for i in table.column("id").to_pylist())
 
 
 def _read_event_file(
@@ -910,21 +1031,15 @@ def _ingest_one_file(
     fpath: Path,
     stat: os.stat_result,
 ) -> None:
-    """Ingest a single IPC file. Records status in _ingested. Applies the SAME
-    terminal fence as the live put-hook (#63 parity) and seals the session of any
-    ``session.ended`` it ingests, via the index's derived state."""
+    """Ingest a single IPC file. Records status in _ingested. Leaves out late events as
+    the live put-hook does (:func:`_apply_batch`)."""
     table = _read_event_file(conn, fpath, stat)
     if table is None:
         return
-    rows = table.num_rows
-    table = _fence_file(table, _sealed_among(conn, table), fpath)
-    if rows and table.num_rows == 0:
-        _mark_file(conn, fpath, stat, "ok")
-        return
 
     try:
-        _apply_batch(conn, table)
-        _mark_file(conn, fpath, stat, "ok", row_count=table.num_rows)
+        _, left_out = _apply_batch(conn, table)
+        _mark_file(conn, fpath, stat, "ok", row_count=_rows_kept(table, set(left_out)))
     except (duckdb.Error, UnicodeDecodeError, pa.ArrowException, ValueError) as exc:
         # ``UnicodeDecodeError`` happens when an IPC file has a torn /
         # partial string buffer (mid-write crash, FS bit-flip).
@@ -943,7 +1058,7 @@ def _ingest_named_files(
 ) -> tuple[bool, pa.Table | None]:
     """Read the event files at *paths* into the index, as the catch-up does.
 
-    Returns whether every one of them has now been read (rows the terminal fence drops count
+    Returns whether every one of them has now been read (late rows that are left out count
     as read), and the rows this added to the index, for the live subscribers.
     """
     files: list[tuple[Path, os.stat_result]] = []
@@ -1033,18 +1148,13 @@ def daemon_run(events_dir: Path) -> None:
         # disposition for the do_put ack (a replication client advances its
         # cursor on inserted/deduped only, never on the fence-rejected ids).
         cur = _events_cursor()
-        # Terminal fence: reject post-seal producer writes (revival) before they
-        # land. Fast-path returns the table untouched unless a session is sealed or
-        # ends in the batch; the check is a primary-key lookup per session in it.
-        table, rejected_ids = _fence_post_seal(table, _sealed_among(cur, table))
-        if rejected_ids:
-            logger.info("Terminal fence rejected %d post-seal event(s)", len(rejected_ids))
-            if table.num_rows == 0:
-                return PutResult(None, BatchDisposition(rejected_ids=rejected_ids))
-        inserted = _apply_batch(cur, table)
+        # Late events (after their session's end) are left out, as on a file read.
+        inserted, rejected_ids = _apply_batch(cur, table)
+        if rejected_ids and len(rejected_ids) == table.num_rows:
+            return PutResult(None, BatchDisposition(rejected_ids=rejected_ids))
         disposition = BatchDisposition(
             inserted=inserted,
-            deduped=table.num_rows - inserted,
+            deduped=table.num_rows - len(rejected_ids) - inserted,
             rejected_ids=rejected_ids,
         )
         srv = srv_cell.get("s")
