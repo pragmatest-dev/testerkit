@@ -224,6 +224,8 @@ class ChangeNote:
         self._hint, self._phone_hint = hint, phone_hint
         self._on_undo, self._on_new = on_undo, on_new
         self._on_phone: Callable[[], Any] | None = None
+        self.offers_new = on_new is not None
+        self._new_link: ui.element | None = None
         self.element = ui.element("div").classes("tk-note")
         self.element.props["role"] = "status"
         self.clear()
@@ -264,6 +266,14 @@ class ChangeNote:
                     link.on("click", lambda _: self._on_new() if self._on_new else None)
                     with link:
                         ui.label("New")
+                    link.set_visibility(self.offers_new)
+                    self._new_link = link
+
+    def offer_new(self, offered: bool) -> None:
+        """Show or hide the hint's **New**, on a page that has one."""
+        self.offers_new = offered
+        if self._new_link is not None and not self._new_link.is_deleted:
+            self._new_link.set_visibility(offered)
 
     def changed(self, text: str, *, undo: bool = True) -> None:
         """Say what was changed."""
@@ -365,8 +375,7 @@ class EditorFrame:
                     _icon_button("settings", "Settings", on_settings, "tk-phone")
                 self._description = ui.label(description).classes("tk-desc tk-mute tk-one tk-desk")
                 ui.element("span").classes("tk-sp")
-                if on_new is not None:
-                    button("New", on_new).classes("tk-desk")
+                self._new = button("New", on_new).classes("tk-desk") if on_new else None
                 self._undo = _icon_button("undo", "Undo", on_undo, "tk-undo")
                 self._redo = _icon_button("redo", "Redo", on_redo, "tk-desk")
                 self._left = button("", on_problems).classes("tk-warnbtn tk-left")
@@ -447,6 +456,16 @@ class EditorFrame:
             if note:
                 ui.label(note).classes("tk-tabs-note tk-mute tk-one")
         ui.run_javascript(_SHOW_TAB)
+
+    @property
+    def offers_new(self) -> bool:
+        return self._new is not None and self._new.visible
+
+    def offer_new(self, offered: bool) -> None:
+        """Show or hide **New**, on a page that has it."""
+        if self._new is not None:
+            self._new.set_visibility(offered)
+            self.note.offer_new(offered)
 
     def set_files(self, files: Sequence[str], file: str) -> None:
         """Change the files offered and the one picked."""

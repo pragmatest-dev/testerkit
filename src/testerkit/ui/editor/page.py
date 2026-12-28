@@ -32,6 +32,7 @@ from testerkit.ui.editor.controls import Field, button, not_received
 from testerkit.ui.editor.dialogs import FileDiff, Problem, problem_list, save_dialog, yaml_html
 from testerkit.ui.editor.elements import el, hit, said
 from testerkit.ui.editor.frame import EditorFrame, PanelTab, Tab
+from testerkit.ui.editor.hidden import PROJECT_FILE, Hidden, hidden_for
 from testerkit.ui.editor.keeping import keeping, redrawn
 from testerkit.ui.editor.references import unsaved_users, wire_key
 from testerkit.ui.editor.values import Refused, some
@@ -58,7 +59,7 @@ _NAME_IT = "requestAnimationFrame(() => document.querySelector('.tk-tn input')?.
 _FOCUS_ROW = """requestAnimationFrame(() => requestAnimationFrame(() => {
   const seen = (what) => [...document.querySelectorAll(".tk-list " + what)]
     .find((el) => el.getClientRects().length);
-  (seen(":is(.tk-kr.tk-on button, .tk-pinr.tk-on)")
+  (seen(":is(.tk-kr.tk-on button, .tk-pinr.tk-on, th.tk-on button)")
     || seen(":is(.tk-addrow, .tk-secadd, .tk-add)"))?.focus();
 }));"""
 _ROW_CLICK = "(e) => { if (!e.target.closest('button, input, .q-field')) emit(); }"
@@ -97,6 +98,9 @@ class EditorPage:
     checks_on_open: bool = False
     """Whether the files are checked when the page opens, also without a change: for a page
     that shows what only the check knows."""
+
+    wide = False
+    """Whether the page's notes are about testerkit.yaml, see :class:`~.hidden.Hidden`."""
 
     def __init__(self, id: str, root: Path, tab: str, select: str) -> None:
         self.id, self.root = id, root
@@ -203,6 +207,36 @@ class EditorPage:
         """Keep what a page shows of the answer of :meth:`ask`; the problems in it."""
         return answer
 
+    def hidden(self) -> Hidden:
+        """What is not to be shown: every editor shows messages about every unsaved file."""
+        workspace = getattr(self, "ws", None)
+        return hidden_for(workspace) if workspace else Hidden()
+
+    def _masked(self, problems: list[EditorProblem]) -> list[EditorProblem]:
+        hidden = self.hidden()
+        masked = []
+        for p in problems:
+            wide = Path(p.file).name == PROJECT_FILE
+            update = {
+                "field": p.field and hidden.text(p.field, wide=wide),
+                "problem": hidden.text(p.problem, wide=wide),
+                "fix": p.fix and hidden.text(p.fix, wide=wide),
+            }
+            masked.append(p.model_copy(update=update))
+        return masked
+
+    def _mask_notes(self) -> None:
+        """Every line under the list goes through :meth:`hidden`."""
+
+        def mask(text: str) -> str:
+            return self.hidden().text(text, wide=self.wide)
+
+        note = self.frame.note
+        changed, refused, to_repair = note.changed, note.refused, note.to_repair
+        note.changed = lambda text, *, undo=True: changed(mask(text), undo=undo)  # type: ignore[method-assign]
+        note.refused = lambda reason: refused(mask(reason))  # type: ignore[method-assign]
+        note.to_repair = lambda reason: to_repair(mask(reason))  # type: ignore[method-assign]
+
     # -- the page -------------------------------------------------------------
 
     def build(self, files: list[str]) -> None:
@@ -228,6 +262,7 @@ class EditorPage:
             on_problems=self._list_problems,
             column=self.has_column,
         )
+        self._mask_notes()
 
     def cannot_open(self, broken: list[Any]) -> None:
         """Say why this file is not shown, and what to do."""
@@ -283,18 +318,24 @@ class EditorPage:
     def url(self, id: str) -> str:
         return f"{self.route}/{quote(id)}/edit" if self.one_file else f"{self.route}/edit"
 
-    def short(self, text: str) -> str:
-        """A message with its paths as seen from the project."""
-        return text.replace(f"{self.root.resolve()}{os.sep}", "")
+    def short(self, text: str, *, wide: bool | None = None) -> str:
+        """A message as it is shown: its paths as seen from the project."""
+        text = text.replace(f"{self.root.resolve()}{os.sep}", "")
+        return self.hidden().text(text, wide=self.wide if wide is None else wide)
 
     def shortened(self, problems: list[Any]) -> list[Any]:
         """Problems of files that do not load, with their paths as seen from the project."""
-        return [
-            p.model_copy(update={"file": self.short(p.file), "problem": self.short(p.problem)})
-            for p in problems
-        ]
-
-    # -- changing -------------------------------------------------------------
+        shortened = []
+        for p in problems:
+            wide = Path(p.file).name == PROJECT_FILE
+            update = {
+                "file": self.short(p.file, wide=wide),
+                "field": p.field and self.short(p.field, wide=wide),
+                "problem": self.short(p.problem, wide=wide),
+                "fix": p.fix and self.short(p.fix, wide=wide),
+            }
+            shortened.append(p.model_copy(update=update))
+        return shortened
 
     def apply(
         self, change: Callable[[Any], Any], follow: Callable[[Any], str] | None = None
@@ -390,7 +431,7 @@ class EditorPage:
         with redrawn(self.frame.moved):
             for note in self.file_notes():
                 with el("div").mark("file-note"):
-                    said(note)
+                    said(self.hidden().text(note, wide=self.wide))
             for path in self._moved():
                 with el("div"):
                     name = self._name_of(path)
@@ -760,7 +801,7 @@ class EditorPage:
 
     def _checked(self, answer: Any) -> None:
         self.pending = False
-        self.problems = self.take(answer)
+        self.problems = self._masked(self.take(answer))
         for sync in [*self._list_sync, *self._panel_sync]:
             sync()
         self.render_state()
@@ -850,11 +891,13 @@ class EditorPage:
     def _diffs(self) -> list[FileDiff]:
         """What a save would write, as the dialog shows it."""
         files = []
+        hidden, sides = self.hidden(), self.ws.sides()
         for change in self.ws.preview():
             name = self.short(str(change.path))
             if isinstance(change, FileSave) and change.renamed_from:
                 name = f"{self.short(str(change.renamed_from))} → {name}"
-            files.append(FileDiff(path=name, diff=change.diff))
+            diff = hidden.diff(change.path, *sides.get(change.path, ("", "")), change.diff)
+            files.append(FileDiff(path=name, diff=diff))
         return files
 
     def save(self, typed: dict[str, str]) -> None:
@@ -903,7 +946,7 @@ class EditorPage:
             except store.StaleVersionError as exc:
                 self._conflict(f"{Path(str(exc.file)).name}: {exc.problem}.")
             except SaveBlockedError as exc:
-                self.problems = exc.problems
+                self.problems = self._masked(exc.problems)
                 self._list_problems()
             except PartialSaveError as exc:
                 self.frame.note.refused(self.short(exc.problem))

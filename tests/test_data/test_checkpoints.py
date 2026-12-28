@@ -71,7 +71,7 @@ def test_default_lease_meets_run_timeout():
 
 
 def test_lease_below_run_timeout_rejected():
-    with pytest.raises(ValueError, match="must be >= the run orphan-timeout"):
+    with pytest.raises(ValueError, match="must be at least 900"):
         SessionOptions(idle_lease_seconds=60.0)
 
 
