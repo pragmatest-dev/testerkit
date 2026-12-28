@@ -421,6 +421,41 @@ def test_a_self_looping_vectors_test_times_out_on_the_value_that_hangs(
     assert outcomes(rows) == {"a": "errored"}
 
 
+def test_an_interruption_between_two_lines_still_gets_its_report(
+    pytester: pytest.Pytester,
+) -> None:
+    """A signal can land where Python has no line number; pytest's report must not crash on it."""
+    pytester.makepyfile(
+        test_between="""
+        from testerkit.execution.step_timeout import StepTimeout
+
+        def interrupted():
+            raise StepTimeout("ran past its limit")
+
+        units = len(interrupted.__code__.co_code) // 2
+        no_line = bytes([0xF8 | 7]) * (units // 8)  # up to 8 instructions "without a location"
+        if units % 8:
+            no_line += bytes([0xF8 | (units % 8 - 1)])
+        interrupted.__code__ = interrupted.__code__.replace(co_linetable=no_line)
+
+        def test_direct():
+            interrupted()
+
+        def test_as_the_context_of_another():
+            try:
+                interrupted()
+            finally:
+                raise ValueError("in the finally")
+
+        def test_after():
+            pass
+        """
+    )
+    result = pytester.runpytest_inprocess("-p", "no:randomly", "-p", "no:xdist")
+    assert "INTERNALERROR" not in result.stdout.str()
+    result.assert_outcomes(failed=2, passed=1)
+
+
 def test_a_timeout_inside_the_recording_leaves_the_next_steps_whole(
     pytester: pytest.Pytester,
 ) -> None:

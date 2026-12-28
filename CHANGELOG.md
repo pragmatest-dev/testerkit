@@ -104,6 +104,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A step whose time limit runs out no longer ends the whole session with pytest's `INTERNALERROR` in rare cases. It happened when the time ran out between two lines of Python.
+- With several sites, a second stop that comes right after the first reaches the sites too. It could get lost.
 - A time limit ends a test that is inside a `subtests.test()` block. The block recorded it and went on, so the rest of the test ran with no limit.
 - A run that records a whole number outside the signed 64-bit range, such as a register value of `0xFFFFFFFFFFFFFFFF`, is no longer missing from all results ([#343](https://github.com/pragmatest-dev/testerkit/issues/343), Y342). The run file has its digits in `value_text`, and the HTTP API, the CLI, MCP and the JSON, HDF5 and TDMS exports give it as text.
 - A numpy number or bool, such as a sweep value from `numpy.arange`, is saved as that number, not as text such as `np.int64(1)`. A sweep over numpy integers or `float32` values starts a new history once, because older runs hold that text ([#109](https://github.com/pragmatest-dev/testerkit/issues/109)).
