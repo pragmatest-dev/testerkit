@@ -83,6 +83,14 @@ When TesterKit later changes how it names, saves or shows a step, the text keeps
 that can't be avoided goes into the upgrade guide. A
 number written by the user can be added when someone needs fixed ones.
 
+**Y328 – A number, text, true or false from a pytest fixture's `params` counts in the STDF test number, as a sweep value
+does,** and so does one from `pytest_generate_tests`: `test_rail/v_rail vin=5`. Any other value, such as a list or a
+driver, doesn't count, and the export warns that readings which differ only in it share one number. *Why:* 5 V and
+12 V are two conditions, however the test was written, and one number would mix them in the analysis program. A list
+can be changed by a test while it runs, and an object's text can change from run to run, so the number would change
+too. Nothing can change these numbers after the release; leaving out what is unsure keeps room to count it later.
+*Completes Y304.*
+
 **Y310 – In a run without a sequence, a test is identified by its function name and its file,** wherever
 TesterKit itself groups results: failures by step, the history of a reading, rolled yield. The step is
 still called `test_voltage`; a list adds the file where two share a name. A test moved to another file

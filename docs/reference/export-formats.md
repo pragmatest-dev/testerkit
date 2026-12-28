@@ -88,7 +88,7 @@ STDF holds values and limits as 32-bit numbers. One too large for that stops the
 | Field | What it holds |
 |---|---|
 | `TEST_NUM` | the [test number](#test-number) |
-| `TEST_TXT` | the path of the step, the name of the reading and the values of the sweep, such as `rail/v_rail vin=5`. The pin is not in it. A character outside ASCII becomes a space, and text after 255 characters is cut off |
+| `TEST_TXT` | the path of the step, the name of the reading and the values that count in the [test number](#test-number) from the sweep and from a pytest fixture's `params` or `pytest_generate_tests`, such as `rail/v_rail vin=5`. The pin is not in it. A character outside ASCII becomes a space, and text after 255 characters is cut off |
 | `SETUP_T`, `START_T` | the start of the run, in seconds since 1970 in UTC |
 | `FINISH_T` | the end of the run, in the same way; 0 for a run that never ended |
 | `JOB_REV` | the git commit of the project, with `-dirty` at the end when files had changes that were not committed; empty without git |
@@ -101,9 +101,11 @@ Programs that analyze STDF files match a test across units by its number. Tester
 - the path of the step, such as `power/rail`
 - the name of the reading
 - the pin of the unit, when the reading has one
-- the names and values of the [sweep](../tests/sweeps.md), as written: those of `testerkit_sweeps`, `parametrize` and a sequence's `sweeps:`, also the sweeps around a step, such as a class's
+- the names and values of the [sweep](../tests/sweeps.md), as written: those of `testerkit_sweeps`, `parametrize` and a sequence's `sweeps:`, also the sweeps around a step, such as a class's. The values of a pytest fixture's `params`, such as the 5 and 12 of `@pytest.fixture(params=[5, 12])` above a function `vin` that a test takes as an argument, count in the same way, and so do the values that `pytest_generate_tests` gives
 
-Other inputs don't count, also not a fixture's `params`, the values that `pytest_generate_tests` gives or the vectors of a [test harness](../integrations/test-harness.md) that a test runs itself. Readings that differ only in these share one number. The export doesn't warn about that.
+A value of a pytest fixture's `params` or of `pytest_generate_tests` counts when it is a number, text, true or false. Any other value, such as `None`, a list, a dictionary or a driver, doesn't count: readings that differ only in it share one number, and the export warns. A name that starts with `_` doesn't count, and there is no warning for it. When a test's own sweep has the name of a parametrized fixture, only the sweep's value counts, except for a reading that a test takes before or after its own `vectors` loop, which counts the fixture's value. The `params:` of a sequence step don't count. A run saved by an earlier version doesn't hold the values of a pytest fixture's `params` or of `pytest_generate_tests`, so they don't count in its export.
+
+Other inputs don't count, also not the vectors of a [test harness](../integrations/test-harness.md) that a test runs itself. Readings that differ only in these share one number. The export doesn't warn about that.
 
 A reading that the test itself takes has the same number in every file, as long as these four stay the same. One case breaks this: a test that sets a value with `context.configure` under the name of a sweep around it, and then runs its own `vectors` loop, can give the loop's readings the number of the value that it set. A reading taken in a pytest fixture, before or after the test, is saved in a step of its own and has no stable number yet.
 
@@ -111,9 +113,9 @@ Make sweep values numbers, text, true or false, or lists of them. Another object
 
 Attempt, test site, instrument, channel, position, test file, unit, limits, code, date, run and station don't count. **Renaming a step, a reading or a swept input gives a new number,** and so does another value of the sweep or another pin. The numbers have no order.
 
-The formula is meant to stay the same in later versions, and a change would be in the [upgrade guide](../deployment/upgrades.md). It is the first 32 bits, big-endian and unsigned, of the SHA-256 of the [canonical JSON](https://www.rfc-editor.org/rfc/rfc8785) of `[step path, reading, pin, {sweep name: value}]`, with `null` for no pin. For example, `["rail","v_rail",null,{"vin":5}]` gives 3477078289.
+The formula is meant to stay the same in later versions, and a change would be in the [upgrade guide](../deployment/upgrades.md). It is the first 32 bits, big-endian and unsigned, of the SHA-256 of the [canonical JSON](https://www.rfc-editor.org/rfc/rfc8785) of `[step path, reading, pin, {name: value}]`, the names and values those of the sweep, of a pytest fixture's `params` and of `pytest_generate_tests`, with `null` for no pin. For example, `["rail","v_rail",null,{"vin":5}]` gives 3477078289.
 
-When two different readings get the same number, the export warns and names both. It writes the file and moves no number. A sweep value that is NaN or infinite has no canonical JSON, so the export stops with an error: export the run as CSV. A reading that a test takes before or after its own loop over a sweep has no value of that sweep: its number doesn't count it. When a run holds no value of any other swept input for a reading, as for a reading in a harness's vector inside a swept test, the export warns and the number doesn't count that input.
+When two different readings get the same number, the export warns and names both. It writes the file and moves no number. A value of the sweep, of a pytest fixture's `params` or of `pytest_generate_tests` that is NaN or infinite has no canonical JSON, so the export stops with an error: export the run as CSV. A reading that a test takes before or after its own loop over a sweep has no value of that sweep: its number doesn't count it. When a run holds no value of any other swept input for a reading, as for a reading in a harness's vector inside a swept test, the export warns and the number doesn't count that input.
 
 ### Report fields
 

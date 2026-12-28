@@ -6,7 +6,8 @@ Record sequence: FAR → MIR → PIR → PTR* → PRR → MRR.
 STDF V4 is inherently flat: one PIR/PRR pair per part insertion, PTR
 records for each parametric result. There is no step hierarchy concept
 in the spec — the step path is encoded in TEST_TXT as ``path/measurement``,
-followed by the values of the step's sweeps.
+followed by the values of the step's sweeps, and of its fixtures' ``params`` and
+``pytest_generate_tests``.
 InstrumentConnected events are not captured because STDF has no
 equipment identity records beyond the MIR NODE_NAM field.
 """
@@ -24,6 +25,7 @@ from Semi_ATE.STDF import FAR, MIR, MRR, PIR, PRR, PTR  # pyright: ignore[report
 from Semi_ATE.STDF.STDR import STDFError  # pyright: ignore[reportMissingImports]
 
 from testerkit.data._atomic import atomic_output
+from testerkit.data._json_safe import value_key
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import (
     MeasurementRecorded,
@@ -187,6 +189,9 @@ class StdfSubscriber(EventSubscriber):
         # A step is its path and its position: two tests of one name share the path.
         # The plan's sweep names of a step: those around it, and its own.
         self._sweep_names: dict[tuple[str, int], tuple[list[str], list[str]]] = {}
+        # The plan's params of a step: by name, the keys of the simple values.
+        self._params: dict[tuple[str, int], dict[str, set[str]]] = {}
+        self._warned_params: set[tuple[str, int, str]] = set()
         # The rows of the sweeps around a step, one for each pass.
         self._outer_rows: dict[tuple[str, int], list[dict[str, Any]]] = {}
         # The values as they were set, before the test ran: by (step, pass) for the
@@ -197,6 +202,9 @@ class StdfSubscriber(EventSubscriber):
         # for the step itself, and is known by the vectors that start inside it.
         self._open_vectors: dict[tuple[str, int, int | None], list[tuple[Any, ...]]] = {}
         self._around_loop: set[tuple[Any, ...]] = set()
+        # For a vector inside a loop, the values of the vector around it: those from before
+        # the test ran, which the loop's own can have replaced.
+        self._before_loop: dict[tuple[Any, ...], dict[str, Any]] = {}
         self._written = False
 
     def open(self) -> None:
@@ -221,6 +229,8 @@ class StdfSubscriber(EventSubscriber):
             self._vector_inputs[vector] = event.inputs
             opened = self._open_vectors.setdefault(vector[:3], [])
             self._around_loop.update(opened)
+            if opened:
+                self._before_loop[vector] = self._vector_inputs[opened[0]]
             opened.append(vector)
         elif isinstance(event, VectorEnded):
             step = (event.step_path, event.step_index, event.vector_outer_index)
@@ -249,18 +259,27 @@ class StdfSubscriber(EventSubscriber):
             step = str(item.get("step_path")), index
             outer, own = ([str(n) for layer in ls for n in layer] for ls in (around, within))
             self._sweep_names[step] = (outer, own)
+            params = item.get("params")  # a run saved by an earlier version has none
+            if isinstance(params, dict):
+                self._params[step] = {
+                    name: {value_key(value) for value in values}
+                    for name, values in params.items()
+                    if isinstance(values, list)
+                }
             try:
                 self._outer_rows[step] = sweep_layer_rows(around)
             except (ValueError, TypeError, KeyError, StopIteration):
                 pass  # sweeps that don't expand: a missing value warns at its reading
 
-    def _sweep_values(self, m: MeasurementRecorded) -> dict[str, Any]:
-        """The values that the sweeps had set for a reading, outermost sweep first.
+    def _counted_values(self, m: MeasurementRecorded) -> dict[str, Any]:
+        """The values that count in a reading's test number: those of the sweeps around
+        its step, then its params, then those of its own sweeps.
 
-        Only names that the plan sweeps count, with the values from before the test ran:
-        those of the vector and the step, and for a sweep around the step that neither
-        holds, those of the plan. A reading's own ``inputs`` are never read: they hold
-        what the test configured, under a swept name too.
+        Only names that the plan sweeps or has as params count, with the values from before
+        the test ran: those of the vector and the step, and for a sweep around the step that
+        neither holds, those of the plan. A reading's own ``inputs`` are never read: they
+        hold what the test configured, under a swept name too. A param's value counts when
+        the plan holds it: any other value is left out with a warning.
         """
         step = (m.step_path, m.step_index)
         planned = step in self._sweep_names
@@ -277,10 +296,12 @@ class StdfSubscriber(EventSubscriber):
         around_step = self._step_inputs.get((*step, m.vector_outer_index), {})
         values = around_step
         outside = m.vector_index is None  # a reading of the step itself
+        before = values
         if m.vector_index is not None:
             key = (*step, m.vector_outer_index, m.vector_index, m.retry)
             outside = key in self._around_loop
             values = self._vector_inputs.get(key, around_step)
+            before = self._before_loop.get(key, values)
         # A test can configure an outer name before its own loop: take the value from the step.
         values = values | {n: around_step[n] for n in outer if n in around_step and n not in own}
         # The plan's row for this pass, only when it agrees with what the step holds.
@@ -289,36 +310,53 @@ class StdfSubscriber(EventSubscriber):
         row = rows[index] if index is not None and 0 <= index < len(rows) else {}
         if any(row[n] != around_step[n] for n in row.keys() & around_step.keys()):
             row = {}
-        sweeps: dict[str, Any] = {}
-        for name in [*outer, *own]:
-            if name in values:
-                sweeps[name] = values[name]
+        params = self._params.get(step, {})
+        counted: dict[str, Any] = {}
+        for name in [*outer, *params, *own]:
+            if name in params:
+                if name not in before:
+                    self._warn_no_value(m, f"input {name}")
+                elif value_key(before[name]) in params[name]:
+                    counted[name] = before[name]
+                elif (*step, name) not in self._warned_params:
+                    self._warned_params.add((*step, name))
+                    warnings.warn(
+                        f"{m.step_path}/{m.measurement_name}: the value of {name} isn't a "
+                        "number, text, true or false, so the STDF test number doesn't count "
+                        f"it; readings that differ only in {name} share one number",
+                        stacklevel=2,
+                    )
+            elif name in values:
+                counted[name] = values[name]
             elif outside and name in own:
                 continue  # its own sweep had set nothing yet, or no longer
             elif name in outer and name in row:
-                sweeps[name] = row[name]
+                counted[name] = row[name]
             elif planned:
-                warnings.warn(
-                    f"{m.step_path}/{m.measurement_name}: the run holds no value of the swept "
-                    f"input {name}, so the STDF test number doesn't count it",
-                    stacklevel=2,
-                )
-        return sweeps
+                self._warn_no_value(m, f"swept input {name}")
+        return counted
+
+    def _warn_no_value(self, m: MeasurementRecorded, what: str) -> None:
+        warnings.warn(
+            f"{m.step_path}/{m.measurement_name}: the run holds no value of the {what}, "
+            "so the STDF test number doesn't count it",
+            stacklevel=3,
+        )
 
     def _ptr_records(self, site_num: int) -> list[bytes]:
         records: list[bytes] = []
         named: dict[int, tuple[tuple[Any, ...], str]] = {}
         for m in self._measurements:
-            sweeps = self._sweep_values(m)
+            values = self._counted_values(m)
             text = " ".join(
-                [f"{m.step_path}/{m.measurement_name}", *(f"{k}={v}" for k, v in sweeps.items())]
+                [f"{m.step_path}/{m.measurement_name}", *(f"{k}={v}" for k, v in values.items())]
             )
             pin = m.uut_pin or None
             try:
-                number = stdf_test_number(m.step_path, m.measurement_name, pin, sweeps)
+                number = stdf_test_number(m.step_path, m.measurement_name, pin, values)
             except ValueError as exc:
                 raise ValueError(f"no test number for {text}: {exc}; export as csv") from exc
-            identity = (m.step_path, m.measurement_name, pin, sweeps)
+            identity = (m.step_path, m.measurement_name, pin, values)
             label = text if pin is None else f"{text} at pin {pin}"
             first, first_label = named.setdefault(number, (identity, label))
             if first != identity:
