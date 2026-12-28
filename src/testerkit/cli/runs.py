@@ -62,8 +62,8 @@ def _whole_run_id(run_id: str, data_dir: str) -> str:
     return run.run_id if run is not None and run.run_id else run_id
 
 
-def _find_parquet_for_run(run_id: str, data_dir: str) -> tuple[str, Path] | None:
-    """The whole run ID and measurement parquet path of a run, via the daemon's index.
+def _find_run_with_file(run_id: str, data_dir: str) -> RunRow | None:
+    """The run that has a measurement parquet file, via the daemon's index.
 
     Goes through ``RunsQuery`` rather than ``ParquetBackend.find_run_file``
     so step-only runs (no measurement parquet on disk) resolve to
@@ -74,9 +74,7 @@ def _find_parquet_for_run(run_id: str, data_dir: str) -> tuple[str, Path] | None
 
     with RunsQuery(_data_dir=data_dir) as q:
         row = _run_named(q, run_id)
-    if row is None or not row.file_path:
-        return None
-    return str(row.run_id), Path(row.file_path)
+    return row if row is not None and row.file_path else None
 
 
 # The options of ``testerkit runs`` that filter on a run column.
@@ -466,12 +464,11 @@ def show(
             saved_packages,
         )
 
-        found = _find_parquet_for_run(run_id, data_dir)
-        if found:
-            full_run_id, pq_path = found
-            snapshot = environment_from_parquet(pq_path)
+        found = _find_run_with_file(run_id, data_dir)
+        if found and found.file_path:
+            snapshot = environment_from_parquet(Path(found.file_path))
             if snapshot:
-                packages = saved_packages(data_dir, full_run_id)
+                packages = saved_packages(data_dir, found)
                 click.echo(f"\n{format_environment_table(snapshot, packages)}")
             else:
                 click.echo("\nNo environment data captured for this run.")
@@ -630,18 +627,17 @@ def sbom(run_id: str, data_dir: str | None, output: str | None):
 
     data_dir = _get_data_dir(data_dir)
 
-    found = _find_parquet_for_run(run_id, data_dir)
-    if not found:
+    found = _find_run_with_file(run_id, data_dir)
+    if not found or not found.file_path:
         click.echo(f"Run {run_id} not found.", err=True)
         raise SystemExit(1)
-    full_run_id, pq_path = found
 
-    snapshot = environment_from_parquet(pq_path)
+    snapshot = environment_from_parquet(Path(found.file_path))
     if not snapshot:
         click.echo("No environment data captured for this run.", err=True)
         raise SystemExit(1)
 
-    packages = saved_packages(data_dir, full_run_id)
+    packages = saved_packages(data_dir, found)
     if packages is None:
         click.echo(NO_PACKAGE_LIST, err=True)
         raise SystemExit(1)

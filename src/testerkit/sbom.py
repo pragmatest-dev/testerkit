@@ -20,9 +20,12 @@ Upstream tracking: https://github.com/CycloneDX/cyclonedx-python-lib
 from __future__ import annotations
 
 import re
+from datetime import UTC, timedelta
+from itertools import count
 from pathlib import Path
 
-from testerkit.data.files import catalog_manager, run_file_store
+from testerkit.analysis.runs_query import RunRow
+from testerkit.data.files import run_file_store
 from testerkit.environment import EnvironmentSnapshot, Package, PackageList
 from testerkit.execution.run_config import PACKAGES_NAME
 
@@ -48,18 +51,28 @@ def environment_from_parquet(parquet_path: Path) -> EnvironmentSnapshot | None:
     return EnvironmentSnapshot.model_validate_json(raw)
 
 
-def saved_packages(data_dir: Path | str, run_id: str) -> list[Package] | None:
-    """The packages saved with a run, or ``None`` when the run saved none."""
-    files_dir = Path(data_dir) / "files"
-    if not files_dir.is_dir():
+def saved_packages(data_dir: Path | str, run: RunRow) -> list[Package] | None:
+    """The packages saved with *run*, or ``None`` when it saved none.
+
+    Read by address from the run's file store, which may be a configured files backend:
+    ``file://{date}/{session_id}/packages.json``, numbered ``packages_2.json`` and on when
+    several runs of one session saved theirs.
+    """
+    if not run.session_id or run.started_at is None:
         return None
-    rows = catalog_manager.list_artifacts(files_dir, run_id=run_id, kind=PACKAGES_NAME, limit=1)
-    if not rows:
-        return None
-    raw = run_file_store(data_dir).read(rows[0]["uri"])
-    if raw is None:
-        return None
-    return PackageList.model_validate_json(raw).packages
+    store = run_file_store(data_dir)
+    started = run.started_at.astimezone(UTC).date()
+    # The file is written just after the run starts, so it can carry the next day's date.
+    for date in (started, started + timedelta(days=1)):
+        for number in count(1):
+            suffix = f"_{number}" if number > 1 else ""
+            uri = f"file://{date.isoformat()}/{run.session_id}/{PACKAGES_NAME}{suffix}.json"
+            meta = store.read_attributes(uri)
+            if meta is None:
+                break
+            if meta.run_id == run.run_id and (raw := store.read(uri)) is not None:
+                return PackageList.model_validate_json(raw).packages
+    return None
 
 
 def generate_cyclonedx(snapshot: EnvironmentSnapshot, packages: list[Package]) -> str:

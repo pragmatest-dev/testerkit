@@ -1,6 +1,7 @@
 """The packages of a run are saved with it, in the run's own data folder (#139).
 
-No daemon: the files catalog query runs in this process, over the same sidecars.
+No daemon: the run row is made here, and the files catalog query of the listing test runs
+in this process, over the same sidecars.
 """
 
 from __future__ import annotations
@@ -20,8 +21,10 @@ from click.testing import CliRunner
 
 import testerkit.pytest_plugin as plugin
 from testerkit.analysis import steps_query
+from testerkit.analysis.runs_query import RunRow
 from testerkit.cli import main
 from testerkit.cli import runs as runs_cli
+from testerkit.data import files
 from testerkit.data.backends import parquet
 from testerkit.data.files import catalog, catalog_manager
 from testerkit.environment import EnvironmentSnapshot
@@ -48,7 +51,7 @@ def _install(monkeypatch: pytest.MonkeyPatch, **packages: str) -> None:
     monkeypatch.setattr(importlib.metadata, "distributions", lambda: found)
 
 
-def _saved_run(data: Path, monkeypatch: pytest.MonkeyPatch, run_id: UUID) -> None:
+def _saved_run(data: Path, monkeypatch: pytest.MonkeyPatch, run_id: UUID, session_id: UUID) -> None:
     """The parts of a saved run that ``sbom`` and ``show`` read."""
     snapshot = EnvironmentSnapshot(
         python_version="3.13.0",
@@ -63,9 +66,13 @@ def _saved_run(data: Path, monkeypatch: pytest.MonkeyPatch, run_id: UUID) -> Non
         {b"environment_json": snapshot.model_dump_json().encode()}
     )
     pq.write_table(table, data / "run.parquet")
-    monkeypatch.setattr(
-        runs_cli, "_find_parquet_for_run", lambda *_: (str(run_id), data / "run.parquet")
+    row = RunRow(
+        run_id=str(run_id),
+        session_id=str(session_id),
+        started_at=datetime.now(UTC),
+        file_path=str(data / "run.parquet"),
     )
+    monkeypatch.setattr(runs_cli, "_find_run_with_file", lambda *_: row)
     monkeypatch.setattr(runs_cli, "_whole_run_id", lambda given, _: given)
     now = datetime.now(UTC)
     run = SimpleNamespace(
@@ -107,10 +114,10 @@ def _cli(data: Path, *args: str):
 def test_sbom_and_show_list_what_the_run_used(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    run_id = uuid4()
-    _saved_run(tmp_path, monkeypatch, run_id)
+    run_id, session_id = uuid4(), uuid4()
+    _saved_run(tmp_path, monkeypatch, run_id, session_id)
     _install(monkeypatch, alpha="1.0", gone="3.0")
-    write_package_list(run_id=run_id, session_id=uuid4(), data_dir=tmp_path)
+    write_package_list(run_id=run_id, session_id=session_id, data_dir=tmp_path)
     _install(monkeypatch, alpha="2.0", added="1.0")
 
     sbom = _cli(tmp_path, "sbom", str(run_id))
@@ -129,7 +136,7 @@ def test_a_run_without_a_package_list_says_so_and_lists_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run_id = uuid4()
-    _saved_run(tmp_path, monkeypatch, run_id)
+    _saved_run(tmp_path, monkeypatch, run_id, uuid4())
     output = tmp_path / "sbom.json"
 
     sbom = _cli(tmp_path, "sbom", str(run_id), "-o", str(output))
@@ -142,6 +149,37 @@ def test_a_run_without_a_package_list_says_so_and_lists_nothing(
     assert "Python:    3.13.0" in shown.output
     assert "No package list was saved with this run." in shown.output
     assert "alpha" not in shown.output
+
+
+def test_sbom_finds_the_list_in_a_configured_files_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second run of one session, its list in ``files.backend`` and not in the data folder."""
+    backend = tmp_path / "elsewhere"
+    backend.mkdir()
+    (tmp_path / "testerkit.yaml").write_text(
+        f"name: test\ndata_dir: data\nfiles:\n  backend: {backend.as_uri()}\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("TESTERKIT_FILES_BACKEND", raising=False)
+    files._reset_for_tests()
+    data = tmp_path / "data"
+    run_id, session_id = uuid4(), uuid4()
+    _saved_run(data, monkeypatch, run_id, session_id)
+    _install(monkeypatch, alpha="1.0")
+    write_package_list(run_id=uuid4(), session_id=session_id, data_dir=data)
+    _install(monkeypatch, alpha="1.5")
+    write_package_list(run_id=run_id, session_id=session_id, data_dir=data)
+
+    sbom = _cli(data, "sbom", str(run_id))
+
+    assert not list(data.rglob("packages*.json"))
+    assert sorted(p.name for p in backend.rglob("packages*.json") if ".meta" not in p.name) == [
+        "packages.json",
+        "packages_2.json",
+    ]
+    assert sbom.exit_code == 0, sbom.output
+    assert [c["version"] for c in json.loads(sbom.output)["components"]] == ["1.5"]
 
 
 def test_a_run_writes_its_files_into_its_data_dir(

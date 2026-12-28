@@ -136,15 +136,14 @@ def list_artifacts(
     uri: str | None = None,
     session_id: str | None = None,
     run_id: str | None = None,
-    kind: str | None = None,
     limit: int = 50,
 ) -> list[dict[str, Any]]:
     """Return catalog rows newest-first, optionally filtered.
 
     ``uri`` returns the single matching artifact; ``session_id`` /
-    ``run_id`` filter the listing, ``kind`` by the ``kind`` attribute. SQL is built here,
-    inside the files store, so callers (HTTP API, MCP tool) never touch the catalog table
-    directly.
+    ``run_id`` filter the listing. SQL is built here, inside the files
+    store, so callers (HTTP API, MCP tool) never touch the catalog
+    table directly.
     """
     clauses = []
     if uri:
@@ -153,8 +152,6 @@ def list_artifacts(
         clauses.append(f"session_id = '{_sql_str(session_id)}'")
     if run_id:
         clauses.append(f"run_id = '{_sql_str(run_id)}'")
-    if kind:
-        clauses.append(f"json_extract_string(attributes, '$.kind') = '{_sql_str(kind)}'")
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     return query_catalog(
         files_dir,
