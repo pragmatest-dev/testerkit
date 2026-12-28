@@ -11,7 +11,7 @@ import pytest
 from click.testing import CliRunner
 
 import testerkit
-from testerkit.cli.validate import validate
+from testerkit.cli.validate import validate, validate_project
 from testerkit.models.names_and_units import find_project_root
 
 _SHIPPED = Path(testerkit.__file__).parent / "instruments" / "generic_dmm.yaml"
@@ -627,3 +627,17 @@ def test_a_testerkit_yaml_in_a_kind_folder_is_no_project_folder(tmp_path):
 
     assert find_project_root(tmp_path / "stations") == tmp_path
     assert find_project_root(tmp_path / "tools") == tmp_path / "tools"
+
+
+def test_a_station_asset_that_leaves_out_an_address_fails_validate(tmp_path: Path) -> None:
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "stations/bench.yaml", "instruments:\n  dmm: {type: dmm, resource_name: A}\n")
+    _write(tmp_path, "assets/two.yaml", "station: bench\nserial_number: '2'\n")
+
+    _write(tmp_path, "assets/zz.yaml", "bogus: 3\n")  # another broken file hides nothing
+
+    report = validate_project(tmp_path, find_driver=lambda _: None)
+
+    failed = {f.file: f.errors for f in report.files if f.status != "OK"}
+    assert set(failed) == {"assets/two.yaml", "assets/zz.yaml"}
+    assert "no address for `dmm`" in failed["assets/two.yaml"][0]

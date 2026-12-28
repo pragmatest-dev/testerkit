@@ -36,6 +36,12 @@ run. The project's `default_sequence` then gives way; an explicit `--sequence` i
 selects one; otherwise the run goes on without, with a tip. *Why:* "the only one there is" is a safe
 guess for hardware, never for instructions.
 
+**Y333 – `on_fail`, `on_error` and `timeout_seconds` at the top of a profile need a sequence.** A run that uses
+the profile and has none stops before the first test and names the setting. With a sequence from anywhere,
+such as `--sequence`, they apply. *Why:* they did nothing, without a message, and whoever writes
+`on_fail: stop` relies on nothing running after a failure. pytest has its own `-x` for plain tests. Refusing
+can be changed later without breaking a file. *Completes Y201 and Y320. Not built yet: #113.*
+
 **Y97 – `--no-test-profile` and `--no-sequence` switch the project's defaults off** for one run.
 
 **Y156 – The profile translates instrument roles** (`roles:`) when a sequence and a station use

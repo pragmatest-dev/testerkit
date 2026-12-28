@@ -19,7 +19,7 @@ Claims:
 - "a failed reading is a result", "the state of the bench is unknown": docs/_internal/decisions/sequences.md, Y193 (its recorded reason)
 - the outcomes and their order: src/testerkit/data/models.py, Outcome, _OUTCOME_SEVERITY, escalate_outcome
 - what makes a step passed, failed or done: src/testerkit/pytest_plugin/hooks.py, _stamp_step_from_call_outcome, mark_step_judgment_intent, pytest_assertion_pass
-- measure doesn't check its low or high limit, the reading done, the step passed: the same functions; src/testerkit/execution/run_scope.py, mark_judged; the run below
+- measure doesn't check its low or high limit, the reading and the step done: the same functions; src/testerkit/execution/run_scope.py, mark_judged; the run below
 - verify and measure are fixtures from TesterKit: src/testerkit/pytest_plugin/__init__.py, verify, measure
 - "An error other than a missed check", pytest.fail() is errored: src/testerkit/pytest_plugin/hooks.py, _stamp_step_from_exception (pytest.fail() doesn't raise an AssertionError; not run)
 - when a run is terminated: src/testerkit/pytest_plugin/hooks.py, _stamp_step_from_exception, _record_interrupt; src/testerkit/pytest_plugin/sequence_cleanup.py, request_stop; src/testerkit/pytest_plugin/run_instruments.py, connect_role
@@ -41,7 +41,7 @@ Runs (copies of examples/02-verify and 04-sequence, each with its own data folde
 - only test_input_voltage and the skipped test: run done
 - -k input_voltage: run done, the tests left out never_ran
 - a retried test that fails, then passes: both attempts shown, run passed with other steps never_ran
-- measure with a limit, value outside: reading done, step passed
+- measure with a limit, value inside and outside: reading done, step done, run done; with a verify or an assert beside it the step is passed (dev at 451b20fd)
 - xfail on a missed limit: reading failed, step passed, run passed
 - verify with None: reading and step errored
 - a fixture that raises after its test passed: step errored

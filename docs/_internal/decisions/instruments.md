@@ -55,7 +55,7 @@ another station file. A design with no addresses that others build on cannot be 
 `resource_name` in the station file, the run stops before the first test, and `validate` reports it. An
 entry that is the same on both benches, such as an alias, is written in both. An asset for the station
 file's own bench (same `hostname`) need not repeat it. *Why:* the test controlled the other bench's supply,
-without a message. A warning would come after it. *Not built yet: #254.*
+without a message. A warning would come after it.
 
 **Y62, Y189 – Facts about one bench live in the project's files,** never in a file for the whole
 machine. The station is found by hostname; `--station` overrides.

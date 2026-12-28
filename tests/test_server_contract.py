@@ -119,6 +119,7 @@ _SERVER_IMPORTED_SYMBOLS: dict[str, tuple[str, ...]] = {
         "steps_projection_select",
         "vectors_projection_select",
     ),
+    "testerkit.data.models": ("Outcome", "saved_run_outcome"),
     "testerkit.data.read_models": (
         "MEASUREMENTS_SLIM_COLUMNS",
         "RunDetail",

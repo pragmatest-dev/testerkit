@@ -189,7 +189,7 @@ def test_a_further_bench_writes_an_asset_record_and_never_the_shared_station_fil
     shared = (project / "stations" / "bench_01.yaml").read_text()
 
     _on_host(monkeypatch, "pc-two")
-    scan.found = {"FAKE::9": _PSU, "FAKE::8": _DMM}
+    scan.found = {"FAKE::9": _PSU, "FAKE::2": _DMM}  # dmm: the same address as on pc-one
     # station; the serial of this copy; psu and dmm match their roles by definition (no
     # question); two calibration prompts (blank); confirm.
     result = _setup("bench_01\n02\n\n\ny\n")
@@ -202,12 +202,38 @@ def test_a_further_bench_writes_an_asset_record_and_never_the_shared_station_fil
     assert asset.serial_number == "02"
     roles = asset.instruments  # type: ignore[union-attr]
     assert roles["psu"].resource_name == "FAKE::9"
-    assert roles["dmm"].resource_name == "FAKE::8"
+    assert roles["dmm"].resource_name == "FAKE::2"
     assert CliRunner().invoke(main, ["validate"]).exit_code == 0
 
     # run again on the same machine: the copy matches the scan, nothing to write
     again = _setup("bench_01\n\n\n")
     assert "No changes" in again.output
+
+
+def test_a_further_bench_is_told_which_role_the_scan_missed(
+    project: Path, scan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _on_host(monkeypatch, "pc-one")
+    _setup(_FIRST_RUN)
+    _on_host(monkeypatch, "pc-two")
+    scan.found = {"FAKE::9": _PSU}
+
+    first, again = _setup("bench_01\n02\n\ny\n"), _setup("bench_01\n\n")
+
+    assert "Written" in first.output and "no address for `dmm`" in first.output
+    assert "No changes" in again.output and "no address for `dmm`" in again.output
+
+
+def test_the_first_bench_with_an_asset_need_not_repeat_its_addresses(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _on_host(monkeypatch, "pc-one")
+    _setup(_FIRST_RUN)
+    (project / "assets" / "one.yaml").write_text(
+        "station: bench_01\nserial_number: '01'\nhostname: pc-one\n"
+    )
+
+    assert "No changes" in _setup("bench_01\n\n\n").output
 
 
 def test_a_further_bench_cannot_reuse_another_copys_serial(
