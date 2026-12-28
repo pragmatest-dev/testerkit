@@ -15,6 +15,7 @@ from typing import Any
 
 from nicegui import ui
 
+from testerkit.api.runner import served_project_root
 from testerkit.config_errors import ConfigError
 from testerkit.editing import EditorProblem, Workspace
 from testerkit.models.enums import MeasurementFunction
@@ -919,10 +920,10 @@ def new_fixture(workspace: Workspace, root: Path) -> None:
 
 
 def open_new_fixture() -> None:
-    new_fixture(session.workspace(Path.cwd()), Path.cwd())
+    new_fixture(session.workspace(served_project_root()), served_project_root())
 
 
 @ui.page("/fixtures/{fixture_id}/edit")
 async def fixture_editor_page(fixture_id: str, tab: str = "", select: str = "", new: str = ""):
-    page = FixtureEditorPage(fixture_id, Path.cwd(), tab, select)
+    page = FixtureEditorPage(fixture_id, served_project_root(), tab, select)
     await open_page(page, created=bool(new))

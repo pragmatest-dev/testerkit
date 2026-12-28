@@ -19,7 +19,8 @@ above. Settings, definitions, names, the data folder, `connect()` and the proces
 it. When the folder it was started in and pytest's root folder belong to different projects, the run stops
 and names both. Commands find the project the same way. Without a `testerkit.yaml` nothing changes. *Why:*
 a run started in `tests/` ignored the project's limits and mocks and opened the real instruments. *Not
-built yet: #100.*
+built yet: the setup commands that create files (`init`, `new-test`, `setup`) still use the current folder,
+#261.*
 
 **Y238 – A run ends when whatever started it is gone,** and its cleanup runs. It never goes on in the
 background. Closing a browser tab changes nothing, because `testerkit serve` started the run.

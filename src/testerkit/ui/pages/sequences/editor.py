@@ -13,6 +13,7 @@ from typing import Any
 
 from nicegui import ui
 
+from testerkit.api.runner import served_project_root
 from testerkit.editing import CheckResult, EditorProblem
 from testerkit.execution.sequence import StepVectors, StepWarning
 from testerkit.schema_export import FileType
@@ -1308,7 +1309,7 @@ def _shape(row: data.Row) -> tuple[Any, ...]:
 
 def open_new_sequence() -> None:
     """A new, unsaved sequence, opened in the editor."""
-    root = Path.cwd()
+    root = served_project_root()
     page = SequenceEditorPage("", root, "", "")
     page.ws = session.workspace(root)
     page.new_file()
@@ -1316,7 +1317,7 @@ def open_new_sequence() -> None:
 
 def open_new_profile(sequence_id: str) -> None:
     """A new, unsaved profile of the sequence, opened on its tab of the sequence's page."""
-    root = Path.cwd()
+    root = served_project_root()
     page = SequenceEditorPage(sequence_id, root, "", "")
     name = profile_edit.new_profile(session.workspace(root), sequence_id)
     session.mark_unsaved(True)
@@ -1327,5 +1328,5 @@ def open_new_profile(sequence_id: str) -> None:
 async def sequence_editor_page(
     sequence_id: str, tab: str = "", select: str = "", new: str = "", profile: str = ""
 ):
-    page = SequenceEditorPage(sequence_id, Path.cwd(), tab, select, profile)
+    page = SequenceEditorPage(sequence_id, served_project_root(), tab, select, profile)
     await open_page(page, created=bool(new))

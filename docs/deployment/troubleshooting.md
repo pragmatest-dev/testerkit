@@ -38,7 +38,7 @@ The driver method returned nothing. Check that it has a `return`. For a mock, ad
 pytest has one word for all of them. `errored` means something broke, and `terminated` that the run was stopped. [Outcomes](../runs/outcomes.md) explains each.
 
 **The run used mock instruments, or real ones, against your intention**
-Start `pytest` in the project folder. In `tests/`, `mock_instruments: true` is ignored. [Mocks](../stations/mocks.md#whole-bench) lists the settings in their order.
+[Mocks](../stations/mocks.md#whole-bench) lists the settings that turn them on, in their order.
 
 **The run used another bench's station**
 Read the `station:` line at the start of the run, which gives the reason. Then [give the bench its computer's name](station-pc.md#station-check).

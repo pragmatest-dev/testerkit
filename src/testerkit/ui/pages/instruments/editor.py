@@ -12,6 +12,7 @@ from typing import Any
 
 from nicegui import ui
 
+from testerkit.api.runner import served_project_root
 from testerkit.editing import EditorProblem, Workspace
 from testerkit.models.enums import (
     ConnectorType,
@@ -605,5 +606,5 @@ def new_instrument(workspace: Workspace, root: Path) -> None:
 async def instrument_editor_page(
     instrument_id: str, tab: str = "", select: str = "", new: str = ""
 ):
-    page = InstrumentEditorPage(instrument_id, Path.cwd(), tab, select)
+    page = InstrumentEditorPage(instrument_id, served_project_root(), tab, select)
     await open_page(page, created=bool(new))
