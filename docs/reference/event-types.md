@@ -45,7 +45,7 @@ Emitted by a materializer after a run's state has been written to a durable, que
 |---|---|---|---|
 | <a id="destination"></a>`destination` | str | required | Where the run's file is; empty when none was written. |
 | <a id="materialized_at"></a>`materialized_at` | datetime | set by TesterKit | When the run's file was written, in UTC. |
-| <a id="materializer"></a>`materializer` | str | required | Format of the run's file, `parquet`, or why no file was written. |
+| <a id="materializer"></a>`materializer` | str | required | Format of the run's file, `parquet`, or why the run is not in the lists: `empty`, `unsaved` (no file could be written) or `refused` (the file could not be added). |
 
 ### `run.started`
 

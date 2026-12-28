@@ -14,6 +14,8 @@ daemons, so no daemon-budget concern.
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -447,3 +449,47 @@ def test_write_atomic_no_partial_on_serializer_failure(store: FileStore, monkeyp
             if not p.name.endswith(".meta.json") and ".part-" not in p.name
         ]
         assert finals == [], f"partial artifact landed: {finals}"
+
+
+_WRITE_ONE = """
+import sys
+from testerkit.data.files import FileStore
+store = FileStore()
+print("up", flush=True)
+sys.stdin.readline()
+for _ in range(20):
+    print(store.write("packages", sys.argv[2].encode(), session_id=sys.argv[1]), flush=True)
+"""
+
+
+def test_sites_that_save_the_same_name_at_once_keep_every_file(store: FileStore) -> None:
+    sid = _session_id()
+    sites = [
+        subprocess.Popen(
+            [sys.executable, "-c", _WRITE_ONE, sid, f"site {n}"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for n in range(3)
+    ]
+    for site in sites:
+        assert site.stdout is not None and site.stdout.readline() == "up\n"
+    for site in sites:
+        assert site.stdin is not None
+        site.stdin.write("go\n")
+        site.stdin.flush()
+    written = {n: site.communicate(timeout=60)[0].split() for n, site in enumerate(sites)}
+    uris = [uri for own in written.values() for uri in own]
+    assert len(uris) == len(set(uris)) == 60
+    for n, own in written.items():
+        assert {store.read(uri) for uri in own} == {f"site {n}".encode()}
+    folder = f"{datetime.now(UTC).date().isoformat()}/{sid}"
+    names = [f"packages{end}.bin" for end in ["", *(f"_{n}" for n in range(2, 61))]]
+    assert not [name for name in names if store._claim_file(f"{folder}/{name}").exists()]
+
+
+def test_the_claim_of_a_killed_process_only_skips_its_name(store: FileStore) -> None:
+    sid = _session_id()
+    store._claim_key(sid, "shot", ".bin")  # never released
+    assert store.write("shot", b"x", session_id=sid).endswith("/shot_2.bin")

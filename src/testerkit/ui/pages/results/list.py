@@ -210,20 +210,17 @@ def _old_data_banner_lines(refused: RefusedRunFiles, where: str) -> list[str]:
 
 
 def _empty_state_copy(notice: list[str]) -> tuple[str, str]:
-    """Title and reason for the empty list; names the old-data cause when there is one."""
+    """Title and reason for the empty list; names the refused runs when there are any."""
     if not notice:
         return "No test results found.", "Launch a test to populate this list."
-    return (
-        "No runs in the current data format.",
-        " ".join(notice) + " Launch a test to write a run in the current format.",
-    )
+    return "No runs to show.", " ".join(notice) + " Launch a test to write a new run."
 
 
 def _refused_rows(refused: list[RefusedRun]) -> list[dict[str, Any]]:
     """Table rows for the refused runs: who, when, and why. No file or data-directory path."""
     return [
         {
-            "key": f"{r.file}",
+            "key": r.file or f"{r.run_id}",
             "serial": r.uut_serial_number or "",
             "project": r.project_name or "",
             "station": r.station_name or "",

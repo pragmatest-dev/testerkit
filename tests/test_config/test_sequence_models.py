@@ -411,6 +411,9 @@ def _bare_check(
 class TestBareTolerance:
     """A limit that states only a tolerance is warned about where the run would refuse it."""
 
+    def test_warned_with_no_part_too(self):
+        assert _bare_check(parts=0)
+
     def test_warned_with_the_message_of_the_run(self):
         [at_check] = _bare_check()
         part = SimpleNamespace(part=PartDefinition(id="p", name="P"))
@@ -424,7 +427,6 @@ class TestBareTolerance:
     @pytest.mark.parametrize(
         "case",
         [
-            {"parts": 0},  # no part is loaded, so the run records and judges nothing
             {"step": {"characteristics": ["rail"]}},
             {"code": CodeLayers(characteristics=["rail"])},
             {"code": CodeLayers(partial=True)},

@@ -29,6 +29,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import os
 import pickle
 from collections import defaultdict
 from collections.abc import Callable, Generator, Iterator
@@ -44,7 +45,8 @@ import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 
 from testerkit.data._atomic import atomic_write_table
-from testerkit.data._catalog_keys import is_plain_file_name
+from testerkit.data._catalog_keys import file_name_part, is_plain_file_name
+from testerkit.data._index_epoch import loose_run_files, run_files
 from testerkit.data._json_numbers import loads_numbers
 from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.backends._row_helpers import (
@@ -104,16 +106,39 @@ def _run_parquet_filename(timestamp: str, run_id: str, serial: str) -> str:
     """Per-run parquet filename: ``{timestamp}_{run_id8}[_{serial}]``.
 
     The 8-char run_id sits in a fixed position right after the timestamp; the
-    optional serial trails so its absence never shifts the leading parts. The
+    optional serial trails so its absence never shifts the leading parts. Only here, in the
+    name, characters a file name cannot hold are replaced (``file_name_part``). The
     run_id prefix disambiguates two runs of the same serial that start in the
     same second — without it the second would silently overwrite the first.
     """
     parts = [timestamp]
     if run_id:
         parts.append(run_id[:8])
+    head = "_".join(parts)
     if serial:
-        parts.append(serial)
-    return "_".join(parts) + ".parquet"
+        part = file_name_part(serial, prefix=f"{head}_", suffix=".parquet")
+        if part.lower().endswith(".tmp"):  # ``.tmp.parquet`` marks a half-written file
+            part = f"{part[:-4]}_tmp"
+        head = f"{head}_{part}"
+    return f"{head}.parquet"
+
+
+def _earlier_run_file(date_dir: Path, timestamp: str, run_id: str, serial: str) -> Path | None:
+    """This run's file under the name an earlier version gave it, with the serial as it is.
+
+    Writing the run again goes there, so that it is not stored twice. Only a file that the
+    scans read, inside the runs folder, and whose own run id is this one.
+    """
+    if not run_id or not serial:
+        return None
+    old = Path(os.path.normpath(date_dir / f"{timestamp}_{run_id[:8]}_{serial}.parquet"))
+    if old not in run_files(date_dir) and old not in loose_run_files(date_dir.parent):
+        return None
+    try:
+        ids = pq.read_table(old, columns=["run_id"]).column("run_id").to_pylist()
+    except (OSError, pa.ArrowException):
+        return None
+    return old if run_id in ids else None
 
 
 def _is_stimulus_key(name: str) -> bool:
@@ -582,6 +607,9 @@ class ParquetBackend:
         filename = _run_parquet_filename(timestamp, run_id, uut_serial)
 
         parquet_path = date_dir / filename
+        if not parquet_path.exists():
+            earlier = _earlier_run_file(date_dir, timestamp, run_id, uut_serial)
+            parquet_path = earlier or parquet_path
 
         schema = _build_write_schema(rows)
         table = table_from_rows(rows, schema)
@@ -723,6 +751,15 @@ def _build_file_metadata_from_acc(acc: EventAccumulator) -> dict[bytes, bytes]:
     return _build_parquet_metadata(environment_json=s.environment_json)
 
 
+def run_file_path(
+    data_dir: Path, started_at: datetime, run_id: str, uut_serial: str | None
+) -> Path:
+    """Where the file of a run goes under *data_dir*."""
+    serial = uut_serial.strip() if uut_serial else ""
+    name = _run_parquet_filename(started_at.strftime("%Y%m%dT%H%M%SZ"), run_id, serial)
+    return Path(data_dir) / "runs" / started_at.strftime("%Y-%m-%d") / name
+
+
 def materialize_run_to_parquet(
     acc: EventAccumulator,
     output_dir: Path,
@@ -757,13 +794,31 @@ def materialize_run_to_parquet(
         return None
 
     backend = ParquetBackend(data_dir=output_dir)
-    return backend.save_from_rows(
-        rows,
-        started_at=s.occurred_at,
-        uut_serial=s.uut_serial_number,
-        run_id=str(s.run_id) if s.run_id else "",
-        file_metadata=_build_file_metadata_from_acc(acc),
-    )
+    try:
+        return backend.save_from_rows(
+            rows,
+            started_at=s.occurred_at,
+            uut_serial=s.uut_serial_number,
+            run_id=str(s.run_id) if s.run_id else "",
+            file_metadata=_build_file_metadata_from_acc(acc),
+        )
+    except Exception as exc:
+        if where := _value_that_cannot_be_written(rows):
+            exc.add_note(where)
+        raise
+
+
+def _value_that_cannot_be_written(rows: list[dict[str, Any]]) -> str | None:
+    """The step, and the input or output, of the value that no run file can hold."""
+    schema = _build_write_schema(rows)
+    for row in rows:
+        for column in ("inputs", "outputs"):
+            for entry in row.get(column) or []:
+                try:
+                    table_from_rows([{**row, column: [entry]}], schema)
+                except Exception:  # noqa: BLE001 - the one being looked for
+                    return f"step {row.get('step_path')}, {column[:-1]} '{entry['name']}'"
+    return None
 
 
 def _resolve_ref_to_path(parquet_path: Path | None, ref: str) -> Path | None:

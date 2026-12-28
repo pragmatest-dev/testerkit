@@ -18,7 +18,7 @@ import click
 
 from testerkit.cli._common import _get_data_dir, argument
 from testerkit.cli.root import main
-from testerkit.data._index_epoch import runs_scan_roots
+from testerkit.data._index_epoch import all_run_files
 from testerkit.data.data_dir import global_data_dir
 from testerkit.data.retention import is_forward_record, request_full_forward_check
 from testerkit.data.schema_dispatch import SchemaVersionRefused, dispatch, stamp_from_arrow_metadata
@@ -338,7 +338,9 @@ def _copy_into(src: Path, dst: Path) -> str:
     if dst.exists():
         return "present" if _same_file(src, dst) else "differs"
     dst.parent.mkdir(parents=True, exist_ok=True)
-    partial = dst.with_name(f".{dst.name}.partial")
+    # A name near the longest a file system takes is shortened for the temporary one.
+    stem = f".{dst.name}".encode()[: 255 - len(".partial")].decode(errors="ignore")
+    partial = dst.with_name(f"{stem}.partial")
     shutil.copy2(src, partial)
     os.replace(partial, dst)
     return "copied"
@@ -490,12 +492,7 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
         )
 
     src_runs = src_data / "runs"
-    parquets = sorted(
-        p
-        for root in runs_scan_roots(src_runs)
-        for p in root.glob("*/*.parquet")
-        if not p.name.endswith(".tmp.parquet")
-    )
+    parquets = sorted(all_run_files(src_runs))
 
     to_copy: list[tuple[Path, Path]] = []
     skipped_starter = 0
@@ -725,7 +722,7 @@ def _resolve_runs_dir(data_dir: str | None) -> Path:
 def _store_file_counts(data_dir: str | None) -> dict[str, tuple[int, str]]:
     """``{store: (count, unit)}`` of the durable files each store's index is built from."""
     root = Path(_get_data_dir(data_dir))
-    runs = [p for p in (root / "runs").rglob("*.parquet") if not p.name.endswith(".tmp.parquet")]
+    runs = all_run_files(root / "runs")
     files = [
         p
         for p in (root / "files").glob("*/**/*")
@@ -1176,7 +1173,7 @@ def _build_runs_index(runs_dir: Path, fp12: str, discard_runs: bool, schema_vers
     from testerkit.data._runs_prune import RUNS_SCAN_ACTION
     from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
 
-    disk_count = sum(1 for p in runs_dir.rglob("*.parquet") if not p.name.endswith(".tmp.parquet"))
+    disk_count = len(all_run_files(runs_dir))
     started = time.monotonic()
     client = _flight_client_for_runs(runs_dir, "testerkit data index build")
     initial_reconciled, initial_ok = _ingest_counts(client)

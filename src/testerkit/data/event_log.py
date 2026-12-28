@@ -12,7 +12,6 @@ Storage: ``results/events/{date}/{session_id}-{pid}[_{segment}].arrow``
 from __future__ import annotations
 
 import itertools
-import json
 import os
 import re
 import threading
@@ -454,7 +453,7 @@ class EventLog:
                     continue
                 try:
                     evt = read_event_json(json_col[j].as_py())
-                except (json.JSONDecodeError, TypeError):
+                except (ValueError, TypeError):
                     continue
                 if role and not event_matches_role(evt, role):
                     continue
@@ -469,7 +468,7 @@ class EventLog:
                 continue
             try:
                 evt = read_event_json(json_str)
-            except (json.JSONDecodeError, TypeError):
+            except (ValueError, TypeError):
                 continue
             if role and not event_matches_role(evt, role):
                 continue

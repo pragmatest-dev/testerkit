@@ -18,7 +18,6 @@ from testerkit.execution._state import (
     get_active_profile,
     get_current_run_scope,
     pushed_active_characteristic,
-    set_active_limits,
     set_active_part_context,
     set_active_profile,
     set_active_vector_params,
@@ -32,7 +31,6 @@ from testerkit.execution.sequence import CodeLayers, effective_step, stated_fiel
 from testerkit.execution.sidecar import (
     check_limit_names,
     resolve_limit_config,
-    unjudging_band_note,
 )
 from testerkit.execution.vectors import expand_vectors
 from testerkit.execution.verify import _perform_measure, _perform_verify
@@ -382,32 +380,7 @@ def test_the_unit_of_the_tests_characteristic_holds_at_its_own_connection(
         )
 
 
-# --- a band that names its own characteristic (Y307) ---
-
-
-def test_a_band_takes_the_missing_end_from_the_characteristic_it_names() -> None:
-    other = _char("V", nominal=5, low=4.8, high=5.2)
-    part = _part(rail=RAIL, other=other)
-    for named, low in (("rail", 3.2), ("other", 4.8)):
-        entry = {
-            "characteristic": "rail",
-            "bands": [{"when": T, "high": 6, "characteristic": named}],
-        }
-        limit = _resolve(entry, part, **T)
-        assert limit is not None and (limit.low, limit.high) == (low, 6)
-
-
-def test_with_no_part_a_band_with_one_end_gives_no_limit_and_says_why() -> None:
-    entry = {"characteristic": "rail", "bands": [{"when": T, "high": 3.5}]}
-    assert _resolve(entry, None, **T) is None
-    set_active_part_context(None)
-    set_active_limits({"v": MeasurementLimitConfig.model_validate(entry)})
-    set_active_vector_params(T)
-    try:
-        assert "no part is loaded" in unjudging_band_note("v")
-    finally:
-        set_active_limits({})
-        set_active_vector_params({})
+# --- a band that names its own characteristic ---
 
 
 def test_with_a_part_that_states_no_ends_the_band_keeps_its_own() -> None:
@@ -422,7 +395,7 @@ def test_with_a_part_that_states_no_ends_the_band_keeps_its_own() -> None:
 @pytest.mark.parametrize(
     "entry",
     [
-        {"characteristic": "ripple", "bands": [{"when": T, "high": 80}]},
+        {"bands": [{"when": T, "characteristic": "ripple", "high": 80}]},
         {"characteristic": "ripple", "low": 0, "high": 80},
         {"characteristic": "ripple", "high": 80, "comparator": "LE"},
         {"characteristic": "ripple", "nominal": 40, "tolerance_pct": 100},
@@ -487,19 +460,6 @@ def test_the_editor_writes_a_part_limit_in_the_unit_of_its_numbers() -> None:
 # --- refused when the file loads ---
 
 
-@pytest.mark.parametrize(
-    "entry",
-    [
-        {"low": 3.2, "high": 3.4, "bands": [{"when": T, "tolerance_pct": 1}]},
-        {"low": 3.2, "bands": [{"when": T, "tolerance_abs": 0.1}]},
-        {"callable": "limits.rail", "bands": [{"when": T, "tolerance_pct": 1}]},
-    ],
-)
-def test_a_tolerance_band_with_nothing_to_apply_to_is_refused(entry: dict) -> None:
-    with pytest.raises(ValueError, match="no `nominal`"):
-        MeasurementLimitConfig.model_validate(entry)
-
-
 def test_a_bare_tolerance_is_an_error_with_no_part_too() -> None:
     with pytest.raises(ConfigError, match="no `nominal`"):
         _resolve({"tolerance_pct": 1}, None)
@@ -514,7 +474,7 @@ def test_a_unit_beside_a_characteristic_and_a_percentage_is_refused() -> None:
 
 def test_a_band_unit_that_does_not_meet_the_part_is_found_before_a_run() -> None:
     cfg = MeasurementLimitConfig.model_validate(
-        {"characteristic": "rail", "bands": [{"when": T, "high": 3.5, "unit": "A"}]}
+        {"bands": [{"when": T, "characteristic": "rail", "high": 3.5, "unit": "A"}]}
     )
     with pytest.raises(ConfigError, match="do not convert"):
         check_limit_names("v", cfg, _part(rail=RAIL), T)

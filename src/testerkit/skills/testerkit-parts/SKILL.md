@@ -64,7 +64,7 @@ band with no `when:` holds everywhere. In a sequence, a
 sweep value that falls in no band stops the run before the first test; without a
 sequence, it errors the step.
 
-A band takes `low`, `high`, `nominal` and `typical`, each copied from the datasheet's column
+Each band is complete: a band with only `high` has no lower limit. A band takes `low`, `high`, `nominal` and `typical`, each copied from the datasheet's column
 of that name. `low` and `high` are the limit; one alone is a limit with one end. `nominal` judges
 only with an `accuracy` or a limit's tolerance. `typical` never judges. A band states `low` /
 `high` or `accuracy`, not both.

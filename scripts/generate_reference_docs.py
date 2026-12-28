@@ -696,7 +696,9 @@ _GROUP_NOTES: dict[str, str] = {
     "PartBand": "A `when` entry is a value, a list of values, or a mapping of range, single "
     "value or value list keys.",
     "MeasurementLimitConfig": "In a sequence or profile, `low`, `high`, `nominal` and "
-    "`characteristic` also take `{param: name}`.",
+    "`characteristic` also take `{param: name}`. Each band under `bands` is a complete limit: "
+    "of the keys beside `bands`, only `unit` holds for a band too. The others are the limit "
+    "for conditions that no band fits, and have to be able to judge by themselves.",
     "ProfileStep": "Which keys a step takes depends on its kind.",
 }
 

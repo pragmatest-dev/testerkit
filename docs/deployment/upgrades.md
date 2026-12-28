@@ -95,7 +95,7 @@ Check your limits too: a limit that only names a characteristic passed exactly t
 From 0.8.0, these change what a file means. Check them even when `validate` passes:
 
 - **A number with an exponent is a number.** An unquoted `1E05` or `2.5e1` was text, also under `when:`, `params`, `sweeps` and as the answer of a prompt. Put a text that looks like a number in quotes, such as a part number or an answer.
-- **A band takes what it leaves out from the fields beside `bands`.** A band with only `high` now keeps the `low`, and a [guardband](../limits/guardbands.md) beside `bands` applies in every band. The same file can now fail a reading that passed. See [Bands](../limits/bands.md).
+- **A band takes only `unit` from the fields beside `bands`.** It took `characteristic`, `comparator` and the tolerance too. State them in each band. What stays beside `bands` has to be a limit that can judge, or `unit` alone. A reading can change its verdict. See [Bands](../limits/bands.md).
 - **A band of a part file judges only with `low`, `high`, or `nominal` and `accuracy`.** `EQ` or `NE` on a band without `nominal`, such as one with only `low` and `high`, stops the step with an error.
 
 Units are now converted when they differ only in the prefix:
@@ -117,9 +117,8 @@ These are now refused, when the file loads or when the line runs. `validate` nam
 | an empty limit, or a `verify` call with only a unit or a `characteristic` | `low`, `high` or `nominal` |
 | `low`, `high`, a tolerance or a guardband beside `EQ` or `NE` | remove them |
 | `low`, `high`, `nominal`, a tolerance, `characteristic` or `comparator` beside `callable` | remove them |
-| a band under an entry with `characteristic` that names a `callable` | write the function in a limit of its own |
 | a number as the answer of a text or choice prompt | the answer in quotes |
-| a tolerance without a `nominal` or a `characteristic`, also without a part and in a band under `low` or `high` | add one of the two |
+| a tolerance without a `nominal` or a `characteristic`, also without a part | add one of the two |
 
 ## Sequence steps with unittest
 

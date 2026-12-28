@@ -325,7 +325,7 @@ Returns: an object with `summary`, `runs`.
 
 ### `POST /api/runs/refused/try-adding-again`
 
-Re-read every refused run file once and report what happened to each run.
+Try every refused run once and report what happened to each.
 
 Returns: an object with `added`, `still_not_added`, `no_longer_on_disk`, `runs`.
 

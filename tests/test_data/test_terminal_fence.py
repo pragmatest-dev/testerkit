@@ -1,30 +1,27 @@
-"""Terminal fence — the spine-side half of P4, plus the replication exemption.
+"""Terminal fence — which rows of an ended session are left out, and which are exempt.
 
-Once a session is sealed (a ``SessionEnded`` landed), the events daemon rejects
-post-seal PRODUCER writes (revival) before they're inserted, but lets EXEMPT rows
-through — the daemon's own completions (a run's async ``RunMaterialized`` and a
-reaper ``RunEnded``, both ``derived=True``) and replicated re-ingests
-(``replicated=True``, already fenced at their source daemon). Both are trusted,
-non-producer origin. Cheap fast-path: untouched unless a row targets a sealed
-session. ``_fence_post_seal`` returns the kept table and the ids of rejected rows
-(for the do_put disposition ack).
+The daemon's own completions (a run's async ``RunMaterialized`` and a reaper ``RunEnded``,
+both ``derived=True``) and replicated re-ingests (``replicated=True``, judged at their source
+daemon) are never late. ``_fence_late`` returns the kept table and the ids of the rows left
+out (for the do_put disposition ack). The time rule itself: ``test_late_events.py``.
 """
 
 from __future__ import annotations
 
 import pyarrow as pa
 
-from testerkit.data._duckdb_daemon import _fence_post_seal, _json_is_derived, _json_is_exempt
+from testerkit.data._duckdb_daemon import _End, _fence_late, _json_is_derived, _json_is_exempt
 
 
 def _batch(rows: list[tuple[str, str]]) -> pa.Table:
-    """rows = list of (session_id, json). Row ids are ``e0``, ``e1``, … in order,
-    so rejection assertions can name the dropped rows. Shape mirrors the columns
-    the fence reads from a real events table (``id`` / ``session_id`` / ``json``)."""
+    """rows = list of (session_id, json). Row ids are ``e0``, ``e1``, … in order, so
+    rejection assertions can name the dropped rows. Every row happened at microsecond 200."""
     return pa.table(
         {
             "id": [f"e{i}" for i in range(len(rows))],
             "session_id": [r[0] for r in rows],
+            "event_type": ["test.measurement"] * len(rows),
+            "occurred_at": pa.array([200] * len(rows), pa.timestamp("us", tz="UTC")),
             "json": [r[1] for r in rows],
         }
     )
@@ -65,61 +62,42 @@ def test_not_exempt_absent_false_malformed():
 
 
 # --------------------------------------------------------------------------- #
-# _fence_post_seal                                                            #
+# _fence_late                                                                 #
 # --------------------------------------------------------------------------- #
 
+_ENDS = {"s1": _End(at=100, writer_key="w0", offset=5)}
 
-def test_no_sealed_sessions_passes_everything():
+
+def test_no_ends_passes_everything():
     t = _batch([("s1", "{}"), ("s2", "{}")])
-    out, rejected = _fence_post_seal(t, set())
+    out, rejected = _fence_late(t, {})
     assert rejected == []
     assert out.num_rows == 2
 
 
-def test_post_seal_producer_write_rejected():
-    t = _batch([("s1", '{"event_type": "test.measurement"}')])
-    out, rejected = _fence_post_seal(t, {"s1"})
+def test_late_producer_write_rejected():
+    out, rejected = _fence_late(_batch([("s1", "{}")]), _ENDS)
     assert rejected == ["e0"]
     assert out.num_rows == 0
 
 
-def test_post_seal_derived_completion_kept():
-    # RunMaterialized / reaper RunEnded land after the seal — they carry derived.
-    t = _batch([("s1", '{"event_type": "run.materialized", "derived": true}')])
-    out, rejected = _fence_post_seal(t, {"s1"})
+def test_late_exempt_rows_kept():
+    # RunMaterialized / reaper RunEnded carry ``derived``; a replicated re-ingest of a
+    # session's own events was judged at its source.
+    t = _batch([("s1", '{"derived": true}'), ("s1", '{"replicated": true}')])
+    out, rejected = _fence_late(t, _ENDS)
     assert rejected == []
-    assert out.num_rows == 1
+    assert out.num_rows == 2
 
 
-def test_post_seal_replicated_event_kept():
-    # A replicated re-ingest of a sealed session's own events rides through the
-    # fence — it is not post-seal producer revival.
-    t = _batch([("s1", '{"event_type": "test.measurement", "replicated": true}')])
-    out, rejected = _fence_post_seal(t, {"s1"})
-    assert rejected == []
-    assert out.num_rows == 1
-
-
-def test_unsealed_session_untouched():
-    t = _batch([("s2", "{}")])
-    out, rejected = _fence_post_seal(t, {"s1"})
-    assert rejected == []
-    assert out.num_rows == 1
-
-
-def test_mixed_batch_drops_only_sealed_producer_rows():
+def test_mixed_batch_drops_only_late_producer_rows():
     t = _batch(
         [
-            ("s1", "{}"),  # sealed producer write → drop
-            ("s1", '{"derived": true}'),  # sealed completion → keep
-            ("s1", '{"replicated": true}'),  # sealed replicated re-ingest → keep
-            ("s2", "{}"),  # unsealed → keep
+            ("s1", "{}"),  # late → drop
+            ("s1", '{"derived": true}'),
+            ("s2", "{}"),  # no end
         ]
     )
-    out, rejected = _fence_post_seal(t, {"s1"})
-    # only the bare s1 producer row (e0) is dropped
+    out, rejected = _fence_late(t, _ENDS)
     assert rejected == ["e0"]
-    assert out.num_rows == 3
-    # order preserved; the dropped row was the s1 producer write
-    assert out.column("session_id").to_pylist() == ["s1", "s1", "s2"]
-    assert out.column("id").to_pylist() == ["e1", "e2", "e3"]
+    assert out.column("id").to_pylist() == ["e1", "e2"]

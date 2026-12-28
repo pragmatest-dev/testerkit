@@ -20,7 +20,7 @@ from filelock import FileLock
 
 from testerkit.config_errors import warn
 from testerkit.data._events_prune import prune_events_index
-from testerkit.data._index_epoch import runs_scan_roots
+from testerkit.data._index_epoch import all_run_files, run_files, runs_scan_roots
 from testerkit.data._runs_prune import prune_runs_index
 from testerkit.data.backends.parquet import RunFileUnreadable, extract_refs
 from testerkit.data.channels.models import SEGMENT_STEM_RE
@@ -366,17 +366,14 @@ def _scan_run_refs(data_dir: Path) -> _RunRefs:
     builds and has no row for a run it refused). It is a periodic maintenance op, off the hot
     path, so the O(runs) parquet scan is fine."""
     refs = _RunRefs(set(), set(), [])
-    for root in runs_scan_roots(data_dir / "runs"):
-        for pq_file in sorted(root.glob("*/*.parquet")):
-            if pq_file.name.endswith(".tmp.parquet"):
-                continue  # a torn leftover; runs pruning and promote skip it too
-            try:
-                channels, files = extract_refs(pq_file)
-            except RunFileUnreadable:
-                refs.unreadable.append(pq_file)
-                continue
-            refs.channels |= {(name, session[:8]) for name, session in channels}
-            refs.files |= files
+    for pq_file in sorted(all_run_files(data_dir / "runs", strict=True)):
+        try:
+            channels, files = extract_refs(pq_file)
+        except RunFileUnreadable:
+            refs.unreadable.append(pq_file)
+            continue
+        refs.channels |= {(name, session[:8]) for name, session in channels}
+        refs.files |= files
     return refs
 
 
@@ -633,6 +630,14 @@ def _why_kept_without_uploads(run_file: Path) -> str | None:
     return None
 
 
+def _remove_empty_subfolders(removed: Path, date_folder: Path) -> None:
+    """Remove the folders between a removed run file and its date folder that are now empty."""
+    for folder in removed.parents:
+        if folder == date_folder or any(folder.iterdir()):
+            return
+        folder.rmdir()
+
+
 def _prune_runs(
     data_dir: Path, cutoff: date, *, dry_run: bool, notes: PruneNotes | None = None
 ) -> list[Path]:
@@ -666,9 +671,7 @@ def _prune_runs(
                         continue
                 except ValueError:
                     continue  # not a date folder (the daemon's own "runs" folder, for one)
-                for run_file in sorted(folder.glob("*.parquet")):
-                    if run_file.name.endswith(".tmp.parquet"):
-                        continue
+                for run_file in sorted(run_files(folder, strict=True)):
                     reason = (
                         _why_kept_without_uploads(run_file)
                         if state is None
@@ -681,8 +684,13 @@ def _prune_runs(
                     if not dry_run:
                         run_file.unlink(missing_ok=True)
                     removed.append(run_file)
+                    if not dry_run:
+                        _remove_empty_subfolders(run_file, folder)
                 if not dry_run and folder.is_dir() and not any(folder.iterdir()):
-                    folder.rmdir()
+                    if folder.is_symlink():
+                        folder.unlink()  # left, the emptied link would stop the next prune
+                    else:
+                        folder.rmdir()
     except BaseException:
         failed = True
         raise
@@ -728,7 +736,8 @@ def prune_all(
         notes: Filled with the runs kept and the unreadable run files that stopped file pruning.
 
     Raises:
-        PermissionError: If *data_dir* is not project-owned.
+        PermissionError: If *data_dir* is not project-owned, or a run folder cannot be
+            read (nothing is deleted then).
 
     Returns:
         Dict mapping subdirectory name to the list of pruned paths (segment files
@@ -742,6 +751,9 @@ def prune_all(
         )
     # Cutoff in UTC to match the UTC-partitioned date dirs the stores write.
     cutoff = datetime.now(UTC).date() - parse_duration(older_than)
+    if {"channels", "files", "runs"} & set(data_types):
+        # Before anything is deleted: every run folder can be read.
+        all_run_files(data_dir / "runs", strict=True)
     result: dict[str, list[Path]] = {}
     scan = _RunRefsScan(data_dir)  # channels and files share one read of the run files
     for subdir in sorted(data_types, key=lambda name: name == "runs"):

@@ -38,20 +38,25 @@ Measurements:
   ripple: 0.062 Vpp [passed]  limit <= 0.08  at temperature=85
 ```
 
-A band states only what differs. A field that it leaves out comes from the limit it belongs to, the fields beside `bands`:
+**Every band is a complete limit.** It takes nothing from the other bands or from the fields beside `bands`. A band that leaves out `low` has no lower limit, and `low: null` means the same:
 
-| Beside `bands` | In the band | Under the band's conditions |
-|---|---|---|
-| `low: 3.2, high: 3.4` | `high: 3.5` | 3.2 to 3.5 |
-| `nominal: 3.3, tolerance_pct: 1` | `high: 3.5` | 3.267 to 3.5 |
-| `nominal: 3.3, tolerance_pct: 1` | `tolerance_pct: 5` | 3.3 ±5 % |
-| `nominal: 3.3, tolerance_pct: 1` | `nominal: 5` | 5 ±1 % |
-| `low: 3, high: 4, guardband_abs: 0.1` | `high: 3.5` | 3.1 to 3.4 |
+```yaml
+# sequences/rail.yaml (under limits:)
+rail:
+  unit: V
+  low: 3.2
+  high: 3.4
+  bands:
+    - when: {temperature: 85}
+      high: 3.5
+```
 
-This also holds under a limit [from the part](spec-limits.md): beside `characteristic: rail_3v3`, a band with only `high` keeps the part's `low`. Without a loaded part, such a band judges nothing, and `verify` says that no part is loaded. Two cases take less:
+At 85 °C, the limit is at most 3.5 V. At every other temperature, it is 3.2 to 3.4 V.
 
-- A band that names its own `characteristic` takes its values from that one, also the end that it leaves out.
-- A band compared with `EQ` or `NE` takes no ends, tolerance or [guardband](guardbands.md), because only `nominal` is compared.
+Write in each band what it needs: `low`, `high`, `nominal`, a tolerance, a [guardband](guardbands.md), a [comparator](comparators.md), a `spec_ref` or a `characteristic`. A band that states nothing to judge by, such as a guardband alone, is refused when the file is loaded, and so are bands inside a band.
+
+- **`unit` is the exception.** Written beside `bands`, it holds for every band. A band can have a `unit` of its own that differs only in the prefix, such as `mV` under `V`. All numbers of that band are then in it. A limit that a [function](limit-functions.md) returns is in the `unit` beside `bands` when it states none, and is converted to it when it states another prefix. See [Units](units.md).
+- **A band with `characteristic` alone is the [part's limit](spec-limits.md)** at these conditions, in the part's unit. If the part gives only a `high`, the limit has only a `high`. A guardband or tolerance in the band applies to it.
 
 You can write bands on a step, at the top of a sequence, in a [profile](../profiles/profiles.md) and in the marker on a test. A limit in the `verify` call can't have them. At the top of a sequence, **every step has to supply the condition**, also one that doesn't take this measurement.
 
@@ -110,7 +115,7 @@ A vector is one set of conditions from the sweep. Without a sequence, the error 
 
 ## Fallback value
 
-A limit next to `bands` applies when no band fits:
+The fields beside `bands` are a complete limit of their own. It applies only when no band fits. `unit` can stand there alone. Any other field there, such as a guardband, `spec_ref`, comparator or tolerance, has to belong to a limit that can judge, or the file is refused:
 
 ```yaml
 # sequences/ripple.yaml (under limits:)

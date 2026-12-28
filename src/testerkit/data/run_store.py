@@ -23,6 +23,7 @@ import pyarrow.parquet as pq
 from testerkit.config_errors import warn
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient, call_options
+from testerkit.data._run_refusals import UNSAVED_PREFIX
 from testerkit.data._sql_helpers import io_map_select
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.backends._row_helpers import _decode_io_maps
@@ -355,7 +356,11 @@ _ANNOUNCE_TIMEOUT_S = 2.0
 def _run_file_path(path: Path) -> str:
     """The one form a run file's path is sent in: what the runs daemon's scan of the data folder
     lists, so the same file is never indexed under two names. The data folder is made absolute
-    and free of links; the date folder and file name stay as they are."""
+    and free of links; the date folder and file name stay as they are.
+
+    The ledger key of a run that has no file (``unsaved:<run id>``) is sent as it is."""
+    if str(path).startswith(UNSAVED_PREFIX):
+        return str(path)
     return str(path.parent.parent.resolve() / path.parent.name / path.name)
 
 

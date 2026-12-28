@@ -87,7 +87,7 @@ A characteristic also accepts `controls` and `attributes`, as an instrument's ca
 
 ## Bands
 
-A band is one row of the datasheet table. Here the output may deviate more when the board is hot:
+A band is one row of the datasheet table, and it is complete: it takes no value from another band. A band with only `high` has no lower limit. Here the output may deviate more when the board is hot:
 
 ```yaml
 # parts/buck_3v3.yaml (under characteristics:)
