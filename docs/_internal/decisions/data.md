@@ -28,7 +28,7 @@ or `profiles/_inline/inline.yaml`;** `_inline/` is reserved in project folders. 
 the kind like any other file, the inline file is deleted after the run, and a project's own
 `inline.yaml` can't collide. Not built yet: #196.
 
-**Y331 – `run_config.yaml` holds no asset records.** *Why (owner):* asset records are lab inventory that changes on its own
+**Y341 – `run_config.yaml` holds no asset records.** *Why (owner):* asset records are lab inventory that changes on its own
 schedule, not test settings, and the calibration facts a run used (serial, calibration dates,
 certificate, lab and where each came from) are already saved on every row of the run. Not built yet:
 #196.
