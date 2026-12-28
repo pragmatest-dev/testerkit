@@ -218,7 +218,7 @@ class TestRequiredInputs:
             return "L1"
 
         values = resolve_required_inputs(self._project(), self._Config(), asker=asker)
-        assert values == {"lot": "L1"}
+        assert values["lot"].value == "L1"
         assert asked == ["lot"]
 
     def test_a_flag_never_opens_the_state_file(
@@ -233,7 +233,7 @@ class TestRequiredInputs:
             def getoption(self, name: str, default: Any = None) -> Any:
                 return "L7" if name == "--lot" else default
 
-        assert resolve_required_inputs(self._project(), Flagged()) == {"lot": "L7"}
+        assert resolve_required_inputs(self._project(), Flagged())["lot"].value == "L7"
 
 
 class TestInit:

@@ -33,7 +33,7 @@ from nptdms import (  # pyright: ignore[reportMissingImports]
 )
 
 from testerkit.data._atomic import atomic_output
-from testerkit.data._json_numbers import spell_non_finite
+from testerkit.data._json_numbers import fits_int64, spell_non_finite
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import (
     MeasurementRecorded,
@@ -54,23 +54,28 @@ def _group_name(step_path: str, step_name: str) -> str:
 
 
 def _column(values: list[Any]) -> np.ndarray:
-    """An input or output channel: numbers, or text when a value isn't a number."""
-    try:
-        return np.array(
-            [float("nan") if v is None else float(v) for v in values],
-            dtype=np.float64,
-        )
-    except (TypeError, ValueError):
-        return np.array(
-            [
-                ""
-                if v is None
-                else v
-                if isinstance(v, str)
-                else json.dumps(spell_non_finite(v), default=str)
-                for v in values
-            ]
-        )
+    """An input or output channel: numbers, or text when a value isn't a number, or is a
+    whole number outside 64 bits, which a float would round."""
+    if not any(isinstance(v, int) and not fits_int64(v) for v in values):
+        try:
+            return np.array(
+                [float("nan") if v is None else float(v) for v in values],
+                dtype=np.float64,
+            )
+        except (TypeError, ValueError):
+            pass
+    return np.array([_text(v) for v in values])
+
+
+def _text(value: Any) -> str:
+    """One value of a text channel."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, int) and not fits_int64(value):
+        return str(value)
+    return json.dumps(spell_non_finite(value), default=str)
 
 
 def _build_step_channels(

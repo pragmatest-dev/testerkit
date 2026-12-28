@@ -76,7 +76,8 @@ ever. An event comes back together with the code that writes it. *Not built yet:
 Over MCP an agent has to say which of its two applies; there is no default. TesterKit can't check that,
 and an agent or a script that types a command looks like a person: the docs say both. *Why (owner):* the
 agent is sometimes the "middle man" and sometimes decides by itself. *Replaces the source words of Y175
-and Y236, and in Y218 (83) that a passed-on answer is the operator's.* Not built yet: #250, #231.
+and Y236, and in Y218 (83) that a passed-on answer is the operator's.* Not built yet: #231, and `config` for `params:` and `sweeps:`
+of a sequence or profile, which 0.8.0 saves as `code`: #349.
 
 **Y297 – An integer channel becomes a float channel when the first float arrives,** for the rest of the
 session. It never goes back. Once promoted, every number is saved as a float. A number that a float can't
@@ -107,6 +108,14 @@ driver, doesn't count, and the export warns that readings which differ only in i
 can be changed by a test while it runs, and an object's text can change from run to run, so the number would change
 too. Nothing can change these numbers after the release; leaving out what is unsure keeps room to count it later.
 *Completes Y304.*
+
+**Y342 – A whole number of any size is saved exactly, and a run that can't be saved is never just missing.** A number that
+fits in 64 bits is in `value_int`. A larger one, such as a register that reads `0xFFFFFFFFFFFFFFFF`, is in `value_text` as
+digits, still marked `scalar:int`, and `value_int` is empty. A reader takes `value_int`, else `value_text`. In the JSON
+that TesterKit sends, such a number is text, because many programs would round it. A run whose file can't be written, for any
+reason, joins the list of refused runs with its cause, and is tried again when the service starts. *Why:* one such number
+lost the whole run without a word. Refusing the number when it is recorded was rejected: a register reading is valid.
+The saved form can't change after the release (#343). *The list and the new try are not built yet: #343.*
 
 **Y310 – In a run without a sequence, a test is identified by its function name and its file,** wherever
 TesterKit itself groups results: failures by step, the history of a reading, rolled yield. The step is

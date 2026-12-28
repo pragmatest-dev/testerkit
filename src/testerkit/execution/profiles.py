@@ -14,23 +14,26 @@ from __future__ import annotations
 import getpass
 import math
 import os
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from testerkit.config_errors import ConfigError
 from testerkit.execution._state import (
-    get_session_inputs,
+    SessionInput,
+    get_resolved_session_inputs,
     set_active_profile,
     set_active_profile_name,
     set_session_inputs,
 )
 from testerkit.execution.inline import INLINE_NAME, inline_profile_path, load_inline_bodies
 from testerkit.execution.phase_policy import requirement_in_force
+from testerkit.execution.value_sources import SourceWord
 from testerkit.models.project import ProfileConfig, ProjectConfig
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import UnansweredInCIError
 from testerkit.prompts import ask as ask_prompt
+from testerkit.prompts.core import answered_by, in_ci
 from testerkit.store import load_profile, load_project_config
 
 if TYPE_CHECKING:
@@ -185,7 +188,8 @@ def resolve_required_inputs(
     phase: str = "production",
     asker: Callable[..., Any] = ask_prompt,
     keys: Collection[str] | None = None,
-) -> dict[str, str]:
+    carried: Mapping[str, SourceWord] | None = None,
+) -> dict[str, SessionInput]:
     """Resolve every declared ``required_inputs`` value at session start.
 
     For each declared key, the first source that yields a value wins:
@@ -201,13 +205,19 @@ def resolve_required_inputs(
     ``required_inputs_recorded`` (Y202); otherwise it is left out, with no warning. When
     required, a value that cannot be had stops the session with a :class:`ConfigError` naming
     the flag, the environment variable and the requirement's line.
+
+    Each value comes with who or what gave it (Y280). A flag or environment value is the
+    operator's, or ``config`` in a CI job; *carried* names, for a flag, who else gave it (an
+    agent's launch, or the run that started this site). A prompt's answer is its answerer's.
     """
     if not project.required_inputs:
         return {}
 
+    launch_source: SourceWord = "config" if in_ci() else "operator"
+
     requirement = requirement_in_force("required_inputs_recorded", phase, project)
 
-    resolved: dict[str, str] = {}
+    resolved: dict[str, SessionInput] = {}
     for key, prompt_config in project.required_inputs.items():
         if keys is not None and key not in keys:
             continue
@@ -219,13 +229,18 @@ def resolve_required_inputs(
             flag_given = required_input_key_to_cli_flag(RUN_COLUMN_OPTIONS[key])
             cli_value = config.getoption(flag_given, None)
         if cli_value:
-            resolved[key] = _checked_input(key, prompt_config, str(cli_value), flag_given)
+            resolved[key] = SessionInput(
+                _checked_input(key, prompt_config, str(cli_value), flag_given),
+                (carried or {}).get(key, launch_source),
+            )
             continue
 
         env_var = required_input_key_to_env_var(key)
         env_value = os.environ.get(env_var)
         if env_value:
-            resolved[key] = _checked_input(key, prompt_config, env_value, env_var)
+            resolved[key] = SessionInput(
+                _checked_input(key, prompt_config, env_value, env_var), launch_source
+            )
             continue
 
         if requirement is None:
@@ -252,7 +267,7 @@ def resolve_required_inputs(
                 problem=f"required input {key!r}: the prompt returned no value",
                 fix=f"pass {flag}=<value> or set {env_var}",
             )
-        resolved[key] = str(value)
+        resolved[key] = SessionInput(str(value), cast(SourceWord, answered_by()))
 
     return resolved
 
@@ -285,7 +300,7 @@ def record_required_inputs(run_scope: RunScope, project: ProjectConfig) -> None:
     """Save the session's ``required_inputs`` values as inputs of the run itself: a number
     where one is asked for, with the prompt's unit. A key that fills a run column (Y180) is
     already saved there."""
-    for key, text in get_session_inputs().items():
+    for key, (text, source) in get_resolved_session_inputs().items():
         prompt = project.required_inputs.get(key)
         if prompt is None or key in RUN_COLUMN_OPTIONS:
             continue
@@ -293,7 +308,7 @@ def record_required_inputs(run_scope: RunScope, project: ProjectConfig) -> None:
             key,
             float(text) if prompt.prompt_type == "number" else text,
             unit=prompt.unit,
-            source_method="operator",
+            source_method=source,
         )
 
 
@@ -305,15 +320,18 @@ def install_session_inputs(
     asker: Callable[..., Any] = ask_prompt,
     keys: Collection[str] | None = None,
     merge: bool = False,
-) -> dict[str, str]:
+    carried: Mapping[str, SourceWord] | None = None,
+) -> dict[str, SessionInput]:
     """Resolve ``required_inputs`` (only *keys* when given), stash them in the session
     ContextVar (added to the ones already there when *merge*) and fill the run column a
     key is named after (Y180)."""
-    inputs = resolve_required_inputs(project, config, phase=phase, asker=asker, keys=keys)
-    set_session_inputs({**get_session_inputs(), **inputs} if merge else inputs)
+    inputs = resolve_required_inputs(
+        project, config, phase=phase, asker=asker, keys=keys, carried=carried
+    )
+    set_session_inputs({**get_resolved_session_inputs(), **inputs} if merge else inputs)
     for key, option in RUN_COLUMN_OPTIONS.items():
-        if inputs.get(key) and not getattr(config.option, option, None):
-            setattr(config.option, option, inputs[key])
+        if key in inputs and not getattr(config.option, option, None):
+            setattr(config.option, option, inputs[key].value)
     return inputs
 
 

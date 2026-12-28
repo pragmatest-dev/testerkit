@@ -22,4 +22,4 @@ may stay shorter (Y36). *Why:* the name you see in a result is the name you filt
 by the names in the request. Those are saved as `agent_relayed`, every other value it sends as `agent`
 (Y280). The list is required as soon as the agent sends such a value, and it can be empty; without it the
 start is refused, and the message says what to add. *Why:* a forgotten mark must never claim that a
-person gave a value. Not built yet: #250.
+person gave a value.

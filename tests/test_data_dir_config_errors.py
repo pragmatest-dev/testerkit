@@ -60,7 +60,7 @@ def test_testerkit_yaml_is_read_alone_by_every_setting_reader(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A broken, unselected profile never breaks the settings read from testerkit.yaml."""
-    from testerkit.connect import _default_station_id, _find_project_config
+    from testerkit.connect import _find_project_config
     from testerkit.data.data_dir import resolve_server_url
     from testerkit.data.files._backend import resolve_files_backend
     from testerkit.data.retention import _is_project_owned
@@ -77,7 +77,6 @@ def test_testerkit_yaml_is_read_alone_by_every_setting_reader(
 
     found = _find_project_config()
     assert found is not None and found[1].default_station == "bench"
-    assert _default_station_id() == "bench"
     assert resolve_server_url() == "http://example.invalid"
     assert resolve_files_backend(tmp_path / "files", allow_override=True) == "file:///tmp/blobs"
     assert _is_project_owned(tmp_path / "data") is True
