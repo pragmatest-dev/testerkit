@@ -169,6 +169,124 @@ def test_without_a_fallback_no_fitting_row_is_an_error() -> None:
         _limit({"unit": "V"}, {"high": 9}, 25)
 
 
+@pytest.mark.parametrize(
+    "beside",
+    [
+        {"guardband_pct": 5},
+        {"guardband_abs": 0.1},
+        {"spec_ref": "4.2"},
+        {"comparator": "LE"},
+        {"comparator": "EQ"},
+        {"comparator": "GELE"},
+        {"nominal": 3.3},
+        {"low": 1, "comparator": "LE"},
+    ],
+)
+def test_fields_beside_bands_that_cannot_judge_are_refused(beside: dict) -> None:
+    with pytest.raises(ValueError, match="hold only for the fallback, not for the rows"):
+        _config({"unit": "V"} | beside, {"high": 9})
+
+
+@pytest.mark.parametrize(
+    "beside",
+    [{"tolerance_pct": 5}, {"tolerance_abs": 0.1}],
+)
+def test_a_tolerance_beside_bands_is_a_fallback_as_without_bands(beside: dict) -> None:
+    assert _limit(beside, {"high": 9}).high == 9
+    with pytest.raises(ValueError, match="no `nominal` and no `characteristic:`"):
+        _limit(beside, {"high": 9}, 25)
+
+
+def test_validate_names_the_file_and_the_limit_of_a_fallback_that_cannot_judge(
+    tmp_path: Path,
+) -> None:
+    _project(tmp_path, "high: 3.5")
+    path = tmp_path / "sequences" / "s.yaml"
+    path.write_text(path.read_text().replace("low: 3.2, high: 3.4", "guardband_pct: 5"))
+    report = validate_project(tmp_path)
+    said = "\n".join(line for file in report.files for line in file.errors)
+    assert report.failed == 1
+    for text in ("s.yaml", "limits.rail", "hold only for the fallback"):
+        assert text in said
+
+
+def bare(context: Any) -> Limit:
+    return Limit(high=3000)
+
+
+def in_volts(context: Any) -> Limit:
+    return Limit(low=1, high=3, unit="V")
+
+
+def in_amperes(context: Any) -> Limit:
+    return Limit(high=3, unit="A")
+
+
+def _calculated(function: str, **more: Any) -> dict[str, Any]:
+    return {"callable": f"{__name__}.{function}"} | more
+
+
+@pytest.mark.parametrize("t", [85, 25])
+@pytest.mark.parametrize(("function", "ends"), [("bare", (None, 3000)), ("in_volts", (1000, 3000))])
+def test_the_unit_beside_bands_holds_for_a_returned_limit(
+    t: int, function: str, ends: tuple
+) -> None:
+    """In a row (at 85) and in the fallback (at 25)."""
+    above, row = {"unit": "mV", "high": 3.4}, _calculated(function)
+    if t == 25:
+        above, row = _calculated(function, unit="mV"), {"high": 3.5}
+    limit = _limit(above, row, t)
+    assert (limit.low, limit.high, limit.unit) == (*ends, "mV")
+
+
+def test_a_margin_beside_a_returned_limit_is_in_the_shared_unit() -> None:
+    limit = _limit({"unit": "mV"}, _calculated("in_volts", guardband_abs=10))
+    assert (limit.low, limit.high) == pytest.approx((1010, 2990))
+
+
+def test_a_returned_limit_in_another_kind_of_unit_is_an_error() -> None:
+    with pytest.raises(ValueError, match="returns a limit in A and the limit is in mV"):
+        _limit({"unit": "mV"}, _calculated("in_amperes"))
+
+
+def test_bands_inside_a_band_are_refused() -> None:
+    with pytest.raises(ValueError, match=r"bands\[0\]\.bands[\s\S]*can't have bands of its own"):
+        _config({}, {"high": 1, "bands": [{"when": {"t": 1}, "high": 2}]})
+
+
+def test_a_unit_of_another_kind_is_not_said_to_be_left_out() -> None:
+    with pytest.raises(ValueError, match="write the band in V") as error:
+        _config(_RAIL, {"unit": "A", "high": 1})
+    assert "takes nothing" not in str(error.value)
+
+
+def test_a_guardband_beside_bands_is_to_be_written_in_the_bands() -> None:
+    with pytest.raises(ValueError, match="write `guardband_pct` in the bands"):
+        _config({"guardband_pct": 5}, {"high": 9})
+
+
+def _warned(root: Path, above: str, row: str) -> str:
+    _project(root, row)
+    path = root / "sequences" / "s.yaml"
+    path.write_text(path.read_text().replace("low: 3.2, high: 3.4", above))
+    report = validate_project(root)
+    assert report.failed == 0
+    return "\n".join(line for file in report.files for line in (w.line() for w in file.warnings))
+
+
+@pytest.mark.parametrize(
+    ("above", "row"), [("tolerance_pct: 5", "high: 3.5"), ("low: 1", "tolerance_pct: 5")]
+)
+def test_validate_warns_about_a_bare_tolerance_with_no_part(
+    tmp_path: Path, above: str, row: str
+) -> None:
+    assert "states a tolerance but no `nominal`" in _warned(tmp_path, above, row)
+
+
+def test_validate_takes_a_rows_characteristic_for_its_tolerance(tmp_path: Path) -> None:
+    assert "tolerance" not in _warned(tmp_path, "low: 1", "characteristic: rail, tolerance_pct: 5")
+
+
 _SEQUENCE = """\
 steps:
   - name: a

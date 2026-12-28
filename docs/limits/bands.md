@@ -53,9 +53,9 @@ rail:
 
 At 85 °C, the limit is at most 3.5 V. At every other temperature, it is 3.2 to 3.4 V.
 
-Write in each band what it needs: `low`, `high`, `nominal`, a tolerance, a [guardband](guardbands.md), a [comparator](comparators.md), a `spec_ref` or a `characteristic`. A band that states nothing to judge by, such as a guardband alone, is refused when the file is loaded.
+Write in each band what it needs: `low`, `high`, `nominal`, a tolerance, a [guardband](guardbands.md), a [comparator](comparators.md), a `spec_ref` or a `characteristic`. A band that states nothing to judge by, such as a guardband alone, is refused when the file is loaded, and so are bands inside a band.
 
-- **`unit` is the exception.** Written beside `bands`, it holds for every band. A band can have a `unit` of its own that differs only in the prefix, such as `mV` under `V`. All numbers of that band are then in it. See [Units](units.md).
+- **`unit` is the exception.** Written beside `bands`, it holds for every band. A band can have a `unit` of its own that differs only in the prefix, such as `mV` under `V`. All numbers of that band are then in it. A limit that a [function](limit-functions.md) returns is in the `unit` beside `bands` when it states none, and is converted to it when it states another prefix. See [Units](units.md).
 - **A band with `characteristic` alone is the [part's limit](spec-limits.md)** at these conditions, in the part's unit. If the part gives only a `high`, the limit has only a `high`. A guardband or tolerance in the band applies to it.
 
 You can write bands on a step, at the top of a sequence, in a [profile](../profiles/profiles.md) and in the marker on a test. A limit in the `verify` call can't have them. At the top of a sequence, **every step has to supply the condition**, also one that doesn't take this measurement.
@@ -115,7 +115,7 @@ A vector is one set of conditions from the sweep. Without a sequence, the error 
 
 ## Fallback value
 
-The fields beside `bands` are a complete limit of their own. It applies only when no band fits:
+The fields beside `bands` are a complete limit of their own. It applies only when no band fits. `unit` can stand there alone. Any other field there, such as a guardband, `spec_ref`, comparator or tolerance, has to belong to a limit that can judge, or the file is refused:
 
 ```yaml
 # sequences/ripple.yaml (under limits:)

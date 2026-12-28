@@ -1494,8 +1494,8 @@ def _check_bare_tolerance(
     code: CodeLayers,
     set_by_profile: Collection[str],
 ) -> Iterator[StepWarning]:
-    """Warn about a limit of the file that states only a tolerance, where a run with a part
-    loaded would refuse it: the test names it, and nothing names or can bind a characteristic.
+    """Warn about a limit of the file that states only a tolerance, where a run would refuse
+    it: the test names it, and nothing names or can bind a characteristic.
     Not certain (the name may be in a branch that does not run, or another profile may give the
     whole limit), so the file is not refused."""
     limits = effective.entry.limits
@@ -1530,7 +1530,7 @@ def _check_bare_tolerance(
 
 def _bare_tolerance(limit: MeasurementLimitConfig) -> bool:
     """Whether the limit, or the band, states a tolerance and nothing to be a tolerance of."""
-    stated = (limit.low, limit.high, limit.nominal, limit.callable)
+    stated = (limit.low, limit.high, limit.nominal, limit.callable, limit.characteristic)
     tolerance = limit.tolerance_pct is not None or limit.tolerance_abs is not None
     return tolerance and all(value is None for value in stated)
 
@@ -1759,7 +1759,7 @@ def check_sequence(
                 unfilled.extend(found)
                 notes.extend(w.line() for w in found)
                 _check_connections(step, effective, connections, file)
-                if parts and func is not None and not code.partial:
+                if func is not None and not code.partial:
                     set_by_profile = (profiled_limits or {}).get(step.name) or ()
                     found = list(
                         _check_bare_tolerance(sequence, step, func, effective, code, set_by_profile)

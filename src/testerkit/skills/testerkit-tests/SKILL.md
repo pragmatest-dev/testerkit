@@ -159,7 +159,8 @@ limits:
   end (a known measurement uncertainty); one limit takes only one of the two.
 - reference the characteristic with no band → inherits the spec band 1:1.
 - under `bands:`, every band is a complete limit. Of the fields beside `bands` only `unit`
-  holds for a band too; they apply as a limit of their own when no band fits.
+  holds for a band too; they apply as a limit of their own when no band fits,
+  and have to be able to judge (or be `unit` alone).
   `{unit: V, low: 3.2, high: 3.4, bands: [{when: {temperature: 85}, high: 3.5}]}` has no
   `low` at 85.
 - in a sequence, `low`, `high`, `nominal` and `characteristic:` can be

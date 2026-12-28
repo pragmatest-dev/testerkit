@@ -30,6 +30,7 @@ from testerkit.execution.limits import (
     check_limit_can_judge,
     derive_limit,
     evaluate_callable_limit,
+    limit_in_unit,
     part_unit,
     unsupplied_name_error,
 )
@@ -518,6 +519,7 @@ def _resolve_single(
         limit = evaluate_callable_limit(cfg.callable, context)
         if limit is not None:
             check_limit_can_judge(limit, f"the limit that `{cfg.callable}` returns")
+            limit = _in_shared_unit(limit, cfg.unit, cfg.callable)
     elif states_tolerance:
         raise bare_tolerance_error()
     else:
@@ -527,6 +529,24 @@ def _resolve_single(
         return limit
     low, high = _apply_guardband(limit.low, limit.high, cfg.guardband_pct, cfg.guardband_abs)
     return limit.model_copy(update={"low": low, "high": high})
+
+
+def _in_shared_unit(limit: Limit, unit: str | None, function: str) -> Limit:
+    """What a function returns, in the `unit` written beside `bands:` (Y347): without a unit
+    of its own it is in that one, and another prefix is converted.
+
+    Raises:
+        ConfigError: its unit does not convert.
+    """
+    try:
+        return limit_in_unit(limit, unit)
+    except ConfigError as error:
+        raise ConfigError(
+            field="unit",
+            problem=f"`{function}` returns a limit in {limit.unit} and the limit is in {unit}, "
+            "which do not convert",
+            fix=f"return the limit in {unit}, or a unit that differs from it only in the prefix",
+        ) from error
 
 
 def resolve_limit_config(

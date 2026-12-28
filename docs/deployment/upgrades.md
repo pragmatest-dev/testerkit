@@ -95,7 +95,7 @@ Check your limits too: a limit that only names a characteristic passed exactly t
 From 0.8.0, these change what a file means. Check them even when `validate` passes:
 
 - **A number with an exponent is a number.** An unquoted `1E05` or `2.5e1` was text, also under `when:`, `params`, `sweeps` and as the answer of a prompt. Put a text that looks like a number in quotes, such as a part number or an answer.
-- **A band takes only `unit` from the fields beside `bands`.** It took `characteristic`, `comparator` and the tolerance too. State them in each band. A reading can change its verdict. See [Bands](../limits/bands.md).
+- **A band takes only `unit` from the fields beside `bands`.** It took `characteristic`, `comparator` and the tolerance too. State them in each band. What stays beside `bands` has to be a limit that can judge, or `unit` alone. A reading can change its verdict. See [Bands](../limits/bands.md).
 - **A band of a part file judges only with `low`, `high`, or `nominal` and `accuracy`.** `EQ` or `NE` on a band without `nominal`, such as one with only `low` and `high`, stops the step with an error.
 
 Units are now converted when they differ only in the prefix:

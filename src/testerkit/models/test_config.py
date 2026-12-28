@@ -1445,7 +1445,8 @@ class MeasurementLimitConfig(BaseModel):
         """Refuse a limit that cannot judge anything (Y230).
 
         Only the outermost entry is checked, with its band rows: a row's error names the
-        row, and a row has the `unit` of its entry.
+        row, a row has the `unit` of its entry, and the fields beside `bands:` are a limit
+        of their own.
         """
         token = _BAND_DEPTH.set(_BAND_DEPTH.get() + 1)
         try:
@@ -1453,7 +1454,9 @@ class MeasurementLimitConfig(BaseModel):
         finally:
             _BAND_DEPTH.reset(token)
         if _BAND_DEPTH.get() == 0:
-            if entry.has_direct_policy():
+            if entry.bands:
+                _check_fallback(entry)
+            elif entry.has_direct_policy():
                 _check_no_dead_field(entry)
                 _check_entry_judges(entry)
             for index, row in enumerate(entry.bands):
@@ -1475,16 +1478,6 @@ class MeasurementLimitConfig(BaseModel):
                 or self.tolerance_abs is not None
                 or self.callable is not None
             )
-            own = {"LT": "high", "LE": "high", "GT": "low", "GE": "low"}.get(self.comparator.value)
-            no_end = self.low is None and self.high is None
-            if own and self.bands and no_end and not from_spec:
-                code = self.comparator.value
-                each = all(band.comparator == self.comparator for band in self.bands)
-                move = f"put `comparator: {code}` into each band, beside its `{own}`, and "
-                raise ConfigError(
-                    problem=f"comparator {code} beside `bands:` has no `{own}` of its own",
-                    fix=f"{'' if each else move}remove `comparator: {code}` beside `bands:`",
-                )
             # A band is checked again by its entry, which names the row.
             own_required = not from_spec and _BAND_DEPTH.get() == 0
             check_bound_sides(self.low, self.high, self.comparator, own_required=own_required)
@@ -1702,28 +1695,86 @@ def band_limit(
 
 def _check_band(entry: MeasurementLimitConfig, row: MeasurementLimitConfig, field: str) -> None:
     """A band is a complete limit, which can judge without the fields beside `bands:`."""
+    if row.bands:
+        raise ConfigError(
+            field=f"{field}.bands",
+            problem="a band can't have bands of its own",
+            fix="write each as a band of the limit, with all its conditions under `when`",
+        )
     try:
-        try:
-            check_units_meet(entry.unit, row.unit, project_names_and_units())
-        except ConfigError as error:
-            raise ConfigError(field="unit", problem=error.problem, fix=error.fix) from error
-        limit = band_limit(entry, row)
-        if not limit.has_direct_policy():
-            raise ConfigError(
-                problem="the limit has nothing to judge by",
-                fix="add `low` or `high`, a `nominal` with a tolerance or with "
-                "`comparator: EQ`, or a `characteristic:`",
-            )
-        limit._check_bound_sides()  # pyright: ignore[reportCallIssue]
-        limit._check_limit_shape()  # pyright: ignore[reportCallIssue]
-        limit._check_values()  # pyright: ignore[reportCallIssue]
-        _check_entry_judges(limit)
+        check_units_meet(entry.unit, row.unit, project_names_and_units())
+    except ConfigError as error:
+        raise ConfigError(
+            field=f"{field}.unit",
+            problem=error.problem,
+            fix=f"write the band in {entry.unit}, or in a unit that differs from it only in "
+            "the prefix",
+        ) from error
+    try:
+        _check_complete(band_limit(entry, row))
     except ConfigError as error:
         raise ConfigError(
             field=f"{field}.{error.field}" if error.field else field,
             problem=f"{error.problem}; a band takes nothing from the fields beside `bands`",
             fix=error.fix,
         ) from error
+
+
+def _check_fallback(entry: MeasurementLimitConfig) -> None:
+    """With any field but `unit`, the fields beside `bands:` are a complete limit."""
+    others = (entry.guardband_pct, entry.guardband_abs, entry.comparator, entry.spec_ref)
+    if not entry.has_direct_policy() and all(value is None for value in others):
+        return
+    try:
+        _check_comparator_has_end(entry)
+        if entry.has_direct_policy():
+            _check_no_dead_field(entry)
+        else:
+            names = ("guardband_pct", "guardband_abs", "comparator", "spec_ref")
+            said = ", ".join(f"`{name}`" for name in names if getattr(entry, name) is not None)
+            raise ConfigError(
+                problem="the limit has nothing to judge by",
+                fix=f"write {said} in the bands that need it, and remove it beside `bands`",
+            )
+        _check_complete(entry)
+    except ConfigError as error:
+        raise ConfigError(
+            field=error.field,
+            problem=f"{error.problem}; the fields beside `bands` hold only for the fallback, "
+            "not for the rows",
+            fix=error.fix,
+        ) from error
+
+
+def _check_comparator_has_end(entry: MeasurementLimitConfig) -> None:
+    """A one-sided comparator beside `bands:` needs its end there: the rows don't use it."""
+    if entry.comparator is None:
+        return
+    own = {"LT": "high", "LE": "high", "GT": "low", "GE": "low"}.get(entry.comparator.value)
+    from_spec = (entry.characteristic, entry.tolerance_pct, entry.tolerance_abs, entry.callable)
+    if not own or (entry.low, entry.high) != (None, None) or any(v is not None for v in from_spec):
+        return
+    code = entry.comparator.value
+    each = all(band.comparator == entry.comparator for band in entry.bands)
+    move = f"put `comparator: {code}` into each band, beside its `{own}`, and "
+    raise ConfigError(
+        problem=f"comparator {code} beside `bands:` has no `{own}` of its own",
+        fix=f"{'' if each else move}remove `comparator: {code}` beside `bands:`",
+    )
+
+
+def _check_complete(limit: MeasurementLimitConfig) -> None:
+    """A band, or the fields beside `bands:`, can judge by what it states itself."""
+    if not limit.has_direct_policy():
+        raise ConfigError(
+            problem="the limit has nothing to judge by",
+            fix="add `low` or `high`, a `nominal` with a tolerance or with "
+            "`comparator: EQ`, or a `characteristic:`",
+        )
+    limit._check_bound_sides()  # pyright: ignore[reportCallIssue]
+    limit._check_limit_shape()  # pyright: ignore[reportCallIssue]
+    limit._check_values()  # pyright: ignore[reportCallIssue]
+    _check_entry_judges(limit)
 
 
 def _check_no_dead_field(entry: MeasurementLimitConfig, row: str | None = None) -> None:

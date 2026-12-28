@@ -86,13 +86,14 @@ without one lying inside the other are an error at load. *Why:* moving lines in 
 change a verdict. *Replaces "first match wins" in Y23.*
 
 **Y23 – No band fits: an error,** never "no limit". The fields beside `bands` are a complete limit of
-their own, the fallback, used only when no band fits. *Why:* a gap in the spec must not pass a unit.
+their own, the fallback, used only when no band fits. `unit` may stand there alone; any other field there
+that cannot judge is an error at load, as in a band. *Why:* a gap in the spec must not pass a unit.
 
 **Y347 – Every band is a complete limit; only `unit` holds for the whole one.** A band takes nothing
 else from the fields beside `bands` or from another band: without a `low` there is no lower limit, with
 no `null` needed. A band with a unit of its own, another prefix only (Y306), has all its numbers in it.
 A band or limit with `characteristic` is exactly the part's limit at these conditions, unit included.
-The same in part files. No warning or refusal for files written when a band took values.
+The same in part files. No special warning or refusal for files written when a band took values.
 *Why (owner):* "full limit expectation, if you leave out a low then there is no low". *Replaces Y307.*
 
 **Y168, Y22 – Condition names are free and must match exactly.** No built-in list and no synonyms;
