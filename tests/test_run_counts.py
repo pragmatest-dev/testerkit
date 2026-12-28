@@ -124,6 +124,12 @@ _NOT_COUNTING = {
     ("ui/pages/launch.py", 'if form["run_as"] == "development"'),
     ("ui/pages/launch.py", 'form["test_profile"], form["run_as"] == "development")'),
     ("analysis/measurements_query.py", "= '{DEVELOPMENT}'{other_filters}) AS has_dev"),
+    # The editor of the phases themselves: ``development`` needs no entry and keeps its name.
+    ("ui/pages/project/editor_data.py", "for name in declared if name != DEVELOPMENT"),
+    ("ui/pages/project/editor_data.py", "if phase == DEVELOPMENT:"),
+    ("ui/pages/project/editor_data.py", "if HIDDEN in new or new == DEVELOPMENT or"),
+    ("ui/pages/project/editor.py", "rename = None if name == DEVELOPMENT else"),
+    ("ui/pages/project/editor.py", "if name != DEVELOPMENT:"),
 }
 
 

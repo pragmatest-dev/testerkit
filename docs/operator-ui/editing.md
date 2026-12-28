@@ -1,6 +1,6 @@
 # Editing files
 
-The editors change the project's YAML files from the browser, so you can use them or a text editor. There is one for [parts](part-editor.md), [sequences](sequence-editor.md), [profiles](profile-editor.md), [stations](station-editor.md), [fixtures](fixture-editor.md), [instrument definitions](instrument-editor.md) and [assets](asset-editor.md).
+The editors change the project's YAML files from the browser, so you can use them or a text editor. There is one for [parts](part-editor.md), [sequences](sequence-editor.md), [profiles](profile-editor.md), [stations](station-editor.md), [fixtures](fixture-editor.md), [instrument definitions](instrument-editor.md), [assets](asset-editor.md) and [project settings](project-settings.md).
 
 This page covers what all of them do. An editor page names the kind of file it shows, and no instrument is contacted from it.
 
@@ -28,7 +28,7 @@ If the connection to `testerkit serve` drops and is back within about three seco
 
 ## New files
 
-**New** starts another file. Nothing is written until you save it. A file that was never saved can be dropped, which is one undo step and leaves your other unsaved changes. The drop is refused while another unsaved change uses the file, and the note names that file.
+**New** starts another file. Nothing is written until you save it. A file that was never saved can be dropped, which is one undo step and leaves your other unsaved changes. The drop is refused while another unsaved change uses the file, and the note names that file. [Project settings](project-settings.md) are always one file, `testerkit.yaml`, so it has no **New** once the file exists, and no other name.
 
 ## Renaming
 
