@@ -69,6 +69,20 @@ So a test can use only one pin per instrument channel this way, and a loop over 
 RouteConflictError: Cannot activate route for 'vin': instrument channel (dmm, None) is already routed to 'vout'
 ```
 
+## Supply through a switch
+
+**Don't switch a supply that must stay on over several tests through a route. Wire it directly to the pin.** A route that a connection's `instrument` closed opens at the end of each test, while the supply is still on. Each step of a [sequence](../sequences/sequences.md) counts as a test, also a setup or cleanup step, and so does each value of a [sweep](../tests/sweeps.md) and each attempt of a retry.
+
+For example, a setup step switches the supply on with `pins["VIN"].instrument`, and the next step measures the output:
+
+1. The first step closes the route and switches the supply on. At its end, the relay opens under load.
+2. The next step measures a board without power. There is no message, and a limit such as "at most 0.1 V" passes.
+3. The cleanup step closes the relay again with the supply on, so the board gets power for a moment, and then switches the supply off.
+
+The same happens when a [class-scoped fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html#scope-sharing-fixtures-across-classes-modules-packages-or-session) switches the supply on: from the second test of the class, the board has no power. `reserve` in a sequence doesn't change it: it keeps the instrument, not the route.
+
+If the supply has to go through the switch, switch it on and off in one test, with the switch-off in a `finally`, so that it also runs after a failure.
+
 ## Route ownership
 
 **A closed route belongs to the run that closed it.** Each run opens only its own routes, because opening all channels could cut the power of a unit at another [site](sites.md), a position on the same test fixture.

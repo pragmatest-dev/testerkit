@@ -179,6 +179,13 @@ connections:`). `connection=` in `verify` / `measure` saves the pin, instrument 
 channel with the reading; a loop does that by itself. Use `dmm` directly for setup,
 power and calls that read many channels at once.
 
+Wire a supply directly to its pin, not through a `route:`, when it must stay on over
+several tests, steps or a class fixture. The route that `connection.instrument` closed
+opens at the end of each test, and each sequence step is a test: the relay opens under
+load, the next step measures an unpowered unit without a message, and `reserve:` doesn't
+prevent it. If the supply has to be switched, switch it on and off in one
+test, with the switch-off in a `finally:`.
+
 `uut_pin` references a pin key from the part spec — write the part
 (`testerkit-parts`) before the fixture. `parts: [..]` scopes the fixture to the
 listed parts (every `uut_pin` must exist on each); omit it for any part.
