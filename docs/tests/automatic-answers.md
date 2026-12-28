@@ -110,8 +110,8 @@ An [AI agent](../ai-agents/agent-runs.md) that starts a run with TesterKit's too
 
 With auto answers off, an agent can answer a run's open prompts:
 
-- **An answer a person gave it** is accepted with mock and real instruments, and is saved as the operator's.
-- **An answer it chose itself** is accepted only when mock instruments are switched on for the whole run, and is saved as the agent's. Otherwise the prompt stays open.
+- **An answer a person gave it** is accepted with mock and real instruments, and is saved as `agent_relayed`.
+- **An answer it chose itself** is accepted only when mock instruments are switched on for the whole run, and is saved as `agent`. Otherwise the prompt stays open.
 
 ## Related pages
 

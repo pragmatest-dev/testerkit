@@ -30,10 +30,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 from uuid import UUID
 
 from testerkit.data.models import CollectedItem
+from testerkit.execution.value_sources import SourceWord
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.project import ProfileConfig
 from testerkit.models.test_config import FixtureConnection, MeasurementLimitConfig
@@ -41,6 +42,14 @@ from testerkit.models.test_config import FixtureConnection, MeasurementLimitConf
 if TYPE_CHECKING:
     from testerkit.execution.run_scope import RunScope
     from testerkit.models.station import StationDefinition
+
+
+class SessionInput(NamedTuple):
+    """A resolved `required_inputs` value and who or what gave it."""
+
+    value: str
+    source: SourceWord
+
 
 # Step/vector — stack-like, push/pop with token. Used by run_scope.py + harness.py.
 _current_step_var: ContextVar[Any] = ContextVar("current_step", default=None)
@@ -131,7 +140,7 @@ _active_characteristic_var: ContextVar[tuple[str | None, bool]] = ContextVar(
 )
 _active_profile_var: ContextVar[ProfileConfig | None] = ContextVar("_active_profile")
 _active_profile_name_var: ContextVar[str | None] = ContextVar("_active_profile_name", default=None)
-_session_inputs_var: ContextVar[dict[str, str]] = ContextVar("_session_inputs")
+_session_inputs_var: ContextVar[dict[str, SessionInput]] = ContextVar("_session_inputs")
 _active_vector_params_var: ContextVar[dict[str, Any]] = ContextVar("_active_vector_params")
 _active_vector_index_var: ContextVar[int] = ContextVar("_active_vector_index")
 # Where a ``verify`` that fails puts its failure instead of raising it (see
@@ -554,6 +563,11 @@ def set_active_profile_name(value: str | None) -> None:
 
 
 def get_session_inputs() -> dict[str, str]:
+    """The values of :func:`get_resolved_session_inputs`, without their sources."""
+    return {key: found.value for key, found in get_resolved_session_inputs().items()}
+
+
+def get_resolved_session_inputs() -> dict[str, SessionInput]:
     """Return resolved ``required_inputs`` for the active session.
 
     Populated at session start from CLI flags / env vars / operator
@@ -566,7 +580,7 @@ def get_session_inputs() -> dict[str, str]:
         return {}
 
 
-def set_session_inputs(value: dict[str, str]) -> None:
+def set_session_inputs(value: dict[str, SessionInput]) -> None:
     """Set the session-inputs dict. Returns None."""
     _session_inputs_var.set(value)
 

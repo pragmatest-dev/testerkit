@@ -394,7 +394,7 @@ def test_the_mcp_run_tool_takes_the_launch_fields_and_runs_in_the_project(
     )  # the suite's switch; an agent launch is refused it
     (tmp_path / "testerkit.yaml").write_text("name: demo\n")
     answer, argv, env, kwargs = _mcp_launch(
-        monkeypatch, tmp_path, sequence="buck", uut_serial_number="SN1"
+        monkeypatch, tmp_path, sequence="buck", uut_serial_number="SN1", relayed=[]
     )
     assert "--sequence=buck" in argv
     assert "--uut-serial=SN1" in argv
@@ -484,6 +484,7 @@ def test_the_mcp_run_tool_answers_at_once_and_status_reports_the_run(
                         "project": str(tmp_path),
                         "mock_instruments": True,
                         "uut_serial_number": "SN1",
+                        "relayed": [],
                     },
                 )
             ).data

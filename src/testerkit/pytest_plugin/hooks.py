@@ -188,6 +188,7 @@ from testerkit.execution.step_timeout import (
     through_subtest,
 )
 from testerkit.execution.uut_provider import CLIUUTProvider, UUTProviderError
+from testerkit.execution.value_sources import VALUE_SOURCES_ENV, read_value_sources
 from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import (
     LimitFailure,
@@ -264,6 +265,7 @@ from testerkit.pytest_plugin.helpers import (
     STEP_VECTOR,
     UNIT_DRIVER_KEY,
     UNIT_IDENTITY_KEY,
+    VALUE_SOURCES_KEY,
     AnswerRef,
     UnitIdentity,
     ask_identity,
@@ -751,6 +753,7 @@ def pytest_configure(config):
     # What the process inherited, before the flag or the profile switch auto answers on below.
     inherited_auto_answers = os.environ.get(TESTERKIT_USE_AUTO_ANSWERS)
     config.stash[_PRIOR_PART_KEY] = get_active_part_context()
+    config.stash[VALUE_SOURCES_KEY] = read_value_sources()
     config.stash[_PROJECT_ROOT_TOKEN] = set_project_root(
         find_project_root(config.rootpath) or find_project_root(Path(config.invocation_params.dir))
     )
@@ -1274,6 +1277,7 @@ def _ask_inputs(config: pytest.Config, keys: list[str], *, merge: bool = False) 
         asker=asker,
         keys=keys,
         merge=merge,
+        carried=config.stash.get(VALUE_SOURCES_KEY, {}),
     )
 
 
@@ -1689,6 +1693,9 @@ def pytest_collection_finish(session) -> None:
     The unit and fixture serials are settled right after, so a fixture chosen here is
     treated like one named up front (Y67, Y182, Y179).
     """
+    # From here a test may start a run of its own. An xdist controller never comes here: it keeps
+    # the variable for a worker that it starts again after a crash.
+    os.environ.pop(VALUE_SOURCES_ENV, None)
     try:
         _start_after_collection(session)
     except pytest.UsageError as exc:
