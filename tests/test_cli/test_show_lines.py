@@ -202,8 +202,9 @@ def test_show_gives_the_values_saved_on_the_run(pytester: pytest.Pytester) -> No
         while not (runs := q.list_for_session(session_id)) and time.monotonic() < deadline:
             time.sleep(0.2)
 
-    # The run is listed before its file is written; the values come from the file.
-    deadline = time.monotonic() + 15.0
+    # The run is listed before its file is written; the values come from the file. A service
+    # that builds its index first can take a while on a busy machine.
+    deadline = time.monotonic() + 60.0
     while True:
         shown = CliRunner().invoke(main, ["show", str(runs[0].run_id)]).output
         if "Inputs:" in shown or time.monotonic() > deadline:

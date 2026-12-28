@@ -12,12 +12,12 @@ from __future__ import annotations
 
 import sys
 import threading
-import warnings
 from pathlib import Path
 from uuid import UUID
 
 import pyarrow as pa
 
+from testerkit.config_errors import warn
 from testerkit.data._duckdb_flight_server import DuckDBFlightServer
 from testerkit.data.channels.flight_manager import FlightDaemonManager
 from testerkit.data.channels.server import register_channel_hooks
@@ -63,11 +63,11 @@ def daemon_run(channels_dir: Path, host: str, port: int) -> None:
     try:
         server.shutdown()
     except (OSError, RuntimeError, pa.ArrowException) as exc:
-        warnings.warn(f"Failed to shut down Flight server: {exc}", stacklevel=2)
+        warn(f"Failed to shut down Flight server: {exc}", stacklevel=2)
     try:
         store.close()
     except (OSError, RuntimeError, pa.ArrowException) as exc:
-        warnings.warn(f"Failed to close ChannelStore: {exc}", stacklevel=2)
+        warn(f"Failed to close ChannelStore: {exc}", stacklevel=2)
 
     mgr.cleanup_state_files()
 

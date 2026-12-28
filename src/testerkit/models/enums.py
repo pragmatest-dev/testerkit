@@ -5,10 +5,9 @@ They define WHAT can be measured/sourced (MeasurementFunction),
 in which direction (Direction), and with what physical properties.
 """
 
-import warnings
 from enum import StrEnum
 
-from testerkit.config_errors import ConfigWarning
+from testerkit.config_errors import ConfigWarning, warn
 
 # =============================================================================
 # Core Capability Enums
@@ -342,7 +341,7 @@ def canonical_instrument_type(raw: str) -> str:
     canonical = _INSTRUMENT_TYPE_SYNONYMS.get(normalized)
     if canonical is None:
         return normalized
-    warnings.warn(
+    warn(
         f"instrument type {raw!r} is a synonym; read as {canonical.value!r}",
         ConfigWarning,
         stacklevel=2,

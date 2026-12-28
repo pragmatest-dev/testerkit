@@ -56,7 +56,7 @@ A curve has its own x values, such as current against voltage. A waveform is sam
 
 Another kind of object is saved with Python's `pickle`, as `.pkl`, and the test gives a warning that names the type. Only Python can read such a file. You can [give the type a form of its own](../integrations/extension-points.md).
 
-The file gets the name you gave plus the ending. A saved file is not overwritten: when a session saves `shot` twice, it has `shot.bin` and `shot_2.bin`. The same happens when [`files.backend`](storage-settings.md#file-settings) puts files in another place.
+The file gets the name you gave plus the ending, with `_` for a character that isn't possible in a file name and a very long name cut. A saved file is not overwritten: when a session saves `shot` twice, it has `shot.bin` and `shot_2.bin`. The same happens when [`files.backend`](storage-settings.md#file-settings) puts files in another place.
 
 ## Links from readings
 

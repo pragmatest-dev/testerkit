@@ -87,6 +87,7 @@ def _saved_run(data: Path, monkeypatch: pytest.MonkeyPatch, run_id: UUID, sessio
         total_measurements=0,
         failed_measurements=0,
         measurements=[],
+        warnings=[],
     )
     monkeypatch.setattr(reports_core, "load_run_data", lambda *_: run)
 
@@ -202,6 +203,8 @@ def test_a_run_writes_its_files_into_its_data_dir(
     monkeypatch.setattr(plugin, "phase_rules", lambda _: SimpleNamespace(committed=False))
     for name in ("record_required_inputs", "_emit_run_start_events", "set_current_run_scope"):
         monkeypatch.setattr(plugin, name, lambda *_: None)
+    no_warnings = SimpleNamespace(start=lambda _: None)
+    monkeypatch.setattr(plugin.saved_warnings, "run_warnings_of", lambda _: no_warnings)
     config = SimpleNamespace(stash=pytest.Stash())
     config.stash[plugin.PROJECT_KEY] = None
     session = SimpleNamespace(config=config, stash=pytest.Stash())

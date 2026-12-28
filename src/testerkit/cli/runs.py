@@ -457,6 +457,15 @@ def show(
                 line += f"  at {conditions}"
             click.echo(line)
 
+    if data.warnings and not env:
+        click.echo("\nWarnings:")
+        for warning in data.warnings:
+            where = f"{warning.step_path}: " if warning.step_path else ""
+            first, *rest = warning.message.splitlines() or [""]
+            click.echo(f"  {where}{first}")
+            for text in rest:
+                click.echo(f"      {text}")
+
     if env:
         from testerkit.sbom import (
             environment_from_parquet,

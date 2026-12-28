@@ -34,7 +34,13 @@ from testerkit.ui.shared.dialogs import (
     get_open_prompts,
 )
 from testerkit.ui.shared.layout import create_layout
-from testerkit.ui.shared.services import LaunchSite, get_launch_sites, resolve_launch_id
+from testerkit.ui.shared.services import (
+    LaunchSite,
+    get_launch_sites,
+    get_run_warnings,
+    resolve_launch_id,
+    warnings_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +159,8 @@ async def live_page(launch_id: str, site: str = ""):
         unplaced_label = ui.label("").classes("text-amber-700")
         sites_holder = ui.column().classes("w-full gap-2").props('data-testid="live-sites"')
         results_row = ui.row().classes("items-center gap-4")
+        warnings_link = ui.link("", "").classes("text-amber-700 font-medium")
+        warnings_link.props('data-testid="live-warnings"').set_visibility(False)
 
         # The site filter renders above the tabs it filters; its state lives in the URL.
         filter_row = ui.row().classes("items-center gap-3 w-full")
@@ -315,6 +323,13 @@ async def live_page(launch_id: str, site: str = ""):
             _show_filter(sites)
             _show_results(sites)
             _follow_sites(sites)
+            run_ids = [s.run_id for s in sites]
+            if count := len(await run.io_bound(get_run_warnings, run_ids)):
+                warnings_link.set_text(warnings_text(count))
+                warnings_link.props(
+                    f'href="/results/{run_ids[0]}?tab=Events&events=warnings&site=all"'
+                )
+            warnings_link.set_visibility(bool(count))
 
         closed = False
 

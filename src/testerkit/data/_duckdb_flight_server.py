@@ -17,7 +17,6 @@ from __future__ import annotations
 import collections
 import logging
 import threading
-import warnings
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
@@ -27,6 +26,8 @@ import duckdb
 import pyarrow as pa
 import pyarrow.flight as flight
 from pydantic import BaseModel, Field
+
+from testerkit.config_errors import warn
 
 if TYPE_CHECKING:
     from testerkit.data._daemon_lifecycle import DaemonManager
@@ -938,4 +939,4 @@ def shutdown_flight_server_in_daemon(
     try:
         conn.close()
     except Exception as exc:  # noqa: BLE001 — daemon-shutdown best-effort
-        warnings.warn(f"Failed to close DuckDB connection: {exc}", stacklevel=2)
+        warn(f"Failed to close DuckDB connection: {exc}", stacklevel=2)

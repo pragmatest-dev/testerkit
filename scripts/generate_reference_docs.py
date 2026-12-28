@@ -120,15 +120,13 @@ def _write_or_check(path: Path, new_content: str, *, check: bool) -> bool:
 # The ordered list keeps the doc deterministic; sets don't preserve order.
 _EVENT_CATEGORIES: list[tuple[str, list[str]]] = [
     ("Session", ["SessionStarted", "SessionEnded"]),
-    ("Run", ["RunStarted", "RunEnded", "RunMaterialized"]),
+    ("Run", ["RunStarted", "RunEnded", "RunMaterialized", "WarningRaised"]),
     ("Site (multi-UUT)", ["SiteStarted", "SiteCompleted", "SyncArrived", "SyncRelease"]),
     (
         "Fixture",
         [
             "InstrumentConnected",
             "IdentityVerified",
-            "CalibrationWarning",
-            "UutScanned",
             "InstrumentDisconnected",
         ],
     ),
@@ -154,7 +152,6 @@ _EVENT_CATEGORIES: list[tuple[str, list[str]]] = [
         ["InstrumentReserved", "InstrumentReleased"],
     ),
     ("Channel (lifecycle)", ["ChannelStarted", "ChannelEnded", "ChannelCheckpoint"]),
-    ("Diagnostic", ["DiagnosticWarning", "DiagnosticError"]),
     ("File", ["FileStarted", "FileEnded", "FileCheckpoint"]),
     ("Prompt", ["PromptOpened", "PromptAnswerOffered", "PromptAnswered"]),
 ]
@@ -1496,8 +1493,6 @@ _EVENT_SECTION_OF = {
     "Session": "Session and run",
     "Run": "Session and run",
     "Site (multi-UUT)": "Session and run",
-    "Diagnostic": "Session and run",
-    "UutScanned": "Session and run",
     "Test": "Steps and measurements",
     "Fixture": "Instruments",
     "Route (switching)": "Instruments",

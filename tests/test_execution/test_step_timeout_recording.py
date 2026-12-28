@@ -9,7 +9,6 @@ from __future__ import annotations
 import signal
 import textwrap
 import threading
-import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -167,6 +166,7 @@ SLOW_SUBSCRIBER = textwrap.dedent(
             if not slept and threading.current_thread() is threading.main_thread():
                 slept.append(True)
                 time.sleep(8)
+                open("waited_out", "w").close()
 
         get_event_store().on_event(slow, replay="none")
         verify("v_rail", 3.3)
@@ -193,9 +193,8 @@ cleanup:
 """,
         test_src=SLOW_SUBSCRIBER,
     )
-    began = time.monotonic()
     result = run_pytest(pytester, "--sequence", "buck", f"--uut-serial={uuid4().hex}")
-    assert time.monotonic() - began < 6
+    assert not (pytester.path / "waited_out").exists()  # the limit interrupted the subscriber
     result.stdout.fnmatch_lines(["*ran past its limit of 1 s*"])
     assert not (pytester.path / "went_on").exists()
     assert (pytester.path / "off").exists()  # written once every lock was found free

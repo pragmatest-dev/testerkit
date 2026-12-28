@@ -44,7 +44,6 @@ import socket
 import sys
 import threading
 import time
-import warnings
 from collections.abc import Callable
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -56,6 +55,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from testerkit.config_errors import warn
 from testerkit.data import _index_epoch
 from testerkit.data._accumulator_pool import (
     EMPTY_INFLIGHT_MEASUREMENTS,
@@ -1947,15 +1947,15 @@ def _ingest_parquet_files(
                     ).fetchall()
                 )
     disk_entries: list[tuple[str, float, int, os.stat_result]] = []
-    for folder in folders:
-        for pq_file in folder.glob("*.parquet"):
-            if pq_file.name.endswith(".tmp.parquet"):
-                continue
-            try:
-                stat = pq_file.stat()
-                disk_entries.append((str(pq_file), stat.st_mtime, stat.st_size, stat))
-            except OSError:
-                continue
+    found = [pq_file for folder in folders for pq_file in _index_epoch.run_files(folder)]
+    for root in _index_epoch.runs_scan_roots(runs_dir):
+        found += _index_epoch.loose_run_files(root)
+    for pq_file in found:
+        try:
+            stat = pq_file.stat()
+            disk_entries.append((str(pq_file), stat.st_mtime, stat.st_size, stat))
+        except OSError:
+            continue
 
     # Ledger rows for exactly the files under the scanned folders, read under the lock.
     with lock:
@@ -2004,7 +2004,7 @@ def _ingest_parquet_files(
                 continue
             freed.extend(_delete_file_rows(conn, path_str))
             if status == "ok":
-                warnings.warn(
+                warn(
                     f"Indexed run file gone from disk: {Path(path_str).name}",
                     stacklevel=2,
                 )
@@ -3638,7 +3638,7 @@ def daemon_run(runs_dir: Path) -> None:
         """
         orphan_timeout = resolve_orphan_timeout()
         while not stop_event.is_set():
-            stop_event.wait(timeout=30.0)
+            stop_event.wait(timeout=_ORPHAN_SWEEP_INTERVAL)
             if stop_event.is_set():
                 return
             es = event_store_box[0]
@@ -3818,6 +3818,11 @@ def _check_pid_liveness(pid: int) -> bool | None:
         return None
 
 
+# How often the runs daemon looks for runs whose process is gone. One look reads the open
+# runs in memory and asks the system about their processes.
+_ORPHAN_SWEEP_INTERVAL = 5.0
+
+
 def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout: float) -> None:
     """Emit ``RunEnded(outcome="aborted")`` for each open run whose producer is gone.
 
@@ -3902,10 +3907,12 @@ def _classify_orphan(
 
     Producer pid liveness is authoritative ONLY when the producer ran on THIS
     host — a replicated/foreign session's pid is meaningless in this process, so
-    it is never pid-checked here (that is the locality gate). A verified-live
-    local producer is NOT an orphan even if it has been quiet past the timeout
-    (the ``alive is True`` short-circuit — a busy-but-silent local run must not be
-    aborted). Otherwise — non-local, no pid, or indeterminate liveness — fall back
+    it is never pid-checked here (that is the locality gate). A dead local producer is
+    an orphan, also when its session has ended: the events daemon ends the session of a
+    killed process, often before this sweep looks. A verified-live local producer is NOT
+    an orphan even if it has been quiet past the timeout (a busy-but-silent local run
+    must not be aborted), as long as its session is open; after that, a live pid may be
+    another process. Otherwise — non-local, no pid, or indeterminate liveness — fall back
     to the source-time inactivity clock.
     """
     pid = run.pid
@@ -3913,9 +3920,9 @@ def _classify_orphan(
         alive = pid_liveness(pid)
         if alive is False:
             return True, f"producer pid {pid} no longer exists"
-        if alive is True:
+        if alive is True and run.session_open:
             return False, ""  # verified live — never abort on inactivity
-        # alive is None → indeterminate; fall through to the inactivity clock
+        # Indeterminate, or a pid that may be reused: fall through to the inactivity clock
     if run.last_event_at is not None and (now - run.last_event_at).total_seconds() > orphan_timeout:
         return True, f"no events for {orphan_timeout:.0f}s"
     return False, ""

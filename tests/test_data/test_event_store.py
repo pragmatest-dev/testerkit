@@ -48,7 +48,7 @@ class TestEmitAndQuery:
         store.emit(event)
         results = store.events(session_id=sid, event_type="session.started")
         assert len(results) == 1
-        results = store.events(session_id=sid, event_type="instrument.read")
+        results = store.events(session_id=sid, event_type="instrument.set")
         assert len(results) == 0
 
     def test_cross_session_query(self, store: EventStore):
@@ -179,7 +179,7 @@ class TestSubscriptions:
         received = []
         unsub = store.on_event(
             lambda e: received.append(e),
-            event_type="instrument.read",
+            event_type="instrument.set",
             session_id=sid,
         )
         store.emit(_make_session_started(sid))

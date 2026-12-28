@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from testerkit.data._catalog_keys import FILE_URI_SCHEME
+from testerkit.data._catalog_keys import FILE_URI_SCHEME, file_name_part
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.files._backend import BlobBackend, resolve_files_backend
 from testerkit.data.files.catalog import catalog_row
@@ -459,10 +459,12 @@ class FileStore:
         a process that was killed stays, and only its name is skipped.
         """
         folder = f"{datetime.now(UTC).date().isoformat()}/{session_id}"
-        filename = f"{stem}{ext}"
+        tail = ext
         n = 1
         with held_step_timeout():
             while True:
+                # The reserve is what the sidecar's temporary name adds.
+                filename = f"{file_name_part(stem, suffix=tail, reserve=26)}{tail}"
                 key = f"{folder}/{filename}"
                 if self._claim(key):
                     # Asked after the claim: another process publishes before it releases.
@@ -470,7 +472,7 @@ class FileStore:
                         return filename, key
                     self._release_key(key)
                 n += 1
-                filename = f"{stem}_{n}{ext}"
+                tail = f"_{n}{ext}"
 
     def _claim_file(self, key: str) -> Path:
         # A folder of its own: with an object store, no folder of the session is on this disk.

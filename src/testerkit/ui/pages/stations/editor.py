@@ -16,6 +16,7 @@ from zoneinfo import available_timezones
 
 from nicegui import ui
 
+from testerkit.api.runner import served_project_root
 from testerkit.editing import EditorProblem, Workspace
 from testerkit.models.asset import StationAsset
 from testerkit.models.enums import InstrumentType
@@ -574,10 +575,10 @@ def new_station(workspace: Workspace, root: Path) -> None:
 
 
 def open_new_station() -> None:
-    new_station(session.workspace(Path.cwd()), Path.cwd())
+    new_station(session.workspace(served_project_root()), served_project_root())
 
 
 @ui.page("/stations/{station_id}/edit")
 async def station_editor_page(station_id: str, tab: str = "", select: str = "", new: str = ""):
-    page = StationEditorPage(station_id, Path.cwd(), tab, select)
+    page = StationEditorPage(station_id, served_project_root(), tab, select)
     await open_page(page, created=bool(new))

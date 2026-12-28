@@ -38,6 +38,9 @@ TESTS = textwrap.dedent(
         with open("log", "a") as handle:
             handle.write(" ".join(str(w) for w in words) + " ")
 
+    def time_runs_out():
+        signal.raise_signal(signal.SIGALRM)  # as the step's clock does
+
     class TestSupply(unittest.TestCase):
         @classmethod
         def setUpClass(cls):
@@ -146,6 +149,7 @@ TESTS = textwrap.dedent(
             for i in range(4):
                 with self.subTest(i=i):
                     log(i)
+                    time_runs_out()
                     time.sleep(1.5)
 
         def test_stopped_inside(self):
@@ -199,6 +203,7 @@ TESTS = textwrap.dedent(
         for i in range(4):
             with subtests.test(i=i):
                 log(i)
+                time_runs_out()
                 time.sleep(1.5)
 
     class TestDecorated(unittest.TestCase):
@@ -434,6 +439,8 @@ def test_a_step_with_re_pointed_roles_runs_the_case(pytester: pytest.Pytester) -
     "test", ["TestLoops::test_sweeps_itself", "test_blocks"], ids=["subTest", "subtests"]
 )
 def test_a_time_limit_leaves_a_loop_of_subtests(pytester: pytest.Pytester, test: str) -> None:
+    """The loop fires the step's clock itself after its first line, so the limit cannot run out
+    before the loop has begun."""
     step = f'  - {{name: a, test: "tests/test_rail.py::{test}", timeout_seconds: 0.5}}\n'
     _, _, rows = _run(pytester, step, want=1)
     assert outcomes(rows) == {"a": "errored"}

@@ -75,6 +75,7 @@ import pyarrow.parquet as pq
 
 from testerkit.data import duckdb_manager
 from testerkit.data._duckdb_flight_server import BatchDisposition, FlightPutStream
+from testerkit.data._index_epoch import loose_run_files, run_files, run_root_files
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data.channels.models import SEGMENT_STEM_RE, segment_stream_stem
 from testerkit.data.event_log import _IPC_SCHEMA, EVENT_LOG_SCHEMA_VERSION, read_event_file
@@ -723,9 +724,9 @@ def read_new_run_artifacts(
     """
     out: list[RunArtifact] = []
     paths = (
-        list(runs_dir.glob("*/*.parquet"))
+        run_root_files(runs_dir)
         if folders is None
-        else [pq for folder in folders for pq in folder.glob("*.parquet")]
+        else [pq for folder in folders for pq in run_files(folder)] + loose_run_files(runs_dir)
     )
     for pq_path in sorted(paths):
         try:

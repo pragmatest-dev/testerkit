@@ -9,12 +9,11 @@ from __future__ import annotations
 
 import inspect
 import re
-import warnings
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from testerkit.config_errors import ConfigWarning, show_config_warning
+from testerkit.config_errors import ConfigWarning, show_config_warning, warn
 from testerkit.execution._state import (
     get_active_connection,
     push_active_connection,
@@ -176,6 +175,6 @@ def _warn_other_channel(
         f"but {name} used channel {used}."
     )
     try:
-        warnings.warn(message, ConfigWarning, stacklevel=3)
+        warn(message, ConfigWarning, stacklevel=3)
     except ConfigWarning:  # warnings turned into errors: a warning still changes no outcome
         show_config_warning(message)

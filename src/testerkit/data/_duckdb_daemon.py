@@ -23,7 +23,6 @@ import os
 import sys
 import threading
 import time
-import warnings
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -35,6 +34,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from testerkit.config_errors import warn
 from testerkit.data import (
     _index_epoch,
     old_names,  # noqa: F401  (registers how 0.2 event files are read)
@@ -1039,7 +1039,7 @@ def _ingest_new_files(
                     with lock:
                         _ingest_one_file(conn, f.path, f.stat)
                 except Exception as exc:  # noqa: BLE001
-                    warnings.warn(f"Ingest skipped {f.path}: {exc}", stacklevel=2)
+                    warn(f"Ingest skipped {f.path}: {exc}", stacklevel=2)
         group.clear()
         rows = 0
 
@@ -1050,7 +1050,7 @@ def _ingest_new_files(
             if table is None:
                 continue
         except Exception as exc:  # noqa: BLE001
-            warnings.warn(f"Ingest skipped {fpath}: {exc}", stacklevel=2)
+            warn(f"Ingest skipped {fpath}: {exc}", stacklevel=2)
             continue
         if len(group) >= _GROUP_FILES or rows + table.num_rows > _GROUP_ROWS:
             _flush()
@@ -1125,7 +1125,7 @@ def _read_event_file(
 
     table = read_ipc_batches(fpath)
     if table is None:
-        warnings.warn(f"Skipping unreadable IPC file: {fpath.name}", stacklevel=2)
+        warn(f"Skipping unreadable IPC file: {fpath.name}", stacklevel=2)
         _mark("quarantined", "no valid batches")
         return None
 
@@ -1152,7 +1152,7 @@ def _read_event_file(
     try:
         return adapt(table).select(_EVENT_COLUMNS_FROM_IPC)
     except (KeyError, ValueError, pa.ArrowInvalid) as exc:
-        warnings.warn(f"Skipping bad schema in {fpath.name}: {exc}", stacklevel=2)
+        warn(f"Skipping bad schema in {fpath.name}: {exc}", stacklevel=2)
         _mark("quarantined", str(exc))
         return None
 
@@ -1180,7 +1180,7 @@ def _ingest_one_file(
         # observed in pytest suite runs: events daemon's ingest
         # thread died on first 0xff byte, runs daemon's subscriber
         # then saw zero new events for the rest of the session).
-        warnings.warn(f"Skipping bad data in {fpath.name}: {exc}", stacklevel=2)
+        warn(f"Skipping bad data in {fpath.name}: {exc}", stacklevel=2)
         _mark_file(conn, fpath, stat, "quarantined", str(exc))
 
 
