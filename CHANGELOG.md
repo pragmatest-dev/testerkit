@@ -54,7 +54,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 - **Breaking:** the `connections` argument takes the instruments of all the site's connections, so one that is offline or can't be connected stops the run, also when the test doesn't use it, and one that another run holds is waited for ([#101](https://github.com/pragmatest-dev/testerkit/issues/101)). Connect it, mock it with `mock: true`, or take `context` and use `context.connections`, which takes only those of the step. The same holds for the instruments of a step's characteristics in a test that takes `context`.
 
-- `verify` and `measure` take `connection=`, so a reading outside a loop is saved with its pin, instrument and channel ([#101](https://github.com/pragmatest-dev/testerkit/issues/101), Y295).
+- `verify` and `measure` take `connection=`, also those imported from `testerkit`, so a reading outside a loop is saved with its pin, instrument and channel ([#101](https://github.com/pragmatest-dev/testerkit/issues/101), Y295).
 
 - A step or marker that lists `connections` or `characteristics`, with a test that uses none of their connections, now gives a warning; before, the step was errored ([#155](https://github.com/pragmatest-dev/testerkit/issues/155), Y296). A limit that names a characteristic asks for nothing.
 
