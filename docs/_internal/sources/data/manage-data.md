@@ -1,5 +1,5 @@
 # data/manage-data
-Checked: 9edc7f8b
+Checked: 9ca1bf40
 Code:
 - src/testerkit/cli/data_cmd.py
 - src/testerkit/data/retention.py

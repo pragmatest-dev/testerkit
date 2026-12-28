@@ -226,6 +226,11 @@ class TestOneFileWalkPerKind:
 class TestRunsFindDefinitionsInSubfolders:
     """Step 3 (D1)."""
 
+    @pytest.fixture(autouse=True)
+    def _work_there(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Outside the repo: the run's project is the one of the folder it works in."""
+        monkeypatch.chdir(tmp_path)
+
     @staticmethod
     def _config(root: Path, **options):
         class _Config:

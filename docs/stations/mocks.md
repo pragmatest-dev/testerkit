@@ -39,10 +39,7 @@ If none is set, the run connects to the real instruments.
 
 A [sequence](../sequences/sequences.md) can't have this setting, because it has to run unchanged on real instruments and with mocks.
 
-**The setting in `testerkit.yaml` doesn't reach everything.** Although it is `true`, the real instruments are contacted when:
-
-- `pytest` is started in `tests/`. Start it in the project folder.
-- a script uses [`connect()`](../reference/python-connect.md). Write `connect("bench_01", mock=True)`.
+**The setting in `testerkit.yaml` doesn't reach a script.** Although it is `true`, a script that uses [`connect()`](../reference/python-connect.md) contacts the real instruments. Write `connect("bench_01", mock=True)`.
 
 ## Mocked role
 

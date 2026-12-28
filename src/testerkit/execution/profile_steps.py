@@ -42,7 +42,7 @@ from testerkit.execution.sequence import (
     swept_names,
     unmet_requirement,
 )
-from testerkit.models.names_and_units import get_project_root
+from testerkit.models.names_and_units import get_project_root, project_folder
 from testerkit.models.project import ProfileConfig, ProfileStep
 from testerkit.models.sequence import (
     CLEANUP_REQUIRES_FIX,
@@ -297,7 +297,7 @@ class Layer:
     def _file(self) -> Path | None:
         if self.name == INLINE_NAME:
             return inline_profile_path()
-        root = get_project_root() or Path.cwd()
+        root = get_project_root() or project_folder() or Path.cwd()
         return find_definition_file(root / "profiles", self.name)
 
 

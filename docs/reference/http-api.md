@@ -812,7 +812,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="no_test_profile"></a>`no_test_profile` | bool | `false` | `true` runs without a profile, also when the project has a `default_profile`. |
 | <a id="operator_id"></a>`operator_id` | str or None |  | Who runs the test, such as a login name or badge number. |
 | <a id="rehearse"></a>`rehearse` | bool | `false` | `true` asks for all that the phase asks for, and saves the run as a rehearsal, which does not count. |
-| <a id="relayed"></a>`relayed` | list[str] or None |  | Only for `started_by: agent`: of the values the request sends, those that the user named or said yes to, by their name in the request (a key of `inputs`, or a field such as `uut_serial_number`). |
+| <a id="relayed"></a>`relayed` | list[str] or None |  | Required with `started_by: agent`, also when empty, if the request sends `inputs`, `uut_serial_number`, `uut_serial_numbers` or `uut_part_number`: the names of those that the user named or said yes to. |
 | <a id="launchrequest-sequence"></a>`sequence` | str or None |  | Sequence that runs: its file name in `sequences/` without `.yaml`; left out, the project's `default_sequence`. |
 | <a id="launchrequest-site"></a>`site` | str or None |  | Only this site, by its number from 0 or its name. |
 | <a id="started_by"></a>`started_by` | `operator` or `agent` | `operator` | Who starts the run: `operator` for a person, `agent` for an AI agent. |

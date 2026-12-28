@@ -66,6 +66,45 @@ def _mask_userinfo(value: str) -> str:
     return _USERINFO.sub(r"\1REDACTED:REDACTED@", value)
 
 
+# What the editors show.
+HIDDEN = "••••"
+_SCHEME = r"[A-Za-z][A-Za-z0-9+.-]*:?//"
+# in a line of text
+_IN_TEXT = re.compile(
+    rf"(?P<scheme>{_SCHEME})(?P<who>[^/?#@:\n]*:[^\n]*?|[^\s/?#@\"']+)"
+    r"@(?=[^\s/@]+(?:[/?#\"'),;]|\s|$))"
+)
+# without a scheme
+_NAMED = re.compile(r"(?<![\w.%+-])[\w.%+-]+:(?!//)[^\s@\"'{}\[\],]+@(?=\w)")
+# an address field without a scheme; not a folder such as C:\\a@b
+_BARE = re.compile(r"(?![A-Za-z]:[\\/])(?P<who>[^/@\n]+:[^\n]*|[^\s/@:]+)@")
+
+
+def userinfo_in(value: str, *, address: bool = False) -> list[str]:
+    """The user and password of each address in *value*, a value as it is read from a file.
+    With ``address``, *value* is an address as a whole."""
+    found = [m["who"] for m in _IN_TEXT.finditer(value)]
+    if address:
+        scheme = re.match(rf"\s*{_SCHEME}", value)
+        if scheme is None:
+            if bare := _BARE.match(value):
+                found.append(bare["who"])
+        elif not value.lstrip().lower().startswith("file:"):
+            rest = value[scheme.end() :]
+            if "@" in rest:
+                found.append(rest[: rest.rfind("@")])
+    return [who for who in found if who != HIDDEN]
+
+
+def hide_userinfo(text: str, *, address: bool = False) -> str:
+    """*text* as it may be shown: the user and password of each address in it as dots. With
+    ``address``, *text* is an address as a whole, which may lack its scheme."""
+    if address:
+        for who in sorted(userinfo_in(text, address=True), key=len, reverse=True):
+            text = text.replace(f"{who}@", f"{HIDDEN}@")
+    return _NAMED.sub(f"{HIDDEN}@", _IN_TEXT.sub(rf"\g<scheme>{HIDDEN}@", text))
+
+
 def _redact_string(value: str) -> str:
     if _VALUE_SHAPES.search(value):
         return REDACTED

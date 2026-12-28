@@ -12,7 +12,8 @@ Public interface — four verbs per entity:
 Plus low-level load_*(path) for callers that already have a file path.
 
 All public functions accept an optional `project_root: Path | None` parameter.
-When None (the default), falls back to Path.cwd() for backwards compatibility.
+When None (the default), the project folder (``testerkit.yaml`` at or above the current
+folder), else the current folder.
 
 Carve-outs from the four-verb pattern:
 
@@ -70,8 +71,8 @@ from testerkit.models.global_config import GlobalConfig
 from testerkit.models.local_state import LocalState
 from testerkit.models.names_and_units import (
     NamesAndUnits,
-    find_project_root,
     get_project_root,
+    project_folder,
     project_root_for,
 )
 from testerkit.models.part import PartDefinition
@@ -3699,7 +3700,7 @@ def _shown_root(project_root: Path | None) -> tuple[Path, bool]:
     """The folder ``show`` names paths against, and whether it is a project folder (Y218 (46))."""
     if project_root is not None:
         return project_root.resolve(), True
-    found = find_project_root(Path.cwd())
+    found = project_folder()
     return (found, True) if found is not None else (Path.cwd().resolve(), False)
 
 

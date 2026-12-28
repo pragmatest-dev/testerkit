@@ -34,7 +34,7 @@ bench_load  (problem: stations/bench_load.yaml: instruments.dmm.type: a role nee
 
 ## Validate command
 
-Run it in the project folder. In any other folder, it prints `No YAML files found.` and exits with code 0, as if all were well.
+Run it in the project folder or a folder inside it. Outside a project, in a folder without definition files, it prints `No YAML files found.` and exits with code 0, as if all were well.
 
 ```bash
 testerkit validate

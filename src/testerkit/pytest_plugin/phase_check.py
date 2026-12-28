@@ -34,6 +34,7 @@ from testerkit.pytest_plugin.helpers import (
     load_run_station,
     mocks_active,
     phase_rules,
+    run_folder,
     select_part,
     select_sequence,
 )
@@ -63,7 +64,7 @@ def check_launch(
     """
     config = session.config
     rules = phase_rules(config)
-    uncommitted = _git.commit_problems(config.rootpath, _loaded_files(session))
+    uncommitted = _git.commit_problems(run_folder(config), _loaded_files(session))
     if inline_profile_path() is not None or load_inline_bodies()[0] is not None:
         uncommitted.append("the run uses an inline sequence or profile")
     rules.committed = not uncommitted
@@ -261,11 +262,11 @@ def _loaded_files(session: pytest.Session) -> set[Path]:
         if not entity_id:
             return
         try:
-            files.update(chain_files(kind, entity_id, config.rootpath))
+            files.update(chain_files(kind, entity_id, run_folder(config)))
         except (ConfigError, LookupError, OSError):
             return  # not a file of this project; the run reports a missing one itself
 
-    root = config.rootpath
+    root = run_folder(config)
     drivers: list[str] = []
     station = load_run_station(config)
     if station is not None:
@@ -293,7 +294,7 @@ def _loaded_files(session: pytest.Session) -> set[Path]:
         files.add(project_file)
     name = get_active_profile_name()
     if name:
-        files.update(f for f in kind_yaml_files(config.rootpath / "profiles") if f.stem == name)
+        files.update(f for f in kind_yaml_files(root / "profiles") if f.stem == name)
     if (sequence := select_sequence(config)) is not None:
         files.update(_sequence_files(sequence[0]))
     # Not resolved: a link to outside the repository must still be seen as one.

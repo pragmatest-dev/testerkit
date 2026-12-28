@@ -1,5 +1,5 @@
 # profiles/write-a-profile
-Checked: 1f2d21bd
+Checked: 9ca1bf40
 Code:
 - src/testerkit/models/project.py
 - src/testerkit/execution/profile_steps.py
