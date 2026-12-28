@@ -113,6 +113,7 @@ class _Config:
 def test_choosing_a_part_reads_each_part_file_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.chdir(tmp_path)  # outside the repo, which is a project of its own
     _part(tmp_path, "w_a", part_number="WID-1", revision="A")
     _part(tmp_path, "w_b", part_number="WID-1", revision="B")
     _part(tmp_path, "other", part_number="OTH-1", revision=None)

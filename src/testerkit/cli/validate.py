@@ -19,7 +19,11 @@ from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError, with_file
 from testerkit.execution.sequence import StepVectors, StepWarning, swept_names
 from testerkit.models.config_problem import ConfigProblem
-from testerkit.models.names_and_units import reset_project_root, set_project_root
+from testerkit.models.names_and_units import (
+    project_folder,
+    reset_project_root,
+    set_project_root,
+)
 from testerkit.schema_export import FileType
 from testerkit.utils import pending
 
@@ -80,7 +84,9 @@ def validate(paths, file_type, as_json):
         testerkit validate sequences/
         testerkit validate
     """
-    report = validate_project(Path.cwd(), [Path(p) for p in paths], file_type)
+    # The whole project's folder; paths stay relative to where they were typed.
+    here = Path.cwd()
+    report = validate_project(project_folder() or here, [here / p for p in paths], file_type)
     if as_json and (report.files or report.not_checked):
         click.echo(
             report.model_dump_json(

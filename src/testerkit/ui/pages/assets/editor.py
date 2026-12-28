@@ -13,6 +13,7 @@ from typing import Any
 from nicegui import ui
 
 from testerkit import store
+from testerkit.api.runner import served_project_root
 from testerkit.editing import EditorProblem
 from testerkit.ui import editor
 from testerkit.ui.editor.elements import el, hit, set_choice, used_by, why
@@ -322,4 +323,4 @@ class AssetEditorPage(EditorPage):
 
 @ui.page("/assets/edit")
 async def assets_editor_page(tab: str = "", select: str = ""):
-    await open_page(AssetEditorPage(Path.cwd(), tab, select))
+    await open_page(AssetEditorPage(served_project_root(), tab, select))

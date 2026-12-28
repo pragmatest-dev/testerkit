@@ -59,9 +59,9 @@ This is what remains when the `pytest` process is killed in the middle of a test
 | a file the test attached | kept |
 | a `.jsonl` or raw file that was still growing | on disk up to its last write, but not listed on the Files screen |
 
-The run file doesn't exist yet at that moment, and the run is shown as running. TesterKit later ends the run with the outcome `aborted` and writes its file from the events, with the measurements taken before the crash. TesterKit usually does this within a minute, because its [background service](background-services.md) for runs notices that the process is gone.
+The run file doesn't exist yet at that moment, and the run is shown as running. TesterKit later ends the run with the outcome `aborted` and writes its file from the events, with the measurements taken before the crash. TesterKit usually does this within seconds, because its [background service](background-services.md) for runs notices that the process is gone.
 
-If that service has ended too, for example because the computer was switched off, the run is ended a little over 15 minutes after its last event, while `testerkit serve` or a test is running. Until then, `testerkit runs` can leave the run out of its list. Start `testerkit serve`, and the run appears and is ended.
+If that service has ended too, for example because the computer was switched off, start `testerkit serve`: the run appears and is ended. It takes a little over 15 minutes from the run's last event if another program has the number of the run's process by then, or if the run was on another computer.
 
 ## Related pages
 

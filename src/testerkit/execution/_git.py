@@ -13,6 +13,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from testerkit.models.names_and_units import project_folder
 from testerkit.store import load_project_config
 
 logger = logging.getLogger(__name__)
@@ -169,7 +170,7 @@ def get_project_name(cwd: Path | str | None = None) -> str:
     3. Git repo root folder name
     4. CWD folder name
     """
-    resolved_cwd = Path(cwd) if cwd is not None else Path.cwd()
+    resolved_cwd = Path(cwd) if cwd is not None else project_folder() or Path.cwd()
 
     try:
         config = load_project_config(resolved_cwd)
