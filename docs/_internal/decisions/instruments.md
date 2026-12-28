@@ -145,6 +145,16 @@ and instruments that accept one connection only. *Not built yet: #259, #150.*
 own routes. Whoever talks to the switch protects it. *Why:* opening everything would cut another
 site's power.
 
+**Y319 – A loop over the connections closes the route to each pin by itself,** when it gets there and before
+the test's code runs, whichever way the instrument is then used. If the next pin needs the same meter, the
+old route opens first. Other routes stay closed until the test ends. With `pins[...]` or
+`connections[...]` a route closes at the first use of the connection's instrument, because a test may look
+up several first. **A test that takes `routes` does all the switching itself;** a reading saved for a pin
+that was not connected is then an error. No setting for it now. *Why (owner):* "otherwise you're writing to
+a specific topology". Without it, the meter read an open input and the test could pass. ATLAS (1975) and
+TestStand switch for the test too. Accepted: a loop that only reads names switches as well. The owner wants it
+tried in practice once it is built. *Not built yet: #271.*
+
 **Y316 – An instrument that the fixture routes through is a switch, also without `type: switch`.** A test
 that uses it directly follows the rules of Y48 and Y199, as routes already do without the word:
 `open_all()` is refused while another run has a route closed, and taking the whole switch waits for other
