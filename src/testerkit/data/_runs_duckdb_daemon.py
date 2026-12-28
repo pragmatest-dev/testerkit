@@ -46,7 +46,7 @@ import threading
 import time
 import warnings
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
@@ -55,9 +55,11 @@ from uuid import UUID
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
+from pydantic import ValidationError
 
 from testerkit.data import _index_epoch
 from testerkit.data._accumulator_pool import (
+    _EVENT_CLASSES,
     EMPTY_INFLIGHT_MEASUREMENTS,
     EMPTY_INFLIGHT_RUNS,
     EMPTY_INFLIGHT_STEPS,
@@ -75,9 +77,11 @@ from testerkit.data._duckdb_flight_server import (
     shutdown_flight_server_in_daemon,
     start_flight_server_in_daemon,
 )
+from testerkit.data._event_json import read_event_json
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data._run_refusals import (
     IN_MOMENT_GAPS,
+    UNSAVED_PREFIX,
     FailureKind,
     RefusalReason,
     RetryEntry,
@@ -98,9 +102,15 @@ from testerkit.data._schema_keys import (
 )
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.backends._event_accumulator import EventAccumulator
-from testerkit.data.backends.parquet import materialize_run_to_parquet
+from testerkit.data.backends.parquet import materialize_run_to_parquet, run_file_path
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
-from testerkit.data.events import RunEnded, RunMaterialized
+from testerkit.data.events import (
+    KEEPS_RUN_OPEN,
+    UNSAVED,
+    RunEnded,
+    RunMaterialized,
+    RunStarted,
+)
 from testerkit.data.measurement_projection import (
     IO_TABLE_COLUMNS as _IO_PERSISTED_COLUMNS,
 )
@@ -118,6 +128,7 @@ from testerkit.data.read_models import (
     measurements_day_summary_select,
     measurements_run_summary_over,
 )
+from testerkit.data.retention import request_full_forward_check
 from testerkit.data.run_ids import short_run_id
 from testerkit.data.run_projection import runs_projection_with_config_select
 from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
@@ -2000,7 +2011,7 @@ def _ingest_parquet_files(
     with lock:
         freed: list[str] = []
         for path_str, status in frozen.items():
-            if path_str in disk_paths:
+            if path_str in disk_paths or path_str.startswith(UNSAVED_PREFIX):
                 continue
             freed.extend(_delete_file_rows(conn, path_str))
             if status == "ok":
@@ -2080,6 +2091,507 @@ def _drain_retries(
                 logger.warning("Retry of %s failed: %s", entry.path, exc)
 
 
+_STILL_READING = (
+    "the events service is still reading its event files; run add-again again in a moment"
+)
+
+
+def _accumulate(rows: list[dict[str, Any]]) -> EventAccumulator:
+    """The state of one run from its events."""
+    acc = EventAccumulator()
+    for row in rows:
+        typed = typed_from_dict(row)
+        if typed is not None:
+            acc.on_event(typed)
+    return acc
+
+
+class _NotNow(Exception):
+    """The events index can't be read now; the run waits."""
+
+
+def _emit_order(row: dict[str, Any]) -> tuple[str, int]:
+    offset = row.get("event_offset")
+    return str(row.get("writer_key") or ""), -1 if offset is None else int(offset)
+
+
+def _unreadable(row: dict[str, Any]) -> bool:
+    """Whether a run file can't hold what this event of its run says: a type that goes
+    into the file, whose stored payload can't be read."""
+    kind = row.get("event_type")
+    if kind == "run.materialized" or kind not in _EVENT_CLASSES:
+        return False
+    # A row whose payload didn't parse comes back as the index row, ``json`` and all.
+    return "json" in row or typed_from_dict(row) is None
+
+
+def _real_end_after_abort(ends: list[dict[str, Any]]) -> bool:
+    """Whether these ``run.ended`` events hold both the service's abort and a real end."""
+    return len({bool(end.get("derived")) for end in ends}) == 2
+
+
+def _replaces_abort(acc: EventAccumulator, saved: tuple[str, str | None, datetime | None]) -> bool:
+    """Whether *acc* ends with a real end and the saved run is an abort from another one."""
+    end = acc._run_ended
+    _, outcome, ended_at = saved
+    return (
+        end is not None and not end.derived and outcome == "aborted" and ended_at != end.occurred_at
+    )
+
+
+def _put_run_files(
+    conn: duckdb.DuckDBPyConnection,
+    write_lock: threading.Lock,
+    rows: list[dict[str, Any]],
+    saver: RunSaver,
+    retries: RetryQueue,
+    try_attach: Callable[[], object],
+) -> None:
+    """What the runs service does with the rows of one ``do_put``: add each run file, or
+    write an unsaved run again from its events (outside ``write_lock``, which saving takes
+    itself)."""
+    for row in rows:
+        fpath = str(row.get("file_path", ""))
+        if fpath.startswith(UNSAVED_PREFIX):
+            if _events_daemon_alive(saver._runs_dir.parent / "events"):
+                try_attach()
+            saver.save(fpath.removeprefix(UNSAVED_PREFIX))
+    with write_lock:
+        for row in rows:
+            fpath = row.get("file_path", "")
+            if not fpath or str(fpath).startswith(UNSAVED_PREFIX):
+                continue
+            try:
+                stat = Path(fpath).stat()
+            except OSError:
+                # The file is gone: a refusal recorded for it goes with it.
+                conn.execute("DELETE FROM _ingested WHERE path = ? AND status <> 'ok'", [fpath])
+                continue
+            recorded = conn.execute(
+                "SELECT attempts FROM _ingested WHERE path = ?", [fpath]
+            ).fetchone()
+            _ingest_run_file_atomic(
+                conn,
+                Path(fpath),
+                stat,
+                retries=None if row.get("single_attempt") else retries,
+                attempts=int(recorded[0] or 0) if recorded else 0,
+            )
+
+
+class RunSaver:
+    """Write a finished run's file, add it to the index, and say what became of it.
+
+    Every end is announced with ``RunMaterialized``: the run is saved (``parquet``), had
+    nothing to save (``empty``), has a file the index refused (``refused``), or has no file
+    because it could not be written (``unsaved``). An unsaved run is listed with the refused
+    runs, and its events stay open so the next attach tries it again.
+    """
+
+    def __init__(
+        self,
+        conn: duckdb.DuckDBPyConnection,
+        write_lock: threading.Lock,
+        runs_dir: Path,
+        pool: AccumulatorPool,
+        retries: RetryQueue,
+        *,
+        event_store: Callable[[], Any],
+        changed: Callable[[], None] = lambda: None,
+    ) -> None:
+        self._conn = conn
+        self._write_lock = write_lock
+        self._runs_dir = runs_dir
+        self._pool = pool
+        self._retries = retries
+        self._event_store = event_store
+        self._changed = changed
+        # One save at a time: the worker and ``add-again`` must not write one file at once.
+        self._lock = threading.RLock()
+        self._waiting: set[str] = set()  # runs waiting for the events index
+        self.awaiting = AwaitingIngest(
+            announce=self._announce_saved,
+            mark_failed=lambda acc, run_id: self._give_up(acc, run_id, "refused"),
+        )
+        for (path,) in conn.execute(
+            "SELECT path FROM _ingested WHERE reason = ?", [str(RefusalReason.NOT_SAVED)]
+        ).fetchall():
+            pool.hide(str(path).removeprefix(UNSAVED_PREFIX))
+
+    def _emit(self, acc: EventAccumulator, run_id: str, why: str, destination: str) -> bool:
+        es = self._event_store()
+        started = acc._run_started
+        if es is None or started is None:
+            return False
+        try:
+            es.emit(
+                RunMaterialized(
+                    session_id=started.session_id,
+                    run_id=started.run_id,
+                    materializer=why,
+                    destination=destination,
+                    materialized_at=datetime.now(UTC),
+                    derived=True,  # daemon completion — exempt from the terminal fence
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 — best-effort emit
+            logger.warning("RunMaterialized(%s) emit failed for %s: %s", why, run_id, exc)
+            return False
+        return True
+
+    def _give_up(self, acc: EventAccumulator, run_id: str, why: str) -> None:
+        """Announce a run that gets no rows, and drop it from the pool (the announcement
+        does that unless the run stays open, or can't be sent)."""
+        if not self._emit(acc, run_id, why, "") or why in KEEPS_RUN_OPEN:
+            self._pool.evict(run_id)
+            self._changed()
+
+    def _announce_saved(self, acc: EventAccumulator, run_id: str, destination: str) -> None:
+        if not self._emit(acc, run_id, "parquet", destination):
+            self._pool.evict(run_id)  # so the pool doesn't leak
+            self._changed()
+        self._have_forward_look(destination)
+
+    def _have_forward_look(self, destination: str) -> None:
+        """A run saved into an older date folder is outside what ``testerkit forward`` reads:
+        ask it to check every folder."""
+        try:
+            day = date.fromisoformat(Path(destination).parent.name)
+        except ValueError:
+            return
+        if day >= datetime.now(UTC).date() - timedelta(days=1):
+            return
+        try:
+            request_full_forward_check(self._runs_dir.parent)
+        except OSError as exc:
+            logger.warning("Could not ask for a full forward check: %s", exc)
+
+    def take(self, evt: dict[str, Any]) -> bool:
+        """Act on what one subscribed event says about saving; ``True`` when the pool should
+        have it too.
+
+        A ``run.materialized`` that closes the run drops it. One that keeps the run open
+        is replayed beside the run's events and only keeps it out of the live view, as does
+        the ``retry`` mark on those events (the saver drops the state itself when saving
+        fails)."""
+        rid = str(evt.get("run_id") or "")
+        if evt.get("event_type") == "run.materialized":
+            if rid and evt.get("materializer") in KEEPS_RUN_OPEN:
+                self._pool.hide(rid)
+            elif rid:
+                self._pool.evict(rid)
+                self._pool.unhide(rid)
+                self._changed()  # remove this run's inflight overlay rows
+            return False
+        if rid and evt.get("retry"):
+            self._pool.hide(rid)
+        if rid and evt.get("event_type") == "run.started":
+            self._check_start(evt, rid)
+        return True
+
+    def _check_start(self, evt: dict[str, Any], run_id: str) -> None:
+        """List a run whose ``run.started`` can't be read: nothing can be saved without it."""
+        try:
+            RunStarted.model_validate(evt)
+            return
+        except ValidationError as exc:
+            first = exc.errors()[0]
+            where = ".".join(str(part) for part in first["loc"])
+            cause = f"run.started can't be read: {where}: {first['msg']}"
+        serial = evt.get("uut_serial_number")
+        identity = RunIdentity(
+            run_id=run_id, uut_serial_number=serial if isinstance(serial, str) else None
+        )
+        with contextlib.suppress(ValidationError):
+            identity = RunIdentity.model_validate(
+                {**identity.model_dump(), "started_at": evt.get("occurred_at")}
+            )
+        logger.warning("Run %s could not be saved: %s", run_id, cause)
+        self._list_unsaved(run_id, cause, identity)
+
+    def _clear_unsaved(self, run_id: str) -> None:
+        """Take the run off the list of unsaved runs. Caller holds the write lock."""
+        self._conn.execute("DELETE FROM _ingested WHERE path = ?", [UNSAVED_PREFIX + run_id])
+        self._pool.unhide(run_id)
+
+    def _list_unsaved(self, run_id: str, cause: str, identity: RunIdentity) -> bool:
+        """Put a run on the list of unsaved runs; ``False`` when it is there with *cause*."""
+        key = UNSAVED_PREFIX + run_id
+        try:
+            with self._write_lock:
+                listed = self._conn.execute(
+                    "SELECT error FROM _ingested WHERE path = ?", [key]
+                ).fetchone()
+                if listed is not None and listed[0] == cause:
+                    return False
+                _mark_ingested(
+                    self._conn,
+                    key,
+                    _FileStamp(0.0, 0),
+                    "quarantined",
+                    cause,
+                    reason=RefusalReason.NOT_SAVED,
+                    identity=identity,
+                )
+        except duckdb.Error as write_exc:
+            logger.warning("Could not record that run %s was not saved: %s", run_id, write_exc)
+        return True
+
+    def _record_unsaved(self, acc: EventAccumulator, run_id: str, exc: BaseException) -> None:
+        """List a run whose file could not be written, with the cause, and leave it open."""
+        lines = str(exc).strip().splitlines()
+        cause = f"{type(exc).__name__}: {lines[0]}" if lines else type(exc).__name__
+        cause = "".join(f"{where}: " for where in getattr(exc, "__notes__", [])) + cause
+        logger.warning("Run %s could not be saved: %s", run_id, cause)
+        started = acc._run_started
+        identity = RunIdentity(run_id=run_id)
+        if started is not None:
+            identity = RunIdentity(
+                run_id=run_id,
+                started_at=started.occurred_at,
+                uut_serial_number=started.uut_serial_number,
+                project_name=started.project_name,
+                station_name=started.station_name or started.station_hostname,
+            )
+        self._pool.hide(run_id)
+        if self._list_unsaved(run_id, cause, identity):
+            self._give_up(acc, run_id, UNSAVED)
+        else:  # announced when it was first listed with this cause
+            self._pool.evict(run_id)
+            self._changed()
+
+    def _file_of(self, acc: EventAccumulator) -> Path | None:
+        """Where this run's file goes, or ``None`` when that can't be said."""
+        started = acc._run_started
+        if started is None:
+            return None
+        try:
+            return run_file_path(
+                self._runs_dir,
+                started.occurred_at,
+                str(started.run_id or ""),
+                started.uut_serial_number,
+            )
+        except Exception as exc:  # noqa: BLE001 - writing it then fails with its own cause
+            logger.debug("No run file path: %s", exc)
+            return None
+
+    def _was_given_up(self, run_id: str) -> bool:
+        """Whether an older version gave up on this run (it said ``failed``)."""
+        es = self._event_store()
+        if es is None:
+            return False
+        marks = es.events(run_id=UUID(run_id), event_type="run.materialized")
+        return any(m.get("materializer") == "failed" for m in marks)
+
+    def save(self, run_id: str) -> None:
+        """Write the run's file from the events index, add it to the index, and announce it.
+
+        The one way a run is saved: when its end arrives, when a real end follows an aborted
+        one, when an unsaved run is tried again, and on ``add-again``. What is written is read
+        from the events index now, each event once, and only when the events service has
+        read every event file. Until then, or with no answer, the run waits
+        (:meth:`retry_waiting`): nothing is refused and no mark is made. A run that already
+        has its mark is not written again, unless a real end follows an aborted one.
+        """
+        with self._lock:
+            self._waiting.discard(run_id)
+            if self.awaiting.has(run_id):
+                return  # its file is written and is being added
+            es = self._event_store()
+            if es is None or not es.caught_up():
+                self._wait(run_id)
+                return
+            try:
+                self._save_from_index(es, run_id)
+            except _NotNow as exc:
+                logger.debug("Run %s waits: %s", run_id, exc)
+                self._wait(run_id)
+
+    def retry_waiting(self) -> None:
+        """:meth:`save` every run that waited, once the events service has caught up."""
+        es = self._event_store()
+        if self._waiting and es is not None and es.caught_up():
+            for run_id in list(self._waiting):
+                self.save(run_id)
+
+    @property
+    def waiting(self) -> int:
+        """How many runs wait for the events index."""
+        return len(self._waiting)
+
+    def _wait(self, run_id: str) -> None:
+        self._waiting.add(run_id)
+        with self._write_lock:  # only a run already listed as unsaved has a row
+            self._conn.execute(
+                "UPDATE _ingested SET error = ?, last_attempt = now() WHERE path = ?",
+                [_STILL_READING, UNSAVED_PREFIX + run_id],
+            )
+
+    def _read(self, es: Any, run_id: str, event_type: str | None = None) -> list[dict[str, Any]]:
+        """The run's events in the order each writer wrote them; raises :class:`_NotNow`."""
+        try:
+            rows = es.events(run_id=UUID(run_id), event_type=event_type)
+        except Exception as exc:  # noqa: BLE001 - no answer is "not yet"
+            logger.warning("Could not read the events of run %s: %s", run_id, exc)
+            raise _NotNow("the events index gave no answer") from exc
+        return sorted(rows, key=_emit_order)
+
+    def _drop(self, run_id: str) -> None:
+        """There is nothing to write for this run: forget what is held about it."""
+        with self._write_lock:
+            self._clear_unsaved(run_id)
+        self._pool.evict(run_id)
+        self._changed()
+
+    def _indexed(self, run_id: str) -> tuple[str, str | None, datetime | None] | None:
+        """``(file_path, outcome, ended_at)`` of the run in the runs index, if it is there."""
+        with self._write_lock:
+            return self._conn.execute(
+                "SELECT file_path, outcome::VARCHAR, ended_at FROM runs_materialized "
+                "WHERE run_id = ? LIMIT 1",
+                [run_id],
+            ).fetchone()
+
+    def _save_from_index(self, es: Any, run_id: str) -> None:
+        marks = self._read(es, run_id, "run.materialized")
+        latest = max(marks, key=lambda m: str(m.get("occurred_at")), default=None)
+        closed = latest is not None and latest.get("materializer") not in KEEPS_RUN_OPEN
+        if closed and not _real_end_after_abort(self._read(es, run_id, "run.ended")):
+            self._drop(run_id)
+            return
+        rows = self._read(es, run_id)
+        if not rows:
+            self._drop(run_id)  # its events are gone: it can't come back
+            return
+        starts = [row for row in rows if row.get("event_type") == "run.started"]
+        if not starts or not any(row.get("event_type") == "run.ended" for row in rows):
+            return  # not finished: its end brings it here again
+        unreadable = [row for row in rows if _unreadable(row)]
+        if any(row.get("event_type") == "run.started" for row in unreadable):
+            self._check_start(starts[-1], run_id)
+            return
+        acc = _accumulate(rows)
+        if acc._run_started is None:
+            self._check_start(starts[-1], run_id)
+            return
+        if closed:
+            saved = self._indexed(run_id)
+            if saved is None and Path(str((latest or {}).get("destination") or "")).is_file():
+                raise _NotNow("its file is not in the runs index yet")
+            if saved is None or not _replaces_abort(acc, saved):
+                self._drop(run_id)
+                return
+            logger.info("Replacing the aborted run %s with its real end", run_id)
+        if unreadable:
+            kinds = ", ".join(sorted({str(row.get("event_type")) for row in unreadable}))
+            cause = f"{len(unreadable)} event(s) of this run can't be read: {kinds}"
+            self._record_unsaved(acc, run_id, ValueError(cause))
+            return
+        if acc._run_ended is None:
+            return
+        try:
+            self._save(run_id, acc._run_ended.outcome, acc)
+        except Exception as exc:  # noqa: BLE001
+            if isinstance(exc, duckdb.Error) and database_is_dead(self._conn):
+                raise  # the process that replaces this one tries the run again
+            self._record_unsaved(acc, run_id, exc)
+        if not self.awaiting.has(run_id):
+            self._pool.evict(run_id)
+            self._changed()
+
+    def _save(self, run_id: str, outcome: str | None, acc: EventAccumulator) -> None:
+        # Diagnostic instrumentation for task #211 (intermittent partial
+        # step materialization). When ``TESTERKIT_RUNS_DAEMON_DEBUG=1``, log
+        # the accumulator's step-end count at materialize time + the
+        # post-ingest steps_materialized row count, so a discrepancy is
+        # visible in the server log if the race fires again. Zero cost
+        # in the default path.
+        debug_211 = os.environ.get("TESTERKIT_RUNS_DAEMON_DEBUG") == "1"
+        if debug_211:
+            logger.warning(
+                "[211] materialize start run_id=%s step_ends_in_acc=%d "
+                "measurements_in_acc=%d outcome=%s",
+                run_id,
+                len(acc._step_ends),
+                len(acc._measurement_events),
+                outcome,
+            )
+        parquet_path = self._file_of(acc)
+        # An older version marked a run "failed" also when its file was written and only
+        # could not be added: that file is added, not written a second time.
+        if not (parquet_path is not None and parquet_path.exists() and self._was_given_up(run_id)):
+            parquet_path = materialize_run_to_parquet(
+                acc, self._runs_dir, outcome=outcome, run_ended_at=acc.run_ended_at
+            )
+        if parquet_path is None:
+            # Nothing to write (no RunStarted seen, or empty run). Mark it
+            # closed (and evict) so it is not replayed on every attach.
+            with self._write_lock:
+                self._clear_unsaved(run_id)
+            self._give_up(acc, run_id, "empty")
+            self._pool.evict(run_id)
+            return
+
+        # Ingest the freshly-written parquet into the runs daemon's
+        # DuckDB index under write_lock (serialized with Flight queries).
+        # Belt-and-suspenders: check ``runs_materialized`` under the
+        # same lock; skip if already materialized (daemon-crash-mid-
+        # materialize recovery case where replay re-dispatched events
+        # for a run whose parquet+index already exists). The replay
+        # filter excludes such runs in normal cases.
+        stat = parquet_path.stat()
+        with self._write_lock:
+            self._clear_unsaved(run_id)  # it has a file now
+            try:
+                already = self._conn.execute(
+                    "SELECT file_path, outcome::VARCHAR, ended_at FROM runs_materialized "
+                    "WHERE run_id = ? LIMIT 1",
+                    [run_id],
+                ).fetchone()
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Materialized-guard query failed (non-fatal): %s", exc)
+                already = None
+            if already is not None and not _replaces_abort(acc, already):
+                # Indexed and not marked (a crash between COMMIT and the mark), or marked
+                # as not saved since. Say so, or it is replayed on every attach.
+                self._announce_saved(acc, run_id, already[0] or str(parquet_path))
+                return
+            # One atomic transaction per run (R1), with a failure recorded in the ledger
+            # under its real cause so the run is listed as "not added" right away, not
+            # after the next daemon start's sweep. A refused or queued run has no rows. A
+            # queued run stays live (in the overlay) until a retry adds it or gives up;
+            # ``awaiting`` then announces or closes it.
+            path_str = str(parquet_path)
+            self.awaiting.expect(path_str, acc, run_id)
+            outcome = _ingest_run_file_atomic(self._conn, parquet_path, stat, retries=self._retries)
+            if outcome is not IngestOutcome.ADDED:
+                self.awaiting.settle(path_str, outcome)
+                return
+            if debug_211:
+                try:
+                    row = self._conn.execute(
+                        "SELECT COUNT(*) FROM steps_materialized WHERE run_id = ?",
+                        [run_id],
+                    ).fetchone()
+                    steps_in_db = row[0] if row is not None else -1
+                    logger.warning(
+                        "[211] materialize done run_id=%s steps_in_db=%d "
+                        "(accumulator had %d step_ends — discrepancy = bug)",
+                        run_id,
+                        steps_in_db,
+                        len(acc._step_ends),
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("[211] post-ingest count query failed: %s", exc)
+
+        # Emit RunMaterialized (``awaiting`` announces an added run). The in-process
+        # subscriber (this daemon) will receive it via ``_on_event`` and evict the pool
+        # entry. Cross-process subscribers (retention, future audit) see it via the
+        # events-daemon watcher.
+        self.awaiting.settle(path_str, outcome)
+
+
 class AwaitingIngest:
     """Live runs whose run file is not in the index yet, and what to do when it is.
 
@@ -2121,6 +2633,10 @@ class AwaitingIngest:
         else:
             logger.warning("Run %s was not added to the index: %s", run_id, outcome)
             self._mark_failed(acc, run_id)
+
+    def has(self, run_id: str) -> bool:
+        with self._lock:
+            return any(waiting == run_id for _, waiting in self._waiting.values())
 
     def __len__(self) -> int:
         with self._lock:
@@ -3210,21 +3726,9 @@ def daemon_run(runs_dir: Path) -> None:
     stop_event = threading.Event()
     event_store_box: list[Any] = [None]  # set when the attach loop succeeds
     unsubscribe_box: list[Callable[[], None] | None] = [None]
-    # Materialization queue — RunEnded events route ``run_id`` strings
-    # here so a worker thread handles the slow parquet-write + ingest +
-    # emit sequence off the events-dispatch hot path. Without this, the
-    # watcher's per-event dispatch holds ``event_store._lock`` while
-    # the daemon materializes (~tens of ms per run), starving the
-    # watcher loop and letting the events backlog grow under bursty
-    # load. Live-runs UI would lag by seconds when many runs finish
-    # in close succession.
-    # (run_id, outcome, supersede). supersede=True → re-hydrate a synthetic-abort
-    # run from the durable log and overwrite it with its real completion (#64).
-    # (run_id, outcome, supersede, real_end). ``real_end`` marks an item queued
-    # by a real (non-derived) run.ended: if ``run.materialized`` evicted the
-    # accumulator before the worker got here, the run is already materialized
-    # (as a synthetic abort) and the real terminal must supersede it.
-    materialize_queue: queue.Queue[tuple[str, str | None, bool, bool]] = queue.Queue()
+    # The ids of runs that may be ready to save. A worker thread does the slow read, write,
+    # ingest and mark off the events-dispatch path, so the watcher loop is never held up.
+    materialize_queue: queue.Queue[str] = queue.Queue()
 
     # Real shared inflight overlay tables (NOT per-connection temp views),
     # so the UNION views in ``_create_views`` resolve on every cursor and
@@ -3278,244 +3782,17 @@ def daemon_run(runs_dir: Path) -> None:
                 logger.warning("overlay sync failed: %s", exc)
                 next_check = 0.0
 
-    # ── Materialize one run from the pool ───────────────────────────
-    def _mark_unmaterializable(acc: EventAccumulator, run_id: str, why: str) -> None:
-        """Close the run's replay entry when it will never get a parquet (empty
-        run, or materialize/ingest failed). Emits ``RunMaterialized`` with
-        ``materializer=why`` and no destination — the same lifecycle handshake as
-        a real materialize — so the events daemon drops it from its maintained
-        unmaterialised set (otherwise it is replayed on every attach, forever) and
-        this daemon evicts the accumulator."""
-        es = event_store_box[0]
-        started = acc._run_started
-        if es is not None and started is not None:
-            try:
-                es.emit(
-                    RunMaterialized(
-                        session_id=started.session_id,
-                        run_id=started.run_id,
-                        materializer=why,
-                        destination="",
-                        materialized_at=datetime.now(UTC),
-                        derived=True,
-                    )
-                )
-                return
-            except Exception as exc:  # noqa: BLE001 — best-effort emit
-                logger.warning("RunMaterialized(%s) emit failed for %s: %s", why, run_id, exc)
-        pool.evict(run_id)
-
-    def _emit_run_materialized(acc: EventAccumulator, run_id: str, destination: str) -> None:
-        """Announce ``run_id`` as materialized; evict directly if that can't be emitted."""
-        es = event_store_box[0]
-        if es is not None and acc._run_started is not None:
-            try:
-                es.emit(
-                    RunMaterialized(
-                        session_id=acc._run_started.session_id,
-                        run_id=acc._run_started.run_id,
-                        materializer="parquet",
-                        destination=destination,
-                        materialized_at=datetime.now(UTC),
-                        derived=True,  # daemon completion — exempt from the terminal fence
-                    )
-                )
-            except Exception as exc:  # noqa: BLE001 — best-effort emit
-                logger.warning("RunMaterialized emit failed for %s: %s", run_id, exc)
-                # Fall back to direct eviction so the pool doesn't leak.
-                pool.evict(run_id)
-        else:
-            # No events daemon attached (shouldn't happen mid-dispatch,
-            # but defensive). Evict directly.
-            pool.evict(run_id)
-
-    awaiting = AwaitingIngest(
-        announce=lambda acc, run_id, path: _emit_run_materialized(acc, run_id, path),
-        mark_failed=lambda acc, run_id: _mark_unmaterializable(acc, run_id, "failed"),
+    # ── Save one run from the pool ──────────────────────────────────
+    saver = RunSaver(
+        conn,
+        write_lock,
+        runs_dir,
+        pool,
+        retries,
+        event_store=lambda: event_store_box[0],
+        changed=overlay_wake.set,
     )
-
-    def _materialize_and_emit(
-        run_id: str,
-        outcome: str | None,
-        *,
-        acc: EventAccumulator | None = None,
-        supersede: bool = False,
-    ) -> None:
-        """Write the run's parquet, ingest it, emit ``RunMaterialized``.
-
-        Called from the materialize worker thread (NOT the event-
-        dispatch path). The worker takes ``write_lock`` for the
-        ingest section and then acquires ``event_store._lock`` to
-        emit ``RunMaterialized``. This ordering is fine because the
-        worker only holds ONE lock at a time during the
-        ``event_store.emit`` call — write_lock is released before
-        the emit happens. (An earlier version of this function
-        ran inline in the watcher's dispatch path, holding
-        event_store._lock the entire time and inverting the lock
-        order against the worker; the deadlock was real and
-        observable as the watcher silently stopping under load.)
-
-        Idempotent: if the pool no longer holds an accumulator for
-        ``run_id`` (already materialized and evicted), this is a
-        no-op.
-        """
-        if acc is None:
-            acc = pool.get(run_id)
-        if acc is None:
-            return
-        # Diagnostic instrumentation for task #211 (intermittent partial
-        # step materialization). When ``TESTERKIT_RUNS_DAEMON_DEBUG=1``, log
-        # the accumulator's step-end count at materialize time + the
-        # post-ingest steps_materialized row count, so a discrepancy is
-        # visible in the server log if the race fires again. Zero cost
-        # in the default path.
-        debug_211 = os.environ.get("TESTERKIT_RUNS_DAEMON_DEBUG") == "1"
-        if debug_211:
-            logger.warning(
-                "[211] materialize start run_id=%s step_ends_in_acc=%d "
-                "measurements_in_acc=%d outcome=%s",
-                run_id,
-                len(acc._step_ends),
-                len(acc._measurement_events),
-                outcome,
-            )
-        try:
-            parquet_path = materialize_run_to_parquet(
-                acc, runs_dir, outcome=outcome, run_ended_at=acc.run_ended_at
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("materialize_run_to_parquet failed for %s: %s", run_id, exc)
-            _mark_unmaterializable(acc, run_id, "failed")
-            return
-        if parquet_path is None:
-            # Nothing to write (no RunStarted seen, or empty run). Mark it
-            # closed (and evict) so it is not replayed on every attach.
-            _mark_unmaterializable(acc, run_id, "empty")
-            pool.evict(run_id)
-            return
-
-        # Ingest the freshly-written parquet into the runs daemon's
-        # DuckDB index under write_lock (serialized with Flight queries).
-        # Belt-and-suspenders: check ``runs_materialized`` under the
-        # same lock; skip if already materialized (daemon-crash-mid-
-        # materialize recovery case where replay re-dispatched events
-        # for a run whose parquet+index already exists). The replay
-        # filter excludes such runs in normal cases.
-        try:
-            stat = parquet_path.stat()
-        except OSError as exc:
-            logger.warning("Ingest stat failed for %s: %s", parquet_path, exc)
-            _mark_unmaterializable(acc, run_id, "failed")
-            return
-        with write_lock:
-            try:
-                already = conn.execute(
-                    "SELECT file_path FROM runs_materialized WHERE run_id = ? LIMIT 1",
-                    [run_id],
-                ).fetchone()
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("Materialized-guard query failed (non-fatal): %s", exc)
-                already = None
-            if already is not None:
-                # A row already exists. Normally that means a redundant
-                # re-dispatch → skip. The exception is SUPERSEDE (#64): a real
-                # (non-derived) run.ended completing a run that was materialized
-                # as a synthetic abort. A real terminal is authoritative and
-                # overwrites the aborted row (ON CONFLICT DO UPDATE); a synthetic
-                # or duplicate one does not. ``supersede`` covers the re-hydrate
-                # path (fresh acc from the log); ``terminal_is_real`` covers the
-                # race where the real run.ended lands before the abort's eviction.
-                terminal_is_real = acc._run_ended is not None and not getattr(
-                    acc._run_ended, "derived", False
-                )
-                if not (supersede or terminal_is_real):
-                    # Announce it too: a run indexed but never announced
-                    # (crash between COMMIT and emit) would otherwise stay in
-                    # the events daemon's unmaterialized set and be replayed
-                    # and rewritten on every attach.
-                    _emit_run_materialized(acc, run_id, already[0] or str(parquet_path))
-                    return
-            # One atomic transaction per run (R1), with a failure recorded in the ledger
-            # under its real cause so the run is listed as "not added" right away, not
-            # after the next daemon start's sweep. A refused or queued run has no rows. A
-            # queued run stays live (in the overlay) until a retry adds it or gives up;
-            # ``awaiting`` then announces or closes it.
-            path_str = str(parquet_path)
-            awaiting.expect(path_str, acc, run_id)
-            outcome = _ingest_run_file_atomic(conn, parquet_path, stat, retries=retries)
-            if outcome is not IngestOutcome.ADDED:
-                awaiting.settle(path_str, outcome)
-                return
-            if debug_211:
-                try:
-                    row = conn.execute(
-                        "SELECT COUNT(*) FROM steps_materialized WHERE run_id = ?",
-                        [run_id],
-                    ).fetchone()
-                    steps_in_db = row[0] if row is not None else -1
-                    logger.warning(
-                        "[211] materialize done run_id=%s steps_in_db=%d "
-                        "(accumulator had %d step_ends — discrepancy = bug)",
-                        run_id,
-                        steps_in_db,
-                        len(acc._step_ends),
-                    )
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("[211] post-ingest count query failed: %s", exc)
-
-        # Emit RunMaterialized (``awaiting`` announces an added run). The in-process
-        # subscriber (this daemon) will receive it via ``_on_event`` and evict the pool
-        # entry. Cross-process subscribers (retention, future audit) see it via the
-        # events-daemon watcher.
-        awaiting.settle(path_str, outcome)
-
-    def _rehydrate_and_supersede(run_id: str) -> None:
-        """A real ``run.ended`` arrived for a run already materialized as a
-        synthetic abort (the sweep force-closed it, then the producer came back
-        and finished). Re-derive the run from the durable event log and overwrite
-        the aborted row with the true completion (#64, RE-HYDRATE).
-
-        Event-sourced by construction: the projection is rebuilt from the log
-        rather than patched in place, and no state is retained between the abort
-        and the completion. Idempotent — the ``events`` replay carries both the
-        synthetic and the real terminal; the accumulator keeps the last (the real
-        one, later ``received_at``), so the outcome is authoritative.
-        """
-        es = event_store_box[0]
-        if es is None:
-            return
-        # Only supersede something that is actually materialized; otherwise a
-        # stray/out-of-order run.ended is not ours to act on.
-        with write_lock:
-            try:
-                exists = conn.execute(
-                    "SELECT 1 FROM runs_materialized WHERE run_id = ? LIMIT 1", [run_id]
-                ).fetchone()
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("Supersede materialized-check failed: %s", exc)
-                return
-        if exists is None:
-            return
-        try:
-            rows = es.events(run_id=UUID(run_id))
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Supersede replay query failed for %s: %s", run_id, exc)
-            return
-        acc = EventAccumulator()
-        for row in rows:
-            typed = typed_from_dict(row)
-            if typed is not None:
-                acc.on_event(typed)
-        # Rebuilt run must be complete and its terminal must be the REAL one; if
-        # the log still shows only the synthetic terminal there is nothing to
-        # supersede with.
-        if acc._run_started is None or acc._run_ended is None:
-            return
-        if getattr(acc._run_ended, "derived", False):
-            return
-        logger.info("Superseding synthetic abort for run %s with real completion", run_id)
-        _materialize_and_emit(run_id, acc._run_ended.outcome, acc=acc, supersede=True)
-        pool.evict(run_id)  # drop the stray terminal-only accumulator
+    awaiting = saver.awaiting
 
     # ── Event dispatch ──────────────────────────────────────────────
     def _on_event(evt: dict[str, Any]) -> None:
@@ -3532,11 +3809,7 @@ def daemon_run(runs_dir: Path) -> None:
         # Per-writer sequence-gap check on the row columns (writer_key /
         # event_offset). Detect-and-flag only — never drops or blocks.
         seq_monitor.check(evt)
-        if et == "run.materialized":
-            rid = evt.get("run_id")
-            if rid:
-                pool.evict(str(rid))
-                overlay_wake.set()  # remove this run's inflight overlay rows
+        if not saver.take(evt):
             return
 
         try:
@@ -3546,25 +3819,19 @@ def daemon_run(runs_dir: Path) -> None:
             return
         overlay_wake.set()  # the pool changed — sync this run's overlay rows
 
-        # Order-independent materialize trigger: any event for a run
-        # whose accumulator now has both ``_run_started`` and
-        # ``_run_ended`` set is ready to materialize. Queue it for the
-        # worker thread; return immediately so the dispatch loop can
-        # process the next event without waiting for the parquet write.
+        # The stream only says that a run may be ready: what is saved is read from the
+        # events index at the moment of saving (``RunSaver.save``). Any event of a run that
+        # has both ends here says so, and so does a real ``run.ended`` on its own (it may
+        # follow an abort already saved). Queue for the worker and return.
         rid = evt.get("run_id")
         if rid:
             run_id_str = str(rid)
             acc = pool.get(run_id_str)
-            if acc is not None and acc._run_started is not None and acc._run_ended is not None:
-                real_end = et == "run.ended" and not evt.get("derived")
-                materialize_queue.put((run_id_str, acc._run_ended.outcome, False, real_end))
-            elif et == "run.ended" and not evt.get("derived"):
-                # A REAL run.ended with no complete accumulator means the
-                # RunStarted was already evicted — the run is materialized. A real
-                # terminal for a materialized run is only ever the supersede of a
-                # synthetic abort (replay excludes materialized runs, so it is
-                # never a re-delivery). Re-hydrate and overwrite (#64).
-                materialize_queue.put((run_id_str, None, True, False))
+            complete = (
+                acc is not None and acc._run_started is not None and acc._run_ended is not None
+            )
+            if complete or (et == "run.ended" and not evt.get("derived")):
+                materialize_queue.put(run_id_str)
 
     # ── Materialize worker thread ────────────────────────────────────
     def _materialize_worker() -> None:
@@ -3576,17 +3843,20 @@ def daemon_run(runs_dir: Path) -> None:
         concurrency; one is enough for typical workloads (tens of
         finished runs per second is far above hardware-test cadence).
         """
+        next_retry = 0.0
         while not stop_event.is_set():
+            if time.monotonic() >= next_retry:
+                next_retry = time.monotonic() + 1.0
+                try:
+                    saver.retry_waiting()
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("materialize worker error: %s", exc)
             try:
-                item = materialize_queue.get(timeout=0.5)
+                run_id = materialize_queue.get(timeout=0.5)
             except queue.Empty:
                 continue
             try:
-                run_id, outcome, supersede, real_end = item
-                if supersede or (real_end and pool.get(run_id) is None):
-                    _rehydrate_and_supersede(run_id)
-                else:
-                    _materialize_and_emit(run_id, outcome)
+                saver.save(run_id)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("materialize worker error: %s", exc)
             finally:
@@ -3603,7 +3873,13 @@ def daemon_run(runs_dir: Path) -> None:
                     return
             stop_event.wait(timeout=0.5)
 
+    attach_lock = threading.Lock()
+
     def _try_attach() -> bool:
+        with attach_lock:
+            return event_store_box[0] is not None or _attach()
+
+    def _attach() -> bool:
         from testerkit.data.event_store import EventStore
 
         try:
@@ -3632,7 +3908,7 @@ def daemon_run(runs_dir: Path) -> None:
         had no events for ``orphan_timeout`` seconds), emit a
         synthetic ``RunEnded(outcome="aborted")`` into the events bus.
         The synthetic event flows through the dispatch loop → pool
-        absorbs it → ``_materialize_and_emit`` writes the parquet,
+        absorbs it → ``RunSaver.save`` writes the parquet,
         ingests, emits ``RunMaterialized``. Same code path as a clean
         producer-side close.
         """
@@ -3663,31 +3939,11 @@ def daemon_run(runs_dir: Path) -> None:
         * **External tooling** that may want to inject a parquet into
           the daemon's index (no current consumer).
 
-        Takes ``write_lock`` explicitly: with ``parallel=True`` the Flight
+        Takes ``write_lock`` explicitly (:func:`_put_run_files`): with ``parallel=True`` the Flight
         server no longer wraps ``do_put`` in its own lock, so the writers
         serialize among themselves here while reads stay lock-free.
         """
-        with write_lock:
-            for row in table.to_pylist():
-                fpath = row.get("file_path", "")
-                if not fpath:
-                    continue
-                try:
-                    stat = Path(fpath).stat()
-                except OSError:
-                    # The file is gone: a refusal recorded for it goes with it.
-                    conn.execute("DELETE FROM _ingested WHERE path = ? AND status <> 'ok'", [fpath])
-                    continue
-                recorded = conn.execute(
-                    "SELECT attempts FROM _ingested WHERE path = ?", [fpath]
-                ).fetchone()
-                _ingest_run_file_atomic(
-                    conn,
-                    Path(fpath),
-                    stat,
-                    retries=None if row.get("single_attempt") else retries,
-                    attempts=int(recorded[0] or 0) if recorded else 0,
-                )
+        _put_run_files(conn, write_lock, table.to_pylist(), saver, retries, _try_attach)
 
     def _retry_one(entry: RetryEntry) -> None:
         with write_lock:
@@ -3767,7 +4023,15 @@ def daemon_run(runs_dir: Path) -> None:
 
     # A queued retry is work no client holds a ref for: the daemon is not idle until the
     # retries are done, so it does not shut down and drop them.
-    mgr.monitor_refs(busy=lambda: len(retries) > 0 or len(awaiting) > 0)
+    # Nor while a run waits for an events service that is there to be read; without one the
+    # run is replayed at the next start.
+    mgr.monitor_refs(
+        busy=lambda: (
+            len(retries) > 0
+            or len(awaiting) > 0
+            or (saver.waiting > 0 and _events_daemon_alive(runs_dir.parent / "events"))
+        )
+    )
 
     # Shutdown
     stop_event.set()
@@ -3825,6 +4089,8 @@ def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout
     the events daemon has read the producer's own event files and they hold no end for it
     (:func:`_files_read_without_end`). Otherwise the run's own end is still on its way.
     """
+    if not es.caught_up():
+        return  # an end not read yet looks the same as no end
     now = datetime.now(UTC)
     local_hostname = socket.gethostname()
     for run in pool.open_runs():
@@ -3883,10 +4149,23 @@ def _files_read_without_end(
         table = read_ipc_batches(path)
         if table is None:
             continue
-        for row in table.select(["event_type", "run_id"]).to_pylist():
-            if row["event_type"] == "run.ended" and row["run_id"] == run_id:
+        for row in table.select(["event_type", "run_id", "json"]).to_pylist():
+            if (
+                row["event_type"] == "run.ended"
+                and row["run_id"] == run_id
+                and _readable_event(row["json"])
+            ):
                 return False
     return True
+
+
+def _readable_event(text: str) -> bool:
+    """Whether a stored event can be read. An end that can't be is no end: the run would
+    stay live for ever."""
+    try:
+        return typed_from_dict(read_event_json(text)) is not None
+    except ValueError:
+        return False
 
 
 def _classify_orphan(

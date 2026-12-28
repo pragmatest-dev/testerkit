@@ -544,6 +544,13 @@ class RunEnded(EventBase):
     )
 
 
+# Values of ``RunMaterialized.materializer`` that leave the run open, so it is replayed (and
+# saved again) at the next attach: its file could not be written (``unsaved``), or an older
+# version said ``failed``, which meant either that or a file it could not add.
+UNSAVED = "unsaved"
+KEEPS_RUN_OPEN = frozenset({UNSAVED, "failed"})
+
+
 class RunMaterialized(EventBase):
     """Emitted by a materializer after a run's state has been written to a
     durable, query-optimized backend.
@@ -571,7 +578,11 @@ class RunMaterialized(EventBase):
 
     event_type: Literal["run.materialized"] = "run.materialized"
     materializer: str = Field(
-        description="Format of the run's file, `parquet`, or why no file was written."
+        description=(
+            "Format of the run's file, `parquet`, or why the run is not in the lists: "
+            "`empty`, `unsaved` (no file could be written) or `refused` (the file "
+            "could not be added)."
+        )
     )
     destination: str = Field(description="Where the run's file is; empty when none was written.")
     materialized_at: datetime = Field(

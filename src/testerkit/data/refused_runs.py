@@ -3,11 +3,13 @@
 One service behind every surface: ``testerkit runs --refused`` and
 ``testerkit runs add-again`` (CLI), ``GET /runs/refused`` and
 ``POST /runs/refused/try-adding-again`` (HTTP), the ``testerkit_runs`` MCP tool, and the
-Results page. Trying again only re-reads the refused files; it never deletes one.
+Results page. Trying again re-reads the refused files and never deletes one; a run whose file
+could not be written is written again from its events.
 """
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -16,6 +18,7 @@ from pydantic import BaseModel
 
 from testerkit.analysis.runs_query import RefusedRun, RefusedRunFiles, RunsQuery
 from testerkit.data._run_refusals import RefusalReason
+from testerkit.data.event_store import EventStore
 from testerkit.data.run_store import RunStore
 
 
@@ -62,29 +65,62 @@ def refused_runs_report(*, data_dir: Path | str | None = None) -> RefusedRunsRep
         return RefusedRunsReport(summary=q.refused_files(), runs=q.refused_runs())
 
 
+# How long add-again waits for an events service that just started to read its event files.
+_READ_WAIT_S = 20.0
+
+
+def _wait_until_read(events: EventStore) -> None:
+    deadline = time.monotonic() + _READ_WAIT_S
+    while not events.caught_up() and time.monotonic() < deadline:
+        time.sleep(0.1)
+
+
 def try_adding_refused_runs_again(*, data_dir: Path | str | None = None) -> TryAddingAgainResult:
-    """Re-read every refused run file once and report what happened to each run.
+    """Try every refused run once and report what happened to each run.
 
     Each file gets one attempt, answered at once (no waiting for a briefly unreadable file).
     A run that is added leaves the list; one that still fails stays, with its new reason; one
-    whose file is gone is removed from the list. Never deletes a run file.
+    whose file is gone is removed from the list. Never deletes a run file. A run whose file
+    could not be written is written again from its events, and leaves the list as
+    ``no_longer_on_disk`` when its events are gone.
     """
     with RunsQuery(_data_dir=data_dir) as q:
         before = q.refused_runs()
     if not before:
         return TryAddingAgainResult()
-    with RunStore(_data_dir=data_dir) as store:
-        for run in before:
-            store.notify_new_run(Path(run.file_path), single_attempt=True)
+    # Writing a run again needs its events, so the events service must run.
+    events = (
+        EventStore(_data_dir=data_dir)
+        if any(r.reason is RefusalReason.NOT_SAVED for r in before)
+        else None
+    )
+    try:
+        if events is not None:
+            _wait_until_read(events)
+        with RunStore(_data_dir=data_dir) as store:
+            for run in before:
+                store.notify_new_run(Path(run.file_path), single_attempt=True)
+    finally:
+        if events is not None:
+            events.close()
     with RunsQuery(_data_dir=data_dir) as q:
         after = {r.file_path: r for r in q.refused_runs()}
+        saved = {
+            r.file_path
+            for r in before
+            if r.reason is RefusalReason.NOT_SAVED
+            and r.run_id is not None
+            and q.get(r.run_id) is not None
+        }
     result = TryAddingAgainResult()
     for run in before:
         still = after.get(run.file_path)
         if still is not None:
             outcome = TryAddingAgainOutcome.STILL_NOT_ADDED
             result.still_not_added += 1
-        elif Path(run.file_path).exists():
+        elif run.file_path in saved or (
+            run.reason is not RefusalReason.NOT_SAVED and Path(run.file_path).exists()
+        ):
             outcome = TryAddingAgainOutcome.ADDED
             result.added += 1
         else:

@@ -616,9 +616,10 @@ def create_api_router() -> APIRouter:
         response_model=TryAddingAgainResult,
     )
     def try_adding_refused_runs_again_route():
-        """Re-read every refused run file once and report what happened to each run.
+        """Try every refused run once and report what happened to each.
 
-        Only re-reads the files; never deletes one.
+        Re-reads refused run files and never deletes one; a run that was not saved is
+        written again from its events.
         """
         return try_adding_refused_runs_again(data_dir=data_dir)
 

@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import duckdb
 import pyarrow as pa
@@ -46,11 +47,16 @@ from testerkit.data._duckdb_flight_server import (
     start_flight_server_in_daemon,
 )
 from testerkit.data._events_prune import PRUNE_ACTION, event_file_order, run_prune_action
-from testerkit.data._flight_query import INGEST_FILES_ACTION
+from testerkit.data._flight_query import CAUGHT_UP_ACTION, INGEST_FILES_ACTION
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data._session_reaper import _GRACE_FLOOR, _LEASE_FLOOR, reap_abandoned_sessions
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
-from testerkit.data.events import EVENT_CATALOG_VERSION_KEY, TYPED_PAYLOAD_COLUMNS
+from testerkit.data.events import (
+    EVENT_CATALOG_VERSION_KEY,
+    KEEPS_RUN_OPEN,
+    TYPED_PAYLOAD_COLUMNS,
+    UNSAVED,
+)
 from testerkit.data.schema_dispatch import (
     _ADAPTERS,
     SchemaVersionRefused,
@@ -80,7 +86,7 @@ def _json_is_derived(payload: str | None) -> bool:
         return False
     try:
         return bool(json.loads(payload).get("derived"))
-    except (json.JSONDecodeError, TypeError, AttributeError):
+    except (ValueError, TypeError, AttributeError, RecursionError):
         return False
 
 
@@ -94,7 +100,7 @@ def _json_is_exempt(payload: str | None) -> bool:
     try:
         obj = json.loads(payload)
         return bool(obj.get("derived")) or bool(obj.get("replicated"))
-    except (json.JSONDecodeError, TypeError, AttributeError):
+    except (ValueError, TypeError, AttributeError, RecursionError):
         return False
 
 
@@ -252,7 +258,7 @@ def _will_of(payload: str | None) -> tuple[float, float, str]:
     if payload:
         try:
             obj = json.loads(payload)
-        except (json.JSONDecodeError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             obj = {}
         if isinstance(obj, dict):
             with contextlib.suppress(TypeError, ValueError):
@@ -264,6 +270,63 @@ def _will_of(payload: str | None) -> tuple[float, float, str]:
             if obj.get("abandon_reason"):
                 reason = str(obj["abandon_reason"])
     return lease, grace, reason
+
+
+# What the latest ``run.materialized`` of each run says (``materializer``): the latest by the
+# time it was written, so the order in which the marks are read makes no difference. Read with
+# a pattern because the payload is stored as text.
+_LATEST_MARKS = (
+    "SELECT run_id, arg_max("
+    'regexp_extract(json, \'"materializer":\\s*"([a-z]*)"\', 1), occurred_at) AS why '
+    "FROM events WHERE event_type = 'run.materialized' AND run_id IS NOT NULL{where} "
+    "GROUP BY run_id"
+)
+_OPEN_MARKS = ", ".join(f"'{why}'" for why in sorted(KEEPS_RUN_OPEN))
+
+
+def _maintain_open_runs(
+    cur: duckdb.DuckDBPyConnection, started: list[str], marked: list[str]
+) -> None:
+    """Keep ``unmaterialized_runs`` for the runs one batch started or marked. A run is open
+    until a mark closes it, and an ``unsaved`` mark opens it again (a run saved as aborted
+    whose real end could not be written)."""
+    ids = sorted({*started, *marked})
+    if not ids:
+        return
+    ph = ",".join("?" * len(ids))
+    latest = dict(cur.execute(_LATEST_MARKS.format(where=f" AND run_id IN ({ph})"), ids).fetchall())
+    new, seen = set(started), set(marked)
+    opened = [
+        [r]
+        for r in ids
+        if (r in new and latest.get(r, UNSAVED) in KEEPS_RUN_OPEN)
+        or (r in seen and latest.get(r) == UNSAVED)
+    ]
+    _many(cur, "INSERT INTO unmaterialized_runs VALUES (?) ON CONFLICT DO NOTHING", opened)
+    closed = [[r] for r in ids if r in latest and latest[r] not in KEEPS_RUN_OPEN]
+    _many(cur, "DELETE FROM unmaterialized_runs WHERE run_id = ?", closed)
+
+
+_REOPENED_KEY = "unsaved_runs_reopened"
+
+
+def _reopen_unsaved_runs(conn: duckdb.DuckDBPyConnection, version: str) -> None:
+    """Put back the runs an older version gave up on, once per installed version.
+
+    Older versions closed a run whose file could not be written, so it was never tried again.
+    Its events are still in the index: put it back among the open runs, so it is replayed."""
+    if _index_epoch.read_index_meta(conn).get(_REOPENED_KEY) == version:
+        return
+    conn.execute(
+        "INSERT INTO unmaterialized_runs SELECT run_id FROM "
+        f"({_LATEST_MARKS.format(where='')}) WHERE why IN ({_OPEN_MARKS}) "
+        "ON CONFLICT DO NOTHING"
+    )
+    conn.execute(
+        "INSERT INTO _index_meta (key, value) VALUES (?, ?) "
+        "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        [_REOPENED_KEY, version],
+    )
 
 
 def _many(cur: duckdb.DuckDBPyConnection, sql: str, rows: list[list[Any]]) -> None:
@@ -331,21 +394,7 @@ def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> 
     if ended:
         _many(cur, "DELETE FROM open_sessions WHERE session_id = ?", [[s] for s in ended])
 
-    materialized = _ids("run.materialized", "run_id")
-    new_runs = _ids("run.started", "run_id")
-    if new_runs:
-        done = _members(
-            cur,
-            "SELECT run_id FROM events WHERE event_type = 'run.materialized' AND run_id IN ({ph})",
-            new_runs,
-        )
-        _many(
-            cur,
-            "INSERT INTO unmaterialized_runs VALUES (?) ON CONFLICT DO NOTHING",
-            [[r] for r in new_runs if r not in done and r not in materialized],
-        )
-    if materialized:
-        _many(cur, "DELETE FROM unmaterialized_runs WHERE run_id = ?", [[r] for r in materialized])
+    _maintain_open_runs(cur, _ids("run.started", "run_id"), _ids("run.materialized", "run_id"))
 
     _maintain_open_prompts(cur, table)
 
@@ -981,6 +1030,61 @@ def _read_session_files(
     return _read_event_files(server, cur, sorted(events_dir.glob(f"*/{session_id}-*.arrow")))
 
 
+_INDEX_ID_KEY = "index_id"
+
+
+def _index_id(conn: duckdb.DuckDBPyConnection) -> str:
+    """This index's own id, made with it. A new index numbers its events from 1 again, so a
+    subscriber that sees another id must not go on from its old position."""
+    conn.execute(
+        "INSERT INTO _index_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING",
+        [_INDEX_ID_KEY, uuid4().hex],
+    )
+    return _index_epoch.read_index_meta(conn)[_INDEX_ID_KEY]
+
+
+def _reap_when_read(
+    server: DuckDBFlightServer,
+    cur: duckdb.DuckDBPyConnection,
+    events_dir: Path,
+    caught_up: threading.Event,
+) -> None:
+    """End the abandoned sessions, once every event file is read: until then a session or
+    its run can look abandoned only because its end is not in the index yet."""
+    if not caught_up.is_set():
+        return
+    reap_abandoned_sessions(
+        cur,
+        events_dir,
+        now=datetime.now(UTC),
+        read_session=functools.partial(_read_session_files, server, cur, events_dir),
+    )
+
+
+def _catch_up(
+    server: DuckDBFlightServer,
+    cur: duckdb.DuckDBPyConnection,
+    events_dir: Path,
+    caught_up: threading.Event,
+) -> None:
+    """:func:`_ingest_ipc_files`, sending what it added about the open runs to the live
+    subscribers: a runs service that attached before this ended has not seen it.
+
+    Only the runs still open are sent (a finished one would be saved again), with their
+    ``run.materialized`` last. Sets *caught_up* when done."""
+    last = cur.execute("SELECT MAX(event_number) FROM events").fetchone()
+    _ingest_ipc_files(cur, events_dir, threading.Lock())
+    added = cur.sql(
+        "SELECT * FROM events WHERE event_number > ? "
+        "AND run_id IN (SELECT run_id FROM unmaterialized_runs) "
+        "ORDER BY event_type = 'run.materialized', writer_key, event_offset",
+        params=[(last[0] if last else None) or 0],
+    ).to_arrow_table()
+    if added.num_rows:
+        server._publish("events", added)
+    caught_up.set()
+
+
 # ── Daemon entry point ───────────────────────────────────────────────
 
 
@@ -1000,6 +1104,8 @@ def daemon_run(events_dir: Path) -> None:
     index_path = events_dir / _index_epoch.index_file_name(fingerprint)
     conn, _ = _open_index(index_path)
     _index_epoch.stamp_epochs_ledger(events_dir, fingerprint, _installed_version())
+    _reopen_unsaved_runs(conn, _installed_version())
+    index_id = _index_id(conn)
 
     # Fully lock-free (``parallel=True``): reads AND writes run on
     # per-thread cursors under DuckDB MVCC, no Python mutex. Events
@@ -1008,6 +1114,7 @@ def daemon_run(events_dir: Path) -> None:
     # appends from sibling cursors are reconciled by ``_insert_events``'s
     # ``TransactionException`` retry.
     srv_cell: dict[str, DuckDBFlightServer] = {}
+    caught_up = threading.Event()  # the event files on disk are in the index
     _put_tls = threading.local()
 
     def _events_cursor() -> duckdb.DuckDBPyConnection:
@@ -1081,6 +1188,10 @@ def daemon_run(events_dir: Path) -> None:
             return json.dumps({"read": read}).encode()
 
         server.register_action(INGEST_FILES_ACTION, _ingest_action)
+        server.register_action(
+            CAUGHT_UP_ACTION,
+            lambda _body: json.dumps({"caught_up": caught_up.is_set(), "index": index_id}).encode(),
+        )
 
     server, port_file, _location = start_flight_server_in_daemon(
         mgr=mgr,
@@ -1100,8 +1211,8 @@ def daemon_run(events_dir: Path) -> None:
     # _insert_events retry reconciles append conflicts). The lock is a
     # private, uncontended guard for ingest's own sequential ops.
     threading.Thread(
-        target=_ingest_ipc_files,
-        args=(conn.cursor(), events_dir, threading.Lock()),
+        target=_catch_up,
+        args=(server, conn.cursor(), events_dir, caught_up),
         daemon=True,
         name="duckdb-ingest",
     ).start()
@@ -1110,13 +1221,7 @@ def daemon_run(events_dir: Path) -> None:
     # Stateless: re-derives from the durable table and the member locks every
     # iteration, so a daemon spin (incl. this startup) catches sessions abandoned
     # while no daemon ran.
-    def _reap(cur: duckdb.DuckDBPyConnection) -> None:
-        reap_abandoned_sessions(
-            cur,
-            events_dir,
-            now=datetime.now(UTC),
-            read_session=functools.partial(_read_session_files, server, cur, events_dir),
-        )
+    _reap = functools.partial(_reap_when_read, server, events_dir=events_dir, caught_up=caught_up)
 
     reaper_stop = threading.Event()
 
@@ -1125,7 +1230,7 @@ def daemon_run(events_dir: Path) -> None:
         cur = conn.cursor()
         while not reaper_stop.is_set():
             try:
-                _reap(cur)
+                _reap(cur=cur)
             except Exception as exc:  # noqa: BLE001 — a bad reap must not kill the daemon
                 logger.warning("Session reaper iteration failed: %s", exc)
             reaper_stop.wait(_REAPER_INTERVAL)
@@ -1139,7 +1244,7 @@ def daemon_run(events_dir: Path) -> None:
     # quiet while other sessions kept the daemon busy (eager vs next-spin).
     reaper_stop.set()
     try:
-        _reap(conn.cursor())
+        _reap(cur=conn.cursor())
     except Exception as exc:  # noqa: BLE001
         logger.warning("Shutdown session reap failed: %s", exc)
 

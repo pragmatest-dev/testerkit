@@ -52,6 +52,8 @@ DEFAULT_DAEMON_TIMEOUT_S = 30.0
 
 # The events daemon's ``do_action`` that reads named event files into its index.
 INGEST_FILES_ACTION = "ingest_event_files"
+# The events daemon's ``do_action`` that says whether the event files on disk are all read.
+CAUGHT_UP_ACTION = "event_files_read"
 
 
 def call_options(timeout_s: float = DEFAULT_DAEMON_TIMEOUT_S) -> flight.FlightCallOptions:

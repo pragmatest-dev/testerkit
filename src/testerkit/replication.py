@@ -336,8 +336,11 @@ def _stamp_replicated(table: pa.Table) -> pa.Table:
     for raw in payloads:
         try:
             obj = json.loads(raw) if raw else {}
-        except (json.JSONDecodeError, TypeError):
+        except (ValueError, TypeError):
             obj = {}
+        if not isinstance(obj, dict):
+            stamped.append(raw)  # not an event: passed on as it is
+            continue
         obj["replicated"] = True
         stamped.append(json.dumps(obj))
     idx = table.schema.get_field_index("json")
@@ -686,7 +689,7 @@ class RunArtifact:
     ``(run_id, content_hash)`` together are the durable identity a caller's
     ledger tracks — NOT ``path`` alone. A local re-materialization (``#64``
     RE-HYDRATE: a late real ``run.ended`` supersedes an earlier synthetic-abort
-    materialization — see ``_runs_duckdb_daemon._rehydrate_and_supersede``)
+    materialization — see ``_runs_duckdb_daemon.RunSaver.save``)
     overwrites the SAME file path with DIFFERENT bytes (``started_at`` is
     unchanged, so ``_run_parquet_filename`` picks the same name), so a
     path-only ledger would wrongly treat the re-materialized run as

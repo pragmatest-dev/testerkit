@@ -137,8 +137,8 @@ _GROUP_DATA_DIR = "testerkit.runs.data_dir"
 @click.option(
     "--refused",
     is_flag=True,
-    help="List the runs the index could not show (older or newer format, damaged, not added) "
-    "with the reason each was refused. Cannot be combined with --limit, --since, --until "
+    help="List the runs the index could not show (older or newer format, damaged, not added, "
+    "not saved) with the reason for each. Cannot be combined with --limit, --since, --until "
     "or a filter.",
 )
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
@@ -235,7 +235,7 @@ def runs(
 @click.option("--data-dir", default=None, help="Results directory")
 @click.pass_context
 def add_again(ctx: click.Context, data_dir: str | None) -> None:
-    """Try the refused runs again: one attempt at each refused run file, then a line per run."""
+    """Try the refused runs again: one attempt at each refused run, then a line per run."""
     data_dir = _get_data_dir(data_dir or ctx.meta.get(_GROUP_DATA_DIR))
     from testerkit.data.refused_runs import TryAddingAgainOutcome, try_adding_refused_runs_again
 
@@ -248,7 +248,8 @@ def add_again(ctx: click.Context, data_dir: str | None) -> None:
         if run.outcome is TryAddingAgainOutcome.ADDED:
             click.echo(f"{who}: now listed")
         elif run.outcome is TryAddingAgainOutcome.NO_LONGER_ON_DISK:
-            click.echo(f"{who}: file no longer on disk, removed from the list")
+            gone = "file" if run.file else "events"
+            click.echo(f"{who}: {gone} no longer on disk, removed from the list")
         else:
             click.echo(f"{who}: still not shown: {run.error or 'no reason recorded'}")
     click.echo(
@@ -273,7 +274,7 @@ def _echo_refused_table(refused_runs: list[Any], utc_mode: bool) -> None:
         click.echo(
             f"{short_run_id(run.run_id):<14} {started:<26} {run.uut_serial_number or '':<15} "
             f"{run.project_name or '':<20} {run.station_name or '':<20} "
-            f"{run.reason_label:<13} {detail}  [{run.file}]"
+            f"{run.reason_label:<13} {detail}" + (f"  [{run.file}]" if run.file else "")
         )
 
 

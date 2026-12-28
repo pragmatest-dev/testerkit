@@ -115,7 +115,7 @@ digits, still marked `scalar:int`, and `value_int` is empty. A reader takes `val
 that TesterKit sends, such a number is text, because many programs would round it. A run whose file can't be written, for any
 reason, joins the list of refused runs with its cause, and is tried again when the service starts. *Why:* one such number
 lost the whole run without a word. Refusing the number when it is recorded was rejected: a register reading is valid.
-The saved form can't change after the release (#343). *The list and the new try are not built yet: #343.*
+The saved form can't change after the release (#343).
 
 **Y310 – In a run without a sequence, a test is identified by its function name and its file,** wherever
 TesterKit itself groups results: failures by step, the history of a reading, rolled yield. The step is

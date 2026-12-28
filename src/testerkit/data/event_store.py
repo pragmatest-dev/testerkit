@@ -28,7 +28,7 @@ import warnings
 import weakref
 from collections import OrderedDict
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -41,6 +41,7 @@ from testerkit.data._duckdb_flight_server import FlightPutStream
 from testerkit.data._event_filters import event_matches_role
 from testerkit.data._event_json import read_event_json, write_event_json
 from testerkit.data._flight_query import (
+    CAUGHT_UP_ACTION,
     INGEST_FILES_ACTION,
     FlightQueryClient,
     call_options,
@@ -48,7 +49,7 @@ from testerkit.data._flight_query import (
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_log import EventLog
-from testerkit.data.events import EventBase
+from testerkit.data.events import KEEPS_RUN_OPEN, EventBase
 from testerkit.data.models import ensure_utc
 from testerkit.data.old_names import check_event_type
 from testerkit.execution.step_timeout import held_step_timeout
@@ -72,9 +73,17 @@ def _parse_event_row(row: dict[str, Any]) -> dict[str, Any]:
                 if col in row:
                     parsed[col] = row[col]
             return parsed
-        except (json_mod.JSONDecodeError, TypeError):
+        except (ValueError, TypeError):  # also a whole number too long to read
             pass
     return row
+
+
+def _index_state(client: flight.FlightClient) -> dict[str, Any]:
+    """What the events service says about its index: ``caught_up`` and ``index`` (its id)."""
+    replies = list(
+        client.do_action(flight.Action(CAUGHT_UP_ACTION, pa.py_buffer(b"")), options=call_options())
+    )
+    return json_mod.loads(replies[0].body.to_pybytes())
 
 
 def _parse_timestamp(ts: object) -> datetime | None:
@@ -284,6 +293,15 @@ class EventStore:
             )
         )
         return bool(json_mod.loads(replies[0].body.to_pybytes())["read"])
+
+    def caught_up(self) -> bool:
+        """Whether the events service has read every event file on disk into its index.
+        Until then an event that is missing from a query may still be there."""
+        try:
+            return bool(_index_state(self._flight.get_client())["caught_up"])
+        except Exception as exc:  # noqa: BLE001 — "not known" is answered as "not yet"
+            logger.debug("events service did not say whether it caught up: %s", exc)
+            return False
 
     def _flight_put(self, batch: pa.RecordBatch) -> None:
         """Push an Arrow batch to the daemon via persistent do_put stream.
@@ -599,6 +617,9 @@ class EventStore:
           are persisted in the EventStore but no derived view exists. The
           materializer pool tracks it via per-run accumulator state.
 
+        A run whose file could not be written stays in this set; its ``RunMaterialized``
+        comes last, so a reader sees it after the run it is about.
+
         Called by the runs daemon on attach to replay the unmaterialized set
         into its in-memory accumulator pool. The replay set is naturally
         bounded by the rate at which runs are materialized; in production
@@ -629,10 +650,21 @@ class EventStore:
             FROM events
             WHERE run_id IS NOT NULL
               AND run_id IN (SELECT run_id FROM unmaterialized_runs){where_extra}
-            ORDER BY writer_key, event_offset
+            ORDER BY event_type = 'run.materialized', writer_key, event_offset
         """
-        rows = self._flight_query(sql)
-        return [_parse_event_row(row) for row in rows]
+        events = [_parse_event_row(row) for row in self._flight_query(sql)]
+        # A run here is open, so a mark that closed it is out of date: only the marks that
+        # keep it open are sent, and every event of such a run says it is being tried again.
+        retried = {
+            e.get("run_id")
+            for e in events
+            if e.get("event_type") == "run.materialized" and e.get("materializer") in KEEPS_RUN_OPEN
+        }
+        return [
+            {**e, "retry": True} if e.get("run_id") in retried else e
+            for e in events
+            if e.get("event_type") != "run.materialized" or e.get("materializer") in KEEPS_RUN_OPEN
+        ]
 
     # -- Watch path ----------------------------------------------------------
 
@@ -833,6 +865,9 @@ class EventStore:
         """
         # Ticket: ``events\0__SUBSCRIBE__\0cursor=<n>`` — see DuckDBFlightServer.
         last_event_number: int = initial_cursor
+        index: str | None = None  # the index the cursor counts in
+        watching_since = datetime.now(UTC)
+        not_before: datetime | None = None  # set when the index was built again
         location = self._location
         backoff = 0.1
 
@@ -844,6 +879,12 @@ class EventStore:
             try:
                 conn = flight.connect(location)
                 client = conn  # retained for the finally-block close
+                current = self._index_id(conn)
+                if index is not None and current is not None and current != index:
+                    # A new index numbers from 1: read it from the start, and leave out
+                    # what happened before this watcher was there to see it.
+                    last_event_number, not_before = 0, watching_since
+                index = current or index
                 ticket = flight.Ticket(
                     f"events\0__SUBSCRIBE__\0cursor={int(last_event_number)}".encode()
                 )
@@ -856,6 +897,12 @@ class EventStore:
                     if stopped():
                         break
                     for row in chunk.data.to_pylist():
+                        happened = row.get("occurred_at")
+                        if not_before and happened and happened < not_before:
+                            last_event_number = max(
+                                last_event_number, int(row.get("event_number") or 0)
+                            )
+                            continue
                         last_event_number = self._deliver_watched_row(row, last_event_number)
             except Exception as exc:  # noqa: BLE001 — reconnect on any stream error
                 if stopped():
@@ -873,6 +920,13 @@ class EventStore:
                         client.close()
                     except Exception:  # noqa: BLE001 — best-effort close
                         pass
+
+    def _index_id(self, client: flight.FlightClient) -> str | None:
+        try:
+            return _index_state(client).get("index")
+        except Exception as exc:  # noqa: BLE001 — an older service does not say
+            logger.debug("events service did not name its index: %s", exc)
+            return None
 
     def _deliver_watched_row(self, row: dict, last_event_number: int) -> int:
         """Dispatch one pushed/replayed event row; return the advanced cursor.

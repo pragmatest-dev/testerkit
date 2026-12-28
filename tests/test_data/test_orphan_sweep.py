@@ -185,12 +185,16 @@ class _Events:
     def __init__(self, rows: list[dict[str, Any]] | None = None, *, reads: bool = True) -> None:
         self.rows = rows or []
         self.reads = reads
+        self.read_all = True  # the events service has read every event file
         self.asked: list[Path] = []
         self.emitted: list[EventBase] = []
 
     def events(self, **kw: Any) -> list[dict[str, Any]]:
         kind = kw.get("event_type")
         return [r for r in self.rows if kind is None or r["event_type"] == kind]
+
+    def caught_up(self) -> bool:
+        return self.read_all
 
     def ingest_files(self, paths: list[Path]) -> bool:
         self.asked += paths
@@ -243,7 +247,7 @@ def _opened(session_id: UUID, run_id: UUID) -> list[EventBase]:
 @pytest.mark.parametrize(
     "case",
     ["no end", "not read yet", "no file", "end on disk", "end in an earlier segment",
-     "end before a torn tail", "another session's end", "second writer's end"],
+     "end before a torn tail", "another session's end", "second writer's end", "still reading"],
 )  # fmt: skip
 def test_the_sweep_ends_only_a_run_whose_files_are_read_and_hold_no_end(
     tmp_path: Path, monkeypatch, case: str
@@ -256,7 +260,8 @@ def test_the_sweep_ends_only_a_run_whose_files_are_read_and_hold_no_end(
     def write(*batches: list[EventBase], sid: UUID = session_id) -> Path:
         return _event_file(monkeypatch, tmp_path, sid, *batches)
 
-    if case in ("no end", "not read yet"):
+    events.read_all = case != "still reading"
+    if case in ("no end", "not read yet", "still reading"):
         write(opened)
     elif case == "end on disk":
         write([*opened, end])

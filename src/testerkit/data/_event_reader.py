@@ -6,7 +6,6 @@ so each poll only reads newly appended batches.
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 
@@ -51,7 +50,7 @@ class EventReader:
             for j in range(batch.num_rows):
                 try:
                     events.append(read_event_json(json_col[j].as_py()))
-                except (json.JSONDecodeError, TypeError) as exc:
+                except (ValueError, TypeError) as exc:
                     logger.warning(
                         "Skipping malformed event in batch %d row %d: %s",
                         batch_idx - 1,

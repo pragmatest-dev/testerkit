@@ -2319,8 +2319,8 @@ def runs_tool(
     Args:
         action: ``list`` returns the most recent runs; ``get`` returns
             one run by ``run_id``; ``refused`` returns the runs the index could not
-            show, with the reason each was refused (what ``GET /runs/refused``
-            returns); ``try_adding_again`` re-reads every refused run file once and
+            show (not saved included), with the reason for each (what ``GET /runs/refused``
+            returns); ``try_adding_again`` tries every one of them once and
             returns what happened to each (what ``POST /runs/refused/try-adding-again``
             returns; never deletes a file).
         run_id: Required when ``action='get'``: the run's id, or a start of it that only one

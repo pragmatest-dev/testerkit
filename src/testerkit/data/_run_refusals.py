@@ -1,6 +1,7 @@
 """Why a run file is refused, and what to do about it (Y218 158-162).
 
-The runs index refuses a run file for one of four reasons, each with one plain
+The runs index refuses a run file for one of four reasons, or lists a run whose file could
+not be written, each with one plain
 sentence and one next step (the sentences live in
 ``testerkit.analysis.runs_query.RefusedRunFiles``):
 
@@ -10,6 +11,8 @@ sentence and one next step (the sentences live in
 * ``not_stored`` ("not added") - TesterKit could not add the run: a fault while storing
   it, a file that stayed unavailable (in use, access denied, network, cloud sync), or a
   run id already stored from another file.
+* ``not_saved`` ("not saved") - the run's file could not be written. There is no file; the
+  run is rebuilt from its events. Its ledger path is ``unsaved:<run id>``.
 
 This module is the pure policy: classifying a failure, the retry schedules, and reading a
 refused run's identity. The daemon applies it; it does no index writes itself.
@@ -35,15 +38,18 @@ from pydantic import BaseModel
 # (Y218 165).
 TRY_AGAIN_COMMAND = "testerkit runs add-again"
 LIST_REFUSED_COMMAND = "testerkit runs --refused"
+# The ledger "path" of a run whose file could not be written: ``unsaved:<run id>``.
+UNSAVED_PREFIX = "unsaved:"
 
 
 class RefusalReason(StrEnum):
-    """The four reasons a run file is refused; stored in ``_ingested.reason``."""
+    """Why a run is not in the lists; stored in ``_ingested.reason``."""
 
     OLDER_FORMAT = "older_format"
     NEWER_FORMAT = "newer_format"
     UNREADABLE = "unreadable"
     NOT_STORED = "not_stored"
+    NOT_SAVED = "not_saved"
 
 
 class FailureKind(StrEnum):

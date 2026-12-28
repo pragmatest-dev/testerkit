@@ -723,6 +723,15 @@ def _build_file_metadata_from_acc(acc: EventAccumulator) -> dict[bytes, bytes]:
     return _build_parquet_metadata(environment_json=s.environment_json)
 
 
+def run_file_path(
+    data_dir: Path, started_at: datetime, run_id: str, uut_serial: str | None
+) -> Path:
+    """Where the file of a run goes under *data_dir*."""
+    serial = uut_serial.strip() if uut_serial else ""
+    name = _run_parquet_filename(started_at.strftime("%Y%m%dT%H%M%SZ"), run_id, serial)
+    return Path(data_dir) / "runs" / started_at.strftime("%Y-%m-%d") / name
+
+
 def materialize_run_to_parquet(
     acc: EventAccumulator,
     output_dir: Path,
@@ -757,13 +766,31 @@ def materialize_run_to_parquet(
         return None
 
     backend = ParquetBackend(data_dir=output_dir)
-    return backend.save_from_rows(
-        rows,
-        started_at=s.occurred_at,
-        uut_serial=s.uut_serial_number,
-        run_id=str(s.run_id) if s.run_id else "",
-        file_metadata=_build_file_metadata_from_acc(acc),
-    )
+    try:
+        return backend.save_from_rows(
+            rows,
+            started_at=s.occurred_at,
+            uut_serial=s.uut_serial_number,
+            run_id=str(s.run_id) if s.run_id else "",
+            file_metadata=_build_file_metadata_from_acc(acc),
+        )
+    except Exception as exc:
+        if where := _value_that_cannot_be_written(rows):
+            exc.add_note(where)
+        raise
+
+
+def _value_that_cannot_be_written(rows: list[dict[str, Any]]) -> str | None:
+    """The step, and the input or output, of the value that no run file can hold."""
+    schema = _build_write_schema(rows)
+    for row in rows:
+        for column in ("inputs", "outputs"):
+            for entry in row.get(column) or []:
+                try:
+                    table_from_rows([{**row, column: [entry]}], schema)
+                except Exception:  # noqa: BLE001 - the one being looked for
+                    return f"step {row.get('step_path')}, {column[:-1]} '{entry['name']}'"
+    return None
 
 
 def _resolve_ref_to_path(parquet_path: Path | None, ref: str) -> Path | None:
