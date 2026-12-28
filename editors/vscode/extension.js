@@ -226,7 +226,17 @@ class Project {
       sequence: this.chosen.sequence || config?.sequence || (this.defaults.default_sequence || null),
       station: this.chosen.station || (this.defaults.default_station || null),
       mock: this.chosen.mock ?? this.defaults.mock_instruments === 'true',
+      part: this.chosen.part || null,
+      serial: this.develops(profile) ? this.chosen.serial || null : null,
     };
+  }
+
+  /** Whether a run with this profile is development. Only there may a serial number be kept for the next
+   * run (Y33): elsewhere it could save one unit's results under another. */
+  develops(profile) {
+    if (!profile) return true;
+    const config = (this.lists.profile || []).find((p) => p.id === profile)?.config;
+    return config?.test_phase === 'development' || Boolean(config && !config.test_phase && !config.extends);
   }
 
   choose(change) {
@@ -239,7 +249,7 @@ class Project {
   // --- the four views ------------------------------------------------------------------------
 
   nextItems() {
-    const { profile, sequence, station, mock } = this.upNext();
+    const { profile, sequence, station, mock, part, serial } = this.upNext();
     const row = (label, value, command, icon) => item(label, {
       description: value, icon, command: { command: 'testerkit.' + command, title: 'Change' },
       tooltip: 'Click to change',
@@ -249,6 +259,8 @@ class Project {
       row('Sequence', sequence || 'none', 'chooseSequence', 'list-ordered'),
       row('Station', station || 'none', 'chooseStation', 'server-environment'),
       row('Instruments', mock ? 'Mock (simulated)' : 'Real', 'chooseInstruments', mock ? 'beaker' : 'zap'),
+      row('Part number', part || 'none', 'choosePartNumber', 'circuit-board'),
+      row('Serial number', serial || 'asked at each run', 'chooseSerialNumber', 'tag'),
     ];
   }
 
@@ -501,18 +513,20 @@ class Project {
   }
 
   async start(target, debug = false) {
-    const { profile, sequence, station, mock } = { ...this.upNext(), ...target?.as };
+    const { profile, sequence, station, mock, part, ...next } = { ...this.upNext(), ...target?.as };
     const chosen = target?.sequence || sequence;
     const ofProfile = profile && (!target?.sequence || target.sequence === sequence);
     const what = target?.step ? `${chosen} › ${target.step}`
       : target?.steps ? `${chosen} › ${target.steps.join(', ')}` : chosen || 'the project\'s tests';
-    const serial = await vscode.window.showInputBox({
+    const kept = this.develops(ofProfile && profile) && next.serial;
+    const serial = kept && (target?.serial || kept) === kept ? kept : await vscode.window.showInputBox({
       title: `${debug ? 'Debug' : 'Run'} ${what} on ${station || 'no station'} with ${mock ? 'mock' : 'REAL'} instruments`,
       prompt: 'Serial number of the unit', placeHolder: 'SN-0001', value: target?.serial, ignoreFocusOut: true,
       validateInput: (text) => (text.trim() ? null : 'Type the serial number of the unit on the bench'),
     });
     if (!serial) return;
     const args = ['-m', 'pytest', mock ? '--mock-instruments' : '--no-mock-instruments', '--uut-serial', serial.trim()];
+    if (part) args.push('--uut-part-number', part);
     if (ofProfile) args.push('--test-profile', profile);
     else {
       args.push('--no-test-profile');
@@ -601,7 +615,7 @@ class Project {
     }
     await this.start({
       sequence: run.sequence_id, steps: failed, serial: run.uut_serial_number,
-      as: { sequence: run.sequence_id, profile: run.profile_id, station: run.station_definition },
+      as: { sequence: run.sequence_id, profile: run.profile_id, station: run.station_definition, part: run.uut_part_number },
     });
   }
 
@@ -923,6 +937,7 @@ async function activate(context) {
     version = found.version;
     tools.fire();  // Now that there is a project to ask.
     await project.open();
+    await setup.showTests(folder);
   };
   let checking = Promise.resolve();
   const check = () => (checking = checking.then(look).catch((e) => log(e.stack || e.message)));
@@ -975,6 +990,25 @@ async function activate(context) {
         { label: '$(zap) Real', description: 'drives the instruments on the bench', mock: false },
       ], { title: 'Instruments for the next run' });
       if (got) project.choose({ mock: got.mock });
+    },
+    choosePartNumber: async () => {
+      const other = { label: '$(edit) Another part number…', other: true };
+      const known = (project.lists.part || []).map((p) => ({ label: p.part_number, description: p.name || '' }));
+      const got = await vscode.window.showQuickPick([{ label: 'No part number', none: true }, ...known, other], { title: 'Part number for the next runs' });
+      if (!got) return;
+      const part = got.other ? await vscode.window.showInputBox({ title: 'Part number for the next runs', value: project.chosen.part }) : got.none ? '' : got.label;
+      if (part !== undefined) project.choose({ part: part.trim() });
+    },
+    chooseSerialNumber: async () => {
+      if (!project.develops(project.upNext().profile)) {
+        vscode.window.showInformationMessage('This profile is not for development, so each run asks for its serial number.');
+        return;
+      }
+      const serial = await vscode.window.showInputBox({
+        title: 'Serial number for the next development runs', prompt: 'Runs use it without asking. Empty: ask at each run.',
+        placeHolder: 'SN-0001', value: project.chosen.serial,
+      });
+      if (serial !== undefined) project.choose({ serial: serial.trim() });
     },
     openRun: (it) => project.openRun(it.run),
     openLastRun: () => project.runs[0] && project.openRun(project.runs[0]),

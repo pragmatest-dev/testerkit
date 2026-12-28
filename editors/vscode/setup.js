@@ -160,7 +160,23 @@ async function choosePython(root) {
   const got = known.length ? await vscode.window.showQuickPick([browse, ...known], { title: 'The Python that has TesterKit', matchOnDescription: true }) : browse;
   if (!got) return;
   const file = got.file || (await vscode.window.showOpenDialog({ title: 'The Python that has TesterKit', defaultUri: vscode.Uri.file(root) }))?.[0].fsPath;
-  if (file) await vscode.workspace.getConfiguration('testerkit').update('python', file, vscode.ConfigurationTarget.Workspace);
+  if (!file) return;
+  await vscode.workspace.getConfiguration('testerkit').update('python', file, vscode.ConfigurationTarget.Workspace);
+  await api?.environments?.updateActiveEnvironmentPath?.(file, vscode.Uri.file(root));  // The Testing view runs with that one.
 }
 
-module.exports = { NEEDS, choosePython, create, inside, install, installSteps, look, older, pythonOf, runSteps, stateOf };
+/** Lists the project's tests in VS Code's Testing view, as `testerkit init` does, unless someone chose there already. */
+async function showTests(folder) {
+  if (!vscode.extensions.getExtension('ms-python.python') || !fs.existsSync(path.join(folder.uri.fsPath, 'tests'))) return;
+  const testing = vscode.workspace.getConfiguration('python.testing', folder.uri);
+  const chosen = (key) => {
+    const { globalValue, workspaceValue, workspaceFolderValue } = testing.inspect(key) || {};
+    return [globalValue, workspaceValue, workspaceFolderValue].some((v) => v !== undefined);
+  };
+  if (chosen('pytestEnabled') || chosen('unittestEnabled')) return;
+  if (!chosen('pytestArgs')) await testing.update('pytestArgs', ['tests'], vscode.ConfigurationTarget.WorkspaceFolder);
+  await testing.update('pytestEnabled', true, vscode.ConfigurationTarget.WorkspaceFolder);  // Last: this starts the search.
+  vscode.window.showInformationMessage('The Testing view now lists this project\'s tests. TesterKit turned on pytest in .vscode/settings.json.');
+}
+
+module.exports = { NEEDS, choosePython, create, inside, install, installSteps, look, older, pythonOf, runSteps, showTests, stateOf };

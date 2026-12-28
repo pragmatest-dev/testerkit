@@ -8,6 +8,8 @@ Decisions: Y221, Y219, Y220, Y254
 Claims:
 - final attempt: pytest_plugin/vscode.py, report_final_attempts
 - settings from init: init.py
+- settings from the extension: editors/vscode/setup.js, showTests
+- part and serial number of the next runs: editors/vscode/extension.js, develops and start
 - time limit with a debugger: execution/step_timeout.py, _being_debugged
 - needs 0.8.0, commands: editors/vscode/setup.js, editors/vscode/package.json
 Runs (one project, simulated instruments):

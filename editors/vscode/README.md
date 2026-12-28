@@ -5,7 +5,9 @@ Run TesterKit sequences from the editor and see what happened.
 **Tried on Linux only so far,** in VS Code in the browser. Nobody has tried it on Windows, on macOS or in the desktop
 program yet. If you use it there, check first that **Stop** runs your cleanup, with no unit connected.
 
-- **Run**: the profile, sequence, station and instruments the next run uses. Click one to change it.
+- **Run**: the profile, sequence, station, instruments, part number and serial number the next run uses. Click one to change it.
+  Development runs use the serial number you set there without asking, so you can repeat a test on one unit. Runs in any
+  other phase ask each time.
 - **Needs Attention**: files that do not load, and units that failed a sequence and have not passed the whole of it since,
   with the reading and its limit.
 - **Project**: sequences, profiles, parts, stations, fixtures and instruments.
@@ -22,6 +24,8 @@ program yet. If you use it there, check first that **Stop** runs your cleanup, w
 - **Step**, in the Run and Debug panel while a run is paused: the step's inputs, limits, observations, station and part,
   also when the test does not take `context`. Drag it higher if you like; VS Code puts it last.
 - A run's page opens in a tab beside the code.
+- **Testing view**: VS Code's own list shows the project's tests, or the steps of its default sequence. The extension turns
+  on pytest for the `tests` folder in `.vscode/settings.json`, unless you chose a test setup there already. It needs the Python extension.
 - **AI assistants**: Copilot gets TesterKit's tools from the extension, in VS Code 1.101 or newer. For Claude Code, Cursor, Cline
   and Codex, **Set Up AI Assistant** runs the matching `testerkit setup` command. It is in the Command Palette, and in the
   Project section while the assistant in your editor does not have the tools. They can start runs and change project

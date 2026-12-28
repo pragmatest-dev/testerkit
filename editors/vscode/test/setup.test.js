@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { afterEach, beforeEach, test } = require('node:test');
 const { state, reset } = require('./vscode');
-const { NEEDS, inside, installSteps, older, stateOf } = require('../setup');
+const { NEEDS, inside, installSteps, older, showTests, stateOf } = require('../setup');
 
 const PACKAGE = 'testerkit>=' + NEEDS;
 const SYSTEM = { python: '/usr/bin/python3', own: false };
@@ -67,4 +67,32 @@ test('a Python chosen in the settings is the one installed into', () => {
 test('no Python: uv brings one, else there is nothing to run', () => {
   assert.equal(installSteps(root, null, undefined), null);
   assert.equal(installSteps(root, null, 'uv')[0][1], 'venv');
+});
+
+test('the Testing view lists a project\'s tests without a word from the user', async () => {
+  const folder = { uri: { fsPath: root } };
+  await showTests(folder);
+  assert.deepEqual(state.settings, {}, 'no Python extension, no tests folder');
+  state.installed = ['ms-python.python'];
+  await showTests(folder);
+  assert.deepEqual(state.settings, {}, 'no tests folder');
+  fs.mkdirSync(path.join(root, 'tests'));
+  await showTests(folder);
+  assert.deepEqual(state.settings, { pytestArgs: ['tests'], pytestEnabled: true });
+  assert.equal(state.shown.length, 1);
+  await showTests(folder);
+  assert.equal(state.shown.length, 1, 'said once');
+});
+
+test('what someone chose for the Testing view stays', async () => {
+  state.installed = ['ms-python.python'];
+  fs.mkdirSync(path.join(root, 'tests'));
+  for (const chosen of [{ pytestEnabled: false }, { unittestEnabled: true }]) {
+    state.settings = { ...chosen };
+    await showTests({ uri: { fsPath: root } });
+    assert.deepEqual(state.settings, chosen);
+  }
+  state.settings = { pytestArgs: ['bench'] };
+  await showTests({ uri: { fsPath: root } });
+  assert.deepEqual(state.settings, { pytestArgs: ['bench'], pytestEnabled: true });
 });

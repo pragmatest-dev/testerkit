@@ -157,6 +157,36 @@ test('without a serial number nothing runs', async () => {
   assert.equal(state.tasks.length, 0);
 });
 
+test('a serial number set for development runs is used without asking, and in no other phase', async () => {
+  project.lists.profile = [
+    { id: 'dev', config: { sequence: 'rail', test_phase: 'development' } },
+    { id: 'prod', config: { sequence: 'rail', test_phase: 'production' } },
+    { id: 'line2', config: { sequence: 'rail', extends: 'prod' } },
+  ];
+  project.choose({ serial: 'A', part: 'PN-1' });
+  await project.start();
+  assert.equal(state.shown.length, 0);
+  assert.deepEqual(state.tasks[0].execution.args.slice(3, 7), ['--uut-serial', 'A', '--uut-part-number', 'PN-1']);
+  for (const profile of ['prod', 'line2']) {
+    project.choose({ profile });
+    await project.start();
+    assert.equal(state.shown.at(-1).options.value, undefined, profile);
+  }
+  assert.equal(state.tasks.length, 1);
+  assert.equal(state.shown.length, 2);
+});
+
+test('rerunning another unit\'s failure asks, with that unit and its own part number', async () => {
+  project.lists.profile[0].config.test_phase = 'development';
+  project.choose({ serial: 'A', part: 'PN-1' });
+  ran('B', 'failed', [step('a', 'failed')], { profile_id: 'dev', uut_part_number: 'PN-2' });
+  state.answers = ['B'];
+  await project.rerunFailed(runs[0]);
+  assert.equal(state.shown[0].options.value, 'B');
+  const { args } = state.tasks[0].execution;
+  assert.equal(args[args.indexOf('--uut-part-number') + 1], 'PN-2');
+});
+
 test('a refused run of some steps offers the whole sequence', async () => {
   state.answers = ['A'];
   await project.start({ sequence: 'rail', step: 'a' });

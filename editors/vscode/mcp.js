@@ -29,7 +29,7 @@ class Mcp {
     this.ready = this.request('initialize', {
       protocolVersion: '2025-06-18',
       capabilities: {},
-      clientInfo: { name: 'testerkit-vscode', version: '0.0.1' },
+      clientInfo: { name: 'testerkit-vscode', version: '0.0.2' },
     }).then(() => this.send({ method: 'notifications/initialized' }));
     this.ready.catch(() => {});
   }

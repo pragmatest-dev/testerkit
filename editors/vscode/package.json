@@ -2,7 +2,7 @@
   "name": "testerkit",
   "displayName": "TesterKit",
   "description": "Hardware test runs, units and project files beside your code.",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "publisher": "pragmatest",
   "icon": "media/icon.png",
   "private": true,
@@ -206,6 +206,16 @@
         "category": "TesterKit"
       },
       {
+        "command": "testerkit.choosePartNumber",
+        "title": "Choose Part Number",
+        "category": "TesterKit"
+      },
+      {
+        "command": "testerkit.chooseSerialNumber",
+        "title": "Choose Serial Number",
+        "category": "TesterKit"
+      },
+      {
         "command": "testerkit.openRun",
         "title": "Open Run",
         "category": "TesterKit",
@@ -357,6 +367,14 @@
         },
         {
           "command": "testerkit.chooseInstruments",
+          "when": "testerkit.project"
+        },
+        {
+          "command": "testerkit.choosePartNumber",
+          "when": "testerkit.project"
+        },
+        {
+          "command": "testerkit.chooseSerialNumber",
           "when": "testerkit.project"
         },
         {
