@@ -140,7 +140,7 @@ Changes:
   set assets/bench_01_BENCH-0002.yaml instruments.dmm.resource_name TCPIP0::192.168.1.202::inst0::INSTR
 ```
 
-**Check that every role is in the list.** One that the scan didn't find keeps the first bench's address, so a run here can control that instrument.
+**Check that every role is in the list.** Add one that the scan didn't find to the asset by hand. Until [every role has an address](assets.md#station-copies), a run here stops, and so does `testerkit station check`.
 
 Once an asset exists, setup on the first computer also asks for a serial number and writes an asset there.
 

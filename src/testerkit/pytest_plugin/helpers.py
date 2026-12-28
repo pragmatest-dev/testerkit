@@ -78,6 +78,7 @@ from testerkit.store import (
     overlay_station_asset,
     part_base_chain,
     select_part_file,
+    station_address_error,
     station_base_chain,
     station_with_fixture,
 )
@@ -300,7 +301,12 @@ def load_chosen_station(config) -> StationDefinition | None:
         return None
     station = load_station(path)
     asset = select_station_copy(config).asset
-    return overlay_station_asset(station, asset) if asset is not None else station
+    if asset is None:
+        return station
+    station = overlay_station_asset(station, asset)
+    if error := station_address_error(asset, station_file=path):
+        raise error
+    return station
 
 
 def load_run_station(config) -> StationDefinition | None:

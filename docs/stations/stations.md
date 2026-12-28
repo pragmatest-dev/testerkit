@@ -69,7 +69,7 @@ Without any station file, a run has no station and uses the instruments your own
 
 ## Second bench
 
-A second bench built the same way, with the same roles, drivers and models, is the same design. It gets an [asset](../configuration/definitions-and-assets.md#second-bench), a file for one physical item, and no second station file. [Station copies](assets.md#station-copies) shows one.
+A second bench built the same way, with the same roles, drivers and models, is the same design. It gets an [asset](../configuration/definitions-and-assets.md#second-bench), a file for one physical item, and no second station file. The asset gives the address of every instrument. [Station copies](assets.md#station-copies) shows one.
 
 On that bench's computer, the start names the asset too:
 

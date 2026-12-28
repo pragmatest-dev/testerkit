@@ -225,8 +225,8 @@ class StationAsset(_AssetBase):
     instruments: dict[str, AssetRole] = Field(
         default_factory=dict,
         description=(
-            "Values that differ on this station, by role: the address or the serial "
-            "number of the instrument."
+            "This station's own values, by role: the address, for every role that has one "
+            "in the station definition, and the serial number of the instrument."
         ),
     )
 

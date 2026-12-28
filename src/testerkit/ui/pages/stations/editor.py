@@ -17,8 +17,14 @@ from zoneinfo import available_timezones
 from nicegui import ui
 
 from testerkit.editing import EditorProblem, Workspace
+from testerkit.models.asset import StationAsset
 from testerkit.models.enums import InstrumentType
-from testerkit.store import definition_files, scan_stations
+from testerkit.store import (
+    definition_files,
+    scan_assets,
+    scan_stations,
+    station_address_error,
+)
 from testerkit.ui import editor
 from testerkit.ui.editor import session
 from testerkit.ui.editor.calibration import calibration
@@ -72,6 +78,20 @@ class StationEditorPage(EditorPage):
         self.today: date = datetime.now(UTC).date()
 
     # -- what every editor states ----------------------------------------------
+
+    def file_notes(self) -> list[str]:
+        """The addresses this station's copies lack, as saved: ``validate``'s own check."""
+        assets = scan_assets(project_root=self.root, skip_broken_definitions=True).items
+        errors = [
+            station_address_error(asset, project_root=self.root)
+            for asset in assets
+            if isinstance(asset, StationAsset) and asset.station == self.id
+        ]
+        return [
+            f"assets/{error.file.name}: {error.problem}. {error.fix}"
+            for error in errors
+            if error and error.file
+        ]
 
     def disk_ids(self) -> set[str]:
         files = definition_files(self.root / "stations", project_root=self.root)
