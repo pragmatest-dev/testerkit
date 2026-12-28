@@ -129,3 +129,12 @@ true or false; never what a fixture gives. *Why:* the test did run at 5 V. When 
 to 12, both kinds of reading were in one history and one average, without a sign. Accepted: the history of
 a test with such a default starts again once after the upgrade; the upgrade guide says so (#295).
 *Completes Y13. Not built yet: #142.*
+
+**Y335 – A query during an index build gives everything or an error, never a part.** While an index is built,
+commands, Python, the HTTP API and the MCP tools wait until it is complete. Commands show the files read, the
+total and the seconds; a Python call gives one warning. The wait ends with an error that has both counts:
+in commands and Python after 60 seconds without progress or when the index service stops, in the HTTP API
+(status 503 with `Retry-After`) and the MCP tools after 10 seconds. What a call returns doesn't change. Screens don't wait:
+they show what has been read and say that it is incomplete. The limit is on the time without progress, not on
+the whole time, so that a large store can finish. *Why:* a part looks like a complete answer, and a wait
+without a sign of life looks like a hang. Not built yet: #120.
