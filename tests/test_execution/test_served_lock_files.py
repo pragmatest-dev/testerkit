@@ -90,12 +90,14 @@ WHO = os.environ["WHO"] + ("" if SITE == "-" else f":{SITE}")
 HOLD = float(os.environ.get(f"HOLD_{SITE}", os.environ.get("HOLD", "2")))
 
 
+# One clock for every process here that no time synchronisation can set back: the stamps of
+# two processes are compared.
 def hold(tag=""):
     with open(LOG, "a") as f:
-        f.write(f"{time.time():.3f} {WHO}{tag} start {os.getpid()}\\n")
+        f.write(f"{time.monotonic():.3f} {WHO}{tag} start {os.getpid()}\\n")
     time.sleep(HOLD)
     with open(LOG, "a") as f:
-        f.write(f"{time.time():.3f} {WHO}{tag} end {os.getpid()}\\n")
+        f.write(f"{time.monotonic():.3f} {WHO}{tag} end {os.getpid()}\\n")
 """
 
 _PSU_TEST = (
@@ -108,7 +110,7 @@ def test_hold(psu):
 
 def test_free():
     with open(LOG, "a") as f:
-        f.write(f"{time.time():.3f} {WHO} free {os.getpid()}\\n")
+        f.write(f"{time.monotonic():.3f} {WHO} free {os.getpid()}\\n")
 """
 )
 
@@ -146,12 +148,12 @@ def after(psu):
     except BaseException as exc:
         note = f"teardown failed {type(exc).__name__}"
     with open(LOG, "a") as f:
-        f.write(f"{time.time():.3f} {WHO} {note.replace(' ', '_')} {os.getpid()}\\n")
+        f.write(f"{time.monotonic():.3f} {WHO} {note.replace(' ', '_')} {os.getpid()}\\n")
 
 
 def test_stopped(psu, after):
     with open(LOG, "a") as f:
-        f.write(f"{time.time():.3f} {WHO} start {os.getpid()}\\n")
+        f.write(f"{time.monotonic():.3f} {WHO} start {os.getpid()}\\n")
     psu.slow(4)
 """
 )
