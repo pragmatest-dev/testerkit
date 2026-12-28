@@ -15,6 +15,8 @@ First-pass and final yield differ when units are tested again. If a board fails 
 
 Yield counts [runs with at least one reading](metrics.md#counted-runs). Only `passed` counts as passed. Errored, stopped and running runs count as not passed, and so do runs in which nothing was checked (`done`).
 
+**A test that only uses `measure` lowers the yield.** `measure` saves a reading without judging it, even with a limit, so a run of such tests is `done`. To judge a reading, use [`verify`](../tests/measurements.md).
+
 The first and the last run are the first and last among the runs you selected. They are looked for separately in each [phase](../profiles/phases.md) and [sequence](../sequences/sequences.md), the file that lists the steps of a test.
 
 ## Example
