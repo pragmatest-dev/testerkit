@@ -66,7 +66,7 @@ When the time is up:
 - The steps after it don't start: they are `never_ran`, with that message. `on_error: continue` on a step doesn't go on inside the sequence.
 - For the sequence you run, the run is `errored`. For a called sequence, the calling step is `errored`, and its [`on_error`](failures-and-errors.md) decides whether the caller goes on.
 
-The limit also ends a delay between two attempts: no further attempt starts, the step is `errored`, and its fixtures are torn down as usual.
+The limit also ends a delay between two attempts: no further attempt starts, the step is `errored`, and its fixtures are torn down as usual. With a `flaky` marker in your code, the delay you give the marker runs to its end first.
 
 A limit can run out where there is nothing to interrupt, in a teardown or between two steps. The run or the calling step is `errored` all the same, also when no step is left to start. pytest then exits with an error code.
 

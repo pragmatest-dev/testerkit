@@ -2410,6 +2410,28 @@ def _translate_retry_markers(items: list[pytest.Item]) -> None:
 # The seconds between two attempts of a sequence step, with the retry mark they belong to.
 _RETRY_DELAY: pytest.StashKey[tuple[float, dict[str, Any]]] = pytest.StashKey()
 
+
+def _delay_before_retry(item: pytest.Item) -> float:
+    """The delay this plugin waits before the next attempt of *item*."""
+    seconds, retry_mark = item.stash.get(_RETRY_DELAY, (0.0, None))
+    mark = item.get_closest_marker("flaky")
+    if mark is None or mark.kwargs != retry_mark:
+        return 0.0  # a `flaky` written in code: its delay is pytest-rerunfailures'
+    return seconds
+
+
+def _tell_as_failed(report: pytest.TestReport, reason: str) -> None:
+    """No attempt follows the one *report* is of: report it failed, with *reason* first."""
+    report.outcome = "failed"
+    told: Any = report.longrepr
+    crash = getattr(told, "reprcrash", None)
+    if crash is None:
+        report.longrepr = f"{reason}: {told}"
+    else:
+        crash.message = f"{reason}: {crash.message}"
+        told.addsection("no further attempt", reason)
+
+
 _RETRIES_OFF: pytest.StashKey[bool] = pytest.StashKey()
 
 
@@ -7106,6 +7128,7 @@ class _SequenceStepGate:
         self._running: SequenceStepItem | None = None
         self._waited = 0
         self._cut_off = False
+        self._passing_over = False
         reset_sequence_clocks()
 
     def _steps_of(self, name: str, scope: tuple[int, ...]) -> list[Any]:
@@ -7308,23 +7331,44 @@ class _SequenceStepGate:
         if self._time_ups and session.exitstatus in passes:
             session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
+    @pytest.hookimpl(tryfirst=True, specname="pytest_runtest_logreport")
+    def pytest_runtest_before_told(self, report: pytest.TestReport) -> None:
+        """Before the terminal and the JUnit file read a report. Where a sequence's time runs
+        out in the delay before the next attempt, the delay is waited here: the attempt just
+        made is then told as the failure it is saved as, not as one to be tried again. The
+        attempt that is passed over after it is not told as a skip."""
+        item = self._running
+        if item is None or item.nodeid != report.nodeid:
+            return
+        if self._cut_off:
+            if report.skipped:
+                self._passing_over = True
+                report.outcome, report.longrepr = "passed", None
+            elif self._passing_over and report.when == "teardown" and report.passed:
+                # The JUnit file would take it for one more run of the step, one that passed.
+                report.when = "setup"
+        elif report.outcome == "rerun":
+            delay = _delay_before_retry(item)
+            clocks = (self._clocks.get(key) for key, *_ in self._timed(item))
+            if any(c is not None and c.left() <= delay for c in clocks):
+                self._wait_before_retry(item, report)
+
     @pytest.hookimpl(trylast=True, specname="pytest_runtest_logreport")
     def pytest_runtest_between_attempts(self, report: pytest.TestReport) -> None:
-        """An attempt that will be tried again is reported: wait the delay before the next one.
-        A stop ends the wait, and so does a sequence's time limit; the next attempt is then
-        passed over as a step that does not start, and every fixture comes down as usual."""
+        """An attempt that will be tried again is reported: wait the delay before the next one."""
         item = self._running
-        if report.outcome != "rerun" or item is None or item.nodeid != report.nodeid:
-            return
+        if report.outcome == "rerun" and item is not None and item.nodeid == report.nodeid:
+            self._wait_before_retry(item, report)
+
+    def _wait_before_retry(self, item: SequenceStepItem, report: pytest.TestReport) -> None:
+        """Wait the delay before the next attempt of *item*. A stop ends the wait, and so does
+        a sequence's time limit; the next attempt is then passed over as a step that does not
+        start, and every fixture comes down as usual."""
         attempt = getattr(item, "execution_count", 1)
         if attempt == self._waited:
             return  # a second report of the same attempt
         self._waited = attempt
-        seconds, retry_mark = item.stash.get(_RETRY_DELAY, (0.0, None))
-        mark = item.get_closest_marker("flaky")
-        if mark is None or mark.kwargs != retry_mark:
-            seconds = 0.0  # a `flaky` written in code: its delay is pytest-rerunfailures'
-        until = time.monotonic() + seconds
+        until = time.monotonic() + _delay_before_retry(item)
         while True:
             if self.cleanup is not None and self.cleanup.ends_wait(item):
                 return
@@ -7332,6 +7376,7 @@ class _SequenceStepGate:
             out = next((c for c in clocks if c is not None and c.expired()), None)
             if out is not None:
                 self._end_retries(item, out)
+                _tell_as_failed(report, out.message)
                 return
             left = until - time.monotonic()
             if left <= 0:
@@ -7467,7 +7512,7 @@ class _SequenceStepGate:
         self, item: pytest.Item, nextitem: pytest.Item | None
     ) -> Iterator[None]:
         self._current_failure = None
-        self._phase_error = self._skipped = self._cut_off = False
+        self._phase_error = self._skipped = self._cut_off = self._passing_over = False
         self._running = item if isinstance(item, SequenceStepItem) else None
         self._waited = 0
         outcome = yield

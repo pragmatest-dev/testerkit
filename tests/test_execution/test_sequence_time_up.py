@@ -6,10 +6,11 @@ from __future__ import annotations
 
 import textwrap
 import time
+from xml.etree import ElementTree
 
 import pytest
 
-from tests.test_execution.test_sequence_on_fail import outcomes
+from tests.test_execution.test_sequence_on_fail import outcomes, run_all_steps
 from tests.test_execution.test_sequence_run import DEFAULTS, write_project
 from tests.test_execution.test_sequence_time_limit import message_of, ran_past, run, step
 
@@ -152,6 +153,27 @@ def switched_off(pytester: pytest.Pytester) -> None:
     assert log.count("attempt") <= 1
 
 
+def run_and_be_told(pytester: pytest.Pytester, *, want: int):
+    """``run``, with the terminal's summary in full and a JUnit file."""
+    return run_all_steps(pytester, "--sequence", "buck", "-vv", "--junitxml=junit.xml", want=want)
+
+
+def told_as_failed(pytester: pytest.Pytester, result: pytest.RunResult, reason: str) -> None:
+    """The step whose delay the limit ended is told as failed, with both reasons."""
+    counts = result.parseoutcomes()
+    assert (counts["failed"], counts.get("rerun")) == (1, None)
+    summary = next(line for line in result.outlines if line.startswith("FAILED "))
+    assert reason in summary and "v_rail" in summary
+    cases = ElementTree.parse(pytester.path / "junit.xml").findall(".//testcase")
+    ((name, message),) = [
+        (case.get("name"), problem.get("message", ""))
+        for case in cases
+        for problem in [*case.findall("failure"), *case.findall("error")]
+    ]
+    assert reason in message and "v_rail" in message
+    assert [case.get("name") for case in cases].count(name) == 1
+
+
 # The teardown of a module or session fixture comes with the last step of the run, so it is
 # inside the limit only where no cleanup step follows.
 WIDE = ["module fixture teardown", "session fixture teardown"]
@@ -173,8 +195,10 @@ def test_a_wider_teardown_after_the_last_step_counts(pytester: pytest.Pytester, 
 def test_the_runs_own_sequence(pytester: pytest.Pytester, where: str, more: bool) -> None:
     after = step("b") if more else ""
     write(pytester, f"timeout_seconds: {LIMIT_S}\nsteps:\n{the_step(where)}{after}{CLEANUP}")
-    result, run_row, rows = run(pytester, want=3 if more else 2)
+    result, run_row, rows = run_and_be_told(pytester, want=3 if more else 2)
     ran = outcomes(rows)
+    if where == "retry delay":
+        told_as_failed(pytester, result, ran_past("buck", str(LIMIT_S)))
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     assert run_row.outcome == "errored"
     assert ran_past("buck", str(LIMIT_S)) in (run_row.message or "")
@@ -219,8 +243,10 @@ def test_a_called_sequence(pytester: pytest.Pytester, where: str, levels: int, m
     inner = f"steps:\n{the_step(where)}{step('b') if more else ''}{CLEANUP}"
     call, callees = called(levels, LIMIT, inner)
     write(pytester, f"steps:\n{call}{NEEDS}{step('after')}", **callees)
-    result, run_row, rows = run(pytester, want=4)
+    result, run_row, rows = run_and_be_told(pytester, want=4)
     ran = outcomes(rows)
+    if where == "retry delay":
+        told_as_failed(pytester, result, ran_past("warm", str(LIMIT_S)))
     assert result.ret == pytest.ExitCode.TESTS_FAILED
     assert run_row.outcome == "errored"
     assert ran["warm"] == "errored"
