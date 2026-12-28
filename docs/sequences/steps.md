@@ -93,7 +93,7 @@ sequences/power_board.yaml: steps.idle.test: step 'idle' runs 'tests/test_power_
 
 **`setUpClass` and `tearDownClass` run around each group of neighboring steps of the class.** With a step of something else between two methods of a class, `tearDownClass` runs before that step and `setUpClass` again after it. So a supply that `setUpClass` switches on is off during the step in between.
 
-Such a method gets no [pytest fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are) as arguments. An argument gets its value from the step's `params` or `sweeps`, or has a default, and any other is refused before the first step. To use a fixture such as `verify`, give it to the class with an [autouse fixture](https://docs.pytest.org/en/stable/how-to/unittest.html#using-autouse-fixtures-and-accessing-other-fixtures):
+Such a method gets no [pytest fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are) as arguments. An argument gets its value from the step's `params` or `sweeps`, or has a default, and any other is refused before the first step. The mocks that [`mock.patch`](https://docs.python.org/3/library/unittest.mock.html#unittest.mock.patch) passes need none. A method with another decorator is not refused, since the decorator may pass the argument. If it doesn't, the step ends `errored`. To use a fixture such as `verify`, give it to the class with an [autouse fixture](https://docs.pytest.org/en/stable/how-to/unittest.html#using-autouse-fixtures-and-accessing-other-fixtures):
 
 ```python
 # tests/test_supply.py

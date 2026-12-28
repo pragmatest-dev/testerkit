@@ -30,8 +30,8 @@ TESTS = textwrap.dedent(
 
     def passes_three(method):
         @functools.wraps(method)
-        def wrapper(self):
-            return method(self, 3)
+        def wrapper(self, *mocks):
+            return method(self, 3, *mocks)
         return wrapper
 
     def log(*words):
@@ -162,6 +162,39 @@ TESTS = textwrap.dedent(
                 with open("tried") as tries:
                     self.assertEqual(tries.read(), "xx")
 
+    class TestPairs(unittest.TestCase):
+        def setUp(self):
+            self.down = "passed"
+
+        def tearDown(self):
+            if self.down == "failed":
+                self.assertEqual("down", "")
+
+        def end(self, how):
+            if how == "failed":
+                self.assertEqual(1, 2)
+            if how == "errored":
+                raise RuntimeError("boom")
+
+        def test_pair(self, sub="passed", body="passed", down="passed"):
+            self.down = down
+            with self.subTest("first"):
+                self.end(sub)
+            self.end(body)
+
+    class TestSkipsInside(unittest.TestCase):
+        @pytest.fixture(autouse=True)
+        def _take(self, verify):
+            self.verify = verify
+
+        def test_rail(self):
+            with self.subTest("no load"):
+                self.skipTest("no load fitted")
+            with self.subTest("expected"):
+                pytest.xfail("known")
+            with self.subTest("rail"):
+                self.verify("v_rail", 3.3)
+
     def test_blocks(subtests):
         for i in range(4):
             with subtests.test(i=i):
@@ -173,6 +206,20 @@ TESTS = textwrap.dedent(
         @mock.patch("os.getpid")
         def test_patched(self, getpid, getcwd):
             self.assertTrue(getpid is not None and getcwd is not None)
+
+        @mock.patch.multiple("os", getcwd=mock.DEFAULT)
+        def test_patched_by_name(self, getcwd):
+            pass
+
+        @mock.patch("os.getcwd")
+        @passes_three
+        def test_patched_over(self, value, getcwd):
+            self.assertEqual(value, 3)
+
+        @passes_three
+        @mock.patch("os.getcwd")
+        def test_patched_under(self, getcwd, value):
+            pass
 
         @mock.patch("os.getcwd")
         def test_patched_and_more(self, getcwd, vin):
@@ -410,7 +457,16 @@ def test_a_failed_subtest_is_retried(pytester: pytest.Pytester) -> None:
     assert sorted((r.step_retry, r.outcome) for r in rows) == [(0, "failed"), (1, "done")]
 
 
-@pytest.mark.parametrize("method", ["test_patched", "test_passed"])
+@pytest.mark.parametrize(
+    "method",
+    [
+        "test_patched",
+        "test_passed",
+        "test_patched_by_name",
+        "test_patched_over",
+        "test_patched_under",
+    ],
+)
 def test_an_argument_a_decorator_passes_is_not_asked_for(
     pytester: pytest.Pytester, method: str
 ) -> None:
@@ -497,3 +553,37 @@ def test_python_keeps_the_context_of_an_async_case_where_testerkit_hands_it_over
         f"this Python's IsolatedAsyncioTestCase has no `{unittest_step._ASYNC_CONTEXT}`: "
         "`verify` and `measure` no longer work in an async method that a step runs"
     )
+
+
+@pytest.mark.parametrize("retry", ["", ", retry: {max_retries: 1}"], ids=["once", "retried"])
+def test_a_skip_inside_a_subtest_leaves_the_step_whole(
+    pytester: pytest.Pytester, retry: str
+) -> None:
+    _, _, rows = _run(pytester, _step("a", "test_rail", "TestSkipsInside", retry), want=1)
+    assert outcomes(rows) == {"a": "passed"}
+
+
+@pytest.mark.parametrize("retried", [False, True], ids=["once", "retried"])
+@pytest.mark.parametrize("down", ["passed", "failed"])
+@pytest.mark.parametrize("body", ["passed", "failed", "errored"])
+@pytest.mark.parametrize("sub", ["passed", "failed", "errored"])
+def test_a_failed_subtest_and_a_failure_of_the_method_are_one_failure_of_the_step(
+    pytester: pytest.Pytester, sub: str, body: str, down: str, retried: bool
+) -> None:
+    extra = f", params: {{sub: {sub}, body: {body}, down: {down}}}"
+    extra += ", retry: {max_retries: 1}" if retried else ""
+    steps = _step("a", "test_pair", "TestPairs", extra) + _step("after", "test_rail")
+    if "errored" in (sub, body):
+        ended = "errored"
+    else:
+        ended = "failed" if "failed" in (sub, body, down) else "done"
+    # A method and a ``tearDown`` that both end badly are two reports to pytest, with or without a
+    # subtest: the second is an error of the teardown, and a retry counts both.
+    twice = body != "passed" and down == "failed"
+    attempts_made = 1 + retried * (ended != "done")
+    result, _, rows = _run(pytester, steps, want=1 + attempts_made)
+    attempts = sorted((r.step_retry, r.outcome) for r in rows if r.step_name == "a")
+    assert attempts == [(attempt, ended) for attempt in range(attempts_made)]
+    # `on_error` (stop) keeps the next step from starting; a failure does not.
+    assert outcomes(rows)["after"] == (None if ended == "errored" or twice else "done")
+    assert result.parseoutcomes().get("rerun", 0) == (attempts_made - 1) * (1 + twice)

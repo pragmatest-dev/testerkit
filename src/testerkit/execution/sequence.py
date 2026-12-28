@@ -1281,13 +1281,18 @@ def case_arguments(
     method: Callable[..., Any], parameters: Mapping[str, inspect.Parameter]
 ) -> Mapping[str, inspect.Parameter]:
     """The arguments of a ``unittest.TestCase`` method that need a value: not one a decorator
-    passes. ``mock.patch`` passes its mocks first, which is how pytest reads them too; what
-    another decorator passes can't be told, so none of its method's arguments is asked for."""
-    patchings = getattr(method, "patchings", None)
-    if patchings:
-        mocked = sum(not p.attribute_name and p.new is mock.DEFAULT for p in patchings)
-        return dict(list(parameters.items())[mocked:])
-    return {} if hasattr(method, "__wrapped__") else parameters
+    passes. ``mock.patch`` passes its mocks first, which is how pytest reads them too. What
+    another decorator passes can't be told (nor ``mock.patch.multiple``, which passes by name),
+    so a method with one is asked for none."""
+    wrapped = getattr(method, "__wrapped__", None)
+    if wrapped is None:
+        return parameters
+    patchings = getattr(method, "patchings", [])
+    by_position = [p for p in patchings if not p.attribute_name]
+    if not patchings or len(by_position) < len(patchings) or hasattr(wrapped, "__wrapped__"):
+        return {}
+    mocked = sum(p.new is mock.DEFAULT for p in by_position)
+    return dict(list(parameters.items())[mocked:])
 
 
 def unfilled_arguments(
