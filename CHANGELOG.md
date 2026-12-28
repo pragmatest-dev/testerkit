@@ -90,10 +90,13 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   | `testerkit.data.events` `DialogOpened`, `DialogAnswerOffered`, `DialogResponded`, `DialogAnswer` | `PromptOpened`, `PromptAnswerOffered`, `PromptAnswered`, `PromptAnswer` |
 
   Events saved by 0.7.0 or newer are read under the new names, and the first start after the upgrade rebuilds the events index. Event files are now schema 0.3: an earlier TesterKit that shares the data folder leaves them unread. A saved `input` prompt whose event does not say whether it asked for text or a number (the event of its answer) has no `prompt_type`. Asking for events by an old name, as in `testerkit events --event-type dialog.opened`, is an error that gives the new name.
+- **Breaking:** in a `for v in vectors` loop, a vector that passed a reading and then raised or was stopped is saved with what ended it (`errored`, `failed` or `terminated`), not as `passed` ([#312](https://github.com/pragmatest-dev/testerkit/issues/312)).
 
 ### Fixed
 
 - A numpy number or bool, such as a sweep value from `numpy.arange`, is saved as that number, not as text such as `np.int64(1)`. A sweep over numpy integers or `float32` values starts a new history once, because older runs hold that text ([#109](https://github.com/pragmatest-dev/testerkit/issues/109)).
+- A stop during a `unittest.TestCase` in a run without a sequence now runs `tearDown` and the `addCleanup` functions; before, both were skipped and an output could stay on ([#105](https://github.com/pragmatest-dev/testerkit/issues/105)).
+- A closed terminal (SIGHUP) now interrupts a script that uses `connect()`, so its `finally` runs as after `kill`; before, the script ended at once ([#105](https://github.com/pragmatest-dev/testerkit/issues/105)). A repeated SIGHUP, or one that comes while a `finally` runs after Ctrl-C, `kill` or `input()` finding its input ended, doesn't cut it short; a `finally` reached normally or after another error is still cut. At an interactive Python prompt a closed terminal ends the process as before.
 - Reading a channel no longer fails now and then with `connection has an unfinished result`, which also left samples out of live views until their file was complete. When the programs of two or more sessions died, the sessions are ended again.
 - `station.observe` on a `connect()` station saves a `Waveform`, as `observe` does in a test; before, it raised `ValueError` ([#269](https://github.com/pragmatest-dev/testerkit/issues/269)).
 - For contributors: a part that one of our own tests makes active no longer stays active after its pytest session ([#302](https://github.com/pragmatest-dev/testerkit/issues/302)).

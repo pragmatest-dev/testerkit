@@ -1119,6 +1119,14 @@ class TestTheDecisionTable:
         with pytest.raises(KeyboardInterrupt):
             generator.send(None)  # it finished; now the run stops
 
+    def test_a_press_during_cleanup_inside_a_call_waits_for_it(self, make_stops) -> None:
+        stops = make_stops()
+        stops.enter("call", "x")
+        with stops.cleaning_up():
+            stops.stop(signal.SIGINT, None)  # does not raise
+            stops.stop(signal.SIGTERM, None)
+        assert stops._stopped
+
     def test_a_test_that_swallowed_the_stop_lets_no_next_test_start(self, make_stops) -> None:
         stops = make_stops()
         stops.enter("call", "x")

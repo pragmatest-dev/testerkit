@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import dis
 import os
+import sys
 from collections.abc import Callable, Collection, Generator, Iterator, Mapping
+from types import FrameType
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -1150,6 +1153,16 @@ def limits() -> LimitsFn:
     return _LimitsMapping(dict(get_active_limits()))
 
 
+def _left_by_statement(frame: FrameType) -> bool:
+    """Whether the loop in *frame*, which is closing its iterator, was left by ``break`` or
+    ``return`` and not by an exception: only they drop the iterator with an instruction of its
+    own."""
+    return any(
+        op.offset == frame.f_lasti and op.opname in ("POP_TOP", "POP_ITER")
+        for op in dis.get_instructions(frame.f_code)
+    )
+
+
 class _VectorIterator:
     """Iterator for self-loop mode: walks the pre-expanded matrix in a single test case.
 
@@ -1189,6 +1202,9 @@ class _VectorIterator:
         # naturally by the generator frame.
         prev_snapshot: Context | None = None
         for i, vec in enumerate(self._matrix):
+            # One still held was left by an exception the test caught around the loop.
+            with self._ctx._resume_deferred_vector():
+                pass
             params = vec.params()
             restart_step_timeout()
 
@@ -1224,19 +1240,20 @@ class _VectorIterator:
                 # don't drift. Emitted after the push so step/vector context
                 # resolves to this iteration.
                 child_ctx._emit_vector_started()
-                body_exited_early = False
+                body_exited_early = raised = False
                 try:
                     yield vec
                 except GeneratorExit:
                     # The loop body raised or broke out; the runner stamps the
                     # failure only after this generator closes.
                     body_exited_early = True
+                    raised = not _left_by_statement(sys._getframe(1))
                     raise
                 finally:
                     if not body_exited_early and child_ctx._changes is not None:
                         # A loop left early is settled by the test's outcome at its teardown.
                         child_ctx._changes.end_vector(broke=attempt_broke(new_vector.outcome))
-                    if body_exited_early and new_vector.outcome is None:
+                    if body_exited_early and (raised or new_vector.outcome is None):
                         self._ctx._defer_vector_end(child_ctx, new_vector)
                     else:
                         child_ctx._emit_vector_ended()

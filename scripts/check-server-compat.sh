@@ -118,6 +118,7 @@ uv pip install --quiet --python "${UV_PROJECT_ENVIRONMENT}/bin/python" -e "${REP
 TARGETED_TESTS=(
   tests/test_run_object.py
   tests/test_run_ingest.py
+  tests/test_saved_outcomes.py
   tests/test_saas_ingest_runs_e2e.py
   tests/test_no_legacy_refs.py
   tests/test_menus_serving.py

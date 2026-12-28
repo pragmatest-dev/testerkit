@@ -234,7 +234,7 @@ from testerkit.prompts.core import (
     set_agent_answers_allowed,
     set_terminal_scope,
 )
-from testerkit.pytest_plugin import nesting, run_records, xdist_workers
+from testerkit.pytest_plugin import nesting, run_records, unittest_cleanup, xdist_workers
 from testerkit.pytest_plugin.autouse import (
     CALL_PASSED,
     end_item_vector,
@@ -756,6 +756,7 @@ def pytest_configure(config):
         lambda: _agent_answers_allowed(config)
     )
     config.pluginmanager.register(_ReserveBeforeFixtures(), "testerkit-reserve-before-fixtures")
+    config.pluginmanager.register(unittest_cleanup, "testerkit-unittest-cleanup")
     failures = config.stash[_COLLECTION_FAILURES_KEY] = _CollectionFailures()
     config.pluginmanager.register(failures, "testerkit-collection-failures")
     report_final_attempts(config)
