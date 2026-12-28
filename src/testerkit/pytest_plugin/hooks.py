@@ -45,7 +45,7 @@ from testerkit.config_errors import (
 )
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._collection_indices import StepKey, assign_indices
-from testerkit.data._json_safe import json_safe
+from testerkit.data._json_safe import is_simple, json_safe, value_key
 from testerkit.data.models import (
     CollectedItem,
     Outcome,
@@ -2222,6 +2222,7 @@ def _build_collected_items(
     # One plan entry per step: the items of a step (its vectors, its passes) share it.
     collected: list[CollectedItem] = []
     entry_of: dict[StepKey, int] = {}
+    seen_params: set[tuple[int, str, str]] = set()
     for item, key, func_name, (step_idx, vec_idx, _planned), at in placed:
         if item is None:
             if at not in calls:
@@ -2249,6 +2250,7 @@ def _build_collected_items(
         item.stash[_ITEM_VECTOR_INDEX] = vec_idx
         if key in entry_of:
             item.stash[_MANIFEST_INDEX] = entry_of[key]
+            _plan_params(collected, entry_of[key], item, seen_params)
             continue
         # step_path mirrors what ``logger.start_step`` records for the
         # executed StepStarted — ``ClassName/function_name`` for class-
@@ -2278,7 +2280,35 @@ def _build_collected_items(
                 skip_reason=_skipped_without_running(item) or _code_skip_reason(item),
             )
         )
+        _plan_params(collected, entry_of[key], item, seen_params)
     return collected
+
+
+def _plan_params(
+    collected: list[CollectedItem],
+    position: int,
+    item: pytest.Item,
+    seen: set[tuple[int, str, str]],
+) -> None:
+    """Add to the entry at *position* the values that *item* has from a fixture's ``params`` or from
+    ``pytest_generate_tests``: the names of its parametrization that no sweep layer holds.
+    A name that starts with ``_`` is not saved as an input, so it is left out. *seen* holds
+    what is already in the plan, so that a step with many variants costs no more per variant."""
+    entry = collected[position]
+    callspec = getattr(item, "callspec", None)
+    if callspec is None:
+        return
+    swept = {name for layer in [*entry.outer_sweeps, *entry.sweeps] for name in layer}
+    for name, value in callspec.params.items():
+        if name in swept or name.startswith("_"):
+            continue
+        values = entry.params.setdefault(name, [])
+        if is_simple(value):
+            stored = json_safe(value)
+            key = (position, name, value_key(stored))
+            if key not in seen:
+                seen.add(key)
+                values.append(stored)
 
 
 def _item_section(item: pytest.Item) -> str | None:

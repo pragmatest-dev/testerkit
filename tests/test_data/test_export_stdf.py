@@ -18,6 +18,10 @@ pytest.importorskip("Semi_ATE")
 from Semi_ATE.STDF import FAR, MIR, MRR, PIR, PRR, PTR  # pyright: ignore[reportMissingImports]
 from Semi_ATE.STDF.STDR import STDR  # pyright: ignore[reportMissingImports]
 
+from testerkit.cli.runs import _read_events_by_id
+from testerkit.data._json_safe import is_simple
+from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.event_log import EventLog
 from testerkit.data.events import (
     MeasurementRecorded,
     RunEnded,
@@ -27,9 +31,11 @@ from testerkit.data.events import (
     VectorEnded,
     VectorStarted,
 )
-from testerkit.data.exporters._stdf_test_number import _canonical_json
+from testerkit.data.exporters._stdf_test_number import _canonical_json, stdf_test_number
 from testerkit.data.exporters.stdf import StdfSubscriber, _build_ptr
 from testerkit.data.models import TestRun
+from testerkit.data.subscribers import replay_to_subscriber
+from tests.test_execution.inner_run import INI, run_pytest
 
 START = datetime(2026, 3, 4, 10, 0, 0, tzinfo=UTC)
 END = datetime(2026, 3, 4, 10, 5, 0, tzinfo=UTC)
@@ -285,9 +291,11 @@ class _Run:
         path: str,
         sweeps: dict[str, list[Any]] | None = None,
         outer: dict[str, list[Any]] | None = None,
+        params: dict[str, list[Any]] | None = None,
     ) -> None:
         self.plan.append(
             {
+                **({} if params is None else {"params": params}),
                 "step_path": path,
                 "step_index": len(self.plan),
                 "sweeps": [{name: values} for name, values in (sweeps or {}).items()],
@@ -381,7 +389,7 @@ class _Run:
         self.emit(StepStarted, "rail")
         if values:
             self.emit(VectorStarted, "rail", vector_index=0, inputs=values)
-            self.read("rail", "before", 0, **values, **held)
+            self.read("rail", "before", 0, **{**values, **held})
         for index, vin in enumerate(vins):
             loop = {"vector_index": index, "retry": 1}
             inputs = {**values, **held, "vin": vin}
@@ -389,7 +397,7 @@ class _Run:
             self.read("rail", "v", index, 1, **inputs)
             self.emit(VectorEnded, "rail", **loop, inputs=inputs)
         if values:
-            self.read("rail", "after", 0, **values, **held)
+            self.read("rail", "after", 0, **{**values, **held})
             self.emit(VectorEnded, "rail", vector_index=0, inputs=values)
 
     def write(self, out: Path, outcome: str | None = "passed", *, ended: bool = True) -> bytes:
@@ -959,3 +967,260 @@ def test_build_ptr_threads_site_num_for_multi_site():
     ptr = PTR()
     ptr(endian="<", record=_build_ptr(1, 3, "step/meas", measured))
     assert ptr.get_value("SITE_NUM") == 3
+
+
+# ── The values of a fixture's params and of pytest_generate_tests ────
+
+
+def test_a_fixtures_param_counts_as_a_sweep_value_does(tmp_path: Path):
+    """The plan holds it under ``params``. 3477078289 is the documented number of
+    ``["rail","v_rail",null,{"vin":5}]``; DO NOT UPDATE THESE NUMBERS."""
+    run = _Run()
+    run.step("rail", params={"vin": [5, 12]})
+    for index, vin in enumerate((5, 12)):
+        run.reading("rail", "v_rail", conditions={"vin": vin}, vector=index)
+    assert [(p.text, p.number) for p in _quietly(run, tmp_path)] == [
+        ("rail/v_rail vin=5", 3477078289),
+        ("rail/v_rail vin=12", 2677992265),
+    ]
+
+
+def _not_counted(name: str) -> str:
+    return (
+        f"the value of {name} isn't a number, text, true or false, so the STDF test number "
+        f"doesn't count it; readings that differ only in {name} share one number"
+    )
+
+
+def test_an_object_is_left_out_and_warns_once(tmp_path: Path):
+    run = _Run()
+    run.step("rail", params={"psu": [5], "dut": []})
+    values = [(5, "<Dut 1>"), ("<Supply 1>", "<Dut 2>"), ("<Supply 2>", "<Dut 3>")]
+    for index, (psu, dut) in enumerate(values):
+        for name in ("v_rail", "i_rail"):
+            run.reading("rail", name, conditions={"psu": psu, "dut": dut}, vector=index)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        ptrs = _ptrs(run.write(tmp_path))
+    assert [str(w.message) for w in caught] == [
+        f"rail/v_rail: {_not_counted(name)}" for name in ("dut", "psu")
+    ]
+    assert [p.text for p in ptrs if "v_rail" in p.text] == [
+        "rail/v_rail psu=5",
+        "rail/v_rail",
+        "rail/v_rail",
+    ]
+    assert ptrs[0].number != ptrs[2].number == ptrs[4].number
+
+
+@pytest.mark.parametrize(("planned", "held"), [(1, True), (True, 1)])
+def test_true_and_1_are_not_the_same_value(planned: Any, held: Any, tmp_path: Path):
+    run = _Run()
+    run.step("rail", params={"on": [planned]})
+    run.reading("rail", "v_rail", conditions={"on": held})
+    with pytest.warns(UserWarning, match="the value of on isn't"):
+        [ptr] = _ptrs(run.write(tmp_path))
+    assert ptr.text == "rail/v_rail"
+
+
+def test_what_counts_as_a_simple_value():
+    np = pytest.importorskip("numpy")
+    simple = [True, 1, 1.5, float("nan"), "a", np.float32(1), np.bool_(True), np.str_("a")]
+    other = [None, [1], (1,), {"a": 1}, object(), b"a", np.zeros(2), np.timedelta64(1, "s")]
+    assert [is_simple(v) for v in simple] == [True] * len(simple)
+    assert [is_simple(v) for v in other] == [False] * len(other)
+
+
+def test_a_param_that_is_nan_matches_the_plan(tmp_path: Path):
+    """It counts, and NaN has no test number: the export stops and says so."""
+    run = _Run()
+    run.step("rail", params={"x": [float("nan")]})
+    run.reading("rail", "v_rail", conditions={"x": float("nan")})
+    with pytest.raises(ValueError, match="no test number"):
+        _quietly(run, tmp_path)
+
+
+def test_a_param_that_the_run_holds_no_value_of_warns(tmp_path: Path):
+    run = _Run()
+    run.step("rail", params={"psu": [5]})
+    run.reading("rail", "v_rail", conditions={})
+    with pytest.warns(UserWarning) as caught:
+        [ptr] = _ptrs(run.write(tmp_path))
+    assert [str(w.message) for w in caught] == [
+        "rail/v_rail: the run holds no value of the input psu, so the STDF test number "
+        "doesn't count it"
+    ]
+    assert ptr.text == "rail/v_rail"
+
+
+def test_params_come_between_the_sweeps_around_the_step_and_its_own(tmp_path: Path):
+    run = _Run()
+    run.step("TestA/test_a", sweeps={"vin": [5]}, outer={"temp": [25]}, params={"load": [1]})
+    run.reading(
+        "TestA/test_a",
+        "v",
+        enclosing={"temp": 25},
+        conditions={"load": 1, "vin": 5, "temp": 25},
+        outer=0,
+    )
+    assert [p.text for p in _quietly(run, tmp_path)] == ["TestA/test_a/v temp=25 load=1 vin=5"]
+
+
+def test_a_loop_takes_a_param_from_before_the_test_ran(tmp_path: Path):
+    """Also when the test configured a value under its name, before or inside the loop."""
+    run = _Run()
+    run.step("rail", sweeps={"vin": [1, 2]}, params={"psu": [3]})
+    run.looping_test({"psu": 3}, [1, 2], psu=99)
+    assert [p.text for p in _quietly(run, tmp_path)] == [
+        "rail/before psu=3",
+        "rail/v psu=3 vin=1",
+        "rail/v psu=3 vin=2",
+        "rail/after psu=3",
+    ]
+
+
+PARAMS_PROJECT = """
+import pytest
+
+
+class Supply:
+    pass
+
+
+@pytest.fixture(params=[5, 12])
+def vin(request):
+    return request.param
+
+
+@pytest.fixture(params=[5, None, Supply()], ids=["five", "none", "object"])
+def psu(request):
+    return request.param
+
+
+@pytest.fixture(params=[7])
+def _hidden(request):
+    return request.param
+
+
+def pytest_generate_tests(metafunc):
+    if "load" in metafunc.fixturenames:
+        metafunc.parametrize("load", [1, 2])
+
+
+def test_rail(vin, verify):
+    verify("v_rail", 3.3, limit={"low": 3.0, "high": 3.6})
+
+
+def test_psu(psu, verify):
+    verify("v_rail", 3.3, limit={"low": 3.0, "high": 3.6})
+
+
+SHARED = {"reads": 0}
+
+
+@pytest.fixture(params=[SHARED])
+def cfg(request):
+    return request.param
+
+
+def test_cfg(vin, cfg, verify):
+    cfg["reads"] += 1
+    verify("v_rail", 3.3, limit={"low": 3.0, "high": 3.6})
+
+
+def test_load(load, verify):
+    verify("v_rail", 3.3, limit={"low": 3.0, "high": 3.6})
+
+
+def test_hidden(_hidden, verify):
+    verify("v_rail", 3.3, limit={"low": 3.0, "high": 3.6})
+
+
+@pytest.mark.testerkit_sweeps([{"load_a": [1, 2]}])
+def test_loop(vin, vectors, context, verify):
+    context.configure("vin", 99)
+    for _ in vectors:
+        context.configure("vin", 98)
+        verify("v_rail", 3.3, limit={"low": 3.0, "high": 3.6})
+
+
+attempts = []
+
+
+@pytest.mark.testerkit_retry(max_retries=1)
+def test_retry(vin, verify):
+    attempts.append(vin)
+    verify("v_rail", 9.9 if attempts.count(vin) == 1 else 3.3, limit={"low": 3.0, "high": 3.6})
+"""
+
+
+def _stdf_of_a_run(
+    pytester: pytest.Pytester, out: Path, *args: str
+) -> tuple[list[_Ptr], list[_Ptr], list[str]]:
+    """Run the project, with an STDF output during the run, and export the saved run too:
+    the records of each, and what the export warned about test numbers."""
+    session_id = str(uuid4())
+    opened = EventLog.__init__
+
+    def with_output(log: EventLog, *a: Any, **kw: Any) -> None:
+        opened(log, *a, **kw)
+        log.add_subscriber(StdfSubscriber(out / "live"))
+
+    with pytest.MonkeyPatch.context() as patch, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        patch.setenv("_TESTERKIT_SESSION_ID", session_id)
+        patch.setattr(EventLog, "__init__", with_output)
+        run_pytest(pytester, f"--uut-serial={uuid4().hex}", *args).stdout.fnmatch_lines("*passed*")
+    events, _ = _read_events_by_id(session_id, str(resolve_data_dir()))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        replay_to_subscriber(StdfSubscriber(out / "saved"), events)
+    [live], [saved] = (list((out / name).rglob("*.stdf")) for name in ("live", "saved"))
+    warned = [str(w.message) for w in caught if "STDF test number" in str(w.message)]
+    return _ptrs(live.read_bytes()), _ptrs(saved.read_bytes()), warned
+
+
+def test_params_of_a_real_run(pytester: pytest.Pytester, tmp_path: Path):
+    pytester.makeini(INI)
+    pytester.makepyfile(test_params=PARAMS_PROJECT)
+    live, saved, warned = _stdf_of_a_run(pytester, tmp_path / "all")
+    assert live == saved
+    assert warned == [
+        f"test_psu/v_rail: {_not_counted('psu')}",
+        f"test_cfg/v_rail: {_not_counted('cfg')}",
+    ]
+    texts = [p.text.replace("/v_rail", "") for p in saved]
+    assert sorted(set(texts)) == [
+        "test_cfg vin=12",
+        "test_cfg vin=5",
+        "test_hidden",
+        "test_load load=1",
+        "test_load load=2",
+        "test_loop vin=12 load_a=1",
+        "test_loop vin=12 load_a=2",
+        "test_loop vin=5 load_a=1",
+        "test_loop vin=5 load_a=2",
+        "test_psu",
+        "test_psu psu=5",
+        "test_rail vin=12",
+        "test_rail vin=5",
+        "test_retry vin=12",
+        "test_retry vin=5",
+    ]
+    # The retried test has two records for each value, with one number.
+    assert texts.count("test_retry vin=5") == 2
+    assert len({p.number for p in saved}) == len(set(texts))
+    numbers = {p.text: p.number for p in saved}
+    assert numbers["test_rail/v_rail vin=5"] == stdf_test_number(
+        "test_rail", "v_rail", None, {"vin": 5}
+    )
+
+    _, alone, _ = _stdf_of_a_run(pytester, tmp_path / "one", "-k", "test_rail and 12")
+    assert [(p.text, p.number) for p in alone] == [
+        ("test_rail/v_rail vin=12", numbers["test_rail/v_rail vin=12"])
+    ]
+    # A test that changes a dictionary from ``params`` changes no number.
+    _, alone, _ = _stdf_of_a_run(pytester, tmp_path / "cfg", "-k", "test_cfg and 12")
+    assert [(p.text, p.number) for p in alone] == [
+        ("test_cfg/v_rail vin=12", numbers["test_cfg/v_rail vin=12"])
+    ]

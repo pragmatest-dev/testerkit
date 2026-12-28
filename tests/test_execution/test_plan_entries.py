@@ -270,3 +270,53 @@ def test_the_vectors_fixture_steps_sweeps_are_recorded(pytester: pytest.Pytester
     (entry,) = collect_plan_native(pytester)
     assert entry["sweeps"] == [{"vin": [3, 4]}, {"load": [1, 2, 3]}]
     assert entry["vector_count_planned"] == 6
+
+
+PARAMS = textwrap.dedent(
+    """
+    import pytest
+
+
+    @pytest.fixture(params=[5, 12, 5])
+    def vin(request):
+        return request.param
+
+
+    @pytest.fixture(params=[99])
+    def temp(request):
+        return request.param
+
+
+    @pytest.fixture(params=[object(), None, [1], {"a": 1}])
+    def dut(request):
+        return request.param
+
+
+    @pytest.fixture(params=[1, True, 1, float("nan"), float("nan")])
+    def mixed(request):
+        return request.param
+
+
+    @pytest.mark.testerkit_sweeps([{"temp": [25]}])
+    class TestSwept:
+        @pytest.mark.parametrize("vin", [3])
+        def test_swept(self, temp, vin, dut):
+            pass
+
+
+    def test_values(vin, mixed):
+        pass
+    """
+)
+
+
+def test_the_plan_holds_each_simple_value_of_a_param_once(pytester: pytest.Pytester) -> None:
+    """A swept name, around the step or its own, is no param, also when a fixture has it.
+    A name with no value that counts stays, with an empty list."""
+    pytester.makeini(INI)
+    pytester.makepyfile(test_params=PARAMS)
+    plan = {e["step_path"]: e["params"] for e in collect_plan_native(pytester)}
+    assert plan["TestSwept/test_swept"] == {"dut": []}
+    assert plan["test_values"]["vin"] == [5, 12]
+    # One NaN, not two; this dump of the plan writes it as null.
+    assert json.dumps(plan["test_values"]["mixed"]) == "[1, true, null]"

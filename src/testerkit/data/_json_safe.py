@@ -14,6 +14,7 @@ without reaching across module boundaries.
 
 from __future__ import annotations
 
+import json
 import sys
 from typing import Any
 
@@ -36,13 +37,9 @@ def json_safe(value: Any, _visited: set[int] | None = None) -> Any:
         return value
     if isinstance(value, (bytes, bytearray)):
         return f"<bytes:{len(value)}>"
-    # A numpy scalar can only exist where numpy is imported, so this never imports it.
-    numpy = sys.modules.get("numpy")
-    if numpy is not None and isinstance(value, (numpy.bool_, numpy.integer, numpy.floating)):
-        plain = value.item()
-        # numpy counts a timedelta64 as an integer: its number would lose the unit.
-        if not isinstance(value, numpy.timedelta64) and isinstance(plain, (bool, int, float)):
-            return plain
+    number = _numpy_number(value)
+    if number is not None:
+        return number
 
     visited = _visited if _visited is not None else set()
     if isinstance(value, (list, tuple, dict)):
@@ -58,6 +55,30 @@ def json_safe(value: Any, _visited: set[int] | None = None) -> Any:
             visited.discard(vid)
 
     return repr(value)
+
+
+def is_simple(value: Any) -> bool:
+    """True for a number, text or a bool, numpy numbers included."""
+    return isinstance(value, (str, int, float)) or _numpy_number(value) is not None
+
+
+def value_key(value: Any) -> str:
+    """The text by which two :func:`json_safe` values are the same value: ``True`` and ``1``
+    are two values, NaN is one."""
+    return json.dumps(value)
+
+
+def _numpy_number(value: Any) -> bool | int | float | None:
+    """The plain number or bool of a numpy scalar; ``None`` for anything else."""
+    # A numpy scalar can only exist where numpy is imported, so this never imports it.
+    numpy = sys.modules.get("numpy")
+    if numpy is None or not isinstance(value, (numpy.bool_, numpy.integer, numpy.floating)):
+        return None
+    # numpy counts a timedelta64 as an integer: its number would lose the unit.
+    if isinstance(value, numpy.timedelta64):
+        return None
+    plain = value.item()
+    return plain if isinstance(plain, (bool, int, float)) else None
 
 
 def coerce_dict(d: dict[str, Any] | None) -> dict[str, Any]:
