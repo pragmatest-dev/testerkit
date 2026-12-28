@@ -76,7 +76,8 @@ ever. An event comes back together with the code that writes it. *Not built yet:
 Over MCP an agent has to say which of its two applies; there is no default. TesterKit can't check that,
 and an agent or a script that types a command looks like a person: the docs say both. *Why (owner):* the
 agent is sometimes the "middle man" and sometimes decides by itself. *Replaces the source words of Y175
-and Y236, and in Y218 (83) that a passed-on answer is the operator's.* Not built yet: #250, #231.
+and Y236, and in Y218 (83) that a passed-on answer is the operator's.* Not built yet: #231, and `config` for `params:` and `sweeps:`
+of a sequence or profile, which 0.8.0 saves as `code`: #349.
 
 **Y297 – An integer channel becomes a float channel when the first float arrives,** for the rest of the
 session. It never goes back. Once promoted, every number is saved as a float. A number that a float can't
