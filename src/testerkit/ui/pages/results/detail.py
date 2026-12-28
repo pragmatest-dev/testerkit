@@ -59,8 +59,10 @@ from testerkit.ui.shared.services import (
     get_run_detail,
     get_run_events,
     get_run_vectors,
+    get_run_warnings,
     get_session_steps,
     list_all_runs,
+    warnings_text,
 )
 
 logger = logging.getLogger(__name__)
@@ -71,12 +73,18 @@ _LIVE_EVENT_TYPES = [
     "test.step_started",
     "test.step_ended",
     "test.measurement",
+    "warning.raised",
 ]
 
 
 @ui.page("/results/{run_id}")
 async def result_detail_page(
-    run_id: str, tab: str = "", show: str = "", step: str = "", site: str = ""
+    run_id: str,
+    tab: str = "",
+    show: str = "",
+    step: str = "",
+    site: str = "",
+    events: str = "",
 ):
     """Single result detail page.
 
@@ -139,6 +147,9 @@ async def result_detail_page(
             # The step whose files and captures are shown; "" shows every step's.
             "step": step,
             "saved": _together(data, shown_sites),
+            "warnings": len(await run.io_bound(get_run_warnings, [r.test_run_id for r in chosen])),
+            # Events tab "Show" filter: every event, or the warnings only.
+            "events_show": "warnings" if events == "warnings" else "all",
         }
 
         def steps_rows() -> list[dict]:
@@ -170,6 +181,7 @@ async def result_detail_page(
                 "show": "" if state["show"] == "all" else state["show"],
                 "step": state["step"].partition(_AT_SITE)[0],
                 "site": selected,
+                "events": "" if state["events_show"] == "all" else state["events_show"],
             }
             ui.navigate.to(f"/results/{run_id}?{urlencode({k: v for k, v in params.items() if v})}")
 
@@ -181,6 +193,7 @@ async def result_detail_page(
                     "show": "" if state["show"] == "all" else state["show"],
                     "step": state["step"],
                     "site": site,
+                    "events": "" if state["events_show"] == "all" else state["events_show"],
                 },
             )
 
@@ -288,6 +301,22 @@ async def result_detail_page(
                 on_show_measurements=lambda: tab_panels.set_value("Measurements"),
             )
 
+        @ui.refreshable
+        def render_warnings() -> None:
+            """The number of warnings, a link to them; nothing when there are none."""
+            if not state["warnings"]:
+                return
+            with ui.row().classes("items-center gap-1 cursor-pointer") as link:
+                ui.icon("warning").classes("text-amber-600")
+                ui.label(warnings_text(state["warnings"])).classes(
+                    "text-sm font-medium text-amber-700 underline"
+                )
+            link.props('data-testid="result-warnings"').on("click", show_warnings)
+
+        async def show_warnings() -> None:
+            events_select.set_value(_EVENT_LABELS["warnings"])
+            tab_panels.set_value("Events")
+
         # ── Static header card ────────────────────────────────────────────
         # data-testid attributes are stable selectors for the
         # screenshot-regeneration script (scripts/regenerate-ui-
@@ -303,6 +332,7 @@ async def result_detail_page(
                     with ui.row().classes("items-center gap-3"):
                         ui.label("Test Run Summary").classes("text-base font-semibold")
                         render_status_chip()
+                        render_warnings()
                     ui.button(
                         "Back",
                         icon="arrow_back",
@@ -401,6 +431,17 @@ async def result_detail_page(
                 captures_slot = ui.column().classes("w-full pt-3")
 
             with ui.tab_panel(events_tab).props('data-testid="result-events"'):
+                events_select = (
+                    ui.select(
+                        list(_EVENT_LABELS.values()),
+                        value=_EVENT_LABELS[state["events_show"]],
+                        label="Show",
+                        on_change=lambda e: on_events_show_change(e.value),
+                    )
+                    .props("dense outlined")
+                    .classes("w-40 mb-2")
+                    .props('data-testid="events-show"')
+                )
                 events_slot = ui.column().classes("w-full h-full gap-0")
                 render_skeleton(events_slot, "h-64")
 
@@ -439,7 +480,14 @@ async def result_detail_page(
 
         # Read when first opened, then again as a live run goes on.
         opened: dict[str, ui.table | None] = {}
-        events: list[dict[str, Any]] = []
+        events_shown: list[dict[str, Any]] = []
+
+        async def on_events_show_change(label: str) -> None:
+            state["events_show"] = next(k for k, v in _EVENT_LABELS.items() if v == label)
+            push_page_state(str(tabs.value or ""))
+            if "Events" in opened:  # drawn again: the filtered list may start or end empty
+                opened.pop("Events")
+                await _load_events()
 
         async def _load_channels() -> None:
             streams = await run.io_bound(get_run_channels, chosen, multi_site=is_multi_site)
@@ -467,18 +515,27 @@ async def result_detail_page(
 
         async def _load_events() -> None:
             ids = [r.test_run_id for r in chosen]
-            events[:] = await run.io_bound(get_run_events, ids, str(session_id), MAX_EVENTS)
+            if state["events_show"] == "warnings":
+                events_shown[:] = await run.io_bound(get_run_warnings, ids)
+                title = "This run has no warnings."
+                reason = "Set Show to All to see its other events."
+            else:
+                events_shown[:] = await run.io_bound(
+                    get_run_events, ids, str(session_id), MAX_EVENTS
+                )
+                title = "This run has no events."
+                reason = "Its event log is no longer kept, or it was imported without one."
             table = opened.get("Events")
             if table is not None:
-                table.rows = event_rows(events, shown_sites)
+                table.rows = event_rows(events_shown, shown_sites)
                 table.update()
                 return
             opened["Events"] = render_events_table(
                 events_slot,
-                events,
+                events_shown,
                 sites=shown_sites,
-                none_title="This run has no events.",
-                none_reason="Its event log is no longer kept, or it was imported without one.",
+                none_title=title,
+                none_reason=reason,
             )
 
         async def _load_tab(active: str) -> None:
@@ -516,6 +573,10 @@ async def result_detail_page(
                     return
                 new = await run.io_bound(_load_runs, chosen)
                 state.update({"run": new[0].run, "data": new, "launch": now})
+                state["warnings"] = len(
+                    await run.io_bound(get_run_warnings, [r.test_run_id for r in chosen])
+                )
+                render_warnings.refresh()
                 if len(launch) > 1:
                     render_sites.refresh()
 
@@ -570,6 +631,7 @@ async def result_detail_page(
 
 
 _SHOW_LABELS = {"all": "All", "ran": "Ran", "not_run": "Didn't run"}
+_EVENT_LABELS = {"all": "All", "warnings": "Warnings"}
 
 
 def _normalize_show(value: str) -> str:

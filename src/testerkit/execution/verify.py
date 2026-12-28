@@ -22,7 +22,6 @@ The pytest adapter wraps these in fixtures (see
 from __future__ import annotations
 
 import inspect
-import warnings
 from collections.abc import Mapping
 from contextlib import AbstractContextManager, nullcontext
 from types import TracebackType
@@ -30,7 +29,7 @@ from typing import Any, Protocol
 
 import pytest
 
-from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure, did_you_mean
+from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure, did_you_mean, warn
 from testerkit.data.models import Measurement, Outcome
 from testerkit.execution._state import (
     get_active_limits,
@@ -246,7 +245,7 @@ def _record_unjudged(run_scope: Any, name: str, value: Any, unit: str | None) ->
         state = "is null" if near in removed else "has a limit"
         hint = f"Did you mean {near!r}, which {state} under limits:? " if near else ""
         hint = unjudging_band_note(name) or hint
-        warnings.warn(
+        warn(
             f"verify({name!r}, ...) has no limit, so it was recorded without judging. "
             f"{hint}{_NO_LIMIT_FIX.format(name=name)}",
             ConfigWarning,
@@ -322,7 +321,7 @@ def _warn_unknown_unit(verb: str, name: str, unit: str | None, *, limited: bool)
         while frame is not None and frame.f_globals.get("__name__", "").startswith("testerkit."):
             level, frame = level + 1, frame.f_back
         after = ", and the limit can't judge it" if limited else ""
-        warnings.warn(
+        warn(
             f"{verb}({name!r}): {exc.problem}; {exc.fix}. Recorded as written{after}.",
             ConfigWarning,
             stacklevel=level,

@@ -13,6 +13,7 @@ from typing import Any
 
 from nicegui import background_tasks, run, ui
 
+from testerkit.api.runner import served_project_root
 from testerkit.editing import EditorProblem, Workspace
 from testerkit.models.enums import MeasurementFunction
 from testerkit.models.names_and_units import project_condition_names, project_names_and_units
@@ -926,4 +927,4 @@ def new_part(workspace: Workspace, root: Path) -> None:
 
 @ui.page("/parts/{part_id}/edit")
 async def part_editor_page(part_id: str, tab: str = "", select: str = "", new: str = ""):
-    await open_page(PartEditorPage(part_id, Path.cwd(), tab, select), created=bool(new))
+    await open_page(PartEditorPage(part_id, served_project_root(), tab, select), created=bool(new))

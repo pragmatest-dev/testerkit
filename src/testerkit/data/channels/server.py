@@ -20,7 +20,6 @@ Client-chosen ``LATEST`` conflation rides the buffer's ``conflate`` flag.
 from __future__ import annotations
 
 import threading
-import warnings
 from datetime import datetime
 from functools import lru_cache
 from typing import TYPE_CHECKING
@@ -29,6 +28,7 @@ from urllib.parse import parse_qs, urlparse
 import pyarrow as pa
 import pyarrow.flight as flight
 
+from testerkit.config_errors import warn
 from testerkit.data._duckdb_flight_server import DuckDBFlightServer
 from testerkit.data.channels.models import (
     CHANNEL_TYPE_ERROR,
@@ -158,7 +158,7 @@ def _make_put_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
             try:
                 store.ingest_batch(key, batch)
             except (OSError, ValueError, pa.ArrowException) as exc:
-                warnings.warn(
+                warn(
                     f"Channel ingest failed for {channel_id!r}: {exc}",
                     stacklevel=2,
                 )

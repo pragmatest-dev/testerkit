@@ -50,6 +50,7 @@ from testerkit.execution.sequence import (
     load_called,
 )
 from testerkit.models.asset import Asset, kind_of_asset
+from testerkit.models.names_and_units import project_folder
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProfileStep
 from testerkit.models.sequence import (
     CODE_STEPS,
@@ -468,7 +469,7 @@ def profile_detail(profile_id: str, project_root: Path | None = None) -> Profile
         return None
     config = found.config
     if not config.sequence:
-        tests = static_tests(project_root or Path.cwd())
+        tests = static_tests(project_root or project_folder() or Path.cwd())
         return ProfileDetail(
             id=found.id,
             config=config,

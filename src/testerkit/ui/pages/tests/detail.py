@@ -8,6 +8,7 @@ from pathlib import Path
 
 from nicegui import ui
 
+from testerkit.api.runner import served_project_root
 from testerkit.ui.editor.values import count_text
 from testerkit.ui.shared.components import data_table, format_datetime, page_layout
 from testerkit.ui.shared.layout import create_layout
@@ -19,9 +20,9 @@ def test_detail_page(path: str):
     """One test module — Tests panel + Code tab + Launch shortcut."""
     create_layout(f"Tests · {path}")
 
-    abs_path = (Path.cwd() / path).resolve()
-    cwd = Path.cwd().resolve()
-    safe = abs_path.is_relative_to(cwd)
+    root = served_project_root().resolve()
+    abs_path = (root / path).resolve()
+    safe = abs_path.is_relative_to(root)
 
     with page_layout():
         if not (safe and abs_path.exists() and abs_path.is_file() and abs_path.suffix == ".py"):

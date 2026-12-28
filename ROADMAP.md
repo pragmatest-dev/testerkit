@@ -402,8 +402,9 @@ finishes the uniform `{Entity}Started/Ended` grammar. The missing one-shot
 file-write event is the meatier sub-item (a one-shot PUT emits nothing today)._
 
 - **`SlotCompleted` → `SlotEnded`** (the lone non-`Ended` lifecycle event).
-- **`RouteOpened` / `RouteClosed`** + **`SyncArrived` / `SyncRelease`** —
-  align to the verb-keyed tense.
+- **`RouteOpened` / `RouteClosed`** — align to the verb-keyed tense.
+  (`SyncArrived` / `SyncRelease` keep their names: they are only read, from
+  runs saved before 0.8.0.)
 - **Missing one-shot file-write event.** A one-shot file PUT emits nothing
   today; add a discrete file-write event (1 event per discrete write, never
   per-sample).

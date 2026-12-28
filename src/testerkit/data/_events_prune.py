@@ -23,7 +23,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import warnings
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -31,6 +30,7 @@ import duckdb
 import pyarrow as pa
 from pyarrow import flight
 
+from testerkit.config_errors import warn
 from testerkit.data import _index_epoch
 from testerkit.data._daemon_lifecycle import daemon_duckdb_config, maintenance_marker
 from testerkit.data._flight_query import _get_pooled_client, call_options
@@ -200,9 +200,7 @@ def _ask_daemon_to_delete(
         )
         return int(json.loads(replies[0].body.to_pybytes())["sessions"]) if replies else 0
     except (flight.FlightError, OSError, pa.ArrowException, ValueError, KeyError) as exc:
-        warnings.warn(
-            f"Events daemon did not apply the prune ({exc}); applying it offline.", stacklevel=2
-        )
+        warn(f"Events daemon did not apply the prune ({exc}); applying it offline.", stacklevel=2)
         return None
 
 

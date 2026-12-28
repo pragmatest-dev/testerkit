@@ -3,7 +3,8 @@
 The event files on disk stay as they were written. Each reader of them calls
 :func:`upgrade_event` (one event) or :func:`upgrade_event_table` (one file's rows), so that
 everything above the files sees the current names only. A request that names an old event type
-is refused with the current one (:func:`check_event_type`).
+is refused with the current one, and one for a type that does not exist is refused too
+(:func:`check_event_type`). Reading a file that holds such a type is not refused.
 """
 
 from __future__ import annotations
@@ -13,8 +14,8 @@ from typing import Any
 
 import pyarrow as pa
 
-from testerkit.config_errors import ConfigError
-from testerkit.data.events import EVENT_CATALOG_VERSION, EVENT_CATALOG_VERSION_KEY
+from testerkit.config_errors import ConfigError, did_you_mean
+from testerkit.data.events import ALL_EVENTS, EVENT_CATALOG_VERSION, EVENT_CATALOG_VERSION_KEY
 from testerkit.data.schema_dispatch import register_adapter
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
@@ -24,6 +25,8 @@ EVENT_TYPES: dict[str, str] = {
     "dialog.answer_offered": "prompt.answer_offered",
     "dialog.responded": "prompt.answered",
 }
+
+_KNOWN_TYPES = frozenset(cls.model_fields["event_type"].default for cls in ALL_EVENTS)
 
 # A column only the event files of an earlier release have.
 _OLD_FILE_COLUMN = "dialog_id"
@@ -119,11 +122,21 @@ register_adapter(SchemaStore.EVENTS_ENVELOPE, "0.2", upgrade_event_table)
 register_adapter(SchemaStore.EVENT_CATALOG, "0.2", _as_saved)
 
 
+_NEVER_WRITTEN = "it was removed in 0.8.0 because nothing wrote it"
+# Types that no release ever wrote, and what to do about a filter that asks for one.
+_REMOVED_TYPES = {
+    "diagnostic.warning": "use 'warning.raised'",
+    "fixture.calibration_warning": "use 'warning.raised'",
+    "diagnostic.error": _NEVER_WRITTEN,
+    "fixture.uut_scanned": _NEVER_WRITTEN,
+}
+
+
 def check_event_type(event_type: str | None) -> None:
-    """Refuse an event type by its old name, and give the current one.
+    """Refuse to filter by a type that no event has, or by an old name.
 
     Raises:
-        ConfigError: *event_type* is an old name.
+        ConfigError: *event_type* is an old name, or no event type.
     """
     if event_type in EVENT_TYPES:
         new = EVENT_TYPES[event_type]
@@ -131,4 +144,17 @@ def check_event_type(event_type: str | None) -> None:
             field="event_type",
             problem=f"the event {event_type!r} is now {new!r}",
             fix=f"ask for {new!r}",
+        )
+    if event_type in _REMOVED_TYPES:
+        raise ConfigError(
+            field="event_type",
+            problem=f"there is no event type {event_type!r}",
+            fix=_REMOVED_TYPES[event_type],
+        )
+    if event_type and event_type not in _KNOWN_TYPES:
+        near = did_you_mean(event_type, sorted(_KNOWN_TYPES))
+        raise ConfigError(
+            field="event_type",
+            problem=f"there is no event type {event_type!r}",
+            fix=f"did you mean {near!r}?" if near else "use a type from the Events reference",
         )

@@ -58,7 +58,7 @@ ConfigWarning: dmm: calibration past due (2026-11-30)
 | `calibration due soon (2027-01-10, 15 days remaining)` | fewer than 30 days are left |
 | `identity_source: none (no serial reported or pinned)` | the instrument doesn't report who it is, and the station file gives no serial number |
 
-The warning is in pytest's summary at the end. It doesn't change the outcome: the run continues, and its tests can pass.
+The warning is in pytest's summary at the end, and is [saved with the run](../data/events.md#warnings), so `testerkit show` and the run page have it too. It doesn't change the outcome: the run continues, and its tests can pass.
 
 "Today" is the date in UTC, so near midnight it can differ from the date at your bench.
 

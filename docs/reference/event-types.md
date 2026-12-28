@@ -21,29 +21,6 @@ See [Events](../data/events.md).
 
 See [Sessions](../data/sessions.md).
 
-### `diagnostic.error`
-
-| Field | Type | Default | Meaning |
-|---|---|---|---|
-| <a id="details"></a>`details` | dict[str, Any] | `{}` | Further information, by name. |
-| <a id="message"></a>`message` | str |  | Text of the message. |
-| <a id="source"></a>`source` | str |  | Part of TesterKit that wrote the message. |
-
-### `diagnostic.warning`
-
-| Field | Type | Default | Meaning |
-|---|---|---|---|
-| <a id="diagnosticwarning-details"></a>`details` | dict[str, Any] | `{}` | Further information, by name. |
-| <a id="diagnosticwarning-message"></a>`message` | str |  | Text of the message. |
-| <a id="diagnosticwarning-source"></a>`source` | str |  | Part of TesterKit that wrote the message. |
-
-### `fixture.uut_scanned`
-
-| Field | Type | Default | Meaning |
-|---|---|---|---|
-| <a id="scan_source"></a>`scan_source` | str or None |  | Where the serial number was scanned. |
-| <a id="uut_serial_number"></a>`uut_serial_number` | str | required | Serial number of the unit. |
-
 ### `run.ended`
 
 Emitted at the end of a test run.
@@ -53,7 +30,7 @@ Emitted at the end of a test run.
 | <a id="input_source_methods"></a>`input_source_methods` | dict[str, str] | `{}` | Who or what gave each input, by name: `operator`, `agent_relayed`, `agent`, `auto_answer` or `config`; code wrote those that are not listed. |
 | <a id="input_units"></a>`input_units` | dict[str, str] | `{}` | Units of the inputs, by name. |
 | <a id="inputs"></a>`inputs` | dict[str, Any] | `{}` | Inputs of the run as a whole, by name. |
-| <a id="runended-message"></a>`message` | str or None |  | Why the run ended early; empty for a normal end. |
+| <a id="message"></a>`message` | str or None |  | Why the run ended early; empty for a normal end. |
 | <a id="outcome"></a>`outcome` | str or None |  | Result of the run. |
 | <a id="output_pins"></a>`output_pins` | dict[str, str] | `{}` | Pins of the unit where the outputs were read, by name. |
 | <a id="output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | Who or what gave each output, by name: `operator`, `agent_relayed`, `agent` or `auto_answer`; code wrote those that are not listed. |
@@ -69,7 +46,6 @@ Emitted by a materializer after a run's state has been written to a durable, que
 | <a id="destination"></a>`destination` | str | required | Where the run's file is; empty when none was written. |
 | <a id="materialized_at"></a>`materialized_at` | datetime | set by TesterKit | When the run's file was written, in UTC. |
 | <a id="materializer"></a>`materializer` | str | required | Format of the run's file, `parquet`, or why no file was written. |
-| <a id="row_counts"></a>`row_counts` | dict[str, int] or None |  | Number of rows in the file, by kind of record; not filled today. |
 
 ### `run.started`
 
@@ -114,7 +90,7 @@ Emitted once per test run.
 | <a id="uut_lot_number"></a>`uut_lot_number` | str or None |  | Lot number of the unit. |
 | <a id="uut_part_number"></a>`uut_part_number` | str or None |  | Part number of the unit. |
 | <a id="uut_revision"></a>`uut_revision` | str or None |  | Revision of the unit. |
-| <a id="runstarted-uut_serial_number"></a>`uut_serial_number` | str |  | Serial number of the unit. |
+| <a id="uut_serial_number"></a>`uut_serial_number` | str |  | Serial number of the unit. |
 
 ### `session.ended`
 
@@ -142,7 +118,6 @@ Emitted once at the start of a session (interactive or test orchestrator).
 | <a id="process_uuid"></a>`process_uuid` | str or None |  | Random id of the process, because an operating system uses process numbers again. |
 | <a id="session_type"></a>`session_type` | str | `test_run` | What opened the session: `test_run` for a run, `interactive` for a connection from a script. |
 | <a id="site_count"></a>`site_count` | int | `1` | Number of sites that are tested at the same time. |
-| <a id="site_names"></a>`site_names` | list[str or None] | `[]` | Names of the sites, in order. |
 | <a id="sessionstarted-station_definition"></a>`station_definition` | str or None |  | Station definition of the session; empty without a station file. |
 | <a id="sessionstarted-station_hostname"></a>`station_hostname` | str or None |  | Network name of the station's computer. |
 | <a id="sessionstarted-station_location"></a>`station_location` | str or None |  | Where the station is. |
@@ -171,7 +146,7 @@ Emitted when a UUT site begins execution.
 
 ### `sync.arrived`
 
-Nothing emits this any more; it exists only to read older event logs.
+Only in runs from before 0.8.0.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -180,11 +155,21 @@ Nothing emits this any more; it exists only to read older event logs.
 
 ### `sync.release`
 
-Nothing emits this any more; it exists only to read older event logs.
+Only in runs from before 0.8.0.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | <a id="syncrelease-name"></a>`name` | str | required | Name of the point where the sites waited for each other. |
+
+### `warning.raised`
+
+A warning of TesterKit, in a run or, after several sites have started, in their session.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| <a id="warningraised-message"></a>`message` | str | required | Text of the warning. |
+| <a id="step_index"></a>`step_index` | int or None |  | Position of the step in the run, counted from 0; empty outside a step. |
+| <a id="step_path"></a>`step_path` | str or None |  | Path of the step that it belongs to; empty outside a step. |
 
 ## Steps and measurements
 
@@ -211,9 +196,9 @@ A single measurement.
 | <a id="testmeasurement-outputs"></a>`outputs` | dict[str, Any] | `{}` | Values that the test had recorded without judging them, by name. |
 | <a id="retry"></a>`retry` | int | `0` | Attempt of the vector: 0 for the first one, 1 for the first retry. |
 | <a id="spec_ref"></a>`spec_ref` | str or None |  | Where the limit stands in the specification. |
-| <a id="step_index"></a>`step_index` | int | required | Position of the step in the run, counted from 0. |
+| <a id="testmeasurement-step_index"></a>`step_index` | int | required | Position of the step in the run, counted from 0. |
 | <a id="step_name"></a>`step_name` | str | required | Name of the step. |
-| <a id="step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
+| <a id="testmeasurement-step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
 | <a id="step_retry"></a>`step_retry` | int | `0` | Attempt of the step: 0 for the first one, 1 for the first retry. |
 | <a id="unit"></a>`unit` | str or None |  | Unit of the value. |
 | <a id="uut_pin"></a>`uut_pin` | str or None |  | Pin of the unit where the value was read. |
@@ -332,16 +317,6 @@ An in-body loop vector is entered (Mode 2: the `vectors` fixture or a `run_vecto
 
 See [Instruments](../stations/instruments.md).
 
-### `fixture.calibration_warning`
-
-| Field | Type | Default | Meaning |
-|---|---|---|---|
-| <a id="days_until_due"></a>`days_until_due` | int or None |  | Days until the calibration expires; negative after it. |
-| <a id="definition"></a>`definition` | str or None |  | Instrument definition of the role. |
-| <a id="fixturecalibration_warning-message"></a>`message` | str |  | Text of the warning. |
-| <a id="role"></a>`role` | str | required | Role of the instrument on the station, such as `dmm`. |
-| <a id="serial_number"></a>`serial_number` | str or None |  | Serial number of the instrument. |
-
 ### `fixture.identity_verified`
 
 | Field | Type | Default | Meaning |
@@ -350,7 +325,7 @@ See [Instruments](../stations/instruments.md).
 | <a id="expected"></a>`expected` | dict[str, Any] | `{}` | Manufacturer, model and serial number that were expected. |
 | <a id="matches"></a>`matches` | bool | `true` | True when the instrument is the expected one. |
 | <a id="mismatches"></a>`mismatches` | list[str] | `[]` | What differs, one text for each difference. |
-| <a id="fixtureidentity_verified-role"></a>`role` | str | required | Role of the instrument on the station, such as `dmm`. |
+| <a id="role"></a>`role` | str | required | Role of the instrument on the station, such as `dmm`. |
 
 ### `fixture.instrument_connected`
 
@@ -364,7 +339,7 @@ Emitted when an instrument is connected and identified.
 | <a id="cal_last"></a>`cal_last` | str or None |  | Date of the last calibration. |
 | <a id="cal_source"></a>`cal_source` | `reported` or `config` or `none` or None |  | Where the calibration date came from: `reported` by the instrument, `config` or `none`. |
 | <a id="connected"></a>`connected` | bool | `false` | True after the instrument was connected; false for the entry at the start of the run. |
-| <a id="fixtureinstrument_connected-definition"></a>`definition` | str or None |  | Instrument definition of the role. |
+| <a id="definition"></a>`definition` | str or None |  | Instrument definition of the role. |
 | <a id="driver"></a>`driver` | str or None |  | Import path of the driver. |
 | <a id="firmware"></a>`firmware` | str or None |  | Firmware version of the instrument. |
 | <a id="identity_source"></a>`identity_source` | `reported` or `config` or `none` or None |  | Where the serial number came from: `reported` by the instrument, `config` or `none`. |
@@ -374,7 +349,7 @@ Emitted when an instrument is connected and identified.
 | <a id="protocol"></a>`protocol` | str | `visa` | How the instrument is connected, such as `visa` or `serial`. |
 | <a id="resource_name"></a>`resource_name` | str | required | Address of the instrument. |
 | <a id="fixtureinstrument_connected-role"></a>`role` | str | required | Role of the instrument on the station, such as `dmm`. |
-| <a id="fixtureinstrument_connected-serial_number"></a>`serial_number` | str or None |  | Serial number of the instrument. |
+| <a id="serial_number"></a>`serial_number` | str or None |  | Serial number of the instrument. |
 
 ### `fixture.instrument_disconnected`
 
