@@ -1769,7 +1769,7 @@ class RemoteInstrumentProxy:
     """Transparent proxy to an instrument hosted by an InstrumentServer.
 
     Looks exactly like a local driver. Method calls, property reads, and
-    property writes are forwarded via RPC. Tests, RoutedProxy, and
+    property writes are forwarded via RPC. Tests and
     InstrumentProxy all interact with this transparently.
 
     An interrupt while waiting for a reply (the operator's Stop) leaves the connection, and
@@ -1780,6 +1780,8 @@ class RemoteInstrumentProxy:
         address: Server address as ``(host, port)`` tuple.
         role: Instrument role name on the server.
     """
+
+    _testerkit_remote = True
 
     def __init__(self, address: tuple[str, int], role: str) -> None:
         object.__setattr__(self, "_address", address)

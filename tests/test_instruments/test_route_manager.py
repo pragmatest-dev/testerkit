@@ -186,7 +186,7 @@ class TestConflictDetection:
         rm = _make_manager(connections=connections, instruments=instruments)
 
         rm.activate("conn_a")
-        with pytest.raises(RouteConflictError, match="r0c0"):
+        with pytest.raises(RouteConflictError, match="route to A was closed by hand"):
             rm.activate("conn_b")
 
     def test_instrument_channel_conflict_raises(self):
@@ -212,7 +212,7 @@ class TestConflictDetection:
         rm = _make_manager(connections=connections, instruments=instruments)
 
         rm.activate("conn_a")
-        with pytest.raises(RouteConflictError, match="instrument channel"):
+        with pytest.raises(RouteConflictError, match="route to A was closed by hand"):
             rm.activate("conn_b")
 
     def test_non_conflicting_simultaneous(self):

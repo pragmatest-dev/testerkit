@@ -16,6 +16,7 @@ import bdb
 import functools
 import inspect
 import os
+import re
 import shlex
 import signal
 import sys
@@ -24,7 +25,7 @@ import threading
 import types
 import warnings
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from contextvars import Token
 from dataclasses import dataclass
@@ -195,6 +196,12 @@ from testerkit.execution.verify import (
 from testerkit.instruments.loader import check_identical_models_are_pinned
 from testerkit.instruments.locks import ReservationError, ResourceInUse, describe_holder
 from testerkit.instruments.pool import Held, served_roles
+from testerkit.instruments.proxy import testerkit_calls
+from testerkit.instruments.route_manager import (
+    FixtureOwner,
+    enter_fixture,
+    leave_fixture,
+)
 from testerkit.instruments.visa_library import explain_connect_error
 from testerkit.models.names_and_units import (
     find_project_root,
@@ -248,6 +255,7 @@ from testerkit.pytest_plugin.helpers import (
     PROJECT_FILE_KEY,
     PROJECT_KEY,
     RAN_KEY,
+    ROUTE_MANAGER_KEY,
     RUN_POOL_KEY,
     RUN_RECORDS_KEY,
     SESSION_ID_KEY,
@@ -2992,12 +3000,13 @@ class _ReserveBeforeFixtures:
         _reserve_before_setup(item)
         # Reset the stand-ins once the test holds what it takes. A served instrument another site
         # holds refuses the question; it is not this test's to reset.
-        for inst in get_active_instruments().values():
-            try:
-                if hasattr(inst, "reset_mock_state"):
-                    inst.reset_mock_state()
-            except ResourceInUse:
-                pass
+        with testerkit_calls():
+            for inst in get_active_instruments().values():
+                try:
+                    if hasattr(inst, "reset_mock_state"):
+                        inst.reset_mock_state()
+                except ResourceInUse:
+                    pass
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
@@ -3014,8 +3023,79 @@ def pytest_runtest_teardown(item, nextitem):
         raise
     finally:
         end_item_vector(item)
-        _release_after_teardown(item)
-        end_item(item)
+        try:
+            _warn_unconnected_instruments(item)
+            _open_routes_after_test(item)
+        finally:
+            _release_after_teardown(item)
+            end_item(item)
+
+
+def _open_routes_after_test(item: pytest.Item) -> None:
+    """Open the routes the test closed, after its own cleanup, so after it has switched the
+    power off. A wider fixture's routes open after that fixture's cleanup."""
+    router = item.config.stash.get(ROUTE_MANAGER_KEY, None)
+    if router is not None:
+        try:
+            router.owner_done(None)
+        finally:
+            router.end_of_test()
+
+
+def _warn_unconnected_instruments(item: pytest.Item) -> None:
+    """Say that the test used an instrument which the switch never connected to a pin. It may
+    be a self-test, so no outcome changes."""
+    router = item.config.stash.get(ROUTE_MANAGER_KEY, None)
+    if router is None:
+        return
+    for role, connections in router.unconnected_instruments():
+        name, first = connections[0]
+        where = f'pins["{first.uut_pin}"]' if first.uut_pin else f'connections["{name}"]'
+        reach = ", ".join(c.uut_pin or other for other, c in connections)
+        show_config_warning(
+            f"{item.nodeid} used `{role}`, but the switch never connected it to a pin. "
+            f"A reading may be from an open input.\n"
+            f"  `{role}` can reach: {reach}\n"
+            f"  Fix: say which pin you mean, e.g. `{where}.instrument` instead of `{role}`"
+        )
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_fixture_setup(
+    fixturedef: pytest.FixtureDef[Any], request: pytest.FixtureRequest
+) -> Generator[None, Any, Any]:
+    """Say which wider fixture is being set up or cleaned up, so that the routes it closes
+    are its own, and open them after its cleanup."""
+    if fixturedef.scope == "function":
+        return (yield)
+    name = fixturedef.argname
+    xunit = re.match(r"_(?:xunit|unittest)_(setup_[a-z]+)", name)
+    owner = FixtureOwner(xunit[1] if xunit else name)
+
+    def cleanup_starts() -> None:
+        router = request.config.stash.get(ROUTE_MANAGER_KEY, None)
+        try:
+            # Every test's own cleanup has run by now, so the last one's routes open first.
+            if router is not None and not router.in_body:
+                router.owner_done(None)
+        finally:
+            enter_fixture(owner)
+
+    def cleanup_done() -> None:
+        leave_fixture(owner)
+        router = request.config.stash.get(ROUTE_MANAGER_KEY, None)
+        if router is not None:
+            router.owner_done(owner)
+
+    # Finalizers run last first: one added before the setup ends the cleanup, one added
+    # after it starts the cleanup.
+    request.addfinalizer(cleanup_done)
+    enter_fixture(owner)
+    try:
+        return (yield)
+    finally:
+        leave_fixture(owner)
+        request.addfinalizer(cleanup_starts)
 
 
 def _run_pool(config: pytest.Config) -> Any:
@@ -4050,6 +4130,9 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             outer_vec = TestVector(index=vec_idx if vec_idx is not None else 0, params=dict(inputs))
             logger_inst.begin_outer_vector(outer_vec)
         item.stash[_BODY_RUNNING] = True
+        router = item.config.stash.get(ROUTE_MANAGER_KEY, None)
+        if router is not None:
+            router.in_body = True
         outcome_obj = None
 
         def close() -> None:
@@ -4085,6 +4168,8 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         try:
             outcome_obj = yield
             item.stash[_BODY_RUNNING] = False
+            if router is not None:
+                router.in_body = False
             body_ended(item, outcome_obj.excinfo is not None)
             _raise_loop_limit_failures(item, outcome_obj)
             ends_session = outcome_obj.excinfo is not None and issubclass(

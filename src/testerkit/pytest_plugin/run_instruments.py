@@ -152,17 +152,35 @@ def site_connection_sets(
     return [fixture.site_connections(index) for index in range(len(fixture.sites))]
 
 
+def bare_connections(
+    roles: Collection[str], connections: dict[str, FixtureConnection]
+) -> dict[str, FixtureConnection]:
+    """The connection each of *roles* leads to, for an instrument that has only one."""
+    found: dict[str, FixtureConnection] = {}
+    for role in roles:
+        of_role = [
+            (name, connection)
+            for name, connection in connections.items()
+            if connection.instrument_role == role
+        ]
+        if len(of_role) == 1:
+            found.update(of_role)
+    return found
+
+
 def item_connections(
     item: pytest.Item, fixture: FixtureDefinition | None, connections: dict[str, FixtureConnection]
 ) -> list[FixtureConnection]:
     """The connections *item* takes among a site's *connections*: all of them when it takes
-    ``pins``, ``connections``, ``routes`` or ``fixture_manager``, plus the ones its
+    ``pins``, ``connections``, ``routes`` or ``fixture_manager``, plus the only one of each
+    instrument it takes (a call to a bare ``dmm`` closes that route), plus the ones its
     ``testerkit_connections`` marker names (a name the fixture does not have is reported by
     the resolver at the step), or, for a test that takes ``context``, the ones its step's
     characteristics lead to."""
     taken: dict[str, FixtureConnection] = {}
     if testerkit_fixtures(item, WIRING_FIXTURES):
         taken.update(connections)
+    taken.update(bare_connections(item_roles(item), connections))
     marker = next(iter(field_markers(item, "testerkit_connections")), None)
     if marker is not None and fixture is not None:
         flat = fixture.model_copy(update={"connections": connections, "sites": []})

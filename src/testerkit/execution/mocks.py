@@ -27,6 +27,7 @@ from typing import Any
 
 from testerkit.instruments.lifecycle import load_driver_class
 from testerkit.instruments.mocks import stand_in_replaces, stand_in_values
+from testerkit.instruments.proxy import testerkit_calls
 from testerkit.models.test_config import MockEntry
 from testerkit.store import resolve_catalog_ref
 
@@ -69,7 +70,8 @@ def install_mocks(
             _warn_on_unknown_driver_name(target, fixture_value, attr)
         before = held[attr] if held is not None and had else None
         patcher = _patch.object(fixture_value, attr, **entry.patch_kwargs())
-        patcher.start()
+        with testerkit_calls():  # the patch reads the driver to put it back later
+            patcher.start()
         register_cleanup(_undo(patcher, held, attr, had, before))
 
 
@@ -107,7 +109,8 @@ def _undo(
     """Stop *patcher*, then put back what the stand-in's table held for *attr*, if it held one."""
 
     def undo() -> None:
-        patcher.stop()
+        with testerkit_calls():
+            patcher.stop()
         if held is not None and had:
             held[attr] = before
 

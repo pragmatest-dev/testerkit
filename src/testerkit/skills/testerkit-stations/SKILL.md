@@ -179,6 +179,16 @@ connections:`). `connection=` in `verify` / `measure` saves the pin, instrument 
 channel with the reading; a loop does that by itself. Use `dmm` directly for setup,
 power and calls that read many channels at once.
 
+**Through a switch**, a connection states `route: {switch_role: scanner, channels:
+["101"], settling_ms: 20}`. Name the pin and TesterKit switches: each call to
+`vout.instrument`, or to `dmm` in a loop, closes that route. Never drive the switch
+yourself. Take `routes` (`with routes.for_pin("VOUT"):`) only where the moment of
+switching matters, such as a supply, a load or a current path. A route stays closed
+until the cleanup of the test or fixture that closed it; a `RouteConflictError` says
+what to change, so follow its fix and don't open routes to get past it. A value saved for a
+pin whose route no call used is an error; a value of another instrument names its own
+`connection=`.
+
 `uut_pin` references a pin key from the part spec — write the part
 (`testerkit-parts`) before the fixture. `parts: [..]` scopes the fixture to the
 listed parts (every `uut_pin` must exist on each); omit it for any part.

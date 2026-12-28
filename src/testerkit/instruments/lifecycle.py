@@ -430,11 +430,14 @@ def warn_cleanup_failed(subject: str, exc: Exception) -> None:
 def disconnect(inst: Any, role: str, resource_name: str = "") -> None:
     """Disconnect/close an instrument. Whatever the driver raises is reported as a warning
     (``KeyboardInterrupt`` and ``SystemExit`` still propagate)."""
+    from testerkit.instruments.proxy import testerkit_calls
+
     try:
-        if hasattr(inst, "disconnect"):
-            inst.disconnect()
-        elif hasattr(inst, "close"):
-            inst.close()
+        with testerkit_calls():
+            if hasattr(inst, "disconnect"):
+                inst.disconnect()
+            elif hasattr(inst, "close"):
+                inst.close()
     except Exception as exc:  # a driver raises its library's own errors (VISA)
         where = f" at {resource_name!r}" if resource_name else ""
         warn_cleanup_failed(f"instrument '{role}'{where}", exc)

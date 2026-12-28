@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
@@ -343,6 +343,17 @@ class SwitchGuard:
     def __repr__(self) -> str:
         return f"SwitchGuard({self._switch!r})"
 
+    def _rewrapped(self, wrap: Callable[[Any], Any]) -> SwitchGuard:
+        """This guard around ``wrap(its switch)``."""
+        return SwitchGuard(
+            wrap(self._switch),
+            self._resource_name,
+            self._role,
+            station_definition=self._station_definition,
+            session_id=self._session_id,
+            lock_timeout=self._lock_timeout,
+        )
+
     def close_channels(self, channels: list[str]) -> None:
         self._switch.close_channels(channels)
 
@@ -388,6 +399,9 @@ class TurnSwitchGuard:
 
     def __repr__(self) -> str:
         return f"TurnSwitchGuard({self._stand_in!r})"
+
+    def _rewrapped(self, wrap: Callable[[Any], Any]) -> TurnSwitchGuard:
+        return TurnSwitchGuard(wrap(self._stand_in), self._turns)
 
     def open_all(self) -> None:
         """Open every channel of this site's stand-in, unless another site owns one."""

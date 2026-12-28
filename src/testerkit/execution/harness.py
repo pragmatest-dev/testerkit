@@ -73,6 +73,7 @@ from testerkit.execution.verify import (
     stated_reason,
 )
 from testerkit.instruments.locks import ResourceInUse
+from testerkit.instruments.proxy import testerkit_calls
 from testerkit.models.test_config import (
     Limit,
     MeasurementLimitConfig,
@@ -1869,12 +1870,13 @@ class TestHarness:
         This ensures that mocks behave normally when no explicit
         mock values are configured for a vector.
         """
-        for inst in self._instruments.values():
-            try:
-                if hasattr(inst, "reset_mock_state"):
-                    inst.reset_mock_state()
-            except ResourceInUse:
-                pass  # a served instrument another site holds is not this run's to reset
+        with testerkit_calls():
+            for inst in self._instruments.values():
+                try:
+                    if hasattr(inst, "reset_mock_state"):
+                        inst.reset_mock_state()
+                except ResourceInUse:
+                    pass  # a served instrument another site holds is not this run's to reset
 
     def _configure_mocks(self, mock_config: dict[str, Any]) -> None:
         """Configure mock instruments with values from config.
@@ -1899,11 +1901,12 @@ class TestHarness:
             inst_name, measurement = key.split(".", 1)
             if inst_name in self._instruments:
                 inst = self._instruments[inst_name]
-                if hasattr(inst, "set_mock_value"):
-                    # Wrap callables to inject context
-                    if callable(value):
-                        value = self._wrap_mock_callable(value)
-                    inst.set_mock_value(measurement, value)
+                with testerkit_calls():
+                    if hasattr(inst, "set_mock_value"):
+                        # Wrap callables to inject context
+                        if callable(value):
+                            value = self._wrap_mock_callable(value)
+                        inst.set_mock_value(measurement, value)
 
     def _wrap_mock_callable(self, fn: Callable) -> Callable:
         """Wrap a mock callable to inject the current context.

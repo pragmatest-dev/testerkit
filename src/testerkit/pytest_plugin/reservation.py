@@ -38,6 +38,7 @@ from testerkit.pytest_plugin.pytest_internals import (
 )
 from testerkit.pytest_plugin.run_instruments import (
     WIRING_FIXTURES,
+    bare_connections,
     fixturenames,
     item_connections,
     item_roles,
@@ -178,7 +179,8 @@ def _connection_take(
 def item_take(item: pytest.Item) -> Take:
     """What *item* takes, through its whole fixture closure.
 
-    * a role argument: that instrument, and a switch role is the whole switch;
+    * a role argument: that instrument, and a switch role is the whole switch; an instrument
+      with only one connection also takes the channels of its route;
     * ``testerkit_connections``: the instruments and switch channels of the connections it names;
     * ``pins``, ``routes``, ``fixture_manager``: those of all the site's connections, and
       never the rest of the switch.
@@ -206,6 +208,7 @@ def class_fixture_take(item: pytest.Item) -> Take:
             more_roles, more_channels = _connection_take(wiring.connections.values())
             roles |= more_roles
             channels |= more_channels
+    channels |= _connection_take(bare_connections(roles, wiring.connections).values())[1]
     switches = roles & wiring.switch_roles
     return Take(frozenset(roles - switches), frozenset(switches), frozenset(channels))
 

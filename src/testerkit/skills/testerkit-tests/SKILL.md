@@ -209,6 +209,10 @@ instruments that agree with each other do not rule the bench out. So:
 
 ## Best-practice defaults
 - **Right-size:** smallest artifact for the request; no station/part YAML for a one-off.
+- **Switches:** name the pin (`pins["VOUT"].instrument`, or `dmm` in a loop over the
+  connections) and TesterKit switches. Never drive the switch yourself; `routes` only
+  where the moment of switching matters. A value of another instrument saved in the
+  loop names its own `connection=`.
 - **Verb by the Measurement test;** `measure`→`verify` is a one-word upgrade.
 - **Guardband off the spec;** never hardcode a band that should track the datasheet.
 - **Outer sweeps** by default.

@@ -6,6 +6,7 @@ import dis
 import os
 import sys
 from collections.abc import Callable, Collection, Generator, Iterator, Mapping
+from contextlib import contextmanager
 from types import FrameType
 from typing import Any
 from uuid import UUID, uuid4
@@ -56,6 +57,7 @@ from testerkit.execution.verify import (
 )
 from testerkit.fixtures.manager import FixtureManager, PinAccessor
 from testerkit.instruments.pool import InstrumentPool, served_roles
+from testerkit.instruments.proxy import set_router
 from testerkit.instruments.route_manager import RouteManager
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.part import PartDefinition
@@ -67,8 +69,8 @@ from testerkit.prompts import NO_AUTO_ANSWER, PromptUnavailableError, record_ans
 from testerkit.prompts import ask as ask_prompt
 from testerkit.prompts.core import resolve_auto_answer
 from testerkit.pytest_plugin.autouse import (
+    _follow_routes,  # noqa: F401
     _reseat_current_run_scope,  # noqa: F401
-    _route_cleanup,  # noqa: F401
     _testerkit_apply_mocks,  # noqa: F401
     _testerkit_push_limits,  # noqa: F401
     _testerkit_push_params,  # noqa: F401
@@ -78,6 +80,7 @@ from testerkit.pytest_plugin.autouse import (
 from testerkit.pytest_plugin.helpers import (
     PROJECT_KEY,
     RAN_KEY,
+    ROUTE_MANAGER_KEY,
     RUN_POOL_KEY,
     RUN_RECORDS_KEY,
     SESSION_ID_KEY,
@@ -131,6 +134,7 @@ from testerkit.pytest_plugin.hooks import (
     pytest_configure_node,
     pytest_enter_pdb,
     pytest_exception_interact,
+    pytest_fixture_setup,
     pytest_generate_tests,
     pytest_hide_replaced_parametrize,
     pytest_internalerror,
@@ -198,6 +202,7 @@ __all__ = [
     "pytest_runtest_makereport",
     "pytest_runtest_makereport_retry",
     "pytest_runtest_protocol",
+    "pytest_fixture_setup",
     "pytest_runtest_setup",
     "pytest_runtest_teardown",
     "pytest_runtestloop",
@@ -799,6 +804,7 @@ def _route_manager(
     request,
     _testerkit_fixture_config,
     _run_scope,
+    _run_instruments,
 ) -> Generator[RouteManager | None, None, None]:
     """Session-scoped route manager for switched signal routing.
 
@@ -809,7 +815,8 @@ def _route_manager(
     fixture_config = _testerkit_fixture_config
     pool = get_instrument_pool()
     if not fixture_config or pool is None:
-        yield None
+        with _switching_by(request, None):
+            yield None
         return
 
     # The pool's own session: the channels a test reserved and the routes that close them must
@@ -842,39 +849,52 @@ def _route_manager(
     )
 
     if not rm.has_routes:
-        yield None
+        with _switching_by(request, None):
+            yield None
         return
 
-    yield rm
-    rm.deactivate_all()
+    with _switching_by(request, rm):
+        try:
+            yield rm
+        finally:
+            rm.deactivate_all()
 
 
-@pytest.fixture
-def routes(request) -> Generator[RouteManager | None, None, None]:
-    """Per-test route manager for explicit switch routing.
-
-    Use with the context-manager pattern for direct instrument access::
-
-        def test_vout(dmm, routes):
-            with routes.for_pin("VOUT"):
-                v = dmm.measure_voltage()
-            assert 3.2 < v < 3.4
-
-    Yields None if no routes are configured (tests without switching
-    can still request this fixture without error).
-    """
-    rm = _safe_get_session_fixture(request, "_route_manager")
-    yield rm
-    if rm is not None:
-        rm.deactivate_all()
+@contextmanager
+def _switching_by(request: pytest.FixtureRequest, router: RouteManager | None) -> Iterator[None]:
+    """*router* closes the route for each instrument call, until the session's end."""
+    if router is not None:
+        request.config.stash[ROUTE_MANAGER_KEY] = router
+    previous = set_router(router)  # also ``None``: a run inside another one switches its own
+    try:
+        yield
+    finally:
+        set_router(previous)
 
 
 @pytest.fixture(scope="session")
-def pins(request, _testerkit_fixture_config, _route_manager) -> PinAccessor:
+def routes(request) -> RouteManager | None:
+    """Close switch routes by hand.
+
+    A call to an instrument closes its route by itself. Take ``routes`` where the moment a
+    route closes or opens matters::
+
+        def test_vout(dmm, routes):
+            with routes.for_pin("VOUT"):
+                v = dmm.measure_dc_voltage()
+
+    Returns None if no routes are configured (tests without switching
+    can still request this fixture without error).
+    """
+    return _safe_get_session_fixture(request, "_route_manager")
+
+
+@pytest.fixture(scope="session")
+def pins(request, _testerkit_fixture_config) -> PinAccessor:
     """The connections of UUT pins.
 
     ``pins["VOUT"]`` is the connection at that pin, with its ``instrument`` and
-    ``instrument_channel``. A switch route closes at the instrument's first use.
+    ``instrument_channel``. A call to the instrument closes the switch route.
 
         def test_output(pins, verify):
             vout = pins["VOUT"]
@@ -887,12 +907,11 @@ def pins(request, _testerkit_fixture_config, _route_manager) -> PinAccessor:
     roles = RunRoles(request.config)
     _require_fixture_and_instruments(_testerkit_fixture_config, roles, "pins")
 
-    manager = FixtureManager(_testerkit_fixture_config, roles, route_manager=_route_manager)
-    return PinAccessor(manager)
+    return PinAccessor(FixtureManager(_testerkit_fixture_config, roles))
 
 
 @pytest.fixture(scope="session")
-def fixture_manager(request, _testerkit_fixture_config, _route_manager) -> FixtureManager:
+def fixture_manager(request, _testerkit_fixture_config) -> FixtureManager:
     """Fixture manager for advanced pin/net routing.
 
     Provides direct access to the FixtureManager for tests that need
@@ -907,7 +926,7 @@ def fixture_manager(request, _testerkit_fixture_config, _route_manager) -> Fixtu
     """
     roles = RunRoles(request.config)
     _require_fixture_and_instruments(_testerkit_fixture_config, roles, "fixture_manager")
-    return FixtureManager(_testerkit_fixture_config, roles, route_manager=_route_manager)
+    return FixtureManager(_testerkit_fixture_config, roles)
 
 
 # Late import — Vector is used by the ``vectors`` fixture below.

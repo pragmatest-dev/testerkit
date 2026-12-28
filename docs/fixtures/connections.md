@@ -73,7 +73,7 @@ ConfigWarning: TP_VOUT is wired to channel 2 of dmm, but measure_dc_voltage used
 
 To read another pin on purpose inside a loop, take the reading from that connection's `instrument`, such as `vin.instrument`, which gives no warning. It warns only when it is sure. It says nothing for a channel written in another form, such as `"(@2)"` or `"1,2"`. It sees a channel only for a driver method with an argument named `channel`. It can't see it for a [mock](../stations/mocks.md), a driver whose argument has another name, or a driver with a property for each channel.
 
-A switch [route](routes.md) of the connection closes when you first use its `instrument`.
+A call to the instrument closes the switch [route](routes.md) of the connection.
 
 ## Derived connections
 

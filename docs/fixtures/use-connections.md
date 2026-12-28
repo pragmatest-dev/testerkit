@@ -66,7 +66,7 @@ Run it with `pytest --sequence output`. The example's `testerkit.yaml` names the
 
 The measurement now has `uut_pin` `TP_VOUT`, `fixture_connection` `vout_measure`, `instrument_role` `dmm` and `instrument_channel` `1`. `testerkit show <run id> -f json` writes a file that contains them.
 
-`connection.instrument` is the multimeter wired there. **Pass it `connection.instrument_channel`.** TesterKit never fills the channel in, and a call without it can measure at another pin than the one that is saved. TesterKit [warns when it can see that](connections.md#connection-lookup). A [route](routes.md) through a switch closes when `connection.instrument` is first used.
+`connection.instrument` is the multimeter wired there. **Pass it `connection.instrument_channel`.** TesterKit never fills the channel in, and a call without it can measure at another pin than the one that is saved. TesterKit [warns when it can see that](connections.md#connection-lookup). A [route](routes.md) through a switch closes at each call to the instrument, with nothing to add to the test.
 
 A step that lists characteristics or connections is expected to use them. The first version of the test, run in this step, passes with a warning (the path is shortened):
 

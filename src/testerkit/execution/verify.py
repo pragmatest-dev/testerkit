@@ -33,6 +33,7 @@ import pytest
 from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure, did_you_mean
 from testerkit.data.models import Measurement, Outcome
 from testerkit.execution._state import (
+    get_active_connection,
     get_active_limits,
     get_file_limits,
     get_removed_limits,
@@ -45,6 +46,7 @@ from testerkit.execution.phase_policy import run_requirement
 from testerkit.execution.sidecar import unjudging_band_note
 from testerkit.execution.step_timeout import StepTimeout
 from testerkit.instruments.lifecycle import IdentityMismatch
+from testerkit.instruments.proxy import current_router
 from testerkit.models.bounds import describe_bound
 from testerkit.models.names_and_units import project_names_and_units, resolve_unit
 from testerkit.models.test_config import Limit, coerce_limit
@@ -343,6 +345,23 @@ def _at_connection(
     return reading_at(connection.definition, characteristic)
 
 
+def _unconnected_reading(name: str) -> ConfigError | None:
+    """The error for a value saved for a connection whose pin the instrument never reached:
+    the connection has a route, and no call of this test used it while the route was closed."""
+    router = current_router()
+    connection = get_active_connection()
+    if router is None or connection is None or not router.never_connected(connection):
+        return None
+    place = f"pin {connection.uut_pin}" if connection.uut_pin else connection.name
+    role = connection.instrument_role
+    return ConfigError(
+        problem=f"`{name}` was saved for {place}, but `{role}` was not connected to "
+        f"{connection.uut_pin or connection.name}.",
+        fix=f"take the reading with `{role}` in the loop. If another instrument measured it, "
+        'name its connection: `connection=connections["<name>"]`',
+    )
+
+
 def _perform_verify(
     name: str,
     value: float | int | None,
@@ -460,6 +479,9 @@ def _perform_verify(
         limit_obj = None
 
     with char_ctx, _at_connection("verify", name, connection, characteristic):
+        unconnected = _unconnected_reading(name)
+        if unconnected is not None:  # recorded, then raised
+            run_scope.measure(name, value, unit=reading_unit, refused=unconnected)
         effective_limit = None
         removed = limit_obj is None and name in get_removed_limits()
         if not removed:
@@ -601,7 +623,9 @@ def _perform_measure(
         else nullcontext()
     )
     with char_ctx, _at_connection("measure", name, connection, characteristic):
-        return run_scope.measure(name, value, limit=limit_obj, unit=unit)
+        return run_scope.measure(
+            name, value, limit=limit_obj, unit=unit, refused=_unconnected_reading(name)
+        )
 
 
 def build_measure_callable() -> MeasureFn:

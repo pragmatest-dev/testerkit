@@ -39,9 +39,8 @@ class FixtureManager:
     - Instrument instances (physical: DMM, PSU)
     - Instrument channels (for multi-channel instruments)
 
-    When a ``route_manager`` is provided and a connection has a
-    ``route``, the returned instrument is wrapped in a ``RoutedProxy``
-    that lazy-activates the switch route on first use.
+    A connection with a switch ``route`` needs nothing more here: in a run, each call to
+    its instrument closes the route first.
 
     Example:
         # Load from configs
@@ -58,18 +57,15 @@ class FixtureManager:
         self,
         fixture_config: FixtureDefinition,
         instruments: Mapping[str, Instrument],
-        route_manager: Any = None,
     ):
         """Initialize fixture manager.
 
         Args:
             fixture_config: Fixture configuration with connection definitions
             instruments: Dictionary mapping instrument names to instances
-            route_manager: Optional RouteManager for switched routing
         """
         self.fixture_config = fixture_config
         self.instruments = instruments
-        self._route_manager = route_manager
 
         # Build reverse lookup: uut_pin -> connection_name
         self._pin_to_connection: dict[str, list[str]] = {}
@@ -147,14 +143,11 @@ class FixtureManager:
     def get_instrument_for_connection(self, connection_name: str) -> Instrument:
         """Get instrument instance for a fixture connection.
 
-        If the connection has a switch route and a route_manager is available,
-        returns a RoutedProxy that lazy-activates the route on first use.
-
         Args:
             connection_name: Fixture connection name (e.g., "vout_measure")
 
         Returns:
-            Instrument instance (or RoutedProxy wrapping it)
+            Instrument instance
 
         Raises:
             KeyError: If connection or instrument not found (unless shared)
@@ -169,14 +162,11 @@ class FixtureManager:
     def get_instrument_for_pin(self, pin_name: str) -> Instrument:
         """Get instrument instance for a UUT pin.
 
-        If the connection has a switch route and a route_manager is available,
-        returns a RoutedProxy that lazy-activates the route on first use.
-
         Args:
             pin_name: UUT pin name (e.g., "VOUT")
 
         Returns:
-            Instrument instance (or RoutedProxy wrapping it)
+            Instrument instance
 
         Raises:
             KeyError: If pin or instrument not found (unless shared)
@@ -225,75 +215,29 @@ class FixtureManager:
         """
         return list(self.fixture_config.connections.keys())
 
-    def route(self, instrument: str) -> FixtureConnection | None:
-        """Resolve the active ``FixtureConnection`` for a driver fixture.
-
-        Reads ``_active_connection_var`` (pushed by ``ctx.connections``
-        iteration). When a connection is active, confirms it routes to
-        ``instrument`` and activates the connection's switch route (if
-        any) before returning. When no connection is active (e.g.,
-        tests without spec/connections markers or tests that bypass
-        ``ctx.connections``), returns ``None`` and the driver fixture
-        falls back to whatever default wiring it chooses.
-
-        Args:
-            instrument: Name of the driver instrument requesting routing
-                (e.g., ``"dmm"``, ``"psu"``).
-
-        Returns:
-            Active ``FixtureConnection`` routed to ``instrument``, or
-            ``None`` if no connection is active.
-
-        Raises:
-            RuntimeError: If an active connection targets a different
-                instrument than the one requesting routing — a test
-                authoring error that would otherwise silently mis-route.
-        """
-        from testerkit.execution._state import get_active_connection
-
-        connection = get_active_connection()
-        if connection is None:
-            return None
-        if connection.instrument_role != instrument:
-            raise RuntimeError(
-                f"Active fixture connection {connection.name!r} routes to instrument "
-                f"{connection.instrument_role!r}, not {instrument!r}. Check the test's "
-                f"testerkit_connections marker declares the correct instrument for this driver."
-            )
-        if connection.route is not None and self._route_manager is not None:
-            self._route_manager.activate(connection.name)
-        return connection
-
     def _resolve_instrument(
         self, connection_name: str, connection: FixtureConnection
     ) -> Instrument:
-        """Resolve a fixture connection to its instrument, wrapping if routed."""
+        """Resolve a fixture connection to its instrument."""
         return self.instrument_of(connection)
 
     def instrument_of(self, connection: FixtureConnection) -> Instrument:
         """The instrument of *connection* (see :func:`connection_instrument`)."""
-        return connection_instrument(connection, self.instruments, self._route_manager)
+        return connection_instrument(connection, self.instruments)
 
 
-def connection_instrument(
-    connection: FixtureConnection, instruments: Mapping[str, Any], route_manager: Any = None
-) -> Any:
+def connection_instrument(connection: FixtureConnection, instruments: Mapping[str, Any]) -> Any:
     """The instrument *connection* leads to, as a test gets it.
 
-    It knows the wired channel, to warn when a driver call uses another, and a connection with
-    a switch route is wrapped so that the route closes at the first use.
+    It knows its connection: its calls are recorded there, close that route first, and a
+    driver call that uses another channel than the wired one warns.
     """
     if connection.instrument_role not in instruments:
         raise KeyError(
             f"Instrument '{connection.instrument_role}' for connection "
             f"'{connection.name}' not found"
         )
-    inst = wired(instruments[connection.instrument_role], connection)
-    if connection.route is not None and route_manager is not None:
-        from testerkit.instruments.routed_proxy import RoutedProxy
-
-        return RoutedProxy(inst, connection.name, route_manager)
-    return inst
+    return wired(instruments[connection.instrument_role], connection)
 
 
 class PinAccessor:

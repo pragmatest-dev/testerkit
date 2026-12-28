@@ -86,6 +86,7 @@ from testerkit.store import (
 if TYPE_CHECKING:
     from testerkit.execution.session_scope import SessionScope
     from testerkit.instruments.pool import InstrumentPool
+    from testerkit.instruments.route_manager import RouteManager
     from testerkit.models.instrument import InstrumentRecord
 
 # A sequence step's vector values: the sequence loop's row for this pass, and the step's
@@ -359,6 +360,8 @@ SESSION_ID_KEY: pytest.StashKey[UUID] = pytest.StashKey()
 RUN_POOL_KEY: pytest.StashKey[InstrumentPool] = pytest.StashKey()
 RUN_RECORDS_KEY: pytest.StashKey[dict[str, InstrumentRecord]] = pytest.StashKey()
 RUN_SESSION_KEY: pytest.StashKey[pytest.Session] = pytest.StashKey()
+# The run's route manager, when the fixture has routes.
+ROUTE_MANAGER_KEY: pytest.StashKey[RouteManager] = pytest.StashKey()
 
 # A sequence step's ``roles:`` (test role name -> station role) and the station roles it
 # hands to the test as arguments (set on each item at collection).

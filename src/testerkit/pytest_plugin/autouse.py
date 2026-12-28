@@ -289,21 +289,11 @@ def _testerkit_reservation_failed(request: pytest.FixtureRequest, _run_scope: Ru
         raise failure
 
 
-@pytest.fixture(autouse=True)
-def _route_cleanup(request: pytest.FixtureRequest) -> Iterator[None]:
-    """Per-test cleanup for lazy-activated routes (pins[] pattern).
-
-    Ensures all routes activated via RoutedProxy during a test are
-    deactivated before the next test runs.
-    """
-    # Resolve the session route manager BEFORE the yield: requesting a
-    # fixture during teardown is deprecated (PytestRemovedIn10Warning).
-    # ``_route_manager`` is session-scoped, so this is a one-time create
-    # and teardown reuses the same reference.
-    rm = safe_get_session_fixture(request, "_route_manager")
-    yield
-    if rm is not None:
-        rm.deactivate_all()
+@pytest.fixture(scope="session", autouse=True)
+def _follow_routes(request: pytest.FixtureRequest) -> None:
+    """Build the run's route manager before any fixture can use an instrument, so that
+    every call closes its route, also one through a bare ``dmm``."""
+    safe_get_session_fixture(request, "_route_manager")
 
 
 @pytest.fixture(autouse=True)
@@ -468,7 +458,7 @@ def _testerkit_resolve_connections(
         from testerkit.pytest_plugin.hooks import reserve_looked_up  # cycle
 
         reserve_looked_up(request.node, connection, route_manager)
-        return connection_instrument(connection, roles, route_manager)
+        return connection_instrument(connection, roles)
 
     ctx: Context = request.getfixturevalue("_testerkit_context")
     iterator = ConnectionIterator(
@@ -577,6 +567,6 @@ __all__ = [
     "_testerkit_push_params",
     "_testerkit_resolve_connections",
     "_reseat_current_run_scope",
-    "_route_cleanup",
+    "_follow_routes",
     "_testerkit_reservation_failed",
 ]

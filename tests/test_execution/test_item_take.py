@@ -66,7 +66,10 @@ def _item(*closure: str, connections: list[str] | None = None, cls: type | None 
 
 
 def test_a_role_argument_is_that_instrument() -> None:
-    assert item_take(_item("dmm", "tmp_path")) == Take(roles=frozenset({"dmm"}))
+    # the dmm has one connection, so a call to it closes that route: its channels are taken too
+    assert item_take(_item("dmm", "tmp_path")) == Take(
+        roles=frozenset({"dmm"}), channels=frozenset({("mux", "1"), ("mux", "2")})
+    )
 
 
 def test_a_switch_role_argument_is_the_whole_switch() -> None:
