@@ -91,7 +91,7 @@ In one common loop, the current would also be checked at the output pin. TesterK
 
 ```text
 ConfigError: i_idle: characteristic 'idle_current' is on pin TP_VIN, but connection 'vout_measure', on TP_VOUT, is the active one
-  Fix: loop over `context.connections.for_characteristic('idle_current')`, or keep the limits of other characteristics off this step. A loop left by `break` keeps its connection active: take the check inside its own loop
+  Fix: loop over `context.connections.for_characteristic('idle_current')`, or keep the limits of other characteristics off this step.
 ```
 
 ## Lookup by pin or name

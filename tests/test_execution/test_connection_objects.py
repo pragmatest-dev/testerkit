@@ -163,11 +163,9 @@ TESTS = """
 
 
     @pytest.mark.testerkit_connections(["vout"])
-    def test_a_list_for_more_than_one_loop(connections, verify):
-        wired = list(connections)
-        assert list(connections) == []  # a second loop visits nothing
+    def test_more_than_one_loop(connections, verify):
         for _ in range(2):
-            for vout in wired:
+            for vout in connections:
                 reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
                 row = verify(f"v_listed_{_}", reading, limit=LIMIT, connection=vout)
                 assert saved(row) == ("VOUT", "vout", "dmm", "2")

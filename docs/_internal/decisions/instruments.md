@@ -106,8 +106,7 @@ one of a characteristic's eight pins with the instrument itself gets no message.
 
 **Y314 – Every loop over the connections visits every connection,** also the second one in a test, and a
 loop over one saved selection. *Why:* the second loop ran zero times, so its checks were skipped and the
-test passed. A loop that works as any list in Python needs no rule to learn. *Completes Y233. Not built
-yet: #176.*
+test passed. A loop that works as any list in Python needs no rule to learn. *Completes Y233.*
 
 **Y313 – In matching, one meter may serve several readings, and the result says how it gets to them.**
 With a switch in the station the result names it. Without one it says that someone has to move the probe

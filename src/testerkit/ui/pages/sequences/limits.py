@@ -664,7 +664,8 @@ def _numbers(limit: Limit, unit: str) -> dict[str, str]:
     if limit.low is None and limit.high is None:
         if limit.nominal is None:
             return {}
-        said = " ".join(x for x in (f"= {limit.nominal}", unit) if x)
+        sign = "≠" if limit.comparator == Comparator.NE else "="
+        said = " ".join(x for x in (f"{sign} {limit.nominal}", unit) if x)
         return {"text": said, "unit": unit}
     return {"low": _num(limit.low), "high": _num(limit.high), "unit": unit}
 

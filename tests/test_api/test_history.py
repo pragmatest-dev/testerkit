@@ -297,3 +297,26 @@ def test_stored_runs_give_the_same_object_over_mcp_and_http(dry_run: str) -> Non
         ("load_current=0.05", 60.0)
     ]
     assert failed[1]["text"].startswith("dropout_voltage at load_current=0.15: LP-030 read")
+
+
+def test_readings_and_limits_are_in_the_unit_of_the_reading_asked_about() -> None:
+    """Readings in V and mV were once compared as one unit (#328)."""
+    readings = _readings(
+        ("S1", _A, 3.3), ("S2", _A, 3.31), ("S3", _A, 3310), ("S5", _A, 2.0), ("S4", _A, 3.6),
+        low=3.2,
+        high=3.4,
+    )  # fmt: skip
+    for reading, unit in zip(readings, ["V", "V", "mV", "A", "V"], strict=True):
+        reading.row.measurement_unit = unit
+    readings[2].row.limit_low, readings[2].row.limit_high = 3200, 3400
+    readings[2].row.measurement_outcome = "passed"
+
+    found = _history(readings)
+
+    assert found.summary == (
+        "3 other units measured at these conditions and read 3.3 to 3.31 V; 0 failed. "
+        "Left out 1 reading in a unit that does not convert to V: S5 (2 A)."
+    )
+    assert "3310" not in found.table and "S5" not in found.table
+    assert "limit_low" in found.never_changed and "limit_high" in found.never_changed
+    assert [p.variable for p in found.patterns if p.variable.startswith("limit")] == []
