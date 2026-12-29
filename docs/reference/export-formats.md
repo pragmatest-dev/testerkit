@@ -115,8 +115,7 @@ Any other value doesn't count, such as a driver or another object, a date, a fil
 
 Other inputs don't count, also not the vectors of a [test harness](../integrations/test-harness.md) that a test runs itself. Readings that differ only in these share one number. The export doesn't warn about that.
 
-A reading that the test itself takes has the same number in every file, as long as these four stay the same. One case breaks this: a test that sets a value with `context.configure` under the name of a sweep around it, and then runs its own `vectors` loop, can give the loop's readings the number of the value that it set. A reading taken in a pytest fixture, before or after the test, is saved in a step of its own and has no stable number yet.
-
+A reading that the test itself takes has the same number in every file, as long as these four stay the same. One case breaks this: a test that sets a value with `context.configure` under the name of a sweep around it, and then runs its own `vectors` loop, can give the loop's readings the number of the value that it set.
 A list or dictionary that a test changes while it runs can give another number, because the reading holds the changed value.
 
 Attempt, test site, instrument, channel, position, test file, unit, limits, code, date, run and station don't count. **Renaming a step, a reading or a swept input gives a new number,** and so does another value of the sweep or another pin. The numbers have no order.
@@ -168,7 +167,7 @@ Some values differ from the saved run:
 - **Step with several vectors, or in a swept class:** JSON, HDF5 and TDMS have it once, with the most severe outcome of its vectors and passes.
 - **Retried step in JSON:** it is there once, with the outcome of its last attempt and the readings of all attempts.
 - **Vectors in HDF5 and MDF4:** every vector is kept. In a swept class, the vectors count on through its passes: two passes of two vectors are 0 to 3, and a test without its own sweep has one vector for each pass.
-- **Repeated reading in HDF5 and MDF4,** such as that of a retried test or of a fixture that records after each test of a class: only the last one in its vector is kept, and `testerkit export` says so. CSV, JSON, STDF and TDMS hold them all. A reading that only an earlier attempt took is kept. A condition or output has its value from the last attempt that set it.
+- **Repeated reading in HDF5 and MDF4,** such as that of a retried test: only the last one in its vector is kept, and `testerkit export` says so. CSV, JSON, STDF and TDMS hold them all. A reading that only an earlier attempt took is kept. A condition or output has its value from the last attempt that set it.
 - **Output of a step without conditions:** it is missing from every export.
 - **Report of a run without measurements:** the revision, the lot, the part's name, the location, the test fixture, the operator, the project, the part's revision and the git fields are empty.
 

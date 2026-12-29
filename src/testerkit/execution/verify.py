@@ -39,6 +39,7 @@ from testerkit.execution._state import (
     reading_at,
 )
 from testerkit.execution.connections import Connection
+from testerkit.execution.fixture_phase import refuse_in_fixture
 from testerkit.execution.limits import check_limit_can_judge, limit_in_unit
 from testerkit.execution.phase_policy import run_requirement
 from testerkit.execution.sidecar import unjudging_band_note
@@ -385,6 +386,7 @@ def _perform_verify(
     """
     # A missed limit or an empty reading is the test's result: hide this frame from pytest.
     __tracebackhide__ = True
+    refuse_in_fixture(name, namespace)
     # Item 16: namespace= prefix sugar. The effective name (used for
     # limit lookup, measurement_name on the row, and the outputs IO entry
     # key) is "{namespace}.{name}". Pure opt-in.
@@ -571,6 +573,8 @@ def _perform_measure(
     the row (so analysis sees the active band) but never evaluated —
     use :func:`_perform_verify` to judge.
     """
+    __tracebackhide__ = True
+    refuse_in_fixture(name, namespace)
     # namespace= prefix sugar — same rule as verify / observe.
     if namespace:
         name = f"{namespace}.{name}"

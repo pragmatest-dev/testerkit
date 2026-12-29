@@ -41,6 +41,7 @@ from testerkit.execution._state import (
 )
 from testerkit.execution.accessors import InstrumentAccessor
 from testerkit.execution.connections import ConnectionIterator
+from testerkit.execution.fixture_phase import refuse_in_fixture
 from testerkit.execution.harness import Context, _ScopedContext, attempt_broke
 from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
@@ -1409,6 +1410,8 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
                 )
             entry = merged[key]
         name = key or next(iter(merged))
+        if entry.prompt_type == "number" and entry.limit is not None:
+            refuse_in_fixture(name)  # its answer is a reading: refused before anyone is asked
         auto_answer = NO_AUTO_ANSWER
         answer = unanswerable = not_asked = None
         try:

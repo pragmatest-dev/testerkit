@@ -54,6 +54,7 @@ from testerkit.execution._state import (
     set_current_run_scope,
 )
 from testerkit.execution.connections import Connection
+from testerkit.execution.fixture_phase import refuse_in_fixture
 from testerkit.execution.limits import check_limit_can_judge, limit_in_unit, refused_by_model
 from testerkit.execution.run_scope import _auto_traceability, _resolve_measurement_limit
 from testerkit.execution.sidecar import (
@@ -1709,6 +1710,8 @@ class TestHarness:
         Returns:
             Measurement object with outcome set.
         """
+        __tracebackhide__ = True
+        refuse_in_fixture(name)
         # Ensure value is float
         if value is not None and not isinstance(value, float):
             value = float(value)

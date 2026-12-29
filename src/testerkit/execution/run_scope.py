@@ -60,6 +60,7 @@ from testerkit.execution._state import (
     reset_current_step,
     reset_current_vector,
 )
+from testerkit.execution.fixture_phase import refuse_in_fixture
 from testerkit.execution.limits import limit_in_unit
 from testerkit.execution.sidecar import check_one_unit as check_one_unit_of
 from testerkit.execution.sidecar import (
@@ -1424,6 +1425,8 @@ class RunScope:
         Raises:
             ConfigError: the limit cannot be resolved; the row is recorded first.
         """
+        __tracebackhide__ = True
+        refuse_in_fixture(name)
         # Accept dict literals at the call site (shared with ``verify``).
         limit_obj = coerce_limit(limit)
         if unit is None and limit_obj is not None:

@@ -40,7 +40,6 @@ Every format holds the measurements with their units and limits. They differ in 
 Check these cases before you pass a file on:
 
 - **A run with a [retry](../tests/retries.md):** CSV lists the readings of every attempt, with the attempt in the column `retry`. [STDF](../reference/export-formats.md#stdf) has them all too, and the result of the unit is that of the run. HDF5 and MDF4 keep only the last of a repeated reading. A reading that only an earlier attempt took is kept.
-- **A fixture that records after each test of a class,** under one name: HDF5 and MDF4 keep only the last reading.
 
 When HDF5 or MDF4 leaves readings out, the command says so for each name:
 

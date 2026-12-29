@@ -70,6 +70,25 @@ Measurements:
 
 `measure` compares nothing, even with a limit from the call or a sequence. The measurement is saved as done, whatever the value, and so is a test that judges nothing else. The limit is saved with it for reference, and `testerkit show` marks it `(not judged)`.
 
+## In a fixture
+
+A [pytest fixture](https://docs.pytest.org/en/stable/explanation/fixtures.html) isn't a test, so it can't take a measurement. `measure` or `verify` while a fixture is set up or torn down is an error, nothing is saved for it, and the test is errored. That covers every scope, and `setup_method` and `setUpClass`, which pytest runs as fixtures. Take the reading in the test:
+
+```python
+@pytest.fixture
+def powered(psu):
+    psu.set_voltage(5.0)
+    psu.enable_output()
+    yield
+    psu.disable_output()
+
+
+def test_idle_current(powered, psu, verify) -> None:
+    verify("i_idle", psu.measure_current(), limit={"high": 0.05, "unit": "A"})
+```
+
+A fixture can also hand the test a function that measures, for the test to call.
+
 ## Saved fields
 
 A measurement has these fields:

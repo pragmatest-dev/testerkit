@@ -97,6 +97,7 @@ from testerkit.execution.agent_launch import (
 )
 from testerkit.execution.audit import audit_traceability
 from testerkit.execution.dead_output import stdout_was_terminal
+from testerkit.execution.fixture_phase import in_fixtures
 from testerkit.execution.identity import (
     ReportedIdentity,
     check_reported_part,
@@ -2739,7 +2740,7 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     The warnings are captured here: inside pytest's own wrapper, which puts the original
     ``showwarning`` back, and around all that this one does.
     """
-    with saved_warnings.capturing(saved_warnings.run_warnings_of(session.config)):
+    with saved_warnings.capturing(saved_warnings.run_warnings_of(session.config)), in_fixtures():
         return (yield from _finish_session(session, exitstatus))
 
 
@@ -3153,7 +3154,8 @@ def pytest_runtest_setup(item):
 
     set_current_code_identity(_extract_code_identity(item))
 
-    return (yield)
+    with in_fixtures():
+        return (yield)
 
 
 class _ReserveBeforeFixtures:
@@ -3188,7 +3190,8 @@ def pytest_runtest_teardown(item, nextitem):
         # their teardown must survive the plugin's restore of the failed attempt's.
         merge_suspended_finalizers(item.session)
     try:
-        return (yield)
+        with in_fixtures():
+            return (yield)
     except BaseException as exc:
         note_break(item, type(exc))
         raise
@@ -6035,8 +6038,11 @@ def _test_uses_role(
 
 @pytest.hookimpl(wrapper=True)
 def pytest_fixture_setup(fixturedef: Any) -> Any:
-    """A time limit leaves a block of pytest's ``subtests`` too (see :func:`through_subtest`)."""
-    value = yield
+    """No readings while a fixture is set up, also one first asked for in the test body
+    (``request.getfixturevalue``). A time limit leaves a block of pytest's ``subtests`` too
+    (see :func:`through_subtest`)."""
+    with in_fixtures():
+        value = yield
     if fixturedef.argname == "subtests" and isinstance(value, getattr(pytest, "Subtests", ())):
         block = value.test
         value.test = lambda *args, **params: through_subtest(block(*args, **params))

@@ -55,6 +55,7 @@ from typing import Any
 
 from testerkit.execution._state import get_current_context
 from testerkit.execution.connections import Connection
+from testerkit.execution.fixture_phase import refuse_in_fixture
 
 
 def _active_context() -> Any:
@@ -109,6 +110,8 @@ def verify(
     :meth:`testerkit.execution.harness.Context.verify`. See that method
     for limit-resolution rules and what a ``verify`` with no limit does.
     """
+    __tracebackhide__ = True
+    refuse_in_fixture(name, namespace)  # first: a wide fixture has no context yet
     return _active_context().verify(
         name,
         value,
@@ -138,6 +141,8 @@ def measure(
     (characterization, diagnostics, logged context). Thin top-level
     pass-through to :meth:`testerkit.execution.harness.Context.measure`.
     """
+    __tracebackhide__ = True
+    refuse_in_fixture(name, namespace)  # first: a wide fixture has no context yet
     return _active_context().measure(
         name,
         value,
