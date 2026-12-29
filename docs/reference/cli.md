@@ -441,7 +441,7 @@ See [Runs](../runs/runs.md).
 | `--data-dir` | `text` | Results directory |
 | `--limit` | `integer` | Number of runs to show  *(default: `20`)* |
 | `--since` | `text` | Show runs started at or after this time. |
-| `--until` | `text` | Show runs started at or before this time. |
+| `--until` | `text` | Show runs started at or before this time; a date alone includes that day. |
 | `--utc` | `flag` | Display timestamps in UTC (trailing Z) and interpret bare --since/--until values as UTC. |
 | `--uut-serial-number` | `text` | Only runs of this unit |
 | `--uut-part-number` | `text` | Only runs of this part number |

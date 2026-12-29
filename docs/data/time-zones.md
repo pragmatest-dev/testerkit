@@ -37,7 +37,7 @@ The last columns are left out here. The folders and file names in the [data dire
 
 In Berlin, the same run is listed as `2026-12-26T04:41:19+0100`. Both times are the same moment.
 
-To always get UTC, set the environment variable `TESTERKIT_UTC=1`. A date you give to `--since` or `--until` is read in local time, or in UTC with `--utc`. `--since 2026-12-26` does not find this run on the computer in Denver. With `--utc` it does.
+To always get UTC, set the environment variable `TESTERKIT_UTC=1`. A date you give to `--since` or `--until` is read in local time, or in UTC with `--utc`. A date in `--until` includes that whole day. `--since 2026-12-26` does not find this run on the computer in Denver. With `--utc` it does.
 
 `testerkit runs --json` writes local times with their offset, also with `--utc`. In the operator UI, the names of [sessions](sessions.md) and the times on a channel's charts are in the time zone of your browser. On the first screen a new browser opens, they can be in the time zone of the computer that runs `testerkit serve`; reload the screen.
 

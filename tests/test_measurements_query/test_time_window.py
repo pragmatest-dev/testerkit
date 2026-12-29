@@ -94,6 +94,10 @@ def _metric(part: str, command: str, *args: str) -> list[dict]:
         (("--until", "2026-03-12T01:00:00"), {"night"}),
         (("--since", "2026-03-12"), {"night", "afternoon", "evening", "late"}),
         (("--since", "2026-03-13"), set()),
+        # A date includes its day, so the run at 23:30 local time counts.
+        (("--until", "2026-03-12"), {"night", "afternoon", "evening", "late"}),
+        (("--until", "2026-03-11"), set()),
+        (("--until", "2026-03-12", "--utc"), {"night", "afternoon"}),
         (("--since", "2026-03-13", "--utc"), {"evening", "late"}),
         (("--since", "2026-03-12T23:30:00+00:00"), {"evening", "late"}),
     ],
@@ -128,9 +132,9 @@ def test_metrics_counts_the_runs_that_runs_lists(
 def test_an_until_date_includes_that_day_on_this_computer(
     window_part: str, monkeypatch: pytest.MonkeyPatch, zone: str, day: str, n: int
 ) -> None:
-    # Unlike ``testerkit runs``, which stops at midnight as the day starts.
     monkeypatch.setenv("TZ", zone)
     time.tzset()
+    assert len(_listed(window_part, "--until", day)) == n
     assert sum(r["total_runs"] for r in _metric(window_part, "summary", "--until", day)) == n
     for group_by in ("part", "step", "measurement"):
         rows = _metric(window_part, "pareto", "--group-by", group_by, "--until", day)

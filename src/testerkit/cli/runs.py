@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import click
 
 from testerkit.cli._common import _get_data_dir, argument
-from testerkit.cli._time import format_ts, resolve_since_until
+from testerkit.cli._time import format_ts, resolve_since_until, resolve_until
 from testerkit.cli.root import main
 from testerkit.data.data_dir import display_data_dir
 from testerkit.data.measurement_text import (
@@ -109,7 +109,10 @@ _GROUP_DATA_DIR = "testerkit.runs.data_dir"
 @click.option(
     "--until",
     default=None,
-    help=("Show runs started at or before this time.  Same format as --since."),
+    help=(
+        "Show runs started at or before this time; a date alone includes that day.  "
+        "Same format as --since."
+    ),
 )
 @click.option(
     "--utc",
@@ -191,7 +194,7 @@ def runs(
     # Convert --since / --until to UTC strings before handing to the query layer.
     try:
         since_utc = resolve_since_until(since, utc=utc_mode) if since else None
-        until_utc = resolve_since_until(until, utc=utc_mode) if until else None
+        until_utc = resolve_until(until, utc=utc_mode) if until else None
     except ValueError as exc:
         raise click.BadParameter(str(exc)) from None
 
