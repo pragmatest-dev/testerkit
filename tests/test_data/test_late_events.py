@@ -138,6 +138,15 @@ def test_workers_events_in_their_own_file_stay(tmp_path: Path) -> None:
     _check(tmp_path, rows, {"started", "end", "run", "run-end"})
 
 
+def test_a_runs_own_end_counts_after_the_end_of_its_session(tmp_path: Path) -> None:
+    rows = [
+        _Row(id="end", writer="100", offset=0, at=30, event_type=_END),
+        _Row(id="run-end", writer="200", offset=0, at=40, event_type="run.ended"),
+        _Row(id="reading", writer="200", offset=1, at=40),
+    ]
+    _check(tmp_path, rows, {"end", "run-end"})
+
+
 def test_several_sites_keep_what_happened_before_the_end(tmp_path: Path) -> None:
     rows = [
         _Row(id="end", writer="100", offset=0, at=30, event_type=_END),
@@ -223,14 +232,15 @@ def test_a_run_with_late_events_stays_listed_and_the_count_is_logged(
     arrivals = [
         event("started", 0, SessionStarted, "100"),
         event("run", 10, RunStarted),
-        event("run-end", 50, RunEnded, offset=1),  # later than the end, and here before it
+        event("run-end", 50, RunEnded, offset=1),  # a run's own end is never late
+        _Row(id="late", writer="200", offset=2, at=60, run_id=run),  # here before the end
         event("end", 30, SessionEnded, "100", 1),
     ]
 
     with caplog.at_level(logging.WARNING):
         conn = _live(sid, arrivals)
 
-    assert _ids(conn) == {"started", "run", "end"}
+    assert _ids(conn) == {"started", "run", "run-end", "end"}
     assert conn.execute("SELECT run_id FROM unmaterialized_runs").fetchall() == [(run,)]
     pool = AccumulatorPool()
     for (payload,) in conn.execute("SELECT json FROM events ORDER BY event_number").fetchall():

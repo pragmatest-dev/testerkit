@@ -326,6 +326,8 @@ class AccumulatorPool:
 
     def unhide(self, run_id: str) -> None:
         """Let ``run_id`` be shown again from its next change."""
+        if run_id not in self._hidden:
+            return  # without waiting for the lock: a drain of a large run holds it for long
         with self._lock:
             self._hidden.discard(run_id)
 

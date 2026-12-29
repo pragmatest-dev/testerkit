@@ -2106,6 +2106,24 @@ def _accumulate(rows: list[dict[str, Any]]) -> EventAccumulator:
     return acc
 
 
+class RunQueue(queue.Queue[str]):
+    """The runs that may be ready to save, each waiting once however many of its events
+    said so: a re-read index sends every event of a run again."""
+
+    def _init(self, maxsize: int) -> None:
+        self.queue: dict[str, None] = {}  # in the order they were put
+
+    def _put(self, item: str) -> None:
+        if item in self.queue:
+            self.unfinished_tasks -= 1  # ``put`` counts one more after this
+        self.queue[item] = None
+
+    def _get(self) -> str:
+        run_id = next(iter(self.queue))
+        del self.queue[run_id]
+        return run_id
+
+
 class _NotNow(Exception):
     """The events index can't be read now; the run waits."""
 
@@ -2209,14 +2227,17 @@ class RunSaver:
         # One save at a time: the worker and ``add-again`` must not write one file at once.
         self._lock = threading.RLock()
         self._waiting: set[str] = set()  # runs waiting for the events index
+        self._causes: dict[str, str] = {}  # why each listed run was not saved
         self.awaiting = AwaitingIngest(
             announce=self._announce_saved,
             mark_failed=lambda acc, run_id: self._give_up(acc, run_id, "refused"),
         )
-        for (path,) in conn.execute(
-            "SELECT path FROM _ingested WHERE reason = ?", [str(RefusalReason.NOT_SAVED)]
+        for path, cause in conn.execute(
+            "SELECT path, error FROM _ingested WHERE reason = ?", [str(RefusalReason.NOT_SAVED)]
         ).fetchall():
-            pool.hide(str(path).removeprefix(UNSAVED_PREFIX))
+            run_id = str(path).removeprefix(UNSAVED_PREFIX)
+            pool.hide(run_id)
+            self._causes[run_id] = str(cause)
 
     def _emit(self, acc: EventAccumulator, run_id: str, why: str, destination: str) -> bool:
         es = self._event_store()
@@ -2310,23 +2331,20 @@ class RunSaver:
         self._list_unsaved(run_id, cause, identity)
 
     def _clear_unsaved(self, run_id: str) -> None:
-        """Take the run off the list of unsaved runs. Caller holds the write lock."""
+        """Take the run off the list of unsaved runs. Caller holds the write lock, and calls
+        the pool only after releasing it."""
         self._conn.execute("DELETE FROM _ingested WHERE path = ?", [UNSAVED_PREFIX + run_id])
-        self._pool.unhide(run_id)
+        self._causes.pop(run_id, None)
 
     def _list_unsaved(self, run_id: str, cause: str, identity: RunIdentity) -> bool:
-        """Put a run on the list of unsaved runs; ``False`` when it is there with *cause*."""
-        key = UNSAVED_PREFIX + run_id
+        """Put a run on the list of unsaved runs; ``False`` when *cause* is the one it was
+        listed with. Its row may say meanwhile that the events are still being read."""
+        known = self._causes.get(run_id) == cause
         try:
             with self._write_lock:
-                listed = self._conn.execute(
-                    "SELECT error FROM _ingested WHERE path = ?", [key]
-                ).fetchone()
-                if listed is not None and listed[0] == cause:
-                    return False
                 _mark_ingested(
                     self._conn,
-                    key,
+                    UNSAVED_PREFIX + run_id,
                     _FileStamp(0.0, 0),
                     "quarantined",
                     cause,
@@ -2335,7 +2353,8 @@ class RunSaver:
                 )
         except duckdb.Error as write_exc:
             logger.warning("Could not record that run %s was not saved: %s", run_id, write_exc)
-        return True
+        self._causes[run_id] = cause
+        return not known
 
     def _record_unsaved(self, acc: EventAccumulator, run_id: str, exc: BaseException) -> None:
         """List a run whose file could not be written, with the cause, and leave it open."""
@@ -2441,6 +2460,7 @@ class RunSaver:
         """There is nothing to write for this run: forget what is held about it."""
         with self._write_lock:
             self._clear_unsaved(run_id)
+        self._pool.unhide(run_id)
         self._pool.evict(run_id)
         self._changed()
 
@@ -2529,6 +2549,7 @@ class RunSaver:
             # closed (and evict) so it is not replayed on every attach.
             with self._write_lock:
                 self._clear_unsaved(run_id)
+            self._pool.unhide(run_id)
             self._give_up(acc, run_id, "empty")
             self._pool.evict(run_id)
             return
@@ -2541,6 +2562,7 @@ class RunSaver:
         # for a run whose parquet+index already exists). The replay
         # filter excludes such runs in normal cases.
         stat = parquet_path.stat()
+        path_str = str(parquet_path)
         with self._write_lock:
             self._clear_unsaved(run_id)  # it has a file now
             try:
@@ -2552,44 +2574,49 @@ class RunSaver:
             except Exception as exc:  # noqa: BLE001
                 logger.debug("Materialized-guard query failed (non-fatal): %s", exc)
                 already = None
+            added = IngestOutcome.ADDED
+            known = None
             if already is not None and not _replaces_abort(acc, already):
-                # Indexed and not marked (a crash between COMMIT and the mark), or marked
-                # as not saved since. Say so, or it is replayed on every attach.
-                self._announce_saved(acc, run_id, already[0] or str(parquet_path))
-                return
-            # One atomic transaction per run (R1), with a failure recorded in the ledger
-            # under its real cause so the run is listed as "not added" right away, not
-            # after the next daemon start's sweep. A refused or queued run has no rows. A
-            # queued run stays live (in the overlay) until a retry adds it or gives up;
-            # ``awaiting`` then announces or closes it.
-            path_str = str(parquet_path)
-            self.awaiting.expect(path_str, acc, run_id)
-            outcome = _ingest_run_file_atomic(self._conn, parquet_path, stat, retries=self._retries)
-            if outcome is not IngestOutcome.ADDED:
-                self.awaiting.settle(path_str, outcome)
-                return
-            if debug_211:
-                try:
-                    row = self._conn.execute(
-                        "SELECT COUNT(*) FROM steps_materialized WHERE run_id = ?",
-                        [run_id],
-                    ).fetchone()
-                    steps_in_db = row[0] if row is not None else -1
-                    logger.warning(
-                        "[211] materialize done run_id=%s steps_in_db=%d "
-                        "(accumulator had %d step_ends — discrepancy = bug)",
-                        run_id,
-                        steps_in_db,
-                        len(acc._step_ends),
-                    )
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("[211] post-ingest count query failed: %s", exc)
+                known = str(already[0] or parquet_path)
+            if known is None:
+                # One atomic transaction per run (R1), with a failure recorded in the ledger
+                # under its real cause so the run is listed as "not added" right away, not
+                # after the next daemon start's sweep. A refused or queued run has no rows. A
+                # queued run stays live (in the overlay) until a retry adds it or gives up;
+                # ``awaiting`` then announces or closes it.
+                self.awaiting.expect(path_str, acc, run_id)
+                added = _ingest_run_file_atomic(
+                    self._conn, parquet_path, stat, retries=self._retries
+                )
+                if debug_211 and added is IngestOutcome.ADDED:
+                    try:
+                        row = self._conn.execute(
+                            "SELECT COUNT(*) FROM steps_materialized WHERE run_id = ?",
+                            [run_id],
+                        ).fetchone()
+                        steps_in_db = row[0] if row is not None else -1
+                        logger.warning(
+                            "[211] materialize done run_id=%s steps_in_db=%d "
+                            "(accumulator had %d step_ends — discrepancy = bug)",
+                            run_id,
+                            steps_in_db,
+                            len(acc._step_ends),
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("[211] post-ingest count query failed: %s", exc)
 
+        # The pool is called only now: its lock is never waited for under the write lock.
+        self._pool.unhide(run_id)
+        if known is not None:
+            # Indexed and not marked (a crash between COMMIT and the mark), or marked as not
+            # saved since. Say so, or it is replayed on every attach.
+            self._announce_saved(acc, run_id, known)
+            return
         # Emit RunMaterialized (``awaiting`` announces an added run). The in-process
         # subscriber (this daemon) will receive it via ``_on_event`` and evict the pool
         # entry. Cross-process subscribers (retention, future audit) see it via the
         # events-daemon watcher.
-        self.awaiting.settle(path_str, outcome)
+        self.awaiting.settle(path_str, added)
 
 
 class AwaitingIngest:
@@ -3728,7 +3755,7 @@ def daemon_run(runs_dir: Path) -> None:
     unsubscribe_box: list[Callable[[], None] | None] = [None]
     # The ids of runs that may be ready to save. A worker thread does the slow read, write,
     # ingest and mark off the events-dispatch path, so the watcher loop is never held up.
-    materialize_queue: queue.Queue[str] = queue.Queue()
+    materialize_queue = RunQueue()
 
     # Real shared inflight overlay tables (NOT per-connection temp views),
     # so the UNION views in ``_create_views`` resolve on every cursor and

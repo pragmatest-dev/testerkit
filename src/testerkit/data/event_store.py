@@ -287,18 +287,13 @@ class EventStore:
         True when it has read every one of them.
         """
         body = json_mod.dumps([str(p) for p in paths]).encode()
-        replies = list(
-            self._flight.get_client().do_action(
-                flight.Action(INGEST_FILES_ACTION, pa.py_buffer(body)), options=call_options()
-            )
-        )
-        return bool(json_mod.loads(replies[0].body.to_pybytes())["read"])
+        return bool(json_mod.loads(self._flight.action(INGEST_FILES_ACTION, body))["read"])
 
     def caught_up(self) -> bool:
         """Whether the events service has read every event file on disk into its index.
         Until then an event that is missing from a query may still be there."""
         try:
-            return bool(_index_state(self._flight.get_client())["caught_up"])
+            return bool(json_mod.loads(self._flight.action(CAUGHT_UP_ACTION))["caught_up"])
         except Exception as exc:  # noqa: BLE001 — "not known" is answered as "not yet"
             logger.debug("events service did not say whether it caught up: %s", exc)
             return False

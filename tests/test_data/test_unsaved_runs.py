@@ -17,6 +17,8 @@ from uuid import UUID, uuid4
 
 import duckdb
 import pyarrow as pa
+import pyarrow.flight as flight
+import pyarrow.parquet as pq
 import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
@@ -24,8 +26,10 @@ from testerkit.data import _duckdb_daemon as events_daemon
 from testerkit.data import _runs_duckdb_daemon as daemon
 from testerkit.data import refused_runs
 from testerkit.data._accumulator_pool import AccumulatorPool
+from testerkit.data._atomic import atomic_write_table
 from testerkit.data._event_json import read_event_json, write_event_json
 from testerkit.data._event_reader import EventReader
+from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data._run_refusals import RefusalReason, RetryQueue
 from testerkit.data.backends import parquet
@@ -1021,3 +1025,109 @@ def test_replication_passes_on_a_payload_that_is_no_event(payload: str) -> None:
     table = pa.table({"json": [payload]})
 
     assert _stamp_replicated(table).column("json").to_pylist() == [payload]
+
+
+class _Actions(flight.FlightServerBase):
+    """An events service that answers its two actions, in this process."""
+
+    def do_action(self, context: Any, action: flight.Action) -> Iterator[flight.Result]:
+        yield flight.Result(pa.py_buffer(json.dumps({"caught_up": True, "read": True}).encode()))
+
+
+@pytest.mark.parametrize(
+    "ask", [lambda store: store.caught_up(), lambda store: store.ingest_files([])]
+)
+def test_the_events_service_is_found_again_after_a_restart(ask: Any) -> None:
+    with _Actions("grpc://127.0.0.1:0") as server:
+        store = EventStore.__new__(EventStore)
+        store._flight = FlightQueryClient(
+            "grpc://127.0.0.1:1",  # where the service was
+            "events",
+            reacquire=lambda: f"grpc://127.0.0.1:{server.port}",
+        )
+
+        assert ask(store) is True
+
+
+def test_the_runs_read_before_the_service_was_killed_are_sent_too(
+    events: _Events, tmp_path: Path
+) -> None:
+    run = _finished_run(events)  # in the index already, as the killed service left it
+    sent: list[pa.Table] = []
+    server = SimpleNamespace(_publish=lambda _db, table: sent.append(table))
+    cur = events.conn.cursor()
+
+    events_daemon._catch_up(server, cur, tmp_path, threading.Event())  # type: ignore[arg-type]
+
+    [table] = sent
+    assert set(table.column("run_id").to_pylist()) == {run}
+    assert "run.ended" in table.column("event_type").to_pylist()
+
+
+def test_a_cause_that_has_not_changed_is_recorded_once(
+    bench: _Bench, unwritable: dict[str, str | None]
+) -> None:
+    run = _finished_run(bench.events)
+    bench.attach()
+    bench.events.loaded = False
+    bench.saver.save(run)  # the row now says the events are still being read
+    bench.events.loaded = True
+
+    bench.saver.retry_waiting()
+    bench.attach()
+
+    assert len(bench.events.events(run_id=UUID(run), event_type="run.materialized")) == 1
+    [listed] = bench.query().refused_runs()
+    assert listed.error == "OverflowError: Value too large"
+
+
+def test_the_cause_of_a_failed_write_names_no_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(_table: pa.Table, where: str) -> None:
+        raise OSError(f"No space left on device: {where}")
+
+    monkeypatch.setattr(pq, "write_table", fail)
+
+    with pytest.raises(OSError) as raised:
+        atomic_write_table(pa.table({"a": [1]}), tmp_path / "run.parquet")
+
+    assert str(raised.value) == f"No space left on device: {tmp_path / 'run.parquet'}"
+
+
+@pytest.mark.parametrize("writable", [True, False])
+def test_the_live_view_is_not_waited_for_while_the_index_is_locked(
+    bench: _Bench, unwritable: dict[str, str | None], writable: bool
+) -> None:
+    _finished_run(bench.events)
+    bench.attach()  # listed as not saved
+    if writable:
+        unwritable["cause"] = None
+    real = bench.pool._lock
+    held: list[str] = []
+
+    class _Watched:
+        def __enter__(self) -> None:
+            if bench.lock.locked():
+                held.append("pool lock taken under the write lock")
+            real.acquire()
+
+        def __exit__(self, *_: object) -> None:
+            real.release()
+
+    bench.pool._lock = _Watched()  # type: ignore[assignment]
+
+    bench.attach()
+
+    assert held == []
+
+
+def test_a_run_waits_in_the_queue_once() -> None:
+    runs = daemon.RunQueue()
+    for run in ("a", "b", "a"):
+        runs.put(run)
+
+    assert [runs.get_nowait(), runs.get_nowait()] == ["a", "b"]
+    runs.task_done()
+    runs.task_done()
+    assert runs.unfinished_tasks == 0

@@ -153,15 +153,21 @@ def _ends_in(table: pa.Table) -> dict[str, _End | None]:
 
 
 def _is_late(
-    end: _End, at: int, writer_key: str | None, offset: int | None, payload: str | None
+    end: _End,
+    event_type: str,
+    at: int,
+    writer_key: str | None,
+    offset: int | None,
+    payload: str | None,
 ) -> bool:
     """Whether an event of an ended session is left out of the index.
 
     It is late when it happened after the session's end (not at the same time), unless the
     end's own writer wrote it before the end (a clock set back), or it is exempt
-    (``derived`` completions and ``replicated`` re-ingests).
+    (``derived`` completions and ``replicated`` re-ingests). A run's own ``run.ended`` is
+    never late: without it the run has no outcome.
     """
-    if at <= end.at:
+    if event_type == "run.ended" or at <= end.at:
         return False
     if writer_key == end.writer_key and offset is not None and offset < end.offset:
         return False
@@ -174,9 +180,10 @@ def _fence_late(table: pa.Table, ends: dict[str, _End]) -> tuple[pa.Table, list[
     if not ends:
         return table, []
     keep = [
-        sid not in ends or not _is_late(ends[sid], at, writer, offset, payload)
-        for sid, at, writer, offset, payload in zip(
+        sid not in ends or not _is_late(ends[sid], kind, at, writer, offset, payload)
+        for sid, kind, at, writer, offset, payload in zip(
             table.column("session_id").to_pylist(),
+            table.column("event_type").to_pylist(),
             _times(table),
             _column(table, "writer_key"),
             _column(table, "event_offset"),
@@ -606,7 +613,9 @@ def _remove_late_copies(
             marks = ",".join("?" * len(chunk))
             stored = cur.execute(f"{_JUDGED_SQL}WHERE id IN ({marks})", chunk).fetchall()
             keep.update(
-                str(r[0]) for r in stored if r[1] not in ends or not _is_late(ends[r[1]], *r[4:])
+                str(r[0])
+                for r in stored
+                if r[1] not in ends or not _is_late(ends[r[1]], r[2], *r[4:])
             )
         _delete_rows(cur, [r for r in rows if r[0] not in keep])
 
@@ -670,7 +679,7 @@ def _remove_late_rows(cur: duckdb.DuckDBPyConnection, ends: dict[str, _End]) -> 
             f"AND occurred_at > TIMESTAMPTZ '{after.isoformat()}'",
             chunk,
         ).fetchall()
-        late.extend(r[:4] for r in rows if _is_late(ends[r[1]], r[4], r[5], r[6], r[7]))
+        late.extend(r[:4] for r in rows if _is_late(ends[r[1]], r[2], r[4], r[5], r[6], r[7]))
     _delete_rows(cur, late)
     return dict(Counter(r[1] for r in late))
 
@@ -1321,21 +1330,19 @@ def _catch_up(
     events_dir: Path,
     caught_up: threading.Event,
 ) -> None:
-    """:func:`_ingest_ipc_files`, sending what it added about the open runs to the live
-    subscribers: a runs service that attached before this ended has not seen it.
+    """:func:`_ingest_ipc_files`, then sending the events of every open run to the live
+    subscribers. All of them, not only those read now: a service killed while it read leaves
+    rows in the index that no subscriber was sent.
 
     Only the runs still open are sent (a finished one would be saved again), with their
     ``run.materialized`` last. Sets *caught_up* when done."""
-    last = cur.execute("SELECT MAX(event_number) FROM events").fetchone()
     _ingest_ipc_files(cur, events_dir, threading.Lock())
-    added = cur.sql(
-        "SELECT * FROM events WHERE event_number > ? "
-        "AND run_id IN (SELECT run_id FROM unmaterialized_runs) "
-        "ORDER BY event_type = 'run.materialized', writer_key, event_offset",
-        params=[(last[0] if last else None) or 0],
+    open_runs = cur.sql(
+        "SELECT * FROM events WHERE run_id IN (SELECT run_id FROM unmaterialized_runs) "
+        "ORDER BY event_type = 'run.materialized', writer_key, event_offset"
     ).to_arrow_table()
-    if added.num_rows:
-        server._publish("events", added)
+    if open_runs.num_rows:
+        server._publish("events", open_runs)
     caught_up.set()
 
 
