@@ -1401,6 +1401,8 @@ ontology_ignored:
     reason: "One role's resource_name / serial_number override inside a station or fixture asset."
   - model: testerkit.models.asset.FixtureAssetSite
     reason: "One site's uut_resource_name inside a fixture asset."
+  - model: testerkit.data.models._Curve
+    reason: "Private base of Waveform and XYData: refuses an argument they don't know."
   - model: testerkit.models.asset._AssetBase
     reason: "Private base: serial_number and location every asset has."
   - model: testerkit.models.test_config.ParamRef
