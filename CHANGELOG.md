@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** the CSV, JSON, HDF5 and TDMS exports hold the values that `observe` saved in a test without conditions ([#386](https://github.com/pragmatest-dev/testerkit/issues/386)). Before, they were missing. A file of the same run can now have more `output_` or `out_` columns, and in JSON and HDF5 a test without measurements has a vector for its values.
 - A second `observe` of a name in one test, vector or run, with another value, gives a warning ([#125](https://github.com/pragmatest-dev/testerkit/issues/125), Y338). The last value is kept, as before. **Breaking:** a project whose pytest settings turn warnings into errors now stops at that call. Use two names, or `stream` for many values.
 - `testerkit history`, and the same over MCP and HTTP, converts readings and limits to the unit of the reading it is about ([#328](https://github.com/pragmatest-dev/testerkit/issues/328)). Before, readings in V and mV were compared as if they had one unit. A reading in a unit that doesn't convert is named and left out of the numbers.
 - The sequence editor, also on a profile's tab, shows a limit with the comparator `NE` as `≠ 3.3 V` ([#330](https://github.com/pragmatest-dev/testerkit/issues/330)). Before, it showed `= 3.3 V`, the opposite. The judging was right.
