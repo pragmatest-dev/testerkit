@@ -96,11 +96,9 @@ A saved trace belongs to the measurements, the numbers saved by `verify`, that t
 
 On the [run's page](../operator-ui/run-page.md) in the browser, the Measurements tab has a column named Saved. It shows "1 capture" beside each of the two numbers. A click leads to a small preview of the trace, which opens the plot. An `XYData` curve counts as a file there.
 
-**Give each trace its own name.** A second `observe` of a name under the same condition stores both traces, links the test only to the second, and gives a warning.
-
 **Save the trace before judging it.** A failed `verify` stops the test, so an `observe` after it never runs, and the failure has no trace.
 
-**Give each trace in a test its own name.** With the same name twice, both traces are stored, but the test refers only to the last.
+**Give each trace in a test its own name.** With the same name twice under one condition, both traces are stored, but the test refers only to the last, and TesterKit gives a warning.
 
 ## Display thinning
 
