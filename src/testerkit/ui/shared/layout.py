@@ -1,10 +1,17 @@
 """Shared layout components - sidebar and page layout."""
 
-from nicegui import ui
+import logging
+
+from nicegui import run, ui
 
 from testerkit.api.runner import get_runner
+from testerkit.config_errors import ConfigError
+from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.run_ids import short_run_id
 from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_prompts, prompts_ready
+from testerkit.ui.shared.services import get_running_runs
+
+logger = logging.getLogger(__name__)
 
 
 def _get_pending_prompts() -> list[dict]:
@@ -42,8 +49,18 @@ def get_prompt_counts_by_run() -> dict[str, int]:
     return counts
 
 
-def _get_active_runs() -> list[dict]:
-    """Get active test runs (running or with pending prompts)."""
+def _read_running_runs() -> list[tuple[str, str]]:
+    """:func:`get_running_runs`, none when the store can't answer."""
+    try:
+        return get_running_runs()
+    except (ConfigError, FlightQueryError, OSError, ValueError, RuntimeError) as exc:
+        logger.debug("Running runs unavailable: %s", exc)
+        return []
+
+
+def _get_active_runs(running: list[tuple[str, str]]) -> list[dict]:
+    """Get active test runs: this server's launches, runs with pending prompts, and every
+    other run of the store that is ``running`` (``(run id, session id)``)."""
     runner = get_runner()
     active = []
     seen_run_ids = set()
@@ -71,6 +88,12 @@ def _get_active_runs() -> list[dict]:
                     "prompt_count": prompt_count,
                 }
             )
+            seen_run_ids.add(run_id)
+
+    for run_id, session_id in running:
+        # A launch of this server is its runs' session, and is listed already.
+        if run_id not in seen_run_ids and session_id not in seen_run_ids:
+            active.append({"run_id": run_id, "status": "running", "prompt_count": 0})
             seen_run_ids.add(run_id)
 
     return active
@@ -115,9 +138,10 @@ def create_sidebar() -> ui.left_drawer:
 
         shown: list[dict] = []
 
-        def update_active_tests():
+        async def update_active_tests():
             nonlocal shown
-            active_runs = _get_active_runs()
+            running = await run.io_bound(_read_running_runs)  # None while shutting down
+            active_runs = _get_active_runs(running or [])
             if active_runs == shown:  # NiceGUI searches every open page to clear a list
                 return
             shown = active_runs
@@ -126,25 +150,25 @@ def create_sidebar() -> ui.left_drawer:
                 active_tests_container.clear()
                 with active_tests_container:
                     ui.label("ACTIVE TESTS").classes("text-xs text-slate-500 px-3 pt-2")
-                    for run in active_runs:
-                        run_id_short = short_run_id(run["run_id"]) or "unknown"
-                        with ui.link(target=f"/live/{run['run_id']}").classes("no-underline"):
+                    for entry in active_runs:
+                        run_id_short = short_run_id(entry["run_id"]) or "unknown"
+                        with ui.link(target=f"/live/{entry['run_id']}").classes("no-underline"):
                             row_classes = (
                                 "w-full px-3 py-2 rounded hover:bg-slate-800 "
                                 "items-center gap-3 cursor-pointer"
                             )
-                            if run["status"] == "prompt":
+                            if entry["status"] == "prompt":
                                 row_classes += " bg-amber-900/30 border border-amber-600/50"
                             with ui.row().classes(row_classes):
-                                if run["status"] == "prompt":
+                                if entry["status"] == "prompt":
                                     ui.icon("notification_important").classes("text-amber-400")
                                 else:
                                     ui.icon("autorenew").classes("text-blue-400 animate-spin")
                                 with ui.column().classes("gap-0 flex-1"):
                                     label = f"Run {run_id_short}"
                                     ui.label(label).classes("text-sm text-slate-200")
-                                    if run["status"] == "prompt":
-                                        count = run["prompt_count"]
+                                    if entry["status"] == "prompt":
+                                        count = entry["prompt_count"]
                                         ui.label(f"{count} prompt(s) waiting").classes(
                                             "text-xs text-amber-400"
                                         )

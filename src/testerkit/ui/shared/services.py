@@ -1661,6 +1661,15 @@ def get_launch_sites(launch_id: str) -> list[LaunchSite]:
     return sites
 
 
+def get_running_runs() -> list[tuple[str, str]]:
+    """Every run of the project's store that has not ended, wherever it was started, the
+    earliest first, as ``(run id, session id)``."""
+    sql = "SELECT run_id, session_id FROM runs WHERE ended_at IS NULL ORDER BY started_at"
+    with RunsQuery() as q:
+        rows = q._query_dicts(sql)  # noqa: SLF001 — documented escape hatch
+    return [(str(r["run_id"]), str(r["session_id"] or "")) for r in rows]
+
+
 def resolve_launch_id(any_id: str) -> str:
     """The launch (session) *any_id* belongs to: itself, or the session of the run it names.
 
