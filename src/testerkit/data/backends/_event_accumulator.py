@@ -1262,7 +1262,7 @@ class EventAccumulator:
         input_source_methods = dict(end.input_source_methods) if end else {}
         output_source_methods = dict(end.output_source_methods) if end else {}
         # Merge accumulated observations for this vector so the in-flight
-        # step row carries the same out_* the materialized step aggregates
+        # step row carries the same outputs the materialized step aggregates
         # (StepEnded.outputs already holds them once it arrives merged; this
         # covers the pre-merge / direct-event projection path).
         for obs_name, obs_value in observations.items():

@@ -1145,7 +1145,7 @@ class _VectorIterator:
     its signature. Each ``__next__`` pushes the current row's params into
     ``_active_vector_params_var`` / ``_active_vector_index_var`` so that:
 
-    * ``logger.measure`` stamps ``in_*`` columns + ``meas_vector_index``
+    * ``logger.measure`` records the row's params as inputs, with its vector index,
       from active state.
     * A fresh :class:`TestVector` is appended to the current step per
       iteration, so parquet rows land on distinct records.

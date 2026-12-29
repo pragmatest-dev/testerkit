@@ -613,8 +613,8 @@ concepts:
   - id: test_vector
     category: runtime
     summary: >
-      One parameter-set execution of a step. Carries params (in_*),
-      observations (out_*), measurements, retry
+      One parameter-set execution of a step. Carries params (inputs),
+      observations (outputs), measurements, retry
       counter, a per-vector outcome and an optional message (why it ended
       as it did).
     model: testerkit.data.models.TestVector
@@ -932,7 +932,7 @@ concepts:
     event_type: test.observation
     summary: >
       Emitted by Context.observe(key, value). Carries the observation
-      that landed in the vector's out_<name> column (scalar inline, or
+      that landed in the vector's output of that name (scalar inline, or
       claim URI when routed to ChannelStore or FileStore).
     model: testerkit.data.events.Observation
     relationships:

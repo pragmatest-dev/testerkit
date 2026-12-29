@@ -978,7 +978,7 @@ def create_mcp_server() -> FastMCP:
         - pareto: Top failure modes by count
         - ppk: Process performance (Ppk/Pp) per measurement
         - trend: Yield trend over time
-        - retest: Retest rates per serial
+        - retest: Retested units and retest rate per part, station, phase and period
         - time_loss: Time lost to failures and errors
         """
         return _marked(
