@@ -111,6 +111,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- The Results page, the Measurements page and the past readings in an editor no longer miss a run that has just ended. An open page could show it as still running, or not at all, until reloaded ([#321](https://github.com/pragmatest-dev/testerkit/issues/321)).
 - An STDF export writes a part count record, `PCR`, which the standard requires ([#326](https://github.com/pragmatest-dev/testerkit/issues/326)). Before, a strict reader could refuse the file or show no part count.
 - A test class whose sweep holds values that are equal in Python, such as `1`, `True` and `1.0`, saves each pass with its own value. Before, they were saved as one pass with the first value.
 - Ctrl-C or Stop during the delay before a retry, in a sequence run, ends the delay at once and tears down every fixture (the delay of a `flaky` marker written in code still runs to its end first). The delay ran to its end, and the module and session fixtures were then never torn down, which could leave an output on.

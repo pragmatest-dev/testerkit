@@ -172,8 +172,9 @@ async def results_page() -> None:
 
         try:
             event_store = EventStore.get_shared(resolve_data_dir())
+            # ``run.materialized``, not ``run.ended``: only then does the index hold the end.
             subscribe_with_refresh(
-                event_store, ["run.started", "run.ended"], refresh, drawn_at=drawn_at
+                event_store, ["run.started", "run.materialized"], refresh, drawn_at=drawn_at
             )
         except (ConfigError, FlightQueryError, OSError, RuntimeError) as exc:
             logger.warning("Live updates unavailable: %s", exc)
