@@ -163,7 +163,7 @@ The loop runs for 3.3 V and 5 V, and `show` lists the third vector with the reas
       skipped at vin=12: this board takes 6 V at most
 ```
 
-With several sweeps, every combination with the skipped value is left out. If all values are left out, the test is skipped. In a sweep of `testerkit_sweeps` or of a profile, write the mark as `{value: 12.0, marks: [skip]}`. A test that takes `vectors` takes no other mark on a value, such as `xfail` or one of your own: the test ends with an error before it starts.
+With several sweeps, every combination with the skipped value is left out. If all values are left out, the test is skipped. In a sweep of `testerkit_sweeps`, of a profile or of a sequence, write the mark as `{value: 12.0, marks: [skip]}`. A sequence takes `{value: 12.0, id: high}` in a step's `sweeps` and in its own, as a profile does: the test gets the value, and the step is named with the id. A test that takes `vectors` takes no other mark on a value, such as `xfail` or one of your own: the test ends with an error before it starts.
 
 ## Recorded vectors
 

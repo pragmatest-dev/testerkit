@@ -166,7 +166,6 @@ from testerkit.execution.sequence import (
     resolve_names,
     resolve_step_params,
     sequence_loop,
-    sequence_passes,
     stated_fields,
     step_level,
     step_requires,
@@ -394,10 +393,12 @@ from testerkit.pytest_plugin.stop_signals import (
 )
 from testerkit.pytest_plugin.sweeps import (
     join_rows,
+    marked_rows,
     parametrize_argnames,
     parametrize_call_rows,
     parametrize_calls_for_entry,
     parametrize_row,
+    plain_row,
     sweep_to_parametrize_args,
 )
 from testerkit.pytest_plugin.unittest_step import CaseStep, case_item_class, case_of
@@ -5312,6 +5313,8 @@ class _GroupRef:
     group: _Group
     index: int
     row: dict[str, Any]
+    # The row with the marks and ids of its values (:func:`marked_rows`).
+    marked: dict[str, Any] = dataclass_field(default_factory=dict)
 
 
 def _step_key(item: pytest.Item) -> str:
@@ -5498,11 +5501,17 @@ def _policy_of(levels: tuple[StepLevel, ...], step: Any, profile: Any, sequence:
     return StepPolicy(on_fail, on_error, timeout)
 
 
-def _item_name(step_name: str, ident: dict[str, Any]) -> str:
-    """``step[k=v-k=v]`` for a step at some vector, the bare step name for one with none."""
+def _item_name(step_name: str, ident: dict[str, Any], ids: Mapping[str, str] = {}) -> str:
+    """``step[k=v-k=v]`` for a step at some vector, the bare step name for one with none. A
+    value with an id is written as its id."""
     if not ident:
         return step_name
-    return f"{step_name}[{'-'.join(f'{k}={v}' for k, v in ident.items())}]"
+    return f"{step_name}[{'-'.join(ids.get(k) or f'{k}={v}' for k, v in ident.items())}]"
+
+
+def _outer_marked(planned: _PlannedItem) -> dict[str, Any]:
+    """The values of the groups around a step, with their marks and ids."""
+    return functools.reduce(join_rows, (ref.marked for ref in planned.groups), {})
 
 
 def _not_selected_step(reason: str) -> Callable[[], None]:
@@ -5682,10 +5691,18 @@ _SELECTION_ERROR: pytest.StashKey[str] = pytest.StashKey()
 def _item_names(plan: list[_PlannedItem]) -> list[list[str]]:
     """The names of the items each planned step makes, one per vector. Vectors with equal
     values (``repeat``, ``[5, 5]``) get a counter, as pytest does."""
-    bases = [
-        [_item_name(p.key, {**p.outer, **row}) for row in ([{}] if p.walks_vectors else p.rows)]
-        for p in plan
-    ]
+    bases = []
+    for p in plan:
+        outer = _outer_marked(p)
+        rows = [{}] if p.walks_vectors else p.marked
+        bases.append(
+            [
+                _item_name(
+                    p.key, {**p.outer, **plain_row(row)}, join_rows(outer, row).get("_ids", {})
+                )
+                for row in rows
+            ]
+        )
     copies = Counter(base for names in bases for base in names)
     seen: Counter[str] = Counter()
 
@@ -6145,7 +6162,7 @@ class SequenceFile(pytest.File):
                 else:
                     tests.append((step, *self._resolve_test(step, "")))
             # The sequence's own sweeps loop the whole sequence, outermost: one pass per row.
-            passes = sequence_passes(sequence, self.path)
+            passes = marked_rows(sequence_loop(sequence, self.path))
             loop = (
                 _Group(
                     "loop",
@@ -6157,8 +6174,11 @@ class SequenceFile(pytest.File):
                 if sequence.sweeps
                 else None
             )
-            for pass_index, pass_row in enumerate(passes):
-                groups = [_GroupRef(loop, pass_index, pass_row)] if loop is not None else []
+            for pass_index, marked in enumerate(passes):
+                pass_row = plain_row(marked)
+                groups = []
+                if loop is not None:
+                    groups.append(_GroupRef(loop, pass_index, pass_row, marked))
                 for step, func, module_file, home in tests:
                     levels = (
                         StepLevel(
@@ -6276,14 +6296,17 @@ class SequenceFile(pytest.File):
             # A step that takes `vectors` walks its rows itself: one item for all of them.
             if planned.walks_vectors:
                 planned.home.stash.setdefault(VECTORS_MATRIX_KEY, {})[step.name] = [
-                    Vector(**row, _index=i) for i, row in enumerate(planned.rows)
+                    Vector(**row, _index=i) for i, row in enumerate(planned.marked)
                 ]
                 item_rows: list[dict[str, Any]] = [{}]
+                item_marked: list[dict[str, Any]] = [{}]
             else:
-                item_rows = planned.rows
-            for row, name in zip(item_rows, names, strict=True):
+                item_rows, item_marked = planned.rows, planned.marked
+            outer_marked = _outer_marked(planned)
+            for row, marked, name in zip(item_rows, item_marked, names, strict=True):
                 stamp = functools.partial(
                     _stamp_step_item,
+                    marks=join_rows(outer_marked, marked).get("_marks", ()),
                     position=position,
                     test=step.prompt.message if isinstance(step, PromptStep) else step.test,
                     outer=planned.outer,
@@ -6501,7 +6524,7 @@ class SequenceFile(pytest.File):
             sequence, call, callee, values, self.path
         )
         role_maps = [call_roles, *(outer_roles or [])]
-        rows = sweep_rows(call_layers)
+        rows = marked_rows(call_layers)
         path = f"{parent_path}/{call.name}" if parent_path else call.name
         group = _Group(
             "call",
@@ -6532,8 +6555,9 @@ class SequenceFile(pytest.File):
             *((f"{above}{name}", len(parent_groups)) for name in step_requires(call)),
         ]
         out: list[_PlannedItem] = []
-        for row_index, call_row in enumerate(rows):
-            call_ref = _GroupRef(group, row_index, call_row)
+        for row_index, marked_call in enumerate(rows):
+            call_row = plain_row(marked_call)
+            call_ref = _GroupRef(group, row_index, call_row, marked_call)
             row_sequence = effective.model_copy(update={"params": {**effective.params, **call_row}})
             loop = (
                 _Group(
@@ -6547,10 +6571,12 @@ class SequenceFile(pytest.File):
                 if callee.sweeps
                 else None
             )
-            for pass_index, pass_row in enumerate(sequence_passes(row_sequence, info.path)):
+            passes = marked_rows(sequence_loop(row_sequence, info.path))
+            for pass_index, marked in enumerate(passes):
+                pass_row = plain_row(marked)
                 groups = [*parent_groups, call_ref]
                 if loop is not None:
-                    groups.append(_GroupRef(loop, pass_index, pass_row))
+                    groups.append(_GroupRef(loop, pass_index, pass_row, marked))
                 for child, func, module_file, home, nested in info.steps:
                     inner_levels = (
                         *levels,
@@ -6640,6 +6666,7 @@ class SequenceFile(pytest.File):
                 "or run without --use-auto-answers so the operator is asked",
             )
         return _PlannedItem(
+            marked=marked_rows(entries),
             step=step,
             func=func,
             arguments=inspect.signature(func).parameters,
@@ -6735,6 +6762,7 @@ class SequenceFile(pytest.File):
             effective=effective,
             stated=stated_fields(sequence, step),
             rows=rows,
+            marked=marked_rows(effective.entry.sweeps),
             layers=effective.sweep_layers,
             pass_row=pass_row,
             walks_vectors=walks_vectors,
@@ -6756,6 +6784,8 @@ class _PlannedItem:
     # The marker fields the sequence's defaults or the step state: they replace the test's own.
     stated: set[str]
     rows: list[dict[str, Any]]
+    # The rows with the marks and ids of their values (:func:`marked_rows`).
+    marked: list[dict[str, Any]]
     # The sweep layers the rows expand from.
     layers: SweepLayers
     pass_row: dict[str, Any]
@@ -6858,8 +6888,11 @@ def _stamp_step_item(
     kind: str = "test",
     sweeps: SweepLayers | None = None,
     levels: tuple[StepLevel, ...] = (),
+    marks: Sequence[pytest.Mark] = (),
 ) -> None:
     """Record on the item where it sits in the sequence and which vector it runs."""
+    for mark in marks:  # the marks of its values, as ``pytest.param`` would put them on it
+        item.add_marker(mark.name)
     item.stash[STEP_LEVELS] = levels
     # Every step as collected, before a plugin such as --lf filters them away.
     item.config.stash.setdefault(_ALL_STEP_ITEMS, []).append(item)
