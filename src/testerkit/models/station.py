@@ -83,6 +83,12 @@ class StationInstrumentConfig(BaseModel):
     description: str | None = Field(
         default=None, description="What the instrument does on this station, as free text."
     )
+
+    def is_mocked(self, mock_instruments: bool) -> bool:
+        """Whether this role runs on a mock in a session with that ``mock_instruments``
+        value. The one place where the role's ``mock:`` and the session's value meet."""
+        return mock_instruments or self.mock
+
     mock_config: dict[str, Any] = Field(
         default_factory=dict,
         description="What the mock returns: the name of a driver method and its value.",

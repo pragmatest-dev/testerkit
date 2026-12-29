@@ -96,7 +96,7 @@ def build_instrument_records(
     inst_configs = station_config.instruments or {}
     for role, rec in records.items():
         inline = inst_configs.get(role)
-        rec.mocked = mock_instruments or (inline.mock if inline else False)
+        rec.mocked = inline.is_mocked(mock_instruments) if inline else mock_instruments
         if rec.mocked:
             rec.calibration = CalibrationInfo()  # a mocked role never looks up an asset
 

@@ -853,6 +853,7 @@ def test_a_workers_typed_serial_that_differs_from_its_units_stops_that_site(
     (pytester.path / "fixtures" / "duo.yaml").write_text(_DUO)
     monkeypatch.setenv("_TESTERKIT_SITE_INDEX", "1")
     monkeypatch.setenv("_TESTERKIT_SITE_COUNT", "2")
+    monkeypatch.setenv("_TESTERKIT_MOCK_INSTRUMENTS", "0")  # as the orchestrator passes it
     monkeypatch.setenv("TESTERKIT_UUT_SERIAL", f"TYPED-{uuid.uuid4().hex[:8]}")
     result = run_pytest(pytester, "--fixture=duo", "--test-phase=production")
     assert result.ret != 0

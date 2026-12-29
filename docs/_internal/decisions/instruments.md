@@ -150,7 +150,7 @@ read and disturbed another run's measurement, and `instrument("dmm")` gave both 
 no error. A lookup reserves one instrument, not the station, because only what is needed is limited
 (Y218 (42)). Multi-site runs whose sites share instruments still refuse tests that take `instrument` or
 `instruments`. Open: disconnecting at run end, how a run recognises that its starter holds an instrument,
-and instruments that accept one connection only. *Not built yet: #259, #150.*
+and instruments that accept one connection only. *Not built yet: #150.*
 
 **Y48, Y199 – A closed route belongs to the run that closed it.** Others wait; each run opens only its
 own routes. Whoever talks to the switch protects it. *Why:* opening everything would cut another

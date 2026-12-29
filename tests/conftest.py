@@ -386,6 +386,13 @@ def _in_ci(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CI", "true")
 
 
+@pytest.fixture(autouse=True)
+def _outside_a_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The suite is a run, and passes its ``mock_instruments`` on. What a test starts (a
+    ``connect()``, a script) stands for one of its own, outside any run."""
+    monkeypatch.delenv("_TESTERKIT_MOCK_INSTRUMENTS", raising=False)
+
+
 @pytest.fixture
 def prompts_may_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     """For a test about waiting for an answer, and nothing else: ``CI`` is unset, so a prompt

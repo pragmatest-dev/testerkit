@@ -31,7 +31,7 @@ TesterKit uses the first source that applies, from the left. Names in capitals a
 | Serial number | the unit, `--uut-serial`, `TESTERKIT_UUT_SERIAL`, a question |
 | Part number | `--uut-part-number`, `TESTERKIT_UUT_PART_NUMBER`, the only part file, a question if there are several |
 | Revision | `--uut-revision`, `TESTERKIT_UUT_REVISION`, a question if several part files have the part number, the part file |
-| Lot number | `--uut-lot-number`, a [required input](required-inputs.md), a value the phase asks for |
+| Lot number | `--uut-lot-number`, `TESTERKIT_UUT_LOT_NUMBER`, a [required input](required-inputs.md), a value the phase asks for |
 
 If several part files fit, `development` refuses the start instead of asking. Without part files, their variables are ignored, but the options work.
 

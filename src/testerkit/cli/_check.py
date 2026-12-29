@@ -75,7 +75,7 @@ def check_roles(
         try:
             for role, record in records.items():
                 config = station.instruments[role]
-                record.mocked = mock_all or config.mock
+                record.mocked = config.is_mocked(mock_all)
                 try:
                     instrument = pool.connect(role, record, config)
                 except IdentityMismatch as exc:

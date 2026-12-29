@@ -7,7 +7,7 @@ import json
 import click
 
 from testerkit.cli._common import _get_data_dir
-from testerkit.cli._time import resolve_since_until, resolve_until
+from testerkit.cli._time import resolve_since_until, resolve_until, utc_or_variable
 from testerkit.cli.root import main
 from testerkit.data._json_numbers import spell_non_finite
 
@@ -66,7 +66,7 @@ def _base_filters(func):
         "--utc",
         "utc_mode",
         is_flag=True,
-        envvar="TESTERKIT_UTC",
+        callback=utc_or_variable,
         help=(
             "Interpret bare --since/--until values as UTC.  "
             "Also enabled by setting TESTERKIT_UTC=1 in the environment."

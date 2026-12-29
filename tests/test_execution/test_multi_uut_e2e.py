@@ -180,6 +180,7 @@ class TestLaunchedMultiSiteRunIds:
             def test_write_run_id():
                 site = os.environ["_TESTERKIT_SITE_INDEX"]
                 run_id = str(get_current_run_scope().test_run.id)
+                assert get_current_run_scope().test_run.uut.lot_number == "LOT-ENV"
                 open({str(tmp_path)!r} + "/run_id_" + site, "w").write(run_id)
         """,
         )
@@ -200,7 +201,11 @@ class TestLaunchedMultiSiteRunIds:
             capture_output=True,
             text=True,
             timeout=60,
-            env={**os.environ, "_TESTERKIT_RUN_ID": launched},
+            env={
+                **os.environ,
+                "_TESTERKIT_RUN_ID": launched,
+                "TESTERKIT_UUT_LOT_NUMBER": "LOT-ENV",
+            },
         )
 
         assert result.returncode == 0, result.stdout + result.stderr

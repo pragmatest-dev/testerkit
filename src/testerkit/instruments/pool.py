@@ -927,20 +927,48 @@ class InstrumentPool:
         record: InstrumentRecord,
         inst_config: StationInstrumentConfig | None = None,
         timeout: float = 0,
+        *,
+        step_index: int | None = None,
+        step_retry: int | None = None,
     ) -> Any:
-        """Back-compat composite: connect + reserve.
+        """Reserve *role*, then connect it: a refused reservation never opens the driver (Y294).
 
-        Existing callers (pytest fixture, route_manager) continue working
-        unchanged. If ``reserve`` fails, cleans up the connection so no resources
-        remain held.
+        A served role connects first, because the server holds its driver and arbitrates over
+        this client's connection to it.
+
+        Raises:
+            ResourceInUse: another program holds the instrument and ``timeout`` expires.
         """
-        inst = self.connect(role, record, inst_config)
+        if role in served_roles():
+            inst = self.connect(role, record, inst_config)
+            try:
+                self.reserve(role, timeout, step_index=step_index, step_retry=step_retry)
+            except BaseException:
+                self.disconnect(role)
+                raise
+            return inst
+
+        # What reserve() reads, known before the driver is: the record, and whether the role
+        # is a switch, whose reservation takes the whole switch.
+        record.mocked = self._mock_all or record.mocked
+        self._records[role] = record
+        if (
+            not record.mocked
+            and record.resource_name
+            and is_switch(role, inst_config, self._fixture)
+        ):
+            self._switch_roles[role] = record.resource_name
         try:
-            self.reserve(role, timeout=timeout)
+            self.reserve(role, timeout, step_index=step_index, step_retry=step_retry)
+            try:
+                return self.connect(role, record, inst_config)
+            except BaseException:
+                self.release_reservation(role, step_index=step_index, step_retry=step_retry)
+                raise
         except BaseException:
-            self.disconnect(role)
+            self._records.pop(role, None)
+            self._switch_roles.pop(role, None)
             raise
-        return inst
 
     def _acquire_remote(
         self,

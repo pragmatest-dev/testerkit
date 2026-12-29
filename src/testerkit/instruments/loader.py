@@ -77,7 +77,7 @@ def check_identical_models_are_pinned(station_config: StationDefinition, mock_al
     """
     unpinned: dict[str, list[str]] = {}
     for role, config in (station_config.instruments or {}).items():
-        if mock_all or config.mock or not config.definition:
+        if config.is_mocked(mock_all) or not config.definition:
             continue
         if config.resource_name or config.serial_number:
             continue

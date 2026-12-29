@@ -1,16 +1,20 @@
-"""An instrument toggle whose cross-process status cannot be subscribed (a ``ConfigError`` from
-the event subscription) still builds and works for this session, and releases a half-made
-subscription."""
+"""An instrument toggle that is refused its instrument says so and stays disconnected.
+
+One whose cross-process status cannot be subscribed (a ``ConfigError`` from the event
+subscription) still builds and works for this session, and releases a half-made subscription.
+"""
 
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.config_errors import ConfigError
-from testerkit.ui.shared import event_binding
+from testerkit.instruments.locks import ResourceInUse
+from testerkit.ui.shared import components, event_binding
 from testerkit.ui.shared.components import InstrumentToggle
 from tests.test_ui import instrument_toggle_state
 
@@ -50,3 +54,19 @@ async def test_a_second_subscription_failure_releases_the_first(
 
     toggle = await _build(monkeypatch, subscribe)
     assert released == ["role"] and toggle._unsub is None
+
+
+async def test_an_instrument_in_use_is_named_and_stays_disconnected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refused(role: str) -> None:
+        raise ResourceInUse("GPIB::16::INSTR")
+
+    toggle = await _build(monkeypatch, lambda *_a, **_k: lambda: None)
+    toggle._station = SimpleNamespace(instruments={}, instrument=refused)  # type: ignore[assignment]
+    told: list[str] = []
+    monkeypatch.setattr(components.ui, "notify", lambda message, **_k: told.append(message))
+
+    toggle._toggle()
+
+    assert "GPIB::16::INSTR" in told[0] and toggle._btn.text == "Connect"

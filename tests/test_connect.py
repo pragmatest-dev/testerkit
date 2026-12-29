@@ -13,6 +13,7 @@ spawn daemons.
 """
 
 import json
+from collections.abc import Iterator
 from contextvars import Context
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -452,6 +453,76 @@ class TestReservationLocking:
             assert conn.instrument_server_address is None
         finally:
             conn.stop()
+
+
+class TestReserveThenConnect:
+    """A refused reservation opens no driver, every time (#259, Y294)."""
+
+    @pytest.fixture
+    def opened(self, monkeypatch) -> list[str]:
+        roles: list[str] = []
+
+        def load(record, **kwargs):
+            roles.append(record.role)
+            return object()
+
+        monkeypatch.setattr("testerkit.instruments.pool.load_and_connect", load)
+        monkeypatch.setattr(
+            "testerkit.instruments.pool.verify_and_wrap", lambda driver, *a, **kw: driver
+        )
+        return roles
+
+    @pytest.fixture
+    def two(self) -> Iterator[tuple[StationConnection, StationConnection]]:
+        station = StationDefinition(
+            id="test-station",
+            name="Test Station",
+            instruments={"dmm": StationInstrumentConfig(type="dmm", resource_name="GPIB::16")},
+        )
+        first, second = (
+            StationConnection(station, data_dir=_CANONICAL_DATA, mock=False) for _ in range(2)
+        )
+        yield first, second
+        second.stop()
+        first.stop()
+
+    def test_refused_every_time_until_the_holder_lets_go(self, opened, two):
+        holder, other = two
+        holder.instrument("dmm")
+
+        for _ in range(2):
+            with pytest.raises(ResourceInUse):
+                other.instrument("dmm")
+        assert opened == ["dmm"]
+        assert other.instruments == {}
+
+        holder.disconnect("dmm")
+        other.instrument("dmm")
+        assert opened == ["dmm", "dmm"]
+
+    def test_connected_unreserved_takes_it_or_is_refused_and_stays_connected(self, opened, two):
+        holder, other = two
+        driver = other.instrument("dmm", reserve=False)
+        holder.instrument("dmm")
+
+        with pytest.raises(ResourceInUse):
+            other.instrument("dmm")
+        assert other.instruments == {"dmm": driver}
+        assert other.instrument("dmm", reserve=False) is driver
+
+        holder.disconnect("dmm")
+        assert other.instrument("dmm") is driver
+        with pytest.raises(ResourceInUse):
+            holder.instrument("dmm")
+
+    def test_a_plain_call_on_a_held_instrument_reserves_nothing_more(self, opened, two):
+        holder, other = two
+        holder.instrument("dmm")
+        holder.instrument("dmm")
+
+        holder.release_reservation("dmm")
+
+        other.instrument("dmm")
 
 
 def test_a_file_written_in_a_connect_block_belongs_to_its_session():

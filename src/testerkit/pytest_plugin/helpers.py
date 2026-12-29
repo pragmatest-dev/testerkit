@@ -48,6 +48,7 @@ from testerkit.execution.phase_policy import (
 )
 from testerkit.execution.profile_steps import check_needs_no_sequence
 from testerkit.execution.profiles import (
+    execution_mock_instruments,
     load_project_defaults,
     mock_instruments_default,
 )
@@ -1356,27 +1357,44 @@ def skipped_finally_warning(version: tuple[object, ...] = sys.version_info) -> s
     )
 
 
+_MOCK_INSTRUMENTS_KEY: pytest.StashKey[bool] = pytest.StashKey()
+
+
 def mocks_active(config: pytest.Config) -> bool:
-    """Return whether mock instruments are requested.
+    """The run's ``mock_instruments`` value: settled once per run, then only read (Y283).
 
-    Single source of truth for every consumer (``pytest_sessionstart``,
-    ``_build_run_metadata``, the ``mock_instruments`` session fixture,
-    ``site_runner``). Resolution order, highest priority first:
+    A site or an xdist worker takes the value the run that started it passed on. Any other
+    process settles it, highest priority first:
 
-    1. CLI flag — ``--mock-instruments`` (True) or ``--no-mock-instruments``
+    1. CLI flag: ``--mock-instruments`` (True) or ``--no-mock-instruments``
        (False). Either explicit flag wins.
-    2. Env var ``TESTERKIT_MOCK_INSTRUMENTS`` — ``1`` is on, anything else off.
-       (The API runner no longer sets it; it always passes an explicit flag.)
+    2. Env var ``TESTERKIT_MOCK_INSTRUMENTS``.
     3. The active profile's ``mock_instruments:``.
-    4. ``testerkit.yaml: mock_instruments:`` — project default.
+    4. ``testerkit.yaml: mock_instruments:`` (project default).
     5. ``False`` if nothing else set.
 
     Steps 2-5 are :func:`~testerkit.execution.profiles.mock_instruments_default`.
+
+    Raises:
+        ConfigError: a site or xdist worker that was passed no value.
     """
-    cli = config.getoption("mock_instruments", default=None)
-    if cli is not None:
-        return bool(cli)
-    return mock_instruments_default(get_active_profile(), load_project_defaults())
+    settled = config.stash.get(_MOCK_INSTRUMENTS_KEY, None)
+    if settled is None:
+        cli = config.getoption("mock_instruments", default=None)
+        if is_worker_mode() or hasattr(config, "workerinput"):
+            settled = execution_mock_instruments()
+            if settled is None:
+                raise ConfigError(
+                    field="mock_instruments",
+                    problem="the run that started this process passed on no value",
+                    fix="start the run with `pytest`",
+                )
+        elif cli is not None:
+            settled = bool(cli)
+        else:
+            settled = mock_instruments_default(get_active_profile(), load_project_defaults())
+        config.stash[_MOCK_INSTRUMENTS_KEY] = settled
+    return settled
 
 
 def is_multi_site_worker() -> bool:

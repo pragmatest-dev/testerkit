@@ -1074,7 +1074,7 @@ def _run_subprocess_mode(
             inst_cfg = station_instruments.get(role)
             if inst_cfg is None:
                 continue
-            if mock_all or inst_cfg.mock:
+            if inst_cfg.is_mocked(mock_all):
                 turn_stand_ins[role] = Mock()  # never called: a site uses its own stand-in
                 served_roles.add(role)
                 if is_switch(role, inst_cfg, fixture):
@@ -1147,6 +1147,7 @@ def _run_subprocess_mode(
     scope = open_session(
         SessionStarted.from_station(
             session_id=session_id,
+            mock_instruments=mock_all,
             station_definition=run_station_definition,
             station_name=station_name,
             station_location=station_location,

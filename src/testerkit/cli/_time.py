@@ -26,7 +26,26 @@ from __future__ import annotations
 import re
 from datetime import UTC, date, datetime, timedelta
 
+import click
+
+from testerkit.config_errors import ConfigError
+from testerkit.env_vars import read_yes_or_no
+
 _DURATION_RE = re.compile(r"^(\d+)([dhms])$")
+
+
+def utc_from_variable() -> bool:
+    """Whether ``TESTERKIT_UTC`` asks for UTC; a word it does not know is a usage error."""
+    try:
+        return bool(read_yes_or_no("TESTERKIT_UTC"))
+    except ConfigError as exc:
+        raise click.UsageError(str(exc)) from None
+
+
+def utc_or_variable(_ctx: click.Context, _param: click.Parameter, flag: bool) -> bool:
+    """Callback of ``--utc``: the flag, else ``TESTERKIT_UTC``."""
+    variable = utc_from_variable()  # read also with the flag: an unknown word is an error
+    return flag or variable
 
 
 def parse_cli_duration(s: str) -> timedelta:

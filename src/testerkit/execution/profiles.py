@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from testerkit.config_errors import ConfigError
+from testerkit.env_vars import read_yes_or_no
 from testerkit.execution._state import (
     SessionInput,
     get_resolved_session_inputs,
@@ -352,6 +353,14 @@ def fill_operator(config) -> str | None:
     return config.option.operator
 
 
+def fill_lot_number(config) -> None:
+    """Settle the run's lot number, once at its start: ``--uut-lot-number`` / launch field,
+    else ``TESTERKIT_UUT_LOT_NUMBER``."""
+    if not config.option.uut_lot_number:
+        lot = os.environ.get("TESTERKIT_UUT_LOT_NUMBER", "").strip()
+        config.option.uut_lot_number = lot or None
+
+
 def resolve_default_profile(
     profile_name: str | None,
     no_profile: bool,
@@ -372,15 +381,42 @@ def resolve_default_profile(
     return None
 
 
+# The value of the execution this process belongs to, for the processes it starts.
+MOCK_INSTRUMENTS_ENV = "_TESTERKIT_MOCK_INSTRUMENTS"
+
+
+def execution_mock_instruments() -> bool | None:
+    """The ``mock_instruments`` value of the execution this process belongs to, or
+    ``None`` outside one. Settled when the execution's session opened (Y283): nothing in
+    the execution reads the settings again."""
+    passed = os.environ.get(MOCK_INSTRUMENTS_ENV)
+    return None if passed is None else passed == "1"
+
+
+def mock_instruments_setting(test_profile: str | None, project: ProjectConfig) -> bool:
+    """The settings' mock value for a session that no run opened: the chosen profile's
+    (else ``default_profile``'s), in :func:`mock_instruments_default`'s order.
+
+    *project* carries the ``profiles/`` folder. An unknown profile raises
+    :class:`ProfileError`.
+    """
+    name = resolve_default_profile(test_profile, False, project)
+    _, profile = resolve_active_profile(name, project)
+    return mock_instruments_default(profile, project)
+
+
 def mock_instruments_default(profile: ProfileConfig | None, project: ProjectConfig) -> bool:
     """The mock value when no CLI flag is given (Y73, after the flag): env, profile, project, off.
 
-    The ``TESTERKIT_MOCK_INSTRUMENTS`` variable wins (``1`` is on, anything else off), then
-    the profile's ``mock_instruments``, then ``testerkit.yaml``'s, then off.
+    The ``TESTERKIT_MOCK_INSTRUMENTS`` variable wins (:func:`~testerkit.env_vars.read_yes_or_no`),
+    then the profile's ``mock_instruments``, then ``testerkit.yaml``'s, then off.
+
+    Raises:
+        ConfigError: the variable has a word that it does not know.
     """
-    env = os.environ.get("TESTERKIT_MOCK_INSTRUMENTS")
+    env = read_yes_or_no("TESTERKIT_MOCK_INSTRUMENTS")
     if env is not None:
-        return env == "1"
+        return env
     if profile is not None and profile.mock_instruments is not None:
         return profile.mock_instruments
     return project.mock_instruments
