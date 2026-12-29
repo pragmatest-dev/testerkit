@@ -705,6 +705,7 @@ class Context:
         # accumulator folds it into the run record only.
         step = get_current_step()
         vector = None if run_level else get_current_vector()
+        run_scope.announce_vector(vector)
         run_id = getattr(getattr(run_scope, "test_run", None), "id", None)
 
         event_log.emit(

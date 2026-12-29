@@ -22,6 +22,7 @@ from testerkit.execution._state import (
     get_channel_store,
     get_collected_items,
     get_current_context,
+    get_current_run_scope,
     get_current_step,
     get_instrument_pool,
     get_instrument_records,
@@ -1215,7 +1216,11 @@ class _VectorIterator:
         # cleanup is needed — ContextVar push/reset symmetry is preserved
         # naturally by the generator frame.
         prev_snapshot: Context | None = None
-        for i, vec in enumerate(self._matrix):
+        run_scope = get_current_run_scope()
+        first = (
+            run_scope.first_vector_index("loop", len(self._matrix)) if run_scope is not None else 0
+        )
+        for i, vec in enumerate(self._matrix, start=first):
             # One still held was left by an exception the test caught around the loop.
             with self._ctx._resume_deferred_vector():
                 pass

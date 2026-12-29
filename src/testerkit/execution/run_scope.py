@@ -677,6 +677,14 @@ class RunScope:
         # in-body retries AND outer item reruns alike. Sourced as the event-time
         # ``vector_retry`` (the occurrence ordinal) at VectorStarted emit.
         self._vector_occurrences: dict[tuple[str, int | None, int], int] = {}
+        # A step whose items loop over their vectors gives out its vector indexes as they are
+        # taken: per-(step_path, vector_outer_index), where each (item, part) starts, and the
+        # index after the last one given out.
+        self._index_starts: dict[tuple[str, int | None], dict[tuple[str | None, str], int]] = {}
+        self._index_ends: dict[tuple[str, int | None], int] = {}
+        # The vector of such an item itself, not yet announced: it becomes one of the step's
+        # vectors only if something is recorded in it, outside the loop.
+        self._unannounced_vector: TestVector | None = None
 
     def next_vector_occurrence(
         self, step_path: str, vector_outer_index: int | None, vector_index: int
@@ -691,6 +699,25 @@ class RunScope:
         n = self._vector_occurrences.get(key, 0)
         self._vector_occurrences[key] = n + 1
         return n
+
+    def first_vector_index(self, part: str, count: int) -> int:
+        """The first of the *count* vector indexes of a *part* (``item`` or ``loop``) of the item
+        that loops over its vectors in the current step.
+
+        Items of one step, such as the variants of a fixture's ``params``, each get indexes of
+        their own: they are other vectors, not retries. A retry of an item gets its indexes again.
+        """
+        step = get_current_step()
+        if step is None:
+            return 0
+        enc = self._step_enclosing[-1] if self._step_enclosing else None
+        key = (step.step_path, enc.index if enc is not None else None)
+        starts = self._index_starts.setdefault(key, {})
+        taker = (step._item_id, part)
+        if taker not in starts:
+            starts[taker] = self._index_ends.get(key, 0)
+            self._index_ends[key] = starts[taker] + count
+        return starts[taker]
 
     def record_external_outcome(self, outcome: Outcome | None) -> None:
         """Fold a run-level outcome contribution that has no owning step.
@@ -1067,6 +1094,7 @@ class RunScope:
 
         # Enclosing class-outer vectors live in the parent step's vectors list, not this step's.
         active_vector = get_current_vector()
+        self.announce_vector(active_vector)
         is_own_vector = active_vector is not None and active_vector in step.vectors
 
         if not measurement.step_path:
@@ -1278,8 +1306,24 @@ class RunScope:
                     coerce_dict(open_ctx.configured_units) if open_ctx is not None else {}
                 )
         self._outer_vector_tokens.append(push_current_vector(vector))
+        if step is not None and step._loop_item is not None:
+            self._unannounced_vector = vector
+            return
+        self._emit_outer_vector_started(vector)
+
+    def announce_vector(self, vector: TestVector | None) -> None:
+        """Make *vector* one of the step's vectors, if it is a looping item's own and not one
+        yet. Called before anything is recorded in it."""
+        if vector is None or vector is not self._unannounced_vector:
+            return
+        self._unannounced_vector = None
+        vector.index = self.first_vector_index("item", 1)
+        self._emit_outer_vector_started(vector)
+
+    def _emit_outer_vector_started(self, vector: TestVector) -> None:
         if self._event_log is None:
             return
+        step = get_current_step()
         step_path = getattr(step, "step_path", "") if step else ""
         # This vector's enclosing outer is the step's enclosing vector — the
         # SAME source ``log_measurement`` reads for a measurement's
@@ -1313,6 +1357,16 @@ class RunScope:
     def end_outer_vector(self, vector: TestVector) -> None:
         """Emit VectorEnded for ``vector`` and pop its token from the active context."""
         step = get_current_step()
+        if vector is self._unannounced_vector:
+            if step is not None and len(step.vectors) > 1:
+                # The loop's vectors are the step's: nothing was recorded outside them.
+                self._unannounced_vector = None
+                step.vectors.remove(vector)
+                if self._outer_vector_tokens:
+                    reset_current_vector(self._outer_vector_tokens.pop())
+                return
+            # No loop ran (a skip, a failed setup): the item's conditions are its vector.
+            self.announce_vector(vector)
         # Sync only when None: Mode-1 vectors already have outcome from log_measurement.
         if step is not None and vector in step.vectors and vector.outcome is None:
             vector.outcome = step.outcome

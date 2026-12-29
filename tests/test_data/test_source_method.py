@@ -182,7 +182,10 @@ class _Log:
 def context_and_log(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Context, _Log]]:
     log = _Log()
     scope = SimpleNamespace(
-        event_log=log, test_run=SimpleNamespace(id=uuid.uuid4()), _current_step_index=0
+        event_log=log,
+        test_run=SimpleNamespace(id=uuid.uuid4()),
+        _current_step_index=0,
+        announce_vector=lambda vector: None,
     )
     ctx = Context(harness=TestHarness(session_id=uuid.uuid4()))
     import testerkit.execution.harness as harness_mod
