@@ -11,6 +11,9 @@ import textwrap
 
 import pytest
 
+from testerkit.execution._state import get_active_characteristic, get_active_connection
+from testerkit.execution.connections import ConnectionIterator
+from testerkit.models.test_config import FixtureConnection
 from tests.test_execution.test_sequence_run import write_default_profile
 
 pytest_plugins = ["pytester"]
@@ -902,3 +905,32 @@ def test_a_pin_two_characteristics_share_is_visited_for_each(pytester: pytest.Py
     text = str(result.stdout)
     result.stdout.fnmatch_lines(["*test_shared FAILED*", "E *dropout*2.5*"])
     assert "none is in this step for typo" in text
+
+
+def test_every_loop_visits_every_connection() -> None:
+    """A second loop once visited nothing, so its checks were skipped (#176)."""
+    vin, vout = (FixtureConnection(name=n, instrument_role="dmm") for n in ("vin", "vout"))
+    connections = ConnectionIterator([vin, vout], {"vin": ["rail"], "vout": ["rail"]})
+    saved = connections.for_characteristic("rail")
+
+    for loop in (connections, saved):
+        for _ in range(2):
+            assert [c.name for c in loop] == ["vin", "vout"]
+            assert get_active_connection() is None
+
+    for _ in saved:
+        break
+    assert get_active_connection() is None
+    assert [c.name for c in saved] == ["vin", "vout"]
+
+    seen = []
+    for outer in connections:
+        for inner in connections:
+            seen.append((outer.name, inner.name))
+        assert get_active_connection() == outer.definition
+        for _ in saved:
+            break
+        assert get_active_connection() == outer.definition
+    assert seen == [(a, b) for a in ("vin", "vout") for b in ("vin", "vout")]
+    assert get_active_connection() is None
+    assert get_active_characteristic() is None

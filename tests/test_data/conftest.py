@@ -2,14 +2,49 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
 
+from testerkit.data import _runs_duckdb_daemon as daemon
+from testerkit.data import retention
+from testerkit.data._run_refusals import RefusalReason
 from testerkit.data.models import UUT, Measurement, Outcome, TestRun, TestStep, TestVector
+
+
+@pytest.fixture(autouse=True)
+def _prune_reads_the_index_here(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """``data prune`` asks the runs service which runs were refused, and a test starts none for
+    its own folder: the same ingest runs in this process instead."""
+
+    def read_here(data_dir: Path) -> dict[Path, RefusalReason]:
+        index_path = tmp_path_factory.mktemp("prune_index") / "runs.duckdb"
+        return _refused_read_here(data_dir, index_path)
+
+    monkeypatch.setattr(retention, "_refused_in_index", read_here)
+
+
+def _refused_read_here(data_dir: Path, index_path: Path) -> dict[Path, RefusalReason]:
+    runs_dir = (data_dir / "runs").resolve()
+    conn, _fresh = daemon._open_index(index_path)
+    try:
+        daemon._create_inflight_tables(conn)
+        daemon._create_views(conn)
+        daemon._ingest_parquet_files(conn, runs_dir, threading.Lock(), None)
+        rows = conn.execute(
+            "SELECT path, reason FROM _ingested WHERE status = 'quarantined' AND reason <> ?",
+            [str(RefusalReason.NOT_SAVED)],
+        ).fetchall()
+    finally:
+        conn.close()
+    return {Path(path): RefusalReason(reason) for path, reason in rows}
 
 
 @pytest.fixture

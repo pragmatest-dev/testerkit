@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field, PrivateAttr
+from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
 from testerkit.models.test_config import Limit
 
@@ -599,7 +599,23 @@ class TestRun(BaseModel):
     environment_json: str | None = None
 
 
-class Waveform(BaseModel):
+class _Curve(BaseModel):
+    """A curve a test records. An argument it doesn't know is refused, not dropped."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_unknown(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            unknown = [key for key in data if key not in cls.model_fields]
+            if unknown:
+                raise ValueError(
+                    f"{cls.__name__} doesn't know {', '.join(map(repr, unknown))}. "
+                    f"It takes {', '.join(cls.model_fields)}."
+                )
+        return data
+
+
+class Waveform(_Curve):
     """Time-series waveform data with metadata.
 
     Uses compressed representation where the time axis is reconstructed
@@ -614,7 +630,8 @@ class Waveform(BaseModel):
             to the trigger's absolute time.
         dt: Sample interval (seconds).
         Y: Sample values (voltage, current, etc.).
-        attributes: Metadata (unit, channel, coupling, trigger
+        unit: Unit of the samples. ``attributes={"unit": ...}`` sets it too.
+        attributes: Metadata (channel, coupling, trigger
             offset, etc.). Renamed from ``attrs`` in build item 17 for
             cross-schema vocabulary consistency (matches
             FileArtifactMetadata.attributes and
@@ -624,7 +641,23 @@ class Waveform(BaseModel):
     t0: datetime | None = None
     dt: float
     Y: list[float]  # Sample values
+    unit: str | None = None
     attributes: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_unit(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or not isinstance(data.get("attributes"), dict):
+            return data
+        stated = data["attributes"].get("unit")
+        if stated is None:
+            return data
+        if data.get("unit") not in (None, stated):
+            raise ValueError(
+                f"Waveform has two units, unit={data['unit']!r} and "
+                f"attributes['unit']={stated!r}. Give one."
+            )
+        return {**data, "unit": stated}
 
     @property
     def num_samples(self) -> int:
@@ -652,7 +685,7 @@ class Waveform(BaseModel):
         return [self.t0 + timedelta(seconds=i * self.dt) for i in range(self.num_samples)]
 
 
-class XYData(BaseModel):
+class XYData(_Curve):
     """Paired x/y arrays for related-but-non-time-series data.
 
     For data the test author thinks of as one artifact rather than two

@@ -47,7 +47,7 @@ When HDF5 or MDF4 leaves readings out, the command says so for each name:
 v_out: only the last of 2 readings is in this file. CSV has them all.
 ```
 
-- **A whole session:** export each run by its own ID. With the ID of a [session](../data/sessions.md), which can hold several runs, you get one file. In CSV, all readings in it have the serial number of one unit, and the other formats hold one run only.
+- **A whole session:** the ID of a [session](../data/sessions.md), which can hold several runs, gives one file for each run. Each is the file that the export of that run alone writes, and the command lists them. It names a run that gives no file and says why. If the export of one run fails, the others are written and the command ends with exit code 1.
 
 A run without measurements gives no CSV file, and the command says so.
 

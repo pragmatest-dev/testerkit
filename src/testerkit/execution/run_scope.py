@@ -6,7 +6,7 @@ import contextlib
 import hashlib
 import os
 import socket
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextvars import Token
 from datetime import datetime, tzinfo
 from pathlib import Path
@@ -352,8 +352,7 @@ def _refuse_another_pin(name: str, characteristic: str | None) -> None:
         at = f"but connection {connection.name!r}, on {place}, is the active one"
         fix = (
             f"loop over `context.connections.for_characteristic({characteristic!r})`, or keep "
-            "the limits of other characteristics off this step. A loop left by `break` keeps its "
-            "connection active: take the check inside its own loop"
+            "the limits of other characteristics off this step"
         )
     raise ConfigError(
         field=name,
@@ -1281,6 +1280,34 @@ class RunScope:
         if self._step_declared_inputs:
             self._step_declared_inputs.pop()
 
+    def record_skipped_vector(
+        self, index: int, params: dict[str, Any], reason: str, *, count: int
+    ) -> None:
+        """Record a vector of a ``vectors`` loop that a mark left out: ended, never started.
+
+        *index* is its place in the whole sweep of *count* vectors.
+        """
+        step = get_current_step()
+        if self._event_log is None or step is None:
+            return
+        enc = self._step_enclosing[-1] if self._step_enclosing else None
+        self._event_log.emit(
+            VectorEnded(
+                session_id=self._session_id,
+                run_id=self.test_run.id,
+                step_name=step.name,
+                step_index=self._current_step_index,
+                step_path=step.step_path,
+                vector_index=self.first_vector_index("loop", count) + index,
+                vector_outer_index=enc.index if enc is not None else None,
+                step_retry=step.retry,
+                outcome=Outcome.SKIPPED.value,
+                message=reason,
+                inputs=coerce_dict({**step.inputs, **params}),
+                step_target=step.step_target,
+            )
+        )
+
     def begin_outer_vector(self, vector: TestVector) -> None:
         """Push a sweep-source vector (Mode-1 parametrize or class-outer) and emit VectorStarted.
 
@@ -1353,6 +1380,17 @@ class RunScope:
                 step_target=getattr(step, "step_target", None) if step else None,
             )
         )
+
+    def announce_configured_over(self, names: Iterable[str]) -> None:
+        """Before a loop: save the item's own vector when the test has configured over one
+        of its names, such as a fixture's param.
+
+        The loop's vectors then hold the configured value, and only the item's vector holds
+        the value from before the test ran, which the STDF test number counts.
+        """
+        vector = self._unannounced_vector
+        if vector is not None and not vector.params.keys().isdisjoint(names):
+            self.announce_vector(vector)
 
     def end_outer_vector(self, vector: TestVector) -> None:
         """Emit VectorEnded for ``vector`` and pop its token from the active context."""

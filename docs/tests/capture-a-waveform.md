@@ -30,7 +30,8 @@ class Scope:
         return Waveform(
             Y=self.instrument.read_volts(channel=1, timeout=5),
             dt=self.instrument.sample_interval(),
-            attributes={"unit": "V", "channel": "CH1"},
+            unit="V",
+            attributes={"channel": "CH1"},
         )
 ```
 

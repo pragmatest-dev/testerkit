@@ -46,10 +46,16 @@ def discover_dynamic_columns(
     return in_keys, out_keys
 
 
+def attempt_number(m: MeasurementRecorded) -> int:
+    """The ``retry`` of a reading's row or vector in a CSV or JSON file."""
+    # A test that is not swept has no vector: its attempts are the step's.
+    return m.retry if m.vector_index is not None else m.step_retry
+
+
 def number_vectors(
     measurements: Iterable[MeasurementRecorded],
 ) -> list[tuple[int, MeasurementRecorded]]:
-    """Give each reading the number of its vector in an HDF5 or MDF4 file.
+    """Give each reading the number of its vector in a JSON, HDF5 or MDF4 file.
 
     A test without a sweep of its own has no number other than 0, so the pass of the
     swept class around it is its vector. A test with its own sweep keeps its numbers,

@@ -595,6 +595,7 @@ Delete date-partitioned data older than the specified period.
 | `--data-dir` | `text` | Results directory |
 | `--dry-run` | `flag` | Show what would be deleted |
 | `--ext` | `text` | Only prune files with these extensions (tiered retention, e.g. --ext tdms). |
+| `--refused` | `flag` | Delete the runs this version can't show (the ones `testerkit runs --refused` lists) that are older than the period, and no other run. |
 
 #### `testerkit data reindex`
 

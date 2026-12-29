@@ -48,6 +48,8 @@ A column appears only for a fact that changed between the readings. Facts that a
 
 **Readings with another limit are in the table too.** The limit then becomes a column.
 
+**All numbers are in the unit of the reading you ask about.** Readings and limits saved in another unit of the same quantity, such as mV beside V, are converted. A reading in a unit that doesn't convert is left out of the table and the patterns, and the line above the table names it. In the second table, such a value is written with its unit.
+
 After the patterns, the command prints a second table, `Every check of every run`. It has one line per run and one column per reading of this run, and shows if a board is unusual in one reading or in many. An `F` marks a failed one.
 
 ## Patterns

@@ -319,6 +319,7 @@ from testerkit.pytest_plugin.helpers import (
     select_station,
     sequence_narrowing,
     skipped_finally_warning,
+    state_node,
     step_ids_given,
     store_answer,
 )
@@ -393,9 +394,11 @@ from testerkit.pytest_plugin.stop_signals import (
     stop_reason,
 )
 from testerkit.pytest_plugin.sweeps import (
+    join_rows,
     parametrize_argnames,
     parametrize_call_rows,
     parametrize_calls_for_entry,
+    parametrize_row,
     sweep_to_parametrize_args,
 )
 from testerkit.pytest_plugin.unittest_step import CaseStep, case_item_class, case_of
@@ -2413,41 +2416,16 @@ def _layer_values(layers: SweepLayers) -> SweepValues:
     return found
 
 
-# The class of what ``pytest.param`` returns; pytest has no public name for it.
-_PARAM_TYPE = type(pytest.param())
-
-
-def _call_values(
-    parametrized: list[tuple[Any, list[Any], dict[str, Any]]],
-    looped: list[tuple[Any, list[Any], dict[str, Any]]],
-) -> SweepValues:
-    """The values that the test gets from parametrize calls, by name: of those that pytest
-    parametrizes, and of those that a ``vectors`` loop takes over."""
+def _call_values(calls: list[tuple[Any, list[Any], dict[str, Any]]]) -> SweepValues:
+    """The values that the test gets from parametrize calls, by name."""
     found: SweepValues = {}
-    for argnames, argvalues, _extra in parametrized:
+    for argnames, argvalues, _extra in calls:
         names = parametrize_argnames(argnames)
-        # As pytest reads it: one name in a text takes each entry as its value, unless the
-        # text ends with a comma.
-        whole = False
-        if isinstance(argnames, str):
-            names = [name for name in names if name]
-            whole = len(names) == 1 and not argnames.rstrip().endswith(",")
         for raw in argvalues:
-            if isinstance(raw, _PARAM_TYPE):  # pytest.param(...)
-                row: Any = raw.values
-            else:
-                row = (raw,) if whole else raw
-            if isinstance(row, (tuple, list)):  # pytest reports any other row itself
+            row = parametrize_row(argnames, raw)
+            if isinstance(row, (tuple, list)):  # pytest or the loop reports any other row
                 for name, value in zip(names, row, strict=False):
                     found.setdefault(name, []).append(value)
-    for argnames, argvalues, _extra in looped:
-        try:
-            rows = parametrize_call_rows(argnames, argvalues)
-        except ValueError:
-            continue  # the loop reports it
-        for row in rows:
-            for name, value in row.items():
-                found.setdefault(name, []).append(value)
     return found
 
 
@@ -4190,6 +4168,19 @@ def _item_retry(item: pytest.Item) -> int:
     return getattr(item, "execution_count", 1) - 1
 
 
+def _record_left_out(logger_inst: Any, item: pytest.Item, inputs: dict[str, Any]) -> None:
+    """Record, on the step just opened, the vectors that marks left out of its loop."""
+    left_out = item.stash.get(LEFT_OUT_VECTORS, [])
+    if not left_out:
+        return
+    matrix_map = state_node(item).stash.get(VECTORS_MATRIX_KEY, {})
+    count = len(matrix_map.get(getattr(item, "originalname", ""), []))
+    for vector, reason in left_out:
+        # With the item's own inputs, such as a fixture's param, as the loop's other vectors.
+        params = {**inputs, **vector.params()}
+        logger_inst.record_skipped_vector(vector["_index"], params, reason, count=count)
+
+
 def _record_setup_failure_step(
     logger_inst: Any,
     item: pytest.Item,
@@ -4206,6 +4197,7 @@ def _record_setup_failure_step(
     if ensure_container:
         _ensure_class_container(logger_inst, item)
     _start_item_step(logger_inst, item, func, func_name, step_idx, _item_retry(item))
+    _record_left_out(logger_inst, item, inputs)
     step = logger_inst.test_run.steps[-1]
     vector: TestVector | None = None
     if _own_inputs(item, inputs):
@@ -4256,6 +4248,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         step_retry = getattr(item, "execution_count", 1) - 1
         _ensure_class_container(logger_inst, item)
         _start_item_step(logger_inst, item, func, func_name, step_idx, step_retry)
+        _record_left_out(logger_inst, item, inputs)
         outer_vec: TestVector | None = None
         if _own_inputs(item, inputs):
             outer_vec = TestVector(index=vec_idx if vec_idx is not None else 0, params=dict(inputs))
@@ -4930,6 +4923,8 @@ def pytest_runtestloop(session):
 # for the fixture to iterate over, and pytest parametrize expansion is
 # suppressed so the test executes as a single case.
 VECTORS_MATRIX_KEY: pytest.StashKey[dict[str, list[Vector]]] = pytest.StashKey()
+# The vectors of an item's loop that marks left out, each with its reason.
+LEFT_OUT_VECTORS: pytest.StashKey[list[tuple[Vector, str]]] = pytest.StashKey()
 
 
 def _profile_for_metafunc(metafunc: pytest.Metafunc) -> tuple[TestEntry, bool]:
@@ -4963,7 +4958,7 @@ def _parametrize_without(mark: pytest.Mark, names: set[str]) -> pytest.Mark | No
     rows = []
     for raw in argvalues:
         # A ``pytest.param`` carries its own id and marks.
-        values = getattr(raw, "values", raw)
+        values = parametrize_row(mark.args[0] if mark.args else mark.kwargs["argnames"], raw)
         rows.append(
             pytest.param(
                 *(values[i] for i in keep),
@@ -5081,13 +5076,13 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         config_rows: list[dict[str, Any]] = [{}]
         for argnames, argvalues, _extra in inner_calls:
             rows = parametrize_call_rows(argnames, argvalues)
-            config_rows = [{**base, **row} for base in config_rows for row in rows]
+            config_rows = [join_rows(base, row) for base in config_rows for row in rows]
         if config_rows == [{}]:
             full_rows = inline_rows
         elif not inline_rows:
             full_rows = config_rows
         else:
-            full_rows = [{**i, **s} for i in inline_rows for s in config_rows]
+            full_rows = [join_rows(i, s) for i in inline_rows for s in config_rows]
         full_matrix = [Vector(**row, _index=i) for i, row in enumerate(full_rows)]
         node_parent = metafunc.definition.parent
         if node_parent is not None:
@@ -5096,13 +5091,11 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         # Outer sweeps STILL parametrize at the pytest level so the
         # class container fans out one iteration per outer condition.
         for argnames, argvalues, extra in outer_calls:
-            normalized_values = _normalize_parametrize_argvalues(argvalues)
-            metafunc.parametrize(argnames, normalized_values, **extra)
+            metafunc.parametrize(argnames, argvalues, **extra)
         return
 
     for argnames, argvalues, extra in outer_calls + inner_calls:
-        normalized_values = _normalize_parametrize_argvalues(argvalues)
-        metafunc.parametrize(argnames, normalized_values, **extra)
+        metafunc.parametrize(argnames, argvalues, **extra)
 
 
 def _parametrize_marker_calls(
@@ -5156,8 +5149,7 @@ def _stash_sweep_layers(
         mark_calls = _parametrize_marker_calls(
             m for m in definition.iter_markers() if not any(m is o for o in on_test)
         )
-    parametrized = [(n, _normalize_parametrize_argvalues(v), e) for n, v, e in parametrized]
-    values = _call_values(parametrized + mark_calls, looped)
+    values = _call_values(parametrized + mark_calls + looped)
     if metafunc.cls is None:
         outer, own = [], outer + own
     node = metafunc.definition.parent
@@ -5167,21 +5159,6 @@ def _stash_sweep_layers(
             own,
             values,
         )
-
-
-def _normalize_parametrize_argvalues(argvalues: list[Any]) -> list[Any]:
-    """Convert ``{value, id, marks}`` dict entries to ``pytest.param`` values."""
-    out: list[Any] = []
-    for entry in argvalues:
-        if isinstance(entry, dict) and "value" in entry:
-            value = entry["value"]
-            pid = entry.get("id")
-            marks_list = entry.get("marks") or []
-            marks = [getattr(pytest.mark, name) for name in marks_list]
-            out.append(pytest.param(value, id=pid, marks=marks))
-        else:
-            out.append(entry)
-    return out
 
 
 def _consume_parametrize_markers(metafunc: pytest.Metafunc) -> list[dict[str, Any]]:
@@ -5227,7 +5204,7 @@ def _consume_parametrize_markers(metafunc: pytest.Metafunc) -> list[dict[str, An
     rows: list[dict[str, Any]] = [{}]
     for mark in consumed:
         axis = _parametrize_mark_rows(mark)
-        rows = [{**base, **row} for base in rows for row in axis]
+        rows = [join_rows(base, row) for base in rows for row in axis]
     return rows
 
 

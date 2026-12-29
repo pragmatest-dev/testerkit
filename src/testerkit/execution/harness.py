@@ -319,7 +319,7 @@ class Context:
         child = Context(parent=self, harness=self._harness, channel_store=self._channel_store)
         child._changes = self._changes
         if self.connections is not None:
-            child.connections = self.connections.fresh()
+            child.connections = self.connections
         return child
 
     # -------------------------------------------------------------------------

@@ -19,6 +19,7 @@ from testerkit.data.events import (
     RunStarted,
     StepStarted,
 )
+from testerkit.data.exporters._helpers import attempt_number
 from testerkit.data.measurement_text import bound_value
 from testerkit.data.subscribers._output_file import OutputFile
 
@@ -118,8 +119,7 @@ class CsvSubscriber(EventSubscriber):
                 "step_section": self._sections.get(m.step_path or m.step_name, ""),
                 "step_index": m.step_index,
                 "vector_index": m.vector_index or 0,
-                # A test that is not swept has no vector: its attempts are the step's.
-                "retry": m.retry if m.vector_index is not None else m.step_retry,
+                "retry": attempt_number(m),
                 "measurement_name": m.measurement_name,
                 "value": m.value,
                 "unit": m.unit or "",

@@ -7,9 +7,18 @@ from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.ipc as ipc
+import pytest
 
+from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data.event_log import EVENT_LOG_SCHEMA_VERSION, EventLog, EventSubscriber
-from testerkit.data.events import MeasurementRecorded, RunEnded, RunStarted, SessionStarted
+from testerkit.data.events import (
+    EventBase,
+    MeasurementRecorded,
+    RunEnded,
+    RunStarted,
+    SessionStarted,
+    StepStarted,
+)
 
 
 class TestEventLog:
@@ -253,3 +262,39 @@ class TestSegmentRotation:
         # Closed segments each hold the limit (rotation is checked after a flush).
         assert sizes[:-1] and all(10 <= s < 12 for s in sizes[:-1]), sizes
         assert sum(sizes) <= 60
+
+
+def _on_disk(log: EventLog) -> list[str]:
+    table = read_ipc_batches(log.path)
+    return [] if table is None else table.column("id").to_pylist()
+
+
+def _reading(outcome: str) -> MeasurementRecorded:
+    return MeasurementRecorded(step_name="t", step_index=0, measurement_name="v", outcome=outcome)
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        RunStarted(),
+        StepStarted(step_name="t", step_index=0),
+        _reading("failed"),
+        _reading("errored"),
+    ],
+    ids=["run", "step", "failed", "errored"],
+)
+def test_it_is_on_disk_as_soon_as_it_is_emitted(tmp_path, event: EventBase) -> None:
+    """What a program killed right after it leaves behind: the event and all before it."""
+    sent: list[int] = []
+    log = EventLog(
+        tmp_path, uuid4(), flush_threshold=1000, on_flush=lambda b: sent.append(b.num_rows)
+    )
+    earlier = _reading("passed")
+    log.emit(earlier)
+    log.emit(event)
+    assert _on_disk(log) == [str(earlier.id), str(event.id)]
+    # The run's start is also sent at once: a run killed in setup has only that.
+    assert sum(sent) == (2 if isinstance(event, RunStarted) else 0)
+    log.close()
+    # Writing early changes neither what is sent nor what the file holds.
+    assert sum(sent) == 2 and len(_on_disk(log)) == 2

@@ -91,5 +91,6 @@ def synthesize_psu_step_response() -> Waveform:
         t0=t0,
         dt=_SAMPLE_INTERVAL_S,
         Y=samples,
-        attributes={"unit": "V", "channel": "ch1", "trigger": "rising"},
+        unit="V",
+        attributes={"channel": "ch1", "trigger": "rising"},
     )

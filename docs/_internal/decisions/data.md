@@ -165,13 +165,12 @@ by default. The command says how many it kept and why, and names the command tha
 deletes them: `--refused` deletes refused runs older than the given age, and only those. A run that waits for
 its upload to a server is still kept. *Why:* pruning can't be undone, and nobody should lose a run that was never in
 their list without asking for it. A run that was kept can still be deleted later.
-*Completes Y218 (179). Not built yet: #123.*
+*Completes Y218 (179).*
 
 **Y337 – A `Waveform` takes its unit: `Waveform(dt=..., Y=[...], unit="V")`.** The unit is saved with the curve.
 `attributes={"unit": "V"}` keeps working, but the docs teach only `unit=`. Two different units for one curve are
 an error, and so is an argument that `Waveform` doesn't know. *Why:* the driver knows the unit when it makes
 the curve, and it is what people write first; until now it was dropped without a message.
-*Not built yet: #124.*
 
 **Y338 – A second `observe` of a name in the same place keeps the last value and warns.** Each vector of a loop
 is a place of its own, and so is the test around the loop: a name observed in several of them is saved for

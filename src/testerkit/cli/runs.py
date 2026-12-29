@@ -29,6 +29,7 @@ from testerkit.execution.phase_policy import phase_label, rehearsal_line
 
 if TYPE_CHECKING:
     from testerkit.analysis.runs_query import RunRow, RunsQuery
+    from testerkit.data.event_log import EventSubscriber
 
 
 def _wait_for_index(q: RunsQuery) -> None:
@@ -437,7 +438,8 @@ def show(
             for vector in never_ran_vectors(s, steps, vectors):
                 at = conditions_text(vector.inputs)
                 where = f" at {at}" if at else ""
-                click.echo(f"      never_ran{where}: {vector.message or ''}")
+                word = vector.outcome or "never_ran"
+                click.echo(f"      {word}{where}: {vector.message or ''}")
 
     if data.measurements and not env:
         click.echo("\nMeasurements:")
@@ -555,6 +557,7 @@ def export(
     """Export a test run or session to a different format via event replay.
 
     Runs are looked up before sessions. A start that several runs have is an error.
+    A session gives one file for each of its runs.
 
     Examples:
 
@@ -562,8 +565,7 @@ def export(
 
         testerkit export abc123 -f stdf -o exports/stdf/
     """
-    from testerkit.data.subscribers import get_subscriber_class, replay_to_subscriber
-    from testerkit.data.subscribers._output_file import OutputFile
+    from testerkit.data.subscribers import get_subscriber_class
 
     if data_dir is None:
         data_dir = _get_data_dir(None)
@@ -590,12 +592,40 @@ def export(
     kind = "session" if matched_col == "session_id" else "run"
     click.echo(f"Matched {kind} {id} ({len(events)} events)")
 
+    # A session is exported run by run (Y334): each file is the one that the export of
+    # its run alone writes. The IDs are in the order the runs started.
+    starts = [e for e in events if e.get("event_type") == "run.started"]
+    run_ids = [str(e["run_id"]) for e in sorted(starts, key=lambda e: e["occurred_at"])]
+    if kind == "run" or not run_ids:
+        _export_events(cls, fmt, Path(output_dir), events, f"the {kind}")
+        return
+
+    failed = False
+    for run_id in run_ids:
+        short = run_id[:8]  # as in the file name
+        run_events = _read_events_by_id(run_id, data_dir)[0]
+        try:
+            _export_events(cls, fmt, Path(output_dir), run_events, f"run {short}")
+        except click.ClickException as e:
+            click.echo(f"Error: run {short}: {e.message}", err=True)
+            failed = True
+    if failed:
+        raise SystemExit(1)
+
+
+def _export_events(
+    cls: type[EventSubscriber], fmt: str, output_dir: Path, events: list[dict], subject: str
+) -> None:
+    """Write one export of *events* and say which file it is, or why there is none."""
+    from testerkit.data.subscribers import replay_to_subscriber
+    from testerkit.data.subscribers._output_file import OutputFile
+
     # Subscriber subclasses define their own __init__ signature (typically
     # taking an output directory); the base class has none, so pyright can't
     # verify the call statically.
     written: list[OutputFile] = []
     try:
-        sub = cls(Path(output_dir), on_output=written.append)  # type: ignore[call-arg]
+        sub = cls(output_dir, on_output=written.append)  # type: ignore[call-arg]
         replay_to_subscriber(sub, events)
     except (OSError, ValueError, *cls.write_errors) as e:
         reason = " ".join(str(e).split()) or type(e).__name__
@@ -608,7 +638,7 @@ def export(
     if not written:
         why = ""
         if not any(e.get("event_type") == "test.measurement" for e in events):
-            why = f": the {kind} has no measurements"
+            why = f": {subject} has no measurements"
         click.echo(f"No file written{why}.", err=True)
 
 

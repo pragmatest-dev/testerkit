@@ -76,7 +76,7 @@ A `low` above `high` is accepted, and then no value is within the limit. **`nomi
 
 ## Waveform
 
-`Waveform(dt, Y, t0=None, attributes={})`
+`Waveform(dt, Y, t0=None, unit=None, attributes={})`
 
 Samples at equal time steps.
 
@@ -85,6 +85,7 @@ Samples at equal time steps.
 | `dt` | seconds between samples, required |
 | `Y` | the samples, required |
 | `t0` | the time of the first sample, with a time zone |
+| `unit` | the unit of the samples. `attributes={"unit": ...}` sets it too, and two different units are refused |
 | `attributes` | a dictionary of your own facts, such as the trigger level |
 | `num_samples` | the number of samples |
 | `duration` | `num_samples` times `dt`, in seconds |
@@ -96,7 +97,7 @@ See [Waveforms](../tests/waveforms.md).
 
 `XYData(x, y, x_unit=None, y_unit=None, x_name=None, y_name=None)`
 
-Pairs of values, such as a current-voltage curve. `x` and `y` are lists of numbers and required. The units and names label the axes. `observe` saves it as a file. Lists of different lengths are not refused.
+Pairs of values, such as a current-voltage curve. `x` and `y` are lists of numbers and required. The units and names label the axes. `observe` saves it as a file. Lists of different lengths are not refused. An argument that `XYData` or `Waveform` doesn't know is refused.
 
 ## Outcome
 
