@@ -69,6 +69,7 @@ Left out, any product is allowed. With another product the run stops before the 
 variant built on a listed part with `base:` is allowed. A run that knows no product goes ahead with a
 warning. *Why:* a sequence for a sensor ran on another board and passed when its limits happened to fit,
 and a small bench often has no fixture file to stop it.
+
 **Y218 (192) – `timeout_seconds` on a step limits one attempt at one vector.** None unless set. Running out is
 an error. Waiting for a person or an instrument does not count.
 
