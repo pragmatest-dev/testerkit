@@ -197,6 +197,13 @@ class SessionStarted(EventBase):
             "connection from a script."
         ),
     )
+    mock_instruments: bool | None = Field(
+        default=None,
+        description=(
+            "Whether the session used mocks in place of the instruments (a role's own "
+            "`mock: true` is not counted); empty on a session saved by an earlier version."
+        ),
+    )
 
     # Station — id is None for bringup tier (no station YAML loaded)
     station_definition: str | None = Field(
@@ -275,6 +282,7 @@ class SessionStarted(EventBase):
         cls,
         *,
         session_id: UUID,
+        mock_instruments: bool,
         station_definition: str | None,
         station_name: str | None = None,
         station_location: str | None = None,
@@ -307,6 +315,7 @@ class SessionStarted(EventBase):
 
         return cls(
             session_id=session_id,
+            mock_instruments=mock_instruments,
             station_definition=station_definition,
             station_name=station_name,
             station_location=station_location,

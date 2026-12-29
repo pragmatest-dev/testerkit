@@ -108,6 +108,7 @@ class TestEventModels:
 
         sid = _uuid4()
         e = SessionStarted.from_station(
+            mock_instruments=False,
             session_id=sid,
             station_definition="st1",
             station_name="Station 1",
@@ -125,6 +126,7 @@ class TestEventModels:
         from testerkit.data._process import process_uuid
 
         e = SessionStarted.from_station(
+            mock_instruments=False,
             session_id=uuid4(),
             station_definition="st1",
             idle_lease_seconds=1800.0,
@@ -146,6 +148,7 @@ class TestEventModels:
     def test_session_started_from_station_reads_env(self, monkeypatch):
         monkeypatch.setenv("_TESTERKIT_SITE_COUNT", "4")
         e = SessionStarted.from_station(
+            mock_instruments=False,
             session_id=uuid4(),
             station_definition="st1",
         )

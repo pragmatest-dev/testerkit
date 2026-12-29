@@ -270,7 +270,7 @@ def test_session_started_carries_machine_id_from_accessor(
     _isolate_machine_home(monkeypatch, tmp_path)
     expected = get_or_create_machine_id()
 
-    started = build_session_started(None, session_id=uuid4())
+    started = build_session_started(None, session_id=uuid4(), mock_instruments=False)
 
     assert started.machine_id == expected
 
@@ -284,7 +284,7 @@ def test_session_scope_exposes_machine_id_for_run_less_session(
     expected = get_or_create_machine_id()
     session_id = uuid4()
 
-    started = build_session_started(None, session_id=session_id)
+    started = build_session_started(None, session_id=session_id, mock_instruments=False)
     scope = open_session(
         started,
         session_id=session_id,

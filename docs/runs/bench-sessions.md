@@ -35,7 +35,9 @@ KeyError: "Instrument role 'psu' not found in station 'bench_01'. Available: ['d
 
 At the end of the block, also after an error, Ctrl-C, `kill` or, on Linux, a closed terminal, TesterKit calls `disconnect()` on each connected driver, or `close()` if it has no `disconnect()`. `kill` interrupts the script where it is, as Ctrl-C does: a `finally` in the script runs while the instruments are still connected, nothing after the `with` block runs, and the exit code isn't 0. **An output stays on unless your driver or your script switches it off.** A process ended with `kill -9` or in the Windows Task Manager disconnects nothing.
 
-`connect("bench_01", mock=True)` replaces every instrument with a [mock](../stations/mocks.md), an object that takes the place of a driver and returns the values you gave it. The setting `mock_instruments` in `testerkit.yaml` applies to test runs and not to `connect()`: without `mock=True`, a script uses the real instruments, except a role with `mock: true` in the station file.
+`connect("bench_01", mock=True)` replaces every instrument with a [mock](../stations/mocks.md), an object that takes the place of a driver and returns the values you gave it. Without `mock`, a script follows the same settings as a test run: `TESTERKIT_MOCK_INSTRUMENTS`, the `default_profile` (or the one in `TESTERKIT_TEST_PROFILE`), then `mock_instruments` in `testerkit.yaml`. `mock=False` uses the real instruments, except a role with `mock: true` in the station file.
+
+Inside a test run, and in a script that a run starts, `connect()` uses what the run uses. Leave `mock` out: a different value raises `ConfigError` before any instrument is connected.
 
 ## Recorded data
 

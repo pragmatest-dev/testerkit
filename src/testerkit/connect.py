@@ -22,6 +22,7 @@ Usage::
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -29,6 +30,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+from testerkit.config_errors import ConfigError
 from testerkit.copies import choose_project_station, station_on_copy
 from testerkit.data.channels.models import waveform_channel_fields
 from testerkit.data.channels.store import ChannelStore
@@ -37,6 +39,11 @@ from testerkit.data.event_store import EventStore
 from testerkit.data.events import InstrumentConfigure
 from testerkit.data.models import Waveform
 from testerkit.execution._state import get_current_run_scope, get_current_step
+from testerkit.execution.profiles import (
+    execution_mock_instruments,
+    load_project_defaults,
+    mock_instruments_setting,
+)
 from testerkit.execution.session_scope import SessionScope, build_session_started, open_session
 from testerkit.instruments.loader import check_identical_models_are_pinned
 from testerkit.instruments.pool import InstrumentPool
@@ -75,11 +82,12 @@ class StationConnection:
         station_config: StationDefinition,
         *,
         data_dir: Path | None = None,
-        mock: bool = False,
+        mock: bool | None = None,
     ) -> None:
         self._config = station_config
         self._data_dir = data_dir
-        self._mock = mock
+        self._asked_mock = mock
+        self._mock = bool(mock)  # settled when the session opens (start)
         self._session_id = uuid4()
         self._scope: SessionScope | None = None
         self._event_store: EventStore | None = None
@@ -94,6 +102,9 @@ class StationConnection:
         if self._started:
             return
 
+        # First: a mock value that the execution doesn't share is refused before anything
+        # connects (Y283).
+        self._mock = _session_mock_instruments(self._asked_mock)
         check_identical_models_are_pinned(self._config, self._mock)
 
         # Open the producer session via the shared primitive: it creates the
@@ -114,6 +125,7 @@ class StationConnection:
         started = build_session_started(
             self._config,
             session_id=self._session_id,
+            mock_instruments=self._mock,
             session_type="interactive",
             session_options=_session_opts,
         )
@@ -215,7 +227,7 @@ class StationConnection:
             raw = getattr(inst, "_driver", inst)
             drivers[role] = raw
             cfg = inst_configs.get(role)
-            if self._mock or (cfg and cfg.mock):
+            if cfg.is_mocked(self._mock) if cfg else self._mock:
                 mocked_roles.add(role)
             if cfg:
                 if cfg.resource_name:
@@ -323,7 +335,7 @@ class StationConnection:
             driver=inst_config.driver,
             definition=inst_config.definition,
             serial_number=inst_config.serial_number,
-            mocked=self._mock or inst_config.mock,
+            mocked=inst_config.is_mocked(self._mock),
         )
 
         inst = self._pool.connect(role, record, inst_config)
@@ -605,11 +617,39 @@ def _find_project_config() -> tuple[Path, ProjectConfig] | None:
     return (root, load_project_file(root)) if root is not None else None
 
 
+def _session_mock_instruments(asked: bool | None) -> bool:
+    """The ``mock_instruments`` value of a session that ``connect()`` opens.
+
+    Inside an execution it is the execution's value, and asking for another is refused.
+    Outside one it is *asked*, else the settings, read here once (Y283).
+
+    Raises:
+        ConfigError: *asked* differs from the execution's value.
+    """
+    run_value = execution_mock_instruments()
+    if run_value is not None:
+        if asked is not None and asked != run_value:
+            raise ConfigError(
+                field="connect(mock=...)",
+                problem=f"mock={asked} differs from this run's mock_instruments, {run_value}",
+                fix="leave `mock` out: a connection in a run uses the run's value",
+            )
+        return run_value
+    if asked is not None:
+        return asked
+    found = _find_project_config()
+    project = found[1] if found else load_project_defaults()
+    test_profile = os.environ.get("TESTERKIT_TEST_PROFILE") or None
+    if found and (test_profile or project.default_profile):
+        project = load_project_defaults(found[0])  # with profiles/
+    return mock_instruments_setting(test_profile, project)
+
+
 def connect(
     station: str | None = None,
     *,
     data_dir: Path | None = None,
-    mock: bool = False,
+    mock: bool | None = None,
 ) -> StationConnection:
     """Connect to a test station. The main entry point for non-pytest usage.
 
@@ -619,7 +659,11 @@ def connect(
     Args:
         station: Station ID. If None, the station a run without ``--station`` chooses.
         data_dir: Where to write events. Falls back to testerkit.yaml → TESTERKIT_HOME.
-        mock: Use mock instruments.
+        mock: ``True`` uses mocks, ``False`` the real instruments. Left out: in a run, what
+            the run uses; else what ``testerkit.yaml``, its profile and
+            ``TESTERKIT_MOCK_INSTRUMENTS`` say. A role with ``mock: true`` is always a mock.
+            In a run, a value that differs from the run's raises ``ConfigError`` when the
+            connection starts.
 
     Returns:
         A ``StationConnection`` (usable as context manager or via start/stop).

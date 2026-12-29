@@ -32,13 +32,13 @@ with connect("bench_01", mock=True) as station:
 
 ## connect
 
-`connect(station: str | None = None, *, data_dir: Path | None = None, mock: bool = False) → StationConnection`
+`connect(station: str | None = None, *, data_dir: Path | None = None, mock: bool | None = None) → StationConnection`
 
 | Parameter | Meaning |
 |---|---|
 | `station` | the name of the station file; left out, the station a [test run](../stations/stations.md#station-selection) on this computer chooses |
 | `data_dir` | where to save; left out, the project's [data directory](../data/data-directory.md) |
-| `mock` | `True` replaces every instrument with a mock |
+| `mock` | `True` replaces every instrument with a [mock](../stations/mocks.md), `False` uses the real ones; left out, what a [test run](../stations/mocks.md#whole-bench) here would use. A role with `mock: true` is always a mock. In a run, a different value from the run's raises `ConfigError` when the connection starts |
 
 Returns a station connection. A `with` block starts and stops it. Without one, call `start()` and `stop()`.
 

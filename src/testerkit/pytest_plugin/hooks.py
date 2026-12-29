@@ -133,6 +133,7 @@ from testerkit.execution.profile_steps import (
     unmatched_keys,
 )
 from testerkit.execution.profiles import (
+    MOCK_INSTRUMENTS_ENV,
     ProfileError,
     fill_operator,
     install_active_profile,
@@ -1081,6 +1082,15 @@ _RUNS_DIR_KEY: pytest.StashKey = pytest.StashKey()
 _CONTROLLER_KEY: pytest.StashKey[pytest.Session] = pytest.StashKey()
 
 
+def _pass_mock_instruments_on(config: pytest.Config) -> None:
+    """Give the run's ``mock_instruments`` to every process the run starts (sites, xdist
+    workers, scripts) and to a ``connect()`` in the run. Put back as found when pytest is
+    done, so a later in-process run settles its own."""
+    before = os.environ.get(MOCK_INSTRUMENTS_ENV)
+    config.add_cleanup(lambda: _restore_env(MOCK_INSTRUMENTS_ENV, before))
+    os.environ[MOCK_INSTRUMENTS_ENV] = "1" if mocks_active(config) else "0"
+
+
 def _open_session_for_pytest(session) -> None:
     """Open the producer session (correlation root) at pytest start.
 
@@ -1108,6 +1118,7 @@ def _open_session_for_pytest(session) -> None:
     data_dir_opt = config.getoption("--data-dir")
     data_dir = Path(data_dir_opt) if data_dir_opt else resolve_data_dir()
 
+    _pass_mock_instruments_on(config)
     env_session_id = os.environ.get("_TESTERKIT_SESSION_ID")
     session_id = UUID(env_session_id) if env_session_id else uuid4()
 
@@ -1119,6 +1130,7 @@ def _open_session_for_pytest(session) -> None:
     started = build_session_started(
         station_config,
         session_id=session_id,
+        mock_instruments=mocks_active(config),
         session_type="test_run",
         operator_id=config.getoption("--operator", default=None),
         station_definition=resolve_station_id(config),
@@ -3237,7 +3249,7 @@ def _nesting_paths(session: pytest.Session, site: int) -> list[nesting.Path]:
 
     def resource(role: str) -> str:
         inst = instruments.get(role)
-        if inst is not None and (mocked or inst.mock):
+        if inst is not None and inst.is_mocked(mocked):
             return f"mock:{role}"
         return (inst.resource_name if inst is not None else None) or role
 

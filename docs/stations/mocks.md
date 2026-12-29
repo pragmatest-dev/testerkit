@@ -39,7 +39,7 @@ If none is set, the run connects to the real instruments.
 
 A [sequence](../sequences/sequences.md) can't have this setting, because it has to run unchanged on real instruments and with mocks.
 
-**The setting in `testerkit.yaml` doesn't reach a script.** Although it is `true`, a script that uses [`connect()`](../reference/python-connect.md) contacts the real instruments. Write `connect("bench_01", mock=True)`.
+A script that uses [`connect()`](../reference/python-connect.md) follows the last three, and `mock=True` or `mock=False` in the call replaces them. A run has one value from its start to its end: `connect()` in a test, and in a program the run starts, uses it, and refuses a different `mock`.
 
 ## Mocked role
 

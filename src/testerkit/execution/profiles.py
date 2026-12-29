@@ -372,6 +372,30 @@ def resolve_default_profile(
     return None
 
 
+# The value of the execution this process belongs to, for the processes it starts.
+MOCK_INSTRUMENTS_ENV = "_TESTERKIT_MOCK_INSTRUMENTS"
+
+
+def execution_mock_instruments() -> bool | None:
+    """The ``mock_instruments`` value of the execution this process belongs to, or
+    ``None`` outside one. Settled when the execution's session opened (Y283): nothing in
+    the execution reads the settings again."""
+    passed = os.environ.get(MOCK_INSTRUMENTS_ENV)
+    return None if passed is None else passed == "1"
+
+
+def mock_instruments_setting(test_profile: str | None, project: ProjectConfig) -> bool:
+    """The settings' mock value for a session that no run opened: the chosen profile's
+    (else ``default_profile``'s), in :func:`mock_instruments_default`'s order.
+
+    *project* carries the ``profiles/`` folder. An unknown profile raises
+    :class:`ProfileError`.
+    """
+    name = resolve_default_profile(test_profile, False, project)
+    _, profile = resolve_active_profile(name, project)
+    return mock_instruments_default(profile, project)
+
+
 def mock_instruments_default(profile: ProfileConfig | None, project: ProjectConfig) -> bool:
     """The mock value when no CLI flag is given (Y73, after the flag): env, profile, project, off.
 

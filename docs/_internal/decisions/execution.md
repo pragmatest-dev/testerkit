@@ -12,8 +12,7 @@ Everything in the execution reads that value, including the processes it starts;
 error, never a new read of the settings. A `connect()` that asks for something different is refused
 before anything connects. Outside an execution, `connect()` uses `mock=` if given, otherwise it reads the
 settings once, and that becomes the value of the session it opens. *Why (owner):* "One source of truth
-for the execution". *Not built yet: #258.*
-
+for the execution".
 **Y284 – An execution has one project folder,** found once at its start: the nearest `testerkit.yaml` at or
 above. Settings, definitions, names, the data folder, `connect()` and the processes the run starts all use
 it. When the folder it was started in and pytest's root folder belong to different projects, the run stops
