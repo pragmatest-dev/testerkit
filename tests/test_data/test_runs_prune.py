@@ -27,6 +27,7 @@ from testerkit.cli import data_cmd, forward_cmd, main
 from testerkit.data import _duckdb_daemon as events_daemon
 from testerkit.data import _index_epoch, retention
 from testerkit.data import _runs_duckdb_daemon as daemon
+from testerkit.data._run_refusals import REASON_WORDS, RefusalReason
 from testerkit.data._runs_prune import prune_runs_index, stale_run_paths
 from testerkit.data.backends.parquet import RunFileUnreadable, extract_refs
 from testerkit.data.event_log import EventLog, event_file_may_be_written
@@ -155,7 +156,9 @@ def test_uploading_bench_deletes_a_run_in_the_sent_list_with_the_same_hash(data:
 def test_a_sent_run_rewritten_since_is_waiting_again(data: Path) -> None:
     run = _daemon_run(data)
     _uploader_sent(data, run)
-    pq.write_table(pq.read_table(run).replace_schema_metadata({"changed": "yes"}), run)
+    table = pq.read_table(run)
+    changed = {**table.schema.metadata, b"changed": b"yes"}
+    pq.write_table(table.replace_schema_metadata(changed), run)
     _result, notes = _prune(data)
     assert run.exists() and notes.kept_runs == {KEPT_WAITING: [run]}
 
@@ -212,7 +215,7 @@ def test_uploading_bench_keeps_a_damaged_run_file(data: Path) -> None:
     _watermark(data, date.today())
     result, notes = _prune(data)
     assert result["runs"] == [] and damaged.exists()
-    assert notes.kept_runs == {KEPT_DAMAGED: [damaged]}
+    assert notes.refused_runs == {RefusalReason.UNREADABLE: [damaged]}
 
 
 def test_extract_refs_reports_an_unreadable_run(data: Path) -> None:
@@ -862,21 +865,100 @@ def test_a_failed_deletion_still_tells_the_index_what_was_removed(
     assert calls == [[first]]
 
 
-def test_a_bench_that_never_uploads_keeps_a_damaged_run_and_reads_only_its_footer(
+def test_a_bench_that_never_uploads_keeps_a_damaged_run(
     data: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     damaged, good = _daemon_run(data), _client_run(data)
     damaged.write_bytes(b"not a parquet file")
 
-    def no_body_reads(*args: object, **kwargs: object) -> None:
-        raise AssertionError("a run file was read beyond its footer")
-
-    monkeypatch.setattr(retention.pq, "read_table", no_body_reads)
     result, notes = _prune(data)
 
     assert damaged.exists() and not good.exists()
     assert result["runs"] == [good]
+    assert notes.kept_runs == {}
+    assert notes.refused_runs == {RefusalReason.UNREADABLE: [damaged]}
+
+
+def _restamp(run: Path, version: str) -> None:
+    """The run as another data-format version would have stamped it."""
+    table = pq.read_table(run)
+    metadata = {**table.schema.metadata, b"schema_version": version.encode()}
+    pq.write_table(table.replace_schema_metadata(metadata), run)
+
+
+def _old_runs_of_every_kind(data: Path) -> tuple[Path, dict[RefusalReason, Path]]:
+    """One run this version shows, and one refused for each reason that leaves a file."""
+    good = _daemon_run(data)
+    older, newer, damaged = _daemon_run(data), _daemon_run(data), _daemon_run(data)
+    _restamp(older, "0.0")
+    _restamp(newer, "99.0")
+    damaged.write_bytes(b"not a parquet file")
+    # A second file with the run id of a stored one is "not added".
+    duplicate = data / "runs" / good.parent.name / good.name
+    duplicate.parent.mkdir(parents=True, exist_ok=True)
+    duplicate.write_bytes(good.read_bytes())
+    index_path = _index_runs(data)
+    conn = duckdb.connect(str(index_path), read_only=True)
+    try:
+        stored = conn.execute("SELECT file_path FROM runs_materialized").fetchall()
+    finally:
+        conn.close()
+    if Path(stored[0][0]) == duplicate.resolve():
+        good, duplicate = duplicate, good
+    return good, {
+        RefusalReason.OLDER_FORMAT: older,
+        RefusalReason.NEWER_FORMAT: newer,
+        RefusalReason.UNREADABLE: damaged,
+        RefusalReason.NOT_STORED: duplicate,
+    }
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_prune_keeps_refused_runs_unless_asked_for_them(data: Path, refused: bool) -> None:
+    good, by_reason = _old_runs_of_every_kind(data)
+    command = ["data", "prune", "--store", "runs", "--older-than", "30d", "--data-dir", str(data)]
+    command += ["--refused"] if refused else []
+
+    dry = CliRunner().invoke(main, [*command, "--dry-run"])
+    assert dry.exit_code == 0, dry.output
+    assert good.exists() and all(run.exists() for run in by_reason.values())
+    done = CliRunner().invoke(main, command)
+    assert done.exit_code == 0, done.output
+
+    for output in (dry.output, done.output):
+        kept = [line for line in output.splitlines() if line.startswith(("Kept", "To "))]
+        if refused:
+            assert kept == []
+            continue
+        assert sorted(kept[:4]) == sorted(
+            f"Kept 1 run older than 30d that this version can't show ({word})."
+            for word in REASON_WORDS.values()
+        )
+        assert kept[4:] == [
+            f"To see them: testerkit runs --refused --data-dir {data}",
+            "To delete them: testerkit data prune --store runs --older-than 30d --refused "
+            f"--data-dir {data}",
+        ]
+    assert good.exists() is refused
+    assert [run.exists() for run in by_reason.values()] == [not refused] * 4
+
+
+def test_refused_does_not_delete_a_run_that_has_not_arrived(data: Path) -> None:
+    damaged = _daemon_run(data)
+    damaged.write_bytes(b"not a parquet file")
+    _uploader_sent(data)
+    notes = PruneNotes()
+    result = prune_all(data, "30d", data_types=("runs",), notes=notes, refused=True)
+    assert result["runs"] == [] and damaged.exists()
     assert notes.kept_runs == {KEPT_DAMAGED: [damaged]}
+
+
+@pytest.mark.parametrize("stores", [["channels"], ["all"], ["runs", "files"]])
+def test_refused_applies_to_runs_only(data: Path, stores: list[str]) -> None:
+    command = ["data", "prune", "--older-than", "30d", "--refused"]
+    result = CliRunner().invoke(main, command + [a for s in stores for a in ("--store", s)])
+    assert result.exit_code == 2
+    assert "--refused applies to runs only" in result.output
 
 
 @pytest.mark.parametrize(

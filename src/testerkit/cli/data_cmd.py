@@ -21,8 +21,6 @@ from testerkit.cli.root import main
 from testerkit.data._index_epoch import all_run_files
 from testerkit.data.data_dir import global_data_dir
 from testerkit.data.retention import is_forward_record, request_full_forward_check
-from testerkit.data.schema_dispatch import SchemaVersionRefused, dispatch, stamp_from_arrow_metadata
-from testerkit.data.schema_versions import SchemaStore
 
 if TYPE_CHECKING:
     from testerkit.data._flight_query import FlightQueryClient
@@ -143,12 +141,19 @@ def _store_option(
     multiple=True,
     help="Only prune files with these extensions (tiered retention, e.g. --ext tdms). Files only.",
 )
+@click.option(
+    "--refused",
+    is_flag=True,
+    help="Delete the runs this version can't show (the ones `testerkit runs --refused` lists) "
+    "that are older than the period, and no other run. With `--store runs` only.",
+)
 def data_prune(
     older_than: str,
     stores: tuple[str, ...],
     data_dir: str | None,
     dry_run: bool,
     exts: tuple[str, ...],
+    refused: bool,
 ) -> None:
     """Delete date-partitioned data older than the specified period.
 
@@ -162,17 +167,23 @@ def data_prune(
     file that cannot be read to its end. The count and the reason are printed.
 
     Runs are pruned from both run folders and leave the runs index. A bench that never
-    uploads prunes runs by age and keeps any run file that cannot
-    be read. A bench that uploads keeps every run older than the cutoff
-    unless it is known to have reached the server, and prints what it kept and why. If any
+    uploads prunes runs by age. A bench that uploads keeps every run older than the cutoff
+    unless it is known to have reached the server, and prints what it kept and why. A run that
+    this version can't show (older or newer format, damaged, not added) is kept and counted;
+    ``--refused`` deletes those runs instead, and no other. If any
     run file cannot be read, files and channels pruning delete nothing and name that run,
     because the data it uses is unknown.
     """
+    from testerkit.data._flight_errors import FlightPermanentError
+    from testerkit.data._run_refusals import LIST_REFUSED_COMMAND, REASON_WORDS
     from testerkit.data.retention import PruneNotes, prune_all
 
+    named = data_dir
     data_dir_path = Path(_get_data_dir(data_dir))
 
     types = tuple(dict.fromkeys(s.name for t in stores for s in _selected_stores((t,))))
+    if refused and set(stores) != {"runs"}:
+        raise click.UsageError("--refused applies to runs only: use --store runs.")
     ext_filter = frozenset(e.lower().lstrip(".") for e in exts) or None
     notes = PruneNotes()
     try:
@@ -183,7 +194,10 @@ def data_prune(
             dry_run=dry_run,
             exts=ext_filter,
             notes=notes,
+            refused=refused,
         )
+    except FlightPermanentError as e:
+        raise click.ClickException(str(e)) from None
     except ValueError as e:
         raise click.BadParameter(str(e), param_hint="'--older-than'") from e
     except PermissionError as e:
@@ -203,6 +217,18 @@ def data_prune(
         click.echo(f"\n{total} items removed.")
     for reason, kept in notes.kept_runs.items():
         click.echo(f"Kept {len(kept)} run(s) older than {older_than}: {reason}.")
+    for refusal, kept in notes.refused_runs.items():
+        click.echo(
+            f"Kept {len(kept)} {'run' if len(kept) == 1 else 'runs'} older than {older_than} "
+            f"that this version can't show ({REASON_WORDS[refusal]})."
+        )
+    if notes.refused_runs:
+        folder = f" --data-dir {_quote_path(Path(named))}" if named else ""
+        click.echo(f"To see them: {LIST_REFUSED_COMMAND}{folder}")
+        click.echo(
+            "To delete them: testerkit data prune --store runs "
+            f"--older-than {older_than} --refused{folder}"
+        )
     for reason, folders in notes.kept_event_folders.items():
         click.echo(f"Kept {len(folders)} event folder(s) older than {older_than}: {reason}.")
         for path in folders:
@@ -226,30 +252,6 @@ _STARTER_PART_IDS = {"example_part"}
 _STARTER_STATION_IDS = {"starter"}
 _STARTER_FIXTURE_IDS = {"example_fixture"}
 _STARTER_UUT_SERIALS = {"SMOKE001"}
-
-
-_OLDER_FORMAT = "older format"
-_NEWER_FORMAT = "newer format"
-_DAMAGED = "damaged"
-
-
-def _unreadable_run_reason(parquet_path: Path) -> tuple[str, str] | None:
-    """``(reason, detail)`` when this version cannot read the run file, else ``None``.
-
-    The reason is ``older format`` or ``newer format`` (by the file's schema stamp, the same
-    whitelist check the runs daemon applies at ingest) or ``damaged`` (the footer fails to read).
-    """
-    import pyarrow.parquet as pq
-
-    try:
-        metadata = pq.ParquetFile(parquet_path).schema_arrow.metadata
-    except Exception as exc:  # noqa: BLE001 — any read failure means a damaged file
-        return _DAMAGED, str(exc)
-    try:
-        dispatch(SchemaStore.RUNS, stamp_from_arrow_metadata(metadata))
-    except SchemaVersionRefused as exc:
-        return (_NEWER_FORMAT if exc.deferrable else _OLDER_FORMAT), str(exc)
-    return None
 
 
 def _is_starter_parquet(parquet_path: Path) -> bool:
@@ -467,6 +469,7 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
     folder.
     """
     from testerkit.connect import _find_project_config
+    from testerkit.data._run_refusals import REASON_WORDS, RefusalReason, unreadable_run
     from testerkit.data.backends.parquet import RunFileUnreadable
     from testerkit.store import remove_project_key
 
@@ -503,15 +506,15 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
     kept_refs: list[_RunRefs] = []  # every other run: its data is not skipped
 
     for src in parquets:
-        unreadable = _unreadable_run_reason(src)
+        unreadable = unreadable_run(src)
         try:
             refs = _run_refs(src)
         except RunFileUnreadable as exc:
             # Nothing can be said about what a damaged run uses, so nothing is held back for it.
             refs = _RunRefs(set(), set(), set())
-            unreadable = unreadable or (_DAMAGED, exc.reason)
+            unreadable = unreadable or (RefusalReason.UNREADABLE, exc.reason)
         if unreadable is not None:
-            left_behind.append((src, unreadable[0], unreadable[1]))
+            left_behind.append((src, REASON_WORDS[unreadable[0]], unreadable[1]))
             skipped_refs.append(refs)
             continue
         is_starter = _is_starter_parquet(src)

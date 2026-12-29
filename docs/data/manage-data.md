@@ -86,7 +86,17 @@ Without `--dry-run`, the data is deleted. `--store` is required:
 
 Files and signals go first and runs last. What only the deleted runs linked to is therefore deleted the next time you prune. If a run file can't be read, files and signals are kept. If a run folder can't be read, a link in the runs folder leads nowhere, or `runs` or a date folder is a link to an empty folder, as with a disk that isn't connected, the command stops and deletes nothing.
 
-On a computer that sends its data to a server with `testerkit forward`, a run is deleted only when it is known to have arrived there. The command says what it kept and why. Events that were never sent are kept, also on a computer that uses no server:
+Runs that this version can't show, the [refused runs](refused-runs.md), are kept. The command counts them for each reason and names the two commands:
+
+```text
+Kept 12 runs older than 90d that this version can't show (older format).
+To see them: testerkit runs --refused
+To delete them: testerkit data prune --store runs --older-than 90d --refused
+```
+
+`--refused` deletes the refused runs older than the number of days, and no other run. It works with `--store runs` only, also with `--dry-run`.
+
+On a computer that sends its data to a server with `testerkit forward`, a run is deleted only when it is known to have arrived there. The command says what it kept and why. That holds with `--refused` too. Events that were never sent are kept, also on a computer that uses no server:
 
 ```text
 Kept 1 event folder(s) older than 90d: they hold events that `testerkit forward` has not sent.

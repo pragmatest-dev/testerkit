@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -21,6 +22,7 @@ from filelock import FileLock
 from testerkit.config_errors import warn
 from testerkit.data._events_prune import prune_events_index
 from testerkit.data._index_epoch import all_run_files, run_files, runs_scan_roots
+from testerkit.data._run_refusals import RefusalReason, unreadable_run
 from testerkit.data._runs_prune import prune_runs_index
 from testerkit.data.backends.parquet import RunFileUnreadable, extract_refs
 from testerkit.data.channels.models import SEGMENT_STEM_RE
@@ -327,6 +329,8 @@ class PruneNotes:
 
     # Runs older than the cutoff that were kept, by reason.
     kept_runs: dict[str, list[Path]] = field(default_factory=dict)
+    # Runs older than the cutoff that were kept because this version can't show them.
+    refused_runs: dict[RefusalReason, list[Path]] = field(default_factory=dict)
     # Run files that cannot be read. While any exist, files and channels pruning delete nothing.
     unreadable_runs: list[Path] = field(default_factory=list)
     # Event date folders older than the cutoff that were kept, by reason: one path for each, the
@@ -620,14 +624,20 @@ def _why_kept(run_file: Path, *, client_root: bool, state: _UploadState) -> str 
     return KEPT_WAITING
 
 
-def _why_kept_without_uploads(run_file: Path) -> str | None:
-    """Why a bench that never uploads keeps *run_file*: only when it is damaged. Reads the
-    file's footer, nothing more."""
-    try:
-        pq.ParquetFile(run_file).metadata
-    except (OSError, pa.ArrowException):
-        return KEPT_DAMAGED
-    return None
+def _refused_in_index(data_dir: Path) -> dict[Path, RefusalReason]:
+    """The run files the runs index refused, once it has read every run file. Only the index
+    knows a run it could not add."""
+    # Lazy: the query layer imports the data package.
+    from testerkit.analysis.runs_query import RunsQuery
+
+    with RunsQuery(_data_dir=data_dir) as q:
+        while not q.index_built():  # a half-read index would miss refused runs
+            time.sleep(0.25)
+        return {
+            Path(run.file_path).resolve(): run.reason
+            for run in q.refused_runs()
+            if run.reason is not RefusalReason.NOT_SAVED  # there is no file to prune
+        }
 
 
 def _remove_empty_subfolders(removed: Path, date_folder: Path) -> None:
@@ -639,12 +649,18 @@ def _remove_empty_subfolders(removed: Path, date_folder: Path) -> None:
 
 
 def _prune_runs(
-    data_dir: Path, cutoff: date, *, dry_run: bool, notes: PruneNotes | None = None
+    data_dir: Path,
+    cutoff: date,
+    *,
+    dry_run: bool,
+    notes: PruneNotes | None = None,
+    refused: bool = False,
 ) -> list[Path]:
     """Prune run files in date folders older than *cutoff*, from both run roots
     (``runs/<date>`` saved by the Python client and ``runs/runs/<date>`` written for pytest).
 
-    A bench that never uploads prunes by age, keeping a damaged file. A bench that uploads
+    A run this version can't show is kept and listed in ``notes``; with ``refused``, only
+    those runs are deleted. A bench that never uploads prunes by age. A bench that uploads
     keeps a run unless it is known to have reached the server (see :func:`_upload_state`);
     what it keeps is listed by reason in ``notes``. Removed runs also leave the runs index.
     Returns the run files removed.
@@ -657,6 +673,7 @@ def _prune_runs(
             "or under the project repo folder)."
         )
     state = _upload_state(data_dir)
+    in_index: dict[Path, RefusalReason] | None = None  # read once, before anything goes
     removed: list[Path] = []
     failed = False
     try:
@@ -672,8 +689,19 @@ def _prune_runs(
                 except ValueError:
                     continue  # not a date folder (the daemon's own "runs" folder, for one)
                 for run_file in sorted(run_files(folder, strict=True)):
+                    if in_index is None:
+                        in_index = _refused_in_index(data_dir)
+                    refusal = in_index.get(run_file.resolve())
+                    if refusal is None and (unreadable := unreadable_run(run_file)):
+                        refusal = unreadable[0]
+                    if refused and refusal is None:
+                        continue
+                    if refusal is not None and not refused:
+                        if notes is not None:
+                            notes.refused_runs.setdefault(refusal, []).append(run_file)
+                        continue
                     reason = (
-                        _why_kept_without_uploads(run_file)
+                        None
                         if state is None
                         else _why_kept(run_file, client_root=root == runs_dir, state=state)
                     )
@@ -714,6 +742,7 @@ def prune_all(
     dry_run: bool = False,
     exts: frozenset[str] | None = None,
     notes: PruneNotes | None = None,
+    refused: bool = False,
 ) -> dict[str, list[Path]]:
     """Prune date-partitioned data under *data_dir*, reference-aware for channels + files.
 
@@ -725,7 +754,8 @@ def prune_all(
     until forwarded, never silently lost. Runs, when named, are pruned last: a run
     still on disk keeps the channel slices and files it references. A bench that never
     uploads prunes runs by age; one that uploads keeps every run it cannot show reached
-    the server (see ``_prune_runs``), and ``notes`` lists them by reason.
+    the server (see ``_prune_runs``), and ``notes`` lists them by reason. A run this version
+    can't show is kept unless ``refused``, which deletes those runs and no other.
 
     Args:
         data_dir: Root results directory.
@@ -734,8 +764,10 @@ def prune_all(
         dry_run: If True, report but don't delete.
         exts: Limit file pruning to these extensions.
         notes: Filled with the runs kept and the unreadable run files that stopped file pruning.
+        refused: Delete only the runs this version can't show; ``data_types`` is ``("runs",)``.
 
     Raises:
+        ValueError: If ``refused`` is given with another store than runs.
         PermissionError: If *data_dir* is not project-owned, or a run folder cannot be
             read (nothing is deleted then).
 
@@ -749,6 +781,8 @@ def prune_all(
             "Only project-owned directories can be pruned (data_dir in testerkit.yaml "
             "or under the project repo folder)."
         )
+    if refused and set(data_types) != {"runs"}:
+        raise ValueError("refused applies to runs only")
     # Cutoff in UTC to match the UTC-partitioned date dirs the stores write.
     cutoff = datetime.now(UTC).date() - parse_duration(older_than)
     if {"channels", "files", "runs"} & set(data_types):
@@ -766,7 +800,9 @@ def prune_all(
                 data_dir, cutoff, dry_run=dry_run, exts=exts, notes=notes, scan=scan
             )
         elif subdir == "runs":
-            result["runs"] = _prune_runs(data_dir, cutoff, dry_run=dry_run, notes=notes)
+            result["runs"] = _prune_runs(
+                data_dir, cutoff, dry_run=dry_run, notes=notes, refused=refused
+            )
         elif subdir == "events":
             event_files: list[Path] = []
             failed = False
