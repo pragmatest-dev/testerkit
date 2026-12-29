@@ -965,7 +965,8 @@ class EventAccumulator:
                     outcome=end.outcome if end else self._cut_off_outcome(start),
                     message=end.message if end else None,
                     started_at=start.occurred_at if start else None,
-                    ended_at=end.occurred_at if end else None,
+                    # A vector that was skipped ends without having started.
+                    ended_at=end.occurred_at if end and start else None,
                     inputs=inputs,
                     outputs=outputs,
                     input_units=input_units,

@@ -317,8 +317,9 @@ class StdfSubscriber(EventSubscriber):
             opened.append(vector)
         elif isinstance(event, VectorEnded):
             step = (event.step_path, event.step_index, event.vector_outer_index)
-            if self._open_vectors.get(step):
-                self._open_vectors[step].pop()
+            opened = self._open_vectors.get(step)  # a skipped vector never started
+            if opened and opened[-1] == (*step, event.vector_index, event.retry):
+                opened.pop()
         elif isinstance(event, MeasurementRecorded):
             self._measurements.append(event)
         elif isinstance(event, RunEnded):

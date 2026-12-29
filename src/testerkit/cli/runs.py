@@ -438,7 +438,8 @@ def show(
             for vector in never_ran_vectors(s, steps, vectors):
                 at = conditions_text(vector.inputs)
                 where = f" at {at}" if at else ""
-                click.echo(f"      never_ran{where}: {vector.message or ''}")
+                word = vector.outcome or "never_ran"
+                click.echo(f"      {word}{where}: {vector.message or ''}")
 
     if data.measurements and not env:
         click.echo("\nMeasurements:")

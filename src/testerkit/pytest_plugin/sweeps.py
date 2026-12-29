@@ -88,12 +88,22 @@ def parametrize_row(argnames: Any, raw: Any) -> Any:
     return raw
 
 
+def join_rows(first: dict[str, Any], second: dict[str, Any]) -> dict[str, Any]:
+    """One row of two crossed rows: the values of both, and the marks on the values of both."""
+    row = {**first, **second}
+    marks = (*first.get("_marks", ()), *second.get("_marks", ()))
+    if marks:
+        row["_marks"] = marks
+    return row
+
+
 def parametrize_call_rows(argnames: Any, argvalues: list[Any]) -> list[dict[str, Any]]:
     """Convert one parametrize call into a list of row dicts.
 
     Used to cross-product multiple parametrize calls when the runner
     needs to materialize the full Cartesian matrix (e.g. pytest's
-    self-loop ``vectors`` fixture). Skips per-case ``id`` / ``marks``.
+    self-loop ``vectors`` fixture). The marks of a ``pytest.param`` are under ``_marks``;
+    its ``id`` is not used.
     """
     names = parametrize_argnames(argnames)
     rows: list[dict[str, Any]] = []
@@ -101,5 +111,8 @@ def parametrize_call_rows(argnames: Any, argvalues: list[Any]) -> list[dict[str,
         values = parametrize_row(argnames, raw)
         if not isinstance(values, (tuple, list)):
             raise ValueError(f"parametrize {argnames!r} expected a tuple per row; got {values!r}")
-        rows.append(dict(zip(names, values, strict=True)))
+        row = dict(zip(names, values, strict=True))
+        if isinstance(raw, _PARAM_TYPE) and raw.marks:
+            row["_marks"] = tuple(getattr(mark, "mark", mark) for mark in raw.marks)
+        rows.append(row)
     return rows

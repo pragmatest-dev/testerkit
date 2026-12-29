@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from testerkit.config_errors import ConfigError
+from testerkit.data.measurement_text import conditions_text
 from testerkit.data.models import TestVector
 from testerkit.execution import lifeline
 from testerkit.execution._state import (
@@ -124,6 +125,7 @@ from testerkit.pytest_plugin.helpers import (
     select_station_copy as _select_station_copy,
 )
 from testerkit.pytest_plugin.hooks import (
+    LEFT_OUT_VECTORS,
     SEQUENCE_PARAMS_KEY,
     VECTORS_MATRIX_KEY,
     loop_limit_failures,
@@ -160,6 +162,7 @@ from testerkit.pytest_plugin.hooks import (
     pytest_testnodedown,
     pytest_unconfigure,
 )
+from testerkit.pytest_plugin.pytest_internals import skip_reason_of
 
 # Pytest discovers fixtures by attribute lookup on the plugin module —
 # importing them here makes them attributes of ``testerkit.pytest_plugin``
@@ -1138,6 +1141,30 @@ def _left_by_statement(frame: FrameType) -> bool:
     )
 
 
+def _split_skipped(
+    node: pytest.Item, matrix: list[Vector]
+) -> tuple[list[Vector], list[tuple[Vector, str]]]:
+    """The vectors a loop runs, and those a mark on a value leaves out, each with its reason."""
+    run: list[Vector] = []
+    skipped: list[tuple[Vector, str]] = []
+    for vector in matrix:
+        marks = vector.get("_marks", ())
+        for mark in marks:
+            if mark.name not in ("skip", "skipif"):
+                pytest.fail(
+                    f"{node.nodeid}: `{mark.name}` marks a value of a test that loops over "
+                    f"`vectors` ({conditions_text(vector.params())}). Only `skip` and "
+                    "`skipif` can mark one value of such a test.",
+                    pytrace=False,
+                )
+        reason = skip_reason_of(node, marks) if marks else None
+        if reason is None:
+            run.append(vector)
+        else:
+            skipped.append((vector, reason))
+    return run, skipped
+
+
 class _VectorIterator:
     """Iterator for self-loop mode: walks the pre-expanded matrix in a single test case.
 
@@ -1176,7 +1203,9 @@ class _VectorIterator:
         # cleanup is needed — ContextVar push/reset symmetry is preserved
         # naturally by the generator frame.
         prev_snapshot: Context | None = None
-        for i, vec in enumerate(self._matrix):
+        for position, vec in enumerate(self._matrix):
+            # The place in the whole sweep: a left-out vector keeps its number.
+            i = vec.get("_index", position)
             # One still held was left by an exception the test caught around the loop.
             with self._ctx._resume_deferred_vector():
                 pass
@@ -1274,6 +1303,9 @@ def vectors(request: pytest.FixtureRequest) -> Iterator[_VectorIterator]:
 
     Fails the test at teardown if the matrix is non-empty but the body
     iterated zero times — silent skips hide bugs.
+
+    A value marked ``skip``, or ``skipif`` with a true condition, is left out and its vector
+    recorded as skipped (Y350); any other mark on a value is an error.
     """
     parent = state_node(request.node)
     matrix_map = parent.stash.get(VECTORS_MATRIX_KEY, {}) if parent is not None else {}
@@ -1288,6 +1320,11 @@ def vectors(request: pytest.FixtureRequest) -> Iterator[_VectorIterator]:
     request.getfixturevalue("_test_context")
     base = get_current_context()
     assert base is not None, "the context fixture must have pushed a base context"
+    matrix, skipped = _split_skipped(request.node, matrix)
+    # Recorded when the step opens (also the step of a test that is skipped here).
+    request.node.stash[LEFT_OUT_VECTORS] = skipped
+    if skipped and not matrix:
+        pytest.skip("; ".join(dict.fromkeys(reason for _, reason in skipped)))
     it = _VectorIterator(matrix=matrix, ctx=base, limit_failures=loop_limit_failures(request.node))
     try:
         yield it

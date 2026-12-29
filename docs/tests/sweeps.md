@@ -138,6 +138,33 @@ steps:
 
 pytest's own marker [`parametrize`](https://docs.pytest.org/en/stable/how-to/parametrize.html#pytest-mark-parametrize-parametrizing-test-functions) produces vectors too. When two are stacked above a test, the lower one is the outer loop. A step's sweep replaces only the names it repeats from `parametrize`, but all of `testerkit_sweeps`.
 
+## Skipped values
+
+A value that must not be set, on this board or this bench, can be marked with pytest's `skip`, or with `skipif` and its condition. A test that takes `vectors` leaves it out of its loop, as pytest leaves it out when pytest loops:
+
+```python
+# tests/test_limits.py
+import pytest
+
+too_high = pytest.mark.skip(reason="this board takes 6 V at most")
+
+
+@pytest.mark.parametrize("vin", [3.3, 5.0, pytest.param(12.0, marks=too_high)])
+def test_rail_up_to_6v(vectors, measure, psu, dmm) -> None:
+    for vector in vectors:
+        psu.set_voltage(vector["vin"])
+        psu.enable_output()
+        measure("v_rail", dmm.measure_dc_voltage(), unit="V")
+```
+
+The loop runs for 3.3 V and 5 V, and `show` lists the third vector with the reason:
+
+```text
+      skipped at vin=12: this board takes 6 V at most
+```
+
+With several sweeps, every combination with the skipped value is left out. If all values are left out, the test is skipped. In a sweep of `testerkit_sweeps` or of a profile, write the mark as `{value: 12.0, marks: [skip]}`. A test that takes `vectors` takes no other mark on a value, such as `xfail` or one of your own: the test ends with an error before it starts.
+
 ## Recorded vectors
 
 A vector is saved with its measurements, its conditions as [inputs](inputs-and-outputs.md#automatic-inputs), and its [outputs](inputs-and-outputs.md#outputs), other values the test records.

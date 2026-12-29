@@ -153,7 +153,7 @@ A report template gets the run as `data`:
 | `measurements` | a list of the measurements |
 | `instruments` | a list of the instruments, with the fields in [Run file](run-file.md#nested-values) |
 | `warnings` | a list of TesterKit's [warnings](../data/events.md#warnings) during the run: `message`, `step_path`, `step_index` |
-| `step_notes` | a list of every step, and after a step its vectors that never ran, each with its values in the message: `step_name`, `outcome`, `message`, `observed`. The name of a step has its section and its retry behind it, such as `power_on [setup]` or `test_x, retry 1`; the outcome is `never_ran` or `running` for a step without one |
+| `step_notes` | a list of every step, and after a step its vectors that never ran, each with its values in the message: `step_name`, `outcome`, `message`, `observed`. The name of a step has its section and its retry behind it, such as `power_on [setup]` or `test_x, retry 1`; the outcome is `never_ran` or `running` for a step without one, and `skipped` for a vector that a [mark](../tests/sweeps.md#skipped-values) left out |
 | `total_measurements`, `passed_measurements`, `failed_measurements`, `skipped_measurements`, `error_measurements`, `pass_rate` | the summary |
 
 Each entry of `measurements` has `measurement_name`, `value`, `unit`, `outcome`, `limit_low`, `limit_high`, `limit_nominal`, `limit_comparator`, `inputs`, `outputs`, `step_name`, `step_path`, `retry`, `characteristic`, `spec_ref`, `uut_pin`, `fixture_connection`, `instrument_role` and `instrument_channel`.

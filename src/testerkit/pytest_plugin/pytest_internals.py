@@ -22,6 +22,11 @@ set up:
 * :func:`merge_suspended_finalizers` - keep a rerun's fixture teardowns when
   pytest-rerunfailures sets the failed attempt's aside (``session._setupstate``).
 
+One reads how pytest judges a skip mark, for a value that a ``vectors`` loop leaves out:
+
+* :func:`skip_reason_of` - pytest's own reading of ``skip`` and ``skipif``
+  (``_pytest.skipping.evaluate_skip_marks``).
+
 The only other private pytest use turns the assertion-pass hook on and tags the cache of
 rewritten test files (``pytest_load_initial_conftests`` in ``hooks.py``).
 ``tests/test_conventions.py`` lists them all and fails on any other
@@ -39,12 +44,25 @@ import inspect
 import sys
 from collections.abc import Collection
 from pathlib import Path
-from types import CodeType
+from types import CodeType, SimpleNamespace
 from typing import Any
 
 import pytest
+from _pytest.skipping import evaluate_skip_marks
 
 from testerkit.execution.dead_output import DEAD_OUTPUT
+
+
+def skip_reason_of(item: pytest.Item, marks: Collection[pytest.Mark]) -> str | None:
+    """Why *marks* would skip *item*, as pytest judges ``skip`` and ``skipif``; None if not."""
+    marked = SimpleNamespace(
+        iter_markers=lambda name: (mark for mark in marks if mark.name == name),
+        config=item.config,
+        ihook=item.ihook,
+        obj=getattr(item, "obj", None),
+    )
+    skip = evaluate_skip_marks(marked)  # type: ignore[arg-type]
+    return skip.reason if skip else None
 
 
 def _definitions(node: pytest.Collector | pytest.Item, name: str) -> tuple[Any, ...] | None:

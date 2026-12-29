@@ -391,6 +391,7 @@ from testerkit.pytest_plugin.stop_signals import (
     stop_reason,
 )
 from testerkit.pytest_plugin.sweeps import (
+    join_rows,
     parametrize_argnames,
     parametrize_call_rows,
     parametrize_calls_for_entry,
@@ -4146,6 +4147,12 @@ def _item_retry(item: pytest.Item) -> int:
     return getattr(item, "execution_count", 1) - 1
 
 
+def _record_left_out(logger_inst: Any, item: pytest.Item) -> None:
+    """Record, on the step just opened, the vectors that marks left out of its loop."""
+    for vector, reason in item.stash.get(LEFT_OUT_VECTORS, []):
+        logger_inst.record_skipped_vector(vector["_index"], vector.params(), reason)
+
+
 def _record_setup_failure_step(
     logger_inst: Any,
     item: pytest.Item,
@@ -4162,6 +4169,7 @@ def _record_setup_failure_step(
     if ensure_container:
         _ensure_class_container(logger_inst, item)
     _start_item_step(logger_inst, item, func, func_name, step_idx, _item_retry(item))
+    _record_left_out(logger_inst, item)
     step = logger_inst.test_run.steps[-1]
     vector: TestVector | None = None
     if _own_inputs(item, inputs):
@@ -4212,6 +4220,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         step_retry = getattr(item, "execution_count", 1) - 1
         _ensure_class_container(logger_inst, item)
         _start_item_step(logger_inst, item, func, func_name, step_idx, step_retry)
+        _record_left_out(logger_inst, item)
         outer_vec: TestVector | None = None
         if _own_inputs(item, inputs):
             outer_vec = TestVector(index=vec_idx if vec_idx is not None else 0, params=dict(inputs))
@@ -4886,6 +4895,8 @@ def pytest_runtestloop(session):
 # for the fixture to iterate over, and pytest parametrize expansion is
 # suppressed so the test executes as a single case.
 VECTORS_MATRIX_KEY: pytest.StashKey[dict[str, list[Vector]]] = pytest.StashKey()
+# The vectors of an item's loop that marks left out, each with its reason.
+LEFT_OUT_VECTORS: pytest.StashKey[list[tuple[Vector, str]]] = pytest.StashKey()
 
 
 def _profile_for_metafunc(metafunc: pytest.Metafunc) -> tuple[TestEntry, bool]:
@@ -5037,13 +5048,13 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         config_rows: list[dict[str, Any]] = [{}]
         for argnames, argvalues, _extra in inner_calls:
             rows = parametrize_call_rows(argnames, argvalues)
-            config_rows = [{**base, **row} for base in config_rows for row in rows]
+            config_rows = [join_rows(base, row) for base in config_rows for row in rows]
         if config_rows == [{}]:
             full_rows = inline_rows
         elif not inline_rows:
             full_rows = config_rows
         else:
-            full_rows = [{**i, **s} for i in inline_rows for s in config_rows]
+            full_rows = [join_rows(i, s) for i in inline_rows for s in config_rows]
         full_matrix = [Vector(**row, _index=i) for i, row in enumerate(full_rows)]
         node_parent = metafunc.definition.parent
         if node_parent is not None:
@@ -5165,7 +5176,7 @@ def _consume_parametrize_markers(metafunc: pytest.Metafunc) -> list[dict[str, An
     rows: list[dict[str, Any]] = [{}]
     for mark in consumed:
         axis = _parametrize_mark_rows(mark)
-        rows = [{**base, **row} for base in rows for row in axis]
+        rows = [join_rows(base, row) for base in rows for row in axis]
     return rows
 
 
