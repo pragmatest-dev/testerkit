@@ -57,6 +57,9 @@ class FakeLogger:
         self._current_step_index: int = 0
         self.run_outputs: dict[str, object] = {}
 
+    def announce_vector(self, vector: object) -> None:
+        pass
+
     def record_run_output(self, name: str, value: object, **_: object) -> None:
         self.run_outputs[name] = value
 

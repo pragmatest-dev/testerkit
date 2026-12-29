@@ -288,6 +288,8 @@ from testerkit.pytest_plugin.helpers import (
     UnitIdentity,
     ask_identity,
     check_sequence_parts,
+    class_nodes,
+    class_path,
     clear_answers,
     command_line_test_paths,
     config_search_roots,
@@ -320,6 +322,7 @@ from testerkit.pytest_plugin.helpers import (
     select_station,
     sequence_narrowing,
     skipped_finally_warning,
+    state_node,
     step_ids_given,
     store_answer,
 )
@@ -1972,13 +1975,22 @@ def _extract_sweep_param_names(marker: pytest.Mark) -> set[str]:
 _SWEEP_DIMS_KEY: pytest.StashKey[tuple[frozenset[str], frozenset[str]]] = pytest.StashKey()
 
 
+def _class_sweep_names(node: pytest.Class) -> set[str]:
+    """The names the ``testerkit_sweeps`` markers of one class itself sweep."""
+    names: set[str] = set()
+    for mark in getattr(node, "own_markers", []):
+        if mark.name == "testerkit_sweeps":
+            names.update(_extract_sweep_param_names(mark))
+    return names
+
+
 def _resolve_sweep_dimensions(
     item: pytest.Item,
 ) -> tuple[frozenset[str], frozenset[str]]:
     """Return ``(outer_param_names, inner_param_names)`` for an item.
 
     Outer params come from ``testerkit_sweeps`` markers attached to the
-    enclosing class node — they define the sequence iterations a class
+    enclosing class nodes — they define the sequence iterations a class
     container should split into. Inner params are everything else in
     ``callspec.params`` (method-level ``testerkit_sweeps``, any
     ``pytest.mark.parametrize`` at either level, ``vectors``-fixture
@@ -1992,16 +2004,9 @@ def _resolve_sweep_dimensions(
 
     # A sequence step's outer params are the keys of its sequence's own loop.
     outer: set[str] = set(item.stash.get(STEP_OUTER, {}))
-    cls = getattr(item, "cls", None)
-    if cls is not None and "testerkit_sweeps" not in item.stash.get(REPLACED_MARKS, {}):
-        parent = getattr(item, "parent", None)
-        while parent is not None:
-            if getattr(parent, "obj", None) is cls:
-                for m in getattr(parent, "own_markers", []):
-                    if m.name == "testerkit_sweeps":
-                        outer.update(_extract_sweep_param_names(m))
-                break
-            parent = getattr(parent, "parent", None)
+    if "testerkit_sweeps" not in item.stash.get(REPLACED_MARKS, {}):
+        for node in class_nodes(item):
+            outer.update(_class_sweep_names(node))
 
     outer_frozen = frozenset(outer) & all_params
     inner_frozen = all_params - outer_frozen
@@ -2034,24 +2039,16 @@ def _outer_values_for(item: pytest.Item) -> tuple[tuple[str, Any], ...]:
     return tuple(sorted((name, params[name]) for name in outer_names if name in params))
 
 
-def _has_class_level_sweep(item: pytest.Item) -> bool:
-    """True iff the item has any class-level ``testerkit_sweeps`` parameter.
-
-    Thin wrapper around :func:`_resolve_sweep_dimensions` — reorder
-    applies whenever there is at least one outer-dim parameter, so the
-    full class sequence runs once per condition. A sequence step is collected in pass order
-    already, so it is never reordered.
-    """
+def _class_at(item: pytest.Item, depth: int) -> pytest.Class | None:
+    """The class node *depth* classes deep around a test; a sequence step is collected in pass
+    order already, so it is never reordered."""
     if isinstance(item, SequenceStepItem):
-        return False
-    if _SWEEP_DIMS_KEY in item.stash:
-        outer = item.stash[_SWEEP_DIMS_KEY][0]
-    else:
-        outer = _resolve_sweep_dimensions(item)[0]
-    return bool(outer)
+        return None
+    nodes = class_nodes(item)
+    return nodes[depth] if depth < len(nodes) else None
 
 
-def _reorder_class_sweep_items(items: list[pytest.Item]) -> None:
+def _reorder_class_sweep_items(items: list[pytest.Item], depth: int = 0) -> None:
     """Reorder class-level-sweep items so the full sequence runs per condition.
 
     pytest's default for a class-level parametrize / ``testerkit_sweeps`` marker:
@@ -2059,47 +2056,49 @@ def _reorder_class_sweep_items(items: list[pytest.Item]) -> None:
     Hardware-test intent: ``warmup[0], efficiency[0], warmup[1], efficiency[1]``
     (condition-first).
 
-    Walks the items list looking for runs of class-level-sweep items sharing
-    the same class object. Within each run, re-sorts by
-    (class sweep pass, method definition order), both as pytest collected them. Items outside such
-    runs
-    (root-level, method-level sweeps, no-sweep) are untouched.
+    Walks the items list looking for runs of items of one class. Within each run, re-sorts by
+    (the class's sweep pass, definition order of its methods and inner classes), both as pytest
+    collected them, then does the same for the inner classes of each pass. Items outside a
+    class (root-level, method-level sweeps) are untouched.
     """
+
+    def _pass_of(item: pytest.Item) -> tuple[tuple[str, str], ...]:
+        # The values, not ``callspec.indices``: those count alike on every axis when a
+        # sweep lowers to several ``parametrize`` calls.
+        values = _containers_for(item)[depth]["outer_values"]
+        return tuple((name, repr(value)) for name, value in values)
+
     i = 0
     while i < len(items):
-        if not _has_class_level_sweep(items[i]):
+        cls = _class_at(items[i], depth)
+        if cls is None:
             i += 1
             continue
-        # Collect a contiguous run from the same class.
-        cls = items[i].cls  # type: ignore[attr-defined]
-        j = i
-        while (
-            j < len(items)
-            and getattr(items[j], "cls", None) is cls
-            and _has_class_level_sweep(items[j])
-        ):
+        j = i + 1
+        while j < len(items) and _class_at(items[j], depth) is cls:
             j += 1
-        group = items[i:j]
         # pytest collects method by method, each with its first layer changing slowest.
         # Both orders are kept by first appearance; sorting by value or name would not.
-        methods: dict[str, int] = {}
+        members: dict[Any, int] = {}
         passes: dict[tuple[tuple[str, str], ...], int] = {}
 
         def _sort_key(item: pytest.Item) -> tuple[int, int]:
-            outer_names = item.stash[_SWEEP_DIMS_KEY][0]
-            callspec = getattr(item, "callspec", None)
-            params: dict[str, Any] = dict((callspec.params or {}) if callspec is not None else {})
-            # The values, not ``callspec.indices``: those count alike on every axis when a
-            # sweep lowers to several ``parametrize`` calls.
-            outer = tuple(sorted((n, repr(params[n])) for n in outer_names if n in params))
-            method = getattr(item, "originalname", item.name)
+            member = _class_at(item, depth + 1) or getattr(item, "originalname", item.name)
             return (
-                passes.setdefault(outer, len(passes)),
-                methods.setdefault(method, len(methods)),
+                passes.setdefault(_pass_of(item), len(passes)),
+                members.setdefault(member, len(members)),
             )
 
         # A stable sort: a method's own sweeps stay in pytest's order within its pass.
-        items[i:j] = sorted(group, key=_sort_key)
+        group = sorted(items[i:j], key=_sort_key)
+        start = 0
+        for end in range(1, len(group) + 1):
+            if end == len(group) or _pass_of(group[end]) != _pass_of(group[start]):
+                inner = group[start:end]
+                _reorder_class_sweep_items(inner, depth + 1)
+                group[start:end] = inner
+                start = end
+        items[i:j] = group
         i = j
 
 
@@ -2119,8 +2118,8 @@ def _container_of(item: pytest.Item) -> tuple[Any, str] | None:
     if isinstance(item, SequenceStepItem):
         groups = item.stash.get(_STEP_GROUPS, [])
         return (groups[-1].group, groups[-1].group.path) if groups else None
-    cls = getattr(item, "cls", None)
-    return (cls, cls.__name__) if cls is not None else None
+    classes = [node.obj for node in class_nodes(item)]
+    return (classes[-1], class_path(classes)) if classes else None
 
 
 def _call_prefix(item: pytest.Item) -> str:
@@ -2137,7 +2136,7 @@ def _enclosing_name(item: pytest.Item) -> str | None:
         groups = item.stash.get(_STEP_GROUPS, [])
         return groups[-1].group.name if groups else None
     container = _container_of(item)
-    return container[1] if container is not None else None
+    return container[0].__name__ if container is not None else None
 
 
 # The position of the item's step in the plan: one entry per step, so every vector and pass
@@ -2176,7 +2175,8 @@ def _item_row_target(item: pytest.Item) -> str:
 
 
 def _item_step_path(item: pytest.Item, func: Any, fallback: str) -> str:
-    """The step's unique path: ``Class/function`` inside a class, else the step's own name.
+    """The step's unique path: ``Class/function`` inside a class (``Outer/Inner/function`` inside
+    two), else the step's own name.
 
     A sequence step is recorded at the top level even when its sequence's own ``sweeps`` loop
     it (Y76); inside a call it is ``<call path>/<step>``.
@@ -2239,12 +2239,12 @@ def _build_collected_items(
                 calls[len(owners)] = (groups, position, call_skip)
                 owners.append(None)
         # A class's container row takes a position too, so every row of the run has its own.
-        cls = None if isinstance(item, SequenceStepItem) else getattr(item, "cls", None)
-        if cls is not None and f"class:{cls.__name__}" not in reserved:
-            reserved.add(f"class:{cls.__name__}")
-            keys.append(("", "", f"class:{cls.__name__}"))
-            func_names.append("")
-            owners.append(None)
+        for node in [] if isinstance(item, SequenceStepItem) else class_nodes(item):
+            if f"class:{node.nodeid}" not in reserved:
+                reserved.add(f"class:{node.nodeid}")
+                keys.append(("", "", f"class:{node.nodeid}"))
+                func_names.append("")
+                owners.append(None)
         parts = item.nodeid.rsplit("::", 1)
         func_name = parts[-1] if len(parts) > 1 else item.name
         func_names.append(func_name)
@@ -2705,7 +2705,8 @@ def _apply_cascade_to_items(items: list[pytest.Item]) -> None:
             get_active_profile(), cls_name, func_name or item.name, item.nodeid
         )
         if entry.limits:
-            step = ".".join(filter(None, (cls_name, func_name or item.name)))
+            owner = (cls_name or "").replace("/", ".")
+            step = ".".join(filter(None, (owner, func_name or item.name)))
             file = profile_file(run_folder(item.config), get_active_profile_name() or "")
             watch_step_limits(
                 item,
@@ -3805,7 +3806,7 @@ def _step_vector_for_item(
 #   }
 _OPEN_CLASS_ATTR = "_testerkit_open_class_container"
 # Per-class iteration counter, scoped to one logger lifetime.  Stores
-# ``{cls_name: next_vector_index}``.  Independent of the open-container
+# ``{class node id or call path: next_vector_index}``.  Independent of the open-container
 # state because counters must survive close+reopen cycles.
 _CLASS_ITERATION_COUNTERS_ATTR = "_testerkit_class_iteration_counters"
 
@@ -3843,11 +3844,15 @@ def _class_hold_take(item: pytest.Item, cls: type | None) -> Take:
     if cls is None:
         return Take()
     take = Take(roles=frozenset(_class_scoped_instrument_roles(cls)))
+
     outer_values = _outer_values_for(item)
+    # The class's own tests of this pass. *item* can be a test of a class inside it, whose
+    # values hold that class's sweep too.
     inside = [
         other
         for other in item.session.items
-        if getattr(other, "cls", None) is cls and _outer_values_for(other) == outer_values
+        if getattr(other, "cls", None) is cls
+        and all(pair in outer_values for pair in _outer_values_for(other))
     ]
     for other in inside:
         take |= class_fixture_take(other)
@@ -3870,28 +3875,45 @@ def _release_container_reservations(open_state: dict[str, Any]) -> None:
 
 
 def _containers_for(item: pytest.Item) -> list[dict[str, Any]]:
-    """The containers an item runs inside, outermost first (a class, or a sequence's groups)."""
+    """The containers an item runs inside, outermost first (its classes, or a sequence's groups).
+
+    ``outer_values`` are the values of the container's own sweep, which tell its passes apart;
+    ``condition`` those its vector carries, the sweeps of the classes around it included.
+    """
     if isinstance(item, SequenceStepItem):
         return [
             {
                 "container": ref.group,
+                "key": ref.group.path,
                 "outer_values": tuple(sorted(ref.row.items())),
+                "condition": tuple(sorted(ref.row.items())),
                 "pass_index": ref.index,
                 "group": ref.group,
             }
             for ref in item.stash.get(_STEP_GROUPS, [])
         ]
-    cls = getattr(item, "cls", None)
-    if cls is None:
+    nodes = class_nodes(item)
+    if not nodes:
         return []
-    return [
-        {
-            "container": cls,
-            "outer_values": _outer_values_for(item),
-            "pass_index": None,
-            "group": None,
-        }
-    ]
+    values = _outer_values_for(item)
+    above: set[str] = set()
+    containers = []
+    for node in nodes:
+        names = _class_sweep_names(node)
+        above |= names
+        own = tuple(pair for pair in values if pair[0] in names)
+        condition = tuple(pair for pair in values if pair[0] in above) if own else ()
+        containers.append(
+            {
+                "container": node.obj,
+                "key": node.nodeid,
+                "outer_values": own,
+                "condition": condition,
+                "pass_index": None,
+                "group": None,
+            }
+        )
+    return containers
 
 
 def _same_container(open_state: dict[str, Any], wanted: dict[str, Any]) -> bool:
@@ -3969,7 +3991,7 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
         outer_values = want["outer_values"]
         group: _Group | None = want["group"]
         container_name = group.name if group is not None else identity.__name__
-        counter_key = group.path if group is not None else container_name
+        counter_key = want["key"]
 
         # A class that hoists instruments to class scope took them (its own and its tests',
         # in one go) when its first test began to set up (``_reserve_before_setup``); the
@@ -3994,8 +4016,7 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
         if group is not None:
             container_target: str | None = group.target
         else:
-            class_node = item.getparent(pytest.Class)
-            container_target = class_node.nodeid if class_node is not None else None
+            container_target = want["key"]
         logger_inst.start_step(
             container_name,
             # A container nested under another one names it, so the parent stays open.
@@ -4005,13 +4026,13 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
             step_target=container_target,
             step_index=getattr(item, "stash", {})
             .get(_GROUP_STEP_INDEX, {})
-            .get(group.path if group is not None else f"class:{container_name}"),
+            .get(group.path if group is not None else f"class:{want['key']}"),
             step_retry=container_retry,
             step_path=group.path if group is not None else None,
             inputs=group.params if group is not None else None,
         )
         # A class-outer vector is a real condition point ONLY when the class
-        # carries a ``testerkit_sweeps`` marker (``outer_values`` non-empty). For
+        # carries a ``testerkit_sweeps`` marker (``condition`` non-empty). For
         # an unswept container there is no condition point: pushing one would
         # (a) write a spurious empty vector row and (b) install a bogus
         # enclosing vector for the methods, mis-routing their measurements off
@@ -4019,8 +4040,8 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
         # only when the class actually sweeps — otherwise the container is a
         # pure structural step and the methods' context stays un-shadowed.
         c_vec: TestVector | None = None
-        if outer_values:
-            c_vec = TestVector(index=vi, params=dict(outer_values))
+        if want["condition"]:
+            c_vec = TestVector(index=vi, params=dict(want["condition"]))
             logger_inst.begin_outer_vector(c_vec)
         stack.append(
             {
@@ -4168,10 +4189,17 @@ def _item_retry(item: pytest.Item) -> int:
     return getattr(item, "execution_count", 1) - 1
 
 
-def _record_left_out(logger_inst: Any, item: pytest.Item) -> None:
+def _record_left_out(logger_inst: Any, item: pytest.Item, inputs: dict[str, Any]) -> None:
     """Record, on the step just opened, the vectors that marks left out of its loop."""
-    for vector, reason in item.stash.get(LEFT_OUT_VECTORS, []):
-        logger_inst.record_skipped_vector(vector["_index"], vector.params(), reason)
+    left_out = item.stash.get(LEFT_OUT_VECTORS, [])
+    if not left_out:
+        return
+    matrix_map = state_node(item).stash.get(VECTORS_MATRIX_KEY, {})
+    count = len(matrix_map.get(getattr(item, "originalname", ""), []))
+    for vector, reason in left_out:
+        # With the item's own inputs, such as a fixture's param, as the loop's other vectors.
+        params = {**inputs, **vector.params()}
+        logger_inst.record_skipped_vector(vector["_index"], params, reason, count=count)
 
 
 def _record_setup_failure_step(
@@ -4190,7 +4218,7 @@ def _record_setup_failure_step(
     if ensure_container:
         _ensure_class_container(logger_inst, item)
     _start_item_step(logger_inst, item, func, func_name, step_idx, _item_retry(item))
-    _record_left_out(logger_inst, item)
+    _record_left_out(logger_inst, item, inputs)
     step = logger_inst.test_run.steps[-1]
     vector: TestVector | None = None
     if _own_inputs(item, inputs):
@@ -4241,7 +4269,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         step_retry = getattr(item, "execution_count", 1) - 1
         _ensure_class_container(logger_inst, item)
         _start_item_step(logger_inst, item, func, func_name, step_idx, step_retry)
-        _record_left_out(logger_inst, item)
+        _record_left_out(logger_inst, item, inputs)
         outer_vec: TestVector | None = None
         if _own_inputs(item, inputs):
             outer_vec = TestVector(index=vec_idx if vec_idx is not None else 0, params=dict(inputs))
@@ -5847,7 +5875,7 @@ def _params_not_swept(
         SweepEntry(root={n: [] for n in _argnames(m)}) for m in marks if m.name == "parametrize"
     ]
     sweeps = entries_from_marks(m for m in marks if m.name == "testerkit_sweeps")
-    cls_name = collector.obj.__name__ if isinstance(collector, pytest.Class) else None
+    cls_name = class_path(node.obj for node in class_nodes(collector)) or None
     node_id = f"{collector.nodeid}::{name}"
     entry = discovered_entry(get_active_profile(), cls_name, name, node_id)
     code = NameLevel(params, sweeps or None)

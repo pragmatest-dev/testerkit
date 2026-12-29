@@ -23,6 +23,7 @@ from testerkit.execution._state import (
     get_channel_store,
     get_collected_items,
     get_current_context,
+    get_current_run_scope,
     get_current_step,
     get_instrument_pool,
     get_instrument_records,
@@ -1185,9 +1186,16 @@ class _VectorIterator:
     """
 
     def __init__(
-        self, matrix: list[Vector], ctx: Context, limit_failures: list[Any] | None = None
+        self,
+        matrix: list[Vector],
+        ctx: Context,
+        limit_failures: list[Any] | None = None,
+        *,
+        left_out: int = 0,
     ) -> None:
         self._matrix = matrix
+        # The vectors of the whole sweep, the left-out ones included.
+        self._whole = len(matrix) + left_out
         self._ctx = ctx
         # Where a failing ``verify`` goes so the loop carries on; ``None`` when it raises.
         self._limit_failures = limit_failures
@@ -1203,9 +1211,14 @@ class _VectorIterator:
         # cleanup is needed — ContextVar push/reset symmetry is preserved
         # naturally by the generator frame.
         prev_snapshot: Context | None = None
+        run_scope = get_current_run_scope()
+        first = 0
+        if run_scope is not None:
+            first = run_scope.first_vector_index("loop", self._whole)
+            run_scope.announce_configured_over(self._ctx.configured_params)
         for position, vec in enumerate(self._matrix):
             # The place in the whole sweep: a left-out vector keeps its number.
-            i = vec.get("_index", position)
+            i = first + vec.get("_index", position)
             # One still held was left by an exception the test caught around the loop.
             with self._ctx._resume_deferred_vector():
                 pass
@@ -1325,7 +1338,12 @@ def vectors(request: pytest.FixtureRequest) -> Iterator[_VectorIterator]:
     request.node.stash[LEFT_OUT_VECTORS] = skipped
     if skipped and not matrix:
         pytest.skip("; ".join(dict.fromkeys(reason for _, reason in skipped)))
-    it = _VectorIterator(matrix=matrix, ctx=base, limit_failures=loop_limit_failures(request.node))
+    it = _VectorIterator(
+        matrix=matrix,
+        ctx=base,
+        limit_failures=loop_limit_failures(request.node),
+        left_out=len(skipped),
+    )
     try:
         yield it
     finally:

@@ -46,6 +46,9 @@ class FakeRunScope:
         self._step_enclosing: list[Any] = []
         self._occurrences: dict[tuple[str, int | None, int], int] = {}
 
+    def announce_vector(self, vector: Any) -> None:
+        pass
+
     def next_vector_occurrence(
         self, step_path: str, vector_outer_index: int | None, vector_index: int
     ) -> int:

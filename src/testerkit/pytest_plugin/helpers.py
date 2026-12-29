@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
@@ -1208,8 +1208,18 @@ def join_marker_names(markers: Any, sort: bool = False) -> str | None:
     return ",".join(names) or None
 
 
+def class_nodes(node: pytest.Item | pytest.Collector) -> list[pytest.Class]:
+    """The class nodes a test sits in, outermost first: a class inside a class has both."""
+    return [n for n in node.listchain() if isinstance(n, pytest.Class)]
+
+
+def class_path(classes: Iterable[type]) -> str:
+    """The part of a step path that *classes*, outermost first, make: ``TestOuter/TestInner``."""
+    return "/".join(cls.__name__ for cls in classes)
+
+
 def node_cls_func(node: pytest.Item) -> tuple[str | None, str | None]:
-    """Extract ``(class_name, original_func_name)`` for a pytest node.
+    """Extract ``(class_path, original_func_name)`` for a pytest node.
 
     Strips parametrize ``[...]`` suffixes so that parametrized tests
     map to the same base function name as their non-parametrized
@@ -1219,10 +1229,10 @@ def node_cls_func(node: pytest.Item) -> tuple[str | None, str | None]:
     home = getattr(node, "home", None)
     if home is not None:
         # A sequence step: the class of its test, whatever class node sits above the item.
-        cls = home.obj if isinstance(home, pytest.Class) else None
+        classes = [home.obj] if isinstance(home, pytest.Class) else []
     else:
-        cls = getattr(node, "cls", None)
-    cls_name = cls.__name__ if cls is not None else None
+        classes = [n.obj for n in class_nodes(node)]
+    cls_name = class_path(classes) or None
     func_name = getattr(node, "originalname", None) or node.name.split("[")[0]
     return cls_name, func_name
 
