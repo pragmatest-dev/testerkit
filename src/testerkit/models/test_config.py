@@ -843,6 +843,16 @@ class FixtureSite(BaseModel):
         return data
 
 
+def check_parts_key(data: Any) -> None:
+    """Reject an empty ``parts:`` list in a fixture or sequence."""
+    if isinstance(data, dict) and data.get("parts") == []:
+        raise ConfigError(
+            field="parts",
+            problem="`parts:` is an empty list, so no part would fit",
+            fix="list at least one part definition, or remove `parts:` to allow any",
+        )
+
+
 def check_stations_key(data: Any, *, old_key: str) -> None:
     """Reject the retired *old_key* and an empty ``stations:`` list in a profile or fixture."""
     if not isinstance(data, dict):
@@ -969,13 +979,8 @@ class FixtureDefinition(BaseModel):
             },
         )
         check_stations_key(data, old_key="station_types")
+        check_parts_key(data)
         if isinstance(data, dict):
-            if "parts" in data and data["parts"] == []:
-                raise ConfigError(
-                    field="parts",
-                    problem="`parts:` is an empty list, so no part would fit",
-                    fix="list at least one part definition, or remove `parts:` to allow any",
-                )
             _reject_connection_names(data.get("connections"), "connections")
             sites = data.get("sites")
             if isinstance(sites, list):

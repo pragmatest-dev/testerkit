@@ -285,6 +285,7 @@ from testerkit.pytest_plugin.helpers import (
     AnswerRef,
     UnitIdentity,
     ask_identity,
+    check_sequence_parts,
     clear_answers,
     command_line_test_paths,
     config_search_roots,
@@ -1532,6 +1533,7 @@ def _resolve_unit_serial(
 
 def _check_station_wiring(config) -> None:
     """Stop the session when the station is not in the profile's or fixture's ``stations:``."""
+    check_sequence_parts(config)  # and when the part is not in the sequence's `parts:`
     choice = select_station(config)
     fixture = load_chosen_fixture(config)
     if choice is None:

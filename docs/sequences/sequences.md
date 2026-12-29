@@ -92,6 +92,32 @@ Step Results:
 
 `on_fail` and `on_error` change this, for one step or the whole sequence. [Failures and errors](failures-and-errors.md) shows how.
 
+## Parts a sequence is for
+
+A sequence can list the [parts](../parts/parts.md) it is for, by file name, as a [fixture](../fixtures/fixtures.md) does:
+
+```yaml
+# sequences/sensor_test.yaml
+parts: [sensor]
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+```
+
+With another part, the run stops before it connects an instrument:
+
+```text
+ERROR: parts: part 'other' is not in the `parts:` list of sequence 'sensor_test': ['sensor']
+  Fix: add 'other' to the sequence's `parts:`, or choose another sequence
+```
+
+- Left out, any part is allowed. An empty list is an error.
+- A part that builds on a listed one with `base:` is allowed.
+- A sequence that another one [calls](called-sequences.md) is checked too, before the first step.
+- A run with no part goes ahead and warns that the part isn't checked.
+
+`testerkit validate` reports a listed part that no file has, and a profile whose fixture and sequence have no part in common.
+
 ## Default sequence
 
 `pytest --sequence power_board` runs the file above. A plain `pytest` runs it too if `testerkit.yaml`, the project's settings file, names it:
