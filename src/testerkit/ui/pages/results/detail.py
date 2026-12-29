@@ -688,6 +688,7 @@ def _collapse_unrun(steps: list, expanded: frozenset[str]) -> list[Any]:
             and steps[j].vector_index is not None
             and _did_not_run(steps[j])
             and steps[j].step_path == s.step_path
+            and steps[j].outcome == s.outcome  # skipped ones show apart from never-ran ones
         ):
             j += 1
         points = steps[i:j]

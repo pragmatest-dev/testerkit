@@ -232,7 +232,7 @@ def _load_step_notes(run_id: str, data_dir: str, *, run_ended: bool) -> list[dic
             notes.append(
                 {
                     "step_name": name,
-                    "outcome": "never_ran",
+                    "outcome": vector.outcome or "never_ran",
                     "message": f"{f'at {at}: ' if at else ''}{vector.message or ''}",
                     "observed": "",
                 }

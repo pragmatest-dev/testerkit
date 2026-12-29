@@ -78,5 +78,10 @@ or torn down are refused, at every scope. Events, channels and files can still b
 **Y232 – `xfail` is recorded as pytest records it:** an expected failure is a passed step whose
 message says so. The missed reading stays failed. The docs advise against it.
 
+**Y350 – A value marked `skip` is left out of a `vectors` loop (2026-12-28).** A value of a sweep that a test loops
+over itself can be marked `skip`, or `skipif` with a true condition: the loop leaves it out and the run lists its
+vector as skipped with the reason. Any other mark on such a value is an error before the body starts. *Why:* the same
+line means the same in both kinds of test, and the value may be one that must not be set at the bench.
+
 See also: `on_fail`, `on_error` and `timeout_seconds` in [sequences](sequences.md); mocks and rehearsals
 in [phases](phases.md).

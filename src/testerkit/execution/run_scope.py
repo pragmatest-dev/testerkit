@@ -1252,6 +1252,29 @@ class RunScope:
         if self._step_declared_inputs:
             self._step_declared_inputs.pop()
 
+    def record_skipped_vector(self, index: int, params: dict[str, Any], reason: str) -> None:
+        """Record a vector of a ``vectors`` loop that a mark left out: ended, never started."""
+        step = get_current_step()
+        if self._event_log is None or step is None:
+            return
+        enc = self._step_enclosing[-1] if self._step_enclosing else None
+        self._event_log.emit(
+            VectorEnded(
+                session_id=self._session_id,
+                run_id=self.test_run.id,
+                step_name=step.name,
+                step_index=self._current_step_index,
+                step_path=step.step_path,
+                vector_index=index,
+                vector_outer_index=enc.index if enc is not None else None,
+                step_retry=step.retry,
+                outcome=Outcome.SKIPPED.value,
+                message=reason,
+                inputs=coerce_dict({**step.inputs, **params}),
+                step_target=step.step_target,
+            )
+        )
+
     def begin_outer_vector(self, vector: TestVector) -> None:
         """Push a sweep-source vector (Mode-1 parametrize or class-outer) and emit VectorStarted.
 
