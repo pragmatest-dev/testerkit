@@ -262,8 +262,30 @@ def _connect(
         ) from exc
 
 
+def _connect_judged(config: pytest.Config, pool: InstrumentPool, role: str) -> Any:
+    """Connect *role* for a lookup by name, under the calibration policy of an instrument a
+    test takes as an argument.
+
+    A role with a pinned serial number has its calibration record already, so it is judged
+    before its driver opens. Any other is judged by the serial number the driver reports,
+    before the test gets the driver, and disconnected when it fails.
+    """
+    records = config.stash[RUN_RECORDS_KEY]
+    pinned = bool(records[role].serial_number)
+    if pinned:
+        _judge_calibration(config, records, [role])
+    driver = _connect(config, pool, role, records[role])
+    if not pinned:
+        try:
+            _judge_calibration(config, records, [role])
+        except ConfigError:
+            pool.disconnect(role)
+            raise
+    return driver
+
+
 def connect_role(config: pytest.Config, role: str) -> Any:
-    """Connect *role* if it is not yet (and check its identity); return its driver.
+    """Connect *role* if it is not yet (check its identity and calibration); return its driver.
 
     A mismatch or a failed connect on a lookup by name errors the step that asked and stops the
     run: later steps do not start and the run message names the role and the error (Y218 (4), (72)).
@@ -275,7 +297,7 @@ def connect_role(config: pytest.Config, role: str) -> Any:
         records = config.stash[RUN_RECORDS_KEY]
         try:
             _refuse_mocked_role(config, role, records[role])
-            return _connect(config, pool, role, records[role])
+            return _connect_judged(config, pool, role)
         except (IdentityMismatch, ConfigError) as exc:
             text = str(exc)
             session = config.stash.get(RUN_SESSION_KEY, None)

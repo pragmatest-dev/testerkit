@@ -1,6 +1,6 @@
 # Track calibration
 
-At the end, each instrument has its calibration dates, and a run in a phase that turns on `instruments_in_calibration` doesn't start if an instrument its tests take as an argument is past its date. You need a [station file](set-up-a-station.md) whose roles have a `definition`. [Calibration](calibration.md) explains how the dates are used.
+At the end, each instrument has its calibration dates, and a run in a phase that turns on `instruments_in_calibration` doesn't start if an instrument its tests take as an argument is past its date, and stops if a test asks for such an instrument while it runs. You need a [station file](set-up-a-station.md) whose roles have a `definition`. [Calibration](calibration.md) explains how the dates are used.
 
 The output on this page comes from two stand-in driver classes. On your bench, `testerkit station check` and `pytest` contact the real instruments.
 
@@ -98,7 +98,7 @@ ERROR: testerkit.yaml:5: requirement 'instruments_in_calibration' (testerkit.yam
   dmm: calibration past due (2026-11-30)
 ```
 
-A test that gets its instrument with TesterKit's fixture `instrument`, as in `instrument("dmm")`, [is only warned](calibration.md#phase-policy).
+A test that gets its instrument with TesterKit's fixture `instrument`, as in `instrument("dmm")`, [is checked at that line](calibration.md#phase-policy): the step is errored and the run stops.
 
 ## Related pages
 
