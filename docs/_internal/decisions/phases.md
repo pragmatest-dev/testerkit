@@ -32,7 +32,8 @@ either one off. *Why:* a rule that nothing could turn off was a hidden assumptio
 `require_all_steps`, `require_real_hardware`, `require_operator_answers`. Off:
 `require_fixture_serial`, `require_calibration`, `require_spec_links`, `require_band_coverage`.
 *Why:* the old names followed four different patterns. *Renames the settings of Y223 and Y202. Not
-built yet: #285.*
+built yet: #285. Three of these names are replaced by Y352: `require_uut_serial_number`,
+`require_fixture_serial_number`, `require_characteristics`.*
 
 **Y285 – `require_operator_answers` accepts only a value that a person named:** `operator` and
 `agent_relayed` (Y280), at a prompt and at the start of a run. Auto answers and an agent's own values are

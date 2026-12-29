@@ -22,6 +22,8 @@ rule everywhere yet.
 | Hardware: which design | `_definition` | `station_definition` | `station_id` | Y64, Y80 |
 | Hardware: which physical unit | `_serial_number` | `fixture_serial_number` | `fixture_serial` | Y64, Y80 |
 | Reference to a named entry in a file | The owner, then the kind of entry, with no `_name` or `_id`. `characteristic` stands alone | `fixture_connection`, `instrument_role` | `characteristic_id` | Y77, Y80 |
+| Saved time span | Ends in `_seconds` | `waited_seconds` | `waited_ms`, `duration_s` | Y352 |
+| Fixed value | Small letters and underscores; comparators stay in capitals | `sequence_default`, `not_run` | `sequence default`, `never_ran` | Y352, #249 |
 | Term of the industry | Written in full | `uut_lot_number` | `uut_lot` | Y80 |
 | Event | The thing, then what happened to it, in the past tense. The thing is the word in the saved data | `instrument.connected`, `step.started` | `fixture.instrument_connected`, `site.completed` | Y277, #243 |
 
@@ -31,6 +33,7 @@ rule everywhere yet.
 |---|---|---|---|---|
 | Policy of a phase | `require_` and the thing required | `require_calibration` | `instruments_in_calibration` | Y270, #285 |
 | Key | Plural for several entries, singular for one | `prompts:` on a test, `prompt:` for a prompt step | | Y75 |
+| Setting for a time | Ends in `_seconds` | `delay_seconds` | `delay` | Y352 |
 | Folder of definitions | Plural | `stations/` | | Y59, Y136 |
 
 ### Python, HTTP, MCP and commands
@@ -43,7 +46,7 @@ rule everywhere yet.
 | Filter option of `testerkit` | The name of the column | `--uut-part-number` | `--part` | Y211, Y217 |
 | Command that reads what an MCP tool reads | The name of the tool | `testerkit events` for `testerkit_events` | | Y261 |
 | Command group for a kind of definition | Singular, then a verb | `testerkit station list` | `testerkit stations list` | Y136 |
-| `pytest` option | May be shorter than the column | `--uut-serial`, `--operator` | | Y36, Y278 |
+| `pytest` option | May be shorter than the column, but a serial number is `-serial-number` | `--operator`, `--uut-serial-number` | `--uut-serial` | Y36, Y278, Y352 |
 | `pytest` option that switches a default of the project off | `--no-` and the name of the option | `--no-sequence` | | Y97 |
 | Environment variable for an option | `TESTERKIT_` and the option | `TESTERKIT_TEST_PHASE` | | Y87 |
 | Class for a definition or an asset | The kind, then `Definition` or `Asset` | `StationDefinition`, `StationAsset` | `StationConfig` | Y65 |
@@ -74,6 +77,8 @@ checks them (Y279).
 | param | A value that a step gives a test | | Y53, #234 |
 | input | A value that the run records as given | | Y53, #234 |
 | low, high | The ends of a limit, band condition or range | min and max, lower and upper | Y22, Y24 |
+| condition name | A name that a `when:` may use, listed in `condition_names:` | dimension | Y352, #234 |
+| service | A program that TesterKit keeps running in the background | daemon | Y352, #300 |
 | policy | One thing a phase asks of a run | requirement, rule | Y260, Y270, #285 |
 | prompt | A question to the operator | dialog | Y274, #228 |
 | answer | The reply to a prompt | respond | Y274, #228 |
