@@ -132,6 +132,8 @@ async def live_page(launch_id: str, site: str = ""):
         "multi": False,
         "capped": False,  # the stream gave up waiting for the run's end; the sites table decides
         "elsewhere": False,  # started outside this server: there is no stream, the sites decide
+        "over": False,  # the header shows the end
+        "message": "",  # why it ended early
     }
     site_by_run: dict[str, str] = {}
     scope = SiteScope(lambda run_id: site_by_run.get(run_id or "", ""))
@@ -280,6 +282,19 @@ async def live_page(launch_id: str, site: str = ""):
                 site_select.set_options(options)
             filter_row.set_visibility(len(names) > 1)
 
+        def _show_reached(sites: list[LaunchSite]) -> None:
+            """After the end, the bar stands at the steps that ran, and the header counts them
+            when that is not all of them. Waits for every site's end to be in the table."""
+            if not state["over"] or not sites or not all(s.ended_at for s in sites):
+                return
+            done = sum(s.steps_done for s in sites)
+            planned = sum(s.steps_total for s in sites)
+            if not planned:
+                return
+            progress.set_value(done / planned)
+            count = f"{done} of {planned} steps" if done < planned else ""
+            step_label.set_text(" · ".join(filter(None, [count, state["message"]])))
+
         def _follow_sites(sites: list[LaunchSite]) -> None:
             """The header of a launch with no stream (started outside this server, or its stream
             gave up waiting for the run's end) follows the sites table, kept fresh every second,
@@ -299,13 +314,13 @@ async def live_page(launch_id: str, site: str = ""):
                     for s in sites
                 )
             )
-            progress.set_value(1.0)
             status_label.set_text(" / ".join(statuses).upper())
             status_label.classes(remove=_RUNNING_CHIP)
             status_label.classes(
                 add=status_chip_classes(statuses[0]) if len(statuses) == 1 else _MIXED_CHIP
             )
             step_label.set_text("")
+            state["over"] = True
             state["capped"] = state["elsewhere"] = False
 
         async def refresh_sites() -> None:
@@ -323,6 +338,7 @@ async def live_page(launch_id: str, site: str = ""):
             _show_filter(sites)
             _show_results(sites)
             _follow_sites(sites)
+            _show_reached(sites)
             run_ids = [s.run_id for s in sites]
             if count := len(await run.io_bound(get_run_warnings, run_ids)):
                 warnings_link.set_text(warnings_text(count))
@@ -373,14 +389,14 @@ async def live_page(launch_id: str, site: str = ""):
                             step_label.set_text(event.get("message") or "")
                             state["capped"] = True
                         else:
-                            progress.set_value(1.0)
                             # The run's own outcome (Y218 (123)); a launch that ended before
                             # any run started has none and says why.
                             outcome = event.get("outcome")
                             status_label.set_text((outcome or event["status"]).upper())
                             why = None if outcome else runner.refusal(launch_id)
-                            if why or event.get("message"):
-                                step_label.set_text(why or event["message"])
+                            state["message"] = why or event.get("message") or ""
+                            step_label.set_text(state["message"])
+                            state["over"] = True
                             status_label.classes(remove=_RUNNING_CHIP)
                             # The shared outcome badge colours; a launch with no run reads as
                             # one that could not finish.

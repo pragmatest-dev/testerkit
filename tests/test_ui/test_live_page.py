@@ -204,6 +204,38 @@ async def test_a_one_site_launch_that_ended_has_one_results_link(
         await user.should_see("View Full Results", retries=50)
 
 
+async def test_a_run_that_stopped_early_keeps_its_bar_where_it_ended(
+    launched: list[LaunchSite],
+) -> None:
+    launched[:] = _sites(ended=True)  # 2 and 3 of 5 steps ran
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/live/{uuid4()}")
+        await user.should_see("PASSED / FAILED", retries=50)
+        await user.should_see("5 of 10 steps")
+        bar = next(iter(user.find(kind=ui.linear_progress).elements))
+        assert bar.value == 0.5
+
+
+async def test_a_launch_that_stopped_early_names_how_far_it_got(
+    launched: list[LaunchSite], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _stopped(_launch_id: str):
+        yield {
+            "type": "complete",
+            "status": "ended",
+            "outcome": "failed",
+            "message": "run stopped after `rail` failed",
+        }
+
+    launched[:] = _sites(ended=True)[:1]
+    monkeypatch.setattr(get_runner(), "stream", _stopped)
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/live/{uuid4()}")
+        await user.should_see("2 of 5 steps · run stopped after `rail` failed", retries=50)
+        bar = next(iter(user.find(kind=ui.linear_progress).elements))
+        assert bar.value == 0.4
+
+
 async def test_a_prompt_asked_before_its_run_exists_shows_by_launch_session(
     launched: list[LaunchSite], questions: OpenPrompts
 ) -> None:
