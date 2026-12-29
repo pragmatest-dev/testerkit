@@ -27,7 +27,7 @@ from testerkit.pytest_plugin import autouse
 from testerkit.store import load_part, load_sequence
 from testerkit.ui.editor import session
 from testerkit.ui.editor.values import Refused
-from testerkit.ui.pages.sequences import editor
+from testerkit.ui.pages.sequences import editor, limits
 from testerkit.ui.pages.sequences import editor_data as data
 from tests.test_ui.test_editor_part_page import _type
 from tests.test_ui.test_editor_sequences import _PART, _project, _root, _sequence
@@ -588,3 +588,17 @@ def test_numbers_typed_over_a_part_take_the_one_unit_of_the_parts(
     _enter(ws, unwritten, "form", "range")
     _enter(ws, unwritten, "low", "range")
     assert _held(ws)["v_rail"] == {"low": 3.2, "unit": "V"}
+
+
+@pytest.mark.parametrize(("comparator", "shown"), [("EQ", "= 3.3 V"), ("NE", "≠ 3.3 V")])
+def test_a_limit_with_only_a_nominal_says_its_comparator(
+    tmp_path: Path, comparator: str, shown: str
+) -> None:
+    entry = f"{{v_rail: {{nominal: 3.3, unit: V, comparator: {comparator}}}}}"
+    profile = f"sequence: seq\nsteps:\n  rail:\n    limits: {entry}\n"
+    ws = _limits(tmp_path, _SEQ + f"    limits: {entry}\n", profiles__p=profile)
+    found = _measure(ws, "v_rail")
+    assert (found.text, found.line) == (shown, f"v_rail: {shown}")
+    assert limits.said(found) == shown
+    laid = data.Sequence(ws, "seq", data.Project(ws, "seq"), layer="p")
+    assert [layer.words for layer in limits.layers_said(laid, "rail", "v_rail")] == [shown] * 2
