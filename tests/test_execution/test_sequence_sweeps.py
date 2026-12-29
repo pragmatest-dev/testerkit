@@ -133,6 +133,43 @@ steps:
     assert [v.inputs["vin"] for v in _vectors(run.run_id)] == [3, 5, 7]
 
 
+def test_a_value_entry_means_what_it_means_in_a_profile(pytester: pytest.Pytester) -> None:
+    write_project(
+        pytester,
+        f"""
+{DEFAULTS}
+params: {{load: 0.0}}
+sweeps:
+  - load: [{{value: 1.0, id: light}}, {{value: 2.0, marks: [skip]}}]
+steps:
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    sweeps:
+      - vin: [{{value: 3, id: low}}, {{value: 5, marks: [skip]}}]
+  - name: walk
+    test: tests/test_rail.py::test_walk
+    sweeps:
+      - vin: [{{value: 7, id: high}}, {{value: 9, marks: [skip]}}]
+""",
+        test_src=RAIL_TEST + VECTORS_TEST.replace("test_rail", "test_walk"),
+    )
+    result, run, _ = run_sequence(pytester, "--sequence", "buck", "-rs", want=1)
+    result.assert_outcomes(passed=2, skipped=4)
+    assert _ran(result) == ["rail[light-low]", "walk[light]"]
+    result.stdout.fnmatch_lines(["SKIPPED*unconditional skip*"])
+    assert run.run_id is not None
+    vectors = _vectors(run.run_id)
+    at = {(v.step_name, v.outcome, v.inputs.get("load"), v.inputs.get("vin")) for v in vectors}
+    assert {a for a in at if a[0] != "buck"} == {
+        ("rail", "passed", 1.0, 3.0),
+        ("rail", "skipped", 1.0, 5.0),
+        ("rail", "skipped", 2.0, 3.0),
+        ("rail", "skipped", 2.0, 5.0),
+        ("walk", "passed", 1.0, 7.0),
+        ("walk", "skipped", 1.0, 9.0),
+    }
+
+
 def test_a_sweep_key_the_test_does_not_take_is_an_error(pytester: pytest.Pytester) -> None:
     write_project(
         pytester,

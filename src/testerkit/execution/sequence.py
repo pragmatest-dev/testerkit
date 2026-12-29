@@ -2666,8 +2666,8 @@ def _mistyped(
     """Each swept name whose value is of another type than the param's default, and what
     `check_interface_value` says of it."""
     for entry in entries:
-        for name, values in entry.root.items():
-            for value in values:
+        for row in sweep_rows([entry]):
+            for name, value in row.items():
                 problem = check_interface_value(name, value, params.get(name))
                 if problem is not None:
                     yield name, problem

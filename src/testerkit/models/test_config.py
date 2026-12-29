@@ -213,6 +213,11 @@ def sweep_rows(entries: Sequence[SweepEntry]) -> list[dict[str, Any]]:
         lists = {name: v for name, v in entry.root.items() if isinstance(v, list)}
         if len(lists) != len(entry.root):
             raise ValueError("sweep_rows takes sweeps whose references and generators are resolved")
+        if len(lists) == 1:  # one name: `{value, id, marks}` is one value with its id and marks
+            lists = {
+                name: [x["value"] if isinstance(x, dict) and "value" in x else x for x in v]
+                for name, v in lists.items()
+            }
         layers.append([dict(zip(lists, row, strict=True)) for row in zip(*lists.values())])
     return [{k: v for row in combo for k, v in row.items()} for combo in itertools.product(*layers)]
 

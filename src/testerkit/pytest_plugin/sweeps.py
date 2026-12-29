@@ -16,6 +16,7 @@ profile's ``steps:`` entry — feeds sweep data through here.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pytest
@@ -94,6 +95,9 @@ def join_rows(first: dict[str, Any], second: dict[str, Any]) -> dict[str, Any]:
     marks = (*first.get("_marks", ()), *second.get("_marks", ()))
     if marks:
         row["_marks"] = marks
+    ids = {**first.get("_ids", {}), **second.get("_ids", {})}
+    if ids:
+        row["_ids"] = ids
     return row
 
 
@@ -103,7 +107,7 @@ def parametrize_call_rows(argnames: Any, argvalues: list[Any]) -> list[dict[str,
     Used to cross-product multiple parametrize calls when the runner
     needs to materialize the full Cartesian matrix (e.g. pytest's
     self-loop ``vectors`` fixture). The marks of a ``pytest.param`` are under ``_marks``;
-    its ``id`` is not used.
+    its ``id`` under ``_ids``.
     """
     names = parametrize_argnames(argnames)
     rows: list[dict[str, Any]] = []
@@ -112,7 +116,25 @@ def parametrize_call_rows(argnames: Any, argvalues: list[Any]) -> list[dict[str,
         if not isinstance(values, (tuple, list)):
             raise ValueError(f"parametrize {argnames!r} expected a tuple per row; got {values!r}")
         row = dict(zip(names, values, strict=True))
-        if isinstance(raw, _PARAM_TYPE) and raw.marks:
-            row["_marks"] = tuple(getattr(mark, "mark", mark) for mark in raw.marks)
+        if isinstance(raw, _PARAM_TYPE):
+            if raw.marks:
+                row["_marks"] = tuple(getattr(mark, "mark", mark) for mark in raw.marks)
+            if raw.id and len(names) == 1:
+                row["_ids"] = {names[0]: raw.id}
         rows.append(row)
     return rows
+
+
+def marked_rows(entries: Sequence[SweepEntry]) -> list[dict[str, Any]]:
+    """The rows of resolved sweep layers, as `sweep_rows` orders them, with the marks and
+    ids of their `{value, id, marks}` entries under `_marks` and `_ids`."""
+    rows: list[dict[str, Any]] = [{}]
+    for entry in entries:
+        layer = parametrize_call_rows(*sweep_to_parametrize_args(entry))
+        rows = [join_rows(first, second) for first in rows for second in layer]
+    return rows
+
+
+def plain_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    """The values of a row, without its marks and ids."""
+    return {name: value for name, value in row.items() if name not in ("_marks", "_ids")}
