@@ -25,7 +25,9 @@ from testerkit.instruments.locks import (
     release_resource,
 )
 from testerkit.instruments.pool import InstrumentPool
+from testerkit.instruments.switch import RouteConflictError
 from testerkit.models.instrument import InstrumentRecord
+from testerkit.models.station import StationInstrumentConfig
 
 
 class CollectingLog:
@@ -244,6 +246,30 @@ class TestConnectReserveSplit:
             pool2.reserve("dmm", timeout=0)
 
         pool1.disconnect("dmm")
+
+    def test_a_switch_held_elsewhere_is_refused_before_its_driver_opens(self, monkeypatch):
+        opened: list[str] = []
+        monkeypatch.setattr(
+            "testerkit.instruments.pool.load_and_connect",
+            lambda record, **kw: opened.append(record.role) or object(),
+        )
+        monkeypatch.setattr(
+            "testerkit.instruments.pool.verify_and_wrap", lambda driver, *a, **kw: driver
+        )
+
+        def held_elsewhere(*args, **kwargs):
+            raise RouteConflictError("another run owns a channel")
+
+        monkeypatch.setattr("testerkit.instruments.pool.take_whole_switch", held_elsewhere)
+        config = StationInstrumentConfig(type="switch", resource_name="GPIB::9::INSTR")
+        record = InstrumentRecord(role="sw", resource_name="GPIB::9::INSTR")
+        pool = InstrumentPool(session_id=uuid4(), event_log=None, channel_store=None)
+
+        with pytest.raises(RouteConflictError):
+            pool.acquire("sw", record, config)
+
+        assert opened == []
+        assert not pool.holds_reservation("sw") and not pool._locks
 
     def test_reentrant_reserve_refcounted(self):
         """Same holder re-acquiring is refcounted; lock held until all releases."""

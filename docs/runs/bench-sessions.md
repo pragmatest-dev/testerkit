@@ -73,15 +73,14 @@ Use `station.observe` and `channels.stream` to record. To compare a value with a
 
 ## Reservation
 
-`station.instrument()` also [reserves](../stations/reservation.md) the instrument until the session ends. A test on the same computer that needs it waits until then. If another program has it, your script stops at once:
+**Protected by default:** `station.instrument()` [reserves](../stations/reservation.md) the instrument and then connects it, so your script is the only TesterKit program that talks to it until the session ends. A test on the same computer that needs it waits until then. If another program has it, your script stops before the driver is opened, at every request until the other program lets go:
 
 ```text
 testerkit.instruments.locks.ResourceInUse: Resource 'TCPIP::192.168.1.102::INSTR' in use by PID 1288471 (station_definition='bench_01', role='dmm', since 2026-12-26T03:29:05.076814+00:00)
 ```
 
 - **To wait instead,** set a time in seconds: `station.instrument("dmm", timeout=30)`.
-- **To try again in the same session,** call `station.disconnect("dmm")` first. Without it, the next `station.instrument("dmm")` returns the driver without a reservation, and you can change an instrument that a test is using.
-- **To connect without reserving,** pass `reserve=False`. Nothing then stops you from changing a setting during a test. Once it is connected, `with station.reservation("dmm"):` reserves it for a few lines.
+- **To connect without reserving,** pass `reserve=False`. Your program then has to agree on access by itself: nothing stops it from changing a setting during a test. `with station.reservation("dmm"):` reserves it for a few lines, and a later `station.instrument("dmm")` reserves it until the session ends. If another program has it, that call raises `ResourceInUse` and the instrument stays connected.
 
 Mocks are not reserved.
 

@@ -27,6 +27,7 @@ from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.channels.models import WiringFilter
 from testerkit.data.outcome_colors import outcome_classes
 from testerkit.data.run_ids import short_run_id
+from testerkit.instruments.locks import ReservationError, ResourceInUse
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.store import detect_file_type
 from testerkit.ui.shared.timestamps import local_time_text
@@ -1994,6 +1995,10 @@ def config_error_card(problems: list[ConfigProblem]) -> None:
 # ---------------------------------------------------------------------------
 
 
+# What connecting an instrument from a page can say no with: shown to the operator.
+_CONNECT_ERRORS = (ResourceInUse, ReservationError, OSError, RuntimeError, ValueError, KeyError)
+
+
 class InstrumentToggle:
     """Connect/disconnect button for an instrument role.
 
@@ -2094,7 +2099,7 @@ class InstrumentToggle:
             self._station.instrument(self.role)
             self._sync()
             return True
-        except (OSError, RuntimeError, ValueError, KeyError) as e:
+        except _CONNECT_ERRORS as e:
             ui.notify(f"Connection failed ({type(e).__name__}): {e}", type="negative")
             return False
 
@@ -2104,7 +2109,14 @@ class InstrumentToggle:
         else:
             try:
                 self._station.instrument(self.role)
-            except (OSError, RuntimeError, ValueError, KeyError) as e:
+            except (
+                ResourceInUse,
+                ReservationError,
+                OSError,
+                RuntimeError,
+                ValueError,
+                KeyError,
+            ) as e:
                 ui.notify(f"Connection failed ({type(e).__name__}): {e}", type="negative")
         self._sync()
 

@@ -295,14 +295,14 @@ class StationConnection:
         self._started = False
 
     def instrument(self, role: str, *, reserve: bool = True, timeout: float = 0) -> Any:
-        """Connect an instrument by role and optionally reserve it.
+        """Reserve an instrument by role, then connect it.
 
         Args:
             role: Instrument role name from station config.
-            reserve: If ``True`` (default), acquire the exclusive file lock
-                after connecting. The protective default suits interactive
-                use — pass ``reserve=False`` for connect-only with
-                self-managed reservations.
+            reserve: If ``True`` (default), hold the exclusive file lock before the
+                driver opens, and on every later call that finds the role connected
+                without it. Pass ``reserve=False`` to connect outside the lock and
+                negotiate access in the program.
             timeout: Seconds to wait for the lock. ``0`` = fail immediately;
                 ``-1`` = wait indefinitely for a live holder. Ignored when
                 ``reserve=False``.
@@ -312,7 +312,8 @@ class StationConnection:
 
         Raises:
             ResourceInUse: If ``reserve=True`` and the resource is locked by
-                another process and ``timeout`` expires.
+                another process and ``timeout`` expires. The driver is not opened;
+                an instrument connected earlier stays connected.
             KeyError: If the role is not in the station config.
         """
         if not self._started:
@@ -320,7 +321,14 @@ class StationConnection:
 
         assert self._pool is not None
 
+        step_index, step_retry = _current_execution_key()
         if role in self._pool.active:
+            # Connected with reserve=False, or released since: a plain call takes it now,
+            # or is refused and leaves it connected.
+            if reserve and not self._pool.holds_reservation(role):
+                self._pool.reserve(
+                    role, timeout=timeout, step_index=step_index, step_retry=step_retry
+                )
             return self._pool.active[role]
 
         inst_configs = self._config.instruments or {}
@@ -340,16 +348,16 @@ class StationConnection:
             mocked=inst_config.is_mocked(self._mock),
         )
 
-        inst = self._pool.connect(role, record, inst_config)
-        if reserve:
-            step_index, step_retry = _current_execution_key()
-            self._pool.reserve(
-                role,
-                timeout=timeout,
-                step_index=step_index,
-                step_retry=step_retry,
-            )
-        return inst
+        if not reserve:
+            return self._pool.connect(role, record, inst_config)
+        return self._pool.acquire(
+            role,
+            record,
+            inst_config,
+            timeout,
+            step_index=step_index,
+            step_retry=step_retry,
+        )
 
     def reserve(self, role: str, *, timeout: float = 0) -> None:
         """Acquire the exclusive file lock for a connected instrument.

@@ -88,7 +88,7 @@ The id under which this session's data is saved.
 
 `station.instrument(role: str, *, reserve: bool = True, timeout: float = 0) → Any`
 
-Connects the instrument of a [role](../stations/roles.md) and returns your driver. The first call also reserves it by default. **A second call returns the same driver and reserves nothing, also after `ResourceInUse`,** the error for an instrument that another program has reserved: call `disconnect` first. `timeout` is how many seconds to wait for another program's reservation: `0` doesn't wait, `-1` waits without end.
+Reserves the instrument of a [role](../stations/roles.md), connects it and returns your driver. **Protected by default:** when another program has reserved the instrument, every call raises `ResourceInUse` and no driver is opened. A second call returns the same driver. If the instrument was connected with `reserve=False`, or its reservation was released, a plain call reserves it, or raises `ResourceInUse` and leaves it connected. `reserve=False` connects outside the reservation, and your program agrees on access by itself. `timeout` is how many seconds to wait for another program's reservation: `0` doesn't wait, `-1` waits without end.
 
 ```text
 KeyError: "Instrument role 'scope' not found in station 'bench_01'. Available: ['psu', 'dmm']"
