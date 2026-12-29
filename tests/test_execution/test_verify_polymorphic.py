@@ -22,7 +22,7 @@ import pytest
 
 from testerkit.config_errors import ConfigWarning
 from testerkit.data.channels.store import ChannelStore
-from testerkit.data.models import Outcome, Waveform
+from testerkit.data.models import Outcome, Waveform, XYData
 from testerkit.execution._state import (
     get_current_run_scope,
     push_current_context,
@@ -32,7 +32,7 @@ from testerkit.execution._state import (
 )
 from testerkit.execution.harness import Context, TestHarness
 from testerkit.execution.run_scope import RunScope
-from testerkit.execution.verify import EmptyReading, _perform_verify
+from testerkit.execution.verify import EmptyReading, _perform_measure, _perform_verify
 from testerkit.models.enums import Comparator
 from testerkit.models.test_config import Limit
 
@@ -114,13 +114,13 @@ class TestVerifyRejectsNonScalars:
         ids=["list", "ndarray", "waveform", "bytes"],
     )
     def test_non_scalar_raises_pointing_at_observe(self, session: Any, value: Any) -> None:
-        with pytest.raises(TypeError, match="judgment-bearing"):
+        with pytest.raises(TypeError, match="observe"):
             _perform_verify("artifact", value)  # type: ignore[arg-type]
 
     def test_path_raises_pointing_at_observe(self, session: Any, tmp_path: Path) -> None:
         src = tmp_path / "capture.tdms"
         src.write_bytes(b"x")
-        with pytest.raises(TypeError, match="judgment-bearing"):
+        with pytest.raises(TypeError, match="observe"):
             _perform_verify("artifact", src)  # type: ignore[arg-type]
 
     def test_error_message_names_observe(self, session: Any) -> None:
@@ -128,9 +128,17 @@ class TestVerifyRejectsNonScalars:
         with pytest.raises(TypeError) as exc_info:
             _perform_verify("artifact", [1, 2, 3])  # type: ignore[arg-type]
         msg = str(exc_info.value)
-        assert "observe(name, value)" in msg
+        assert "observe('artifact', value)" in msg
         # And tell them how to verify a metric extracted from the artifact
-        assert "overshoot" in msg or "extract a scalar" in msg
+        assert "a number worked out from it" in msg
+
+    @pytest.mark.parametrize("verb", [_perform_verify, _perform_measure], ids=["verify", "measure"])
+    @pytest.mark.parametrize(
+        "curve", [Waveform(Y=[1.0], dt=0.001), XYData(x=[1.0], y=[2.0])], ids=["waveform", "xy"]
+    )
+    def test_a_curve_is_sent_to_observe(self, session: Any, verb: Any, curve: Any) -> None:
+        with pytest.raises(TypeError, match="a curve isn't a single number; save it with `observe"):
+            verb("artifact", curve)
 
     def test_text_points_at_assert_and_observe(self, session: Any) -> None:
         with pytest.raises(TypeError, match="not text .*`assert`.*observe"):
@@ -138,7 +146,7 @@ class TestVerifyRejectsNonScalars:
 
     def test_non_scalar_with_limit_still_raises_typeerror(self, session: Any) -> None:
         """Limit doesn't rescue non-scalars — it's still the wrong verb."""
-        with pytest.raises(TypeError, match="judgment-bearing"):
+        with pytest.raises(TypeError, match="observe"):
             _perform_verify(
                 "artifact",
                 [1.0, 2.0, 3.0],  # type: ignore[arg-type]

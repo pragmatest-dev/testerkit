@@ -1,10 +1,11 @@
-"""HDF5 and MDF4 keep every vector and the last of repeated readings (Y349).
+"""HDF5 and MDF4 keep every vector and the last of repeated readings (Y349); JSON keeps all.
 
 Real pytest runs, exported by ``testerkit export`` and read back with h5py and asammdf.
 """
 
 from __future__ import annotations
 
+import json
 import textwrap
 from pathlib import Path
 from typing import Any
@@ -66,6 +67,21 @@ def _hdf5(path: Path, step: str) -> dict[str, dict[str, Any]]:
     return vectors
 
 
+def _json(session_id: str, out: Path, step: str) -> list[tuple[int, int, dict, dict]]:
+    """Each vector of *step*: its index, retry, conditions and readings."""
+    data = json.loads(_export(session_id, "json", out)[0].read_text())
+    [found] = [s for s in data["steps"] if s.get("step_path") == step]
+    return [
+        (
+            v["index"],
+            v["retry"],
+            v.get("params", {}),
+            {m["name"]: m["value"] for m in v["measurements"]},
+        )
+        for v in found["vectors"]
+    ]
+
+
 def _mdf4(path: Path) -> dict[str, list[float]]:
     """The samples of each signal. A name has one step in these runs."""
     with MDF(path) as mdf:
@@ -122,6 +138,16 @@ def test_swept_class(pytester: pytest.Pytester, tmp_path: Path) -> None:
         "loop": [26, 27, 86, 87],
     }
     assert said == []
+
+    # JSON has the same vectors (#338).
+    assert _json(session_id, tmp_path, "TestC/test_plain") == [
+        (0, 0, {"temp": 25}, {"plain": 25}),
+        (1, 0, {"temp": 85}, {"plain": 85}),
+    ]
+    assert _json(session_id, tmp_path, "TestC/test_loop") == [
+        (n, 0, {"temp": temp, "vin": vin}, {"loop": temp + vin})
+        for n, (temp, vin) in enumerate([(25, 1), (25, 2), (85, 1), (85, 2)])
+    ]
 
 
 def test_class_parametrized_by_pytest(pytester: pytest.Pytester, tmp_path: Path) -> None:
@@ -184,6 +210,11 @@ def test_retry(pytester: pytest.Pytester, tmp_path: Path) -> None:
     with MDF(path) as mdf:
         assert "<limit_high>20.0</limit_high>" in mdf.get("v_out").comment
     assert said == [line]
+
+    assert [(v[0], v[1], v[3]) for v in _json(session_id, tmp_path, "test_rail")] == [
+        (0, 0, {"first_only": 7, "v_out": 1}),
+        (0, 1, {"v_out": 2}),
+    ]
 
 
 def test_retry_in_a_swept_class(pytester: pytest.Pytester, tmp_path: Path) -> None:

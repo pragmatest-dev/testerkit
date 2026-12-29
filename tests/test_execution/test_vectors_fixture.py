@@ -341,3 +341,29 @@ def test_vectors_fixture_mode2_child_context_hygiene(
     )
     result = pytester.runpytest("-v")
     result.assert_outcomes(passed=1)
+
+
+def test_vectors_loop_takes_parametrize_values_as_pytest_does(pytester: pytest.Pytester) -> None:
+    """A ``pytest.param`` gives its value and a dictionary arrives as written (#352)."""
+    pytester.makeini(_INI)
+    pytester.makepyfile(
+        test_seq=textwrap.dedent(
+            """
+            import pytest
+
+            @pytest.mark.parametrize("n", [pytest.param(5, id="five"), 6])
+            @pytest.mark.parametrize("cfg", [{"a": 1}])
+            @pytest.mark.parametrize(["m"], [(7,)])
+            def test_rails(vectors):
+                assert [(v["n"], v["cfg"], v["m"]) for v in vectors] == [
+                    (5, {"a": 1}, 7),
+                    (6, {"a": 1}, 7),
+                ]
+
+            @pytest.mark.testerkit_sweeps([{"vin": [{"value": 3.3, "id": "low"}]}])
+            def test_swept(vectors):
+                assert [v["vin"] for v in vectors] == [3.3]
+            """
+        )
+    )
+    pytester.runpytest("-v").assert_outcomes(passed=2)

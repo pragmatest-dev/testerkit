@@ -30,7 +30,7 @@ from typing import Any, Protocol
 import pytest
 
 from testerkit.config_errors import ConfigError, ConfigWarning, ConnectFailure, did_you_mean, warn
-from testerkit.data.models import Measurement, Outcome
+from testerkit.data.models import Measurement, Outcome, Waveform, XYData
 from testerkit.execution._state import (
     get_active_limits,
     get_file_limits,
@@ -255,6 +255,18 @@ def _record_unjudged(run_scope: Any, name: str, value: Any, unit: str | None) ->
     return run_scope.measure(name, value, limit=None, unit=unit)
 
 
+def _not_a_number(verb: str, name: str, value: Any) -> TypeError:
+    """The error for a curve or another value that isn't one number."""
+    if isinstance(value, (Waveform, XYData)):
+        what = "a curve isn't a single number"
+    else:
+        what = f"{verb} takes a number, not {type(value).__name__}"
+    return TypeError(
+        f"{verb}({name!r}, ...): {what}; save it with `observe({name!r}, value)`, "
+        f"or {verb} a number worked out from it."
+    )
+
+
 def _compute_outcome(value: float | None, limit: Limit) -> Outcome:
     """Compute the verify outcome for a value against a resolved limit.
 
@@ -420,17 +432,7 @@ def _perform_verify(
             f"Check it with `assert`, or record it with `observe({name!r}, value)`."
         )
     if value is not None and not isinstance(value, (int, float)):
-        raise TypeError(
-            f"verify({name!r}, ...): expected a numeric scalar (int / "
-            f"float / None) but got {type(value).__name__}. ``verify`` is "
-            "judgment-bearing — it judges a scalar against a limit. To "
-            "capture a non-scalar artifact, use ``observe(name, value)`` "
-            "which routes by shape (Waveform / array → ChannelStore; "
-            "bytes / Path → FileStore) and stamps the resulting URI in "
-            "the active vector's outputs IO entry. To verify a metric of the "
-            "artifact, extract a scalar first: "
-            "``verify('overshoot', overshoot(wf), Limit(...))``."
-        )
+        raise _not_a_number("verify", name, value)
 
     # Accept dict literals at the call site (shared with ``logger.measure``).
     limit_obj = coerce_limit(limit)
@@ -589,6 +591,9 @@ def _perform_measure(
             "measure() called without an active TesterKit run scope — "
             "is a TesterKit runner plugin installed?"
         )
+
+    if isinstance(value, (Waveform, XYData)):
+        raise _not_a_number("measure", name, value)
 
     # Accept dict literals at the call site (shared with ``verify``).
     limit_obj = coerce_limit(limit)

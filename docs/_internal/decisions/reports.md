@@ -12,4 +12,4 @@ so a row for them names no part to fix.
 that run alone writes, with its own run ID and serial number, in every format. The command lists the files.
 It names a run that gives no file and says why, and goes on with the others; if an export failed, it ends
 with an error. *Why:* the readings of two units can't be mixed up, every format can do it, and one file for
-a whole session can still be added later. Not built yet: #118.
+a whole session can still be added later.
