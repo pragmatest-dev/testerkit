@@ -17,6 +17,13 @@ a new rule from the owner. Names that users give their phases, steps or parts ar
 of an instrument file holds the ranges in which an accuracy holds, and one key would have two meanings.
 *Changes the key of Y99. Not built yet: #234.*
 
+**Y353 – A serial number is `-serial-number` in every option and variable (2026-12-29):** `--uut-serial-number`,
+`--uut-serial-numbers`, `--fixture-serial-number`, `--station-serial-number`, `TESTERKIT_UUT_SERIAL_NUMBER`,
+`TESTERKIT_FIXTURE_SERIAL_NUMBER`. An old one is an error that gives the new one. *Why:* the saved data, the
+filters of `testerkit` and the options for part and lot number were long already. Few people type it often: a
+phase that requires the number asks for it. A short form could be added later; taking one away would break
+scripts. *Replaces the short serial options that Y36 and Y278 allowed. Not built yet: #229.*
+
 **Y278 – Python uses the names of the saved data,** in queries and when it saves a run:
 `list_recent(uut_serial_number="SN001")`, not `serial=`. The same holds for part, lot, station, profile,
 sequence and `test_phase` (Y35). An old name is an error that gives the new one. Options of `pytest`
