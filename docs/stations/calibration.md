@@ -85,7 +85,7 @@ Every problem in the table except "due soon" stops the run.
 
 The policy judges the instruments the run uses. One that is on the bench, but that no selected test needs, doesn't stop it.
 
-**An instrument that a test asks for only while it runs isn't stopped.** With TesterKit's fixture `instrument`, as in `instrument("dmm")`, a run in a phase that turns on `instruments_in_calibration` gives the warning and can pass with a multimeter past its date. Take the instrument as an argument, `def test_rail(verify, dmm)`, and it is checked before the first test.
+**An instrument that a test asks for only while it runs is checked at that line.** With TesterKit's fixture `instrument`, as in `instrument("dmm")`, the step is errored with the same message before the test gets the multimeter, and the run stops. Take the instrument as an argument, `def test_rail(verify, dmm)`, and it is checked before the first test.
 
 ## Calibration in results
 

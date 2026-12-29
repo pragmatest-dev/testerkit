@@ -232,6 +232,31 @@ def test_a_past_due_asset_stops_the_run(pytester: pytest.Pytester) -> None:
     assert f"calibration past due ({_PAST})" in "\n".join(result.outlines + result.errlines)
 
 
+@pytest.mark.parametrize("pinned", [True, False])
+def test_a_lookup_by_name_meets_the_same_requirement(
+    pytester: pytest.Pytester, pinned: bool
+) -> None:
+    _project(pytester, require=True, asset_due=str(_PAST))
+    if pinned:
+        station = pytester.path / "stations" / "bench.yaml"
+        station.write_text(station.read_text() + "    serial_number: SN-1\n")
+    (pytester.path / "test_x.py").write_text(
+        "from pathlib import Path\n\n"
+        "def test_x(instrument):\n"
+        "    instrument('dmm')\n"
+        "    Path('ran.txt').write_text('x')\n"
+    )
+
+    result = run_pytest(pytester, "--station=bench")
+
+    text = "\n".join(result.outlines + result.errlines)
+    assert result.ret != 0
+    assert f"dmm: calibration past due ({_PAST})" in text
+    assert not (pytester.path / "ran.txt").exists()  # the test never got the meter
+    # A pinned serial finds the record before the driver opens; else the driver reports it.
+    assert (pytester.path / "connected.txt").exists() is not pinned
+
+
 def test_an_asset_in_calibration_lets_the_run_through(pytester: pytest.Pytester) -> None:
     _project(pytester, require=True, asset_due=str(_FUTURE))
     result = run_pytest(pytester, "--station=bench")

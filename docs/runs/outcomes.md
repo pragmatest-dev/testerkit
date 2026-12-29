@@ -82,7 +82,7 @@ A run gets the most severe outcome of its steps, or of what ended it early. Most
 - **A retried step counts once,** with its last attempt. [Every attempt is saved](../tests/retries.md).
 - **A step [repeated under several conditions](../tests/sweeps.md)** gets the most severe outcome among them.
 - **A run can end worse than all its steps.** If pytest itself crashes after two passed steps, the run is `errored`.
-- **An instrument that [can't be connected during a test](run-lifecycle.md#connection)** makes that step `errored` and the run `terminated`.
+- **An instrument that [can't be connected during a test](run-lifecycle.md#connection), or whose calibration the phase refuses there,** makes that step `errored` and the run `terminated`.
 
 ## Never ran
 

@@ -120,7 +120,7 @@ No test ran and nothing was powered. No run is saved, so the reasons are only in
 
 (`-k rail` is pytest's way to [select tests by name](https://docs.pytest.org/en/stable/example/markers.html#using-k-expr-to-select-tests-by-keyword).)
 
-Calibration is the exception. TesterKit has to connect to an instrument to learn which one it is, so this check comes after the list above. It is still before the first step. An instrument that a test asks for only as it runs gives [a warning](policies.md#instrument-calibration) instead.
+Calibration is the exception. TesterKit has to connect to an instrument to learn which one it is, so this check comes after the list above. It is still before the first step. An instrument that a test asks for only as it runs is [checked when the test asks](policies.md#instrument-calibration).
 
 ## Saved data
 

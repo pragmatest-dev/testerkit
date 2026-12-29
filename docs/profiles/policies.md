@@ -72,7 +72,7 @@ These start off, because they need something not every project has.
 
 `instruments_in_calibration`
 
-Every real instrument the run uses is [in calibration](../stations/calibration.md). A reading from an instrument that is out of calibration can't be relied on. If its calibration is past due or not recorded, or TesterKit can't tell which instrument it is, the run doesn't start. The exception is an instrument that a test asks for only while it runs, with `instrument("dmm")`: there you get a warning and the run continues.
+Every real instrument the run uses is [in calibration](../stations/calibration.md). A reading from an instrument that is out of calibration can't be relied on. If its calibration is past due or not recorded, or TesterKit can't tell which instrument it is, the run doesn't start. An instrument that a test asks for only while it runs, with `instrument("dmm")`, is checked at that line: the step is errored before the test gets the instrument, and the run stops.
 
 Turn it on when you keep calibration dates for your instruments.
 
