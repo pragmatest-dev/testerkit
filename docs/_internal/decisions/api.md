@@ -66,6 +66,15 @@ saved becomes `last_attempted_at`. Not covered: whole days (`since`, `until`, `d
 wants one grammar, and a reading's time had two names. Saved results from 0.7.0 on still open. *Not built
 yet: #316, once the timing is agreed with Cloud.*
 
+**Y359 – "Station" is the station's name with its serial number (2026-12-29),** such as
+`Power bench · BENCH-1-SIM`, in every table, page, answer of the metrics and terminal output. Without a name it
+is the name of the station's file, and without a station file the hostname, so a first `pytest` on a laptop
+shows the laptop. The serial number is added whenever there is one. The metrics count by the same value. The
+hostname has its own heading, "Hostname", never "Station". The saved run is unchanged: its station name stays
+empty until someone sets one. *Why:* the dashboard and the metrics showed the hostname also for a named
+station, and two benches built from one design looked the same. Accepted: two benches of one design without
+serial numbers count as one, and naming a bench later starts a new row. *Not built yet: #144.*
+
 **Y278 – Python uses the names of the saved data,** in queries and when it saves a run:
 `list_recent(uut_serial_number="SN001")`, not `serial=`. The same holds for part, lot, station, profile,
 sequence and `test_phase` (Y35). An old name is an error that gives the new one. Options of `pytest`
