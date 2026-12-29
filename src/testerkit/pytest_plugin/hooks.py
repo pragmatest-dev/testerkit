@@ -4732,7 +4732,13 @@ def pytest_runtest_makereport(item: pytest.Item, call: Any) -> Iterator[None]:
     stopped = issubclass(exc_type, PromptStoppedError)
     interrupted = issubclass(exc_type, StopRequested | KeyboardInterrupt)
     if step is not None:
-        _keep_message(step, message)
+        # A teardown that fails after the test itself failed (a ``unittest`` method and its
+        # ``tearDown``, say) is a second reason, not a replacement: keep both, or the
+        # run errors with the teardown's reason shown nowhere (#370).
+        if call.when == "teardown" and message and step.message and message not in step.message:
+            step.message = f"{step.message}\n{message}"
+        else:
+            _keep_message(step, message)
     elif not issubclass(exc_type, pytest.skip.Exception):
         # A setup error before the step opened: the item gets its own record carrying the
         # reason; the run carries on (unless a prompt stopped it), so its message stays empty.

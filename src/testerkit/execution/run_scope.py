@@ -1164,19 +1164,29 @@ class RunScope:
             self._event_log.emit(event)
 
     def amend_ended_step(self, step: TestStep, *, clean_only: bool = True) -> None:
-        """Record a passed or done *step*'s end again when a teardown has since changed it.
+        """Record *step*'s end again when a teardown has since changed it.
 
-        A fixture that fails in teardown does so after its test's step has ended. A step
-        recorded as anything else, a failed one among them, keeps that record, unless
-        *clean_only* is off: a time limit that ends a retry's delay errors the failed step.
+        A fixture that fails in teardown does so after its test's step has ended. A passed
+        or done step is recorded with the outcome the teardown gave it. A step recorded as
+        anything else, a failed one among them, keeps that outcome, but a reason the
+        teardown added to its message is recorded too, so both reasons are shown (#370).
+        With *clean_only* off, its outcome is recorded too: a time limit that ends a
+        retry's delay errors the failed step.
         """
         ended = self._ended_steps.get(step.id)
         clean = (Outcome.PASSED.value, Outcome.DONE.value)
-        if ended is None or self._event_log is None or (clean_only and ended.outcome not in clean):
+        if ended is None or self._event_log is None:
             return
-        if step.outcome is None or step.outcome.value == ended.outcome:
-            return
-        changes = {"outcome": step.outcome.value, "message": step.message}
+        if ended.outcome in clean or not clean_only:
+            if step.outcome is None or (
+                step.outcome.value == ended.outcome and step.message == ended.message
+            ):
+                return
+            changes = {"outcome": step.outcome.value, "message": step.message}
+        else:
+            if step.message == ended.message:
+                return
+            changes = {"message": step.message}
         amended = ended.model_copy(update={**changes, "id": uuid4(), "received_at": None})
         self._ended_steps[step.id] = amended
         self._event_log.emit(amended)
