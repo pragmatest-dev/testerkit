@@ -77,6 +77,8 @@ Once a step of the sequence has started, every cleanup step runs, except in the 
 
 Pressing Ctrl-C again doesn't skip cleanup.
 
+A fixture that is still starting when the stop comes, or when a time limit runs out, starts again for the cleanup step that uses it. What it had registered with `request.addfinalizer` by then runs first, once. **Such a fixture's start must work a second time.**
+
 **Write a cleanup step so that it is safe at any point.** `power_off` also runs when `power_on` never did.
 
 A cleanup step can't depend on another one. `requires`, `on_fail: stop` and `on_error: stop` are refused there:

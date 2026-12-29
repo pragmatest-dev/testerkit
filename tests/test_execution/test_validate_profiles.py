@@ -545,3 +545,21 @@ def test_mocks_the_project_turns_on_are_noted_for_a_production_profile(tmp_path:
     project = "name: demo\nmock_instruments: true\n"
     (note,) = _notes(tmp_path, "sequence: buck\ntest_phase: production\n", project)
     assert "mock instruments" in note
+
+
+@pytest.mark.parametrize(
+    ("project", "profile", "warned"),
+    [
+        ("name: demo\n", "on_fail: stop\n", True),
+        ("name: demo\ndefault_sequence: buck\n", "on_fail: stop\n", False),
+        ("name: demo\ndefault_sequence: buck\n", "on_fail: stop\nsteps:\n  test_vin: {}\n", True),
+        ("name: demo\n", "sequence: buck\non_fail: stop\n", False),
+    ],
+)
+def test_a_setting_for_a_sequence_without_one_is_a_warning(
+    tmp_path: Path, project: str, profile: str, warned: bool
+) -> None:
+    root = _project(tmp_path, {"testerkit.yaml": project, "profiles/p.yaml": profile})
+    result = _results(root, "profiles/p.yaml")["profiles/p.yaml"]
+    said = "warning: `on_fail` needs a sequence: a run of this profile without one is refused"
+    assert (result.errors, said in result.previews) == ([], warned)

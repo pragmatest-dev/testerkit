@@ -43,6 +43,7 @@ See [Sequences](../sequences/sequences.md).
 | <a id="on_error"></a>`on_error` | text |  | `continue`, `stop` | What happens after an error in a step: `continue` or `stop`; left out, `stop`. |
 | <a id="on_fail"></a>`on_fail` | text |  | `continue`, `stop` | What happens after a step failed: `continue` or `stop`; left out, `continue`. |
 | <a id="params"></a>`params` | map of name to any value | `{}` |  | Params of the sequence with their values, which steps, a profile or a call can use. |
+| <a id="parts"></a>`parts` | list of text |  |  | Parts that the sequence is for, by file name; left out, any part. |
 | <a id="prompts"></a>`prompts` | map of name to [prompt keys](#prompt-keys) | `{}` |  | Questions that the tests ask the operator, by name, for all steps. |
 | <a id="reserve"></a>`reserve` | list of text | `[]` |  | Roles of the instruments that the sequence keeps from before its first step until after its last. |
 | <a id="retry"></a>`retry` | [retry keys](#retry-keys) |  |  | How often and when each step is tried again, where a step doesn't say otherwise. |

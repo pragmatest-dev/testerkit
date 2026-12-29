@@ -46,10 +46,12 @@ from testerkit.execution.phase_policy import (
     rehearsal_line,
     requirements_for,
 )
+from testerkit.execution.profile_steps import check_needs_no_sequence
 from testerkit.execution.profiles import (
     load_project_defaults,
     mock_instruments_default,
 )
+from testerkit.execution.sequence import sequences_run
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.sites import site_label
 from testerkit.execution.value_sources import SourceWord
@@ -69,6 +71,7 @@ from testerkit.pytest_plugin.markers import field_markers
 from testerkit.pytest_plugin.pytest_internals import testerkit_fixtures
 from testerkit.store import (
     check_fixture_fit,
+    check_part_listed,
     find_definition_file,
     fixture_parts_to_check,
     fixture_roles,
@@ -76,6 +79,7 @@ from testerkit.store import (
     list_assets,
     load_fixture,
     load_part,
+    load_sequence,
     load_station,
     load_strict,
     overlay_fixture_asset,
@@ -625,6 +629,9 @@ def select_sequence(config) -> tuple[Path, str] | None:
     if stash is not None and _SEQUENCE_CHOICE_KEY in stash:
         return stash[_SEQUENCE_CHOICE_KEY]
     choice = _choose_sequence(config)
+    profile = get_active_profile()
+    if choice is None and profile is not None:
+        check_needs_no_sequence(get_active_profile_name() or "", profile)
     if stash is not None:
         stash[_SEQUENCE_CHOICE_KEY] = choice
     return choice
@@ -788,6 +795,34 @@ def _sequence_file(config, selector: str, sequence_id: str) -> Path:
         ),
         fix=f"name an existing sequence, or add sequences/{sequence_id}.yaml",
     )
+
+
+def check_sequence_parts(config) -> None:
+    """Hold the run's part to the ``parts:`` of its sequence and of every sequence that one
+    calls (Y332), and warn where the run has no part to hold to them.
+
+    Raises:
+        ConfigError: the part is not in one of the lists.
+    """
+    choice = select_sequence(config)
+    if choice is None:
+        return
+    try:
+        sequence = load_strict(load_sequence, choice[0])
+    except ValueError:
+        return  # collecting the sequence says why it does not load
+    part = select_part(config)
+    chain = part_base_chain(part[0]) if part else None
+    for one in sequences_run(sequence, choice[0]):
+        if one.parts is None:
+            continue
+        if chain:
+            check_part_listed(one.parts, chain, kind="sequence", id=one.id)
+        elif not config.getoption("--collect-only", default=False):
+            warn(
+                f"sequence {one.id!r} lists `parts:` {one.parts} and this run has no part, "
+                "so which unit it runs on is not checked"
+            )
 
 
 def resolve_sequence_id(config) -> str | None:

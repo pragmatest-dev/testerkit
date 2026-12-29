@@ -92,7 +92,9 @@ limit for the same name replaces it, and `null` there removes it.
 
 A sequence lists the tests a run executes as steps; each step carries its own
 `limits`, `sweeps`, `params`, `mocks`, `retry`, `prompts`. The tests stay plain
-pytest functions. Depth: `testerkit docs show sequences/write-a-sequence`.
+pytest functions. `parts: [<part file>]` at the top names the products it is for, as in a fixture:
+another part is refused (a part built on a listed one with `base:` passes), and left out means any.
+Depth: `testerkit docs show sequences/write-a-sequence`.
 
 **Flow in a sequence** (all YAML, no test code): a step is `test:`, `action:` (code that
 does something and is not meant to judge; same keys as `test:` except `limits:`),

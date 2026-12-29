@@ -31,15 +31,15 @@ See [Profiles](../profiles/profiles.md).
 | <a id="description"></a>`description` | text |  |  | What the profile is for, as free text. |
 | <a id="fixture"></a>`fixture` | text |  |  | Fixture that the run uses when no option names one: its file name in `fixtures/` without `.yaml`. |
 | <a id="mock_instruments"></a>`mock_instruments` | true or false |  |  | `true` runs with mocks in place of the instruments, `false` with real ones; left out, the setting of the project. |
-| <a id="on_error"></a>`on_error` | text |  | `continue`, `stop` | What happens after an error in a step: `continue` or `stop`, where a step doesn't say otherwise. |
-| <a id="on_fail"></a>`on_fail` | text |  | `continue`, `stop` | What happens after a step failed: `continue` or `stop`, where a step doesn't say otherwise. |
+| <a id="on_error"></a>`on_error` | text |  | `continue`, `stop` | What happens after an error in a step: `continue` or `stop`, where a step doesn't say otherwise; needs a sequence. |
+| <a id="on_fail"></a>`on_fail` | text |  | `continue`, `stop` | What happens after a step failed: `continue` or `stop`, where a step doesn't say otherwise; needs a sequence. |
 | <a id="params"></a>`params` | map of name to any value | `{}` |  | Values for the params of the sequence, by name; needs `sequence`. |
 | <a id="roles"></a>`roles` | map of name to text | `{}` |  | Which instrument of the station the sequence uses for each of its roles; needs `sequence`. |
 | <a id="sequence"></a>`sequence` | text |  |  | Sequence that the profile runs: its file name in `sequences/` without `.yaml`. |
 | <a id="stations"></a>`stations` | list of text |  |  | Stations that the profile may run on, by file name; a run on another one doesn't start. |
 | <a id="steps"></a>`steps` | map of name to [step overrides](#step-overrides) | `{}` |  | Settings that the profile changes, by the name of the step. |
 | <a id="test_phase"></a>`test_phase` | text |  |  | Phase that the run belongs to when no option names one, such as `production`. |
-| <a id="timeout_seconds"></a>`timeout_seconds` | number |  |  | Seconds that the whole sequence of the run may take, in place of the value at the top of the sequence. |
+| <a id="timeout_seconds"></a>`timeout_seconds` | number |  |  | Seconds that the whole sequence of the run may take, in place of the value at the top of the sequence; needs a sequence. |
 | <a id="use_auto_answers"></a>`use_auto_answers` | true or false |  |  | `true` gives the auto answers, so nothing is asked. |
 
 ## Step overrides

@@ -225,6 +225,41 @@ class Laid(NamedTuple):
     replaced: dict[str, set[str]]
 
 
+#: What the top of a profile says about a sequence's run, which a run without one can't apply.
+_SEQUENCE_SETTINGS = ("on_fail", "on_error", "timeout_seconds")
+
+
+def settings_needing_sequence(profile: ProfileConfig) -> list[str]:
+    """The settings at the top of *profile* that only a run with a sequence applies (Y333)."""
+    return [key for key in _SEQUENCE_SETTINGS if getattr(profile, key) is not None]
+
+
+def settings_in_words(keys: list[str]) -> tuple[str, str]:
+    """*keys* as a message names them, and the verb that goes with their number."""
+    quoted = [f"`{key}`" for key in keys]
+    if len(quoted) == 1:
+        return quoted[0], "needs"
+    return f"{', '.join(quoted[:-1])} and {quoted[-1]}", "need"
+
+
+def check_needs_no_sequence(name: str, profile: ProfileConfig) -> None:
+    """Refuse a run without a sequence whose profile sets what only a sequence has (Y333).
+
+    Raises:
+        ConfigError: naming the profile's file and every such setting.
+    """
+    keys = settings_needing_sequence(profile)
+    if not keys:
+        return
+    named, need = settings_in_words(keys)
+    pytest_way = " and run `pytest -x`" if "on_fail" in keys else ""
+    raise ConfigError(
+        file=Layer(profile, name)._file(),
+        problem=f"{named} {need} a sequence, and this run has none",
+        fix=f"add `sequence:` to the profile, or remove {named}{pytest_way}",
+    )
+
+
 class Layer:
     """One profile, laid over its sequence: the one place a run and a check do it."""
 

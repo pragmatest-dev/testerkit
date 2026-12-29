@@ -191,6 +191,8 @@ __all__ = [
     "selectable_stations",
     "fixture_fits_station",
     "fixture_parts_to_check",
+    "check_part_listed",
+    "listed_parts",
     "get_fixture",
     "list_fixtures",
     "load_fixture",
@@ -1738,15 +1740,8 @@ def check_fixture_fit(
 
     Errors name the fixture, the connection and the missing pin or role.
     """
-    if fixture.parts is not None and part_chain and not any(n in fixture.parts for n in part_chain):
-        raise ConfigError(
-            field="parts",
-            problem=(
-                f"part {part_chain[0]!r} is not in the `parts:` list of fixture "
-                f"{fixture.id!r}: {fixture.parts}"
-            ),
-            fix=f"add {part_chain[0]!r} to the fixture's `parts:`, or choose another fixture",
-        )
+    if part_chain:
+        check_part_listed(fixture.parts, part_chain, kind="fixture", id=fixture.id)
     roles = set(station_with_fixture(station, fixture).instruments) if station is not None else None
     for site_index in range(len(fixture.sites) or 1):
         for key, connection in fixture.site_connections(site_index).items():
@@ -1784,6 +1779,40 @@ def check_fixture_fit(
         raise errors[0]
 
 
+def check_part_listed(
+    listed: Sequence[str] | None, part_chain: Sequence[str], *, kind: str, id: str
+) -> None:
+    """Raise a ``ConfigError`` when the fixture or sequence lists ``parts:`` and neither the
+    chosen part (the first of *part_chain*) nor a definition it builds on is one of them."""
+    if listed is None or any(name in listed for name in part_chain):
+        return
+    raise ConfigError(
+        field="parts",
+        problem=(
+            f"part {part_chain[0]!r} is not in the `parts:` list of {kind} {id!r}: {list(listed)}"
+        ),
+        fix=f"add {part_chain[0]!r} to the {kind}'s `parts:`, or choose another {kind}",
+    )
+
+
+def listed_parts(
+    listed: Sequence[str], *, field: str, project_root: Path | None = None
+) -> list[PartDefinition]:
+    """The part definitions a ``parts:`` list names; a name no file defines is a
+    ``ConfigError`` under *field*."""
+    loaded: list[PartDefinition] = []
+    for part_id in listed:
+        part = get_part(part_id, project_root=project_root)
+        if part is None:
+            raise ConfigError(
+                field=field,
+                problem=f"part {part_id!r} is listed but no part definition has that id",
+                fix="fix the name, or add the part definition",
+            )
+        loaded.append(part)
+    return loaded
+
+
 def fixture_parts_to_check(
     fixture: FixtureDefinition,
     selected: PartDefinition | None,
@@ -1796,17 +1825,9 @@ def fixture_parts_to_check(
     """
     if fixture.parts is None:
         return [selected] if selected is not None else []
-    loaded: list[PartDefinition] = []
-    for part_id in fixture.parts:
-        part = get_part(part_id, project_root=project_root)
-        if part is None:
-            raise ConfigError(
-                field=f"fixture {fixture.id!r} parts",
-                problem=f"part {part_id!r} is listed but no part definition has that id",
-                fix="fix the name, or add the part definition",
-            )
-        loaded.append(part)
-    return loaded
+    return listed_parts(
+        fixture.parts, field=f"fixture {fixture.id!r} parts", project_root=project_root
+    )
 
 
 def check_fixture_against(

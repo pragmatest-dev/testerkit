@@ -49,6 +49,7 @@ from testerkit.models.test_config import (
     PromptConfig,
     RetryConfig,
     SequenceSweepEntry,
+    check_parts_key,
     check_prompt_limits,
     is_param_ref,
 )
@@ -939,6 +940,10 @@ class SequenceConfig(Clearable):
     description: str | None = Field(
         default=None, description="What the sequence tests, as free text; not saved with results."
     )
+    parts: list[str] | None = Field(
+        default=None,
+        description="Parts that the sequence is for, by file name; left out, any part.",
+    )
     roles: list[str] = Field(
         default_factory=list,
         description="Instrument roles that a call of this sequence can assign.",
@@ -1082,6 +1087,7 @@ class SequenceConfig(Clearable):
     @classmethod
     def _check_raw(cls, data: Any) -> Any:
         reject_timeout_key(data)
+        check_parts_key(data)
         _check_fields(data, old_keys=_OLD_KEYS, step_level=False)
         return data
 

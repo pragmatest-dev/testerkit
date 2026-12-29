@@ -227,7 +227,7 @@ Get a sequence by id.
 |---|---|---|---|---|---|
 | <a id="name"></a>`name` | path | string | required |  | Name of the file in `sequences/` without `.yaml`. |
 
-Returns: an object with `id`, `description`, `roles`, `reserve`, `params`, `sweeps`, `limits`, `retry`, `prompts`, `mocks`, `marks`, `auto_answers`, `on_fail`, `on_error`, `timeout_seconds`, `setup`, `main`, `cleanup`, `version`.
+Returns: an object with `id`, `description`, `parts`, `roles`, `reserve`, `params`, `sweeps`, `limits`, `retry`, `prompts`, `mocks`, `marks`, `auto_answers`, `on_fail`, `on_error`, `timeout_seconds`, `setup`, `main`, `cleanup`, `version`.
 
 ### `GET /api/stations`
 

@@ -17,6 +17,8 @@ from testerkit.execution.profile_steps import (
     Layer,
     apply_profile_interface,
     check_profile,
+    settings_in_words,
+    settings_needing_sequence,
     skip_effects,
 )
 from testerkit.execution.profiles import mock_instruments_default
@@ -27,13 +29,16 @@ from testerkit.execution.sequence import (
     check_calls,
     check_sequence,
     load_called,
+    sequences_run,
 )
 from testerkit.models.sequence import CallStep
 from testerkit.store import (
     definition_files,
     find_sequence_file,
+    load_fixture,
     load_sequence,
     load_strict,
+    part_base_chain,
     scan_parts,
 )
 
@@ -116,6 +121,8 @@ def check_profile_file(
         ]
         found.previews, found.vectors = of_sequence.previews, of_sequence.vectors
         found.warnings = of_sequence.warnings
+        if not found.errors and profile.fixture:
+            found.errors += _no_common_part(root, path, profile)
     elif profile.steps:
         roles = {
             role
@@ -126,7 +133,56 @@ def check_profile_file(
         check_discovered(root, path, profile, found, on_file, roles)
     if project is not None:
         found.previews += stand_in_notes(profile, project)
+        found.previews += _sequence_settings_notes(profile, project)
     return found
+
+
+def _sequence_settings_notes(profile: ProfileConfig, project: ProjectConfig) -> list[str]:
+    """What the profile says about a sequence's run when nothing gives it one (Y333). A warning:
+    `--sequence` can still give one, except to a profile with `steps:`."""
+    keys = settings_needing_sequence(profile)
+    # `default_sequence` gives way to a profile with `steps:` and no `sequence:`.
+    if not keys or profile.sequence or (project.default_sequence and not profile.steps):
+        return []
+    named, need = settings_in_words(keys)
+    return [f"warning: {named} {need} a sequence: a run of this profile without one is refused"]
+
+
+def _no_common_part(root: Path, path: Path, profile: ProfileConfig) -> list[Exception]:
+    """No part that a run could name is in the `parts:` of both the profile's fixture and its
+    sequence, or a sequence that one calls (Y332). Nothing is said while a file does not load:
+    its own line says why."""
+    assert profile.sequence and profile.fixture
+    sequence_file = find_sequence_file(profile.sequence, project_root=root)
+    fixtures = definition_files(root / "fixtures", project_root=root)
+    fixture_file = next((f for f in fixtures if f.stem == profile.fixture), None)
+    if sequence_file is None or fixture_file is None:
+        return []
+    try:
+        fixture = load_fixture(fixture_file)
+        sequence = load_strict(load_sequence, sequence_file)
+        chains = [
+            part_base_chain(file) for file in definition_files(root / "parts", project_root=root)
+        ]
+    except ValueError:
+        return []
+    listing = [(f"fixture {profile.fixture!r}", fixture.parts)]
+    listing += [(f"sequence {s.id!r}", s.parts) for s in sequences_run(sequence, sequence_file)]
+    lists = [(name, parts) for name, parts in listing if parts is not None]
+    known = {chain[0] for chain in chains}
+    if len(lists) < 2 or any(not known.issuperset(parts) for _, parts in lists):
+        return []
+    if any(all(set(chain) & set(parts) for _, parts in lists) for chain in chains):
+        return []
+    said = ", ".join(f"{name}: {parts}" for name, parts in lists)
+    return [
+        ConfigError(
+            file=path,
+            field="parts",
+            problem=f"no part is in every `parts:` list of this profile's run ({said})",
+            fix="add a part to the lists that lack it, or choose another fixture or sequence",
+        )
+    ]
 
 
 def stand_in_notes(profile: ProfileConfig, project: ProjectConfig) -> list[str]:

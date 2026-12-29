@@ -285,6 +285,7 @@ from testerkit.pytest_plugin.helpers import (
     AnswerRef,
     UnitIdentity,
     ask_identity,
+    check_sequence_parts,
     clear_answers,
     command_line_test_paths,
     config_search_roots,
@@ -370,6 +371,7 @@ from testerkit.pytest_plugin.sequence_cleanup import (
     SequenceCleanup,
     StopRequested,
     request_stop,
+    restartable,
 )
 from testerkit.pytest_plugin.sequence_levels import (
     STEP_LEVELS,
@@ -1534,6 +1536,7 @@ def _resolve_unit_serial(
 
 def _check_station_wiring(config) -> None:
     """Stop the session when the station is not in the profile's or fixture's ``stations:``."""
+    check_sequence_parts(config)  # and when the part is not in the sequence's `parts:`
     choice = select_station(config)
     fixture = load_chosen_fixture(config)
     if choice is None:
@@ -6006,11 +6009,11 @@ def _test_uses_role(
 
 
 @pytest.hookimpl(wrapper=True)
-def pytest_fixture_setup(fixturedef: Any) -> Any:
+def pytest_fixture_setup(fixturedef: Any, request: pytest.FixtureRequest) -> Any:
     """No readings while a fixture is set up, also one first asked for in the test body
     (``request.getfixturevalue``). A time limit leaves a block of pytest's ``subtests`` too
     (see :func:`through_subtest`)."""
-    with in_fixtures():
+    with in_fixtures(), restartable(fixturedef, request):
         value = yield
     if fixturedef.argname == "subtests" and isinstance(value, getattr(pytest, "Subtests", ())):
         block = value.test

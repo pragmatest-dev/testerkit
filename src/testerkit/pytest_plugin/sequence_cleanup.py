@@ -29,15 +29,18 @@ from __future__ import annotations
 
 import bdb
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from typing import Any
 
 import pytest
 
+from testerkit.config_errors import warn
 from testerkit.data.models import Outcome
 from testerkit.execution._state import get_current_run_scope
 from testerkit.execution.site_runner import is_orchestrator_mode
+from testerkit.execution.step_timeout import suspended_step_timeout
 from testerkit.prompts import PromptStoppedError
+from testerkit.pytest_plugin.pytest_internals import finish_interrupted_start
 from testerkit.pytest_plugin.sequence_levels import levels_of
 from testerkit.pytest_plugin.stop_signals import STOP_SIGNALS_KEY, stop_reason
 
@@ -78,6 +81,26 @@ def request_stop(session: pytest.Session, reason: str, *, fail: bool = False) ->
         session.shouldfail = reason
     else:
         session.shouldstop = reason
+
+
+@contextmanager
+def restartable(fixturedef: Any, request: pytest.FixtureRequest) -> Iterator[None]:
+    """Around a fixture's start: one that is interrupted can start again, for the cleanup step
+    that needs it. What it had registered by then runs here, and a stop waits for that."""
+    try:
+        yield
+    except BaseException:
+        signals = request.session.stash.get(STOP_SIGNALS_KEY, None)
+        waits = signals.cleaning_up() if signals is not None else nullcontext()
+        with waits, suspended_step_timeout():
+            try:
+                finish_interrupted_start(fixturedef, request)
+            except BaseException as exc:  # noqa: BLE001 - the interruption is what is raised
+                warn(
+                    f"fixture {fixturedef.argname!r}: cleanup after its interrupted start "
+                    f"raised {type(exc).__name__}: {exc}"
+                )
+        raise
 
 
 def _in_cleanup(item: pytest.Item) -> bool:
