@@ -1251,6 +1251,34 @@ class TestYieldRTY_DPMO_DPPM:
         # 1 failed run out of 3 → 1/3 * 1e6 ≈ 333333
         assert dppm_val == pytest.approx(1_000_000 / 3, rel=0.01)
 
+    def test_step_that_never_passed_makes_rty_zero(self):
+        part = f"TEST-RTY-ZERO-{uuid4().hex[:8]}"
+        run_id = f"rty-{uuid4()}"
+        _write_measurements(
+            resolve_data_dir() / "runs" / "test-rty-zero" / "2026-01-01",
+            [_row(run_id=run_id, uut_part_number=part)]
+            + [
+                _step_row(
+                    run_id=run_id,
+                    uut_part_number=part,
+                    step_name=name,
+                    step_path=name,
+                    step_index=i,
+                    step_outcome=outcome,
+                )
+                # "done": nothing judged the step, so it has no yield.
+                for i, (name, outcome) in enumerate(
+                    [("good", "passed"), ("bad", "failed"), ("unjudged", "done")]
+                )
+            ],
+            filename=f"{part}_main.parquet",
+        )
+        store = MeasurementsQuery()
+        [row] = store.yield_summary(phase="all", part=part)
+        overall = store.yield_overall(phase="all", part=part)
+        assert overall is not None
+        assert (row.rty, overall.rty) == (0.0, 0.0)
+
     def test_no_step_data_yields_none_rty(self):
         """No step records → rty is None; measurement-based dpmo is 0 when all pass."""
         part = f"TEST-RTY-NOSTEP-{uuid4().hex[:8]}"

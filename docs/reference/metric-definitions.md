@@ -17,7 +17,7 @@ Concept page: [Yield](../analysis/yield.md)
 
 - **Counts:** runs of any outcome, also those that haven't ended.
 - **First and last run:** by start time, among the selected runs with the same part number, serial number, phase and sequence.
-- **RTY:** a skipped step counts as an attempt that didn't pass. A step that calls a sequence counts in addition to the steps in it. A step without any `passed` attempt is left out of the product. If no step is left, RTY is empty.
+- **RTY:** a skipped step counts as an attempt that didn't pass. A step that calls a sequence counts in addition to the steps in it. A step that `failed` or `errored` and never `passed` makes the product 0. A step without a `passed`, `failed` or `errored` attempt is left out of the product. If no step is left, RTY is empty.
 - **One row for:** each part, station, phase and period. The Yield tab puts everything selected in one group, except the trend, and counts each serial number once there, also if several parts or phases have it.
 
 ## Defect rates

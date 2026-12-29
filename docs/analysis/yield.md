@@ -64,7 +64,7 @@ Period          Total  Passed   Yield
 
 **Several sequences hide failures,** in the command too. If one unit runs two sequences, passing the first run of either is enough for first-pass yield, and passing the last run of either for final yield. There is no filter for the sequence.
 
-**Rolled throughput yield leaves out a step that never passed.** With a step that fails every time, the number is too high. A step that [calls a sequence](../sequences/steps.md) lowers it a second time when a step in that sequence fails. Look at the [Pareto](pareto.md) too.
+**A step that never passed makes rolled throughput yield 0%.** That is a step that `failed` or `errored` and passed in no run. A step that nothing judged, such as one that is only `done` or `skipped`, is left out. A step that [calls a sequence](../sequences/steps.md) lowers it a second time when a step in that sequence fails. Look at the [Pareto](pareto.md) too.
 
 **A [retry](../tests/retries.md) inside a run lowers no other yield than rolled throughput.** First-pass yield can be 100% although steps passed only on a second attempt.
 

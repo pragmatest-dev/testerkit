@@ -703,20 +703,24 @@ step_agg AS (
         rf.period_day,
         s.step_path,
         COUNT(*) AS step_total,
-        COUNT(*) FILTER (WHERE s.outcome = 'passed') AS step_passed
+        COUNT(*) FILTER (WHERE s.outcome = 'passed') AS step_passed,
+        COUNT(*) FILTER (WHERE s.outcome IN ('failed', 'errored')) AS step_not_passed
     FROM steps AS s
     JOIN runs_filtered AS rf USING (run_id)
     WHERE s.step_path IS NOT NULL AND s.outcome IS NOT NULL
     GROUP BY rf.part, rf.station, rf.phase, rf.period_day, s.step_path
 ),
 step_rty AS (
-    -- RTY = EXP(SUM(LN(step_fpy))) over distinct steps, guarded against zero.
+    -- RTY = product of step yields over distinct steps. LN has no value at zero, so a step
+    -- that failed or errored and never passed sets the product to 0; a step that nothing
+    -- judged stays out.
     SELECT
         part,
         station,
         phase,
         period_day,
-        EXP(SUM(LN(NULLIF(step_passed::DOUBLE / NULLIF(step_total, 0), 0)))) AS rty
+        CASE WHEN BOOL_OR(step_passed = 0 AND step_not_passed > 0) THEN 0.0
+             ELSE EXP(SUM(LN(NULLIF(step_passed::DOUBLE / NULLIF(step_total, 0), 0)))) END AS rty
     FROM step_agg
     GROUP BY part, station, phase, period_day
 ),
@@ -841,7 +845,8 @@ step_agg AS (
     SELECT
         s.step_path,
         COUNT(*) AS step_total,
-        COUNT(*) FILTER (WHERE s.outcome = 'passed') AS step_passed
+        COUNT(*) FILTER (WHERE s.outcome = 'passed') AS step_passed,
+        COUNT(*) FILTER (WHERE s.outcome IN ('failed', 'errored')) AS step_not_passed
     FROM steps AS s
     JOIN runs_filtered AS rf USING (run_id)
     WHERE s.step_path IS NOT NULL AND s.outcome IS NOT NULL
@@ -849,7 +854,8 @@ step_agg AS (
 ),
 step_rty AS (
     SELECT
-        EXP(SUM(LN(NULLIF(step_passed::DOUBLE / NULLIF(step_total, 0), 0)))) AS rty
+        CASE WHEN BOOL_OR(step_passed = 0 AND step_not_passed > 0) THEN 0.0
+             ELSE EXP(SUM(LN(NULLIF(step_passed::DOUBLE / NULLIF(step_total, 0), 0)))) END AS rty
     FROM step_agg
 ),
 meas_agg AS (
