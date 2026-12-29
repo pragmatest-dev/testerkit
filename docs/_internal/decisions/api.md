@@ -32,6 +32,12 @@ definition, its serial number, its computer), the option says which one. `--sequ
 establishing base terminology for everyone". *Replaces the short forms that Y36 and Y278 allowed for these.
 Not built yet: #229.*
 
+**Y355 – `connector_pins:` in an instrument file gives each terminal one pin or a list of pins (2026-12-29),**
+in place of `connector_pin:`: `hi: 3`, `lo: [9, 10, 11]`, `shield: shell`. One value is read as a list of one.
+Several pins in one text, such as `"9, 10, 11"`, are an error that says to write a list. *Why:* the key holds
+several entries, so it is plural (Y75), and nobody should have to hide a list in a text. The old key is an
+error that gives the new one. *Not built yet: #316.*
+
 **Y278 – Python uses the names of the saved data,** in queries and when it saves a run:
 `list_recent(uut_serial_number="SN001")`, not `serial=`. The same holds for part, lot, station, profile,
 sequence and `test_phase` (Y35). An old name is an error that gives the new one. Options of `pytest`
