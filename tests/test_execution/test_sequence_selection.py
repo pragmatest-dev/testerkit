@@ -16,6 +16,7 @@ from tests.test_execution.test_sequence_run import (
     TEST_RAIL,
     read_back,
     run_sequence,
+    write_default_profile,
     write_project,
 )
 
@@ -631,3 +632,42 @@ def test_a_named_test_outside_the_sequence_is_pointed_to_no_sequence(
     assert "--no-sequence" in unused.stdout.str(), unused.stdout.str()
     by_name = run_pytest(pytester, "--sequence", "buck", "-k", "nothing")
     assert "--no-sequence" not in by_name.stdout.str(), by_name.stdout.str()
+
+
+@pytest.mark.parametrize(
+    ("settings", "named", "fix"),
+    [
+        ("on_fail: stop", "`on_fail` needs", "remove `on_fail` and run `pytest -x`"),
+        ("on_error: stop", "`on_error` needs", "remove `on_error`"),
+        ("timeout_seconds: 5", "`timeout_seconds` needs", "remove `timeout_seconds`"),
+        (
+            "{on_fail: stop, on_error: stop, timeout_seconds: 5}",
+            "`on_fail`, `on_error` and `timeout_seconds` need",
+            "remove `on_fail`, `on_error` and `timeout_seconds` and run `pytest -x`",
+        ),
+    ],
+)
+def test_a_profile_setting_for_a_sequence_refuses_a_run_without_one(
+    pytester: pytest.Pytester, settings: str, named: str, fix: str
+) -> None:
+    write_project(pytester, TWO_STEPS)
+    write_default_profile(pytester, settings.strip("{}").replace(", ", "\n") + "\n")
+    result = run_pytest(pytester, "--collect-only")
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    said = result.stderr.str()
+    assert f"p.yaml: {named} a sequence, and this run has none" in said
+    assert f"Fix: add `sequence:` to the profile, or {fix}\n" in said + "\n"
+
+
+@pytest.mark.parametrize("source", ["--sequence", "default_sequence", "null"])
+def test_a_profile_setting_for_a_sequence_is_accepted(
+    pytester: pytest.Pytester, source: str
+) -> None:
+    write_project(pytester, TWO_STEPS)
+    write_default_profile(pytester, "on_fail: null\n" if source == "null" else "on_fail: stop\n")
+    if source == "default_sequence":
+        (pytester.path / "testerkit.yaml").write_text(
+            "name: demo\ndefault_profile: p\ndefault_sequence: buck\n"
+        )
+    args = ["--sequence", "buck"] if source == "--sequence" else []
+    assert run_pytest(pytester, "--collect-only", *args).ret == pytest.ExitCode.OK

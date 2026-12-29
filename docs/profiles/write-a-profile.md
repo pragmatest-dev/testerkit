@@ -175,6 +175,15 @@ steps:
 
 Tests you don't name run as they're written. If two tests have the same name, use the full pytest name, such as `tests/test_power_board.py::test_rail`. Settings that only a sequence has, such as `params` and `requires`, are refused under `steps:`.
 
+`on_fail`, `on_error` and `timeout_seconds` at the top of a profile need a sequence too. The sequence may come from the profile, from `--sequence` or from the project's `default_sequence`. A run that has none stops before the first test:
+
+```text
+ERROR: profiles/quick.yaml: `on_fail` needs a sequence, and this run has none
+  Fix: add `sequence:` to the profile, or remove `on_fail` and run `pytest -x`
+```
+
+`testerkit validate` warns about such a profile.
+
 The project's default sequence isn't used with such a profile, and naming one with `--sequence` is an error. With a profile that has a `sequence`, naming a different one is an error too.
 
 ## Special cases

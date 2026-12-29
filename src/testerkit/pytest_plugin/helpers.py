@@ -46,6 +46,7 @@ from testerkit.execution.phase_policy import (
     rehearsal_line,
     requirements_for,
 )
+from testerkit.execution.profile_steps import check_needs_no_sequence
 from testerkit.execution.profiles import (
     load_project_defaults,
     mock_instruments_default,
@@ -625,6 +626,9 @@ def select_sequence(config) -> tuple[Path, str] | None:
     if stash is not None and _SEQUENCE_CHOICE_KEY in stash:
         return stash[_SEQUENCE_CHOICE_KEY]
     choice = _choose_sequence(config)
+    profile = get_active_profile()
+    if choice is None and profile is not None:
+        check_needs_no_sequence(get_active_profile_name() or "", profile)
     if stash is not None:
         stash[_SEQUENCE_CHOICE_KEY] = choice
     return choice

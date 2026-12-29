@@ -66,7 +66,7 @@ If a step has a [retry](../tests/retries.md), the settings apply after its last 
 
 ## Setting precedence
 
-Both settings can also be at the top of a sequence or a [profile](../profiles/profiles.md). The first of these that states the setting applies:
+Both settings can also be at the top of a sequence or a [profile](../profiles/profiles.md). At the top of a profile they [need a sequence](../profiles/write-a-profile.md#profiles-without-sequences). The first of these that states the setting applies:
 
 1. the step, or the profile's entry for the step
 2. the top of the profile

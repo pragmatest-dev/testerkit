@@ -17,6 +17,8 @@ from testerkit.execution.profile_steps import (
     Layer,
     apply_profile_interface,
     check_profile,
+    settings_in_words,
+    settings_needing_sequence,
     skip_effects,
 )
 from testerkit.execution.profiles import mock_instruments_default
@@ -126,7 +128,19 @@ def check_profile_file(
         check_discovered(root, path, profile, found, on_file, roles)
     if project is not None:
         found.previews += stand_in_notes(profile, project)
+        found.previews += _sequence_settings_notes(profile, project)
     return found
+
+
+def _sequence_settings_notes(profile: ProfileConfig, project: ProjectConfig) -> list[str]:
+    """What the profile says about a sequence's run when nothing gives it one (Y333). A warning:
+    `--sequence` can still give one, except to a profile with `steps:`."""
+    keys = settings_needing_sequence(profile)
+    # `default_sequence` gives way to a profile with `steps:` and no `sequence:`.
+    if not keys or profile.sequence or (project.default_sequence and not profile.steps):
+        return []
+    named, need = settings_in_words(keys)
+    return [f"warning: {named} {need} a sequence: a run of this profile without one is refused"]
 
 
 def stand_in_notes(profile: ProfileConfig, project: ProjectConfig) -> list[str]:
