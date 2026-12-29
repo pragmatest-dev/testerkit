@@ -857,12 +857,12 @@ def static_tests(
 ) -> list[tuple[str | None, str, str]]:
     """Every test the project's test files define, read without importing them.
 
-    Each is ``(class, function, node id)`` for a top-level test function or a method of a
-    top-level test class, with the node id written as pytest prints it (no ``[...]``).
-    Parametrized and generated tests appear once under their base name. Used to tell a profile
-    key naming a test the run did not collect (narrowed away by a path) from one naming no
-    test at all. *on_file* is told every test file and its tree, ``None`` when it does not
-    parse.
+    Each is ``(class path, function, node id)`` for a top-level test function or a method of a
+    test class (``Outer/Inner`` for a class inside a class), with the node id written as pytest
+    prints it (no ``[...]``). Parametrized and generated tests appear once under their base name.
+    Used to tell a profile key naming a test the run did not collect (narrowed away by a path)
+    from one naming no test at all. *on_file* is told every test file and its tree, ``None`` when
+    it does not parse.
     """
     tests: list[tuple[str | None, str, str]] = []
     for path in test_files(root, scan=scan, files=files, skip_dirs=skip_dirs):
@@ -875,16 +875,15 @@ def static_tests(
         if tree is None:
             continue
         rel = path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
-        for node in tree.body:
-            is_def = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            if is_def and _name_matches(node.name, functions):
-                tests.append((None, node.name, f"{rel}::{node.name}"))
-            elif isinstance(node, ast.ClassDef) and _name_matches(node.name, classes):
-                for item in node.body:
-                    is_method = isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
-                    if is_method and _name_matches(item.name, functions):
-                        nid = f"{rel}::{node.name}::{item.name}"
-                        tests.append((node.name, item.name, nid))
+        scopes: list[tuple[tuple[str, ...], list[ast.stmt]]] = [((), tree.body)]
+        for owners, body in scopes:  # a class inside a class is added as it is met
+            for node in body:
+                is_def = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                if is_def and _name_matches(node.name, functions):
+                    node_id = "::".join([rel, *owners, node.name])
+                    tests.append(("/".join(owners) or None, node.name, node_id))
+                elif isinstance(node, ast.ClassDef) and _name_matches(node.name, classes):
+                    scopes.append(((*owners, node.name), node.body))
     return tests
 
 

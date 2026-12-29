@@ -56,6 +56,7 @@ def _item(*closure: str, connections: list[str] | None = None, cls: type | None 
     marks = [pytest.mark.testerkit_connections(connections).mark] if connections is not None else []
     item = SimpleNamespace(
         cls=cls,
+        listchain=lambda: [],  # no pytest tree: no class sweeps a value
         fixturenames=list(closure),
         stash=pytest.Stash(),
         config=SimpleNamespace(stash=pytest.Stash()),

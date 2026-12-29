@@ -60,6 +60,8 @@ def _isolate(tmp_path, monkeypatch):
     # The container helper resolves outer-dim sweep values off the item stash;
     # these tests carry no sweeps, so short-circuit to "unswept".
     monkeypatch.setattr(hooks, "_outer_values_for", lambda item: ())
+    # A stand-in item sits in its one class, without a pytest tree around it.
+    monkeypatch.setattr(hooks, "class_nodes", _class_nodes)
     # No station or fixture file: a test takes only the roles in its closure.
     monkeypatch.setattr(
         reservation, "_wiring", lambda config: reservation._Wiring(None, {}, frozenset())
@@ -70,6 +72,11 @@ def _isolate(tmp_path, monkeypatch):
     _state.set_registered_instrument_roles(frozenset())
 
 
+def _class_nodes(item: Any) -> list[Any]:
+    cls = item.cls
+    return [SimpleNamespace(obj=cls, nodeid=f"tests/test_x.py::{cls.__name__}", own_markers=[])]
+
+
 def _item(cls, *takes: str) -> Any:
     """Minimal stand-in for a pytest ``Item`` — only the attrs the container
     helper reads. *takes* are the fixtures the test itself requests."""
@@ -77,7 +84,6 @@ def _item(cls, *takes: str) -> Any:
         cls=cls,
         execution_count=1,
         callspec=None,
-        getparent=lambda _kind: SimpleNamespace(nodeid=f"tests/test_x.py::{cls.__name__}"),
         fixturenames=list(takes),
         stash=pytest.Stash(),
         config=SimpleNamespace(
