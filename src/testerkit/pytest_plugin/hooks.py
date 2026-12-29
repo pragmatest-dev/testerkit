@@ -394,6 +394,7 @@ from testerkit.pytest_plugin.sweeps import (
     parametrize_argnames,
     parametrize_call_rows,
     parametrize_calls_for_entry,
+    parametrize_row,
     sweep_to_parametrize_args,
 )
 from testerkit.pytest_plugin.unittest_step import CaseStep, case_item_class, case_of
@@ -2414,41 +2415,16 @@ def _layer_values(layers: SweepLayers) -> SweepValues:
     return found
 
 
-# The class of what ``pytest.param`` returns; pytest has no public name for it.
-_PARAM_TYPE = type(pytest.param())
-
-
-def _call_values(
-    parametrized: list[tuple[Any, list[Any], dict[str, Any]]],
-    looped: list[tuple[Any, list[Any], dict[str, Any]]],
-) -> SweepValues:
-    """The values that the test gets from parametrize calls, by name: of those that pytest
-    parametrizes, and of those that a ``vectors`` loop takes over."""
+def _call_values(calls: list[tuple[Any, list[Any], dict[str, Any]]]) -> SweepValues:
+    """The values that the test gets from parametrize calls, by name."""
     found: SweepValues = {}
-    for argnames, argvalues, _extra in parametrized:
+    for argnames, argvalues, _extra in calls:
         names = parametrize_argnames(argnames)
-        # As pytest reads it: one name in a text takes each entry as its value, unless the
-        # text ends with a comma.
-        whole = False
-        if isinstance(argnames, str):
-            names = [name for name in names if name]
-            whole = len(names) == 1 and not argnames.rstrip().endswith(",")
         for raw in argvalues:
-            if isinstance(raw, _PARAM_TYPE):  # pytest.param(...)
-                row: Any = raw.values
-            else:
-                row = (raw,) if whole else raw
-            if isinstance(row, (tuple, list)):  # pytest reports any other row itself
+            row = parametrize_row(argnames, raw)
+            if isinstance(row, (tuple, list)):  # pytest or the loop reports any other row
                 for name, value in zip(names, row, strict=False):
                     found.setdefault(name, []).append(value)
-    for argnames, argvalues, _extra in looped:
-        try:
-            rows = parametrize_call_rows(argnames, argvalues)
-        except ValueError:
-            continue  # the loop reports it
-        for row in rows:
-            for name, value in row.items():
-                found.setdefault(name, []).append(value)
     return found
 
 
@@ -4943,7 +4919,7 @@ def _parametrize_without(mark: pytest.Mark, names: set[str]) -> pytest.Mark | No
     rows = []
     for raw in argvalues:
         # A ``pytest.param`` carries its own id and marks.
-        values = getattr(raw, "values", raw)
+        values = parametrize_row(mark.args[0] if mark.args else mark.kwargs["argnames"], raw)
         rows.append(
             pytest.param(
                 *(values[i] for i in keep),
@@ -5076,13 +5052,11 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         # Outer sweeps STILL parametrize at the pytest level so the
         # class container fans out one iteration per outer condition.
         for argnames, argvalues, extra in outer_calls:
-            normalized_values = _normalize_parametrize_argvalues(argvalues)
-            metafunc.parametrize(argnames, normalized_values, **extra)
+            metafunc.parametrize(argnames, argvalues, **extra)
         return
 
     for argnames, argvalues, extra in outer_calls + inner_calls:
-        normalized_values = _normalize_parametrize_argvalues(argvalues)
-        metafunc.parametrize(argnames, normalized_values, **extra)
+        metafunc.parametrize(argnames, argvalues, **extra)
 
 
 def _parametrize_marker_calls(
@@ -5136,8 +5110,7 @@ def _stash_sweep_layers(
         mark_calls = _parametrize_marker_calls(
             m for m in definition.iter_markers() if not any(m is o for o in on_test)
         )
-    parametrized = [(n, _normalize_parametrize_argvalues(v), e) for n, v, e in parametrized]
-    values = _call_values(parametrized + mark_calls, looped)
+    values = _call_values(parametrized + mark_calls + looped)
     if metafunc.cls is None:
         outer, own = [], outer + own
     node = metafunc.definition.parent
@@ -5147,21 +5120,6 @@ def _stash_sweep_layers(
             own,
             values,
         )
-
-
-def _normalize_parametrize_argvalues(argvalues: list[Any]) -> list[Any]:
-    """Convert ``{value, id, marks}`` dict entries to ``pytest.param`` values."""
-    out: list[Any] = []
-    for entry in argvalues:
-        if isinstance(entry, dict) and "value" in entry:
-            value = entry["value"]
-            pid = entry.get("id")
-            marks_list = entry.get("marks") or []
-            marks = [getattr(pytest.mark, name) for name in marks_list]
-            out.append(pytest.param(value, id=pid, marks=marks))
-        else:
-            out.append(entry)
-    return out
 
 
 def _consume_parametrize_markers(metafunc: pytest.Metafunc) -> list[dict[str, Any]]:
