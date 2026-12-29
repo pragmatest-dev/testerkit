@@ -273,7 +273,7 @@ class _ChannelSink:
 
             with channels.stream("scope.ch1") as sink:
                 sink.write(sample)
-                observe("capture", sink)   # latches sink.uri on out_*
+                observe("capture", sink)   # the output is sink.uri
         """
         return stream_uri(self._key, str(self._store.session_id))
 

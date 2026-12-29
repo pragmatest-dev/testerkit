@@ -15,8 +15,8 @@ Filename convention:
 - with ``vector_id``:  ``{vector_id_short}_{name}.{ext}``
 - without:             ``{name}.{ext}``
 - on collision:        ``_2``, ``_3``, … suffix (preserves claim-check
-  immutability — repeated puts create distinct files; the vector's
-  ``out_<name>`` last-write-wins separately at materialization)
+  immutability — repeated puts create distinct files; for the vector's output
+  of that name the last write wins, separately, at materialization)
 
 Type dispatch + MIME convention live in
 :mod:`testerkit.data.files.serializers` (build items 12 + 13). Custom

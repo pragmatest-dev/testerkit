@@ -1,6 +1,6 @@
 """Unified reference protocol for external data storage.
 
-Every ``out_*`` column value is either a raw scalar (inline) or a URI
+Every output value is either a raw scalar (inline) or a URI
 pointing to external storage:
 
 - ``channel://scope.ch1.waveform?session=abc`` — numeric time-series in ChannelStore

@@ -282,7 +282,7 @@ class _BaseSink:
 
             with testerkit.files.stream("capture", format="raw") as sink:
                 sink.write(chunk)
-                observe("daq", sink)   # latches sink.uri on out_*
+                observe("daq", sink)   # the output is sink.uri
         """
         return self._uri
 

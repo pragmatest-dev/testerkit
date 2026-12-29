@@ -335,10 +335,10 @@ def metrics_ppk(
             return
 
         click.echo(
-            f"{'Measurement':<24} {'Characteristic':<16} {'Pin':<10} "
+            f"{'Measurement':<24} {'Characteristic':<16} {'Pin':<10} {'Unit':<6} "
             f"{'N':>5} {'Mean':>10} {'Sigma':>10} {'Ppk':>7} {'Pp':>7}"
         )
-        click.echo("-" * 95)
+        click.echo("-" * 102)
         for r in rows:
             name = str(r.measurement_name)
             if len(name) > 22:
@@ -351,8 +351,9 @@ def metrics_ppk(
                 pin = pin[:5] + "..."
             ppk_val = f"{r.ppk:.3f}" if r.ppk is not None else "N/A"
             pp_val = f"{r.pp:.3f}" if r.pp is not None else "N/A"
+            unit = r.measurement_unit or "-"
             click.echo(
-                f"{name:<24} {char:<16} {pin:<10} {r.n or 0:>5} {r.mean or 0:>10.4f} "
+                f"{name:<24} {char:<16} {pin:<10} {unit:<6} {r.n or 0:>5} {r.mean or 0:>10.4f} "
                 f"{r.sigma or 0:>10.4f} {ppk_val:>7} {pp_val:>7}"
             )
 

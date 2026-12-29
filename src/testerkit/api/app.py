@@ -719,7 +719,7 @@ def create_api_router() -> APIRouter:
     ):
         """Materialize a measurement-output ref URI to its underlying data.
 
-        Clients pass the URI from any ``out_*`` column verbatim. Three
+        Clients pass the URI of any output verbatim. Three
         URI shapes are recognized (item 1d dual-path):
 
         * ``file://{date}/{session_id}/{filename}`` — FileStore canonical

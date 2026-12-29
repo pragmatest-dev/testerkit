@@ -99,7 +99,7 @@ and `testerkit-parts` (spec lookup) for the resolution order.
 ## 4. Config validation & collection errors
 
 ```bash
-testerkit validate                 # scans instruments/, assets/, parts/, stations/, fixtures/, testerkit.yaml
+testerkit validate                 # scans instruments/, assets/, parts/, stations/, fixtures/, sequences/, profiles/, testerkit.yaml
 testerkit validate <path> -t <type> --json
 ```
 

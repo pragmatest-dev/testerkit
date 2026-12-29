@@ -56,7 +56,7 @@ _current_step_var: ContextVar[Any] = ContextVar("current_step", default=None)
 _current_vector_var: ContextVar[Any] = ContextVar("current_vector", default=None)
 # The active ``Context`` (harness.Context, not to be confused with PartContext).
 # Pushed by the harness around vector execution; consumed by ``observer.read`` to
-# stamp channel URIs onto the active vector's ``out_*`` columns (item 5).
+# stamp channel URIs onto the active vector's outputs (item 5).
 _current_context_var: ContextVar[Any] = ContextVar("current_context", default=None)
 # How the values recorded right now were captured (``operator``, ``auto_answer``); ``None`` is a
 # value the test's own code wrote (``code``). Set by TesterKit around the values IT records

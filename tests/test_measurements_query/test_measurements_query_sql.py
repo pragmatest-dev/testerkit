@@ -42,12 +42,13 @@ def _meas_struct(
     limit_high: float | None = None,
     characteristic: str | None = None,
     uut_pin: str | None = None,
+    unit: str | None = None,
 ) -> dict:
     """Build one nested measurement struct (the at-rest measurement shape)."""
     return {
         "name": name,
         "value": value,
-        "unit": None,
+        "unit": unit,
         "outcome": outcome,
         "timestamp": None,
         "limit_low": limit_low,
@@ -80,6 +81,7 @@ def _row(
     limit_high: float | None = 3.6,
     characteristic: str | None = None,
     uut_pin: str | None = None,
+    unit: str | None = None,
     station_name: str = "STA-MQS",
     test_phase: str = "production",
     step_index: int = 0,
@@ -114,6 +116,7 @@ def _row(
                 limit_high=limit_high,
                 characteristic=characteristic,
                 uut_pin=uut_pin,
+                unit=unit,
             )
         ],
     )
@@ -311,6 +314,43 @@ class TestPpk:
         scope = FilterSet(string_filters={"uut_part_number": [part]})
         bins = store.histogram(field="vout", filters=scope, bins=2)
         assert sum(b.y for b in bins) == 2
+
+    def test_one_unit_per_row(self):
+        part = f"TEST-MQS-UNIT-{uuid4().hex[:8]}"
+        # value, unit, low limit; the latest reading is in V
+        readings = [
+            (3200.0, "mV", 3000.0),
+            (3400.0, "mV", 3000.0),
+            (9.0, "A", 3.0),
+            (3.3, "V", 3.0),
+        ]
+        _write_measurements(
+            resolve_data_dir() / "runs" / "test-mqs-unit" / "2026-01-01",
+            [
+                _row(
+                    run_id=f"mqs-{uuid4()}",
+                    uut_part_number=part,
+                    uut_serial=f"SN{i}",
+                    run_started_at=f"2026-01-01T10:0{i}:00",
+                    value=value,
+                    unit=unit,
+                    limit_low=low,
+                    limit_high=None,
+                )
+                for i, (value, unit, low) in enumerate(readings)
+            ],
+            filename=f"{part}_main.parquet",
+        )
+        store = MeasurementsQuery()
+        rows = store.ppk(phase="all", part=part, min_samples=1)
+        found = {r.measurement_unit: (r.n, r.mean, r.lsl) for r in rows}
+        assert found == {"V": (3, 3.3, 3.0), "A": (1, 9.0, 3.0)}
+
+        scope = FilterSet(string_filters={"uut_part_number": [part]})
+        bins = store.histogram(field="vout", filters=scope, bins=2)
+        volts = [b for b in bins if b.measurement_unit == "V"]
+        assert sum(b.y for b in volts) == 3 and all(3.2 <= b.x <= 3.4 for b in volts)
+        assert [b.y for b in bins if b.measurement_unit == "A"] == [1]
 
     def test_min_samples_filter(self):
         part = f"TEST-MQS-MIN-{uuid4().hex[:8]}"
@@ -1210,6 +1250,34 @@ class TestYieldRTY_DPMO_DPPM:
         assert dppm_val is not None, "dppm must be populated"
         # 1 failed run out of 3 → 1/3 * 1e6 ≈ 333333
         assert dppm_val == pytest.approx(1_000_000 / 3, rel=0.01)
+
+    def test_step_that_never_passed_makes_rty_zero(self):
+        part = f"TEST-RTY-ZERO-{uuid4().hex[:8]}"
+        run_id = f"rty-{uuid4()}"
+        _write_measurements(
+            resolve_data_dir() / "runs" / "test-rty-zero" / "2026-01-01",
+            [_row(run_id=run_id, uut_part_number=part)]
+            + [
+                _step_row(
+                    run_id=run_id,
+                    uut_part_number=part,
+                    step_name=name,
+                    step_path=name,
+                    step_index=i,
+                    step_outcome=outcome,
+                )
+                # "done": nothing judged the step, so it has no yield.
+                for i, (name, outcome) in enumerate(
+                    [("good", "passed"), ("bad", "failed"), ("unjudged", "done")]
+                )
+            ],
+            filename=f"{part}_main.parquet",
+        )
+        store = MeasurementsQuery()
+        [row] = store.yield_summary(phase="all", part=part)
+        overall = store.yield_overall(phase="all", part=part)
+        assert overall is not None
+        assert (row.rty, overall.rty) == (0.0, 0.0)
 
     def test_no_step_data_yields_none_rty(self):
         """No step records → rty is None; measurement-based dpmo is 0 when all pass."""

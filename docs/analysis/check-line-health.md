@@ -54,11 +54,11 @@ A failed run is about the board, or how it was measured: go on with [Failed unit
 
 ```text
 $ testerkit metrics ppk --test-phase production
-Measurement              Characteristic   Pin            N       Mean      Sigma     Ppk      Pp
------------------------------------------------------------------------------------------------
-ripple                   -                -             11    36.4273     7.3870   0.612     N/A
-v_rail                   -                -             12     3.2949     0.0400   0.790   0.833
-i_idle                   -                -             11    12.1727     0.2533   3.720     N/A
+Measurement              Characteristic   Pin        Unit       N       Mean      Sigma     Ppk      Pp
+------------------------------------------------------------------------------------------------------
+ripple                   -                -          mV        11    36.4273     7.3870   0.612     N/A
+v_rail                   -                -          V         12     3.2949     0.0400   0.790   0.833
+i_idle                   -                -          mA        11    12.1727     0.2533   3.720     N/A
 ```
 
 This is the **Ppk** tab, lowest first. A measurement that has no failures but a low [Ppk](process-capability.md) is the next one likely to fail. Here the two lowest are the two that failed.
