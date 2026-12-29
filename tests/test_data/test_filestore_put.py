@@ -176,6 +176,7 @@ def test_waveform_round_trip_through_load_file_preserves_t0_and_attributes(
     assert loaded.Y == [1.0, 2.0, 3.0, 4.0]
     assert loaded.attributes["unit"] == "V"
     assert loaded.attributes["channel"] == "scope.ch1"
+    assert loaded.unit == "V"
 
 
 def test_waveform_round_trip_with_t0_none_preserves_none(store: FileStore) -> None:
@@ -185,12 +186,13 @@ def test_waveform_round_trip_with_t0_none_preserves_none(store: FileStore) -> No
     from testerkit.data.backends.parquet import load_file  # noqa: PLC0415
 
     sid = _session_id()
-    wf = Waveform(Y=[1.0, 2.0], dt=1e-6)
+    wf = Waveform(Y=[1.0, 2.0], dt=1e-6, unit="V")
 
     uri = store.write("scope.capture", wf, session_id=sid)
     loaded = load_file(parquet_path=None, ref=uri)
 
     assert isinstance(loaded, Waveform)
+    assert loaded.unit == "V"
     assert loaded.t0 is None
     assert loaded.dt == pytest.approx(1e-6)
     assert loaded.Y == [1.0, 2.0]

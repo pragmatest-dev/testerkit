@@ -171,7 +171,6 @@ their list without asking for it. A run that was kept can still be deleted later
 `attributes={"unit": "V"}` keeps working, but the docs teach only `unit=`. Two different units for one curve are
 an error, and so is an argument that `Waveform` doesn't know. *Why:* the driver knows the unit when it makes
 the curve, and it is what people write first; until now it was dropped without a message.
-*Not built yet: #124.*
 
 **Y338 – A second `observe` of a name in the same place keeps the last value and warns.** Each vector of a loop
 is a place of its own, and so is the test around the loop: a name observed in several of them is saved for

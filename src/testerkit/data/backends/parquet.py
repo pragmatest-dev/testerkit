@@ -932,6 +932,8 @@ def _deserialize_ref(
                 data = dict(np.load(f, allow_pickle=True))
             if "Y" in data and "t0" in data and "dt" in data:
                 attributes = {k: v for k, v in data.items() if k not in ("Y", "t0", "dt")}
+                if "unit" in attributes:  # np.load gives an array; a Waveform's unit is text
+                    attributes["unit"] = attributes["unit"].item()
                 # t0 is stored as ISO-8601 string by the serializer (datetime
                 # can't go into np.savez directly). Empty string = "unknown".
                 t0_str = str(data["t0"])

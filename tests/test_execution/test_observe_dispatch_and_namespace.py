@@ -38,7 +38,7 @@ from testerkit.data.channels.models import StreamKey
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.files import _reset_for_tests, get_filestore
-from testerkit.data.models import Waveform
+from testerkit.data.models import Waveform, XYData
 from testerkit.data.ref import classify_value
 from testerkit.execution.harness import Context, TestHarness
 
@@ -141,6 +141,41 @@ class TestObserveWaveformRoutesToChannelStore:
 
         descriptor = store.descriptor(StreamKey("scope.cap"))
         assert descriptor.attributes == {"unit": "V", "channel": "ch1"}
+
+    def test_waveform_unit_is_saved_with_the_channel(self, context_with_channel_store) -> None:
+        ctx, store = context_with_channel_store
+        wf = Waveform(dt=1e-6, Y=[1.0], unit="V")
+
+        ctx.observe("scope.cap", wf, unit="V")  # the same unit twice is fine
+
+        assert store.channel_unit("scope.cap") == "V"
+        with pytest.raises(ValueError, match="conflicts with the Waveform's unit 'V'"):
+            ctx.observe("scope.other", wf, unit="A")
+        wf.attributes["unit"] = "A"  # changed after it was made
+        with pytest.raises(ValueError, match="conflicts"):
+            ctx.observe("scope.other", wf)
+
+    @pytest.mark.parametrize(
+        ("make", "problem"),
+        [
+            (
+                lambda: Waveform(dt=1, Y=[], unit="V", attributes={"unit": "A"}),
+                "two units",
+            ),
+            (
+                lambda: Waveform(dt=1, Y=[], to=0),  # pyright: ignore[reportCallIssue]
+                "doesn't know 'to'. It takes t0, dt, Y, unit, attributes",
+            ),
+            (
+                lambda: XYData(x=[], y=[], unit="V"),  # pyright: ignore[reportCallIssue]
+                "XYData doesn't know 'unit'. It takes x, y,",
+            ),
+        ],
+        ids=["two-units", "waveform", "xydata"],
+    )
+    def test_nothing_a_curve_is_given_is_dropped(self, make, problem) -> None:
+        with pytest.raises(ValueError, match=problem):
+            make()
 
     def test_waveform_with_default_t0_and_no_attributes(self, context_with_channel_store) -> None:
         """Bare ``Waveform(dt=..., Y=[...])`` writes with sampled_at=None and empty attributes."""

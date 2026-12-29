@@ -36,6 +36,7 @@ class TestSerializeRef:
             "t0": t0,
             "dt": 0.001,
             "Y": [1.0, 2.0, 3.0],
+            "unit": "V",
             "attributes": {"unit": "V"},
         }
 

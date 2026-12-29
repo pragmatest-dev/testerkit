@@ -111,7 +111,8 @@ def _write_waveform(value: Waveform, dest: Path) -> None:
         # string when None. Readers must round-trip through
         # ``datetime.fromisoformat``.
         t0_iso = value.t0.isoformat() if value.t0 is not None else ""
-        np.savez(dest, Y=value.Y, t0=t0_iso, dt=value.dt, **value.attributes)
+        unit = {} if value.unit is None else {"unit": value.unit}
+        np.savez(dest, Y=value.Y, t0=t0_iso, dt=value.dt, **{**value.attributes, **unit})
     else:
         dest.write_text(value.model_dump_json())
 
