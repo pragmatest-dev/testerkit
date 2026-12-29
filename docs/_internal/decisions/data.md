@@ -181,3 +181,7 @@ value twice gives no warning. Calls that TesterKit records from an instrument by
 *Why:* an observed value isn't judged, so a repeat can't make a bad unit pass, and updating a value can be
 intended. Stopping the test would lose more data than the repeat. `measure` and `verify` still refuse a
 second reading of one name. *Not built yet: #125.*
+
+**Y349 – Not every export format has to be lossless (2026-12-28).** HDF5 and MDF4 keep every vector and the
+last of repeated readings in a vector, and the export says so. A reading that only an earlier attempt took is
+kept. CSV, JSON, STDF and TDMS hold them all.

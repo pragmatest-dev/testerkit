@@ -29,6 +29,7 @@ from testerkit.data.events import (
     StepEnded,
     StepStarted,
 )
+from testerkit.data.exporters._helpers import LastReadings, number_vectors
 from testerkit.data.subscribers._output_file import OutputFile
 
 
@@ -57,33 +58,36 @@ def _build_comment(
 
 
 def _signals_from_measurements(
-    measurements: list[MeasurementRecorded],
+    measurements: list[tuple[int, MeasurementRecorded]],
 ) -> list[Signal]:
-    """Build Signals from a list of MeasurementRecorded events.
+    """Build Signals from the readings of a step, each with the number of its vector.
 
     Groups measurements by name. Each name becomes one Signal with
-    one sample per vector (using vector_index for ordering).
+    one sample per vector, and the unit and limits of its first vector.
     """
     # Collect data per measurement name
+    by_name: dict[str, dict[int, MeasurementRecorded]] = {}
+    for vec_idx, m in measurements:
+        by_name.setdefault(m.measurement_name, {})[vec_idx] = m
+
     meas_data: dict[str, dict[int, float]] = {}
     meas_meta: dict[str, dict[str, Any]] = {}
     max_vec = 0
 
-    for m in measurements:
-        mname = m.measurement_name
-        vec_idx = m.vector_index or 0
-        if mname not in meas_data:
-            meas_data[mname] = {}
-            meas_meta[mname] = {
-                "unit": m.unit if isinstance(m.unit, str) else None,
-                "limit_comparator": m.limit_comparator,
-                "limit_low": m.limit_low,
-                "limit_high": m.limit_high,
-                "limit_nominal": m.limit_nominal,
-            }
-        val = m.value
-        meas_data[mname][vec_idx] = val if val is not None else float("nan")
-        max_vec = max(max_vec, vec_idx)
+    for mname, vectors in by_name.items():
+        first = next(iter(vectors.values()))
+        meas_meta[mname] = {
+            "unit": first.unit if isinstance(first.unit, str) else None,
+            "limit_comparator": first.limit_comparator,
+            "limit_low": first.limit_low,
+            "limit_high": first.limit_high,
+            "limit_nominal": first.limit_nominal,
+        }
+        meas_data[mname] = {
+            vec_idx: m.value if m.value is not None else float("nan")
+            for vec_idx, m in vectors.items()
+        }
+        max_vec = max(max_vec, *vectors)
 
     if not meas_data:
         return []
@@ -216,8 +220,16 @@ class Mdf4Subscriber(EventSubscriber):
         all_indices = sorted(
             set(self._step_starts) | set(self._meas_by_step),
         )
+        readings = LastReadings()
+        by_step: dict[int, list[tuple[int, MeasurementRecorded]]] = {}
         for idx in all_indices:
-            step_meas = self._meas_by_step.get(idx, [])
+            for number, m in number_vectors(self._meas_by_step.get(idx, [])):
+                readings.add(idx, number, m)
+        for _, number, m in readings:
+            by_step.setdefault(m.step_index, []).append((number, m))
+
+        for idx in all_indices:
+            step_meas = by_step.get(idx, [])
             if not step_meas:
                 continue
 
@@ -235,4 +247,6 @@ class Mdf4Subscriber(EventSubscriber):
             mdf.save(partial, overwrite=True)
 
         if self._on_output:
-            self._on_output(OutputFile(path=out_file, format="mdf4", run_id=run_id))
+            self._on_output(
+                OutputFile(path=out_file, format="mdf4", run_id=run_id, notes=readings.left_out())
+            )
