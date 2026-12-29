@@ -34,6 +34,13 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from pydantic import BaseModel
 
+from testerkit.data.schema_dispatch import (
+    SchemaVersionRefused,
+    dispatch,
+    stamp_from_arrow_metadata,
+)
+from testerkit.data.schema_versions import SchemaStore
+
 # The command that tries refused runs again. One place, so its wording can be renamed
 # (Y218 165).
 TRY_AGAIN_COMMAND = "testerkit runs add-again"
@@ -50,6 +57,33 @@ class RefusalReason(StrEnum):
     UNREADABLE = "unreadable"
     NOT_STORED = "not_stored"
     NOT_SAVED = "not_saved"
+
+
+# Why a command left a refused run where it is, as printed in brackets.
+REASON_WORDS: dict[RefusalReason, str] = {
+    RefusalReason.OLDER_FORMAT: "older format",
+    RefusalReason.NEWER_FORMAT: "newer format",
+    RefusalReason.UNREADABLE: "damaged",
+    RefusalReason.NOT_STORED: "not added",
+}
+
+
+def unreadable_run(path: str | Path) -> tuple[RefusalReason, str] | None:
+    """``(reason, detail)`` when this version cannot read the run file, else ``None``.
+
+    Older or newer format (by the file's schema stamp, the same whitelist check the runs
+    daemon applies at ingest) or damaged (the footer fails to read).
+    """
+    try:
+        metadata = pq.ParquetFile(path).schema_arrow.metadata
+    except Exception as exc:  # noqa: BLE001 - any read failure means a damaged file
+        return RefusalReason.UNREADABLE, str(exc)
+    try:
+        dispatch(SchemaStore.RUNS, stamp_from_arrow_metadata(metadata))
+    except SchemaVersionRefused as exc:
+        reason = RefusalReason.NEWER_FORMAT if exc.deferrable else RefusalReason.OLDER_FORMAT
+        return reason, str(exc)
+    return None
 
 
 class FailureKind(StrEnum):

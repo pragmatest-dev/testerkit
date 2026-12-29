@@ -57,6 +57,16 @@ A run whose events were deleted, for example with `testerkit data prune`, can't 
 
 Versions before this one did not list such a run. After the upgrade, TesterKit tries to save those runs too, as far as their events still exist.
 
+## Deleting
+
+[Pruning](manage-data.md#pruning) keeps refused runs, so they take disk space. To delete the ones older than 90 days:
+
+```bash
+testerkit data prune --store runs --older-than 90d --refused
+```
+
+A deleted run also leaves the list.
+
 ## Adding again
 
 After you removed the cause, for example gave yourself permission to read the file, have TesterKit try the refused runs again. Click **Try adding again** under **Show runs** on the Results screen, or use the command:

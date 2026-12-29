@@ -38,6 +38,7 @@ from testerkit.data.events import (
     EVENT_CATALOG_VERSION_KEY,
     TYPED_PAYLOAD_COLUMNS,
     EventBase,
+    RunStarted,
 )
 from testerkit.data.old_names import check_event_type, upgrade_event_table
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
@@ -186,6 +187,7 @@ class _EventIPCWriter(BufferedIPCWriter):
         on_flush: Callable[[pa.RecordBatch], None] | None = None,
     ) -> None:
         super().__init__(path, schema, flush_threshold=flush_threshold)
+        self._written = 0  # rows of the buffer already in the file
         self._on_flush_cb = on_flush
         self._path_template = path
         self._segment = 0
@@ -205,6 +207,37 @@ class _EventIPCWriter(BufferedIPCWriter):
     def all_paths(self) -> list[Path]:
         """Closed segment paths (each has a valid Arrow EOS and is fully readable)."""
         return list(self._closed_paths)
+
+    @held_step_timeout()
+    def write_buffered(self) -> None:
+        """Write the buffered rows to the file now. They stay buffered: ``on_flush`` gets
+        them with their group."""
+        with self._lock:
+            if len(self._buffer) > self._written:
+                self._write(self._batch(self._buffer[self._written :]))
+                self._written = len(self._buffer)
+
+    def _batch(self, rows: list[dict[str, object]]) -> pa.RecordBatch:
+        return pa.record_batch(
+            {col: [r[col] for r in rows] for col in self._schema.names},
+            schema=self._schema,
+        )
+
+    def _write(self, batch: pa.RecordBatch) -> None:
+        self._ensure_writer().write_batch(batch)
+        self._row_count += batch.num_rows
+
+    def _flush_unlocked(self) -> pa.RecordBatch | None:
+        """The base class's flush, leaving out of the file what is in it already."""
+        if not self._buffer:
+            return None
+        batch = self._batch(self._buffer)
+        if len(self._buffer) > self._written:
+            self._write(batch.slice(self._written))
+        self._buffer.clear()
+        self._written = 0
+        self._on_flush(batch)
+        return batch
 
     def _on_flush(self, batch: pa.RecordBatch) -> None:
         if self._on_flush_cb is not None:
@@ -373,6 +406,12 @@ class EventLog:
         with held_step_timeout(), self._append_lock:
             row["event_offset"] = next(self._offset_counter)
             batch = self._ipc.append(row, release_file=release_file)
+            if isinstance(event, RunStarted):
+                # Sent at once too: the runs service ends a killed run it knows of, and reads
+                # the rest from this file.
+                batch = self._ipc.flush() or batch
+            elif event.saved_at_once:
+                self._ipc.write_buffered()
 
         for sub in self._subscribers:
             if sub in self._failed:
