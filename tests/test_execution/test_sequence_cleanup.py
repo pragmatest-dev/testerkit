@@ -32,6 +32,7 @@ from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import SequenceConfig
 from testerkit.pytest_plugin.helpers import skipped_finally_warning
 from tests.test_execution.inner_run import run_pytest
+from tests.test_execution.test_sequence_run import write_project
 
 pytest_plugins = ["pytester"]
 
@@ -1520,3 +1521,53 @@ def test_two_sites_several_presses_interrupt_once_and_the_finally_finishes(
         assert outcome == "terminated", (site, outcome, log)
         assert "finally end fin" in log, (site, log)
         assert "run off1" in log and "run off2" in log, (site, " | ".join(log))
+
+
+_HALF_STARTED = """
+from pathlib import Path
+import pytest
+
+def log(line):
+    with open("psu.txt", "a") as handle:
+        handle.write(line + "\\n")
+
+@pytest.fixture(scope="session")
+def psu(request):
+    def left_over():
+        log("left over")
+        if Path("breaks").exists():
+            Path("breaks").unlink()
+            raise OSError("no answer")
+
+    request.addfinalizer(left_over)
+    if not Path("tried").exists():
+        Path("tried").touch()
+        raise KeyboardInterrupt
+    log("up")
+    yield "psu"
+    log("down")
+"""
+
+
+@pytest.mark.parametrize("breaks", [False, True], ids=["clean", "its_cleanup_raises"])
+def test_a_fixture_interrupted_while_it_starts_starts_again_for_cleanup(
+    pytester: pytest.Pytester, breaks: bool
+) -> None:
+    """What the interrupted start had registered runs once, before the new start."""
+    write_project(
+        pytester,
+        "steps:\n  - {name: a, test: 'tests/test_rail.py::test_use'}\n"
+        "cleanup:\n  - {name: power_off, action: 'tests/test_rail.py::power_off'}\n",
+        test_src="def test_use(psu):\n    pass\n\ndef power_off(psu):\n"
+        "    open('psu.txt', 'a').write('off ' + psu + '\\n')\n",
+    )
+    (pytester.path / "conftest.py").write_text(_HALF_STARTED)
+    if breaks:
+        (pytester.path / "breaks").touch()
+    result = run_pytest(pytester, "--sequence", "buck")
+    assert result.ret == pytest.ExitCode.INTERRUPTED
+    log = (pytester.path / "psu.txt").read_text().splitlines()
+    # The second "left over" is the new start's own, at the end of the session.
+    assert log == ["left over", "up", "off psu", "down", "left over"]
+    said = "fixture 'psu': cleanup after its interrupted start raised OSError: no answer"
+    assert (said in result.stdout.str()) is breaks

@@ -15,6 +15,8 @@ need that, and so does a class's reservation, so all read
 One more reads a private pytest name, for the reservation a test takes before its fixtures
 set up:
 
+* :func:`finish_interrupted_start` - run what an interrupted fixture start had registered, so the
+  fixture can start again (``FixtureDef.cached_result`` and ``finish``).
 * :func:`make_output_tolerant` - keep going when the pipe or terminal that reads pytest's
   output closes (public ``config.get_terminal_writer()`` only).
 * :func:`restore_suspended_finalizers` - put back a rerun's set-aside teardowns when a stop
@@ -223,6 +225,20 @@ def wider_requesters(item: pytest.Function, name: str) -> list[str]:
             for definition in _definitions(item, other) or ()
         )
     ]
+
+
+def finish_interrupted_start(fixturedef: Any, request: Any) -> None:
+    """Run, once, the finalizers that a fixture start which was interrupted had registered.
+
+    Call it where the start raised. pytest keeps a value or an ``Exception`` for a fixture and
+    nothing for anything else (Ctrl-C, a time limit): ``finish`` then does nothing, the
+    finalizers stay, and asking for the fixture again fails pytest's own check that none are
+    left. A result is put in place so that ``finish`` runs them; it forgets result and
+    finalizers, and the fixture starts again when it is next asked for.
+    """
+    if fixturedef.cached_result is None:
+        fixturedef.cached_result = (None, None, None)
+        fixturedef.finish(request)
 
 
 def restore_suspended_finalizers(item: pytest.Item) -> bool:

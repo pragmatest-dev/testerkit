@@ -371,6 +371,7 @@ from testerkit.pytest_plugin.sequence_cleanup import (
     SequenceCleanup,
     StopRequested,
     request_stop,
+    restartable,
 )
 from testerkit.pytest_plugin.sequence_levels import (
     STEP_LEVELS,
@@ -6039,11 +6040,11 @@ def _test_uses_role(
 
 
 @pytest.hookimpl(wrapper=True)
-def pytest_fixture_setup(fixturedef: Any) -> Any:
+def pytest_fixture_setup(fixturedef: Any, request: pytest.FixtureRequest) -> Any:
     """No readings while a fixture is set up, also one first asked for in the test body
     (``request.getfixturevalue``). A time limit leaves a block of pytest's ``subtests`` too
     (see :func:`through_subtest`)."""
-    with in_fixtures():
+    with in_fixtures(), restartable(fixturedef, request):
         value = yield
     if fixturedef.argname == "subtests" and isinstance(value, getattr(pytest, "Subtests", ())):
         block = value.test
