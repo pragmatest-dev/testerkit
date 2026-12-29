@@ -30,9 +30,11 @@ from testerkit.data.events import (
     RunStarted,
     StepEnded,
     StepStarted,
+    VectorStarted,
 )
 from testerkit.data.exporters._helpers import (
     LastReadings,
+    PlainStepOutputs,
     StepEnds,
     number_vectors,
     vector_values,
@@ -78,6 +80,7 @@ class Hdf5Subscriber(EventSubscriber):
         RunStarted,
         InstrumentConnected,
         StepStarted,
+        VectorStarted,
         MeasurementRecorded,
         StepEnded,
         RunEnded,
@@ -95,6 +98,7 @@ class Hdf5Subscriber(EventSubscriber):
         self._instruments: list[InstrumentConnected] = []
         self._step_starts: dict[int, StepStarted] = {}
         self._step_ends = StepEnds()
+        self._plain = PlainStepOutputs()
         self._measurements: list[MeasurementRecorded] = []
         self._written = False
 
@@ -110,8 +114,11 @@ class Hdf5Subscriber(EventSubscriber):
             self._step_starts[event.step_index] = event
         elif isinstance(event, MeasurementRecorded):
             self._measurements.append(event)
+        elif isinstance(event, VectorStarted):
+            self._plain.add(event)
         elif isinstance(event, StepEnded):
             self._step_ends.add(event)
+            self._plain.add(event)
         elif isinstance(event, RunEnded):
             self._write(outcome=event.outcome, run_inputs=event.inputs, run_outputs=event.outputs)
 
@@ -198,7 +205,7 @@ class Hdf5Subscriber(EventSubscriber):
                 step_h5[idx] = grp
 
             # Measurements → datasets
-            numbered = number_vectors(self._measurements)
+            numbered = number_vectors(self._plain.fill(self._measurements))
             values = vector_values(numbered)
             readings = LastReadings()
             for number, m in numbered:
@@ -244,6 +251,13 @@ class Hdf5Subscriber(EventSubscriber):
                     ds.attrs["uut_pin"] = m.uut_pin
                 if m.instrument_role:
                     ds.attrs["instrument_role"] = m.instrument_role
+
+            for idx, number, _, outputs in self._plain.without_readings(self._measurements):
+                grp = step_h5.get(idx)
+                if grp is not None:
+                    vec_grp = grp.require_group(f"vectors/{number}")
+                    for name, v in outputs.items():
+                        vec_grp.attrs[f"output_{name}"] = _h5_attr(v)
 
         if self._on_output:
             self._on_output(

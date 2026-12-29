@@ -68,7 +68,7 @@ uut_photo=file://2026-12-26/e0319f97-9c22-4588-824d-400972bba309/uut_photo.png
 
 It is not a path on your disk. The file is at that address inside the `files` folder of the [data directory](data-directory.md), so the link stays valid when the whole data directory moves.
 
-When a step observes two files under one name, its output links the last one. The earlier file has no link, and pruning can delete it. Give each file its own name.
+When a step observes two files under one name, its output links the last one, and TesterKit gives a warning. The earlier file has no link, and pruning can delete it. Give each file its own name.
 
 A file saved with `testerkit.files.stream` alone, or with `testerkit.files.write`, which saves a finished value, is in the store, but no step links to it. Pass the link to `observe` to connect the two. This also decides what is kept: [pruning old files](manage-data.md#pruning) deletes a file that no saved run links to.
 

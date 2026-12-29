@@ -97,6 +97,8 @@ Saves a value as an [output](../tests/inputs-and-outputs.md). What the value is 
 
 `unit` is the unit and `namespace` a prefix, as in `verify`. `level="run"` saves the value on the run in place of the step. Returns `None`.
 
+A second `observe` of a name in the same place (the step, one vector of a loop, or the run) replaces the first and [warns](../tests/inputs-and-outputs.md#outputs). The same value twice doesn't warn.
+
 The `t0` of a `Waveform` is saved as the time of the sample, and its `unit` and `attributes` with the channel. The first waveform under a name in a session sets the attributes.
 
 ## stream

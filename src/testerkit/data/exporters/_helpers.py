@@ -16,7 +16,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from testerkit.data.backends._event_accumulator import worst_outcome
-from testerkit.data.events import MeasurementRecorded, StepEnded
+from testerkit.data.events import MeasurementRecorded, StepEnded, VectorStarted
 
 
 def discover_dynamic_columns(
@@ -143,6 +143,50 @@ def vector_values(
     return {
         key: {name: value for name, (_, value) in vector.items()} for key, vector in values.items()
     }
+
+
+class PlainStepOutputs:
+    """What was observed in the tests without conditions: it is on their step's own end.
+
+    A step with vectors has its values on them. A value from such a step's end reaches
+    only the readings the step took outside a vector.
+    """
+
+    def __init__(self) -> None:
+        # (step number, pass of an enclosing sweep, attempt) -> name -> value
+        self._outputs: dict[tuple[int, int | None, int], dict[str, Any]] = {}
+        self._with_vectors: set[int] = set()
+
+    def add(self, event: StepEnded | VectorStarted) -> None:
+        if isinstance(event, VectorStarted):
+            self._with_vectors.add(event.step_index)
+        # A class or module has no values of its own: they are its tests'.
+        elif event.outputs and event.step_type != "sequence":
+            key = (event.step_index, event.vector_outer_index, event.retry)
+            self._outputs.setdefault(key, {}).update(event.outputs)
+
+    def fill(self, readings: Iterable[MeasurementRecorded]) -> list[MeasurementRecorded]:
+        """The readings, each one taken outside a vector with its step's values."""
+        filled: list[MeasurementRecorded] = []
+        for m in readings:
+            key = (m.step_index, m.vector_outer_index, m.step_retry)
+            if m.vector_index is None and key in self._outputs:
+                m = m.model_copy(update={"outputs": {**self._outputs[key], **m.outputs}})
+            filled.append(m)
+        return filled
+
+    def without_readings(
+        self, readings: Iterable[MeasurementRecorded]
+    ) -> Iterator[tuple[int, int, int, dict[str, Any]]]:
+        """(step number, vector number, attempt, values) of each step without vectors, and
+        pass of a swept class, that took no reading: its last attempt."""
+        read = {(m.step_index, m.vector_outer_index) for m in readings}
+        last: dict[tuple[int, int | None], tuple[int, dict[str, Any]]] = {}
+        for (step, outer, retry), outputs in sorted(self._outputs.items(), key=lambda i: i[0][2]):
+            last[step, outer] = (retry, outputs)
+        for (step, outer), (retry, outputs) in last.items():
+            if step not in self._with_vectors and (step, outer) not in read:
+                yield step, outer or 0, retry, outputs
 
 
 class StepResult(BaseModel):

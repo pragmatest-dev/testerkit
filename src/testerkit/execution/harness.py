@@ -8,6 +8,7 @@ the pytest plugin fixtures.
 from __future__ import annotations
 
 import logging
+import sys
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -191,6 +192,14 @@ class ChangeMemory:
         self._asked.clear()
 
 
+def _frames_to_caller() -> int:
+    """The ``stacklevel`` that names the first line outside TesterKit, seen from the caller."""
+    frame, level = sys._getframe(1), 1
+    while frame.f_back and frame.f_globals.get("__name__", "").startswith("testerkit."):
+        frame, level = frame.f_back, level + 1
+    return level
+
+
 class Context:
     """Hierarchical context with scoped inheritance.
 
@@ -278,6 +287,8 @@ class Context:
         # subset that may override a vector's seeded params at step end.
         self._configured: set[str] = set()
         self._observations: dict[str, Any] = {}
+        # Kept apart from ``_observations``, which recorded instrument calls fill too.
+        self._observed: dict[str, tuple[Any, str | None]] = {}
         # Optional engineering unit per configured / observed name.
         self._param_units: dict[str, str] = {}
         self._observation_units: dict[str, str] = {}
@@ -509,7 +520,7 @@ class Context:
                         **fields,
                     )
                     self._default_io_unit_from_channel(full_key)
-                    self._stamp_observation(full_key, uri, run_only=run_only)
+                    self._stamp_observation(full_key, uri, run_only=run_only, stored="file")
                     return
                 # No channel store wired (bare Context test): fall through
                 # to the FileStore path; Waveform becomes a .npz blob.
@@ -533,7 +544,7 @@ class Context:
                     full_key, value, source="observe", run_id=self._current_run_id(), unit=unit
                 )
                 self._default_io_unit_from_channel(full_key)
-                self._stamp_observation(full_key, uri, run_only=run_only)
+                self._stamp_observation(full_key, uri, run_only=run_only, stored="list")
                 return
             if vtype == "blob":
                 # Item 3a — fixes half of the image-drop. Route blobs through
@@ -556,7 +567,7 @@ class Context:
                     value=value,
                     session_id=str(self._session_id),
                 )
-                self._stamp_observation(full_key, uri, run_only=run_only)
+                self._stamp_observation(full_key, uri, run_only=run_only, stored="file")
                 return
 
         self._stamp_observation(full_key, value, run_only=run_only)
@@ -575,7 +586,53 @@ class Context:
         if ch_unit is not None:
             self._observation_units[key] = ch_unit
 
-    def _stamp_observation(self, key: str, value: Any, *, run_only: bool = False) -> None:
+    def _warn_if_observed_again(
+        self, key: str, value: Any, *, run_only: bool, stored: str | None
+    ) -> None:
+        """Warn when this place already has another value of *key*: the last one wins (Y338).
+
+        A place is the run, or the step or vector: each has its own context. *stored* says
+        what ``observe`` wrote this time (``"list"`` or ``"file"``, a trace included).
+        """
+        run_scope = get_current_run_scope()
+        step = get_current_step()
+        at_run = run_only or self._writes_run_record(None)[1]
+        if at_run and run_scope is not None:
+            seen = run_scope.observed.setdefault("run", {})
+        elif run_scope is not None and step is not None and get_current_context() is None:
+            # A class or module fixture: its context outlives the step.
+            seen = run_scope.observed.setdefault(str(step.id), {})
+        else:
+            seen = self._observed
+        unit = self._observation_units.get(key)
+        previous = seen.get(key)
+        seen[key] = (value, unit)
+        if previous is None:
+            return
+        before, before_unit = previous
+        # NaN is the one value that differs from itself.
+        same = type(before) is type(value) and (before == value or (before != before))
+        if same and before_unit == unit:
+            return
+        place = "the run" if at_run else step.name if step is not None else "the test"
+        if is_ref(value):
+            owner = "the run" if at_run else "the test"
+            what = f"both are stored, and {owner} links only to the second"
+        else:
+            what = f"{before!r} was replaced by {value!r}"
+        # A stream holds samples: not the advice for a trace or a file.
+        stream_too = stored == "list" or not is_ref(value)
+        advice = "To keep both, use two names"
+        if stream_too:
+            advice += f', or stream("{key}", value) for many values'
+        warn(
+            f"{key!r} was observed twice in {place}: {what}.\n{advice}.",
+            stacklevel=_frames_to_caller(),
+        )
+
+    def _stamp_observation(
+        self, key: str, value: Any, *, run_only: bool = False, stored: str | None = None
+    ) -> None:
         """Persist an observation to ``_observations`` AND mirror to the active vector.
 
         The mirror is what makes output IO entries land on the parquet
@@ -600,6 +657,7 @@ class Context:
         observations silently. Document this in any test helper that
         wraps observations.
         """
+        self._warn_if_observed_again(key, value, run_only=run_only, stored=stored)
         run_scope = get_current_run_scope()
         if run_scope is not None and (run_only or get_current_step() is None):
             run_scope.record_run_output(

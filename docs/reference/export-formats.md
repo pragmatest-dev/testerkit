@@ -168,7 +168,8 @@ Some values differ from the saved run:
 - **Retried step in JSON:** it is there once, with the outcome of its last attempt. Each attempt that took a reading has a vector of its own, with its attempt in `retry`, as in the CSV column.
 - **Vectors in JSON, HDF5 and MDF4:** every vector is kept. In a swept class, the vectors count on through its passes: two passes of two vectors are 0 to 3, and a test without its own sweep has one vector for each pass.
 - **Repeated reading in HDF5 and MDF4,** such as that of a retried test: only the last one in its vector is kept, and `testerkit export` says so. CSV, JSON, STDF and TDMS hold them all. A reading that only an earlier attempt took is kept. A condition or output has its value from the last attempt that set it.
-- **Output of a step without conditions:** it is missing from every export.
+- **Output of a test without conditions:** CSV, JSON, HDF5 and TDMS hold it as they hold the outputs of a test with conditions. A test without a measurement has no row in CSV, so its outputs are not there; in JSON and HDF5 it has a vector without measurements.
+- **Outputs in STDF and MDF4:** these files hold none.
 - **Report of a run without measurements:** the revision, the lot, the part's name, the location, the test fixture, the operator, the project, the part's revision and the git fields are empty.
 
 ## Extras
