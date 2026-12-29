@@ -183,6 +183,12 @@ class TestGenerateReport:
                     "limit_comparator": "EQ",
                 },
                 {"measurement_name": "unlimited", "value": 1},
+                {
+                    "measurement_name": "scaled",
+                    "value": 3.4,
+                    "limit_nominal": 3.4484999999999997,
+                    "limit_comparator": "EQ",
+                },
             ]
         )
         out = generate_report(data, tmp_path / "report.csv", fmt="csv")
@@ -191,8 +197,9 @@ class TestGenerateReport:
         assert "nominal" not in rows[0]
         assert [(r["limit_nominal"], r["limit_comparator"]) for r in rows] == [
             ("3.3", "NE"),
-            ("0", "EQ"),
+            ("0.0", "EQ"),
             ("", ""),
+            ("3.4485", "EQ"),
         ]
 
     def test_html(self, data_dir, run_id, tmp_path):
