@@ -145,7 +145,7 @@ Saving over a file that exists needs its `version`: `get` it first and pass `ver
 - A `when:` key is any name, matched exactly against the test's sweep or param of
   the same name (`temperature` does not match `temp`). Every `when:` name of a
   characteristic needs such a value in every test that reads it, else the load or
-  the measurement is an error. `dimensions:` in
+  the measurement is an error. `condition_names:` in
   `testerkit.yaml` is optional: it lists the condition names the project uses, each
   with an optional `description:`, and once it lists names a `when:` name close to
   one (`tempurature`) warns with the listed spelling. A bound is

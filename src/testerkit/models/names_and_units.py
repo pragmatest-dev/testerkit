@@ -3,7 +3,7 @@
 The shipped list lives in ``names_and_units.yaml`` next to this module; a project adds
 units under ``units:`` in ``testerkit.yaml``. Two shipped units convert only when they
 share a quantity and differ by an SI prefix; nothing else converts. A condition name
-is free: the optional ``dimensions:`` map of ``testerkit.yaml`` lists the names a
+is free: the optional ``condition_names:`` map of ``testerkit.yaml`` lists the names a
 project uses, only so a typo can be caught.
 """
 
@@ -90,7 +90,7 @@ class NamesAndUnits(BaseModel):
 class _ProjectNames(BaseModel):
     """The two ``testerkit.yaml`` keys that name conditions and units."""
 
-    dimensions: dict[str, ConditionName]
+    condition_names: dict[str, ConditionName]
     units: dict[str, Unit]
 
 
@@ -258,7 +258,10 @@ def get_project_root() -> Path | None:
 
 
 def set_project_root(root: Path | None) -> Token[Path | None]:
-    """Make *root* the project whose ``dimensions:`` / ``units:`` apply; returns the reset token."""
+    """Make *root* the project whose ``condition_names:`` / ``units:`` apply.
+
+    Returns the reset token.
+    """
     return _project_root_var.set(root)
 
 
@@ -339,11 +342,14 @@ def _project_file() -> tuple[NamesAndUnits, dict[str, ConditionName]]:
     data = read_yaml(path)
     try:
         project = _ProjectNames.model_validate(
-            {"dimensions": data.get("dimensions") or {}, "units": data.get("units") or {}}
+            {
+                "condition_names": data.get("condition_names") or {},
+                "units": data.get("units") or {},
+            }
         )
     except ValidationError as exc:
         raise config_error_from_validation(exc, path) from exc
-    entry = (merge_names_and_units(shipped, project.units, file=path), project.dimensions)
+    entry = (merge_names_and_units(shipped, project.units, file=path), project.condition_names)
     if key is not None:
         _project_names.clear()
         _project_names[key] = entry
@@ -356,7 +362,7 @@ def project_names_and_units() -> NamesAndUnits:
 
 
 def project_condition_names() -> dict[str, ConditionName]:
-    """The condition names the current project declares under ``dimensions:``."""
+    """The condition names the current project declares under ``condition_names:``."""
     return _project_file()[1]
 
 

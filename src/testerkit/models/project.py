@@ -684,11 +684,11 @@ class ProjectConfig(BaseModel):
         default_factory=MultiSiteConfig,
         description="Settings for testing several units at the same time.",
     )
-    dimensions: dict[str, ConditionName] = Field(
+    condition_names: dict[str, ConditionName] = Field(
         default_factory=dict,
         description=(
-            "Names of the conditions that the project uses; TesterKit warns about a name "
-            "that isn't listed."
+            "Names of the conditions that the project uses; TesterKit warns about a `when:` "
+            "name that is close to a listed one but not the same."
         ),
     )
     units: dict[str, Unit] = Field(
@@ -704,6 +704,12 @@ class ProjectConfig(BaseModel):
     @classmethod
     def _check_retired_keys(cls, data: Any) -> Any:
         if isinstance(data, dict):
+            if "dimensions" in data:
+                raise ConfigError(
+                    field="dimensions",
+                    problem="`dimensions:` is no longer a key",
+                    fix="rename it to `condition_names:`",
+                )
             phases = data.get("phases")
             if isinstance(phases, dict):
                 for phase, policy in phases.items():

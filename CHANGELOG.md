@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** the list of condition names in `testerkit.yaml` is `condition_names:`, not `dimensions:` (Y352). The old key is an error. Rename it.
 - The text for AI agents says what the code does ([#74](https://github.com/pragmatest-dev/testerkit/issues/74)): `testerkit show` takes a run ID and no session ID, `testerkit validate` also checks `sequences/` and `profiles/`, and a retest rate is not given per serial number.
 - **Breaking:** rolled throughput yield is 0% when a step failed or errored and never passed ([#130](https://github.com/pragmatest-dev/testerkit/issues/130)). Before, that step was left out, so the number was too high. A step that nothing judged is still left out.
 - **Breaking:** Ppk converts readings and limits to the unit of the latest reading ([#329](https://github.com/pragmatest-dev/testerkit/issues/329)), in `testerkit metrics ppk`, the HTTP API, MCP, the Metrics page and `histogram()`. Before, readings in V and mV with limits of the same number went into one mean. A unit that doesn't convert has a row of its own. The table and the page have a new column `Unit`, and each result has `measurement_unit`.

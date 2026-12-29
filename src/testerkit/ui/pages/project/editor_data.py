@@ -342,7 +342,7 @@ class Editor(FileEditor):
 
     def add_entry(self, mapping: str) -> str:
         name = _free(_NEW[mapping], as_map(self.own.get(mapping)))
-        value: Any = {} if mapping == "dimensions" else {"quantity": "dimensionless"}
+        value: Any = {} if mapping == "condition_names" else {"quantity": "dimensionless"}
         self.commit(f"Added {name}", [self._put((mapping, name), value)])
         return name
 
@@ -383,7 +383,7 @@ class Editor(FileEditor):
         self.commit(f"{name}: {key} changed", edits)
 
 
-_NEW = {"dimensions": "new_condition", "units": "new_unit"}
+_NEW = {"condition_names": "new_condition", "units": "new_unit"}
 
 
 def _free(stem: str, taken: Any) -> str:

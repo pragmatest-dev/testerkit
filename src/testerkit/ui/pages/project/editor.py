@@ -123,7 +123,7 @@ class ProjectEditorPage(EditorPage):
             return []
         counts = {
             "prompts": len(self.found.entries("required_inputs")),
-            "names": len(self.found.entries("dimensions")) + len(self.found.entries("units")),
+            "names": len(self.found.entries("condition_names")) + len(self.found.entries("units")),
         }
         return [editor.Tab(key=k, label=v, count=counts.get(k)) for k, v in _TABS.items()]
 
@@ -152,7 +152,7 @@ class ProjectEditorPage(EditorPage):
             return (self.tab, tuple(found.phases))
         if self.tab == "prompts":
             return (self.tab, tuple(found.prompts()))
-        entries = (found.entries("dimensions"), found.entries("units"))
+        entries = (found.entries("condition_names"), found.entries("units"))
         return (self.tab, *(tuple(map(str, e)) for e in entries))
 
     def editor(self) -> data.Editor:
@@ -165,7 +165,7 @@ class ProjectEditorPage(EditorPage):
             return "prompts", f"pr|{name}", name
         if top == "phases":
             return "phases", f"ph|{name}", name
-        if top in ("dimensions", "units"):
+        if top in ("condition_names", "units"):
             return "names", "settings", name
         return "general", "settings", ""
 
@@ -503,9 +503,9 @@ class ProjectEditorPage(EditorPage):
                 ui.label("Conditions")
             el("span", "tk-mute", "names that tests sweep or a part uses")
         with el("div", "tk-kt tk-names"):
-            for name in self.found.entries("dimensions"):
-                self._name_row("dimensions", str(name))
-        self.add_line("+ Add a condition name", lambda: self._add_entry("dimensions"))
+            for name in self.found.entries("condition_names"):
+                self._name_row("condition_names", str(name))
+        self.add_line("+ Add a condition name", lambda: self._add_entry("condition_names"))
         with el("div", "tk-ksec"):
             with el("h3"):
                 ui.label("Your own units")
@@ -526,7 +526,7 @@ class ProjectEditorPage(EditorPage):
         shown = self.found.hide(name)
         with el("div", "tk-kr tk-flat"):
             editor.text_field(f"Name of {shown}", shown, rename, cell=True)
-            if mapping == "dimensions":
+            if mapping == "condition_names":
                 field = editor.text_field(
                     f"Description of {shown}",
                     "",

@@ -20,8 +20,10 @@ from testerkit.api.app import create_app
 from testerkit.cli import main
 from testerkit.data import events
 from testerkit.mcp.server import create_mcp_server
+from tests.dead_names import RENAMED_NAMES
 
-_SRC = Path(__file__).resolve().parent.parent / "src" / "testerkit"
+_REPO = Path(__file__).resolve().parent.parent
+_SRC = _REPO / "src" / "testerkit"
 
 # Word no longer used, and the word to use. Matched inside names too (testerkit_dialogs).
 _NO_LONGER_USED = {
@@ -133,3 +135,37 @@ def test_no_text_in_the_code_uses_an_old_word() -> None:
     assert not wrong, "Words that are no longer used (docs/_internal/naming.md):\n" + "\n".join(
         wrong
     )
+
+
+# The code, pages, skills and examples where a renamed name must not come back.
+_SCANNED = ("src", "docs", "examples", "editors", "scripts", "README.md", "CONTRIBUTING.md")
+_SCANNED_SUFFIXES = {".py", ".md", ".yaml", ".yml", ".ini", ".toml", ".js", ".json"}
+# Where a renamed name is written on purpose.
+_NAMES_RENAMED_NAMES = {
+    "src/testerkit/models/project.py",  # the error for the old key
+}
+
+
+def _scanned_files() -> Iterator[Path]:
+    skipped = {"_internal", "node_modules", "data", "__pycache__", ".venv"}
+    for top in _SCANNED:
+        root = _REPO / top
+        for path in [root] if root.is_file() else sorted(root.rglob("*")):
+            relative = path.relative_to(_REPO)
+            if path.suffix not in _SCANNED_SUFFIXES or not path.is_file():
+                continue
+            # src/testerkit/data is code; the other folders named data hold results.
+            if skipped & set(relative.parts[:-1]) and relative.parts[0] != "src":
+                continue
+            yield path
+
+
+def test_no_renamed_name_comes_back() -> None:
+    wrong = [
+        f"{relative}: {what}: {found.group(0).strip()!r}"
+        for path in _scanned_files()
+        if (relative := path.relative_to(_REPO).as_posix()) not in _NAMES_RENAMED_NAMES
+        for what, pattern in RENAMED_NAMES.items()
+        if (found := pattern.search(path.read_text(encoding="utf-8")))
+    ]
+    assert not wrong, "Renamed names (docs/_internal/naming.md):\n" + "\n".join(wrong)

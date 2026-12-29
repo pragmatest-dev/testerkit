@@ -15,7 +15,7 @@ a new rule from the owner. Names that users give their phases, steps or parts ar
 **Y352 – The list of condition names in `testerkit.yaml` is `condition_names:`, not `dimensions:`
 (2026-12-29).** *Why:* a "dimension" is a condition everywhere else. It is not `conditions:`, because that key
 of an instrument file holds the ranges in which an accuracy holds, and one key would have two meanings.
-*Changes the key of Y99. Not built yet: #234.*
+*Changes the key of Y99.*
 
 **Y353 – A serial number is `-serial-number` in every option and variable (2026-12-29):** `--uut-serial-number`,
 `--uut-serial-numbers`, `--fixture-serial-number`, `--station-serial-number`, `TESTERKIT_UUT_SERIAL_NUMBER`,

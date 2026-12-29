@@ -150,16 +150,16 @@ def test_prompts(tmp_path: Path) -> None:
 
 def test_names_and_units(tmp_path: Path) -> None:
     ws = _project(tmp_path)
-    dimension = _ed(ws).add_entry("dimensions")
-    assert _ed(ws).rename_entry("dimensions", dimension, "temperature") == "temperature"
-    _ed(ws).entry_value("dimensions", "temperature", "description", "Chamber air")
+    dimension = _ed(ws).add_entry("condition_names")
+    assert _ed(ws).rename_entry("condition_names", dimension, "temperature") == "temperature"
+    _ed(ws).entry_value("condition_names", "temperature", "description", "Chamber air")
     unit = _ed(ws).add_entry("units")
     with pytest.raises(Refused, match="(?i)unit"):
         _ed(ws).rename_entry("units", unit, "V")
     assert _ed(ws).rename_entry("units", unit, "rpm") == "rpm"
     _ed(ws).entry_value("units", "rpm", "quantity", "frequency")
     assert _new(ws) == []
-    _ed(ws).delete_entry("dimensions", "temperature")
+    _ed(ws).delete_entry("condition_names", "temperature")
     _ed(ws).delete_entry("units", "rpm")
     assert _text(ws) == _PROJECT
 
@@ -305,7 +305,7 @@ def test_random_edits_load_or_are_refused(tmp_path: Path) -> None:
                     )()
             else:
                 assert found
-                mapping = pick.choice(["dimensions", "units"])
+                mapping = pick.choice(["condition_names", "units"])
                 names = list(found.entries(mapping)) or [""]
                 name = pick.choice(names)
                 if not name or pick.random() < 0.2:
@@ -313,7 +313,7 @@ def test_random_edits_load_or_are_refused(tmp_path: Path) -> None:
                 else:
                     key, value = (
                         ("description", pick.choice(["", "air", "a: b"]))
-                        if mapping == "dimensions"
+                        if mapping == "condition_names"
                         else ("quantity", pick.choice(["voltage", "time"]))
                     )
                     pick.choice(
@@ -697,7 +697,7 @@ _NAMES_WITH_PASSWORDS = """\
 name: example
 phases: {'x://me:qqa@ph': {}}
 required_inputs: {'x://me:qqb@pr': {message: Lot, prompt_type: number}}
-dimensions: {'x://me:qqc@co': {description: 'x://me:qqd@de'}}
+condition_names: {'x://me:qqc@co': {description: 'x://me:qqd@de'}}
 units: {'x://me:qqe@un': {quantity: time}}
 """
 

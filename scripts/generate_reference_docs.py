@@ -649,7 +649,7 @@ _SPLIT_KEYS: dict[str, dict[str, tuple[str, tuple[str, ...]]]] = {
         ),
         "Phases": ("profiles/phases", ("phases",)),
         "Required inputs": ("runs/required-inputs", ("required_inputs",)),
-        "Names and units": ("limits/units", ("dimensions", "units")),
+        "Names and units": ("limits/units", ("condition_names", "units")),
         "Storage": (
             "data/storage-settings",
             ("channels", "data_dir", "files", "server", "session", "stream"),

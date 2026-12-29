@@ -191,7 +191,7 @@ def _fails(output: str) -> list[str]:
 def test_a_bad_project_file_with_an_asset_present_is_one_fail_and_no_traceback(
     tmp_path, monkeypatch
 ):
-    _write(tmp_path, "testerkit.yaml", "name: demo\ndimensions: 5\n")
+    _write(tmp_path, "testerkit.yaml", "name: demo\ncondition_names: 5\n")
     _write(tmp_path, "instruments/generic_dmm.yaml", _SHIPPED.read_text())
     _write(tmp_path, "assets/a.yaml", "instrument: generic_dmm\nserial_number: S1\n")
 
@@ -204,7 +204,7 @@ def test_a_bad_project_file_with_an_asset_present_is_one_fail_and_no_traceback(
 
 
 def test_a_project_file_error_is_reported_once_on_the_project_file(tmp_path, monkeypatch):
-    _write(tmp_path, "testerkit.yaml", "name: demo\ndimensions: 5\n")
+    _write(tmp_path, "testerkit.yaml", "name: demo\ncondition_names: 5\n")
     _write(tmp_path, "instruments/generic_dmm.yaml", _SHIPPED.read_text())
 
     code, output = _validate(tmp_path, monkeypatch)
@@ -214,7 +214,7 @@ def test_a_project_file_error_is_reported_once_on_the_project_file(tmp_path, mon
 
 
 def test_a_broken_project_file_stops_validate_there(tmp_path, monkeypatch):
-    _write(tmp_path, "testerkit.yaml", "name: demo\ndimensions: 5\n")
+    _write(tmp_path, "testerkit.yaml", "name: demo\ncondition_names: 5\n")
     _write(tmp_path, "parts/p.yaml", "name: P\n")
 
     code, output = _validate(tmp_path, monkeypatch)
@@ -226,7 +226,7 @@ def test_a_broken_project_file_stops_validate_there(tmp_path, monkeypatch):
 
 
 def test_a_broken_project_file_json_lists_only_it(tmp_path, monkeypatch):
-    _write(tmp_path, "testerkit.yaml", "name: demo\ndimensions: 5\n")
+    _write(tmp_path, "testerkit.yaml", "name: demo\ncondition_names: 5\n")
     _write(tmp_path, "parts/p.yaml", "name: P\n")
 
     monkeypatch.chdir(tmp_path)

@@ -863,7 +863,7 @@ def test_two_problems_on_one_line_are_two_known_drift_keys() -> None:
 
 
 def test_an_example_is_checked_on_its_own_file_not_on_the_previous_example(tmp_path: Path) -> None:
-    project = "# testerkit.yaml (under dimensions:)\ndimensions:\n  fan_speed:\n"
+    project = "# testerkit.yaml (under condition_names:)\ncondition_names:\n  fan_speed:\n"
     station = "# stations/bench.yaml\ninstruments:\n  dmm: {type: dmm, mock: true}\n"
     assert _yaml_problems(tmp_path, project, station) == []
 

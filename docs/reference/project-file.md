@@ -82,7 +82,7 @@ See [Units](../limits/units.md).
 
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="dimensions"></a>`dimensions` | map of name to [condition name keys](#condition-name-keys) | `{}` |  | Names of the conditions that the project uses; TesterKit warns about a name that isn't listed. |
+| <a id="condition_names"></a>`condition_names` | map of name to [condition name keys](#condition-name-keys) | `{}` |  | Names of the conditions that the project uses; TesterKit warns about a `when:` name that is close to a listed one but not the same. |
 | <a id="units"></a>`units` | map of name to [unit keys](#unit-keys) | `{}` |  | Units of your own, by symbol, besides the ones that TesterKit knows. |
 
 ### Condition name keys

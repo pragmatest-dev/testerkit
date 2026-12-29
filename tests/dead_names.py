@@ -11,7 +11,16 @@ from __future__ import annotations
 
 import re
 
+# Keys, options and variables that were renamed. tests/test_naming.py looks for these in the code
+# and the examples too.
+RENAMED_NAMES: dict[str, re.Pattern[str]] = {
+    "renamed key 'dimensions' (now 'condition_names')": re.compile(
+        r"""`dimensions:?`|^\s*(?:# )?dimensions:|["']dimensions["']""", re.MULTILINE
+    ),
+}
+
 DEAD_NAMES: dict[str, re.Pattern[str]] = {
+    **RENAMED_NAMES,
     "deleted 'testerkit refs' CLI": re.compile(r"testerkit refs\b"),
     "retired 'catalog/' folder (now instruments/)": re.compile(r"(?<![\w/])catalog/"),
     "removed model (fixtures use FixtureDefinition)": re.compile(r"\bFixtureConfig\b"),
