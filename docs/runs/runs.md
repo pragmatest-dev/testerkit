@@ -69,7 +69,7 @@ A run ends after its last test and the cleanup that follows. It then gets one [o
 
 **A run can end early.** It stops and cleans up when you press Ctrl-C or, on Linux, close its terminal: an output could otherwise stay on with nobody there. [Stop a run](stop-a-run.md) has the details and exceptions.
 
-**A run whose process is killed gets no cleanup.** TesterKit finds that the process is gone and saves the run as `aborted`, but readings from about the last second can be missing. One killed in about its first second may not be saved. [Data stores](../data/data-stores.md) covers a crash of the computer.
+**A run whose process is killed gets no cleanup.** TesterKit finds that the process is gone and saves the run as `aborted`. The run, its steps and every `failed` or `errored` reading are on disk as soon as they happen, so they are kept. Other readings from about the last second can be missing. [Data stores](../data/data-stores.md) covers a crash of the computer.
 
 ## Run record
 

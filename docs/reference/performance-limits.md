@@ -38,7 +38,7 @@ Each measurement is an [event](../data/events.md).
 | 4 | 5060 |
 
 - **Time for one measurement:** 0.37 ms.
-- **Wait before events are on disk:** until there are 50, or for 1 second. A crash can lose the ones that wait.
+- **Wait before events are on disk:** until there are 50, or for 1 second. A crash can lose the ones that wait. The start of a run and of a step, and a `failed` or `errored` reading, don't wait.
 
 ## Channels
 

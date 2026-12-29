@@ -54,7 +54,8 @@ This is what remains when the `pytest` process is killed in the middle of a test
 
 | Data | After the crash |
 |---|---|
-| measurements and other events | kept, except the last ones, which were not on disk yet |
+| the run, the start of each step, and `failed` and `errored` readings | kept |
+| other measurements and events | kept, except the last ones, from about one second, which were not on disk yet |
 | channel samples | kept, except the last ones, which were not on disk yet |
 | a file the test attached | kept |
 | a `.jsonl` or raw file that was still growing | on disk up to its last write, but not listed on the Files screen |
