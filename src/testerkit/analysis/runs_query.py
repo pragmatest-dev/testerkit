@@ -359,6 +359,13 @@ class RefusedRun(BaseModel):
         return _REASON_LABELS[self.reason]
 
 
+def _run_window(since: str | None, until: str | None) -> list[str]:
+    """``since`` / ``until`` on the runs table, as every metric reads them: a date is the
+    station's day, itself included, and a date with a time is that moment."""
+    station_day = station_day_expr("started_at", "station_utc_offset_minutes")
+    return window_clauses(since, until, day_expr=station_day, started_expr="started_at")
+
+
 class RunsQuery:
     """Read-only client over the runs daemon's ``runs`` table.
 
@@ -444,9 +451,9 @@ class RunsQuery:
                 facing); ``station`` by ``station_hostname``; ``lot``
                 by ``uut_lot_number``.
             station_definition: The station file's id, filtered the same way.
-            since / until: ISO date or datetime strings. Filter
-                ``started_at`` to ``[since, until]`` (inclusive).
-                ``None`` / empty contributes nothing.
+            since / until: ISO 8601 strings, both ends included. A date is the
+                station's day; a date with a time is that moment (UTC without an
+                offset). ``None`` / empty contributes nothing.
             without_part: Only runs that have no part number.
         """
         clauses: list[str] = []
@@ -468,10 +475,7 @@ class RunsQuery:
                 }
             )
         )
-        if since:
-            clauses.append(f"started_at >= '{sql_escape(since)}'")
-        if until:
-            clauses.append(f"started_at <= '{sql_escape(until)}'")
+        clauses.extend(_run_window(since, until))
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         rows = self._query_dicts(f"""
             SELECT *
@@ -662,10 +666,7 @@ class RunsQuery:
             )
         )
         # ``since`` / ``until`` select the same runs as on the measurement tabs.
-        station_day = station_day_expr("started_at", "station_utc_offset_minutes")
-        clauses.extend(
-            window_clauses(since, until, day_expr=station_day, started_expr="started_at")
-        )
+        clauses.extend(_run_window(since, until))
 
         def other_phase_exists() -> bool:
             return other_phase_in_view(
@@ -716,10 +717,7 @@ class RunsQuery:
                 }
             )
         )
-        if since:
-            clauses.append(f"started_at >= '{sql_escape(since)}'")
-        if until:
-            clauses.append(f"started_at <= '{sql_escape(until)}'")
+        clauses.extend(_run_window(since, until))
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         rows = self._query_dicts(f"SELECT COUNT(*) AS n FROM runs{where}")
         return int(rows[0]["n"]) if rows else 0

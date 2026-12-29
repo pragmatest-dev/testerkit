@@ -21,6 +21,13 @@ detail, or an export is `testerkit-data`; diagnosing a single failure is
 | Retested-serial count, retest rate, avg retries | `testerkit metrics retest` |
 | Total/pass/fail/error seconds per period | `testerkit metrics time-loss` |
 
+For comparing readings across completed runs, start with `testerkit history <run_id>`
+rather than calling `testerkit show` for each run. Add `--measurement-name <name>`
+to include that measurement even when it passed, or `--json` for the full tables.
+History compares recorded readings under matching conditions and also shows every
+check of each matching run. Check that the units are comparable; the patterns
+are evidence, not proof of a cause. Use `testerkit show` for an individual run's detail.
+
 ## 2. `testerkit metrics`
 
 ```bash

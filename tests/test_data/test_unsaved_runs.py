@@ -23,8 +23,8 @@ import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.data import _duckdb_daemon as events_daemon
+from testerkit.data import _event_json, refused_runs
 from testerkit.data import _runs_duckdb_daemon as daemon
-from testerkit.data import refused_runs
 from testerkit.data._accumulator_pool import AccumulatorPool
 from testerkit.data._atomic import atomic_write_table
 from testerkit.data._event_json import read_event_json, write_event_json
@@ -843,10 +843,19 @@ def test_an_unsaved_run_is_not_shown_while_it_is_tried_again(
     assert delta.run_rows == [] and delta.step_rows == []
 
 
-@pytest.mark.parametrize("text", ["[1, 2]", '{"a": ' * 100_000 + "1" + "}" * 100_000])
-def test_json_that_is_no_event_raises_value_error(text: str) -> None:
+def test_json_that_is_no_event_raises_value_error() -> None:
     with pytest.raises(ValueError):
-        read_event_json(text)
+        read_event_json("[1, 2]")
+
+
+def test_json_nested_too_deeply_raises_value_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def too_deep(_: str) -> object:  # how deep Python can read depends on the machine
+        raise RecursionError
+
+    # Only for this call: the run that this test is part of reads its own events.
+    with monkeypatch.context() as patch, pytest.raises(ValueError):
+        patch.setattr(_event_json, "loads_numbers", too_deep)
+        read_event_json("{}")
 
 
 def test_a_run_started_of_the_wrong_type_is_listed(bench: _Bench) -> None:

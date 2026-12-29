@@ -45,7 +45,7 @@ Every command takes these options. They compare with what the run saved, not wit
 
 Wildcards don't work in `pareto` by part or by step.
 
-**`--since` and `--until` take a date, a date with a time, or how long ago,** such as `4h` or `7d`. Dates and times are read in this computer's time zone, or as UTC with `--utc`. They select the same runs as in `testerkit runs`, with one exception: `--until 2026-12-25`, a date alone, includes the runs of that day. `testerkit runs` leaves them out.
+**`--since` and `--until` take a date, a date with a time, or how long ago,** such as `4h` or `7d`. Dates and times are read in this computer's time zone, or as UTC with `--utc`. A date alone in `--until`, such as `--until 2026-12-25`, includes the runs of that day. Both options select the same runs as in `testerkit runs`.
 
 `--period` sets the length of time in one row of `summary`, `trend`, `retest` and `time-loss`: `day`, the default, `week` or `month`. A week starts on Monday. A row's day, week or month is that of the station's local date when the run started. A week or month that `--since` or `--until` cuts holds only the runs inside.
 

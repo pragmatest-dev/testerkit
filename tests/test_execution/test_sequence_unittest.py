@@ -594,3 +594,17 @@ def test_a_failed_subtest_and_a_failure_of_the_method_are_one_failure_of_the_ste
     # `on_error` (stop) keeps the next step from starting; a failure does not.
     assert outcomes(rows)["after"] == (None if ended == "errored" or twice else "done")
     assert result.parseoutcomes().get("rerun", 0) == (attempts_made - 1) * (1 + twice)
+
+
+def test_a_method_and_its_tear_down_that_both_fail_keep_both_messages(
+    pytester: pytest.Pytester,
+) -> None:
+    # The method's failure is the step's verdict and the ``tearDown`` failure errors the
+    # run, so the step's message has to carry both reasons (#370).
+    extra = ", params: {sub: passed, body: failed, down: failed}"
+    _, run, rows = _run(pytester, _step("a", "test_pair", "TestPairs", extra), want=1)
+    assert run.outcome == "errored"
+    assert [r.outcome for r in rows] == ["failed"]
+    assert rows[0].message is not None
+    assert "1 != 2" in rows[0].message
+    assert "'down' != ''" in rows[0].message
