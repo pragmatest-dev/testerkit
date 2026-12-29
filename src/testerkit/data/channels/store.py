@@ -8,7 +8,6 @@ Supports live in-process subscriptions via on_channel().
 from __future__ import annotations
 
 import itertools
-import os
 import socket
 import threading
 import weakref
@@ -62,6 +61,7 @@ from testerkit.data.channels.window import m4_table
 from testerkit.data.events import ChannelCheckpoint, ChannelEnded, ChannelStarted
 from testerkit.data.models import Waveform
 from testerkit.data.ref import classify_value, stream_uri
+from testerkit.env_vars import read_yes_or_no
 from testerkit.execution.step_timeout import held_step_timeout
 from testerkit.models.data_options import ChannelOptions
 from testerkit.utils.renamed_keywords import renamed_keywords
@@ -380,7 +380,7 @@ class ChannelStore:
         # feed drops on overflow (live = from-now); the durable segment is whole.
         # Default on; TESTERKIT_CHANNELS_SYNC_PUSH=1 forces the inline sync push
         # (A/B benchmarking + rollback).
-        self._async_push = os.environ.get("TESTERKIT_CHANNELS_SYNC_PUSH") != "1"
+        self._async_push = not read_yes_or_no("TESTERKIT_CHANNELS_SYNC_PUSH")
         self._push_relay: PushRelay | None = None
         self._finalizer: weakref.finalize | None = None
 

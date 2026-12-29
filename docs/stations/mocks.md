@@ -31,7 +31,7 @@ With a [station file](stations.md), you don't write this code. TesterKit makes t
 `pytest --mock-instruments` replaces every instrument of the station. The first of these that is set decides:
 
 1. `--mock-instruments` or `--no-mock-instruments` on the command line
-2. the `TESTERKIT_MOCK_INSTRUMENTS` environment variable: `1` is on, anything else is off. `true` is therefore off, and the run contacts the real instruments
+2. the `TESTERKIT_MOCK_INSTRUMENTS` environment variable: [on or off](../reference/environment-variables.md)
 3. `mock_instruments` in the selected [profile](../profiles/profiles.md)
 4. `mock_instruments` in `testerkit.yaml`
 

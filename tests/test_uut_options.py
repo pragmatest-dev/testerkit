@@ -163,3 +163,28 @@ def test_identity_source_is_config_when_copied_from_the_only_part_file(
     assert run.uut_part_number == "WIDGET-200"
     assert run.part_definition == "widget"
     assert run.uut_identity_source == "config"
+
+
+@pytest.mark.parametrize(
+    ("options", "saved"), [((), "LOT-ENV"), (("--uut-lot-number=LOT-42",), "LOT-42")]
+)
+def test_lot_number_from_the_variable_and_the_option_wins(
+    pytester_with_test, monkeypatch, options, saved
+):
+    monkeypatch.setenv("TESTERKIT_UUT_LOT_NUMBER", "LOT-ENV")
+    pytester_with_test.makepyfile("""
+        from testerkit.execution._state import get_current_run_scope
+
+        def test_dummy():
+            print("lot=", get_current_run_scope().test_run.uut.lot_number)
+    """)
+
+    result = run_pytest(
+        pytester_with_test,
+        f"--uut-serial=SN-{uuid4().hex[:8]}",
+        "--mock-instruments",
+        "-s",
+        *options,
+    )
+
+    result.stdout.fnmatch_lines([f"*lot= {saved}*"])

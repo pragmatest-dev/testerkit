@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import click
 
 from testerkit.cli._common import _get_data_dir, argument
-from testerkit.cli._time import format_ts, resolve_since_until, resolve_until
+from testerkit.cli._time import format_ts, resolve_since_until, resolve_until, utc_or_variable
 from testerkit.cli.root import main
 from testerkit.data.data_dir import display_data_dir
 from testerkit.data.measurement_text import (
@@ -118,7 +118,7 @@ _GROUP_DATA_DIR = "testerkit.runs.data_dir"
     "--utc",
     "utc_mode",
     is_flag=True,
-    envvar="TESTERKIT_UTC",
+    callback=utc_or_variable,
     help=(
         "Display timestamps in UTC (trailing Z) and interpret bare "
         "--since/--until values as UTC.  "
@@ -328,7 +328,7 @@ def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
     "--utc",
     "utc_mode",
     is_flag=True,
-    envvar="TESTERKIT_UTC",
+    callback=utc_or_variable,
     help=(
         "Display timestamps in UTC (trailing Z).  "
         "Also enabled by setting TESTERKIT_UTC=1 in the environment."

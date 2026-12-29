@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import inspect
 import json
-import os
 import re
 import types
 from collections.abc import Callable
@@ -20,7 +19,12 @@ from pydantic.fields import FieldInfo
 from pydantic_core import to_jsonable_python
 
 from testerkit.cli._common import Argument
-from testerkit.cli._time import format_ts, resolve_since_until
+from testerkit.cli._time import (
+    format_ts,
+    resolve_since_until,
+    utc_from_variable,
+    utc_or_variable,
+)
 from testerkit.cli.root import main
 from testerkit.cli.runs import _wait_for_index
 from testerkit.data._json_numbers import spell_non_finite
@@ -234,7 +238,7 @@ def _command(tool: str, function: Callable[..., Any]) -> click.Command:
             click.Option(
                 ["--utc", "utc_mode"],
                 is_flag=True,
-                envvar="TESTERKIT_UTC",
+                callback=utc_or_variable,
                 help="Display timestamps in UTC and read bare --since values as UTC.",
             )
         )
@@ -242,7 +246,9 @@ def _command(tool: str, function: Callable[..., Any]) -> click.Command:
 
     def run(**given: Any) -> None:
         as_json = given.pop("as_json")
-        utc = given.pop("utc_mode", bool(os.environ.get("TESTERKIT_UTC")))
+        utc = given.pop("utc_mode", None)
+        if utc is None:  # a command without --utc
+            utc = utc_from_variable()
         for command, parameter_name in _INSTANTS:
             if command == name and given[parameter_name]:
                 try:

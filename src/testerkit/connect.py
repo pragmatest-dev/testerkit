@@ -38,6 +38,7 @@ from testerkit.data.event_log import EventLog
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import InstrumentConfigure
 from testerkit.data.models import Waveform
+from testerkit.env_vars import check_yes_no_variables
 from testerkit.execution._state import get_current_run_scope, get_current_step
 from testerkit.execution.profiles import (
     execution_mock_instruments,
@@ -102,6 +103,7 @@ class StationConnection:
         if self._started:
             return
 
+        check_yes_no_variables()
         # First: a mock value that the execution doesn't share is refused before anything
         # connects (Y283).
         self._mock = _session_mock_instruments(self._asked_mock)

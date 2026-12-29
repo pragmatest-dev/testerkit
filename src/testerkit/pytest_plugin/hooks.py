@@ -56,6 +56,7 @@ from testerkit.data.models import (
     final_attempts,
     retry_aware_rollup,
 )
+from testerkit.env_vars import check_yes_no_variables
 from testerkit.execution import dead_output, lifeline
 from testerkit.execution._state import (
     add_selection_line,
@@ -135,6 +136,7 @@ from testerkit.execution.profile_steps import (
 from testerkit.execution.profiles import (
     MOCK_INSTRUMENTS_ENV,
     ProfileError,
+    fill_lot_number,
     fill_operator,
     install_active_profile,
     install_session_inputs,
@@ -792,6 +794,7 @@ def pytest_configure(config):
         # A word the variable does not know ends the launch here, before anything connects,
         # also when the option below replaces it.
         auto_answers_mode_of(inherited_auto_answers)
+        check_yes_no_variables()
     if config.getoption("use_auto_answers", default=False):
         # The flag is the same switch as the env var and wins over it; site workers inherit it.
         # The run puts the variable back as it found it, so a later in-process run is not
@@ -1277,6 +1280,7 @@ def _resolve_identity(config: pytest.Config) -> None:
             _check_station_wiring(config)
             if ask_now:
                 _ask_inputs(config, later, merge=True)
+                fill_lot_number(config)
             else:
                 config.stash[_INPUTS_PENDING_KEY] = True
     except BaseException:
@@ -1318,6 +1322,7 @@ def _ask_run_inputs(config: pytest.Config) -> None:
             if not is_worker_mode():
                 fill_operator(config)
             _ask_inputs(config, later, merge=True)
+            fill_lot_number(config)
     except BaseException:
         _disconnect_unit(config)
         raise
