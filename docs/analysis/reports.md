@@ -32,6 +32,11 @@ Without `-o`, the report goes to the current folder. `-o out/` puts it in the fo
 | `csv` | the measurements as a table, for a spreadsheet |
 | `json` | the same facts, for a script |
 
+The CSV report uses the same limit columns as the CSV export. For example,
+if a reading must differ from 3.3 V, look for `3.3` in `limit_nominal` and
+`NE` (not equal) in `limit_comparator`. A blank `limit_low` and `limit_high`
+doesn't mean there was no limit.
+
 PDF needs an extra package:
 
 ```bash
