@@ -953,6 +953,16 @@ def test_refused_does_not_delete_a_run_that_has_not_arrived(data: Path) -> None:
     assert notes.kept_runs == {KEPT_DAMAGED: [damaged]}
 
 
+def test_refused_keeps_a_run_that_only_this_read_failed_on(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _daemon_run(data)
+    failed = (RefusalReason.UNREADABLE, "the drive is away")
+    monkeypatch.setattr(retention, "unreadable_run", lambda _path: failed)
+    result = prune_all(data, "30d", data_types=("runs",), refused=True)
+    assert result["runs"] == [] and run.exists()
+
+
 @pytest.mark.parametrize("stores", [["channels"], ["all"], ["runs", "files"]])
 def test_refused_applies_to_runs_only(data: Path, stores: list[str]) -> None:
     command = ["data", "prune", "--older-than", "30d", "--refused"]

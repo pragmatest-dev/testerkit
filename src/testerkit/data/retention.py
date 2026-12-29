@@ -694,7 +694,8 @@ def _prune_runs(
                     refusal = in_index.get(run_file.resolve())
                     if refusal is None and (unreadable := unreadable_run(run_file)):
                         refusal = unreadable[0]
-                    if refused and refusal is None:
+                    if refused and run_file.resolve() not in in_index:
+                        # Not in the list of refused runs: it may only be unreadable right now.
                         continue
                     if refusal is not None and not refused:
                         if notes is not None:
