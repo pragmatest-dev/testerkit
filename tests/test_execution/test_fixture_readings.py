@@ -149,3 +149,29 @@ def test_a_function_a_fixture_gives_to_the_test_measures_in_the_test(
     result.assert_outcomes(passed=1)
     assert _names(recorded) == ["test_one"]
     assert _measurements(recorded) == ["x"]
+
+
+def test_a_prompt_whose_answer_is_a_reading_is_refused_before_it_is_asked(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+    monkeypatch.setattr(
+        "testerkit.pytest_plugin.ask_prompt", lambda config, *_: asked.append(config.message) or 1.0
+    )
+    source = textwrap.dedent(
+        """
+        import pytest
+
+        @pytest.fixture
+        def reading(prompt):
+            prompt("x")
+
+        @pytest.mark.testerkit_prompts(
+            x={"message": "Read the meter", "prompt_type": "number", "limit": {"high": 2.0}}
+        )
+        def test_one(reading):
+            pass
+        """
+    )
+    _assert_refused(*run_inner(pytester, source))
+    assert asked == []
