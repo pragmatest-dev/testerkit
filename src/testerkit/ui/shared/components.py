@@ -1749,7 +1749,7 @@ def data_table(
             row_key=row_key,
             pagination=pagination,
         )
-        .classes("w-full flex-1 min-h-0 testerkit-data-table")
+        .classes("w-full flex-1 testerkit-data-table")  # global.css has its smallest height
         .props("flat bordered :rows-per-page-options='[10, 25, 50, 100, 0]'")
     )
 
