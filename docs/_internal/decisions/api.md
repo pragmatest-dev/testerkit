@@ -38,6 +38,13 @@ Several pins in one text, such as `"9, 10, 11"`, are an error that says to write
 several entries, so it is plural (Y75), and nobody should have to hide a list in a text. The old key is an
 error that gives the new one. *Not built yet: #316.*
 
+**Y356 – No ranges written as text (2026-12-29).** `channels:` of a capability and `pins:` of a characteristic
+take a single value or a list. `CH[1:4]`, `"1:4"` and several names in one text, such as `CH1, CH2`, are an
+error that prints the full list, ready to paste. *Why:* `1:4` without quotes is a time in YAML, `CH1, CH2` was
+one channel without a message, and sweeps and switch routes refuse such text already. Accepted: a long line
+for an instrument with many channels. A range form can come later, then the same in every file. *Part of #316,
+not built yet.*
+
 **Y278 – Python uses the names of the saved data,** in queries and when it saves a run:
 `list_recent(uut_serial_number="SN001")`, not `serial=`. The same holds for part, lot, station, profile,
 sequence and `test_phase` (Y35). An old name is an error that gives the new one. Options of `pytest`
