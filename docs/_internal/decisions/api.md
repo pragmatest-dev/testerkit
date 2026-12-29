@@ -45,6 +45,19 @@ one channel without a message, and sweeps and switch routes refuse such text alr
 for an instrument with many channels. A range form can come later, then the same in every file. *Part of #316,
 not built yet.*
 
+**Y357 – Every duration is in seconds and its name ends in `_seconds` (2026-12-29),** in settings, Python,
+answers and saved data; decimals are allowed. Settings: `delay` → `delay_seconds`, `push_max_wait` →
+`push_max_wait_seconds`, `sink_flush_interval` → `sink_flush_interval_seconds`, `writer_flush_interval` →
+`writer_flush_interval_seconds`, `checkpoint_cadence` → `checkpoint_interval_seconds`, `settling_ms` →
+`settling_seconds`; a prompt's `timeout_seconds` takes decimals too. Data and answers: `sample_interval` →
+`sample_interval_seconds`, `waited_ms` → `waited_seconds`, `duration_s` → `duration_seconds`, metric answers
+such as `avg_s` → `avg_seconds`. An old setting is an error that gives the new line, with the number converted.
+Saved results from 0.7.0 on still open. Stay: `dt` and `t0` of a `Waveform`, `station_utc_offset_minutes`.
+Another unit needs its own decision, and its name is written out as well (`_milliseconds`, not `_ms`). *Why:* a
+YAML key or a column has no other place for its unit, and tools on the same bench differ (PyVISA's `timeout`
+is in milliseconds). Kubernetes and Prometheus write it out too. *Not built yet: #316; the saved names once
+the timing is agreed with Cloud. The options of `testerkit forward` are not covered.*
+
 **Y278 – Python uses the names of the saved data,** in queries and when it saves a run:
 `list_recent(uut_serial_number="SN001")`, not `serial=`. The same holds for part, lot, station, profile,
 sequence and `test_phase` (Y35). An old name is an error that gives the new one. Options of `pytest`
