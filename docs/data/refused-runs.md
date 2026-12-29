@@ -1,14 +1,16 @@
 # Refused runs
 
-A refused run is a saved run that TesterKit can't add to its lists, for example because its file is damaged. The file stays on disk, and TesterKit tells you that a run is missing from the list.
+A refused run is a run that TesterKit can't add to its lists, for example because its file is damaged or could not be written. TesterKit tells you that a run is missing from the list, and keeps what it has of the run: its file, or its events.
 
 This is not the same as a start that is refused: then no test ran, and there is no run. See [Runs](../runs/runs.md).
 
 ## Refused run
 
-Each finished run is one file in the [runs store](data-stores.md#runs). TesterKit reads the file to show the run on the [Results screen](../operator-ui/results.md), in `testerkit runs` and in the metrics. A run whose file it refuses is in none of them, so the yield doesn't count it either.
+Each finished run is one file in the [runs store](data-stores.md#runs). TesterKit reads the file to show the run on the [Results screen](../operator-ui/results.md), in `testerkit runs` and in the metrics. A run whose file it refuses, or could not write, is in none of them, so the yield doesn't count it either.
 
 Refusing a run doesn't change or delete its file.
+
+pytest doesn't wait for the file to be written, so it can report that a test passed for a run that is then not saved. Look at the notice in `testerkit runs` or on the Results screen.
 
 ## Refusal notice
 
@@ -19,6 +21,7 @@ When runs are refused, `testerkit runs` prints a line for each cause under the l
 1 run in data was written by a newer TesterKit (data format 0.3) and is not shown. It is still on disk. Upgrade TesterKit on this computer to see it.
 1 run file in data is damaged and cannot be opened. It is still on disk. `testerkit runs --refused` lists it.
 2 runs in data could not be added to the results list. They are still on disk. `testerkit runs --refused` shows why; `testerkit runs add-again` tries them again.
+1 run in data could not be saved. `testerkit runs --refused` shows why; `testerkit runs add-again` tries it again.
 ```
 
 `data` is the project's [data directory](data-directory.md). The Results screen shows the same lines above its table. **Show runs** opens a list of the refused runs with serial number, project, hostname, start time and reason.
@@ -33,15 +36,30 @@ When runs are refused, `testerkit runs` prints a line for each cause under the l
 | `Newer format` | A newer TesterKit wrote the file, for example on another bench. | Upgrade TesterKit on this computer, then [add the run again](#adding-again). |
 | `Damaged file` | The content is not a complete run file. | Replace the file with a good copy, if you have one, then [add the run again](#adding-again). |
 | `Not added` | The file could not be read or added. The detail in `testerkit runs --refused` says why. | Remove the cause, then [add the run again](#adding-again). |
+| `Not saved` | The run file could not be written, for example because the disk is full, a value doesn't fit in the file or one of the run's events can't be read. The detail in `testerkit runs --refused` says why. | Remove the cause, or upgrade TesterKit if the cause is in TesterKit, then [add the run again](#adding-again). |
 
 The detail for `Not added` can be, with the path shortened:
 
 - **`permission denied`, `in use by another program` or `network share or cloud sync unavailable`.** TesterKit first tries for about a minute before it refuses the run. For at least a week after that, it tries again by itself when its [background service](background-services.md) for runs starts. Later, use **Try adding again**.
 - **`run a05bddaa-bfaa is already stored from 2026-12-26/20261226T034119Z_a05bddaa_SN001.parquet; remove one copy`.** The same run is there twice, for example because a file was copied by hand. The run is in your list from the other file. Delete the copy that is not in the list. The message names the one that is.
 
+## Runs that are not saved
+
+TesterKit writes a run file only when it has all of the run's events. While the service for events reads its event files, for example after an upgrade, a finished run waits and appears a little later. It isn't listed as refused in that time.
+
+A run that is not saved has no file, and is in no list or metric until it is saved. TesterKit writes it from the run's [events](events.md). It tries by itself when its [background service](background-services.md) for runs starts and connects to the one for events, for example after you upgraded TesterKit or restarted the computer and then ran a test.
+
+One case is in both places. A run that was saved as aborted, because TesterKit lost contact with the test, can get its real end later. If that can't be written, the run stays in your lists as aborted and is also listed as `Not saved`.
+
+Right after the service for events starts, it first reads its event files. A run that is tried in that time stays in the list, with that as its reason. Add it again a moment later.
+
+A run whose events were deleted, for example with `testerkit data prune`, can't be saved any more. It leaves the list when you add it again.
+
+Versions before this one did not list such a run. After the upgrade, TesterKit tries to save those runs too, as far as their events still exist.
+
 ## Adding again
 
-After you removed the cause, for example gave yourself permission to read the file, have TesterKit read the refused files again. Click **Try adding again** under **Show runs** on the Results screen, or use the command:
+After you removed the cause, for example gave yourself permission to read the file, have TesterKit try the refused runs again. Click **Try adding again** under **Show runs** on the Results screen, or use the command:
 
 ```bash
 testerkit runs add-again
@@ -56,7 +74,7 @@ bea87d45-9a16 SN003: still not shown: [runs] schema version '0.3': unsupported s
 1 added, 3 still not shown, 1 no longer on disk.
 ```
 
-"Try adding again" reads files. It doesn't repeat a test. You can use it as often as you like: a run that still can't be added stays in the list of refused runs with its current reason.
+"Try adding again" reads files, and writes the file of a run that is not saved. It doesn't repeat a test. You can use it as often as you like: a run that still can't be added stays in the list of refused runs with its current reason.
 
 Agents and programs have the same action in the [MCP tool](../reference/mcp-tools.md) `testerkit_runs` and the [HTTP API](../reference/http-api.md).
 

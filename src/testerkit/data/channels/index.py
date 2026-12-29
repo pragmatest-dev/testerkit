@@ -20,7 +20,6 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
-import warnings
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -29,6 +28,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.ipc as ipc
 
+from testerkit.config_errors import warn
 from testerkit.data import _index_epoch
 from testerkit.data._catalog_keys import (
     CHANNEL_SAMPLE_KEY,
@@ -548,7 +548,7 @@ class ChannelIndex:
                 try:
                     self._scan_disk()
                 except (duckdb.Error, OSError) as exc:
-                    warnings.warn(f"Channel background scan failed: {exc}", stacklevel=2)
+                    warn(f"Channel background scan failed: {exc}", stacklevel=2)
 
         self._scan_thread = threading.Thread(target=_loop, daemon=True, name="channels-scan")
         self._scan_thread.start()

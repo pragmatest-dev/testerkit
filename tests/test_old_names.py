@@ -39,6 +39,7 @@ from testerkit.data.read_models import run_detail
 from testerkit.data.retention import KEPT_EVENTS_WAITING, _why_events_kept
 from testerkit.data.run_store import RunStore
 from testerkit.data.schemas import RUN_ROW_SCHEMA
+from testerkit.mcp.tools import events_tool
 from testerkit.models.project import ProfileConfig
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts.core import ask
@@ -328,3 +329,29 @@ def test_the_old_answer_field_gives_the_new_one(model: type[BaseModel]) -> None:
 def test_the_old_answer_option_gives_the_new_one() -> None:
     shown = CliRunner().invoke(main, ["prompts", "answer", "abc", "--cancel"])
     assert shown.exit_code != 0 and "--cancel is now --stop" in shown.output
+
+
+@pytest.mark.parametrize(
+    ("unknown", "near"),
+    [
+        ("diagnostic.warning", "use 'warning.raised'"),
+        ("fixture.calibration_warning", "use 'warning.raised'"),
+        ("diagnostic.error", "nothing wrote it"),
+        ("fixture.uut_scanned", "nothing wrote it"),
+        ("test.step_start", "test.step_started"),
+    ],
+)
+def test_a_filter_with_no_event_type_is_refused(unknown: str, near: str | None) -> None:
+    expected = f"no event type '{unknown}'" + (f".*{near}" if near else "")
+    with pytest.raises(ConfigError, match=f"(?s){expected}"):
+        EventStore.get_shared().events(event_type=unknown)
+    with pytest.raises(ConfigError, match="no event type"):
+        EventStore.get_shared().on_event(print, event_type=unknown)
+    shown = CliRunner().invoke(main, ["events", "--event-type", unknown])
+    assert shown.exit_code != 0 and "no event type" in shown.output
+    app = FastAPI()
+    app.include_router(create_api_router())
+    listed = TestClient(app).get("/api/events", params={"event_type": unknown})
+    assert listed.status_code >= 400 and "no event type" in listed.text
+    with pytest.raises(ConfigError, match="no event type"):
+        events_tool(event_type=unknown)

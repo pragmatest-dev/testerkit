@@ -1,10 +1,10 @@
 """Part list page — table view with merged YAML + observed-from-runs rows."""
 
-from pathlib import Path
 from typing import Any
 
 from nicegui import ui
 
+from testerkit.api.runner import served_project_root
 from testerkit.store import scan_parts
 from testerkit.ui.editor import session
 from testerkit.ui.pages.parts import editor
@@ -55,7 +55,7 @@ def parts_page(filter: str = "All", status: str = ""):
     with page_layout():
 
         def _new_part() -> None:
-            root = Path.cwd()
+            root = served_project_root()
             editor.new_part(session.workspace(root), root)
 
         page_header(

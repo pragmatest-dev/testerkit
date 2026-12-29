@@ -23,7 +23,7 @@ sequences/rail.yaml ......                                                      
 
 What you don't name comes from the defaults in `testerkit.yaml`, or is the only file of its kind. [Run selection](run-selection.md) has the full order.
 
-**Don't start `pytest` in a subfolder such as `tests/`.** Most settings in `testerkit.yaml` then don't apply, among them the defaults and `mock_instruments: true`, which switches the mocks on. The run can then control real ones.
+You can also start `pytest` in a folder inside the project, such as `tests/`. The run uses the same `testerkit.yaml`, profiles, station and data folder. A path you type on the command line starts from the folder you are in.
 
 ## Sequence and profile
 

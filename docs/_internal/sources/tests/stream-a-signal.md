@@ -1,5 +1,5 @@
 # tests/stream-a-signal
-Checked: 9edc7f8b
+Checked: 9ca1bf40
 Code:
 - examples/09-instrument-streaming/stations/bench_01.yaml
 - examples/09-instrument-streaming/drivers/dmm.py

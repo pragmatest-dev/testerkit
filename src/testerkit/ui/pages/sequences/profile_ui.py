@@ -482,7 +482,7 @@ class ProfileView(HistoryPage):
                 timeout = written.get("timeout_seconds")
                 stated = base.all.get("timeout_seconds")
                 number_field(
-                    "Step timeout, s",
+                    "Timeout for the whole sequence, s",
                     timeout if isinstance(timeout, int | float) else None,
                     lambda number: self._set_run("timeout_seconds", _whole(number)),
                     self.frame.note.refused,

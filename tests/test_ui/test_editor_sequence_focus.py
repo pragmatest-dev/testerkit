@@ -77,3 +77,31 @@ async def test_delete_and_duplicate_focus_the_picked_row(tmp_path: Path, monkeyp
             sent.clear()
             _click(user, button)
             assert any("tk-on" in code for code in sent), button
+
+
+async def test_a_time_limit_is_a_field_of_the_sequence_and_of_a_call_step(
+    tmp_path: Path, monkeypatch
+) -> None:
+    ws = _project(
+        tmp_path,
+        {
+            "sequences/seq.yaml": (
+                "timeout_seconds: 600\nsteps:\n  - {name: warm, sequence: other}\n"
+            ),
+            "sequences/other.yaml": "timeout_seconds: 90\n" + _SEQ,
+        },
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(session, "workspace", lambda _root: ws)
+
+    def root() -> None:
+        ui.sub_pages({})
+
+    async with user_simulation(root=root) as user:
+        ui.page("/sequences/{sequence_id}/edit")(editor.sequence_editor_page)
+        await user.open("/sequences/seq/edit?select=s|warm")
+        await user.should_see("Timeout, s per pass", retries=50)
+        # The call states none, so the called file's applies.
+        await user.should_see("90 (from other)", retries=50)
+        await user.open("/sequences/seq/edit?select=settings")
+        await user.should_see("Timeout for the whole sequence, s", retries=50)

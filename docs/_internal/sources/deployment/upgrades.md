@@ -13,6 +13,7 @@ Claims:
 - retired settings: src/testerkit/models/station.py, _reject_keys
 - what a new number means: src/testerkit/data/schema_versions.py (module docstring); added columns: src/testerkit/data/schemas.py, ADDITIVE_RUN_COLUMNS
 - STDF test numbers, bins and flags after 0.7: src/testerkit/data/exporters/stdf.py, here and at the tag v0.7.0; Y304
+- STDF characters outside ASCII after 0.7: stdf.py, _stdf_text; at 0.7.0 the Semi-ATE-STDF library wrote a space and stripped the ends; Y346
 Runs:
 - TesterKit 0.6.0 on a folder with runs in format 0.2: "No test runs found.", no other message; the current version lists them again
 - TesterKit 0.6.0 from PyPI in its own environment (fails without filelock<3.21), init --tier bench, one run; then the current version in the same project: validate, runs, runs --refused, a refused start

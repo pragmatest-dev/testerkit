@@ -1,5 +1,5 @@
 # analysis/diagnosis
-Checked: f1fa48c8
+Checked: 9ca1bf40
 Code:
 - src/testerkit/analysis/history.py
 - src/testerkit/cli/reads.py

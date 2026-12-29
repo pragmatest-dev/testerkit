@@ -3,6 +3,7 @@
 NO direct YAML parsing or Path I/O here — all persistence goes through testerkit.store.
 """
 
+import logging
 import os
 from collections import Counter
 from collections.abc import Collection, Sequence
@@ -16,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from testerkit.analysis.runs_query import RefusedRun, RefusedRunFiles, RunsQuery
 from testerkit.analysis.steps_query import StepRow, StepsQuery
+from testerkit.api.runner import served_project_root
 from testerkit.config_errors import ConfigError
 from testerkit.copies import StationChoiceRule, choose_station
 from testerkit.data._sql_helpers import sql_escape
@@ -102,6 +104,8 @@ from testerkit.store import (
 from testerkit.store import (
     resolve_catalog_ref as store_resolve_catalog_ref,
 )
+
+logger = logging.getLogger(__name__)
 
 # -----------------------------------------------------------------------------
 # Part Services
@@ -333,8 +337,9 @@ def asset_definition_problems(assets: Sequence[Asset]) -> dict[str, list[ConfigP
 
 def definition_file(folder: str, definition_id: str) -> str | None:
     """The project's ``<folder>/**/<id>.yaml``, relative to the project, for a page to name."""
-    path = find_definition_file(Path.cwd() / folder, definition_id)
-    return str(path.relative_to(Path.cwd())) if path else None
+    root = served_project_root()
+    path = find_definition_file(root / folder, definition_id)
+    return str(path.relative_to(root)) if path else None
 
 
 _STATION_CHOICE_WHY: dict[StationChoiceRule, str] = {
@@ -350,7 +355,7 @@ def launch_station_choice() -> tuple[str, str] | None:
     ``None`` when the run could not choose one: no station, or several with nothing
     selecting one.
     """
-    root = Path.cwd()
+    root = served_project_root()
 
     def resolve(value: str) -> Path | None:
         for folder in get_station_paths(root):
@@ -853,15 +858,15 @@ def discover_tests() -> list[dict]:
     needs per-file structure.
     """
     tests = []
-    search_paths = [Path.cwd() / "tests"]
+    root = served_project_root()
+    search_paths = [root / "tests"]
 
     for tests_dir in search_paths:
         if not tests_dir.exists():
             continue
         for test_file in tests_dir.rglob("test_*.py"):
             test_dir = test_file.parent
-            cwd = Path.cwd()
-            relative = test_dir.relative_to(cwd) if test_dir.is_relative_to(cwd) else test_dir
+            relative = test_dir.relative_to(root) if test_dir.is_relative_to(root) else test_dir
             test_entry = {"path": str(relative), "name": test_dir.name}
             if test_entry not in tests:
                 tests.append(test_entry)
@@ -976,8 +981,8 @@ def walk_test_module(py_path: Path) -> TestModuleRow:
     ``def test_*`` methods) and the decorators on each. Survives parse
     errors — the row gets a ``parse_error`` and an empty test list.
     """
-    cwd = Path.cwd()
-    rel = py_path.relative_to(cwd) if py_path.is_relative_to(cwd) else py_path
+    root = served_project_root()
+    rel = py_path.relative_to(root) if py_path.is_relative_to(root) else py_path
     parent = rel.parent
     row = TestModuleRow(
         path=str(rel),
@@ -1004,7 +1009,7 @@ def walk_test_module(py_path: Path) -> TestModuleRow:
 
 def walk_test_files(project_root: Path | None = None) -> list[TestModuleRow]:
     """AST-walk every ``test_*.py`` under ``tests/``, sorted by path."""
-    root = project_root or Path.cwd()
+    root = project_root or served_project_root()
     tests_dir = root / "tests"
     if not tests_dir.exists():
         return []
@@ -1034,7 +1039,8 @@ def step_path_stats() -> dict[str, TestRunStats]:
     ends in ``/`` plus one file of the project's ``tests/``, and no other, is that file.
     """
 
-    paths = [p.relative_to(Path.cwd()).as_posix() for p in Path.cwd().glob("tests/**/test_*.py")]
+    root = served_project_root()
+    paths = [p.relative_to(root).as_posix() for p in root.glob("tests/**/test_*.py")]
     files = " UNION ALL ".join(f"SELECT '{sql_escape(p)}' AS file" for p in paths)
     files = files or "SELECT NULL::VARCHAR AS file WHERE false"
 
@@ -1538,6 +1544,25 @@ def get_run_events(run_ids: list[str], session_id: str, limit: int) -> list[dict
     store = EventStore.get_shared(resolve_data_dir())
     events = store.events(session_id=UUID(session_id), limit=limit)
     return [e for e in events if e.get("run_id") in (None, "", *run_ids)]
+
+
+def get_run_warnings(run_ids: list[str]) -> list[dict[str, Any]]:
+    """The ``warning.raised`` events of the runs, oldest first of each."""
+    try:
+        store = EventStore.get_shared(resolve_data_dir())
+        return [
+            event
+            for run_id in run_ids
+            for event in store.events(run_id=UUID(run_id), event_type="warning.raised")
+        ]
+    except Exception:  # noqa: BLE001 — the page is shown without them
+        logger.warning("The warnings of runs %s could not be read", run_ids, exc_info=True)
+        return []
+
+
+def warnings_text(count: int) -> str:
+    """How many warnings, as the result and the live page say it."""
+    return f"{count} warning{'' if count == 1 else 's'}"
 
 
 def load_artifact_ref(run_id: str, uri: str):

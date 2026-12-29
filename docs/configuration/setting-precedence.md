@@ -8,7 +8,7 @@ So a sequence or a profile can change a setting without an edit to the test.
 
 1. **Test code:** a setting [in the test's code](settings-on-a-test.md#marker-form): a marker, on a line above the test. A limit can also be in a `verify` call, as `limit=`, which applies over the marker.
 2. **Top of the sequence:** applies to the file's steps, and replaces the code's setting. But `sweeps` there repeats the whole sequence, and `params` declares its parameters.
-3. **Top of the profile:** the same, but only for `on_fail` and `on_error`, whether the sequence continues after a failure or an error, and `timeout_seconds`, a step's time limit.
+3. **Top of the profile:** the same, but only for `on_fail` and `on_error`, whether the sequence continues after a failure or an error. `timeout_seconds` at the top is not a setting of the steps: it [limits the whole sequence](../sequences/timeouts.md#sequence-limit).
 4. **Step:** the [entry in the sequence](../sequences/steps.md) that runs the test.
 5. **Step in the profile:** the profile's entry for that step.
 
@@ -64,7 +64,7 @@ Every other setting is replaced whole. A step with one entry under `mocks` (valu
 
 - `v_rail: null` under `limits` records the reading without judging it. It removes a limit of a weaker place, and is allowed when there is none. `null` also removes an entry of `params`, `prompts` or `roles`.
 - An empty list, such as `mocks: []`, clears the list. `marks: []` leaves the test's own pytest markers.
-- `null` for `retry` (repeats after a failure), `on_fail`, `on_error` or `timeout_seconds` brings back TesterKit's default.
+- `null` for `retry` (repeats after a failure), `on_fail`, `on_error` or `timeout_seconds` brings back TesterKit's default, which for `timeout_seconds` is no limit.
 
 **Under `params`, `prompts` and `roles` there must be an entry to remove,** from a weaker place: the marker, the top of the sequence, or the step that a profile's entry changes. In a sequence run, otherwise the run stops before the first test, and the message names the profile's file when the `null` is there.
 

@@ -44,7 +44,7 @@ import pandas as pd
 runs_dir, day, out = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
 
 RUN_COLUMNS = [
-    "run_id", "run_started_at", "run_ended_at", "run_outcome", "test_phase",
+    "run_id", "run_started_at", "run_ended_at", "run_outcome", "test_phase", "run_rehearsal",
     "uut_serial_number", "uut_part_number", "station_definition",
 ]
 VALUE_COLUMNS = ["value_double", "value_int", "value_bool", "value_text", "value_timestamp", "value_json"]
@@ -61,7 +61,7 @@ def conditions(inputs):
 runs, measurements = [], []
 for file in sorted(runs_dir.rglob(f"{day}/*.parquet")):
     rows = pd.read_parquet(file)
-    runs.append(rows.loc[rows["record_type"] == "run", RUN_COLUMNS])
+    runs.append(rows[rows["record_type"] == "run"].reindex(columns=RUN_COLUMNS))  # an older file can lack a column
     for row in rows[rows["record_type"] != "run"].to_dict("records"):
         for measurement in row["measurements"]:
             measurements.append({
@@ -101,7 +101,7 @@ b33bb724…  rail_across_input  1             {"vin": 5.0}   v_rail  3.31   V   
 Import both files with your warehouse's Parquet import. `run_id` joins them.
 
 - **Load a day when its last run has finished.** A run belongs to the day it started, in UTC. If you repeat a day, replace its rows, so that no run is there twice.
-- **Keep `test_phase`.** Without it, development runs can't be told from production.
+- **Keep `test_phase` and `run_rehearsal`.** Without them, development runs and [rehearsals](../profiles/rehearsals.md) can't be told from production runs. Leave out the runs whose `run_rehearsal` is true when you calculate a yield.
 - **Every attempt is there.** For a [retried](../tests/retries.md) step, the highest `step_retry` is the last attempt; for runs of the [test harness](test-harness.md), the highest `vector_retry`.
 - **Waveforms and attached files aren't.** A run file has only links to them, in `outputs`.
 

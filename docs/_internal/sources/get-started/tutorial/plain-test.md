@@ -1,5 +1,5 @@
 # get-started/tutorial/plain-test
-Checked: 644d438b
+Checked: 9ca1bf40
 Code:
 - examples/01-vanilla
 - src/testerkit/init.py

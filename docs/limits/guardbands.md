@@ -72,7 +72,7 @@ A guardband belongs to one limit. There is none for a whole sequence or phase, b
 
 A limit in a profile [replaces the whole limit](../configuration/setting-precedence.md#named-entries) of the sequence. State the guardband again there, or it is gone.
 
-A guardband beside `bands` applies in every [band](bands.md), a limit for certain conditions. A band that states its own guardband uses that one instead.
+A guardband beside `bands` applies only when no [band](bands.md), a limit for certain conditions, fits. State the guardband in each band that needs one.
 
 ## Uncertainty
 

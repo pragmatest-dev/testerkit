@@ -62,8 +62,8 @@ def _whole_run_id(run_id: str, data_dir: str) -> str:
     return run.run_id if run is not None and run.run_id else run_id
 
 
-def _find_parquet_for_run(run_id: str, data_dir: str) -> Path | None:
-    """Find the measurement parquet path for a run ID via the daemon's index.
+def _find_run_with_file(run_id: str, data_dir: str) -> RunRow | None:
+    """The run that has a measurement parquet file, via the daemon's index.
 
     Goes through ``RunsQuery`` rather than ``ParquetBackend.find_run_file``
     so step-only runs (no measurement parquet on disk) resolve to
@@ -74,7 +74,7 @@ def _find_parquet_for_run(run_id: str, data_dir: str) -> Path | None:
 
     with RunsQuery(_data_dir=data_dir) as q:
         row = _run_named(q, run_id)
-    return Path(row.file_path) if row is not None and row.file_path else None
+    return row if row is not None and row.file_path else None
 
 
 # The options of ``testerkit runs`` that filter on a run column.
@@ -137,8 +137,8 @@ _GROUP_DATA_DIR = "testerkit.runs.data_dir"
 @click.option(
     "--refused",
     is_flag=True,
-    help="List the runs the index could not show (older or newer format, damaged, not added) "
-    "with the reason each was refused. Cannot be combined with --limit, --since, --until "
+    help="List the runs the index could not show (older or newer format, damaged, not added, "
+    "not saved) with the reason for each. Cannot be combined with --limit, --since, --until "
     "or a filter.",
 )
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
@@ -235,7 +235,7 @@ def runs(
 @click.option("--data-dir", default=None, help="Results directory")
 @click.pass_context
 def add_again(ctx: click.Context, data_dir: str | None) -> None:
-    """Try the refused runs again: one attempt at each refused run file, then a line per run."""
+    """Try the refused runs again: one attempt at each refused run, then a line per run."""
     data_dir = _get_data_dir(data_dir or ctx.meta.get(_GROUP_DATA_DIR))
     from testerkit.data.refused_runs import TryAddingAgainOutcome, try_adding_refused_runs_again
 
@@ -248,7 +248,8 @@ def add_again(ctx: click.Context, data_dir: str | None) -> None:
         if run.outcome is TryAddingAgainOutcome.ADDED:
             click.echo(f"{who}: now listed")
         elif run.outcome is TryAddingAgainOutcome.NO_LONGER_ON_DISK:
-            click.echo(f"{who}: file no longer on disk, removed from the list")
+            gone = "file" if run.file else "events"
+            click.echo(f"{who}: {gone} no longer on disk, removed from the list")
         else:
             click.echo(f"{who}: still not shown: {run.error or 'no reason recorded'}")
     click.echo(
@@ -273,7 +274,7 @@ def _echo_refused_table(refused_runs: list[Any], utc_mode: bool) -> None:
         click.echo(
             f"{short_run_id(run.run_id):<14} {started:<26} {run.uut_serial_number or '':<15} "
             f"{run.project_name or '':<20} {run.station_name or '':<20} "
-            f"{run.reason_label:<13} {detail}  [{run.file}]"
+            f"{run.reason_label:<13} {detail}" + (f"  [{run.file}]" if run.file else "")
         )
 
 
@@ -457,14 +458,28 @@ def show(
                 line += f"  at {conditions}"
             click.echo(line)
 
-    if env:
-        from testerkit.sbom import environment_from_parquet, format_environment_table
+    if data.warnings and not env:
+        click.echo("\nWarnings:")
+        for warning in data.warnings:
+            where = f"{warning.step_path}: " if warning.step_path else ""
+            first, *rest = warning.message.splitlines() or [""]
+            click.echo(f"  {where}{first}")
+            for text in rest:
+                click.echo(f"      {text}")
 
-        pq_path = _find_parquet_for_run(run_id, data_dir)
-        if pq_path:
-            snapshot = environment_from_parquet(pq_path)
+    if env:
+        from testerkit.sbom import (
+            environment_from_parquet,
+            format_environment_table,
+            saved_packages,
+        )
+
+        found = _find_run_with_file(run_id, data_dir)
+        if found and found.file_path:
+            snapshot = environment_from_parquet(Path(found.file_path))
             if snapshot:
-                click.echo(f"\n{format_environment_table(snapshot)}")
+                packages = saved_packages(data_dir, found)
+                click.echo(f"\n{format_environment_table(snapshot, packages)}")
             else:
                 click.echo("\nNo environment data captured for this run.")
         else:
@@ -606,29 +621,39 @@ def _list_export_formats() -> list[str]:
 def sbom(run_id: str, data_dir: str | None, output: str | None):
     """Export CycloneDX SBOM for a test run's software environment.
 
-    Reads the environment snapshot captured during the test run and
-    converts it to CycloneDX 1.6 JSON format.
+    Reads the environment and the package list saved with the run and
+    converts them to CycloneDX 1.6 JSON format.
 
     Examples:
         testerkit sbom abc123
         testerkit sbom abc123 -o sbom.json
     """
-    from testerkit.sbom import environment_from_parquet, generate_cyclonedx
+    from testerkit.sbom import (
+        NO_PACKAGE_LIST,
+        environment_from_parquet,
+        generate_cyclonedx,
+        saved_packages,
+    )
 
     data_dir = _get_data_dir(data_dir)
 
-    pq_path = _find_parquet_for_run(run_id, data_dir)
-    if not pq_path:
+    found = _find_run_with_file(run_id, data_dir)
+    if not found or not found.file_path:
         click.echo(f"Run {run_id} not found.", err=True)
         raise SystemExit(1)
 
-    snapshot = environment_from_parquet(pq_path)
+    snapshot = environment_from_parquet(Path(found.file_path))
     if not snapshot:
         click.echo("No environment data captured for this run.", err=True)
         raise SystemExit(1)
 
+    packages = saved_packages(data_dir, found)
+    if packages is None:
+        click.echo(NO_PACKAGE_LIST, err=True)
+        raise SystemExit(1)
+
     try:
-        sbom_str = generate_cyclonedx(snapshot)
+        sbom_str = generate_cyclonedx(snapshot, packages)
     except ImportError as e:
         click.echo(str(e), err=True)
         raise SystemExit(1)

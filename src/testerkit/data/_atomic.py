@@ -33,11 +33,13 @@ def atomic_write_table(table: pa.Table, path: Path) -> None:
     try:
         pq.write_table(table, tmp_path)
         os.replace(tmp_path, path)
-    except BaseException:
+    except BaseException as e:
         try:
             os.unlink(tmp_path)
         except OSError:
             pass
+        if isinstance(e, Exception):
+            _name_output(e, tmp_path, str(path))
         raise
 
 

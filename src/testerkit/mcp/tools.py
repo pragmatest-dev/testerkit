@@ -90,7 +90,11 @@ from testerkit.models.config_problem import (
     problem,
 )
 from testerkit.models.definition_files import SaveResult
-from testerkit.models.names_and_units import project_root_for
+from testerkit.models.names_and_units import (
+    find_project_root,
+    project_folder,
+    project_root_for,
+)
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import CLEARABLE_KEYS, Clearable, SequenceConfig
@@ -179,14 +183,17 @@ def get_project_root(project: str | None = None) -> Path:
     """Get the project root path.
 
     Args:
-        project: Explicit project path. If None, uses cwd.
+        project: Explicit project path; a folder inside a project names that project.
+            If None, the project folder, else cwd.
 
     Returns:
         Resolved project root path.
     """
     if project:
-        return Path(project).expanduser().resolve()
-    return Path.cwd()
+        given = Path(project).expanduser().resolve()
+        # A path that is no folder stays as typed: it is reported, not read as its parent.
+        return (find_project_root(given) if given.is_dir() else None) or given
+    return project_folder() or Path.cwd()
 
 
 # =============================================================================
@@ -394,7 +401,7 @@ def _init_project(
 
     # If no path, report current status
     if path is None:
-        root = get_project_root()
+        root = Path.cwd()  # what `init` with this path would set up
         contents = []
         if root.exists():
             for item in sorted(root.iterdir()):
@@ -2318,11 +2325,11 @@ def runs_tool(
 
     Args:
         action: ``list`` returns the most recent runs; ``get`` returns
-            one run by ``run_id``; ``refused`` returns the runs the index could not
-            show, with the reason each was refused (what ``GET /runs/refused``
-            returns); ``try_adding_again`` re-reads every refused run file once and
-            returns what happened to each (what ``POST /runs/refused/try-adding-again``
-            returns; never deletes a file).
+            one run by ``run_id``, with TesterKit's warnings during it; ``refused``
+            returns the runs the index could not show (not saved included), with the
+            reason for each (what ``GET /runs/refused`` returns); ``try_adding_again``
+            tries every one of them once and returns what happened to each (what
+            ``POST /runs/refused/try-adding-again`` returns; never deletes a file).
         run_id: Required when ``action='get'``: the run's id, or a start of it that only one
             run has.
         limit: Cap on rows returned by ``list`` (default 50).
@@ -2344,6 +2351,7 @@ def runs_tool(
         return problem(422, f"Filters work only with action='list', not '{action}'")
 
     from testerkit.analysis.runs_query import RunsQuery
+    from testerkit.api.schemas import load_run_warnings
     from testerkit.data.refused_runs import refused_runs_report, try_adding_refused_runs_again
 
     if action == "refused":
@@ -2359,7 +2367,13 @@ def runs_tool(
             if not run_id:
                 return problem(400, "run_id is required when action='get'")
             run = q.get(run_id)
-            return {"run": run.model_dump(mode="json") if run else None}
+            if run is None:
+                return {"run": None}
+            warnings = load_run_warnings(run.run_id or run_id, data_dir=_resolve_data_dir(project))
+            return {
+                "run": run.model_dump(mode="json")
+                | {"warnings": [w.model_dump(mode="json") for w in warnings]}
+            }
         return {
             "runs": [
                 r.model_dump(mode="json", exclude={"file_path"})

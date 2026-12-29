@@ -1163,15 +1163,16 @@ class RunScope:
             )
             self._event_log.emit(event)
 
-    def amend_ended_step(self, step: TestStep) -> None:
+    def amend_ended_step(self, step: TestStep, *, clean_only: bool = True) -> None:
         """Record a passed or done *step*'s end again when a teardown has since changed it.
 
         A fixture that fails in teardown does so after its test's step has ended. A step
-        recorded as anything else, a failed one among them, keeps that record.
+        recorded as anything else, a failed one among them, keeps that record, unless
+        *clean_only* is off: a time limit that ends a retry's delay errors the failed step.
         """
         ended = self._ended_steps.get(step.id)
         clean = (Outcome.PASSED.value, Outcome.DONE.value)
-        if ended is None or self._event_log is None or ended.outcome not in clean:
+        if ended is None or self._event_log is None or (clean_only and ended.outcome not in clean):
             return
         if step.outcome is None or step.outcome.value == ended.outcome:
             return

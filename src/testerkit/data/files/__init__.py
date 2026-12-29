@@ -21,6 +21,10 @@ this factory rather than constructing per-call.
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
 from testerkit.data.files.models import FILE_METADATA_SCHEMA_VERSION, FileArtifactMetadata
 from testerkit.data.files.serializers import (
     Serializer,
@@ -37,6 +41,8 @@ __all__ = [
     "find_serializer",
     "get_filestore",
     "register_serializer",
+    "run_file_store",
+    "write_run_file",
 ]
 
 
@@ -58,6 +64,33 @@ def get_filestore() -> FileStore:
     if _filestore is None:
         _filestore = FileStore()
     return _filestore
+
+
+def run_file_store(data_dir: Path | str | None) -> FileStore:
+    """The store that holds a run's files: that of the run's own data folder.
+
+    The process-wide store when *data_dir* is its folder, so a configured files backend
+    keeps applying; else a local store in *data_dir*.
+    """
+    store = get_filestore()
+    if data_dir is None or Path(data_dir).resolve() == store._data_dir.resolve():
+        return store
+    return FileStore(_data_dir=data_dir)
+
+
+def write_run_file(
+    name: str,
+    value: Any,
+    *,
+    run_id: UUID,
+    session_id: UUID,
+    data_dir: Path | str | None,
+    attributes: dict[str, Any],
+) -> str:
+    """Write one of a run's files (``run_config.json``) into the run's data folder."""
+    return run_file_store(data_dir).write(
+        name, value, session_id=str(session_id), run_id=run_id, attributes=attributes
+    )
 
 
 def _reset_for_tests() -> None:

@@ -17,7 +17,6 @@ from __future__ import annotations
 import collections
 import logging
 import threading
-import warnings
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
@@ -28,6 +27,8 @@ import pyarrow as pa
 import pyarrow.flight as flight
 from pydantic import BaseModel, Field
 
+from testerkit.config_errors import warn
+
 if TYPE_CHECKING:
     from testerkit.data._daemon_lifecycle import DaemonManager
 
@@ -36,10 +37,10 @@ _ACK = b"\x01"
 
 class BatchDisposition(BaseModel):
     """Per-batch outcome returned in the do_put ack for hooks that report one
-    (the events terminal fence). ``inserted`` + ``deduped`` + ``len(rejected_ids)``
+    (the events daemon). ``inserted`` + ``deduped`` + ``len(rejected_ids)``
     accounts for every submitted row: ``inserted`` landed new, ``deduped`` were
-    already present (``ON CONFLICT DO NOTHING``), ``rejected_ids`` were dropped by
-    the fence (post-seal producer revival). A replication client advances its
+    already present (``ON CONFLICT DO NOTHING``), ``rejected_ids`` were left out as
+    late (they happened after their session's end). A replication client advances its
     cursor on ``inserted``/``deduped`` only, never on ``rejected_ids``.
 
     Serialized to JSON on the ack wire; hooks that don't report a disposition keep
@@ -938,4 +939,4 @@ def shutdown_flight_server_in_daemon(
     try:
         conn.close()
     except Exception as exc:  # noqa: BLE001 — daemon-shutdown best-effort
-        warnings.warn(f"Failed to close DuckDB connection: {exc}", stacklevel=2)
+        warn(f"Failed to close DuckDB connection: {exc}", stacklevel=2)

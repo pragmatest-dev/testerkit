@@ -51,7 +51,7 @@ TesterKit calls the function for each reading, with one argument, the test's [co
 
 The function returns a `Limit`, with `low`, `high`, `nominal`, `comparator` and `unit` as in [Limits](limits.md).
 
-- **State the whole limit in the function.** `low`, `high`, `nominal`, a tolerance, `comparator` or `characteristic` beside `callable` is refused before the first test, and by `testerkit validate`. A `unit` beside `callable` is refused too. With [bands](bands.md), the values outside them may state a `comparator`, `characteristic` or tolerance for the bands that don't call a function.
+- **State the whole limit in the function.** `low`, `high`, `nominal`, a tolerance, `comparator` or `characteristic` beside `callable` is refused before the first test, and by `testerkit validate`. A `unit` beside `callable` is refused too. With [bands](bands.md), this holds for each band and for the values outside them, except that a `unit` beside `bands` is allowed. It holds for what a function returns too: a returned limit without a unit is in it, and one in another prefix is converted to it.
 - **A [guardband](guardbands.md) beside `callable` is applied** to the limit the function returns.
 - **If the function returns `None`, there is no limit,** and the reading is [treated as unjudged](limits.md#unjudged-readings).
 

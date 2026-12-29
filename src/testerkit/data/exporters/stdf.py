@@ -7,7 +7,7 @@ STDF V4 is inherently flat: one PIR/PRR pair per part insertion, PTR
 records for each parametric result. There is no step hierarchy concept
 in the spec — the step path is encoded in TEST_TXT as ``path/measurement``,
 followed by the values of the step's sweeps, and of its fixtures' ``params`` and
-``pytest_generate_tests``.
+``pytest_generate_tests``. STDF text is ASCII: every text field goes through ``_record``.
 InstrumentConnected events are not captured because STDF has no
 equipment identity records beyond the MIR NODE_NAM field.
 """
@@ -15,17 +15,19 @@ equipment identity records beyond the MIR NODE_NAM field.
 from __future__ import annotations
 
 import calendar
+import json
 import math
-import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from Semi_ATE.STDF import FAR, MIR, MRR, PIR, PRR, PTR  # pyright: ignore[reportMissingImports]
+from pydantic_core import to_jsonable_python
+from Semi_ATE.STDF import FAR, MIR, MRR, PCR, PIR, PRR, PTR  # pyright: ignore[reportMissingImports]
 from Semi_ATE.STDF.STDR import STDFError  # pyright: ignore[reportMissingImports]
 
+from testerkit.config_errors import warn
 from testerkit.data._atomic import atomic_output
-from testerkit.data._json_safe import value_key
+from testerkit.data._json_safe import json_safe, value_key
 from testerkit.data.event_log import EventSubscriber
 from testerkit.data.events import (
     MeasurementRecorded,
@@ -132,30 +134,111 @@ def _pack_record(rec: object) -> bytes:
     return rec.__repr__()  # type: ignore[return-value]
 
 
+# The usual ASCII spelling of the characters that units are written with (Y346). In other text
+# they get their code, like every other character outside ASCII.
+_UNIT_SPELLINGS = {
+    "\N{MICRO SIGN}": "u",
+    "\N{GREEK SMALL LETTER MU}": "u",
+    "\N{OHM SIGN}": "ohm",
+    "\N{GREEK CAPITAL LETTER OMEGA}": "ohm",
+    "\N{DEGREE SIGN}": "deg",
+    "\N{DEGREE CELSIUS}": "degC",
+    "\N{DEGREE FAHRENHEIT}": "degF",
+}
+_UNKNOWN_COUNT = 2**32 - 1  # STDF's "missing" for a count in a PCR
+_TEXT_LIMIT = 255  # the length of a C*n field is one byte
+# The fields that identify the unit: the warning about changed texts always names these.
+_NAMED_FIRST = ("PART_ID", "LOT_ID", "PART_TYP")
+
+
+def _stdf_text(text: str, spellings: dict[str, str] | None = None) -> str:
+    """*text* as an STDF file can hold it (Y346): ASCII, at most 255 characters.
+
+    A character outside ASCII is written as its spelling in *spellings*, else as its code,
+    ``<U+00B5>``. A ``<`` that starts ``<U+`` in *text* is written as its code too, so that
+    two texts never become one. So are spaces, tabs and line ends at the start and end, which
+    the Semi-ATE library would remove. A text that is too long is cut between characters,
+    never inside a code.
+    """
+    first, last = len(text) - len(text.lstrip()), len(text.rstrip())
+    parts = []
+    for at, char in enumerate(text):
+        if spellings and char in spellings:
+            parts.append(spellings[char])
+        elif not char.isascii() or not first <= at < last:
+            parts.append(f"<U+{ord(char):04X}>")
+        elif text.startswith("<U+", at):
+            parts.append("<U+003C>")
+        else:
+            parts.append(char)
+    written = ""
+    for part in parts:
+        if len(written) + len(part) > _TEXT_LIMIT:
+            break
+        written += part
+    return written.rstrip()  # a cut can leave a space at the end
+
+
+# Texts that were written differently, as (text, written), with the fields that held them.
+_Changed = dict[tuple[str, str], set[str]]
+
+
+def _changed_warning(changed: _Changed) -> str:
+    """Names the serial, lot and part number, then at most ten other texts."""
+    first = dict.fromkeys(
+        pair for field in _NAMED_FIRST for pair, fields in changed.items() if field in fields
+    )
+    others = [pair for pair in changed if pair not in first]
+    named = [*first, *others[:10]]
+    shown = "; ".join(f"{old!r} is written as {new!r}" for old, new in named)
+    more = f"; and {len(others) - 10} more" if len(others) > 10 else ""
+    return f"STDF text is ASCII, at most {_TEXT_LIMIT} characters: {shown}{more}"
+
+
+def _record(record: Any, changed: _Changed, /, **fields: Any) -> bytes:
+    """Fill and pack a record, the only way one is made. Each text goes through
+    :func:`_stdf_text`; *changed* collects those it wrote differently. A ``None`` field is
+    left unset."""
+    for name, value in fields.items():
+        if value is None:
+            continue
+        if isinstance(value, str):
+            if name == "UNITS":  # spaces around a unit mean nothing
+                value = value.strip()
+                text = _stdf_text(value, _UNIT_SPELLINGS)
+            else:
+                text = _stdf_text(value)
+            if text != value:
+                changed.setdefault((value, text), set()).add(name)
+            value = text
+        record.set_value(name, value)
+    return _pack_record(record)
+
+
 def _build_ptr(
     test_num: int,
     site_num: int,
     test_txt: str,
     m: MeasurementRecorded,
+    changed: _Changed | None = None,
 ) -> bytes:
     """Build and pack a single PTR record."""
     opt_flag, parm_flg = _limit_flags(m)
-    ptr = PTR()
-    ptr.set_value("TEST_NUM", test_num)
-    ptr.set_value("HEAD_NUM", 1)
-    ptr.set_value("SITE_NUM", site_num)
-    ptr.set_value("TEST_FLG", _flags(_make_test_flg(m.outcome, m.value)))
-    ptr.set_value("PARM_FLG", _flags(parm_flg))
-    ptr.set_value("RESULT", m.value if m.value is not None and math.isfinite(m.value) else 0.0)
-    ptr.set_value("TEST_TXT", test_txt)
-    ptr.set_value("OPT_FLAG", _flags(opt_flag))
-    if m.limit_low is not None:
-        ptr.set_value("LO_LIMIT", m.limit_low)
-    if m.limit_high is not None:
-        ptr.set_value("HI_LIMIT", m.limit_high)
-    if m.unit:
-        ptr.set_value("UNITS", m.unit)
-    return _pack_record(ptr)
+    return _record(
+        PTR(),
+        {} if changed is None else changed,
+        TEST_NUM=test_num,
+        HEAD_NUM=1,
+        SITE_NUM=site_num,
+        TEST_FLG=_flags(_make_test_flg(m.outcome, m.value)),
+        PARM_FLG=_flags(parm_flg),
+        RESULT=m.value if m.value is not None and math.isfinite(m.value) else 0.0,
+        TEST_TXT=test_txt,
+        OPT_FLAG=_flags(opt_flag),
+        LO_LIMIT=m.limit_low,
+        HI_LIMIT=m.limit_high,
+        UNITS=m.unit or None,
+    )
 
 
 # ── Event subscriber ────────────────────────────────────────────────
@@ -189,9 +272,9 @@ class StdfSubscriber(EventSubscriber):
         # A step is its path and its position: two tests of one name share the path.
         # The plan's sweep names of a step: those around it, and its own.
         self._sweep_names: dict[tuple[str, int], tuple[list[str], list[str]]] = {}
-        # The plan's params of a step: by name, the keys of the simple values.
-        self._params: dict[tuple[str, int], dict[str, set[str]]] = {}
-        self._warned_params: set[tuple[str, int, str]] = set()
+        # The plan's stdf_values of a step: by name, the keys of the values that count.
+        self._stdf_values: dict[tuple[str, int], dict[str, set[str]]] = {}
+        self._warned_values: set[tuple[str, int, str]] = set()
         # The rows of the sweeps around a step, one for each pass.
         self._outer_rows: dict[tuple[str, int], list[dict[str, Any]]] = {}
         # The values as they were set, before the test ran: by (step, pass) for the
@@ -259,11 +342,11 @@ class StdfSubscriber(EventSubscriber):
             step = str(item.get("step_path")), index
             outer, own = ([str(n) for layer in ls for n in layer] for ls in (around, within))
             self._sweep_names[step] = (outer, own)
-            params = item.get("params")  # a run saved by an earlier version has none
-            if isinstance(params, dict):
-                self._params[step] = {
+            listed = item.get("stdf_values")  # a run saved by an earlier version has none
+            if isinstance(listed, dict):
+                self._stdf_values[step] = {
                     name: {value_key(value) for value in values}
-                    for name, values in params.items()
+                    for name, values in listed.items()
                     if isinstance(values, list)
                 }
             try:
@@ -273,26 +356,29 @@ class StdfSubscriber(EventSubscriber):
 
     def _counted_values(self, m: MeasurementRecorded) -> dict[str, Any]:
         """The values that count in a reading's test number: those of the sweeps around
-        its step, then its params, then those of its own sweeps.
+        its step, then its fixtures' params, then those of its own sweeps.
 
-        Only names that the plan sweeps or has as params count, with the values from before
-        the test ran: those of the vector and the step, and for a sweep around the step that
-        neither holds, those of the plan. A reading's own ``inputs`` are never read: they
-        hold what the test configured, under a swept name too. A param's value counts when
-        the plan holds it: any other value is left out with a warning.
+        Only names that the plan sweeps or has in ``stdf_values`` count, with the values from
+        before the test ran: those of the vector and the step, and for a sweep around the step
+        that neither holds, those of the plan. A reading's own ``inputs`` are never read: they
+        hold what the test configured, under a swept name too. A value of a name in
+        ``stdf_values`` counts when the plan lists it: any other is left out with a warning.
         """
         step = (m.step_path, m.step_index)
         planned = step in self._sweep_names
         if planned:
             outer, own = self._sweep_names[step]
+            listed = self._stdf_values.get(step, {})
         else:  # the step of a test class has no entry: its sweeps are around its tests
-            outer = [
-                name
-                for (path, _), (around, _) in self._sweep_names.items()
-                if path.startswith(f"{m.step_path}/")
-                for name in around
-            ]
+            below = [s for s in self._sweep_names if s[0].startswith(f"{m.step_path}/")]
+            outer = [name for s in below for name in self._sweep_names[s][0]]
             own = []
+            listed = {
+                name: keys
+                for s in below
+                for name, keys in self._stdf_values.get(s, {}).items()
+                if name in outer
+            }
         around_step = self._step_inputs.get((*step, m.vector_outer_index), {})
         values = around_step
         outside = m.vector_index is None  # a reading of the step itself
@@ -310,40 +396,52 @@ class StdfSubscriber(EventSubscriber):
         row = rows[index] if index is not None and 0 <= index < len(rows) else {}
         if any(row[n] != around_step[n] for n in row.keys() & around_step.keys()):
             row = {}
-        params = self._params.get(step, {})
+        fixtures = [name for name in listed if name not in outer and name not in own]
         counted: dict[str, Any] = {}
-        for name in [*outer, *params, *own]:
-            if name in params:
+        for name in [*outer, *fixtures, *own]:
+            if name in fixtures:
                 if name not in before:
                     self._warn_no_value(m, f"input {name}")
-                elif value_key(before[name]) in params[name]:
-                    counted[name] = before[name]
-                elif (*step, name) not in self._warned_params:
-                    self._warned_params.add((*step, name))
-                    warnings.warn(
-                        f"{m.step_path}/{m.measurement_name}: the value of {name} isn't a "
-                        "number, text, true or false, so the STDF test number doesn't count "
-                        f"it; readings that differ only in {name} share one number",
-                        stacklevel=2,
-                    )
+                    continue
+                value = before[name]
             elif name in values:
-                counted[name] = values[name]
+                value = values[name]
             elif outside and name in own:
                 continue  # its own sweep had set nothing yet, or no longer
             elif name in outer and name in row:
-                counted[name] = row[name]
-            elif planned:
-                self._warn_no_value(m, f"swept input {name}")
+                value = row[name]
+            else:
+                if planned:
+                    self._warn_no_value(m, f"swept input {name}")
+                continue
+            # A live event can hold the object itself: take it as a saved event holds it.
+            if isinstance(value, (bytes, bytearray)):
+                value = value.decode(errors="replace")
+            value = to_jsonable_python(value, fallback=json_safe)
+            if name not in listed or value_key(value) in listed[name]:
+                counted[name] = value
+            elif (*step, name) not in self._warned_values:
+                self._warned_values.add((*step, name))
+                if name in fixtures:
+                    why = "isn't a number, text, true or false"
+                else:
+                    why = "is or holds something other than a number, text, true, false or None"
+                warn(
+                    f"{m.step_path}/{m.measurement_name}: the value of {name} {why}, "
+                    "so the STDF test number doesn't count it; "
+                    f"readings that differ only in {name} share one number",
+                    stacklevel=2,
+                )
         return counted
 
     def _warn_no_value(self, m: MeasurementRecorded, what: str) -> None:
-        warnings.warn(
+        warn(
             f"{m.step_path}/{m.measurement_name}: the run holds no value of the {what}, "
             "so the STDF test number doesn't count it",
             stacklevel=3,
         )
 
-    def _ptr_records(self, site_num: int) -> list[bytes]:
+    def _ptr_records(self, site_num: int, changed: _Changed) -> list[bytes]:
         records: list[bytes] = []
         named: dict[int, tuple[tuple[Any, ...], str]] = {}
         for m in self._measurements:
@@ -356,16 +454,17 @@ class StdfSubscriber(EventSubscriber):
                 number = stdf_test_number(m.step_path, m.measurement_name, pin, values)
             except ValueError as exc:
                 raise ValueError(f"no test number for {text}: {exc}; export as csv") from exc
-            identity = (m.step_path, m.measurement_name, pin, values)
+            # As text: 1 and 1.0 are equal in Python and have one number, and are two values.
+            identity = (m.step_path, m.measurement_name, pin, json.dumps(values, sort_keys=True))
             label = text if pin is None else f"{text} at pin {pin}"
             first, first_label = named.setdefault(number, (identity, label))
             if first != identity:
-                warnings.warn(
+                warn(
                     f"STDF test number {number} stands for two readings: {first_label} and {label}",
                     stacklevel=2,
                 )
             try:
-                records.append(_build_ptr(number, site_num, text, m))
+                records.append(_build_ptr(number, site_num, text, m, changed))
             except OverflowError as exc:
                 why = "a value or limit is too large for STDF's 32-bit numbers"
                 raise OverflowError(f"{text}: {why}; export as csv") from exc
@@ -385,64 +484,70 @@ class StdfSubscriber(EventSubscriber):
         site_num = s.site_index
 
         records: list[bytes] = []
+        changed: _Changed = {}
 
-        # FAR
-        far = FAR()
-        far.set_value("CPU_TYPE", 2)
-        far.set_value("STDF_VER", 4)
-        records.append(_pack_record(far))
+        records.append(_record(FAR(), changed, CPU_TYPE=2, STDF_VER=4))
+        records.append(
+            _record(
+                MIR(),
+                changed,
+                SETUP_T=_dt_to_epoch(s.occurred_at),
+                START_T=_dt_to_epoch(s.occurred_at),
+                STAT_NUM=1,
+                # STDF's test mode: "P" for a run that counts, "D" for development and
+                # rehearsals.
+                MODE_COD="P" if run_counts(s.test_phase, s.run_rehearsal) else "D",
+                LOT_ID=s.uut_lot_number or None,
+                PART_TYP=s.uut_part_number or None,
+                NODE_NAM=s.station_definition or "",
+                JOB_NAM=s.project_name or "",
+                OPER_NAM=s.operator_id or None,
+                TEST_COD=s.test_phase or None,
+                JOB_REV=s.git_commit or None,
+            )
+        )
+        records.append(_record(PIR(), changed, HEAD_NUM=1, SITE_NUM=site_num))
 
-        # MIR
-        mir = MIR()
-        mir.set_value("SETUP_T", _dt_to_epoch(s.occurred_at))
-        mir.set_value("START_T", _dt_to_epoch(s.occurred_at))
-        mir.set_value("STAT_NUM", 1)
-        # STDF's test mode: "P" for a run that counts, "D" for development and rehearsals.
-        mir.set_value("MODE_COD", "P" if run_counts(s.test_phase, s.run_rehearsal) else "D")
-        if s.uut_lot_number:
-            mir.set_value("LOT_ID", s.uut_lot_number)
-        if s.uut_part_number:
-            mir.set_value("PART_TYP", s.uut_part_number)
-        mir.set_value("NODE_NAM", s.station_definition or "")
-        mir.set_value("JOB_NAM", s.project_name or "")
-        if s.operator_id:
-            mir.set_value("OPER_NAM", s.operator_id)
-        if s.test_phase:
-            mir.set_value("TEST_COD", s.test_phase)
-        if s.git_commit:
-            mir.set_value("JOB_REV", s.git_commit)
-        records.append(_pack_record(mir))
+        records.extend(self._ptr_records(site_num, changed))
 
-        # PIR
-        pir = PIR()
-        pir.set_value("HEAD_NUM", 1)
-        pir.set_value("SITE_NUM", site_num)
-        records.append(_pack_record(pir))
-
-        records.extend(self._ptr_records(site_num))
-
-        # PRR
         outcome = ended.outcome if ended else None
-        prr = PRR()
-        prr.set_value("HEAD_NUM", 1)
-        prr.set_value("SITE_NUM", site_num)
         if outcome == "passed":
             part_flg = 0
         else:
             part_flg = _PART_FAILED if outcome == "failed" else _PART_NO_VERDICT
-        prr.set_value("PART_FLG", _flags(part_flg))
-        prr.set_value("NUM_TEST", len(self._measurements))
-        prr.set_value("HARD_BIN", 1 if outcome == "passed" else 0)
-        prr.set_value("SOFT_BIN", 1 if outcome == "passed" else 0)
-        prr.set_value("PART_ID", s.uut_serial_number)
-        records.append(_pack_record(prr))
+        records.append(
+            _record(
+                PRR(),
+                changed,
+                HEAD_NUM=1,
+                SITE_NUM=site_num,
+                PART_FLG=_flags(part_flg),
+                NUM_TEST=len(self._measurements),
+                HARD_BIN=1 if outcome == "passed" else 0,
+                SOFT_BIN=1 if outcome == "passed" else 0,
+                PART_ID=s.uut_serial_number,
+            )
+        )
 
-        # MRR
-        mrr = MRR()
         # A ``derived`` end is one TesterKit wrote later for a run that never ended.
         finished = ended.occurred_at if ended and not ended.derived else None
-        mrr.set_value("FINISH_T", _dt_to_epoch(finished))
-        records.append(_pack_record(mrr))
+        records.append(
+            _record(
+                PCR(),
+                changed,
+                HEAD_NUM=255,  # all heads and sites
+                SITE_NUM=0,
+                PART_CNT=1,
+                RTST_CNT=_UNKNOWN_COUNT,
+                ABRT_CNT=_UNKNOWN_COUNT,
+                GOOD_CNT=1 if outcome == "passed" else 0,
+                FUNC_CNT=_UNKNOWN_COUNT,
+            )
+        )
+        records.append(_record(MRR(), changed, FINISH_T=_dt_to_epoch(finished)))
+
+        if changed:
+            warn(_changed_warning(changed), stacklevel=2)
 
         run_id = self._short_run_id(s.run_id)
         out_file = self._output_dir / f"{run_id}.stdf"

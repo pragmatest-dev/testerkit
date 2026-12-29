@@ -114,7 +114,7 @@ Start a run and return at once with `{run_id, status}`.
 | <a id="operator_id"></a>`operator_id` | string |  |  | Who runs the test, such as a login name or badge number. |
 | <a id="testerkit_run-project"></a>`project` | string | required |  | Folder of the project, as `testerkit_project(action="init")` returned it. |
 | <a id="rehearse"></a>`rehearse` | boolean | `false` |  | `true` asks for all that the phase asks for, and saves the run as a rehearsal, which does not count. |
-| <a id="relayed"></a>`relayed` | list of string |  |  | Of the values you send, those that the user named or said yes to, by their name in this call: a key of `inputs` (such as "cable") or an argument (such as "uut_serial_number"). |
+| <a id="relayed"></a>`relayed` | list of string |  |  | Required when you send `inputs`, `uut_serial_number`, `uut_serial_numbers` or `uut_part_number`: the names of those that the user named or said yes to. |
 | <a id="testerkit_run-sequence"></a>`sequence` | string |  |  | Sequence that runs: its file name in `sequences/` without `.yaml`; left out, the project's `default_sequence`. |
 | <a id="site"></a>`site` | string |  |  | Only this site, by its number from 0 or its name. |
 | <a id="testerkit_run-station_definition"></a>`station_definition` | string |  |  | Station that the run uses: its file name in `stations/` without `.yaml`. |

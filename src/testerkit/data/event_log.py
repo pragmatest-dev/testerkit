@@ -12,11 +12,9 @@ Storage: ``results/events/{date}/{session_id}-{pid}[_{segment}].arrow``
 from __future__ import annotations
 
 import itertools
-import json
 import os
 import re
 import threading
-import warnings
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +24,7 @@ from uuid import UUID, uuid4
 import psutil
 import pyarrow as pa
 
+from testerkit.config_errors import warn
 from testerkit.data._daemon_lifecycle import _pid_alive
 from testerkit.data._event_filters import event_matches_role
 from testerkit.data._event_json import read_event_json, write_event_json
@@ -212,7 +211,7 @@ class _EventIPCWriter(BufferedIPCWriter):
             try:
                 self._on_flush_cb(batch)
             except Exception as exc:
-                warnings.warn(f"on_flush callback failed: {exc}", stacklevel=2)
+                warn(f"on_flush callback failed: {exc}", stacklevel=2)
         # Rotate when the current segment hits the row limit.
         self._segment_rows += batch.num_rows
         if self._max_rows_per_segment > 0 and self._segment_rows >= self._max_rows_per_segment:
@@ -257,7 +256,7 @@ class EventSubscriber:
         if hasattr(cls, "format_name") and cls.format_name:
             existing = EventSubscriber._registry.get(cls.format_name)
             if existing is not None and existing is not cls:
-                warnings.warn(
+                warn(
                     f"EventSubscriber.format_name={cls.format_name!r} is "
                     f"already registered to {existing.__module__}."
                     f"{existing.__qualname__}; overriding with "
@@ -384,7 +383,7 @@ class EventLog:
                 sub.on_event(event)
             except Exception as exc:
                 self._failed.add(sub)
-                warnings.warn(
+                warn(
                     f"EventSubscriber '{sub.format_name}' failed on {type(event).__name__}: {exc}",
                     stacklevel=2,
                 )
@@ -394,7 +393,7 @@ class EventLog:
             try:
                 self._on_emit(event)
             except Exception as exc:
-                warnings.warn(f"on_emit callback failed: {exc}", stacklevel=2)
+                warn(f"on_emit callback failed: {exc}", stacklevel=2)
 
         return batch
 
@@ -428,7 +427,7 @@ class EventLog:
             List of event dicts, oldest first.
 
         Raises:
-            ConfigError: *event_type* is an old name.
+            ConfigError: *event_type* is an old name, or no event type.
         """
         check_event_type(event_type)
         events: list[dict] = []
@@ -454,7 +453,7 @@ class EventLog:
                     continue
                 try:
                     evt = read_event_json(json_col[j].as_py())
-                except (json.JSONDecodeError, TypeError):
+                except (ValueError, TypeError):
                     continue
                 if role and not event_matches_role(evt, role):
                     continue
@@ -469,7 +468,7 @@ class EventLog:
                 continue
             try:
                 evt = read_event_json(json_str)
-            except (json.JSONDecodeError, TypeError):
+            except (ValueError, TypeError):
                 continue
             if role and not event_matches_role(evt, role):
                 continue
@@ -483,7 +482,7 @@ class EventLog:
             try:
                 sub.close()
             except Exception as exc:
-                warnings.warn(
+                warn(
                     f"EventSubscriber '{sub.format_name}' close failed: {exc}",
                     stacklevel=2,
                 )

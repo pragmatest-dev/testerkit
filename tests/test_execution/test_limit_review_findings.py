@@ -30,13 +30,6 @@ def _judge(entry: dict[str, Any], **params: Any) -> Limit:
     return limit
 
 
-@pytest.mark.parametrize("comparator", ["GELE", "GELT", "GTLE", "GTLT"])
-def test_a_nominal_only_band_under_a_range_comparator_never_passes_all(comparator: str) -> None:
-    entry = {"low": 1, "high": 5, "comparator": comparator}
-    limit = _judge(entry | {"bands": [{"when": {"t": 85}, "nominal": 3}]})
-    assert 99.0 not in limit
-
-
 @pytest.mark.parametrize("comparator", ["GELE", "GELT"])
 def test_a_nominal_only_band_with_nothing_above_is_refused(comparator: str) -> None:
     with pytest.raises(ValueError, match="nominal"):
@@ -45,15 +38,10 @@ def test_a_nominal_only_band_with_nothing_above_is_refused(comparator: str) -> N
         )
 
 
-def test_le_beside_bands_keeps_its_end_in_a_nominal_band() -> None:
-    entry = {"high": 5, "comparator": "LE", "bands": [{"when": {"t": 85}, "nominal": 3}]}
-    assert 99.0 not in _judge(entry)
-
-
 def test_a_band_end_the_comparator_does_not_read_is_a_load_error() -> None:
     with pytest.raises(ValueError, match="uses only 'high'"):
         MeasurementLimitConfig.model_validate(
-            {"high": 5, "comparator": "LE", "bands": [{"when": {"t": 85}, "low": 1}]}
+            {"bands": [{"when": {"t": 85}, "comparator": "LE", "low": 1}]}
         )
 
 

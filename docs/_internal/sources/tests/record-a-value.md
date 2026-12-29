@@ -1,5 +1,5 @@
 # tests/record-a-value
-Checked: 9edc7f8b
+Checked: 9ca1bf40
 Code:
 - examples/02-verify/conftest.py
 - src/testerkit/execution/harness.py

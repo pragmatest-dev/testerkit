@@ -6,7 +6,7 @@ The Files screen lists the files that tests saved, such as pictures, logs and in
 
 ## Contents
 
-Each row has the **Filename**, **Type**, **Size** and time **Created**, newest first. `run_config.json` is written by TesterKit: it is the [configuration the run used](../data/run-configuration.md).
+Each row has the **Filename**, **Type**, **Size** and time **Created**, newest first. `run_config.json` and `packages.json` are written by TesterKit: they are the [configuration the run used](../data/run-configuration.md) and the [packages it used](../data/trace-a-unit.md#environment).
 
 **Live** says **● live** for a file that is still being written, if it was started while the screen was open, and **○ done** for a saved file.
 

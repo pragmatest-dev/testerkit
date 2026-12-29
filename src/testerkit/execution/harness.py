@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 import time
-import warnings
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
@@ -18,7 +17,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, warn
 from testerkit.data.channels.models import waveform_channel_fields
 from testerkit.data.events import Observation, VectorEnded, VectorStarted
 from testerkit.data.models import (
@@ -482,7 +481,7 @@ class Context:
                 # raising so a working pattern still works; lets
                 # operators discover the issue without breaking flows.
                 if getattr(value, "_closed", False):
-                    warnings.warn(
+                    warn(
                         f"observe({full_key!r}, sink): sink is already "
                         f"closed. The URI ({value.uri!r}) is still valid, "
                         "but latching a closed sink usually means observe() "

@@ -10,13 +10,12 @@ and session plumbing so observers just call ``emit.read("voltage", 3.3)``.
 
 from __future__ import annotations
 
-import logging
 import re
 import reprlib
-import warnings
 from typing import Any, TypedDict
 from uuid import UUID
 
+from testerkit.config_errors import show_warning
 from testerkit.data.channels.models import StreamKey, stream_key, waveform_channel_fields
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import ChannelStarted, InstrumentConfigure, InstrumentSet
@@ -24,8 +23,6 @@ from testerkit.data.files import get_filestore
 from testerkit.data.models import Waveform
 from testerkit.data.ref import classify_value, make_channel_uri, parse_channel_uri
 from testerkit.execution._state import get_active_connection, get_current_context
-
-logger = logging.getLogger(__name__)
 
 
 class _Wiring(TypedDict):
@@ -96,10 +93,7 @@ class InstrumentEventBuilder:
             f"Channel '{channel_id}': value {reprlib.repr(value)} was not stored "
             f"({type(exc).__name__}: {exc}). Further failures of this kind are not reported."
         )
-        try:
-            warnings.warn(message, stacklevel=3)
-        except Warning:  # warnings turned into errors
-            logger.warning(message)
+        show_warning(message, stacklevel=3)
 
     def _store_value(self, channel_id: str, value: Any, source: str) -> Any:
         """Route a value to the right store; return URI or the raw value.

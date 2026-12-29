@@ -71,8 +71,9 @@ def test_rail_readout(observe):
 
 Scaffold a starting file with `testerkit new-test <name>` (writes
 `tests/test_<name>.py` with a `context, <roles>, verify` signature), or just write
-it directly. `verify` with no resolvable limit raises — always supply one (inline,
-or from a part spec below).
+it directly. `verify` with no limit judges nothing: the reading is saved as `done`, with a
+warning, and in a phase that requires limits the step is an error. Always supply one
+(inline, or from a part spec below).
 
 ## 3. Where does the limit live? (right-size the config)
 
@@ -109,12 +110,17 @@ step fails (a missed limit or a failed `assert`), `on_error: stop` (the default)
 the step errors (any other exception, an empty reading, a timeout), so a crashing step stops a
 sequence unless it says `on_error: continue`; `{output: prompt_step}` in `params:` hands an operator's answer to a test.
 A prompt waits until answered; `timeout_seconds` inside `prompt:` caps the wait only when you set it.
-`timeout_seconds: N` on a `test:` or `action:` step (or at the top of a sequence or profile) ends
+`timeout_seconds` limits what it is written on. At the top of a sequence it is the time for the
+whole sequence, setup and all sweeps and retries included (never cleanup); on a call step, for one
+pass of the called sequence (before the callee's own top value); at the top of a profile it replaces
+the run sequence's. It is no default for the steps. When it runs out the running step is ERRORED
+naming the sequence, the rest never runs, and the call step (or the run) is ERRORED.
+`timeout_seconds: N` on a `test:` or `action:` step ends
 a step whose body runs longer than N seconds (not its fixtures, instrument wait or prompts): the
 step is ERRORED, with a message naming the step and the limit, and `on_error` decides. The test is
 interrupted once: its `finally:` blocks run to their end with no second limit, so cleanup that must
-have a limit belongs in a `cleanup:` step with its own `timeout_seconds`. A call step
-and a prompt step refuse it, and `marks: [{timeout: N}]` is refused.
+have a limit belongs in a `cleanup:` step with its own `timeout_seconds`. A prompt step
+refuses it on the step (it has one inside `prompt:`), and `marks: [{timeout: N}]` is refused.
 `pytest --sequence <id> --use-auto-answers` runs prompt steps without an operator, using
 each prompt's `auto_answer:`, in `development` only. Pages: `sequences/control-the-flow`,
 `sequences/called-sequences`, `tests/automatic-answers`.
@@ -157,6 +163,11 @@ limits:
 - `guardband_abs: N` in place of `guardband_pct` is a margin in the limit's unit, off each
   end (a known measurement uncertainty); one limit takes only one of the two.
 - reference the characteristic with no band → inherits the spec band 1:1.
+- under `bands:`, every band is a complete limit. Of the fields beside `bands` only `unit`
+  holds for a band too; they apply as a limit of their own when no band fits,
+  and have to be able to judge (or be `unit` alone).
+  `{unit: V, low: 3.2, high: 3.4, bands: [{when: {temperature: 85}, high: 3.5}]}` has no
+  `low` at 85.
 - in a sequence, `low`, `high`, `nominal` and `characteristic:` can be
   `{param: name}`, reading a param declared under the sequence's `params:`
   (`v_rail: {low: {param: vmin}, high: {param: vmax}, unit: V}`).

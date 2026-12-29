@@ -2,7 +2,8 @@
 
 A runner adapter (the pytest plugin) decides *which* config a run used; this module turns
 each piece into a :class:`ConfigSection` (its source kind from git, its content hash) and
-writes the finished :class:`RunConfigManifest` through the file store.
+writes the finished :class:`RunConfigManifest` through the file store. The list of the
+run's installed packages is written the same way.
 """
 
 from __future__ import annotations
@@ -15,7 +16,8 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from testerkit.data.data_dir import resolve_data_dir
-from testerkit.data.files import get_filestore
+from testerkit.data.files import write_run_file
+from testerkit.environment import PackageList, installed_packages
 from testerkit.execution._git import file_source_kinds
 from testerkit.execution.redaction import redact_section, redact_value
 from testerkit.models.run_config import (
@@ -30,6 +32,9 @@ from testerkit.models.run_config import (
 
 # The file-store name the manifest is written under (``run_config.json``).
 MANIFEST_NAME = "run_config"
+
+# The file-store name, and ``kind`` attribute, of the package list (``packages.json``).
+PACKAGES_NAME = "packages"
 
 
 # The only environment variables a manifest records: the ones TesterKit reads to choose
@@ -102,6 +107,7 @@ def build_section(
     content: BaseModel,
     files: Sequence[Path],
     project_dir: Path,
+    data_dir: Path | None = None,
 ) -> ConfigSection:
     """A section from its loaded model and the definition files it was built from.
 
@@ -117,23 +123,44 @@ def build_section(
         name=name,
         source=combined_source([kinds[f] for f in files]),
         path=path,
-        content_hash=store_section(content),
+        content_hash=store_section(content, data_dir),
     )
 
 
-def inline_section(kind: SectionKind, name: str, content: BaseModel) -> ConfigSection:
+def inline_section(
+    kind: SectionKind, name: str, content: BaseModel, data_dir: Path | None = None
+) -> ConfigSection:
     """A section the launch carried inline (E1): no definition file, source ``inline``."""
     return ConfigSection(
-        kind=kind, name=name, source="inline", path=None, content_hash=store_section(content)
+        kind=kind,
+        name=name,
+        source="inline",
+        path=None,
+        content_hash=store_section(content, data_dir),
     )
 
 
-def write_run_config(manifest: RunConfigManifest, *, run_id: UUID, session_id: UUID) -> str:
+def write_run_config(
+    manifest: RunConfigManifest, *, run_id: UUID, session_id: UUID, data_dir: Path | None = None
+) -> str:
     """Write the manifest as a run file (``run_config.json``) beside the run; return its URI."""
-    return get_filestore().write(
+    return write_run_file(
         MANIFEST_NAME,
         manifest,
-        session_id=str(session_id),
         run_id=run_id,
+        session_id=session_id,
+        data_dir=data_dir,
         attributes={"kind": "run_config", "config_hash": manifest.config_hash()},
+    )
+
+
+def write_package_list(*, run_id: UUID, session_id: UUID, data_dir: Path | None = None) -> str:
+    """Write the installed packages as a run file (``packages.json``); return its URI."""
+    return write_run_file(
+        PACKAGES_NAME,
+        PackageList(packages=installed_packages()),
+        run_id=run_id,
+        session_id=session_id,
+        data_dir=data_dir,
+        attributes={"kind": PACKAGES_NAME},
     )

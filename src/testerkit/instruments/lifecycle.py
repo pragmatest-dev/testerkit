@@ -10,7 +10,6 @@ from __future__ import annotations
 import importlib
 import logging
 import sys
-import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
@@ -18,7 +17,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from testerkit.config_errors import ConfigError, ConfigWarning
+from testerkit.config_errors import ConfigError, ConfigWarning, show_warning, warn
 from testerkit.data.event_log import EventLog
 from testerkit.instruments.observer import DriverObserver
 from testerkit.models.instrument import InstrumentInfo, InstrumentRecord
@@ -142,12 +141,12 @@ def check_calibration(role: str, record: InstrumentRecord) -> None:
     ``enforce_calibration``)."""
     problems = calibration_problems(record)
     if problems:
-        warnings.warn(f"{role}: {'; '.join(problems)}", ConfigWarning, stacklevel=3)
+        warn(f"{role}: {'; '.join(problems)}", ConfigWarning, stacklevel=3)
         return
     calibration = record.calibration
     days_until = calibration.days_until_due()
     if days_until is not None and days_until < _CALIBRATION_WARNING_DAYS:
-        warnings.warn(
+        warn(
             f"{role}: calibration due soon ({calibration.due_date}, {days_until} days remaining)",
             UserWarning,
             stacklevel=3,
@@ -381,7 +380,7 @@ def check_identity(
         if declared and not checked
     ]
     if unverified:
-        warnings.warn(
+        warn(
             f"{role}: could not query instrument identity, so the declared "
             f"{' / '.join(unverified)} was not verified"
             + (f" (it may have answered {', '.join(unclear)})" if unclear else ""),
@@ -421,10 +420,7 @@ def warn_cleanup_failed(subject: str, exc: Exception) -> None:
     """Say that *subject* could not be disconnected. Never raises, also where warnings are
     errors: the caller goes on to disconnect the rest."""
     message = f"Failed to cleanup {subject}: {type(exc).__name__}: {exc}"
-    try:
-        warnings.warn(message, stacklevel=3)
-    except Warning:
-        logger.warning(message)
+    show_warning(message, stacklevel=3)
 
 
 def disconnect(inst: Any, role: str, resource_name: str = "") -> None:

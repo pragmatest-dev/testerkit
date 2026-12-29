@@ -51,6 +51,7 @@ import pyarrow.parquet as pq
 
 from testerkit.data._duckdb_daemon import _ensure_schema as _ensure_events_schema
 from testerkit.data._duckdb_daemon import _ingest_one_file as _ingest_events_file
+from testerkit.data._event_json import read_event_json
 from testerkit.data._runs_duckdb_daemon import _ensure_schema as _ensure_runs_schema
 from testerkit.data._runs_duckdb_daemon import _ingest_one_file as _ingest_runs_file
 from testerkit.data.channels.index import ChannelIndex
@@ -157,6 +158,10 @@ def test_runs_golden_is_a_real_run() -> None:
     assert all(r["step_target"] for r in steps if r["step_type"] == "test")
 
 
+# Saved empty by earlier releases and never filled; removed since (Y325).
+_REMOVED_FIELDS = {"row_counts", "site_names"}
+
+
 def _event_models() -> dict[str, type]:
     return {cls.model_fields["event_type"].default: cls for cls in ALL_EVENTS}
 
@@ -183,7 +188,7 @@ def test_events_golden_payload_keys_exist_on_the_live_event_models() -> None:
         seen.add(event_type)
         assert event_type in models, f"golden event type {event_type!r} is not in the catalog"
         payload = json.loads(row["json"])
-        extra = set(payload) - set(models[event_type].model_fields)
+        extra = set(payload) - set(models[event_type].model_fields) - _REMOVED_FIELDS
         assert not extra, f"{event_type}: payload keys {sorted(extra)} are not event fields"
         models[event_type].model_validate(payload)
     # A real run: the events this epoch renamed are present.
@@ -294,3 +299,25 @@ def test_files_golden_0_1_is_refused(tmp_path: Path) -> None:
         assert _scalar(conn, "SELECT count(*) FROM file_catalog") == 0
     finally:
         conn.close()
+
+
+def test_event_file_with_retired_events_and_fields_opens(tmp_path: Path) -> None:
+    """A 0.7.x file with ``sync.arrived`` and a removed field is read, not refused (Y325)."""
+    golden = ipc.open_stream(pa.OSFile(str(GOLDEN / "events.arrow"), "rb")).read_all()
+    row = golden.slice(0, 1).to_pylist()[0]
+    payload = json.loads(row["json"])
+    payload.update(event_type="sync.arrived", site_index=0, name="soak", site_names=[])
+    row.update(id="retired-1", event_type="sync.arrived", json=json.dumps(payload))
+    path = tmp_path / "events.arrow"
+    table = pa.Table.from_pylist([row], schema=golden.schema)
+    with pa.OSFile(str(path), "wb") as sink, ipc.new_stream(sink, table.schema) as writer:
+        writer.write_table(table)
+    conn = duckdb.connect()
+    try:
+        _ensure_events_schema(conn)
+        _ingest_events_file(conn, path, os.stat(path))
+        stored = conn.execute("SELECT event_type, json FROM events").fetchall()
+    finally:
+        conn.close()
+    assert [kind for kind, _ in stored] == ["sync.arrived"]
+    assert read_event_json(stored[0][1])["name"] == "soak"
