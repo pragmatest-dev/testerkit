@@ -46,7 +46,7 @@ Exports:
 | address and driver of the instruments | no | no | no | yes | no | no |
 
 - **CSV:** columns that begin with `input_` are conditions and those with `output_` are [outputs](../tests/inputs-and-outputs.md). `run_input_` and `run_output_` are values of the sequence.
-- **Rehearsals:** an exported file holds them under their phase. A program that reads it has to check [`run_rehearsal`](../profiles/rehearsals.md#saved-phase).
+- **Rehearsals:** CSV, JSON, HDF5 and TDMS hold them under their phase, marked in [`run_rehearsal`](../profiles/rehearsals.md#saved-phase), which a program that reads them has to check. In STDF, `MODE_COD` is `D` for a rehearsal, as for `development`. An MDF4 file has neither the phase nor a mark.
 - **STDF:** see [STDF](#stdf).
 - **TDMS:** conditions are channels that begin with `in_`, and outputs begin with `out_`. Such a channel holds numbers, or text when a value can't be read as a number, so a text such as `007` becomes the number 7; a list or a group of values is written as JSON.
 - **Large whole numbers:** a condition or output that is a whole number outside the signed 64-bit range is text with its digits in `json`, `hdf5` and `tdms`, so the whole TDMS channel is text. `csv` has the digits as they are.
@@ -57,6 +57,8 @@ A run without a station has an empty station name. An export that fails writes n
 ### STDF
 
 STDF version 4 is a format of semiconductor test. `PTR`, `PRR`, `TEST_FLG` and the other names in capitals are names from its standard. A file holds one part and one `PTR` record for each reading.
+
+Before the last record, `MRR`, one `PCR` record counts the parts of all test sites (`HEAD_NUM` 255): `PART_CNT` is 1, and `GOOD_CNT` is 1 if the run passed, else 0. TesterKit doesn't count retests, aborts or functional parts, so `RTST_CNT`, `ABRT_CNT` and `FUNC_CNT` hold the standard's value for "missing", 4294967295.
 
 The result of a reading is in the flag byte `TEST_FLG`, where 0x80 is the highest bit:
 
@@ -89,7 +91,7 @@ STDF holds values and limits as 32-bit numbers. One too large for that stops the
 | Field | What it holds |
 |---|---|
 | `TEST_NUM` | the [test number](#test-number) |
-| `TEST_TXT` | the path of the step, the name of the reading and the values that count in the [test number](#test-number) from the sweep and from a pytest fixture's `params` or `pytest_generate_tests`, such as `rail/v_rail vin=5`. The pin is not in it. A character outside ASCII becomes a space, and text after 255 characters is cut off |
+| `TEST_TXT` | the path of the step, the name of the reading and the values that count in the [test number](#test-number) from the sweep and from a pytest fixture's `params` or `pytest_generate_tests`, such as `rail/v_rail vin=5`. The pin is not in it. See [characters](#characters) |
 | `SETUP_T`, `START_T` | the start of the run, in seconds since 1970 in UTC |
 | `FINISH_T` | the end of the run, in the same way; 0 for a run that never ended |
 | `JOB_REV` | the git commit of the project, with `-dirty` at the end when files had changes that were not committed; empty without git |
@@ -104,19 +106,37 @@ Programs that analyze STDF files match a test across units by its number. Tester
 - the pin of the unit, when the reading has one
 - the names and values of the [sweep](../tests/sweeps.md), as written: those of `testerkit_sweeps`, `parametrize` and a sequence's `sweeps:`, also the sweeps around a step, such as a class's. The values of a pytest fixture's `params`, such as the 5 and 12 of `@pytest.fixture(params=[5, 12])` above a function `vin` that a test takes as an argument, count in the same way, and so do the values that `pytest_generate_tests` gives
 
-A value of a pytest fixture's `params` or of `pytest_generate_tests` counts when it is a number, text, true or false. Any other value, such as `None`, a list, a dictionary or a driver, doesn't count: readings that differ only in it share one number, and the export warns. A name that starts with `_` doesn't count, and there is no warning for it. When a test's own sweep has the name of a parametrized fixture, only the sweep's value counts, except for a reading that a test takes before or after its own `vectors` loop, which counts the fixture's value. The `params:` of a sequence step don't count. A run saved by an earlier version doesn't hold the values of a pytest fixture's `params` or of `pytest_generate_tests`, so they don't count in its export.
+Which values count:
+
+- **A sweep value** counts when it is a number (a numpy number too), text, true, false or `None`, or a list, tuple or dictionary of these, whose keys are numbers or text.
+- **A value of a pytest fixture's `params`** or of `pytest_generate_tests` counts when it is a number, text, true or false.
+
+Any other value doesn't count, such as a driver or another object, a date, a file path, a plain `Enum`, bytes, a set, or a list that holds one of them. Readings that differ only in it share one number, and the export warns. The other values of the same sweep count. A name of a pytest fixture's `params` or of `pytest_generate_tests` that starts with `_` doesn't count, and there is no warning for it. When a test's own sweep has the name of a parametrized fixture, only the sweep's value counts, except for a reading that a test takes before or after its own `vectors` loop, which counts the fixture's value. The `params:` of a sequence step don't count. A run saved by an earlier version doesn't hold the values of a pytest fixture's `params` or of `pytest_generate_tests`, so they don't count in its export. Its sweep values all count, an object as the text that Python printed for it.
 
 Other inputs don't count, also not the vectors of a [test harness](../integrations/test-harness.md) that a test runs itself. Readings that differ only in these share one number. The export doesn't warn about that.
 
 A reading that the test itself takes has the same number in every file, as long as these four stay the same. One case breaks this: a test that sets a value with `context.configure` under the name of a sweep around it, and then runs its own `vectors` loop, can give the loop's readings the number of the value that it set. A reading taken in a pytest fixture, before or after the test, is saved in a step of its own and has no stable number yet.
 
-Make sweep values numbers, text, true or false, or lists of them. Another object counts as the text that Python prints for it, which can change from run to run, and the number with it.
+A list or dictionary that a test changes while it runs can give another number, because the reading holds the changed value.
 
 Attempt, test site, instrument, channel, position, test file, unit, limits, code, date, run and station don't count. **Renaming a step, a reading or a swept input gives a new number,** and so does another value of the sweep or another pin. The numbers have no order.
 
 The formula is meant to stay the same in later versions, and a change would be in the [upgrade guide](../deployment/upgrades.md). It is the first 32 bits, big-endian and unsigned, of the SHA-256 of the [canonical JSON](https://www.rfc-editor.org/rfc/rfc8785) of `[step path, reading, pin, {name: value}]`, the names and values those of the sweep, of a pytest fixture's `params` and of `pytest_generate_tests`, with `null` for no pin. For example, `["rail","v_rail",null,{"vin":5}]` gives 3477078289.
 
-When two different readings get the same number, the export warns and names both. It writes the file and moves no number. A value of the sweep, of a pytest fixture's `params` or of `pytest_generate_tests` that is NaN or infinite has no canonical JSON, so the export stops with an error: export the run as CSV. A reading that a test takes before or after its own loop over a sweep has no value of that sweep: its number doesn't count it. When a run holds no value of any other swept input for a reading, as for a reading in a harness's vector inside a swept test, the export warns and the number doesn't count that input.
+When two different readings get the same number, the export warns and names both. Numbers that are equal count as one value, such as `1` and `1.0`, or `0.0` and `-0.0`: their readings get one number, with this warning. It writes the file and moves no number. A value of the sweep, of a pytest fixture's `params` or of `pytest_generate_tests` that is NaN or infinite has no canonical JSON, so the export stops with an error: export the run as CSV. A reading that a test takes before or after its own loop over a sweep has no value of that sweep: its number doesn't count it. When a run holds no value of any other swept input for a reading, as for a reading in a harness's vector inside a swept test, the export warns and the number doesn't count that input.
+
+#### Characters
+
+STDF text is ASCII. In every text of the file, such as the serial number, the lot number or `TEST_TXT`, a character outside ASCII is written as its code: `SN-µ1` becomes `SN-<U+00B5>1`. A `<` that begins `<U+` in your own text is written as `<U+003C>`, so a text of your own is never read as a code. In the unit of a reading, the usual ASCII spelling is used instead:
+
+| In the unit | Written as | Such as |
+|---|---|---|
+| `µ` (micro sign or Greek mu) | `u` | `µV` as `uV` |
+| `Ω` (ohm sign or Greek omega) | `ohm` | `kΩ` as `kohm` |
+| `°` | `deg` | `°C` as `degC`, `°F` as `degF` |
+| `℃`, `℉` | `degC`, `degF` | |
+
+A text holds at most 255 characters. A longer one is cut off, never inside a code, so two texts that differ only after that become one. When a text is written differently or cut, the export warns once. It names the serial number, the lot number, the part number and at most ten other texts, and counts the rest. The [test number](#test-number) is calculated from the text as it was. Spaces, tabs and line ends at the start and end of a text are written as codes too: `A1 ` becomes `A1<U+0020>`. Around the unit of a reading they are removed instead. Control characters inside a text are written as they are.
 
 ### Report fields
 
@@ -129,9 +149,11 @@ A report template gets the run as `data`:
 | `part_definition`, `part_name`, `part_revision` | the part |
 | `station_definition`, `station_location`, `fixture_definition` | the station and the test fixture |
 | `operator_id`, `project_name`, `test_phase` | who, where and in which phase |
+| `run_rehearsal` | `true` for a [rehearsal](../profiles/rehearsals.md), else `false` |
 | `git_commit`, `git_branch`, `git_remote` | the version of the project |
 | `measurements` | a list of the measurements |
 | `instruments` | a list of the instruments, with the fields in [Run file](run-file.md#nested-values) |
+| `warnings` | a list of TesterKit's [warnings](../data/events.md#warnings) during the run: `message`, `step_path`, `step_index` |
 | `step_notes` | a list of every step, and after a step its vectors that never ran, each with its values in the message: `step_name`, `outcome`, `message`, `observed`. The name of a step has its section and its retry behind it, such as `power_on [setup]` or `test_x, retry 1`; the outcome is `never_ran` or `running` for a step without one |
 | `total_measurements`, `passed_measurements`, `failed_measurements`, `skipped_measurements`, `error_measurements`, `pass_rate` | the summary |
 

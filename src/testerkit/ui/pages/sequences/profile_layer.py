@@ -217,11 +217,11 @@ def is_same(
     if name:
         found = as_map(held.get(field))
         return name in found and alike(found[name], stated)
-    if step and field in _CASCADE:
+    if step and field in DEFAULTS:
         # the step's own setting, else the profile's for the whole run, else the sequence's
         above = written.get(field, content.get(field, DEFAULTS.get(field)))
         return stated == held.get(field, above)
-    if field in _CASCADE:
+    if not step and field in _CASCADE:
         return stated == content.get(field, DEFAULTS.get(field))
     if field == "skip":
         found = below.step(step)

@@ -52,6 +52,8 @@ DEFAULT_DAEMON_TIMEOUT_S = 30.0
 
 # The events daemon's ``do_action`` that reads named event files into its index.
 INGEST_FILES_ACTION = "ingest_event_files"
+# The events daemon's ``do_action`` that says whether the event files on disk are all read.
+CAUGHT_UP_ACTION = "event_files_read"
 
 
 def call_options(timeout_s: float = DEFAULT_DAEMON_TIMEOUT_S) -> flight.FlightCallOptions:
@@ -193,6 +195,28 @@ class FlightQueryClient:
             on_empty=lambda: pa.table({}),
             label=self._label,
         )
+
+    def action(self, name: str, body: bytes = b"") -> bytes:
+        """The daemon's first reply to a ``do_action``, reconnecting as queries do."""
+
+        def _do_action() -> bytes:
+            client = _get_pooled_client(self._location)
+            replies = list(
+                client.do_action(flight.Action(name, pa.py_buffer(body)), options=call_options())
+            )
+            return replies[0].body.to_pybytes()
+
+        def _drop() -> None:
+            _drop_pooled_client(self._location)
+
+        def _reacquire() -> None:
+            if self._reacquire is not None:
+                try:
+                    self._location = self._reacquire()
+                except (ValueError, OSError, RuntimeError):  # none is running now
+                    pass
+
+        return with_retry(_do_action, on_drop=_drop, on_reacquire=_reacquire, label=self._label)
 
     def reset(self) -> None:
         """Drop the pooled client for this location so the next query reconnects."""

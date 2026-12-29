@@ -616,9 +616,10 @@ def create_api_router() -> APIRouter:
         response_model=TryAddingAgainResult,
     )
     def try_adding_refused_runs_again_route():
-        """Re-read every refused run file once and report what happened to each run.
+        """Try every refused run once and report what happened to each.
 
-        Only re-reads the files; never deletes one.
+        Re-reads refused run files and never deletes one; a run that was not saved is
+        written again from its events.
         """
         return try_adding_refused_runs_again(data_dir=data_dir)
 
@@ -1854,10 +1855,10 @@ def create_app():
     # Import UI pages (registers routes)
     import testerkit.ui.app  # noqa: F401
 
-    # Add API routes
-    api_router = create_api_router()
-    app.include_router(api_router)
-    register_problem_handlers(app)
+    # Add the API routes, once: NiceGUI has one app for the whole process.
+    if not any(getattr(route, "path", None) == "/api/runs" for route in app.routes):
+        app.include_router(create_api_router())
+        register_problem_handlers(app)
 
     # Eagerly acquire the data daemons and bridge live channel data —
     # same call ``testerkit.ui._asgi`` makes for the ``--reload`` path, so

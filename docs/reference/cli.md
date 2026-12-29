@@ -441,7 +441,7 @@ See [Runs](../runs/runs.md).
 | `--data-dir` | `text` | Results directory |
 | `--limit` | `integer` | Number of runs to show  *(default: `20`)* |
 | `--since` | `text` | Show runs started at or after this time. |
-| `--until` | `text` | Show runs started at or before this time. |
+| `--until` | `text` | Show runs started at or before this time; a date alone includes that day. |
 | `--utc` | `flag` | Display timestamps in UTC (trailing Z) and interpret bare --since/--until values as UTC. |
 | `--uut-serial-number` | `text` | Only runs of this unit |
 | `--uut-part-number` | `text` | Only runs of this part number |
@@ -450,12 +450,12 @@ See [Runs](../runs/runs.md).
 | `--station-hostname` | `text` | Only runs on this computer |
 | `--test-phase` | `text` | Only runs of this phase |
 | `--outcome` | `{passed, failed, skipped, errored, terminated, aborted, done}` | Only runs that ended so |
-| `--refused` | `flag` | List the runs the index could not show (older or newer format, damaged, not added) with the reason each was refused. |
+| `--refused` | `flag` | List the runs the index could not show (older or newer format, damaged, not added, not saved) with the reason for each. |
 | `--json` | `flag` | Output as JSON |
 
 #### `testerkit runs add-again`
 
-Try the refused runs again: one attempt at each refused run file, then a line per run.
+Try the refused runs again: one attempt at each refused run, then a line per run.
 
 | Argument / option | Type | Description |
 |---|---|---|

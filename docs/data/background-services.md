@@ -34,6 +34,8 @@ files      1635401  yes    0     grpc://127.0.0.1:41517
 
 A service starts when a program first needs it: `pytest`, a `testerkit` command or a script. `testerkit serve` starts all of them and keeps them running while it runs.
 
+The runs service never starts the events service, and `testerkit runs` starts only the runs service. A run that has events and no file yet, for example after the computer was switched off, is saved once `pytest`, `testerkit events` or `testerkit serve` has started the events service. Until then it can be missing from the list with no notice.
+
 A service ends by itself about five minutes after the last program that used it has ended. After an [upgrade](../deployment/upgrades.md), the first command of the new version replaces a service of the old one.
 
 To end all of them at once:

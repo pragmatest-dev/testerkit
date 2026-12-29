@@ -10,6 +10,8 @@ data/files/
 │   └── <session>/
 │       ├── vendor_capture.bin
 │       ├── vendor_capture.bin.meta.json
+│       ├── packages.json
+│       ├── packages.json.meta.json
 │       ├── run_config.json
 │       └── run_config.json.meta.json
 └── _sections/
@@ -19,6 +21,7 @@ data/files/
 - The date is the day the file was saved, in UTC.
 - `<session>` is the full ID of the [session](../data/sessions.md).
 - `run_config.json` is the [run configuration](run-config-file.md).
+- `packages.json` lists the packages installed when the run started, as `packages`: a list of `name` and `version`.
 - `_sections` holds copies of the files that the run configurations name.
 
 A second file of the same name in a session gets a number: `shot.bin`, `shot_2.bin`. In a [link](../data/files.md#links-from-readings), `file://` stands for `data/files/`.

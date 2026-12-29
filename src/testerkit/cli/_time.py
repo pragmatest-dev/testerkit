@@ -24,7 +24,7 @@ use a single unit or an absolute timestamp instead.
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 _DURATION_RE = re.compile(r"^(\d+)([dhms])$")
 
@@ -133,6 +133,20 @@ def resolve_since_until(s: str, *, utc: bool) -> str:
         dt = dt.astimezone()  # naive → local-aware
         dt = dt.astimezone(UTC)  # local-aware → UTC
     return dt.isoformat()
+
+
+def resolve_until(s: str, *, utc: bool) -> str:
+    """:func:`resolve_since_until` for ``--until``: a date alone includes that day.
+
+    It is the last moment of the day, by the same clock as ``--since``.
+    """
+    until = resolve_since_until(s, utc=utc)
+    try:
+        next_day = date.fromisoformat(s.strip()) + timedelta(days=1)
+    except ValueError:
+        return until  # a time of day, or how long ago
+    midnight = datetime.fromisoformat(resolve_since_until(next_day.isoformat(), utc=utc))
+    return (midnight - timedelta(microseconds=1)).isoformat()
 
 
 def format_ts(dt: datetime | str | None, *, utc: bool) -> str:

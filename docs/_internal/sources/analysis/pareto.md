@@ -1,5 +1,5 @@
 # analysis/pareto
-Checked: f1fa48c8
+Checked: 9ca1bf40
 Code:
 - src/testerkit/analysis/runs_query.py
 - src/testerkit/analysis/steps_query.py

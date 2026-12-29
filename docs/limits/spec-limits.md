@@ -34,7 +34,7 @@ steps:
 - `characteristic` names the entry in the part.
 - `tolerance_pct` is the [tolerance](tolerances.md) around the part's value.
 
-You can write the link in a sequence, a [profile](../profiles/profiles.md) or the marker `testerkit_limits` on the test. **In a `verify` call, `characteristic` is only a label.** `limit={"characteristic": "rail_3v3"}` there has no ends, so [every number passes](limits.md#limit-forms).
+You can write the link in a sequence, a [profile](../profiles/profiles.md) or the marker `testerkit_limits` on the test. **In a `verify` call, `characteristic` is only a label.** `limit={"characteristic": "rail_3v3"}` there has nothing to compare with, which is [an error](limits.md#limit-forms).
 
 ## Computed limit
 
@@ -61,6 +61,8 @@ A [band](../parts/characteristics.md#bands) states `low` and `high`, or `nominal
 **With `characteristic` alone, a band with only `typical`, or with `nominal` and no `accuracy`, judges nothing.** The reading is treated as one with [no limit](limits.md#unjudged-readings).
 
 With `low`, `high` or `nominal`, the unit still comes from the part, unless the limit states one.
+
+A [band of a limit](bands.md) does not take the `characteristic` beside `bands`. Name it in each band that uses the part.
 
 A reading with the same name as a characteristic, such as `verify("rail_3v3", ...)`, gets the limit of the second row when no other place has a limit for it.
 

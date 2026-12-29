@@ -1,5 +1,5 @@
 # stations/write-a-definition
-Checked: daebbc7a
+Checked: 9ca1bf40
 Code:
 - src/testerkit/cli/catalog_cmd.py
 - src/testerkit/cli/validate.py

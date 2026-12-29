@@ -24,11 +24,12 @@ def _day(offset: int) -> str:
     return (datetime.now(UTC).date() + timedelta(days=offset)).isoformat()
 
 
-def _put(events_dir: Path, folder: str, name: str, event_id: str | None) -> None:
+def _put(events_dir: Path, folder: str, name: str, event_id: str | None, *, at: int = 0) -> None:
     (events_dir / folder).mkdir(parents=True, exist_ok=True)
     _events_ipc_file(
         events_dir / folder / name,
         [{"id": event_id, "session_id": "s", "event_type": "test.measurement"}],
+        at=at,
     )
 
 
@@ -108,7 +109,7 @@ def test_files_caught_up_together_are_fenced_as_if_read_one_by_one(tmp_path: Pat
         {"id": "end", "session_id": "s", "event_type": "session.ended"},
     ]
     _events_ipc_file(folder / "a.arrow", ending)
-    _put(tmp_path, _day(0), "b.arrow", "after-the-end")
+    _put(tmp_path, _day(0), "b.arrow", "after-the-end", at=1)
     _start(conn, tmp_path)
     assert _ids(conn) == {"m1", "end"}
 

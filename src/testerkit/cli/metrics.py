@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta
 
 import click
 
 from testerkit.cli._common import _get_data_dir
-from testerkit.cli._time import resolve_since_until
+from testerkit.cli._time import resolve_since_until, resolve_until
 from testerkit.cli.root import main
 from testerkit.data._json_numbers import spell_non_finite
 
@@ -84,26 +83,15 @@ def _resolve_time_filters(
 ) -> tuple[str | None, str | None]:
     """Convert ``--since`` / ``--until`` values for the query layer.
 
-    A UTC ISO time, as ``testerkit runs`` passes. An ``--until`` that is a date alone is the
-    last moment of that day, by the same clock as ``--since``.
+    UTC ISO times, as ``testerkit runs`` passes.
 
     Raises :class:`click.BadParameter` on parse failure.
     """
     try:
         since_utc = resolve_since_until(since, utc=utc_mode) if since else None
-        until_utc = resolve_since_until(until_date, utc=utc_mode) if until_date else None
+        until_utc = resolve_until(until_date, utc=utc_mode) if until_date else None
     except ValueError as exc:
         raise click.BadParameter(str(exc)) from None
-    if until_date:
-        try:
-            next_day = date.fromisoformat(until_date.strip()) + timedelta(days=1)
-        except ValueError:
-            pass  # a time of day, or how long ago
-        else:
-            midnight = datetime.fromisoformat(
-                resolve_since_until(next_day.isoformat(), utc=utc_mode)
-            )
-            until_utc = (midnight - timedelta(microseconds=1)).isoformat()
     return since_utc, until_utc
 
 

@@ -39,7 +39,7 @@ See [Profiles](../profiles/profiles.md).
 | <a id="stations"></a>`stations` | list of text |  |  | Stations that the profile may run on, by file name; a run on another one doesn't start. |
 | <a id="steps"></a>`steps` | map of name to [step overrides](#step-overrides) | `{}` |  | Settings that the profile changes, by the name of the step. |
 | <a id="test_phase"></a>`test_phase` | text |  |  | Phase that the run belongs to when no option names one, such as `production`. |
-| <a id="timeout_seconds"></a>`timeout_seconds` | number |  |  | Seconds that each step may take before it is stopped, where a step doesn't say otherwise. |
+| <a id="timeout_seconds"></a>`timeout_seconds` | number |  |  | Seconds that the whole sequence of the run may take, in place of the value at the top of the sequence. |
 | <a id="use_auto_answers"></a>`use_auto_answers` | true or false |  |  | `true` gives the auto answers, so nothing is asked. |
 
 ## Step overrides
@@ -68,5 +68,5 @@ Which keys a step takes depends on its kind.
 | <a id="step-overrides-roles"></a>`roles` | map of name to text | `{}` |  | Which instrument of the station the step uses for a role that the test names; `null` removes the one that the sequence sets. |
 | <a id="skip"></a>`skip` | true or false or text |  |  | `true` or a reason skips the step; `false` runs a step that the sequence skips. |
 | <a id="sweeps"></a>`sweeps` | list of [sweep entry](sequence-file.md#sweep-entries) | `[]` |  | Values that the step is repeated with; every combination is one vector. |
-| <a id="step-overrides-timeout_seconds"></a>`timeout_seconds` | number |  |  | Seconds that the step may take before it is stopped; waiting for an operator doesn't count. |
+| <a id="step-overrides-timeout_seconds"></a>`timeout_seconds` | number |  |  | Seconds that the step may take before it is stopped, or one run of the sequence that the step calls; waiting for an operator doesn't count. |
 <!-- GENERATED:profile-file:end -->

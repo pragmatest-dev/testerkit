@@ -29,10 +29,14 @@ _CATEGORIES: dict[str, tuple[str, str, str]] = {
     "route": ("bg-teal-500", "bg-teal-100 text-teal-800", "Route"),
     "instrument": ("bg-emerald-500", "bg-emerald-100 text-emerald-800", "Instrument"),
     "channel": ("bg-emerald-400", "bg-emerald-50 text-emerald-700", "Channel"),
-    "diagnostic": ("bg-slate-400", "bg-slate-100 text-slate-600", "Diagnostic"),
+    "warning": ("bg-amber-600", "bg-amber-200 text-amber-900", "Warning"),
     "file": ("bg-cyan-500", "bg-cyan-100 text-cyan-800", "File"),
     "prompt": ("bg-pink-500", "bg-pink-100 text-pink-800", "Prompt"),
 }
+
+
+# An event of a category without a chip of its own.
+_OTHER_CATEGORY = ("bg-slate-400", "bg-slate-100 text-slate-600", "Other")
 
 
 def _category_for(event_type: str) -> str:
@@ -108,6 +112,7 @@ _DETAIL_FORMATTERS: dict[str, Callable[[dict], str]] = {
     "channel.ended": lambda e: f"{e.get('channel_id', '')} ({e.get('reason', '')})",
     "file.started": _detail_stream_started,
     "file.ended": _detail_stream_ended,
+    "warning.raised": lambda e: e.get("message", ""),
 }
 
 
@@ -199,7 +204,7 @@ def create_event_timeline(
 
     def _render_event_row(evt: dict, cat: str):
         """Render a single event row in the rows container."""
-        dot_cls, badge_cls, _ = _CATEGORIES.get(cat, _CATEGORIES["diagnostic"])
+        dot_cls, badge_cls, _ = _CATEGORIES.get(cat, _OTHER_CATEGORY)
         et = evt.get("event_type", "unknown")
         site = scope.site_of(evt) if scope is not None else ""
         detail = _event_detail(evt)

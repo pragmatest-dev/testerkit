@@ -57,8 +57,7 @@ _EVENT_TYPE_OPTIONS: list[str] = [
     "prompt.opened",
     "prompt.answer_offered",
     "prompt.answered",
-    "diagnostic.warning",
-    "diagnostic.error",
+    "warning.raised",
 ]
 
 
@@ -80,11 +79,11 @@ async def events_page(
     create_layout("Events")
     chosen = [s for s in request.query_params.getlist("session_id") if s]
 
-    initial_event_type = event_type if event_type in _EVENT_TYPE_OPTIONS else "(any)"
-    try:
-        check_event_type(event_type)
-    except ConfigError as exc:
-        ui.notify(str(exc), type="warning")
+    # A type from the address stays chosen, listed or not.
+    type_options = list(_EVENT_TYPE_OPTIONS)
+    if event_type and event_type not in type_options:
+        type_options.append(event_type)
+    initial_event_type = event_type or "(any)"
 
     with page_layout():
         page_header("Event Log", icon="event_note")
@@ -117,6 +116,18 @@ async def events_page(
                     "limit": current_limit if current_limit != 100 else "",
                 },
             )
+            try:
+                check_event_type(filters.event_type())
+            except ConfigError as exc:
+                count_label.text = ""
+                table_slot.clear()
+                render_no_data_card(
+                    table_slot,
+                    title=exc.problem[:1].upper() + exc.problem[1:],
+                    reason=exc.fix or "",
+                    icon="error_outline",
+                )
+                return
             events = _events_of(
                 sessions,
                 event_type=filters.event_type() or None,
@@ -143,7 +154,7 @@ async def events_page(
                     classes="w-64 sm:w-80",
                 )
                 filters.event_type_select = ui.select(
-                    _EVENT_TYPE_OPTIONS,
+                    type_options,
                     value=initial_event_type,
                     label="Event type",
                     on_change=lambda _: refresh(),
@@ -278,6 +289,15 @@ class _Filters:
             return 100
 
 
+# A warning is marked in amber; it is not an error.
+_TYPE_CELL = r"""
+<q-td :props="props">
+  <q-badge v-if="props.value === 'warning.raised'" color="amber-8" :label="props.value" />
+  <span v-else>{{ props.value }}</span>
+</q-td>
+"""
+
+
 def render_events_table(
     slot: ui.column,
     events: list[dict[str, Any]],
@@ -307,13 +327,15 @@ def render_events_table(
         ]
         if sites:
             columns.insert(1, {"name": "site", "label": "Site", "field": "site", "align": "left"})
-        return data_table(
+        table = data_table(
             columns=columns,
             rows=event_rows(events, sites),
             row_key="id",
             on_row_click=lambda r: _show_detail_dialog(events[int(r["id"])]),
             time_columns=["occurred_at"],
         )
+        table.add_slot("body-cell-event_type", _TYPE_CELL)
+        return table
 
 
 def event_rows(
@@ -375,4 +397,7 @@ def _summarize(event: dict[str, Any]) -> str:
         return event.get("uut_serial_number") or event.get("station_definition") or ""
     if et.startswith("test.step"):
         return event.get("step_name") or ""
+    if et == "warning.raised":
+        where = event.get("step_path")
+        return f"{where}: {event.get('message')}" if where else str(event.get("message") or "")
     return ""

@@ -1342,7 +1342,10 @@ def _forward_runs_once(
             # the server has made its decision and quarantined what it didn't
             # keep, so there is nothing to retry — advance past it like a success.
             sent_runs.add((art.run_id, art.content_hash))
-            dates[art.run_id] = art.path.parent.name
+            # The date folder, not a subfolder an earlier version left the file in.
+            parts = art.path.relative_to(runs_dir).parts
+            if len(parts) > 1:
+                dates[art.run_id] = parts[0]
             forwarded += 1
     finally:
         if use_cursor and forwarded:

@@ -13,7 +13,6 @@ and ``with`` are optional.
 from __future__ import annotations
 
 import logging
-import warnings
 from pathlib import Path
 from typing import Any
 
@@ -21,8 +20,10 @@ import pyarrow as pa
 import pyarrow.flight as flight
 import pyarrow.parquet as pq
 
+from testerkit.config_errors import warn
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient, call_options
+from testerkit.data._run_refusals import UNSAVED_PREFIX
 from testerkit.data._sql_helpers import io_map_select
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.backends._row_helpers import _decode_io_maps
@@ -335,11 +336,11 @@ class RunStore:
         try:
             self._flight.close()
         except Exception as exc:
-            warnings.warn(f"FlightQueryClient close failed: {exc}", stacklevel=2)
+            warn(f"FlightQueryClient close failed: {exc}", stacklevel=2)
         try:
             runs_duckdb_manager.release(self._runs_dir)
         except Exception as exc:
-            warnings.warn(f"runs_duckdb_manager.release failed: {exc}", stacklevel=2)
+            warn(f"runs_duckdb_manager.release failed: {exc}", stacklevel=2)
 
     def __enter__(self) -> RunStore:
         return self
@@ -355,7 +356,11 @@ _ANNOUNCE_TIMEOUT_S = 2.0
 def _run_file_path(path: Path) -> str:
     """The one form a run file's path is sent in: what the runs daemon's scan of the data folder
     lists, so the same file is never indexed under two names. The data folder is made absolute
-    and free of links; the date folder and file name stay as they are."""
+    and free of links; the date folder and file name stay as they are.
+
+    The ledger key of a run that has no file (``unsaved:<run id>``) is sent as it is."""
+    if str(path).startswith(UNSAVED_PREFIX):
+        return str(path)
     return str(path.parent.parent.resolve() / path.parent.name / path.name)
 
 
@@ -397,7 +402,7 @@ def announce_run_file(data_dir: Path, parquet_path: Path) -> None:
         with flight.connect(location) as client:
             _put_run_file(client, parquet_path, call_options(_ANNOUNCE_TIMEOUT_S))
     except Exception as exc:
-        warnings.warn(
+        warn(
             f"The run is saved at {parquet_path}, but the running runs service was not told "
             f"of it ({exc}); it lists the run after it restarts.",
             stacklevel=2,

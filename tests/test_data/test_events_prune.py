@@ -59,7 +59,7 @@ def _put(conn: duckdb.DuckDBPyConnection, session: str, n: int, *, ended: bool =
         [f"dlg-{session}", f"d-{session}", session, run],
     )
     if ended:
-        conn.execute("INSERT INTO sealed_sessions VALUES (?)", [session])
+        conn.execute("INSERT INTO sealed_sessions (session_id) VALUES (?)", [session])
     else:
         conn.execute("INSERT INTO open_sessions VALUES (?, 60, 60, 'x', now())", [session])
 

@@ -1,5 +1,5 @@
 # configuration/base-definitions
-Checked: 9edc7f8b
+Checked: 9ca1bf40
 Code:
 - examples/07-profiles (instruments)
 - src/testerkit/store.py

@@ -1,5 +1,5 @@
 # limits/vary-a-limit
-Checked: 9edc7f8b
+Checked: 9ca1bf40
 Code:
 - src/testerkit/execution/sidecar.py
 - src/testerkit/execution/limits.py

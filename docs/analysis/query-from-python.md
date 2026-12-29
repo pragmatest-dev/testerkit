@@ -43,7 +43,7 @@ idle_current passed
 power_off done
 ```
 
-`list_recent` returns the newest runs first, 50 unless you set `limit`. Runs that haven't ended are left out unless you pass `include_incomplete=True`. You can filter by serial number, part number, lot, phase, profile, outcome and time. For the time, `since` and `until` take a date such as `2026-12-26`; `until` a date leaves out the runs of that day, so give the next one. `1d`, which the command line accepts, gives an error here. When nothing matches, the list is empty. `RunsQuery().get(run_id)` returns one run, or `None`.
+`list_recent` returns the newest runs first, 50 unless you set `limit`. Runs that haven't ended are left out unless you pass `include_incomplete=True`. You can filter by serial number, part number, lot, phase, profile, outcome and time. For the time, `since` and `until` take a date, such as `2026-12-26`, which is the station's day, itself included, or a date with a time, which is UTC unless it has an offset. `1d`, which the command line accepts, gives an error here. When nothing matches, the list is empty. `RunsQuery().get(run_id)` returns one run, or `None`.
 
 ## Measurements
 

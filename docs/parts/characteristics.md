@@ -87,7 +87,7 @@ A characteristic also accepts `controls` and `attributes`, as an instrument's ca
 
 ## Bands
 
-A band is one row of the datasheet table. Here the output may deviate more when the board is hot:
+A band is one row of the datasheet table, and it is complete: it takes no value from another band. A band with only `high` has no lower limit. Here the output may deviate more when the board is hot:
 
 ```yaml
 # parts/buck_3v3.yaml (under characteristics:)
@@ -107,7 +107,7 @@ rail_3v3:
 
 `temperature` is a [condition name](../limits/condition-names.md), which the test step has to supply, for example with a [sweep](../tests/sweeps.md). `GTLE` means above 60 and up to 85, so 60 belongs to the first band. [Describe a part](describe-a-part.md#check) shows the resulting limits.
 
-A temperature that no band covers, such as 105, makes the step errored. The rules for overlaps and for the narrowest band are those of [limit bands](../limits/bands.md).
+If a step of a sequence sweeps a temperature that no band covers, such as 105, the run stops before the first test, and `testerkit validate` reports it. Without a sequence, the step is errored when the reading is judged. The rules for overlaps and for the narrowest band are those of [limit bands](../limits/bands.md).
 
 ## Step characteristics
 

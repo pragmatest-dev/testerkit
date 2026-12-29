@@ -54,8 +54,18 @@ def write_event_json(event: EventBase) -> str:
 
 
 def read_event_json(text: str) -> dict[str, Any]:
-    """The event dict of one stored JSON line, with every number as a number."""
-    data = upgrade_event(loads_numbers(text))
+    """The event dict of one stored JSON line, with every number as a number.
+
+    Raises ``ValueError`` for a line that holds no event, whatever is wrong with it, so a
+    reader can skip it and go on.
+    """
+    try:
+        found = loads_numbers(text)
+    except RecursionError:
+        raise ValueError("event JSON is nested too deeply") from None
+    if not isinstance(found, dict):
+        raise ValueError("event JSON is not an object")
+    data = upgrade_event(found)
     if ("NaN" in text or "Infinity" in text) and (
         cls := _classes().get(data.get("event_type", ""))
     ):

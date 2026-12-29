@@ -84,7 +84,7 @@ Without `--dry-run`, the data is deleted. `--store` is required:
 | `events` | old events that were sent to a TesterKit server, which collects the data of several computers |
 | `all` | all of these |
 
-Files and signals go first and runs last. What only the deleted runs linked to is therefore deleted the next time you prune. If a run file can't be read, files and signals are kept.
+Files and signals go first and runs last. What only the deleted runs linked to is therefore deleted the next time you prune. If a run file can't be read, files and signals are kept. If a run folder can't be read, a link in the runs folder leads nowhere, or `runs` or a date folder is a link to an empty folder, as with a disk that isn't connected, the command stops and deletes nothing.
 
 On a computer that sends its data to a server with `testerkit forward`, a run is deleted only when it is known to have arrived there. The command says what it kept and why. Events that were never sent are kept, also on a computer that uses no server:
 

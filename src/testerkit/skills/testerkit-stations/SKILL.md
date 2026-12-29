@@ -47,6 +47,9 @@ for it.
    run.
 7. **Check the wiring before the first real test,** as an ordinary test: low voltage, low
    current limit, one lead's effect at a time. A confirm only says that somebody clicked.
+   Collect all readings that can be taken safely before judging them with `verify`,
+   so the first failed check does not prevent the other readings from being taken.
+   Stop immediately if a safety limit or the agreed safe procedure requires it.
    When a reading is wrong, name the leads whose exchange explains all the readings, then
    have the user move them and run the check again. Never correct for it in code.
 
@@ -118,7 +121,7 @@ scan cannot know: the station id, a role per instrument (`skip` leaves it out; a
 already at that `resource_name` keeps its name), the type of a model with no
 definition in the project, and a calibration due date per instrument that reports a
 serial (blank skips). It lists what differs and writes only after you confirm
-(`--yes` skips the question); comments in a station file it rewrites are not kept.
+(`--yes` skips the question); comments in the station file are kept.
 It writes roles with `type`, `definition` and `resource_name`, a definition file for
 a new model, and an instrument asset (`assets/<definition>_<serial>.yaml`) for each
 due date. When the station file has no `hostname:`, it also writes this machine's name

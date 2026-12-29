@@ -55,10 +55,10 @@ core.app.include_router(create_api_router())
 register_problem_handlers(core.app)
 core.app.on_startup(wait_for_runs_on_stop)
 
-from testerkit.models.names_and_units import find_project_root  # noqa: E402
+from testerkit.models.names_and_units import project_folder  # noqa: E402
 from testerkit.ui.custom import load_project_pages  # noqa: E402
 
-load_project_pages(find_project_root(Path.cwd()) or Path.cwd())
+load_project_pages(project_folder() or Path.cwd())
 
 # Configure NiceGUI the same way ui.run() would
 if not core.app.config.has_run_config:

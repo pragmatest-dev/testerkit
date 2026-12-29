@@ -122,7 +122,8 @@ In an [`IsolatedAsyncioTestCase`](https://docs.python.org/3/library/unittest.htm
 | `on_fail`, `on_error` | whether the run goes on afterwards | all |
 | `description` | a note for the reader of the file | all |
 | `limits` | the range of a reading | `test` |
-| `retry`, `timeout_seconds` | another try, and a time limit | `test`, `action` |
+| `retry` | another try | `test`, `action` |
+| `timeout_seconds` | a [time limit](timeouts.md) | `test`, `action`, `sequence` |
 | `roles` | another instrument for a [role](../stations/roles.md), the name a test uses for an instrument | `test`, `action`, `sequence` |
 
 A `test` or `action` step can state more. The [sequence file reference](../reference/sequence-file.md) lists them all. Settings can also come from the top of the sequence or a profile. [Setting precedence](../configuration/setting-precedence.md) says which one applies.

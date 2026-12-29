@@ -1,5 +1,5 @@
 # data/events
-Checked: 9edc7f8b
+Checked: 9ca1bf40
 Code:
 - src/testerkit/data/events.py
 - src/testerkit/data/event_log.py
@@ -13,9 +13,9 @@ Code:
 - examples/08-waveform-evidence
 Decisions: project record: events are the source of truth for runs. No decision row.
 Claims:
-- the group table: src/testerkit/data/events.py (event_type of each class); groups whose events nothing creates (diagnostic, sync) are left out
+- the group table: src/testerkit/data/events.py (event_type of each class); groups whose events nothing creates (sync) are left out; the warnings section: src/testerkit/pytest_plugin/saved_warnings.py
 - "recorded once for each signal in a session": src/testerkit/data/channels/store.py, ChannelStarted emission
-- "writes the run file and records run.materialized": src/testerkit/data/_runs_duckdb_daemon.py, _materialize_and_emit
+- "writes the run file and records run.materialized": src/testerkit/data/_runs_duckdb_daemon.py, RunSaver.save
 - "Some have only the session ID": src/testerkit/data/events.py, SessionStarted._reject_run_id; src/testerkit/instruments/observer.py, set
 Runs:
 - pytest --uut-serial SN001 (copy of examples/08-waveform-evidence), EventStore.events(session_id=...): the event table

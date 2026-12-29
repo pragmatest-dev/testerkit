@@ -54,6 +54,7 @@ from __future__ import annotations
 from typing import Any
 
 from testerkit.execution._state import get_current_context
+from testerkit.execution.connections import Connection
 
 
 def _active_context() -> Any:
@@ -100,6 +101,7 @@ def verify(
     characteristic: str | None = None,
     namespace: str | None = None,
     unit: str | None = None,
+    connection: Connection | None = None,
 ) -> Any:
     """Record + judge a measurement (→ measurement row).
 
@@ -108,7 +110,13 @@ def verify(
     for limit-resolution rules and what a ``verify`` with no limit does.
     """
     return _active_context().verify(
-        name, value, limit, characteristic=characteristic, namespace=namespace, unit=unit
+        name,
+        value,
+        limit,
+        characteristic=characteristic,
+        namespace=namespace,
+        unit=unit,
+        connection=connection,
     )
 
 
@@ -120,6 +128,7 @@ def measure(
     characteristic: str | None = None,
     namespace: str | None = None,
     unit: str | None = None,
+    connection: Connection | None = None,
 ) -> Any:
     """Record a measurement without judging it (→ measurement row).
 
@@ -130,7 +139,13 @@ def measure(
     pass-through to :meth:`testerkit.execution.harness.Context.measure`.
     """
     return _active_context().measure(
-        name, value, limit, characteristic=characteristic, namespace=namespace, unit=unit
+        name,
+        value,
+        limit,
+        characteristic=characteristic,
+        namespace=namespace,
+        unit=unit,
+        connection=connection,
     )
 
 

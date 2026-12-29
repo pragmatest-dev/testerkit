@@ -30,7 +30,7 @@ from testerkit.data import _runs_duckdb_daemon as daemon
 from testerkit.data._runs_prune import prune_runs_index, stale_run_paths
 from testerkit.data.backends.parquet import RunFileUnreadable, extract_refs
 from testerkit.data.event_log import EventLog, event_file_may_be_written
-from testerkit.data.events import SessionEnded
+from testerkit.data.events import SessionEnded, SessionStarted
 from testerkit.data.retention import (
     KEPT_CLIENT,
     KEPT_DAMAGED,
@@ -738,7 +738,7 @@ def test_the_events_index_keeps_the_events_before_a_damaged_batch(tmp_path: Path
     session = uuid4()
     log = EventLog(tmp_path / "events", session, flush_threshold=1)
     for _ in range(3):
-        log.emit(SessionEnded(session_id=session))
+        log.emit(SessionStarted(session_id=session))
     path = log.path
     log.close()
     _flip_until_out_of_memory(path, start=path.stat().st_size * 2 // 3)

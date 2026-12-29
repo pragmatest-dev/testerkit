@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import os
 import sys
-import warnings
 from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -21,7 +20,7 @@ from uuid import UUID
 import pytest
 from pydantic import BaseModel
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, warn
 from testerkit.copies import (
     FixtureCopy,
     StationCopy,
@@ -55,6 +54,7 @@ from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.sites import site_label
 from testerkit.execution.value_sources import SourceWord
 from testerkit.models.asset import Asset
+from testerkit.models.names_and_units import find_project_root, project_folder
 from testerkit.models.project import DEVELOPMENT, ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
@@ -188,18 +188,24 @@ def item_conditions(item: pytest.Item) -> dict[str, Any]:
 
 
 def config_search_roots(config) -> list[Path]:
-    """Project search roots derived from the active pytest config."""
-    return [config.rootpath, Path(config.invocation_params.dir)]
+    """Where the run finds definitions and assets: its project folder. Without a
+    ``testerkit.yaml``, pytest's root folder and the folder it was started in."""
+    folder = project_folder()
+    if folder is not None:
+        return [folder]
+    roots = (config.rootpath, Path(config.invocation_params.dir))
+    return list(dict.fromkeys(root.resolve() for root in roots))
 
 
-def _asset_roots(config) -> list[Path]:
-    """The search roots, each once: a run finds assets where it finds the definitions, also
-    when it starts in a subfolder of the project."""
-    return list(dict.fromkeys(root.resolve() for root in config_search_roots(config)))
+def run_folder(config) -> Path:
+    """What the run's project-relative names start from: its project folder, else pytest's
+    root folder."""
+    return project_folder() or config.rootpath
 
 
 def _run_assets(config) -> list[Asset]:
-    return [asset for root in _asset_roots(config) for asset in list_assets(project_root=root)]
+    roots = config_search_roots(config)
+    return [asset for root in roots for asset in list_assets(project_root=root)]
 
 
 def find_yaml_in_subdir(config, subdir: str, filename: str) -> Path | None:
@@ -227,6 +233,22 @@ def is_yaml_path(value: str) -> bool:
     return "/" in value or value.endswith((".yaml", ".yml"))
 
 
+def _refuse_other_project(flag: str, path: Path) -> None:
+    """A file of a project that is not the run's is refused, as typed or as the link leads:
+    the run would lay other assets over it, and the addresses could be another bench's."""
+    folder = project_folder()
+    for file in (path, path.resolve()):
+        other = find_project_root(file.parent)
+        if other is None or (folder is not None and other == folder.resolve()):
+            continue
+        mine = "this run has no project" if folder is None else f"this run's project is {folder}"
+        raise ConfigError(
+            field=flag,
+            problem=f"{path} belongs to the project {other}, and {mine}",
+            fix=f"start pytest in {other}",
+        )
+
+
 def resolve_id_or_path(config, value: str, subdir: str) -> Path | None:
     """Dispatch a CLI value to either a path or an ID lookup.
 
@@ -236,6 +258,7 @@ def resolve_id_or_path(config, value: str, subdir: str) -> Path | None:
     finds nothing.
     """
     if is_yaml_path(value):
+        _refuse_other_project(f"--{subdir.removesuffix('s')}", Path(value))
         return Path(value)
     return find_yaml_in_subdir(config, subdir, f"{value}.yaml")
 
@@ -315,7 +338,7 @@ def load_chosen_station(config) -> StationDefinition | None:
     if asset is None:
         return load_station(path)
     # By the whole asset, not its id: another folder may hold a different asset of that name.
-    root = next(r for r in _asset_roots(config) if asset in list_assets(project_root=r))
+    root = next(r for r in config_search_roots(config) if asset in list_assets(project_root=r))
     return station_on_copy(path, asset, project_root=root)
 
 
@@ -858,7 +881,7 @@ def _explicit_fixture(config) -> tuple[Path, str] | None:
     profile_fixture = profile.fixture if profile is not None else None
 
     if cli_fixture and profile_fixture and cli_fixture != profile_fixture:
-        warnings.warn(
+        warn(
             f"--fixture={cli_fixture!r} overrides active profile's "
             f"fixture={profile_fixture!r}. CLI wins (explicit beats "
             "declarative).",
@@ -1112,7 +1135,7 @@ def safe_get_session_fixture(request: pytest.FixtureRequest, name: str) -> Any:
     except pytest.FixtureLookupError:
         return None
     except (ValueError, TypeError, OSError) as exc:
-        warnings.warn(
+        warn(
             f"Fixture {name!r} setup failed: {exc}",
             RuntimeWarning,
             stacklevel=2,

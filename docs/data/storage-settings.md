@@ -48,7 +48,7 @@ These keys work in tests started with `pytest` and in scripts that connect to a 
 
 ## File settings
 
-`files.backend` is the address of another place for [attached files](files.md), such as photos: a folder like `file:///mnt/lab/captures`, or an address that starts with `s3://`. The files are then no longer in the [data directory](data-directory.md). The environment variable `TESTERKIT_FILES_BACKEND` wins over it.
+`files.backend` is the address of another place for [attached files](files.md), such as photos: a folder like `file:///mnt/lab/captures`, or an address that starts with `s3://`. The files are then no longer in the [data directory](data-directory.md). The environment variable `TESTERKIT_FILES_BACKEND` wins over it. A `pytest --data-dir` run that names another data directory saves its `run_config.json` and `packages.json` there.
 
 TesterKit looks for files only in the current place. Files saved before a change stay where they are, and their links stop working until you set the old place again or move the files.
 

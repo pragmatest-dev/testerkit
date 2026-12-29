@@ -126,7 +126,7 @@ Calibration is the exception. TesterKit has to connect to an instrument to learn
 
 - **The phase,** so that [results from different phases can be kept apart](phases.md#results-by-phase).
 - **Which policies were on,** defaults included, so you can see later what a run was held to. They are read at launch and hold for the whole run.
-- **For a rehearsal, [the phase it rehearsed](rehearsals.md#saved-phase).**
+- **For a rehearsal, [that it is one](rehearsals.md#saved-phase),** in the column `run_rehearsal`.
 - **The facts the policies check, also when one is off.** A serial number nobody gave stays empty; TesterKit never makes one up. If you turn a policy on later, you can still find the earlier runs that broke it. One thing can't be told apart: a reading without a limit doesn't say whether it came from `verify` or from `measure`, which records a reading without judging it.
 
 ## Special cases

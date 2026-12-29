@@ -1,5 +1,5 @@
 # data/data-directory
-Checked: 9edc7f8b
+Checked: 9ca1bf40
 Code:
 - src/testerkit/data/data_dir.py
 - src/testerkit/store.py

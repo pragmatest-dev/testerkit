@@ -139,6 +139,18 @@ def _called(sequence: Sequence, held: dict[str, Any]) -> dict[str, Any] | None:
         return folder_contents(sequence.ws, "sequences").get(str(held["sequence"]))
 
 
+def called_limit(sequence: Sequence, step: str) -> str | None:
+    """The time limit a call step gets from the file it calls, and which file, when the step
+    states none. A call under `cleanup:` gets none."""
+    held = sequence.steps[step]
+    if "timeout_seconds" in held or sequence.rows[step].section == "cleanup":
+        return None
+    limit = (_called(sequence, held) or {}).get("timeout_seconds")
+    if not isinstance(limit, int | float):
+        return None
+    return f"{limit:g} (from {held['sequence']})"
+
+
 def shown_value(value: Any) -> str:
     """A value of a step's ``params:`` as the Params tab shows it."""
     if link := _link(value):

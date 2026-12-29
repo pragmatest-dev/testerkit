@@ -52,13 +52,13 @@ Calls `observe` for each entry, without units.
 
 ### `context.verify`
 
-`context.verify(name: str, value: float | int | None, limit: Any = None, *, characteristic: str | None = None, namespace: str | None = None, unit: str | None = None) → Any`
+`context.verify(name: str, value: float | int | None, limit: Any = None, *, characteristic: str | None = None, namespace: str | None = None, unit: str | None = None, connection: Connection | None = None) → Any`
 
 The same as [`verify`](python-verbs.md#verify).
 
 ### `context.measure`
 
-`context.measure(name: str, value: float | int | None, limit: Limit | None = None, *, characteristic: str | None = None, namespace: str | None = None, unit: str | None = None) → Measurement`
+`context.measure(name: str, value: float | int | None, limit: Limit | None = None, *, characteristic: str | None = None, namespace: str | None = None, unit: str | None = None, connection: Connection | None = None) → Measurement`
 
 The same as [`measure`](python-verbs.md#measure).
 
@@ -128,7 +128,7 @@ All of them.
 
 `context.observed_units → dict[str, str]`
 
-Their units.
+Their units, and those of values this test saved with `level="run"`.
 
 ### `context.observed_source_methods`
 
@@ -146,7 +146,7 @@ The limit `verify` would use for a name, from a marker, a sequence, a profile or
 
 `context.limits → LimitsView`
 
-The limits set for this test, by name, as written: bands and tolerances are not worked out. `context.limits.for_characteristic("rail_3v3")` returns those of one characteristic.
+The limits set for this test, by name, as written: bands and tolerances are not worked out. `context.limits.for_characteristic("rail_3v3")` returns the limits that name this characteristic. Limits that name none are included only if it is the test's only characteristic, or inside a loop over its connections.
 
 ### `context.characteristics`
 
@@ -176,7 +176,7 @@ A new context that starts with these values. A value set on it is not returned b
 
 `context.last(key: str, default: Any = None) → Any`
 
-The value `key` had in the vector before, or `default` in the first one and if that vector didn't have it.
+The value `key` had in the vector before: a condition or, if there is none of that name, an output. `default` in the first vector and if that vector didn't have it. In a loop over `vectors`, it finds only the swept values, not what the loop saved with `configure` or `observe`.
 
 ## Run information
 

@@ -1,5 +1,5 @@
 # sequences/setup-and-cleanup
-Checked: c6194c1e
+Checked: 9ca1bf40
 Code:
 - src/testerkit/models/sequence.py
 - src/testerkit/pytest_plugin/sequence_cleanup.py
@@ -24,7 +24,7 @@ Runs (the project of sequences/called-sequences):
 - cleanup steps that errored and failed: the others ran, the run errored, the warning
 - SIGINT, SIGTERM, SIGHUP during a step: power_off ran; SIGQUIT, SIGKILL, --stepwise: it did not
 - -k with one step: setup and cleanup ran
-- timeout_seconds at the top: a slow cleanup step was ended by it
+- a sequence's limit never cuts off a cleanup step: tests/test_execution/test_sequence_time_limit.py, test_cleanup_is_never_cut_off
 - skip: true on power_off: skipped
 - a function-scoped fixture used by two steps: on and off for each step
 Runs after the reading review (daebbc7a, one simulated project for all pages):

@@ -115,14 +115,20 @@ def test_bounds_and_tolerance_together_is_a_load_error() -> None:
         MeasurementLimitConfig(high=3.0, tolerance_abs=0.1)
 
 
-def test_a_band_row_inherits_the_entry_characteristic_and_tolerance(
+def test_a_band_row_reads_its_own_characteristic(
     part_context: PartContext,
 ) -> None:
     cfg = MeasurementLimitConfig.model_validate(
         {
             "characteristic": "vaux",
             "tolerance_pct": 5,
-            "bands": [{"when": {"temperature": {"low": 60, "high": 85}}, "tolerance_pct": 10}],
+            "bands": [
+                {
+                    "when": {"temperature": {"low": 60, "high": 85}},
+                    "characteristic": "vaux",
+                    "tolerance_pct": 10,
+                }
+            ],
         }
     )
     # The test also has another characteristic in scope: the row must still resolve vaux.
@@ -139,13 +145,15 @@ def test_a_band_row_inherits_the_entry_characteristic_and_tolerance(
     assert (outside.low, outside.high) == pytest.approx((4.75, 5.25))
 
 
-def test_a_band_row_inherits_unit_and_comparator() -> None:
+def test_a_band_row_has_the_unit_beside_bands() -> None:
     cfg = MeasurementLimitConfig.model_validate(
         {
             "unit": "V",
             "comparator": "LE",
             "high": 5,
-            "bands": [{"when": {"temperature": {"low": 60, "high": 85}}, "high": 4}],
+            "bands": [
+                {"when": {"temperature": {"low": 60, "high": 85}}, "comparator": "LE", "high": 4}
+            ],
         }
     )
     limit = _resolve(cfg, None, temperature=70)

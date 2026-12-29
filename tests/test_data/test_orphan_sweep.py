@@ -35,7 +35,7 @@ from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data._runs_duckdb_daemon import _classify_orphan, _sweep_once
 from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.event_log import EventLog
-from testerkit.data.events import EventBase, RunEnded, RunStarted, SessionStarted
+from testerkit.data.events import EventBase, RunEnded, RunStarted, SessionEnded, SessionStarted
 from testerkit.models.data_options import (
     RUN_ORPHAN_TIMEOUT_ENV,
     RUN_ORPHAN_TIMEOUT_SECONDS,
@@ -85,6 +85,18 @@ def test_local_live_pid_quiet_past_timeout_is_not_orphan():
         run, now=NOW, orphan_timeout=900, local_hostname=HOST, pid_liveness=lambda _p: True
     )
     assert is_orphan is False
+
+
+@pytest.mark.parametrize(
+    ("alive", "quiet", "orphan"), [(False, 10, True), (True, 10, False), (True, 3600, True)]
+)
+def test_a_run_whose_session_has_ended(alive: bool, quiet: int, orphan: bool):
+    # A dead pid settles it at once; a live one may be another process by now (#121).
+    run = _open_run(session_open=False, last_event_at=NOW - timedelta(seconds=quiet))
+    is_orphan, _ = _classify_orphan(
+        run, now=NOW, orphan_timeout=900, local_hostname=HOST, pid_liveness=lambda _p: alive
+    )
+    assert is_orphan is orphan
 
 
 def test_non_local_session_skips_pid_liveness():
@@ -185,12 +197,16 @@ class _Events:
     def __init__(self, rows: list[dict[str, Any]] | None = None, *, reads: bool = True) -> None:
         self.rows = rows or []
         self.reads = reads
+        self.read_all = True  # the events service has read every event file
         self.asked: list[Path] = []
         self.emitted: list[EventBase] = []
 
     def events(self, **kw: Any) -> list[dict[str, Any]]:
         kind = kw.get("event_type")
         return [r for r in self.rows if kind is None or r["event_type"] == kind]
+
+    def caught_up(self) -> bool:
+        return self.read_all
 
     def ingest_files(self, paths: list[Path]) -> bool:
         self.asked += paths
@@ -243,7 +259,7 @@ def _opened(session_id: UUID, run_id: UUID) -> list[EventBase]:
 @pytest.mark.parametrize(
     "case",
     ["no end", "not read yet", "no file", "end on disk", "end in an earlier segment",
-     "end before a torn tail", "another session's end", "second writer's end"],
+     "end before a torn tail", "another session's end", "second writer's end", "still reading"],
 )  # fmt: skip
 def test_the_sweep_ends_only_a_run_whose_files_are_read_and_hold_no_end(
     tmp_path: Path, monkeypatch, case: str
@@ -256,7 +272,8 @@ def test_the_sweep_ends_only_a_run_whose_files_are_read_and_hold_no_end(
     def write(*batches: list[EventBase], sid: UUID = session_id) -> Path:
         return _event_file(monkeypatch, tmp_path, sid, *batches)
 
-    if case in ("no end", "not read yet"):
+    events.read_all = case != "still reading"
+    if case in ("no end", "not read yet", "still reading"):
         write(opened)
     elif case == "end on disk":
         write([*opened, end])
@@ -309,7 +326,7 @@ def test_a_replayed_run_is_not_judged_by_a_pid_that_may_be_reused(tmp_path: Path
     events = _Events()
     _sweep_once(events, pool, tmp_path, orphan_timeout=-1)  # quiet past the timeout
 
-    assert (run.pid, run.station_hostname) == (None, None)
+    assert not run.session_open
     assert events.asked == [path] and not events.emitted  # its file is still read first
 
 
@@ -321,8 +338,8 @@ def test_the_events_daemon_reads_named_files_and_reports_the_rows_it_added(
     path = _event_file(monkeypatch, tmp_path, session_id, _opened(session_id, run_id))
     conn = duckdb.connect()
     _ensure_schema(conn)
-    if sealed:  # the terminal fence drops these rows; the file still counts as read
-        conn.execute("INSERT INTO sealed_sessions VALUES (?)", [str(session_id)])
+    if sealed:  # these rows are late and left out; the file still counts as read
+        conn.execute("INSERT INTO sealed_sessions VALUES (?, 0, '', 0)", [str(session_id)])
 
     read, added = _ingest_named_files(conn, [path])
     again = _ingest_named_files(conn, [path])
@@ -352,17 +369,29 @@ def test_run_status_reads_the_runs_own_end_over_a_later_sweep_end(monkeypatch):
     assert status is not None and status.outcome == "passed"
 
 
+@pytest.mark.parametrize("case", ["session ended first", "service restarted"])
+def test_a_killed_run_ends_at_the_next_sweep(tmp_path: Path, monkeypatch, case: str):
+    # The events daemon notices the dead process too, and may end the session first. A
+    # restarted runs daemon is replayed the run's rows and no session.started (#121).
+    session_id, run_id = uuid4(), uuid4()
+    opened = _opened(session_id, run_id)
+    _event_file(monkeypatch, tmp_path, session_id, opened)
+    seen = opened[1:]
+    if case == "session ended first":
+        seen = [*opened, SessionEnded(session_id=session_id, derived=True)]
+
+    assert _sweep(monkeypatch, tmp_path, _Events(), *seen) == ["aborted"]
+
+
 def test_mark_session_ended_clears_identity():
     pool = AccumulatorPool()
     sid = uuid4()
     _dispatch(pool, SessionStarted(session_id=sid, pid=1, station_hostname=HOST, process_uuid="u"))
     pool.mark_session_ended(str(sid))
-    # A run for the now-forgotten session resolves to no producer identity.
+    # A run that states no process of its own resolves to no producer identity.
     _dispatch(pool, RunStarted(session_id=sid, run_id=uuid4()))
     (r,) = pool.open_runs()
-    assert r.pid is None
-    assert r.station_hostname is None
-    assert r.process_uuid is None
+    assert (r.pid, r.station_hostname, r.process_uuid, r.session_open) == (None, None, None, False)
 
 
 # --------------------------------------------------------------------------- #

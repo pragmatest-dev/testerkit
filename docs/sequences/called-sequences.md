@@ -63,7 +63,7 @@ sequences/motor_board.yaml: steps.power_up.params.voltage: step 'power_up' passe
   Fix: use one of its params: max_current, supply
 ```
 
-A call also can't state settings for the steps inside, such as `limits`, `retry` or `timeout_seconds`. In this message, `setup.0` is the first step under `setup`:
+A call also can't state settings for the steps inside, such as `limits` or `retry`. Its `timeout_seconds` is the [time limit of the called sequence](timeouts.md#sequence-limit) as a whole. In this message, `setup.0` is the first step under `setup`:
 
 ```text
 sequences/motor_board.yaml: setup.0.limits: a call step cannot set `limits:`; the called sequence sets its own
@@ -72,7 +72,7 @@ sequences/motor_board.yaml: setup.0.limits: a call step cannot set `limits:`; th
 
 So a limit that differs between boards gets a parameter, as `max_current` does for `i_in`.
 
-Besides `params`, a call takes `sweeps`, `roles`, `requires`, `skip`, `on_fail`, `on_error` and `description`. `roles` gives the called sequence another instrument for a [role](../stations/roles.md).
+Besides `params`, a call takes `sweeps`, `roles`, `requires`, `skip`, `on_fail`, `on_error`, `timeout_seconds` and `description`. `roles` gives the called sequence another instrument for a [role](../stations/roles.md).
 
 A called sequence can call others. A sequence that ends up calling itself is refused.
 

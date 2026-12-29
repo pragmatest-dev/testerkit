@@ -19,7 +19,7 @@ import pytest
 
 from testerkit.execution import site_runner
 from testerkit.execution.site_runner import _recover_served_switch_orphans
-from testerkit.instruments.locks import ResourceMeta, orphaned_keys, owned_keys
+from testerkit.instruments.locks import ResourceMeta, lock_holder, orphaned_keys, owned_keys
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.instruments.route_manager import RouteManager
 from testerkit.instruments.server import (
@@ -265,7 +265,12 @@ def test_open_all_is_refused_while_another_site_owns_a_channel(rig: _Rig) -> Non
     assert site_a.close_route(["101"], holder, 1.0) is None
     with pytest.raises(RouteConflictError) as error:
         site_b.open_all()
-    owned = holder.model_copy(update={"channel": "101", "key": channel_key(rig.resource, "101")})
+    key = channel_key(rig.resource, "101")
+    note = lock_holder(key)  # "since" is when the channel was granted, not when it was asked for
+    assert note is not None
+    owned = holder.model_copy(
+        update={"channel": "101", "key": key, "acquired_at": note.acquired_at}
+    )
     assert str(error.value) == open_all_refused_message(rig.resource, "mux", [owned])
     assert ("open_all",) not in rig.switch.calls
     site_a.open_route(["101"], 1.0)

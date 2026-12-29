@@ -22,6 +22,7 @@ from testerkit.analysis.steps_query import StepsQuery
 from testerkit.cli import main
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.run_store import RunStore
+from testerkit.ui.pages.metrics_page import _fetch_run_level_counts
 from tests.test_read_models import _Meas, _synthetic_run
 
 # Serial -> start. Local time is UTC-7: Thursday 2026-03-12 at 01:00, 16:00, 17:52 and 23:30.
@@ -94,6 +95,10 @@ def _metric(part: str, command: str, *args: str) -> list[dict]:
         (("--until", "2026-03-12T01:00:00"), {"night"}),
         (("--since", "2026-03-12"), {"night", "afternoon", "evening", "late"}),
         (("--since", "2026-03-13"), set()),
+        # A date includes its day, so the run at 23:30 local time counts.
+        (("--until", "2026-03-12"), {"night", "afternoon", "evening", "late"}),
+        (("--until", "2026-03-11"), set()),
+        (("--until", "2026-03-12", "--utc"), {"night", "afternoon"}),
         (("--since", "2026-03-13", "--utc"), {"evening", "late"}),
         (("--since", "2026-03-12T23:30:00+00:00"), {"evening", "late"}),
     ],
@@ -128,9 +133,9 @@ def test_metrics_counts_the_runs_that_runs_lists(
 def test_an_until_date_includes_that_day_on_this_computer(
     window_part: str, monkeypatch: pytest.MonkeyPatch, zone: str, day: str, n: int
 ) -> None:
-    # Unlike ``testerkit runs``, which stops at midnight as the day starts.
     monkeypatch.setenv("TZ", zone)
     time.tzset()
+    assert len(_listed(window_part, "--until", day)) == n
     assert sum(r["total_runs"] for r in _metric(window_part, "summary", "--until", day)) == n
     for group_by in ("part", "step", "measurement"):
         rows = _metric(window_part, "pareto", "--group-by", group_by, "--until", day)
@@ -170,3 +175,30 @@ def test_a_bare_date_stays_a_station_day_and_a_time_an_instant(window_part: str)
             steps.pareto(part=part, phase="all", since="2026-03-13T00:00:00"),
         ):
             assert [r["total"] for r in rows] == [2]
+
+
+@pytest.mark.parametrize(
+    ("since", "until", "n"),
+    [
+        (None, "2026-03-12", 4),
+        ("2026-03-12", "2026-03-12", 4),
+        (None, "2026-03-11", 0),
+        # A date with a time is that moment, UTC without an offset.
+        (None, "2026-03-13T00:52:00", 3),
+        ("2026-03-13T00:52:00", None, 2),
+        (None, "2026-03-12T17:52:00-07:00", 3),
+    ],
+)
+def test_python_lists_and_counts_the_runs_of_a_date(
+    window_part: str, since: str | None, until: str | None, n: int
+) -> None:
+    with RunsQuery() as q:
+        assert len(q.list_recent(part=window_part, since=since, until=until)) == n
+        assert q.count(part=window_part, since=since, until=until) == n
+
+
+def test_the_metrics_screen_counts_the_runs_of_the_until_date(window_part: str) -> None:
+    counts = _fetch_run_level_counts(
+        str(resolve_data_dir()), "all", window_part, None, "2026-03-12", "2026-03-12"
+    )
+    assert counts["failed"] == 4

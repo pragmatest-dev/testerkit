@@ -59,7 +59,28 @@ def json_safe(value: Any, _visited: set[int] | None = None) -> Any:
 
 def is_simple(value: Any) -> bool:
     """True for a number, text or a bool, numpy numbers included."""
-    return isinstance(value, (str, int, float)) or _numpy_number(value) is not None
+    # type(), not isinstance(): a Mock can claim any class.
+    return issubclass(type(value), (str, int, float)) or _numpy_number(value) is not None
+
+
+def keeps_value(value: Any, _visited: set[int] | None = None) -> bool:
+    """True if :func:`json_safe` keeps *value* as a value at every depth, none of it as other
+    text: the text of an object, the length of bytes, or ``<circular>``."""
+    if value is None or is_simple(value):
+        return True
+    if not issubclass(type(value), (list, tuple, dict)):
+        return False
+    visited = _visited if _visited is not None else set()
+    if id(value) in visited:
+        return False
+    if isinstance(value, dict) and not all(is_simple(k) for k in value):
+        return False
+    visited.add(id(value))
+    try:
+        items = value.values() if isinstance(value, dict) else value
+        return all(keeps_value(v, visited) for v in items)
+    finally:
+        visited.discard(id(value))
 
 
 def value_key(value: Any) -> str:

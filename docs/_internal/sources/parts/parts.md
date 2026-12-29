@@ -1,5 +1,5 @@
 # parts/parts
-Checked: f1fa48c8
+Checked: 9ca1bf40
 Code:
 - examples/05-part-spec/parts/buck_3v3.yaml
 - src/testerkit/models/part.py
