@@ -31,6 +31,7 @@ from testerkit.data._session_members import any_running, recorded_members
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.models import Outcome
+from testerkit.data.run_store import RunStore
 from testerkit.mcp import tools as mcp_tools
 from testerkit.mcp.tools import run_status_tool, steps_tool
 from testerkit.models.data_options import resolve_orphan_timeout
@@ -58,6 +59,21 @@ _GATED = textwrap.dedent(
 
     def test_third(context):
         pytest.skip("no load fitted")
+    """
+)
+# Killed right after a failed reading, the moment the file `read` appears.
+_FAILS_AND_HANGS = textwrap.dedent(
+    """
+    import time
+    from pathlib import Path
+
+    def test_first(verify):
+        try:
+            verify("early", 9, limit={"high": 1})
+        except AssertionError:
+            pass
+        Path("read").write_text("")
+        time.sleep(60)
     """
 )
 _UUT_FAILS = "def test_unit_fails(context):\n    assert False, 'the unit missed its limit'\n"
@@ -273,16 +289,13 @@ def _aborted_row(run_id: str) -> RunRow | None:
 
 
 def test_a_killed_run_is_ended_aborted_by_the_runs_daemons_orphan_sweep(tmp_path: Path) -> None:
-    """A real run, a real SIGKILL, the real runs daemon: the sweep's own ``run.ended`` event
-    and the runs table both say ``aborted``, and run_status reads the same. The killed
-    process's session member lock reads held while it lives and free once it is gone."""
-    held = _start(_project(tmp_path, "swept", _GATED))
+    """A real run, a real SIGKILL right after a failed reading, the real runs daemon: the
+    sweep's own ``run.ended`` event and the runs table both say ``aborted``, run_status reads the
+    same, and the reading is in the run. The killed process's session member lock reads held
+    while it lives and free once it is gone."""
+    held = _start(_project(tmp_path, "swept", _FAILS_AND_HANGS))
     try:
-        wait_until(
-            lambda: (s := run_status(held.run_id)) is not None and s.current_step == "test_second",
-            timeout=90,
-            what="the run to reach its second step",
-        )
+        wait_until((held.path / "read").exists, timeout=90, what="the failed reading")
         # The run's session id is its run id here (``_start``).
         members = recorded_members(resolve_data_dir() / "events")[held.run_id]
         running_before = any_running(members)
@@ -302,8 +315,12 @@ def test_a_killed_run_is_ended_aborted_by_the_runs_daemons_orphan_sweep(tmp_path
         status = run_status(held.run_id)
         over_http = _client().get(f"/api/runs/{held.run_id}/status").json()
     finally:
-        (held.path / "release").write_text("go")
+        held.proc.kill()
         held.proc.communicate()
+    readings = RunStore().get_measurements(held.run_id)
+    assert [(m["measurement_name"], m["measurement_outcome"]) for m in readings] == [
+        ("early", "failed")
+    ]
     assert (running_before, running_after) == (True, False)
     assert row.outcome == "aborted"
     assert status is not None and (status.status, status.outcome) == ("ended", Outcome.ABORTED)

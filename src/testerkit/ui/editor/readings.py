@@ -19,10 +19,13 @@ ALL = 100_000  # an answer this long may have left newer readings out
 
 
 def watch_runs(refresh: Callable[[], None]) -> None:
-    """Call ``refresh`` on this page whenever a run has ended, while the page is open."""
+    """Call ``refresh`` on this page whenever a run has ended, while the page is open.
+
+    The event is ``run.materialized``: ``run.ended`` comes before the index holds the run.
+    """
     try:
         store = EventStore.get_shared(resolve_data_dir())
-        stop = subscribe_with_refresh(store, ["run.ended"], refresh)
+        stop = subscribe_with_refresh(store, ["run.materialized"], refresh)
     except (ConfigError, FlightQueryError, OSError, RuntimeError) as exc:
         logger.warning("Live updates unavailable: %s", exc)
         return

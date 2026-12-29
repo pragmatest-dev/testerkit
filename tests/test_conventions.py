@@ -697,6 +697,9 @@ _PYTEST_PRIVATE_ALLOWED = {
         "failed attempt's aside (the reservation a test takes before its fixtures set up, "
         "Y218 (200)); safe to lose: the merge then does nothing and that teardown can be missed"
     ),
+    ("pytest_plugin/pytest_internals.py", "_pytest.skipping"): (
+        "judge a skip or skipif mark on a value of a vectors loop as pytest does (Y350)"
+    ),
     ("pytest_plugin/hooks.py", "_pytest.assertion"): (
         "recompile test files pytest cached before the assertion-pass hook was on"
     ),

@@ -68,6 +68,9 @@ class _FakeRunScope:
         self.test_run = _FakeTestRun(id=run_id)
         self._current_step_index = 0
 
+    def announce_vector(self, vector: object) -> None:
+        pass
+
 
 @pytest.fixture
 def _event_log() -> _FakeEventLog:

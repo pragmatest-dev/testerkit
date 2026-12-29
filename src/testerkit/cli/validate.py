@@ -187,6 +187,7 @@ def _validate_project(
     from testerkit.store import (
         definition_files,
         detect_file_type,
+        listed_parts,
         load_profile,
         load_sequence,
         load_station,
@@ -303,6 +304,10 @@ def _validate_project(
                 profile_roles = dict(profile.roles) if profile is not None else {}
                 given = given_by_profile(profile, f.stem)
                 sequence = load_sequence(f)
+                if sequence.parts is not None:
+                    listed_parts(
+                        sequence.parts, field=f"sequence {sequence.id!r} parts", project_root=root
+                    )
                 for station in _stations_for_run(root, stations) or [None]:
                     roles = set(station.instruments) if station is not None else None
                     counted: list[StepVectors] = []

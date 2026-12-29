@@ -69,6 +69,8 @@ These outcomes say whether cleanup, such as switching the supply off after a tes
 | `terminated` | You stopped the run, or TesterKit did because a prompt went unanswered or an instrument couldn't be connected during a test; cleanup was attempted | You press Ctrl-C | `terminated` |
 | `aborted` | The run ended without its full cleanup | The process is killed | `aborted` |
 
+A run whose process is killed keeps its steps and every `failed` or `errored` reading. A `passed` or `done` reading is saved in a group with others, so the ones from about the last second can be missing.
+
 After `aborted`, [check the bench](stop-a-run.md): an output can still be on. After `terminated`, check the outcomes of the cleanup steps.
 
 ## Run outcome

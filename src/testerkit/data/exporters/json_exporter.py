@@ -23,8 +23,14 @@ from testerkit.data.events import (
     RunStarted,
     StepEnded,
     StepStarted,
+    VectorStarted,
 )
-from testerkit.data.exporters._helpers import StepEnds
+from testerkit.data.exporters._helpers import (
+    PlainStepOutputs,
+    StepEnds,
+    attempt_number,
+    number_vectors,
+)
 from testerkit.data.measurement_text import bound_value
 from testerkit.data.subscribers._output_file import OutputFile
 
@@ -67,6 +73,7 @@ class JsonSubscriber(EventSubscriber):
     event_types: set[type] = {
         RunStarted,
         StepStarted,
+        VectorStarted,
         MeasurementRecorded,
         StepEnded,
         RunEnded,
@@ -83,6 +90,7 @@ class JsonSubscriber(EventSubscriber):
         self._run_started: RunStarted | None = None
         self._step_starts: dict[int, StepStarted] = {}
         self._step_ends = StepEnds()
+        self._plain = PlainStepOutputs()
         self._measurements: list[MeasurementRecorded] = []
         self._run_ended: RunEnded | None = None
         self._written = False
@@ -97,8 +105,11 @@ class JsonSubscriber(EventSubscriber):
             self._step_starts[event.step_index] = event
         elif isinstance(event, MeasurementRecorded):
             self._measurements.append(event)
+        elif isinstance(event, VectorStarted):
+            self._plain.add(event)
         elif isinstance(event, StepEnded):
             self._step_ends.add(event)
+            self._plain.add(event)
         elif isinstance(event, RunEnded):
             self._run_ended = event
             self._write()
@@ -122,9 +133,14 @@ class JsonSubscriber(EventSubscriber):
         # Build step hierarchy from events
         steps: list[dict[str, Any]] = []
         # Group measurements by step_index
-        meas_by_step: dict[int, list[MeasurementRecorded]] = {}
-        for m in self._measurements:
-            meas_by_step.setdefault(m.step_index, []).append(m)
+        meas_by_step: dict[int, list[tuple[int, MeasurementRecorded]]] = {}
+        for number, m in number_vectors(self._plain.fill(self._measurements)):
+            meas_by_step.setdefault(m.step_index, []).append((number, m))
+        unread: dict[int, list[dict[str, Any]]] = {}
+        for step, number, retry, outputs in self._plain.without_readings(self._measurements):
+            unread.setdefault(step, []).append(
+                {"index": number, "measurements": [], "observations": outputs, "retry": retry}
+            )
 
         all_indices = sorted(
             set(self._step_starts) | set(self._step_ends) | set(meas_by_step),
@@ -134,15 +150,16 @@ class JsonSubscriber(EventSubscriber):
             se = self._step_ends.get(idx)
             step_name = ss.step_name if ss else f"step_{idx}"
 
-            # Group measurements by vector_index
-            vec_meas: dict[int, list[MeasurementRecorded]] = {}
-            for m in meas_by_step.get(idx, []):
-                vi = m.vector_index or 0
-                vec_meas.setdefault(vi, []).append(m)
+            # One vector for each number and attempt; a reading taken outside a test's
+            # own loop stays apart from its vector 0.
+            vec_meas: dict[tuple[int, bool, int, int], list[MeasurementRecorded]] = {}
+            for number, m in meas_by_step.get(idx, []):
+                key = (number, m.vector_index is not None, m.step_retry, m.retry)
+                vec_meas.setdefault(key, []).append(m)
 
             vectors: list[dict[str, Any]] = []
-            for vi in sorted(vec_meas):
-                meas_list = vec_meas[vi]
+            for key in sorted(vec_meas):
+                meas_list = vec_meas[key]
                 measurements: list[dict[str, Any]] = []
                 for m in meas_list:
                     md: dict[str, Any] = {
@@ -170,23 +187,21 @@ class JsonSubscriber(EventSubscriber):
                     measurements.append(md)
 
                 vec_dict: dict[str, Any] = {
-                    "index": vi,
+                    "index": key[0],
                     "measurements": measurements,
                 }
-                if meas_list:
-                    # By the TesterKit data model, every measurement in
-                    # a vector shares the same params / observations /
-                    # retry — they're per-vector fields stamped onto
-                    # each MeasurementRecorded event. Reading from the
-                    # first measurement is canonical, not a heuristic.
-                    first = meas_list[0]
-                    if first.inputs:
-                        vec_dict["params"] = dict(first.inputs)
-                    if first.outputs:
-                        vec_dict["observations"] = dict(first.outputs)
-                    if first.retry is not None:
-                        vec_dict["retry"] = first.retry
+                # The readings of one attempt of a vector share its conditions, which each
+                # MeasurementRecorded event carries.
+                first = meas_list[0]
+                if first.inputs:
+                    vec_dict["params"] = dict(first.inputs)
+                if first.outputs:
+                    vec_dict["observations"] = dict(first.outputs)
+                vec_dict["retry"] = attempt_number(first)
                 vectors.append(vec_dict)
+
+            if idx in unread:
+                vectors = sorted(vectors + unread[idx], key=lambda v: v["index"])
 
             step_dict: dict[str, Any] = {
                 "name": step_name,

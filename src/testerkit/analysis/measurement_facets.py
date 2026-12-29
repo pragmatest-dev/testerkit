@@ -205,6 +205,7 @@ class HistogramRow(BaseModel):
     x: float
     y: int
     group: str = ""
+    measurement_unit: str | None = None
 
 
 class YieldRow(BaseModel):
@@ -261,15 +262,16 @@ class ParetoRow(BaseModel):
 class PpkRow(BaseModel):
     """One row from :meth:`MeasurementsQuery.ppk` — one homogeneous population:
     one (part, station, measurement_name, characteristic, uut_pin) sharing a
-    single spec limit pair. Splitting on characteristic / pin / limits keeps Ppk
-    over a single distribution instead of pooling differing specs under a shared
-    name."""
+    single spec limit pair, with readings and limits in ``measurement_unit``.
+    Splitting on characteristic / pin / limits keeps Ppk over a single distribution
+    instead of pooling differing specs under a shared name."""
 
     part: str
     station: str
     measurement_name: str
     characteristic: str | None = None
     uut_pin: str | None = None
+    measurement_unit: str | None = None
     n: int
     mean: float | None = None
     sigma: float | None = None

@@ -678,6 +678,8 @@ class SequenceEditorPage(CompareView):
             return (
                 self.id,
                 tuple(found.get("roles") or []),
+                str(found.get("parts")),
+                tuple(p.id for p in sequence.project.parts),
                 str(found.get("reserve")),
                 tuple(sequence.also(None)),
                 tuple(sequence.project.roles),
@@ -1270,6 +1272,16 @@ class SequenceEditorPage(CompareView):
         with el("div", "tk-row2"):
             text_field("Name", self.id, self.rename_file)
             self._text("Description", None, "description", "optional")
+        parts = [str(p) for p in found.get("parts") or []]
+        files = [p.id for p in self.sequence.project.parts if p.id]
+        picker(
+            "For parts",
+            parts,
+            files,
+            lambda names: self.apply(lambda e: e.listed(None, "parts", names)),
+            none="any",
+            unknown=[p for p in parts if p not in files],
+        )
         why("For every step, unless the step sets its own:")
         self._settings_of(None)
         with el("div", "tk-row2"):

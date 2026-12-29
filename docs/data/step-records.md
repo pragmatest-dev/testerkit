@@ -18,7 +18,7 @@ These fields of the record identify a step. The values belong to `rail_holds_acr
 
 The same test can be used in several steps. They share a `step_target`, and the `step_path` tells them apart.
 
-In a run without a sequence, `step_name` is the name of the test function and `step_section` is empty. A test in a class has the class in its path, such as `TestIdle/test_idle_current`. A class that ran has a record of its own.
+In a run without a sequence, `step_name` is the name of the test function and `step_section` is empty. A test in a class has the class in its path, such as `TestIdle/test_idle_current`. A class that ran has a record of its own. A class inside a class has both in the path, such as `TestRail/TestIdle/test_idle_current`, and its outcome counts in the outcome of the class around it.
 
 The record also has the start and end time, the [outcome](../runs/outcomes.md), which is the verdict on the step, and [what the step measured and recorded](data-model.md). You can read the records [from Python](../analysis/query-from-python.md).
 

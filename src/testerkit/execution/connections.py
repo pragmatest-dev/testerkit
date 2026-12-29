@@ -16,8 +16,7 @@ registration. The pytest fixture wrapping this resolver
 
 from __future__ import annotations
 
-from collections.abc import Callable, KeysView, Sequence, ValuesView
-from contextvars import Token
+from collections.abc import Callable, Iterator, KeysView, Sequence, ValuesView
 from typing import TYPE_CHECKING, Any
 
 from testerkit.config_errors import ConfigError
@@ -28,8 +27,6 @@ from testerkit.execution._state import (
     mark_connection_used,
     push_active_characteristic,
     push_active_connection,
-    reset_active_characteristic,
-    reset_active_connection,
 )
 from testerkit.models.test_config import FixtureConnection, FixtureDefinition
 
@@ -173,11 +170,12 @@ class Connection:
 class ConnectionIterator:
     """The test's connections: a loop visits the step's, a name finds any of the fixture's.
 
-    Built by ``_testerkit_resolve_connections`` for each test. A loop visits
-    the step's connections (from its spec/connections markers), pushes the
-    active-connection ContextVar for each, follows insertion order and is
-    single-use. ``[name]`` finds any connection of the site's fixture, listed
-    in the step or not, and never pushes the ContextVar.
+    Built by ``_testerkit_resolve_connections`` for each test. Every loop visits
+    all the step's connections (from its spec/connections markers) in insertion
+    order and pushes the active-connection ContextVar for each. After a loop,
+    also one left by ``break``, what was active before it is active again.
+    ``[name]`` finds any connection of the site's fixture, listed in the step
+    or not, and never pushes the ContextVar.
     """
 
     def __init__(
@@ -205,32 +203,13 @@ class ConnectionIterator:
         self._conn_to_chars: dict[str, list[str]] = conn_to_chars or {}
         self._resolve = resolve
         self._fixture = fixture
-        # What was active before the test: ``cleanup`` puts it back, however
-        # loops were nested and left.
-        self._before = (
-            get_active_connection(),
-            get_active_characteristic(),
-            get_named_characteristic(),
-        )
-        self._idx = 0
-        self._conn_token: Token[FixtureConnection | None] | None = None
-        self._char_token: Token[tuple[str | None, bool]] | None = None
-
-    def fresh(self) -> ConnectionIterator:
-        """The same connections with a loop that has not started."""
-        return ConnectionIterator(
-            self._connections,
-            self._conn_to_chars,
-            no_fixture_for=self._no_fixture_for,
-            characteristics=self._characteristics,
-            resolve=self._resolve,
-            fixture=self._fixture,
-        )
+        # What was active before the test: ``cleanup`` puts it back.
+        self._before = _active()
 
     def _wrap(self, definition: FixtureConnection) -> Connection:
         return Connection(definition, self._resolve)
 
-    def __iter__(self) -> ConnectionIterator:
+    def __iter__(self) -> Iterator[Connection]:
         if self._no_fixture_for:
             raise ConfigError(
                 field="fixture",
@@ -261,20 +240,23 @@ class ConnectionIterator:
                 "state its `pin:` or `pins:` in the part; and connect that pin in the fixture, "
                 "with a matching `function:`",
             )
-        return self
+        return self._loop()
 
-    def __next__(self) -> Connection:
-        self._reset_tokens()
-        if self._idx >= len(self._connections):
-            raise StopIteration
-        connection = self._connections[self._idx]
-        self._idx += 1
-        mark_connection_used(connection.name)
-        self._conn_token = push_active_connection(connection)
-        chars = self._conn_to_chars.get(connection.name)
-        if chars:
-            self._char_token = push_active_characteristic(chars[0])
-        return self._wrap(connection)
+    def _loop(self) -> Iterator[Connection]:
+        """One loop. Each ``for`` has its own, so it starts at the first connection."""
+        for connection in self._connections:
+            before = _active()
+            mark_connection_used(connection.name)
+            push_active_connection(connection)
+            chars = self._conn_to_chars.get(connection.name)
+            if chars:
+                push_active_characteristic(chars[0])
+            try:
+                yield self._wrap(connection)
+            finally:
+                # A loop that was kept and is closed later must not change what is active then.
+                if get_active_connection() is connection:
+                    _activate(before)
 
     def __len__(self) -> int:
         return len(self._connections)
@@ -312,10 +294,10 @@ class ConnectionIterator:
         return {name: self._wrap(c) for name, c in self._by_name.items()}.values()
 
     def for_characteristic(self, char_id: str) -> ConnectionIterator:
-        """Return a fresh iterator over the connections ``char_id`` is measured at.
+        """Return the connections ``char_id`` is measured at.
 
         A connection shared with other characteristics is included. With
-        none, starting the loop is a ``ConfigError``. Each ``__next__``
+        none, starting a loop is a ``ConfigError``. Each pass of a loop
         pushes the active-char ContextVar to ``char_id``, so ``verify``
         stamps the right ``characteristic``.
         """
@@ -331,23 +313,20 @@ class ConnectionIterator:
             fixture=self._fixture,
         )
 
-    def _reset_tokens(self) -> None:
-        if self._char_token is not None:
-            reset_active_characteristic(self._char_token)
-            self._char_token = None
-        if self._conn_token is not None:
-            reset_active_connection(self._conn_token)
-            self._conn_token = None
-
     def cleanup(self) -> None:
-        """On teardown, end what a loop left by ``break`` or an exception still holds active.
+        """On teardown, end what a loop that was kept and not finished still holds active."""
+        _activate(self._before)
 
-        Not by its tokens: nested loops left in another order than they were entered would
-        restore a value from inside the test, and the next test would run at that pin.
-        """
-        connection, characteristic, named = self._before
-        push_active_connection(connection)
-        push_active_characteristic(characteristic, of_a_limit=named != characteristic)
+
+def _active() -> tuple[FixtureConnection | None, str | None, str | None]:
+    """The active connection and characteristic, and the characteristic the test named."""
+    return get_active_connection(), get_active_characteristic(), get_named_characteristic()
+
+
+def _activate(state: tuple[FixtureConnection | None, str | None, str | None]) -> None:
+    connection, characteristic, named = state
+    push_active_connection(connection)
+    push_active_characteristic(characteristic, of_a_limit=named != characteristic)
 
 
 def _per_char_pins(characteristics: Sequence[str], spec_ctx: Any) -> dict[str, list[str]]:

@@ -2,17 +2,19 @@
 
 The environment variables you can set for TesterKit. An option on the command line comes before its variable.
 
+A variable that switches something on or off takes `1`, `true`, `yes` or `on` for on, and `0`, `false`, `no` or `off` for off, in any case. Empty counts as not set. Any other word is an error that names the variable. The run or the connection stops before any instrument is connected.
+
 ## Run settings
 
 | Variable | Meaning | Option |
 |---|---|---|
 | `TESTERKIT_TEST_PROFILE` | the [profile](../profiles/profiles.md) to use. `--no-test-profile` doesn't switch it off: unset the variable | `--test-profile` |
 | `TESTERKIT_TEST_PHASE` | the [phase](../profiles/phases.md), such as `production` | `--test-phase` |
-| `TESTERKIT_MOCK_INSTRUMENTS` | `1` replaces the instruments with mocks; any other value turns this off, also when a profile or `testerkit.yaml` asks for it. See [Mocks](../stations/mocks.md) | `--mock-instruments` |
-| `TESTERKIT_USE_AUTO_ANSWERS` | [auto answers](../tests/automatic-answers.md) to prompts: `1`, `true`, `yes` and `on` are on; `0`, `false`, `no` and `off` are off; `stop` stops the run at every prompt; empty is not set; case doesn't count; any other value is an error | `--use-auto-answers` |
+| `TESTERKIT_MOCK_INSTRUMENTS` | on replaces the instruments with mocks; off uses the real ones, also when a profile or `testerkit.yaml` asks for mocks. See [Mocks](../stations/mocks.md) | `--mock-instruments` |
+| `TESTERKIT_USE_AUTO_ANSWERS` | [auto answers](../tests/automatic-answers.md) to prompts: on or off, or `stop`, which stops the run at every prompt | `--use-auto-answers` |
 | `CI` | set by most build servers. A [prompt](../tests/prompts.md#prompts-in-ci) without a time limit then fails at once, because nobody can answer it, unless auto answers are on. Empty, `0` and `false` count as not set | |
 | `TESTERKIT_FIXTURE_SERIAL` | the serial number of the [fixture](../fixtures/fixtures.md) on the bench | `--fixture-serial` |
-| `TESTERKIT_UTC` | `1` makes commands print times in UTC, and read a date in `--since` or `--until` as UTC. See [Time zones](../data/time-zones.md) | `--utc` |
+| `TESTERKIT_UTC` | on makes commands print times in UTC, and read a date in `--since` or `--until` as UTC. See [Time zones](../data/time-zones.md) | `--utc` |
 
 A phase that conflicts with the one in the profile is an error, except the option `--test-phase development`.
 
@@ -23,7 +25,7 @@ A phase that conflicts with the one in the profile is an error, except the optio
 | `TESTERKIT_UUT_SERIAL` | serial number | `--uut-serial` |
 | `TESTERKIT_UUT_PART_NUMBER` | part number; read only if the project has a [part file](../parts/parts.md). The option always works | `--uut-part-number` |
 | `TESTERKIT_UUT_REVISION` | revision; read only if the project has a part file. The option always works | `--uut-revision` |
-| `TESTERKIT_UUT_LOT_NUMBER` | lot or batch number; read only if `uut_lot_number` is a [required input](../runs/required-inputs.md). The option always works | `--uut-lot-number` |
+| `TESTERKIT_UUT_LOT_NUMBER` | lot or batch number | `--uut-lot-number` |
 | `TESTERKIT_<NAME>` | an input your project requires, with its name in capitals: `work_order` is `TESTERKIT_WORK_ORDER`. See [Required inputs](../runs/required-inputs.md) | `--work-order` |
 
 ```bash
@@ -52,7 +54,7 @@ You don't need these for normal use.
 | `TESTERKIT_DAEMON_IDLE_TIMEOUT` | `300` | seconds a [background service](../data/background-services.md) stays running after its last use |
 | `TESTERKIT_DAEMON_SPAWN_TIMEOUT` | `30` | seconds to wait for one to start |
 | `TESTERKIT_DAEMON_CPU_CAP` | `4` | processor cores each one uses; `0` removes the cap. Linux only |
-| `TESTERKIT_CHANNELS_SYNC_PUSH` | off | `1` sends each [channel](../data/channels.md) sample to the background service before the program goes on. It is slower, and only for finding faults |
+| `TESTERKIT_CHANNELS_SYNC_PUSH` | off | on sends each [channel](../data/channels.md) sample to the background service before the program goes on. It is slower, and only for finding faults |
 | `TESTERKIT_RUN_ORPHAN_TIMEOUT` | `900` | seconds without activity after which an unfinished run is closed as `aborted`, if TesterKit can't check its process, such as a run from another computer |
 | `TESTERKIT_MEASUREMENTS_CELL_LIMIT` | `5000` | the most rows of statistics that one request for a measurement chart may return; a larger request is refused with advice how to narrow it |
 | `TESTERKIT_MEASUREMENTS_TREND_LIMIT` | `10` | the most sets of conditions in a chart by day |

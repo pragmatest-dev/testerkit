@@ -140,6 +140,7 @@ def build_session_started(
     config: StationDefinition | None,
     *,
     session_id: UUID,
+    mock_instruments: bool,
     session_type: str = "test_run",
     operator_id: str | None = None,
     station_definition: str | None = None,
@@ -163,6 +164,7 @@ def build_session_started(
     opts = session_options or SessionOptions()
     return SessionStarted.from_station(
         session_id=session_id,
+        mock_instruments=mock_instruments,
         station_definition=config.id if config is not None else station_definition,
         station_name=config.name if config is not None else None,
         station_location=config.location if config is not None else None,

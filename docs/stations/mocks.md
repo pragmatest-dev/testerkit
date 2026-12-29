@@ -31,7 +31,7 @@ With a [station file](stations.md), you don't write this code. TesterKit makes t
 `pytest --mock-instruments` replaces every instrument of the station. The first of these that is set decides:
 
 1. `--mock-instruments` or `--no-mock-instruments` on the command line
-2. the `TESTERKIT_MOCK_INSTRUMENTS` environment variable: `1` is on, anything else is off. `true` is therefore off, and the run contacts the real instruments
+2. the `TESTERKIT_MOCK_INSTRUMENTS` environment variable: [on or off](../reference/environment-variables.md)
 3. `mock_instruments` in the selected [profile](../profiles/profiles.md)
 4. `mock_instruments` in `testerkit.yaml`
 
@@ -39,7 +39,7 @@ If none is set, the run connects to the real instruments.
 
 A [sequence](../sequences/sequences.md) can't have this setting, because it has to run unchanged on real instruments and with mocks.
 
-**The setting in `testerkit.yaml` doesn't reach a script.** Although it is `true`, a script that uses [`connect()`](../reference/python-connect.md) contacts the real instruments. Write `connect("bench_01", mock=True)`.
+A script that uses [`connect()`](../reference/python-connect.md) follows the last three, and `mock=True` or `mock=False` in the call replaces them. A run has one value from its start to its end: `connect()` in a test, and in a program the run starts, uses it, and refuses a different `mock`.
 
 ## Mocked role
 

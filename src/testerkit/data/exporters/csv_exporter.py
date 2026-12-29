@@ -17,8 +17,11 @@ from testerkit.data.events import (
     MeasurementRecorded,
     RunEnded,
     RunStarted,
+    StepEnded,
     StepStarted,
+    VectorStarted,
 )
+from testerkit.data.exporters._helpers import PlainStepOutputs, attempt_number
 from testerkit.data.measurement_text import bound_value
 from testerkit.data.subscribers._output_file import OutputFile
 
@@ -59,7 +62,14 @@ class CsvSubscriber(EventSubscriber):
     """
 
     format_name = "csv"
-    event_types: set[type] = {RunStarted, StepStarted, MeasurementRecorded, RunEnded}
+    event_types: set[type] = {
+        RunStarted,
+        StepStarted,
+        VectorStarted,
+        MeasurementRecorded,
+        StepEnded,
+        RunEnded,
+    }
 
     def __init__(
         self,
@@ -74,6 +84,7 @@ class CsvSubscriber(EventSubscriber):
         self._measurements: list[MeasurementRecorded] = []
         # The section (setup, main or cleanup) each step path started in.
         self._sections: dict[str, str] = {}
+        self._plain = PlainStepOutputs()
         self._written = False
 
     def open(self) -> None:
@@ -87,6 +98,8 @@ class CsvSubscriber(EventSubscriber):
                 self._sections[event.step_path or event.step_name] = event.step_section
         elif isinstance(event, MeasurementRecorded):
             self._measurements.append(event)
+        elif isinstance(event, (StepEnded, VectorStarted)):
+            self._plain.add(event)
         elif isinstance(event, RunEnded):
             self._run_ended = event
 
@@ -111,15 +124,14 @@ class CsvSubscriber(EventSubscriber):
         extra_keys: list[str] = []
         seen: set[str] = set(_FIXED_COLUMNS)
 
-        for m in self._measurements:
+        for m in self._plain.fill(self._measurements):
             row: dict[str, Any] = {
                 "run_id": str(s.run_id) if s.run_id else "",
                 "step_name": m.step_name,
                 "step_section": self._sections.get(m.step_path or m.step_name, ""),
                 "step_index": m.step_index,
                 "vector_index": m.vector_index or 0,
-                # A test that is not swept has no vector: its attempts are the step's.
-                "retry": m.retry if m.vector_index is not None else m.step_retry,
+                "retry": attempt_number(m),
                 "measurement_name": m.measurement_name,
                 "value": m.value,
                 "unit": m.unit or "",

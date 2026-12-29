@@ -16,7 +16,7 @@ The Dashboard is the first screen of the operator UI. It shows the stations you 
 - **Station** is the name of the computer that ran the test, not of the station file. [Results](results.md) calls it **Hostname**.
 - **Started** is in the time zone of your browser.
 
-A run that is still going on is on [Results](results.md). **ACTIVE TESTS** in the sidebar has the runs started from the browser, and a run from a terminal while it waits for an answer. The table doesn't add new runs by itself: reload the page to see them.
+A run that is still going on is on [Results](results.md). **ACTIVE TESTS** in the sidebar has it too, also when it was started from a terminal or over MCP. The table doesn't add new runs by itself: reload the page to see them.
 
 ## Actions
 

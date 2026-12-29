@@ -6,7 +6,7 @@ The Live Run screen shows what a run is doing now, and is where you answer its q
 
 ## Contents
 
-**Launch:** shows the status, then the outcome, with a progress bar. With several units, read each unit's own result in its row.
+**Launch:** shows the status, then the outcome, with a progress bar. A run that stopped early leaves the bar where it ended and says how far it got, such as **6 of 10 steps**. With several units, read each unit's own result in its row.
 
 The table has a row for each unit, with its **Status**, **Step** and the question it is **Waiting for**. `led (2/4)` means that `led` is the current step and two of four steps are done. A launch that tests [several units](../fixtures/sites.md) also has a **Site** column, so one page follows them all.
 

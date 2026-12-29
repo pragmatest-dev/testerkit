@@ -2,7 +2,7 @@
 
 The functions that save something from a test: `verify`, `measure`, `observe` and `stream`. [Record a value](../tests/record-a-value.md) helps you choose.
 
-Each exists in three forms that do the same: a [fixture](pytest-fixtures.md#recording) (`def test_rail(verify)`), an import (`from testerkit import verify`) and a method of [`context`](python-context.md#recording). The import works only while a test runs. Elsewhere it raises `RuntimeError`: "No active TesterKit context."
+Each exists in three forms that do the same: a [fixture](pytest-fixtures.md#recording) (`def test_rail(verify)`), an import (`from testerkit import verify`) and a method of [`context`](python-context.md#recording). The import works only while a test runs. Elsewhere it raises `RuntimeError`: "No active TesterKit context." `verify` and `measure`, in every form, are [refused in a fixture](../tests/measurements.md#in-a-fixture).
 
 ```python
 # tests/test_recording.py
@@ -67,7 +67,7 @@ Returns the saved measurement, with `name`, `value`, `unit`, `outcome` and the l
 |---|---|---|
 | `LimitFailure` | the value is outside the limit; it is an `AssertionError` | `a = 3.5 V fails limit 3.2 ≤ a ≤ 3.4 V` |
 | `EmptyReading` | the value is `None` | `verify('b', ...) got no value (None), so nothing could be judged. ...` |
-| `TypeError` | the value is text or a list | `verify('c', ...): verify takes a number, not text ('2.1'). ...` |
+| `TypeError` | the value is text, a list or a curve (`Waveform` or `XYData`) | `verify('c', ...): verify takes a number, not text ('2.1'). ...` |
 | `ConfigError` | two units that don't convert, or an unknown unit beside a limit | `the reading is in A and its limit is in V, which does not convert to it` |
 | `DuplicateMeasurementError` | the name is already saved in this vector | `Measurement 'a' already recorded in step 'test_errors'. ...` |
 | `ConfigError` | no limit, in a phase that [requires one](../profiles/policies.md) | `verify('v_rail', ...) has no limit, and phase ...` |
@@ -80,7 +80,7 @@ Returns the saved measurement, with `name`, `value`, `unit`, `outcome` and the l
 
 Saves a number as a measurement without judging it. The outcome is `done`. The parameters are those of `verify`. A limit is saved with the reading and not compared. If the limit can't be used, for example because its unit is unknown or doesn't convert to the reading's, the reading is saved as `errored` and `ConfigError` is raised.
 
-Returns the saved measurement. Text that is not a number raises `ValueError`, and a list `TypeError`. Text such as `"3.3"` is saved as the number. A name used twice raises `DuplicateMeasurementError`. `None` is saved as an empty value.
+Returns the saved measurement. Text that is not a number raises `ValueError`, and a list or a curve `TypeError`. Text such as `"3.3"` is saved as the number. A name used twice raises `DuplicateMeasurementError`. `None` is saved as an empty value.
 
 ## observe
 
@@ -97,7 +97,9 @@ Saves a value as an [output](../tests/inputs-and-outputs.md). What the value is 
 
 `unit` is the unit and `namespace` a prefix, as in `verify`. `level="run"` saves the value on the run in place of the step. Returns `None`.
 
-The `t0` of a `Waveform` is saved as the time of the sample, and its `attributes` with the channel. The first waveform under a name in a session sets the attributes.
+A second `observe` of a name in the same place (the step, one vector of a loop, or the run) replaces the first and [warns](../tests/inputs-and-outputs.md#outputs). The same value twice doesn't warn.
+
+The `t0` of a `Waveform` is saved as the time of the sample, and its `unit` and `attributes` with the channel. The first waveform under a name in a session sets the attributes.
 
 ## stream
 

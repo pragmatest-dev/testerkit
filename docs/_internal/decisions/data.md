@@ -165,13 +165,12 @@ by default. The command says how many it kept and why, and names the command tha
 deletes them: `--refused` deletes refused runs older than the given age, and only those. A run that waits for
 its upload to a server is still kept. *Why:* pruning can't be undone, and nobody should lose a run that was never in
 their list without asking for it. A run that was kept can still be deleted later.
-*Completes Y218 (179). Not built yet: #123.*
+*Completes Y218 (179).*
 
 **Y337 – A `Waveform` takes its unit: `Waveform(dt=..., Y=[...], unit="V")`.** The unit is saved with the curve.
 `attributes={"unit": "V"}` keeps working, but the docs teach only `unit=`. Two different units for one curve are
 an error, and so is an argument that `Waveform` doesn't know. *Why:* the driver knows the unit when it makes
 the curve, and it is what people write first; until now it was dropped without a message.
-*Not built yet: #124.*
 
 **Y338 – A second `observe` of a name in the same place keeps the last value and warns.** Each vector of a loop
 is a place of its own, and so is the test around the loop: a name observed in several of them is saved for
@@ -180,4 +179,8 @@ names both values and says how to keep both: two names, or `stream` for many val
 value twice gives no warning. Calls that TesterKit records from an instrument by itself are not affected.
 *Why:* an observed value isn't judged, so a repeat can't make a bad unit pass, and updating a value can be
 intended. Stopping the test would lose more data than the repeat. `measure` and `verify` still refuse a
-second reading of one name. *Not built yet: #125.*
+second reading of one name.
+
+**Y349 – Not every export format has to be lossless (2026-12-28).** HDF5 and MDF4 keep every vector and the
+last of repeated readings in a vector, and the export says so. A reading that only an earlier attempt took is
+kept. CSV, JSON, STDF and TDMS hold them all.

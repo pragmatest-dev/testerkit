@@ -24,6 +24,7 @@ from testerkit.prompts.relay import OpenPrompts
 from testerkit.ui.editor import readings as editor_readings
 from testerkit.ui.pages.sequences import readings
 from testerkit.ui.shared import dialogs as dialogs_module
+from testerkit.ui.shared import layout
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -81,6 +82,13 @@ def _no_past_readings(monkeypatch: pytest.MonkeyPatch) -> None:
     project has none, and either would start a daemon."""
     monkeypatch.setattr(readings, "MeasurementsQuery", _NoPast)
     monkeypatch.setattr(editor_readings, "watch_runs", lambda _refresh: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_running_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sidebar of every page asks for the running runs; a temporary project has none, and
+    asking would start a daemon."""
+    monkeypatch.setattr(layout, "get_running_runs", list)
 
 
 @pytest.fixture(autouse=True)

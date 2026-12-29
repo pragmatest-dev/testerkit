@@ -32,13 +32,13 @@ with connect("bench_01", mock=True) as station:
 
 ## connect
 
-`connect(station: str | None = None, *, data_dir: Path | None = None, mock: bool = False) → StationConnection`
+`connect(station: str | None = None, *, data_dir: Path | None = None, mock: bool | None = None) → StationConnection`
 
 | Parameter | Meaning |
 |---|---|
 | `station` | the name of the station file; left out, the station a [test run](../stations/stations.md#station-selection) on this computer chooses |
 | `data_dir` | where to save; left out, the project's [data directory](../data/data-directory.md) |
-| `mock` | `True` replaces every instrument with a mock |
+| `mock` | `True` replaces every instrument with a [mock](../stations/mocks.md), `False` uses the real ones; left out, what a [test run](../stations/mocks.md#whole-bench) here would use. A role with `mock: true` is always a mock. In a run, a different value from the run's raises `ConfigError` when the connection starts |
 
 Returns a station connection. A `with` block starts and stops it. Without one, call `start()` and `stop()`.
 
@@ -88,7 +88,7 @@ The id under which this session's data is saved.
 
 `station.instrument(role: str, *, reserve: bool = True, timeout: float = 0) → Any`
 
-Connects the instrument of a [role](../stations/roles.md) and returns your driver. The first call also reserves it by default. **A second call returns the same driver and reserves nothing, also after `ResourceInUse`,** the error for an instrument that another program has reserved: call `disconnect` first. `timeout` is how many seconds to wait for another program's reservation: `0` doesn't wait, `-1` waits without end.
+Reserves the instrument of a [role](../stations/roles.md), connects it and returns your driver. **Protected by default:** when another program has reserved the instrument, every call raises `ResourceInUse` and no driver is opened. A second call returns the same driver. If the instrument was connected with `reserve=False`, or its reservation was released, a plain call reserves it, or raises `ResourceInUse` and leaves it connected. `reserve=False` connects outside the reservation, and your program agrees on access by itself. `timeout` is how many seconds to wait for another program's reservation: `0` doesn't wait, `-1` waits without end.
 
 ```text
 KeyError: "Instrument role 'scope' not found in station 'bench_01'. Available: ['psu', 'dmm']"

@@ -19,7 +19,7 @@ def test_psu_step_response(observe, verify, psu, scope) -> None:
 
 [pytest](https://docs.pytest.org/en/stable/), a testing library, runs the test and passes in its [arguments](tests.md#arguments). `psu` and `scope` are a power supply and an oscilloscope, defined in `conftest.py`, pytest's file for shared definitions. Both are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. The two `compute_` functions are in the test file, and `Limit` is TesterKit's class for a limit. The test leaves the supply at 5 V; [Write a test](write-a-test.md) shows a safe end.
 
-`observe` and `verify` are from TesterKit. `verify` judges a number against a limit; given a waveform, it stops the test with an error. `observe` saves the trace, as the evidence behind the numbers: an overshoot of 0.6 V is only a peak, and the trace also shows how the voltage settled. TesterKit links the trace to both numbers because the same test saved them. If the number alone is enough, leave out `observe`.
+`observe` and `verify` are from TesterKit. `verify` judges a number against a limit; given a waveform, it stops the test with an error, as `measure` does. `observe` saves the trace, as the evidence behind the numbers: an overshoot of 0.6 V is only a peak, and the trace also shows how the voltage settled. TesterKit links the trace to both numbers because the same test saved them. If the number alone is enough, leave out `observe`.
 
 ## Waveform
 
@@ -28,13 +28,14 @@ def test_psu_step_response(observe, verify, psu, scope) -> None:
 ```python
 from testerkit import Waveform
 
-wf = Waveform(dt=1e-6, Y=[0.0, 2.6, 4.9], attributes={"unit": "V"})
+wf = Waveform(dt=1e-6, Y=[0.0, 2.6, 4.9], unit="V")
 ```
 
 - **`Y`** holds the samples.
 - **`dt`** is the time between two samples, in seconds.
 - **`t0`** is the date and time of the first sample, as a Python `datetime`. It is optional.
-- **`attributes`** holds other facts, such as the scope channel. The unit belongs here: `Waveform(..., unit="V")` drops it without a warning. Traces saved under one name in one start of pytest share the attributes of the first.
+- **`unit`** is the unit of the samples. It is optional, and saved with the trace. Giving the same trace a second, different unit, also in `observe(..., unit=...)`, is an error.
+- **`attributes`** holds other facts, such as the scope channel. Traces saved under one name in one start of pytest share the attributes of the first.
 
 `observe` also takes a plain list of numbers, but then the time between them is not saved.
 
@@ -97,7 +98,7 @@ On the [run's page](../operator-ui/run-page.md) in the browser, the Measurements
 
 **Save the trace before judging it.** A failed `verify` stops the test, so an `observe` after it never runs, and the failure has no trace.
 
-**Give each trace in a test its own name.** With the same name twice, both traces are stored, but the test refers only to the last.
+**Give each trace in a test its own name.** With the same name twice under one condition, both traces are stored, but the test refers only to the last, and TesterKit gives a warning.
 
 ## Display thinning
 

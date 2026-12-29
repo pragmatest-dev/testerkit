@@ -17,7 +17,9 @@ Cpk is a different number: it uses the variation inside small groups of readings
 
 Ppk uses every reading that is a number, also from failed runs, [retries](../tests/retries.md), retests and runs that haven't ended.
 
-Readings go into one row if they have the same part, station, measurement name, [characteristic](../parts/characteristics.md), pin and limits. A characteristic is the property of the part that was measured. A row needs at least 10 readings, or as many as you set with `--min-samples`. A measurement with fewer isn't in the table, even if it failed.
+Readings go into one row if they have the same part, station, measurement name, [characteristic](../parts/characteristics.md), pin, unit and limits. A characteristic is the property of the part that was measured. A row needs at least 10 readings, or as many as you set with `--min-samples`. A measurement with fewer isn't in the table, even if it failed.
+
+Readings and limits are converted to the unit of the latest reading first, so 3301 mV and 3.3 V are in one row, in the unit that the `Unit` column names. A reading in a unit that doesn't [convert](../reference/units.md), such as A among volts, has a row of its own. A reading without a unit goes with the others if they are all of one quantity. [`testerkit history`](diagnosis.md) converts in the same way.
 
 ## Example
 
@@ -31,11 +33,11 @@ Ppk is the smaller of the first two, 0.79:
 
 ```text
 $ testerkit metrics ppk --test-phase production
-Measurement              Characteristic   Pin            N       Mean      Sigma     Ppk      Pp
------------------------------------------------------------------------------------------------
-ripple                   -                -             11    36.4273     7.3870   0.612     N/A
-v_rail                   -                -             12     3.2949     0.0400   0.790   0.833
-i_idle                   -                -             11    12.1727     0.2533   3.720     N/A
+Measurement              Characteristic   Pin        Unit       N       Mean      Sigma     Ppk      Pp
+------------------------------------------------------------------------------------------------------
+ripple                   -                -          mV        11    36.4273     7.3870   0.612     N/A
+v_rail                   -                -          V         12     3.2949     0.0400   0.790   0.833
+i_idle                   -                -          mA        11    12.1727     0.2533   3.720     N/A
 ```
 
 The lowest Ppk comes first. `ripple` is in mV with a high limit of 50 mV, and `i_idle` is the idle current in mA with a high limit of 15 mA. Without a low limit they have no Pp.

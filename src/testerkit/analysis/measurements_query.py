@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -38,6 +38,7 @@ from testerkit.analysis.measurement_facets import (
     YieldRow,
     facet_sql_expr,
 )
+from testerkit.config_errors import ConfigError
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._json_numbers import plain_json_sql
@@ -73,6 +74,7 @@ from testerkit.data.read_models import (
     station_local_expr,
 )
 from testerkit.data.run_counts import counts_sql
+from testerkit.models.names_and_units import project_names_and_units, resolve_unit
 from testerkit.models.project import DEVELOPMENT
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -701,20 +703,24 @@ step_agg AS (
         rf.period_day,
         s.step_path,
         COUNT(*) AS step_total,
-        COUNT(*) FILTER (WHERE s.outcome = 'passed') AS step_passed
+        COUNT(*) FILTER (WHERE s.outcome = 'passed') AS step_passed,
+        COUNT(*) FILTER (WHERE s.outcome IN ('failed', 'errored')) AS step_not_passed
     FROM steps AS s
     JOIN runs_filtered AS rf USING (run_id)
     WHERE s.step_path IS NOT NULL AND s.outcome IS NOT NULL
     GROUP BY rf.part, rf.station, rf.phase, rf.period_day, s.step_path
 ),
 step_rty AS (
-    -- RTY = EXP(SUM(LN(step_fpy))) over distinct steps, guarded against zero.
+    -- RTY = product of step yields over distinct steps. LN has no value at zero, so a step
+    -- that failed or errored and never passed sets the product to 0; a step that nothing
+    -- judged stays out.
     SELECT
         part,
         station,
         phase,
         period_day,
-        EXP(SUM(LN(NULLIF(step_passed::DOUBLE / NULLIF(step_total, 0), 0)))) AS rty
+        CASE WHEN BOOL_OR(step_passed = 0 AND step_not_passed > 0) THEN 0.0
+             ELSE EXP(SUM(LN(NULLIF(step_passed::DOUBLE / NULLIF(step_total, 0), 0)))) END AS rty
     FROM step_agg
     GROUP BY part, station, phase, period_day
 ),
@@ -839,7 +845,8 @@ step_agg AS (
     SELECT
         s.step_path,
         COUNT(*) AS step_total,
-        COUNT(*) FILTER (WHERE s.outcome = 'passed') AS step_passed
+        COUNT(*) FILTER (WHERE s.outcome = 'passed') AS step_passed,
+        COUNT(*) FILTER (WHERE s.outcome IN ('failed', 'errored')) AS step_not_passed
     FROM steps AS s
     JOIN runs_filtered AS rf USING (run_id)
     WHERE s.step_path IS NOT NULL AND s.outcome IS NOT NULL
@@ -847,7 +854,8 @@ step_agg AS (
 ),
 step_rty AS (
     SELECT
-        EXP(SUM(LN(NULLIF(step_passed::DOUBLE / NULLIF(step_total, 0), 0)))) AS rty
+        CASE WHEN BOOL_OR(step_passed = 0 AND step_not_passed > 0) THEN 0.0
+             ELSE EXP(SUM(LN(NULLIF(step_passed::DOUBLE / NULLIF(step_total, 0), 0)))) END AS rty
     FROM step_agg
 ),
 meas_agg AS (
@@ -926,13 +934,31 @@ ORDER BY fail_count DESC
 LIMIT {top_n}
 """
 
-_PPK_SQL = """
+_PPK_READINGS_SQL = """
 SELECT
     COALESCE(uut_part_number, 'unknown') AS part,
     COALESCE(station_hostname, 'unknown') AS station,
     measurement_name,
     characteristic,
     uut_pin,
+    measurement_value,
+    measurement_unit,
+    limit_low,
+    limit_high,
+    COALESCE(measurement_timestamp, run_started_at) AS taken_at
+FROM measurement_facts
+WHERE isfinite(measurement_value)
+    {and_clauses}
+"""
+
+_PPK_ROWS_SQL = """
+SELECT
+    part,
+    station,
+    measurement_name,
+    characteristic,
+    uut_pin,
+    measurement_unit,
     COUNT(*) AS n,
     ROUND(AVG(measurement_value), 6) AS mean,
     ROUND(STDDEV_SAMP(measurement_value), 6) AS sigma,
@@ -952,13 +978,18 @@ SELECT
                      / (3 * STDDEV_SAMP(measurement_value)), 1e9)
         ), 3)
     END AS ppk
-FROM measurement_facts
-WHERE isfinite(measurement_value)
-    {and_clauses}
-GROUP BY part, station, measurement_name, characteristic, uut_pin, limit_low, limit_high
+FROM {source}
+GROUP BY part, station, measurement_name, characteristic, uut_pin, measurement_unit,
+    limit_low, limit_high
 HAVING COUNT(*) >= {min_samples}
 ORDER BY ppk ASC NULLS LAST
 """
+
+# Ppk of the readings as saved. testerkit-server compares its own Ppk with this query.
+_PPK_SQL = _PPK_ROWS_SQL.format(
+    source=f"({_PPK_READINGS_SQL}) AS readings",
+    min_samples="{min_samples}",
+)
 
 _TREND_SQL = """
 WITH runs AS (
@@ -1298,6 +1329,61 @@ class MeasurementsQuery:
         )
         return [ParetoRow(**r) for r in self._query_dicts(sql)]
 
+    def _in_one_unit(self, readings: str, *, key: str, numbers: Sequence[str]) -> str:
+        """The ``WITH`` clause that names ``in_one_unit``: ``readings`` with ``numbers`` and
+        ``measurement_unit`` in one unit for each ``key``.
+
+        ``readings`` selects the ``key`` columns, ``numbers``, ``measurement_unit`` and
+        ``taken_at``. The unit is the one of the latest reading. Units convert as in
+        ``testerkit history``; one that doesn't convert keeps its readings and its name.
+        A reading without a unit takes the other readings', if they agree on one quantity.
+        """
+        names = project_names_and_units()
+        # Per unit saved: which units it converts to, and its power of ten among them.
+        scales = ["(NULL::VARCHAR, NULL::VARCHAR, 0)"]
+        for found in self._query_dicts(f"SELECT DISTINCT measurement_unit AS u FROM ({readings})"):
+            if not (unit := found["u"]):
+                continue
+            try:
+                resolved = resolve_unit(unit, names)
+                family, exponent = f"{resolved.quantity} {resolved.base}", resolved.exponent
+            except ConfigError:
+                family, exponent = f"unit {unit}", 0
+            scales.append(f"('{sql_escape(unit)}', '{sql_escape(family)}', {int(exponent)})")
+        # 15 digits, so that a converted limit equals the same limit as written.
+        converted = ", ".join(
+            f"CASE WHEN shift = 0 THEN {n} ELSE CAST(printf('%.15g', CASE WHEN shift > 0 "
+            f"THEN {n} * pow(10, shift) ELSE {n} / pow(10, -shift) END) AS DOUBLE) END AS {n}"
+            for n in numbers
+        )
+        return f"""
+        WITH units(unit, family, exponent) AS (VALUES {", ".join(scales)}),
+        with_family AS (
+            SELECT r.*, u.family, u.exponent
+            FROM ({readings}) AS r LEFT JOIN units AS u ON u.unit = r.measurement_unit
+        ),
+        with_row_family AS (
+            SELECT *, COALESCE(family, CASE
+                WHEN MIN(family) OVER (PARTITION BY {key})
+                   = MAX(family) OVER (PARTITION BY {key})
+                THEN MIN(family) OVER (PARTITION BY {key}) END) AS row_family
+            FROM with_family
+        ),
+        with_target AS (
+            SELECT *, arg_max(
+                    {{'unit': measurement_unit, 'exponent': exponent}}, taken_at
+                ) FILTER (WHERE family IS NOT NULL)
+                OVER (PARTITION BY {key}, row_family) AS target
+            FROM with_row_family
+        ),
+        with_shift AS (
+            SELECT * REPLACE (target.unit AS measurement_unit),
+                COALESCE(exponent - target.exponent, 0) AS shift
+            FROM with_target
+        ),
+        in_one_unit AS (SELECT * REPLACE ({converted}) FROM with_shift)
+        """
+
     def ppk(
         self,
         field: str | FieldRef | None = None,
@@ -1322,6 +1408,8 @@ class MeasurementsQuery:
         measurement_name, characteristic, uut_pin) sharing a single spec
         limit pair — so Ppk is computed over one distribution rather than
         pooling the same name across pins / characteristics / differing specs.
+        Readings and limits are first converted to the unit of the latest
+        reading; a unit that doesn't convert to it has rows of its own.
         """
         name_clause = ""
         if field is not None:
@@ -1346,10 +1434,12 @@ class MeasurementsQuery:
             lot=lot,
             profile=profile,
         )
-        sql = _PPK_SQL.format(
-            and_clauses=base_and + name_clause,
-            min_samples=int(min_samples),
+        readings = self._in_one_unit(
+            _PPK_READINGS_SQL.format(and_clauses=base_and + name_clause),
+            key="part, station, measurement_name, characteristic, uut_pin",
+            numbers=("measurement_value", "limit_low", "limit_high"),
         )
+        sql = readings + _PPK_ROWS_SQL.format(source="in_one_unit", min_samples=int(min_samples))
         return [PpkRow(**r) for r in self._query_dicts(sql)]
 
     def trend(
@@ -1640,6 +1730,9 @@ class MeasurementsQuery:
         ``x`` = bin midpoint. ``field`` accepts a bare string (measurement
         shorthand) or an explicit ``FieldRef``. ``group_by`` accepts a bare
         string (fixed column name) or a ``FieldRef`` for EAV role fields.
+
+        Measured values are converted to the unit of the latest reading; a unit
+        that doesn't convert to it has bins of its own, with that unit.
         """
         joins = _EAVJoins()
         field_col = self._resolve_eav_field(field, joins, filters=filters)
@@ -1659,31 +1752,45 @@ class MeasurementsQuery:
         base = "measurements"
         frm = f"{base} m{joins.join_sql()}"
         group_expr = group_col if group_col else "''"
+        # Only a measured value has a unit of its own to convert from.
+        measured = field_col == "m.measurement_value"
+        unit_col = "m.measurement_unit" if measured else "NULL::VARCHAR"
+        readings = f"""
+            SELECT m.measurement_name, {field_col} AS value, {group_expr} AS "group",
+                {unit_col} AS measurement_unit,
+                COALESCE(m.measurement_timestamp, m.run_started_at) AS taken_at
+            FROM {frm}{where}
+        """
 
         sql = f"""
-        WITH stats AS (
-            SELECT MIN({field_col}) AS lo, MAX({field_col}) AS hi
-            FROM {frm}{where}
+        {self._in_one_unit(readings, key="measurement_name", numbers=("value",))},
+        stats AS (
+            SELECT measurement_unit, MIN(value) AS lo, MAX(value) AS hi
+            FROM in_one_unit
+            GROUP BY measurement_unit
         ),
         bucketed AS (
             SELECT
                 LEAST(
-                    CAST(FLOOR(({field_col} - stats.lo)
+                    CAST(FLOOR((value - stats.lo)
                         / NULLIF((stats.hi - stats.lo) / {int(bins)}, 0)) AS INTEGER),
                     {int(bins) - 1}
                 ) AS bin,
                 stats.lo AS lo, stats.hi AS hi,
-                {group_expr} AS "group"
-            FROM {frm}, stats{where}
+                stats.measurement_unit,
+                "group"
+            FROM in_one_unit AS r
+            JOIN stats ON stats.measurement_unit IS NOT DISTINCT FROM r.measurement_unit
         )
         SELECT
             bin,
             lo + (bin + 0.5) * (hi - lo) / {int(bins)} AS x,
             COUNT(*) AS y,
-            "group"
+            "group",
+            measurement_unit
         FROM bucketed
-        GROUP BY bin, lo, hi, "group"
-        ORDER BY "group", bin
+        GROUP BY bin, lo, hi, "group", measurement_unit
+        ORDER BY measurement_unit, "group", bin
         """
         return [HistogramRow(**row) for row in self._query_dicts(sql)]
 

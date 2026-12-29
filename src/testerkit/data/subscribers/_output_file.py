@@ -18,8 +18,10 @@ class OutputFile:
         path: Absolute path to the written file.
         format: Format name (``"parquet"``, ``"csv"``, ``"stdf"``, etc.).
         run_id: Run ID associated with the file, if known.
+        notes: Lines that say what the file leaves out of the run.
     """
 
     path: Path
     format: str
     run_id: str | None = None
+    notes: tuple[str, ...] = ()

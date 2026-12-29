@@ -89,7 +89,7 @@ A step can also name connections itself, with `connections: [vout_measure]`. Tha
 
 **A loop with no connection to visit stops the test with an error,** because its checks would be missing from the results without a sign.
 
-**A second loop over the same connections visits nothing, without an error,** within one [vector](../tests/sweeps.md) or in a test without them. To go over them more than once, keep them in a list before the first loop, `wired = list(context.connections)`, and loop over `wired`. A loop over that list doesn't make a connection the active one, so name it with `connection=` in each `verify` or `measure`.
+**Every loop visits all of them,** also the second one in a test. After a loop, also one left with `break`, the connection that was active before it is active again. This holds for loops inside each other.
 
 A step that lists `connections` or `characteristics`, with a test that passes and uses none of their connections, gives a warning. The outcome is unchanged. A loop, a lookup by pin or name, and `connection=` count as using one. A limit that names a characteristic lists nothing, so it never gives this warning. [Use connections in a test](use-connections.md) shows the messages.
 

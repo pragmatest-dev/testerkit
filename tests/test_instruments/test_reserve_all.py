@@ -333,13 +333,14 @@ class TestAllTogether:
         log = _Log()
         pool = _pool(dmm=free, psu=busy)
         pool._event_log = log  # type: ignore[assignment]
-        done = threading.Event()
+        waits, done = threading.Event(), threading.Event()
 
         def take() -> None:
-            pool.reserve_all({"dmm", "psu"})
+            pool.reserve_all({"dmm", "psu"}, on_wait=lambda *_: waits.set())
             done.set()
 
         threading.Thread(target=take, daemon=True).start()
+        assert waits.wait(10.0)  # on a busy machine its first try can come late
         assert not done.wait(0.5)
         assert log.events == []
         let_go()

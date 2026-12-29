@@ -54,6 +54,7 @@ def test_nothing(supply, load=1.0):
 _EVERY = """\
 # Every field there is.
 description: all of it  # said here too
+parts: [board]
 roles: [psu, dmm]
 reserve: [psu]
 params: {load: 1.0, vin: 1}
@@ -216,7 +217,7 @@ def test_the_fixture_uses_every_field() -> None:
 
 
 def test_a_file_with_every_field_saves_unchanged(tmp_path: Path) -> None:
-    ws = _project(tmp_path, {"sequences/seq.yaml": _EVERY})
+    ws = _project(tmp_path, {"sequences/seq.yaml": _EVERY, "parts/board.yaml": "name: Board\n"})
     assert not ws.check().problems
     editing = _editor(ws)
     editing.set(None, "description", "all of it")  # what is there already

@@ -40,7 +40,7 @@ guess for hardware, never for instructions.
 the profile and has none stops before the first test and names the setting. With a sequence from anywhere,
 such as `--sequence`, they apply. *Why:* they did nothing, without a message, and whoever writes
 `on_fail: stop` relies on nothing running after a failure. pytest has its own `-x` for plain tests. Refusing
-can be changed later without breaking a file. *Completes Y201 and Y320. Not built yet: #113.*
+can be changed later without breaking a file. *Completes Y201 and Y320.*
 
 **Y97 – `--no-test-profile` and `--no-sequence` switch the project's defaults off** for one run.
 

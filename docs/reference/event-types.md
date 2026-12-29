@@ -112,6 +112,7 @@ Emitted once at the start of a session (interactive or test orchestrator).
 | <a id="sessionstarted-fixture_definition"></a>`fixture_definition` | str or None |  | Fixture definition of the session. |
 | <a id="idle_lease_seconds"></a>`idle_lease_seconds` | float or None |  | Seconds without a sign of life after which the session counts as lost. |
 | <a id="sessionstarted-machine_id"></a>`machine_id` | str or None |  | Random id of the computer, the same for all its projects. |
+| <a id="mock_instruments"></a>`mock_instruments` | bool or None |  | Whether the session used mocks in place of the instruments (a role's own `mock: true` is not counted); empty on a session saved by an earlier version. |
 | <a id="sessionstarted-operator_id"></a>`operator_id` | str or None |  | Who ran the test, such as a login name or badge number. |
 | <a id="sessionstarted-operator_name"></a>`operator_name` | str or None |  | Name of the operator. |
 | <a id="sessionstarted-pid"></a>`pid` | int or None |  | Process number of the program. |

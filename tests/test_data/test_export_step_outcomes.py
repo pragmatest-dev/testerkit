@@ -13,6 +13,7 @@ import pytest
 from testerkit.data.events import RunStarted, StepEnded
 from testerkit.data.exporters.json_exporter import JsonSubscriber
 from testerkit.data.models import Measurement, Outcome, TestVector
+from testerkit.data.subscribers._output_file import OutputFile
 from testerkit.execution.harness import TestHarness
 from testerkit.execution.run_scope import RunScope
 
@@ -207,8 +208,16 @@ def test_reading_after_a_test_belongs_to_the_class(tmp_path: Path) -> None:
         "TestBoard/test_b": ["test_b"],
         "TestBoard/test_c": ["test_c"],
     }
-    with pytest.raises(ValueError, match="fixture that records after each test"):
-        _read_hdf5(events, tmp_path)
+    h5py = pytest.importorskip("h5py")
+    from testerkit.data.exporters.hdf5 import Hdf5Subscriber
+
+    written: list[OutputFile] = []
+    path = _export(Hdf5Subscriber(tmp_path, on_output=written.append), events, tmp_path, "hdf5")
+    with h5py.File(path, "r") as f:
+        assert list(f["steps/TestBoard/vectors/0/measurements"]) == ["after"]
+    assert written[0].notes == (
+        "after: only the last of 2 readings is in this file. CSV has them all.",
+    )
 
 
 def test_every_event_carries_the_index_of_its_own_step() -> None:

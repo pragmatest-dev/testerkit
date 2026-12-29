@@ -54,7 +54,8 @@ def _read_step_outcomes(
     try:
         while time.monotonic() < deadline:
             runs = runs_q.list_for_session(session_id, include_incomplete=True)
-            if runs:
+            # A run is listed as soon as it starts: wait for its end, which brings its outcome.
+            if runs and all(run.outcome for run in runs):
                 break
             time.sleep(0.2)
         else:

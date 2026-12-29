@@ -1346,8 +1346,9 @@ async def explore_page(request: Request):  # noqa: PLR0915
         await _reload()
         try:
             event_store = EventStore.get_shared(resolve_data_dir())
-            # no replay: the load just drew the page, so past run.ended events must not redraw it
-            subscribe_with_refresh(event_store, ["run.ended"], _reload, replay="none")
+            # run.materialized, not run.ended: only then does the index hold the run.
+            # No replay: the load just drew the page, so past events must not redraw it.
+            subscribe_with_refresh(event_store, ["run.materialized"], _reload, replay="none")
         except (ConfigError, FlightQueryError, OSError, RuntimeError) as exc:
             logger.warning("Live updates unavailable: %s", exc)
 

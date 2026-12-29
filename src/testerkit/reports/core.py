@@ -232,7 +232,7 @@ def _load_step_notes(run_id: str, data_dir: str, *, run_ended: bool) -> list[dic
             notes.append(
                 {
                     "step_name": name,
-                    "outcome": "never_ran",
+                    "outcome": vector.outcome or "never_ran",
                     "message": f"{f'at {at}: ' if at else ''}{vector.message or ''}",
                     "observed": "",
                 }
@@ -485,7 +485,7 @@ def _write_csv(data: ReportData, output: Path) -> None:
     writer = csv.DictWriter(buf, fieldnames=columns, extrasaction="ignore")
     writer.writeheader()
     for row in data.measurements:
-        bounds = {k: bound_value(row.get(k)) for k in ("limit_low", "limit_high")}
+        bounds = {k: bound_value(row.get(k)) for k in ("limit_low", "limit_high", "limit_nominal")}
         values = {f"input_{k}": v for k, v in (row.get("inputs") or {}).items()}
         writer.writerow({**row, **bounds, **values})
 

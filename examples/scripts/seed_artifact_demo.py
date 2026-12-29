@@ -116,7 +116,8 @@ def _sine_waveform(freq_hz: float = 100.0, sample_rate_hz: float = 100_000.0) ->
         t0=datetime.now(UTC),
         dt=dt,
         Y=[math.sin(omega * i * dt) for i in range(n)],
-        attributes={"unit": "V", "channel": "scope1"},
+        unit="V",
+        attributes={"channel": "scope1"},
     )
 
 

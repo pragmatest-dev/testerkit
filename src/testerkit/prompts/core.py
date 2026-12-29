@@ -37,6 +37,7 @@ from uuid import UUID, uuid4
 from testerkit.config_errors import ConfigError
 from testerkit.data._process import site_count as launch_site_count
 from testerkit.data.events import PromptAnswer
+from testerkit.env_vars import NO_WORDS, YES_WORDS
 from testerkit.execution._state import (
     captured_as,
     get_current_context,
@@ -196,9 +197,9 @@ def auto_answers_mode_of(value: str | None) -> str | None:
     if value is None or not auto_answers_is_set(value):
         return None
     word = value.strip().lower()
-    if word in ("0", "false", "no", "off"):
+    if word in NO_WORDS:
         return None
-    if word in ("1", "true", "yes", "on"):
+    if word in YES_WORDS:
         return "on"
     if word == "stop":
         return "stop"

@@ -2280,6 +2280,25 @@ def load_called(call: CallStep, file: Path) -> tuple[SequenceConfig, Path]:
     return load_strict(load_sequence, path), path
 
 
+def sequences_run(sequence: SequenceConfig, file: Path) -> list[SequenceConfig]:
+    """*sequence* and every sequence it calls, directly or through others, each once. A called
+    one that does not load is left out: the check of the calls says why."""
+    found = [(sequence, file)]
+    seen = {file}
+    for caller, caller_file in found:  # grows while it is walked
+        for step in caller.all_steps:
+            if not isinstance(step, CallStep):
+                continue
+            try:
+                callee, path = load_called(step, caller_file)
+            except ValueError:
+                continue
+            if path not in seen:
+                seen.add(path)
+                found.append((callee, path))
+    return [one for one, _ in found]
+
+
 def _swept_names(entries: Sequence[SequenceSweepEntry]) -> list[str]:
     return [name for entry in entries for name in entry.root]
 
@@ -2666,8 +2685,8 @@ def _mistyped(
     """Each swept name whose value is of another type than the param's default, and what
     `check_interface_value` says of it."""
     for entry in entries:
-        for name, values in entry.root.items():
-            for value in values:
+        for row in sweep_rows([entry]):
+            for name, value in row.items():
                 problem = check_interface_value(name, value, params.get(name))
                 if problem is not None:
                     yield name, problem

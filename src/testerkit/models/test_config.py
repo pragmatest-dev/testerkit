@@ -213,6 +213,11 @@ def sweep_rows(entries: Sequence[SweepEntry]) -> list[dict[str, Any]]:
         lists = {name: v for name, v in entry.root.items() if isinstance(v, list)}
         if len(lists) != len(entry.root):
             raise ValueError("sweep_rows takes sweeps whose references and generators are resolved")
+        if len(lists) == 1:  # one name: `{value, id, marks}` is one value with its id and marks
+            lists = {
+                name: [x["value"] if isinstance(x, dict) and "value" in x else x for x in v]
+                for name, v in lists.items()
+            }
         layers.append([dict(zip(lists, row, strict=True)) for row in zip(*lists.values())])
     return [{k: v for row in combo for k, v in row.items()} for combo in itertools.product(*layers)]
 
@@ -843,6 +848,16 @@ class FixtureSite(BaseModel):
         return data
 
 
+def check_parts_key(data: Any) -> None:
+    """Reject an empty ``parts:`` list in a fixture or sequence."""
+    if isinstance(data, dict) and data.get("parts") == []:
+        raise ConfigError(
+            field="parts",
+            problem="`parts:` is an empty list, so no part would fit",
+            fix="list at least one part definition, or remove `parts:` to allow any",
+        )
+
+
 def check_stations_key(data: Any, *, old_key: str) -> None:
     """Reject the retired *old_key* and an empty ``stations:`` list in a profile or fixture."""
     if not isinstance(data, dict):
@@ -969,13 +984,8 @@ class FixtureDefinition(BaseModel):
             },
         )
         check_stations_key(data, old_key="station_types")
+        check_parts_key(data)
         if isinstance(data, dict):
-            if "parts" in data and data["parts"] == []:
-                raise ConfigError(
-                    field="parts",
-                    problem="`parts:` is an empty list, so no part would fit",
-                    fix="list at least one part definition, or remove `parts:` to allow any",
-                )
             _reject_connection_names(data.get("connections"), "connections")
             sites = data.get("sites")
             if isinstance(sites, list):

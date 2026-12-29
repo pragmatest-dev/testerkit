@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,10 +46,13 @@ from testerkit.execution.phase_policy import (
     rehearsal_line,
     requirements_for,
 )
+from testerkit.execution.profile_steps import check_needs_no_sequence
 from testerkit.execution.profiles import (
+    execution_mock_instruments,
     load_project_defaults,
     mock_instruments_default,
 )
+from testerkit.execution.sequence import sequences_run
 from testerkit.execution.site_runner import is_worker_mode
 from testerkit.execution.sites import site_label
 from testerkit.execution.value_sources import SourceWord
@@ -69,6 +72,7 @@ from testerkit.pytest_plugin.markers import field_markers
 from testerkit.pytest_plugin.pytest_internals import testerkit_fixtures
 from testerkit.store import (
     check_fixture_fit,
+    check_part_listed,
     find_definition_file,
     fixture_parts_to_check,
     fixture_roles,
@@ -76,6 +80,7 @@ from testerkit.store import (
     list_assets,
     load_fixture,
     load_part,
+    load_sequence,
     load_station,
     load_strict,
     overlay_fixture_asset,
@@ -625,6 +630,9 @@ def select_sequence(config) -> tuple[Path, str] | None:
     if stash is not None and _SEQUENCE_CHOICE_KEY in stash:
         return stash[_SEQUENCE_CHOICE_KEY]
     choice = _choose_sequence(config)
+    profile = get_active_profile()
+    if choice is None and profile is not None:
+        check_needs_no_sequence(get_active_profile_name() or "", profile)
     if stash is not None:
         stash[_SEQUENCE_CHOICE_KEY] = choice
     return choice
@@ -788,6 +796,34 @@ def _sequence_file(config, selector: str, sequence_id: str) -> Path:
         ),
         fix=f"name an existing sequence, or add sequences/{sequence_id}.yaml",
     )
+
+
+def check_sequence_parts(config) -> None:
+    """Hold the run's part to the ``parts:`` of its sequence and of every sequence that one
+    calls (Y332), and warn where the run has no part to hold to them.
+
+    Raises:
+        ConfigError: the part is not in one of the lists.
+    """
+    choice = select_sequence(config)
+    if choice is None:
+        return
+    try:
+        sequence = load_strict(load_sequence, choice[0])
+    except ValueError:
+        return  # collecting the sequence says why it does not load
+    part = select_part(config)
+    chain = part_base_chain(part[0]) if part else None
+    for one in sequences_run(sequence, choice[0]):
+        if one.parts is None:
+            continue
+        if chain:
+            check_part_listed(one.parts, chain, kind="sequence", id=one.id)
+        elif not config.getoption("--collect-only", default=False):
+            warn(
+                f"sequence {one.id!r} lists `parts:` {one.parts} and this run has no part, "
+                "so which unit it runs on is not checked"
+            )
 
 
 def resolve_sequence_id(config) -> str | None:
@@ -1172,8 +1208,18 @@ def join_marker_names(markers: Any, sort: bool = False) -> str | None:
     return ",".join(names) or None
 
 
+def class_nodes(node: pytest.Item | pytest.Collector) -> list[pytest.Class]:
+    """The class nodes a test sits in, outermost first: a class inside a class has both."""
+    return [n for n in node.listchain() if isinstance(n, pytest.Class)]
+
+
+def class_path(classes: Iterable[type]) -> str:
+    """The part of a step path that *classes*, outermost first, make: ``TestOuter/TestInner``."""
+    return "/".join(cls.__name__ for cls in classes)
+
+
 def node_cls_func(node: pytest.Item) -> tuple[str | None, str | None]:
-    """Extract ``(class_name, original_func_name)`` for a pytest node.
+    """Extract ``(class_path, original_func_name)`` for a pytest node.
 
     Strips parametrize ``[...]`` suffixes so that parametrized tests
     map to the same base function name as their non-parametrized
@@ -1183,10 +1229,10 @@ def node_cls_func(node: pytest.Item) -> tuple[str | None, str | None]:
     home = getattr(node, "home", None)
     if home is not None:
         # A sequence step: the class of its test, whatever class node sits above the item.
-        cls = home.obj if isinstance(home, pytest.Class) else None
+        classes = [home.obj] if isinstance(home, pytest.Class) else []
     else:
-        cls = getattr(node, "cls", None)
-    cls_name = cls.__name__ if cls is not None else None
+        classes = [n.obj for n in class_nodes(node)]
+    cls_name = class_path(classes) or None
     func_name = getattr(node, "originalname", None) or node.name.split("[")[0]
     return cls_name, func_name
 
@@ -1321,27 +1367,44 @@ def skipped_finally_warning(version: tuple[object, ...] = sys.version_info) -> s
     )
 
 
+_MOCK_INSTRUMENTS_KEY: pytest.StashKey[bool] = pytest.StashKey()
+
+
 def mocks_active(config: pytest.Config) -> bool:
-    """Return whether mock instruments are requested.
+    """The run's ``mock_instruments`` value: settled once per run, then only read (Y283).
 
-    Single source of truth for every consumer (``pytest_sessionstart``,
-    ``_build_run_metadata``, the ``mock_instruments`` session fixture,
-    ``site_runner``). Resolution order, highest priority first:
+    A site or an xdist worker takes the value the run that started it passed on. Any other
+    process settles it, highest priority first:
 
-    1. CLI flag — ``--mock-instruments`` (True) or ``--no-mock-instruments``
+    1. CLI flag: ``--mock-instruments`` (True) or ``--no-mock-instruments``
        (False). Either explicit flag wins.
-    2. Env var ``TESTERKIT_MOCK_INSTRUMENTS`` — ``1`` is on, anything else off.
-       (The API runner no longer sets it; it always passes an explicit flag.)
+    2. Env var ``TESTERKIT_MOCK_INSTRUMENTS``.
     3. The active profile's ``mock_instruments:``.
-    4. ``testerkit.yaml: mock_instruments:`` — project default.
+    4. ``testerkit.yaml: mock_instruments:`` (project default).
     5. ``False`` if nothing else set.
 
     Steps 2-5 are :func:`~testerkit.execution.profiles.mock_instruments_default`.
+
+    Raises:
+        ConfigError: a site or xdist worker that was passed no value.
     """
-    cli = config.getoption("mock_instruments", default=None)
-    if cli is not None:
-        return bool(cli)
-    return mock_instruments_default(get_active_profile(), load_project_defaults())
+    settled = config.stash.get(_MOCK_INSTRUMENTS_KEY, None)
+    if settled is None:
+        cli = config.getoption("mock_instruments", default=None)
+        if is_worker_mode() or hasattr(config, "workerinput"):
+            settled = execution_mock_instruments()
+            if settled is None:
+                raise ConfigError(
+                    field="mock_instruments",
+                    problem="the run that started this process passed on no value",
+                    fix="start the run with `pytest`",
+                )
+        elif cli is not None:
+            settled = bool(cli)
+        else:
+            settled = mock_instruments_default(get_active_profile(), load_project_defaults())
+        config.stash[_MOCK_INSTRUMENTS_KEY] = settled
+    return settled
 
 
 def is_multi_site_worker() -> bool:

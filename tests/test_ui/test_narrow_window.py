@@ -18,6 +18,7 @@ from testerkit.data.outcome_colors import outcome_number_class
 from testerkit.ui.editor.marks import reading_places
 from testerkit.ui.pages.results import detail
 from testerkit.ui.shared import layout
+from testerkit.ui.shared.components import data_table
 
 _CSS = (Path(testerkit_ui.__file__).parent / "static/global.css").read_text(encoding="utf-8")
 
@@ -44,6 +45,16 @@ def test_the_stylesheet_folds_at_the_same_width() -> None:
     at = layout._SIDEBAR_FOLDS_AT
     assert re.search(rf"max-width: {at}px\) {{\s*\.q-header {{ left: 0", _CSS)
     assert re.search(rf"min-width: {at + 1}px\) {{\s*\.testerkit-menu-button", _CSS)
+
+
+async def test_a_short_window_keeps_rows_of_a_table_and_scrolls_the_page() -> None:
+    assert re.search(r"\.testerkit-page \{[^}]*overflow: auto !important", _CSS)
+    assert re.search(r"\.testerkit-data-table \{ min-height: ", _CSS)
+    assert re.search(r"\.testerkit-run > \.q-tab-panels \{ min-height: ", _CSS)
+    async with user_simulation(root=lambda: data_table([], [], row_key="id")) as user:
+        await user.open("/")
+        table = next(iter(user.find(ui.table).elements))
+        assert "min-h-0" not in table.classes  # it would let the table shrink to nothing
 
 
 def test_a_phone_keeps_the_step_its_outcome_and_its_duration() -> None:

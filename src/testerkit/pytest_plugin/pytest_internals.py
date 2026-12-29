@@ -15,12 +15,19 @@ need that, and so does a class's reservation, so all read
 One more reads a private pytest name, for the reservation a test takes before its fixtures
 set up:
 
+* :func:`finish_interrupted_start` - run what an interrupted fixture start had registered, so the
+  fixture can start again (``FixtureDef.cached_result`` and ``finish``).
 * :func:`make_output_tolerant` - keep going when the pipe or terminal that reads pytest's
   output closes (public ``config.get_terminal_writer()`` only).
 * :func:`restore_suspended_finalizers` - put back a rerun's set-aside teardowns when a stop
   ends the run in the wait before the rerun.
 * :func:`merge_suspended_finalizers` - keep a rerun's fixture teardowns when
   pytest-rerunfailures sets the failed attempt's aside (``session._setupstate``).
+
+One reads how pytest judges a skip mark, for a value that a ``vectors`` loop leaves out:
+
+* :func:`skip_reason_of` - pytest's own reading of ``skip`` and ``skipif``
+  (``_pytest.skipping.evaluate_skip_marks``).
 
 The only other private pytest use turns the assertion-pass hook on and tags the cache of
 rewritten test files (``pytest_load_initial_conftests`` in ``hooks.py``).
@@ -39,12 +46,25 @@ import inspect
 import sys
 from collections.abc import Collection
 from pathlib import Path
-from types import CodeType
+from types import CodeType, SimpleNamespace
 from typing import Any
 
 import pytest
+from _pytest.skipping import evaluate_skip_marks
 
 from testerkit.execution.dead_output import DEAD_OUTPUT
+
+
+def skip_reason_of(item: pytest.Item, marks: Collection[pytest.Mark]) -> str | None:
+    """Why *marks* would skip *item*, as pytest judges ``skip`` and ``skipif``; None if not."""
+    marked = SimpleNamespace(
+        iter_markers=lambda name: (mark for mark in marks if mark.name == name),
+        config=item.config,
+        ihook=item.ihook,
+        obj=getattr(item, "obj", None),
+    )
+    skip = evaluate_skip_marks(marked)  # type: ignore[arg-type]
+    return skip.reason if skip else None
 
 
 def _definitions(node: pytest.Collector | pytest.Item, name: str) -> tuple[Any, ...] | None:
@@ -223,6 +243,20 @@ def wider_requesters(item: pytest.Function, name: str) -> list[str]:
             for definition in _definitions(item, other) or ()
         )
     ]
+
+
+def finish_interrupted_start(fixturedef: Any, request: Any) -> None:
+    """Run, once, the finalizers that a fixture start which was interrupted had registered.
+
+    Call it where the start raised. pytest keeps a value or an ``Exception`` for a fixture and
+    nothing for anything else (Ctrl-C, a time limit): ``finish`` then does nothing, the
+    finalizers stay, and asking for the fixture again fails pytest's own check that none are
+    left. A result is put in place so that ``finish`` runs them; it forgets result and
+    finalizers, and the fixture starts again when it is next asked for.
+    """
+    if fixturedef.cached_result is None:
+        fixturedef.cached_result = (None, None, None)
+        fixturedef.finish(request)
 
 
 def restore_suspended_finalizers(item: pytest.Item) -> bool:

@@ -1,4 +1,4 @@
-"""Exports of a run without a station, of a retried test, and exports that fail (#119)."""
+"""Exports of a run without a station, of a retried test and of a session, and exports that fail."""
 
 from __future__ import annotations
 
@@ -142,13 +142,6 @@ def test_mdf4_holds_the_unit_and_the_run(tmp_path: Path) -> None:
     assert start == _STARTED
 
 
-def test_hdf5_refuses_a_retried_reading_in_plain_words(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="'v_rail' of step 'test_rail' more than once"):
-        _export("hdf5", _events(2.0, 5.0), tmp_path)
-
-    assert _files(tmp_path) == []
-
-
 def _break_writer(fmt: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the format's writer stop part way, with part of a file written."""
 
@@ -201,7 +194,8 @@ def test_failed_export_leaves_the_earlier_file(
 
 def test_export_command_gives_one_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("h5py")
-    events = [e.model_dump(mode="json") for e in _events(2.0, 5.0)]
+    events = [e.model_dump(mode="json") for e in _events(3.3)]
+    _break_writer("hdf5", monkeypatch)
     monkeypatch.setattr(runs_cli, "_whole_run_id", lambda run_id, _: run_id)
     monkeypatch.setattr(runs_cli, "_read_events_by_id", lambda *_: (events, "run_id"))
 
@@ -226,15 +220,6 @@ def test_mdf4_writes_a_control_character_as_text(tmp_path: Path) -> None:
         root = ET.fromstring(mdf.header.comment)
     values = {e.get("name"): e.text for e in root.iter("e")}
     assert values["uut_serial_number"] == "01\\x1d21\\x00"
-
-
-def test_hdf5_names_a_swept_class_for_a_repeated_reading(tmp_path: Path) -> None:
-    events = _events(3.3)
-    first = events[2]
-    events[2:3] = [first.model_copy(update={"vector_outer_index": i}) for i in (0, 1)]
-
-    with pytest.raises(ValueError, match="swept class.*export as csv,"):
-        _export("hdf5", events, tmp_path)
 
 
 @pytest.mark.parametrize("fmt", FORMATS)
@@ -339,3 +324,56 @@ def test_export_command_gives_one_line_for_a_writer_error(
     assert result.exit_code == 1
     assert f"Error: {fmt} export failed: " in result.output
     assert len(result.output.splitlines()) == 2
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_export_of_a_session_writes_one_file_for_each_run(
+    fmt: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also when a run has no measurements or its export fails (#118)."""
+    if fmt in _PACKAGES:
+        pytest.importorskip(_PACKAGES[fmt])
+    cls = get_subscriber_class(fmt)
+    assert cls is not None
+    units = [_events(3.3, serial="A-1"), _events(5.0, serial="A-2")]
+    empty, broken = _events(serial="A-3"), _events(1.0, serial="A-4")
+    runs = {
+        str(events[0].run_id): [e.model_dump(mode="json") for e in events]
+        for events in [*units, empty, broken]
+    }
+    session = [e for events in runs.values() for e in events]
+    monkeypatch.setattr(runs_cli, "_whole_run_id", lambda run_id, _: run_id)
+    monkeypatch.setattr(
+        runs_cli,
+        "_read_events_by_id",
+        lambda key, _: (runs[key], "run_id") if key in runs else (session, "session_id"),
+    )
+    on_event = cls.on_event
+
+    def on_event_or_fail(self: Any, event: Any) -> None:
+        if getattr(event, "uut_serial_number", None) == "A-4":
+            raise OSError("disk full")
+        on_event(self, event)
+
+    monkeypatch.setattr(cls, "on_event", on_event_or_fail)
+    args = ["export", "abc", "-f", fmt, "-o", str(tmp_path), "--data-dir", "unused"]
+
+    result = CliRunner().invoke(main, args)
+
+    ids = [run_id[:8] for run_id in runs]
+    assert result.exit_code == 1, result.output
+    assert f"Error: run {ids[3]}: {fmt} export failed: disk full" in result.output
+    listed = [line for line in result.output.splitlines() if line.startswith("Exported: ")]
+    assert sorted(Path(line.removeprefix("Exported: ")) for line in listed) == sorted(
+        _files(tmp_path)
+    )
+    names = {path.stem for path in _files(tmp_path)}
+    assert set(ids[:2]) <= names <= set(ids[:3])
+    if fmt == "csv":
+        # CSV writes no file for a run without measurements, and says which.
+        assert names == set(ids[:2])
+        assert f"No file written: run {ids[2]} has no measurements." in result.output
+        for run_id, serial in zip(ids, ["A-1", "A-2"], strict=False):
+            with (tmp_path / f"{run_id}.csv").open(newline="") as f:
+                rows = list(csv.DictReader(f))
+            assert [(r["run_id"][:8], r["uut_serial_number"]) for r in rows] == [(run_id, serial)]

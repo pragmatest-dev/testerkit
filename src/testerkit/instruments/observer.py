@@ -105,7 +105,7 @@ class InstrumentEventBuilder:
           sample value — a ``scalar:str`` channel (relies on C2's typed
           leaf-types, build item 14) so the live channel timeline
           carries the claim-check. URI returned to the caller for
-          ``out_*`` stamping.
+          stamping as an output.
         - A ``Waveform`` goes to ChannelStore as its samples, with its spacing,
           start time and unit, the same as ``observe`` stores it.
         - Channel-shaped numerics (scalar / list / numpy array / dict)
@@ -177,7 +177,7 @@ class InstrumentEventBuilder:
            per-stream (channel name plus wiring) write in a session; subsequent writes are silent
            on the event timeline. Subscribers wanting per-sample access
            subscribe to ChannelStore via Flight ``do_get``.
-        2. Stamps the active harness Context's ``out_<channel>`` with
+        2. Stamps the active harness Context's output ``<channel>`` with
            the channel URI on first write per (vector, channel). This
            lets ``verify`` measurement rows reference the channel via
            a denormalized column. A second write is idempotent, except one at
@@ -209,13 +209,13 @@ class InstrumentEventBuilder:
                 )
             )
 
-        # Stamp active vector's out_<channel> on first write per
+        # Stamp active vector's output <channel> on first write per
         # (vector, channel).
         ctx = get_current_context()
         if ctx is not None and isinstance(stored_value, str):
             # Only stamp when we have a URI (channel store wrote and
             # returned channel://...). For inline scalars, the row's
-            # measurement.value carries the data; out_* not needed.
+            # measurement.value carries the data; no output needed.
             existing = ctx._observations.get(channel)
             if existing is None:
                 ctx._observations[channel] = stored_value

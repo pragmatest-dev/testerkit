@@ -203,7 +203,7 @@ def _over_time(y: list[float], dt: float, unit: object = None) -> _Plot:
 def _file_plot(payload: object) -> _Plot | None:
     """The curve in a stored ``Waveform`` or ``XYData``; ``None`` for anything else."""
     if isinstance(payload, Waveform):
-        return _over_time(payload.Y, payload.dt, payload.attributes.get("unit"))
+        return _over_time(payload.Y, payload.dt, payload.unit)
     if isinstance(payload, dict) and {"x", "y"} <= payload.keys():
 
         def axis(key: str) -> str:

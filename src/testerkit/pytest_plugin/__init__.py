@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from testerkit.config_errors import ConfigError
+from testerkit.data.measurement_text import conditions_text
 from testerkit.data.models import TestVector
 from testerkit.execution import lifeline
 from testerkit.execution._state import (
@@ -22,6 +23,7 @@ from testerkit.execution._state import (
     get_channel_store,
     get_collected_items,
     get_current_context,
+    get_current_run_scope,
     get_current_step,
     get_instrument_pool,
     get_instrument_records,
@@ -41,6 +43,7 @@ from testerkit.execution._state import (
 )
 from testerkit.execution.accessors import InstrumentAccessor
 from testerkit.execution.connections import ConnectionIterator
+from testerkit.execution.fixture_phase import refuse_in_fixture
 from testerkit.execution.harness import Context, _ScopedContext, attempt_broke
 from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
@@ -123,6 +126,7 @@ from testerkit.pytest_plugin.helpers import (
     select_station_copy as _select_station_copy,
 )
 from testerkit.pytest_plugin.hooks import (
+    LEFT_OUT_VECTORS,
     SEQUENCE_PARAMS_KEY,
     VECTORS_MATRIX_KEY,
     loop_limit_failures,
@@ -159,6 +163,7 @@ from testerkit.pytest_plugin.hooks import (
     pytest_testnodedown,
     pytest_unconfigure,
 )
+from testerkit.pytest_plugin.pytest_internals import skip_reason_of
 
 # Pytest discovers fixtures by attribute lookup on the plugin module —
 # importing them here makes them attributes of ``testerkit.pytest_plugin``
@@ -1062,7 +1067,7 @@ def observe(_testerkit_context: Context) -> Callable[..., None]:
 def connections(
     _testerkit_resolve_connections: None,  # noqa: F811  # pytest fixture-ordering dep
     _testerkit_context: Context,
-) -> _CurrentConnections:
+) -> ConnectionIterator:
     """The test's fixture connections, those of ``context.connections``.
 
     ``connections["vout_measure"]`` finds any connection of the site's fixture. A loop visits
@@ -1074,47 +1079,8 @@ def connections(
                 reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
                 verify("v_out", reading)
     """
-    return _CurrentConnections(_testerkit_context)
-
-
-class _CurrentConnections:
-    """``context.connections`` as it is at each use: a ``vectors`` loop gives every vector a
-    loop of its own."""
-
-    def __init__(self, context: Context) -> None:
-        self._context = context
-        assert context.connections is not None  # set for every test
-        self._given: ConnectionIterator = context.connections
-
-    @property
-    def _now(self) -> ConnectionIterator:
-        # A thread the test starts has no current context: it gets the test's own.
-        now = self._context.connections
-        return self._given if now is None else now
-
-    def __iter__(self) -> Iterator[Any]:
-        return iter(self._now)
-
-    def __next__(self) -> Any:
-        return next(self._now)
-
-    def __len__(self) -> int:
-        return len(self._now)
-
-    def __getitem__(self, key: str | int) -> Any:
-        return self._now[key]
-
-    def __contains__(self, key: object) -> bool:
-        return key in self._now
-
-    def keys(self) -> Any:
-        return self._now.keys()
-
-    def values(self) -> Any:
-        return self._now.values()
-
-    def for_characteristic(self, char_id: str) -> ConnectionIterator:
-        return self._now.for_characteristic(char_id)
+    assert _testerkit_context.connections is not None  # set for every test
+    return _testerkit_context.connections
 
 
 @pytest.fixture
@@ -1176,6 +1142,30 @@ def _left_by_statement(frame: FrameType) -> bool:
     )
 
 
+def _split_skipped(
+    node: pytest.Item, matrix: list[Vector]
+) -> tuple[list[Vector], list[tuple[Vector, str]]]:
+    """The vectors a loop runs, and those a mark on a value leaves out, each with its reason."""
+    run: list[Vector] = []
+    skipped: list[tuple[Vector, str]] = []
+    for vector in matrix:
+        marks = vector.get("_marks", ())
+        for mark in marks:
+            if mark.name not in ("skip", "skipif"):
+                pytest.fail(
+                    f"{node.nodeid}: `{mark.name}` marks a value of a test that loops over "
+                    f"`vectors` ({conditions_text(vector.params())}). Only `skip` and "
+                    "`skipif` can mark one value of such a test.",
+                    pytrace=False,
+                )
+        reason = skip_reason_of(node, marks) if marks else None
+        if reason is None:
+            run.append(vector)
+        else:
+            skipped.append((vector, reason))
+    return run, skipped
+
+
 class _VectorIterator:
     """Iterator for self-loop mode: walks the pre-expanded matrix in a single test case.
 
@@ -1183,7 +1173,7 @@ class _VectorIterator:
     its signature. Each ``__next__`` pushes the current row's params into
     ``_active_vector_params_var`` / ``_active_vector_index_var`` so that:
 
-    * ``logger.measure`` stamps ``in_*`` columns + ``meas_vector_index``
+    * ``logger.measure`` records the row's params as inputs, with its vector index,
       from active state.
     * A fresh :class:`TestVector` is appended to the current step per
       iteration, so parquet rows land on distinct records.
@@ -1196,9 +1186,16 @@ class _VectorIterator:
     """
 
     def __init__(
-        self, matrix: list[Vector], ctx: Context, limit_failures: list[Any] | None = None
+        self,
+        matrix: list[Vector],
+        ctx: Context,
+        limit_failures: list[Any] | None = None,
+        *,
+        left_out: int = 0,
     ) -> None:
         self._matrix = matrix
+        # The vectors of the whole sweep, the left-out ones included.
+        self._whole = len(matrix) + left_out
         self._ctx = ctx
         # Where a failing ``verify`` goes so the loop carries on; ``None`` when it raises.
         self._limit_failures = limit_failures
@@ -1214,7 +1211,14 @@ class _VectorIterator:
         # cleanup is needed — ContextVar push/reset symmetry is preserved
         # naturally by the generator frame.
         prev_snapshot: Context | None = None
-        for i, vec in enumerate(self._matrix):
+        run_scope = get_current_run_scope()
+        first = 0
+        if run_scope is not None:
+            first = run_scope.first_vector_index("loop", self._whole)
+            run_scope.announce_configured_over(self._ctx.configured_params)
+        for position, vec in enumerate(self._matrix):
+            # The place in the whole sweep: a left-out vector keeps its number.
+            i = first + vec.get("_index", position)
             # One still held was left by an exception the test caught around the loop.
             with self._ctx._resume_deferred_vector():
                 pass
@@ -1312,6 +1316,9 @@ def vectors(request: pytest.FixtureRequest) -> Iterator[_VectorIterator]:
 
     Fails the test at teardown if the matrix is non-empty but the body
     iterated zero times — silent skips hide bugs.
+
+    A value marked ``skip``, or ``skipif`` with a true condition, is left out and its vector
+    recorded as skipped (Y350); any other mark on a value is an error.
     """
     parent = state_node(request.node)
     matrix_map = parent.stash.get(VECTORS_MATRIX_KEY, {}) if parent is not None else {}
@@ -1326,7 +1333,17 @@ def vectors(request: pytest.FixtureRequest) -> Iterator[_VectorIterator]:
     request.getfixturevalue("_test_context")
     base = get_current_context()
     assert base is not None, "the context fixture must have pushed a base context"
-    it = _VectorIterator(matrix=matrix, ctx=base, limit_failures=loop_limit_failures(request.node))
+    matrix, skipped = _split_skipped(request.node, matrix)
+    # Recorded when the step opens (also the step of a test that is skipped here).
+    request.node.stash[LEFT_OUT_VECTORS] = skipped
+    if skipped and not matrix:
+        pytest.skip("; ".join(dict.fromkeys(reason for _, reason in skipped)))
+    it = _VectorIterator(
+        matrix=matrix,
+        ctx=base,
+        limit_failures=loop_limit_failures(request.node),
+        left_out=len(skipped),
+    )
     try:
         yield it
     finally:
@@ -1409,6 +1426,8 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
                 )
             entry = merged[key]
         name = key or next(iter(merged))
+        if entry.prompt_type == "number" and entry.limit is not None:
+            refuse_in_fixture(name)  # its answer is a reading: refused before anyone is asked
         auto_answer = NO_AUTO_ANSWER
         answer = unanswerable = not_asked = None
         try:

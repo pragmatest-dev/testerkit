@@ -30,6 +30,7 @@ from pydantic import BaseModel, TypeAdapter
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.analysis.runs_query import RunRow, RunsQuery
 from testerkit.api.schemas import load_run_view
+from testerkit.config_errors import ConfigError
 from testerkit.data._json_numbers import SPELLED, Number, plain_json
 from testerkit.data._sql_helpers import sql_escape
 from testerkit.data.backends._row_helpers import int_value
@@ -41,6 +42,11 @@ from testerkit.data.read_models import (
 )
 from testerkit.data.run_counts import counts_sql
 from testerkit.data.run_ids import short_run_id
+from testerkit.models.names_and_units import (
+    check_units_meet,
+    converted,
+    project_names_and_units,
+)
 
 _EVERY_DAY = date(1970, 1, 1)
 # The table is read by a person or an agent, so it holds the readings nearest in time to the one
@@ -334,6 +340,49 @@ def _unit(serial: str | None, run_id: str) -> str:
     return serial or run_id
 
 
+def _in_unit(value: float, own: str | None, wanted: str | None) -> float | None:
+    """``value`` of unit ``own`` as a number of ``wanted``; ``None`` when the unit does not convert.
+    A side without a unit takes the other's."""
+    if not own or not wanted or own == wanted:
+        return value
+    try:
+        return converted(value, own, wanted, project_names_and_units())
+    except ConfigError:
+        return None
+
+
+def _row_in_unit(row: MeasurementRow, unit: str | None) -> MeasurementRow | None:
+    """``row`` with its value and limits in ``unit``; ``None`` when its unit does not convert."""
+    own = row.measurement_unit
+    if not unit or not own or own == unit:
+        return row
+    try:
+        check_units_meet(own, unit, project_names_and_units())
+    except ConfigError:
+        return None
+    numbers = {
+        name: _in_unit(value, own, unit)
+        for name in ("measurement_value", "limit_low", "limit_high", "limit_nominal")
+        if (value := getattr(row, name)) is not None
+    }
+    return row.model_copy(update={**numbers, "measurement_unit": unit})
+
+
+def _left_out(rows: Sequence[MeasurementRow], unit: str | None) -> str:
+    """The sentence that names the readings whose unit does not convert."""
+    if not rows:
+        return ""
+    said = [
+        f"{r.uut_serial_number or short_run_id(r.run_id)} "
+        f"({_quantity(r.measurement_value, r.measurement_unit)})"
+        for r in rows
+    ]
+    if len(said) > 6:
+        said = [*said[:3], "...", *said[-3:]]
+    count = f"{len(rows)} reading{'' if len(rows) == 1 else 's'}"
+    return f" Left out {count} in a unit that does not convert to {unit}: {', '.join(said)}."
+
+
 def _summary(row: MeasurementRow, others: Sequence[MeasurementRow], repeats: int) -> str:
     units = {_unit(r.uut_serial_number, r.run_id) for r in others}
     if not units:
@@ -368,12 +417,25 @@ def reading_history(
     target: ConditionedReading, readings: Sequence[ConditionedReading]
 ) -> ReadingHistory:
     """The evidence around ``target`` in ``readings``: the same measurement's readings, at every
-    condition, this one included."""
+    condition, this one included. Their numbers are in the unit of ``target``."""
     row = target.row
-    alike = sorted(
-        (r for r in readings if r.input_set_code == target.input_set_code),
-        key=lambda r: _order(r.row),
-    )
+    usable: list[ConditionedReading] = []
+    unconverted: list[MeasurementRow] = []
+    alike: list[ConditionedReading] = []
+    for reading in sorted(readings, key=lambda r: _order(r.row)):
+        same = reading.input_set_code == target.input_set_code
+        in_unit = _row_in_unit(reading.row, row.measurement_unit)
+        if in_unit is None:
+            if same:
+                unconverted.append(reading.row)
+            else:
+                usable.append(reading)  # shown by itself, with its own unit
+            continue
+        if in_unit is not reading.row:
+            reading = reading.model_copy(update={"row": in_unit})
+        usable.append(reading)
+        if same:
+            alike.append(reading)
     here = next(i for i, r in enumerate(alike) if r is target or r.row == row)
     start = max(0, min(here - _TABLE_READINGS // 2, len(alike) - _TABLE_READINGS))
     shown = alike[start : start + _TABLE_READINGS]
@@ -454,7 +516,8 @@ def reading_history(
         limit_high=row.limit_high,
         limit_nominal=row.limit_nominal,
         limit_comparator=row.limit_comparator,
-        summary=_summary(row, others, repeats - 1 if repeats else 0),
+        summary=_summary(row, others, repeats - 1 if repeats else 0)
+        + _left_out(unconverted, row.measurement_unit),
         same_run=[
             SameRunReading(
                 conditions=r.conditions,
@@ -466,7 +529,7 @@ def reading_history(
                 limit_nominal=r.row.limit_nominal,
                 limit_comparator=r.row.limit_comparator,
             )
-            for r in sorted(readings, key=lambda r: _order(r.row))
+            for r in usable
             if r.row.run_id == row.run_id and r.input_set_code != target.input_set_code
         ],
         table=table.getvalue(),
@@ -728,11 +791,25 @@ def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
     if len(checks) < 2:
         return "", 0
 
+    # Each check in the unit this run read it in; a value that does not convert keeps its own.
+    unconverted: set[tuple[str, _Check]] = set()
+    for (run_id, check), row in read.items():
+        if check not in checks or run_id == run.run_id:
+            continue
+        value = _in_unit(
+            row["measurement_value"], row["measurement_unit"], checks[check]["measurement_unit"]
+        )
+        if value is None:
+            unconverted.add((run_id, check))
+        else:
+            row["measurement_value"] = value
+
     def stands_out(check: _Check) -> tuple[bool, float]:
         others = [
             read[r["run_id"], check]["measurement_value"]
             for r in history
             if (r["run_id"], check) in read
+            and (r["run_id"], check) not in unconverted
             and _unit(r["uut_serial_number"], r["run_id"])
             != _unit(run.uut_serial_number, run.run_id or "")
             and math.isfinite(read[r["run_id"], check]["measurement_value"])
@@ -760,8 +837,12 @@ def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
         cells = []
         for check in names:
             row = read.get((r["run_id"], check))
-            failed = " F" if row and row["measurement_outcome"] == "failed" else ""
-            cells.append(f"{row['measurement_value']:.5g}{failed}" if row else "")
+            if row is None:
+                cells.append("")
+                continue
+            own = f" {row['measurement_unit']}" if (r["run_id"], check) in unconverted else ""
+            failed = " F" if row["measurement_outcome"] == "failed" else ""
+            cells.append(f"{row['measurement_value']:.5g}{own}{failed}")
         when = _station_time(r["started_at"], r["station_utc_offset_minutes"])
         writer.writerow(
             [

@@ -190,7 +190,7 @@ notebooks, and the operator UI itself:
 import testerkit
 
 with testerkit.connect("cell-7", mock=True) as station:
-    dmm = station.instrument("dmm")                    # connects + reserves
+    dmm = station.instrument("dmm")                    # reserves, then connects
     v = dmm.measure_voltage()
     station.configure("scope", "start_continuous", channel="CH1")  # log a UI-initiated action
     uri = station.observe("dmm.voltage", v, unit="V")   # -> channel:// URI
@@ -200,7 +200,11 @@ The station and its addresses are those a pytest run on this computer uses (a st
 asset with this `hostname` replaces the file's addresses). `testerkit.connect()` without
 a name chooses the station as a run does.
 
-`station.instrument(role, reserve=True, timeout=0)` connects and locks by
+`mock` left out follows the project as a run does (`TESTERKIT_MOCK_INSTRUMENTS`, the default
+profile, `testerkit.yaml`); `mock=False` controls the real instruments. Inside a run, leave it out:
+a value that differs from the run's is an error.
+
+`station.instrument(role, reserve=True, timeout=0)` locks and then connects by
 default (`reserve=False` for connect-only); `station.reserve(role)` /
 `.release_reservation(role)` manage the lock explicitly, and
 `station.reservation(role)` is the RAII form. `station.configure(role, method,

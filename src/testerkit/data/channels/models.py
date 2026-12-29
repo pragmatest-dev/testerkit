@@ -417,15 +417,16 @@ def waveform_channel_fields(
         "sample_interval": waveform.dt,
         "sampled_at": waveform.t0,
         "attributes": waveform.attributes or None,
-        "unit": waveform.attributes.get("unit"),
     }
-    if unit is not None:
-        if fields["unit"] is not None and unit != fields["unit"]:
-            raise ValueError(
-                f"observe({observe_key!r}, unit={unit!r}): conflicts with the "
-                f"Waveform's attributes['unit']={fields['unit']!r} — pass only one."
-            )
-        fields["unit"] = unit
+    # The waveform's two places differ only if one was changed after it was made.
+    own = [u for u in (waveform.unit, waveform.attributes.get("unit")) if u is not None]
+    given = own if unit is None else [*own, unit]
+    if len(set(given)) > 1:
+        raise ValueError(
+            f"observe({observe_key!r}, unit={unit!r}): conflicts with the "
+            f"Waveform's unit {own[0]!r} — pass only one."
+        )
+    fields["unit"] = given[0] if given else None
     return fields
 
 

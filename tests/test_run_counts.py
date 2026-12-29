@@ -122,7 +122,7 @@ _DECIDES = re.compile(
 _NOT_COUNTING = {
     ("ui/pages/launch.py", '"development" if test_phase == "development"'),
     ("ui/pages/launch.py", 'if form["run_as"] == "development"'),
-    ("ui/pages/launch.py", 'form["test_profile"], form["run_as"] == "development")'),
+    ("ui/pages/launch.py", 'name, form["run_as"] == "development", no_profile=not name'),
     ("analysis/measurements_query.py", "= '{DEVELOPMENT}'{other_filters}) AS has_dev"),
     # The editor of the phases themselves: ``development`` needs no entry and keeps its name.
     ("ui/pages/project/editor_data.py", "for name in declared if name != DEVELOPMENT"),

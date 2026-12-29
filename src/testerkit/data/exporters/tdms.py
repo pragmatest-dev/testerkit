@@ -41,8 +41,13 @@ from testerkit.data.events import (
     RunStarted,
     StepEnded,
     StepStarted,
+    VectorStarted,
 )
-from testerkit.data.exporters._helpers import StepEnds, discover_dynamic_columns
+from testerkit.data.exporters._helpers import (
+    PlainStepOutputs,
+    StepEnds,
+    discover_dynamic_columns,
+)
 from testerkit.data.subscribers._output_file import OutputFile
 
 
@@ -81,18 +86,21 @@ def _text(value: Any) -> str:
 def _build_step_channels(
     grp_name: str,
     measurements: list[MeasurementRecorded],
+    unread: list[dict[str, Any]],
 ) -> list[ChannelObject]:
     """Build rectangular channel arrays from measurements for one step.
 
     All channels in the group have equal length (one row per measurement
-    event), forming a square dataframe.
+    event, then one for each of *unread*, the values observed in a test or
+    pass that took no reading), forming a square dataframe.
     """
-    if not measurements:
+    if not measurements and not unread:
         return []
 
     # Discover all column names — inputs / outputs via shared helper,
     # measurement names locally (TDMS-specific channel layout).
     all_in_keys, all_out_keys = discover_dynamic_columns(measurements)
+    all_out_keys = list(dict.fromkeys([*all_out_keys, *(k for o in unread for k in o)]))
     all_meas_names: list[str] = []
     meas_set: set[str] = set()
     for m in measurements:
@@ -100,10 +108,11 @@ def _build_step_channels(
             meas_set.add(m.measurement_name)
             all_meas_names.append(m.measurement_name)
 
-    n_rows = len(measurements)
+    n_rows = len(measurements) + len(unread)
+    no_reading = [float("nan")] * len(unread)
 
     # Build column arrays
-    vec_indices = np.empty(n_rows, dtype=np.int32)
+    vec_indices = np.zeros(n_rows, dtype=np.int32)
     meas_vals: dict[str, list[float]] = {n: [] for n in all_meas_names}
     meas_outcomes: dict[str, list[str]] = {n: [] for n in all_meas_names}
 
@@ -130,11 +139,11 @@ def _build_step_channels(
     )
 
     for k in all_in_keys:
-        values = _column([m.inputs.get(k) for m in measurements])
+        values = _column([m.inputs.get(k) for m in measurements] + [None] * len(unread))
         channels.append(ChannelObject(grp_name, f"in_{k}", values))
 
     for k in all_out_keys:
-        values = _column([m.outputs.get(k) for m in measurements])
+        values = _column([m.outputs.get(k) for m in measurements] + [o.get(k) for o in unread])
         channels.append(ChannelObject(grp_name, f"out_{k}", values))
 
     # Find first measurement event per name for metadata
@@ -161,7 +170,7 @@ def _build_step_channels(
             ChannelObject(
                 grp_name,
                 mname,
-                np.array(meas_vals[mname], dtype=np.float64),
+                np.array(meas_vals[mname] + no_reading, dtype=np.float64),
                 properties=props if props else None,
             )
         )
@@ -169,7 +178,7 @@ def _build_step_channels(
             ChannelObject(
                 grp_name,
                 f"{mname}_outcome",
-                np.array(meas_outcomes[mname]),
+                np.array(meas_outcomes[mname] + [""] * len(unread)),
             )
         )
 
@@ -186,6 +195,7 @@ class TdmsSubscriber(EventSubscriber):
     event_types: set[type] = {
         RunStarted,
         StepStarted,
+        VectorStarted,
         MeasurementRecorded,
         StepEnded,
         RunEnded,
@@ -202,6 +212,7 @@ class TdmsSubscriber(EventSubscriber):
         self._run_started: RunStarted | None = None
         self._step_starts: dict[int, StepStarted] = {}
         self._step_ends = StepEnds()
+        self._plain = PlainStepOutputs()
         # Measurements grouped by step_index
         self._meas_by_step: dict[int, list[MeasurementRecorded]] = {}
         self._written = False
@@ -219,8 +230,11 @@ class TdmsSubscriber(EventSubscriber):
                 event.step_index,
                 [],
             ).append(event)
+        elif isinstance(event, VectorStarted):
+            self._plain.add(event)
         elif isinstance(event, StepEnded):
             self._step_ends.add(event)
+            self._plain.add(event)
         elif isinstance(event, RunEnded):
             self._write(outcome=event.outcome)
 
@@ -262,6 +276,10 @@ class TdmsSubscriber(EventSubscriber):
         with atomic_output(out_file) as partial, TdmsWriter(partial) as writer:
             segments: list[RootObject | GroupObject | ChannelObject] = []
             segments.append(RootObject(properties=root_props))
+            readings = [m for step in self._meas_by_step.values() for m in step]
+            unread: dict[int, list[dict[str, Any]]] = {}
+            for step, _, _, outputs in self._plain.without_readings(readings):
+                unread.setdefault(step, []).append(outputs)
 
             all_indices = sorted(
                 set(self._step_starts) | set(self._step_ends),
@@ -288,9 +306,9 @@ class TdmsSubscriber(EventSubscriber):
                 segments.append(
                     GroupObject(grp_name, properties=grp_props),
                 )
-                step_meas = self._meas_by_step.get(idx, [])
+                step_meas = self._plain.fill(self._meas_by_step.get(idx, []))
                 segments.extend(
-                    _build_step_channels(grp_name, step_meas),
+                    _build_step_channels(grp_name, step_meas, unread.get(idx, [])),
                 )
 
             writer.write_segment(segments)

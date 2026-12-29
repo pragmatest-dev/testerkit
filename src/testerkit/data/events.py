@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 from testerkit.data._process import process_uuid
 from testerkit.data._process import site_count as launch_site_count
 from testerkit.data.data_dir import get_or_create_machine_id
-from testerkit.data.models import _utcnow
+from testerkit.data.models import Outcome, _utcnow
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
 # Event *payload* catalog version — the second of events' two coordinates
@@ -154,6 +154,13 @@ class EventBase(BaseModel):
         default=False, description="True for an event that was copied from another computer."
     )
 
+    @property
+    def saved_at_once(self) -> bool:
+        """Whether the event log writes the event, and those before it, to disk as soon as
+        it is emitted, so that a killed program leaves it behind. Others wait for a group.
+        They are sent to the events service with their group either way."""
+        return False
+
     def typed_payload_values(self) -> dict[str, str | None]:
         """Return promoted column values for this event as ``{col: str | None}``.
 
@@ -195,6 +202,13 @@ class SessionStarted(EventBase):
         description=(
             "What opened the session: `test_run` for a run, `interactive` for a "
             "connection from a script."
+        ),
+    )
+    mock_instruments: bool | None = Field(
+        default=None,
+        description=(
+            "Whether the session used mocks in place of the instruments (a role's own "
+            "`mock: true` is not counted); empty on a session saved by an earlier version."
         ),
     )
 
@@ -275,6 +289,7 @@ class SessionStarted(EventBase):
         cls,
         *,
         session_id: UUID,
+        mock_instruments: bool,
         station_definition: str | None,
         station_name: str | None = None,
         station_location: str | None = None,
@@ -307,6 +322,7 @@ class SessionStarted(EventBase):
 
         return cls(
             session_id=session_id,
+            mock_instruments=mock_instruments,
             station_definition=station_definition,
             station_name=station_name,
             station_location=station_location,
@@ -784,6 +800,10 @@ class StepStarted(EventBase):
         description="What the step runs: a test function, a sequence or the text of a prompt.",
     )
 
+    @property
+    def saved_at_once(self) -> bool:
+        return True
+
 
 class MeasurementRecorded(EventBase):
     """A single measurement. Normalized: carries only measurement-specific fields.
@@ -875,6 +895,10 @@ class MeasurementRecorded(EventBase):
         default_factory=dict,
         description="Values that the test had recorded without judging them, by name.",
     )
+
+    @property
+    def saved_at_once(self) -> bool:
+        return self.outcome in (Outcome.FAILED, Outcome.ERRORED)
 
 
 class Observation(EventBase):

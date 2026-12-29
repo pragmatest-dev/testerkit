@@ -688,6 +688,7 @@ def _collapse_unrun(steps: list, expanded: frozenset[str]) -> list[Any]:
             and steps[j].vector_index is not None
             and _did_not_run(steps[j])
             and steps[j].step_path == s.step_path
+            and steps[j].outcome == s.outcome  # skipped ones show apart from never-ran ones
         ):
             j += 1
         points = steps[i:j]
@@ -1057,9 +1058,9 @@ _STEP_COLUMNS = [
         **_WIDE,
     },
     # Inputs = commanded sweep params for this (step, vector) — populated
-    # by StepsQuery from in_* dynamic columns; empty for non-swept rows.
+    # by StepsQuery from the recorded inputs; empty for non-swept rows.
     {"name": "inputs", "label": "Inputs", "field": "inputs", "align": "left", **_WIDE},
-    # Outputs = recorded vector-level observations from out_* columns.
+    # Outputs = recorded vector-level observations, the recorded outputs.
     {"name": "outputs", "label": "Outputs", "field": "outputs", "align": "left", **_WIDE},
 ]
 

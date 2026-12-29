@@ -965,7 +965,8 @@ class EventAccumulator:
                     outcome=end.outcome if end else self._cut_off_outcome(start),
                     message=end.message if end else None,
                     started_at=start.occurred_at if start else None,
-                    ended_at=end.occurred_at if end else None,
+                    # A vector that was skipped ends without having started.
+                    ended_at=end.occurred_at if end and start else None,
                     inputs=inputs,
                     outputs=outputs,
                     input_units=input_units,
@@ -1262,7 +1263,7 @@ class EventAccumulator:
         input_source_methods = dict(end.input_source_methods) if end else {}
         output_source_methods = dict(end.output_source_methods) if end else {}
         # Merge accumulated observations for this vector so the in-flight
-        # step row carries the same out_* the materialized step aggregates
+        # step row carries the same outputs the materialized step aggregates
         # (StepEnded.outputs already holds them once it arrives merged; this
         # covers the pre-merge / direct-event projection path).
         for obs_name, obs_value in observations.items():

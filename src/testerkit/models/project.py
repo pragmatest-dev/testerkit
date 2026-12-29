@@ -271,21 +271,21 @@ class ProfileConfig(Clearable):
         default=None,
         description=(
             "What happens after a step failed: `continue` or `stop`, where a step doesn't "
-            "say otherwise."
+            "say otherwise; needs a sequence."
         ),
     )
     on_error: Literal["continue", "stop"] | None = Field(
         default=None,
         description=(
             "What happens after an error in a step: `continue` or `stop`, where a step "
-            "doesn't say otherwise."
+            "doesn't say otherwise; needs a sequence."
         ),
     )
     timeout_seconds: TimeoutSeconds = Field(
         default=None,
         description=(
             "Seconds that the whole sequence of the run may take, in place of the value at the "
-            "top of the sequence."
+            "top of the sequence; needs a sequence."
         ),
     )
 

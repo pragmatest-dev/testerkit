@@ -12,8 +12,7 @@ Everything in the execution reads that value, including the processes it starts;
 error, never a new read of the settings. A `connect()` that asks for something different is refused
 before anything connects. Outside an execution, `connect()` uses `mock=` if given, otherwise it reads the
 settings once, and that becomes the value of the session it opens. *Why (owner):* "One source of truth
-for the execution". *Not built yet: #258.*
-
+for the execution".
 **Y284 – An execution has one project folder,** found once at its start: the nearest `testerkit.yaml` at or
 above. Settings, definitions, names, the data folder, `connect()` and the processes the run starts all use
 it. When the folder it was started in and pytest's root folder belong to different projects, the run stops
@@ -62,6 +61,12 @@ have passed.
 
 **Y218 (131) – A launch of several sites reports the most severe outcome of its sites.**
 
+## Readings
+
+**Y348 – No readings in a fixture** (2026-12-28). `measure` and `verify` while a pytest fixture is set up
+or torn down are refused, at every scope. Events, channels and files can still be made there.
+*Why:* fixtures aren't tests. Can be allowed later.
+
 ## Retries
 
 **Y224 – `retry: when: failed` or `errored`;** both when left out. No exception names. *Why (owner):*
@@ -71,6 +76,11 @@ have passed.
 
 **Y232 – `xfail` is recorded as pytest records it:** an expected failure is a passed step whose
 message says so. The missed reading stays failed. The docs advise against it.
+
+**Y350 – A value marked `skip` is left out of a `vectors` loop (2026-12-28).** A value of a sweep that a test loops
+over itself can be marked `skip`, or `skipif` with a true condition: the loop leaves it out and the run lists its
+vector as skipped with the reason. Any other mark on such a value is an error before the body starts. *Why:* the same
+line means the same in both kinds of test, and the value may be one that must not be set at the bench.
 
 See also: `on_fail`, `on_error` and `timeout_seconds` in [sequences](sequences.md); mocks and rehearsals
 in [phases](phases.md).
