@@ -271,9 +271,9 @@ def resolve_data_dir(path: Path | str | None = None) -> Path:
         return d
 
     # Deliberately lazy-imported to avoid a module-load cycle with the store.
-    from testerkit.models.names_and_units import find_project_root
+    from testerkit.models.names_and_units import project_folder
 
-    return project_data_dir(find_project_root(Path.cwd()))
+    return project_data_dir(project_folder())
 
 
 def display_data_dir(path: Path | str) -> str:

@@ -50,6 +50,7 @@ on ``(org_id, *KEY)`` (org is the added tenancy dimension; see docs/42 §1.4).
 
 from __future__ import annotations
 
+import re
 from pathlib import PureWindowsPath
 
 EVENTS_KEY: tuple[str, ...] = ("id",)
@@ -98,3 +99,34 @@ def is_plain_file_name(name: str) -> bool:
     Windows' rules cover both slashes and a drive letter, on every system.
     """
     return name not in ("", ".", "..") and PureWindowsPath(name).name == name
+
+
+# What Linux or Windows does not take in a file name.
+_NOT_IN_A_FILE_NAME = re.compile(r'[/\\:*?"<>|\x00-\x1f\x7f-\x9f]')
+_WINDOWS_DEVICES = frozenset(
+    ["CON", "PRN", "AUX", "NUL"]
+    + [f"{device}{n}" for device in ("COM", "LPT") for n in "0123456789¹²³"]
+)
+_NAME_BYTES = 255  # the longest file name, in UTF-8 bytes
+
+
+def file_name_part(text: str, *, prefix: str = "", suffix: str = "", reserve: int = 0) -> str:
+    """*text* made usable as the part of the file name ``prefix + part + suffix``.
+
+    Characters that cannot be in a file name become ``_``, as do the dots and spaces that
+    Windows drops from the end of a name and a name it keeps for a device. A long text is cut,
+    between characters, so that the name and ``reserve`` more bytes (for the longer temporary
+    names used while it is written) fit. A text with none of this comes back as it is. For file
+    names only: the value in the data is never changed.
+    """
+    # Text that UTF-8 cannot hold encodes as "?", which is replaced like any other.
+    part = _NOT_IN_A_FILE_NAME.sub("_", text.encode(errors="replace").decode())
+    if not prefix and (not suffix or suffix.startswith(".")):
+        if part.split(".")[0].rstrip(" ").upper() in _WINDOWS_DEVICES:
+            part = f"_{part}"
+    room = _NAME_BYTES - reserve - len(prefix.encode()) - len(suffix.encode())
+    part = part.encode()[: max(room, 0)].decode(errors="ignore")
+    if not suffix:
+        kept = part.rstrip(". ")
+        part = kept + "_" * (len(part) - len(kept))
+    return part

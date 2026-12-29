@@ -1,5 +1,5 @@
 # sequences/write-a-sequence
-Checked: 9edc7f8b
+Checked: 9ca1bf40
 Code:
 - examples/04-sequence (sequences/rail.yaml, tests/test_rail.py, conftest.py, testerkit.yaml, README.md)
 - src/testerkit/pytest_plugin/helpers.py

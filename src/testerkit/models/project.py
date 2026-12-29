@@ -165,8 +165,8 @@ class ProfileStep(Clearable):
     timeout_seconds: TimeoutSeconds = Field(
         default=None,
         description=(
-            "Seconds that the step may take before it is stopped; waiting for an operator "
-            "doesn't count."
+            "Seconds that the step may take before it is stopped, or one run of the sequence "
+            "that the step calls; waiting for an operator doesn't count."
         ),
     )
     skip: SkipValue = Field(
@@ -284,8 +284,8 @@ class ProfileConfig(Clearable):
     timeout_seconds: TimeoutSeconds = Field(
         default=None,
         description=(
-            "Seconds that each step may take before it is stopped, where a step doesn't "
-            "say otherwise."
+            "Seconds that the whole sequence of the run may take, in place of the value at the "
+            "top of the sequence."
         ),
     )
 
@@ -351,6 +351,7 @@ class MultiSiteConfig(BaseModel):
 
     child_grace_seconds: float = Field(
         default=5.0,
+        ge=0,
         description=(
             "Seconds that each site has to disconnect its instruments after Ctrl-\\, "
             "before it is ended by force."

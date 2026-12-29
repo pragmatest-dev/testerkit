@@ -10,8 +10,8 @@ Two verbs:
   segments past a per-writer cursor. The one sanctioned direct reader of the raw
   Arrow IPC files (everything else reads through the daemon index + Query API).
 * :func:`ingest_replicated` — ingest replicated events into a receiving data dir:
-  mark them replicated (so they ride the receiver's terminal fence rather than
-  being rejected as post-seal revival), do_put them into the receiver's events
+  mark them replicated (so the receiver never leaves them out as late),
+  do_put them into the receiver's events
   daemon (returning the per-batch :class:`BatchDisposition`), and dual-write them
   to the receiver's WAL for rebuild-durability. A caller advances its cursor on
   ``inserted`` + ``deduped`` only, never on ``rejected_ids``.
@@ -75,6 +75,7 @@ import pyarrow.parquet as pq
 
 from testerkit.data import duckdb_manager
 from testerkit.data._duckdb_flight_server import BatchDisposition, FlightPutStream
+from testerkit.data._index_epoch import loose_run_files, run_files, run_root_files
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data.channels.models import SEGMENT_STEM_RE, segment_stream_stem
 from testerkit.data.event_log import _IPC_SCHEMA, EVENT_LOG_SCHEMA_VERSION, read_event_file
@@ -329,15 +330,18 @@ def chunk_table_by_bytes(table: pa.Table, *, max_bytes: int):
 
 def _stamp_replicated(table: pa.Table) -> pa.Table:
     """Return ``table`` with ``replicated: true`` set in every row's ``json``
-    payload, so the receiving terminal fence exempts these re-ingested events from
-    the post-seal producer-revival rule (same mechanism as ``derived``)."""
+    payload, so the receiver never leaves these re-ingested events out as late
+    (same mechanism as ``derived``)."""
     payloads = table.column("json").to_pylist()
     stamped: list[str] = []
     for raw in payloads:
         try:
             obj = json.loads(raw) if raw else {}
-        except (json.JSONDecodeError, TypeError):
+        except (ValueError, TypeError):
             obj = {}
+        if not isinstance(obj, dict):
+            stamped.append(raw)  # not an event: passed on as it is
+            continue
         obj["replicated"] = True
         stamped.append(json.dumps(obj))
     idx = table.schema.get_field_index("json")
@@ -686,7 +690,7 @@ class RunArtifact:
     ``(run_id, content_hash)`` together are the durable identity a caller's
     ledger tracks — NOT ``path`` alone. A local re-materialization (``#64``
     RE-HYDRATE: a late real ``run.ended`` supersedes an earlier synthetic-abort
-    materialization — see ``_runs_duckdb_daemon._rehydrate_and_supersede``)
+    materialization — see ``_runs_duckdb_daemon.RunSaver.save``)
     overwrites the SAME file path with DIFFERENT bytes (``started_at`` is
     unchanged, so ``_run_parquet_filename`` picks the same name), so a
     path-only ledger would wrongly treat the re-materialized run as
@@ -723,9 +727,9 @@ def read_new_run_artifacts(
     """
     out: list[RunArtifact] = []
     paths = (
-        list(runs_dir.glob("*/*.parquet"))
+        run_root_files(runs_dir)
         if folders is None
-        else [pq for folder in folders for pq in folder.glob("*.parquet")]
+        else [pq for folder in folders for pq in run_files(folder)] + loose_run_files(runs_dir)
     )
     for pq_path in sorted(paths):
         try:

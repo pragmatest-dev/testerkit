@@ -41,6 +41,7 @@ Ctrl+C in that terminal stops the server and the runs started from it.
 
 - [System designer](designer.md): draw the wiring between a part and a station (experimental).
 - [Stations](stations.md), [Parts](parts.md), [Fixtures](fixtures.md), [Instruments](instruments.md), [UUTs](uuts.md), [Tests](tests.md), [Sequences](sequences.md), [Profiles](profiles.md): the project's setup.
+- [Project](project-settings.md): the settings of the whole project, `testerkit.yaml`.
 
 **DOCUMENTATION**: these pages.
 

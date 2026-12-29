@@ -1,17 +1,16 @@
-"""Terminal-fence replication readiness (GH-62 + GH-63).
+"""Late events on the two write paths, and the ack a replication client reads (GH-62, GH-63).
 
 Two write paths reach the events index — the live Flight put-hook and the
-background IPC file-ingest — and after GH-63 they apply the SAME terminal fence:
+background IPC file-ingest — and they leave out the same late events (those timed
+after their session's real end):
 
-* **Put path (GH-62):** the do_put ack now carries a per-batch
-  :class:`BatchDisposition` (``inserted`` / ``deduped`` / ``rejected_ids``) instead
-  of a fixed byte, so a replication client can advance its cursor on
-  inserted/deduped only. A post-seal producer revival is rejected and reported; a
-  ``replicated`` re-ingest of the same sealed session rides through.
-* **File-ingest path (GH-63):** ingest applies the fence against the daemon's
-  shared sealed set and feeds that set from any ``session.ended`` it reads — so a
-  revival that reached an IPC file is not resurrected on a later re-derive, exactly
-  as the put path would reject it.
+* **Put path:** the do_put ack carries a per-batch :class:`BatchDisposition`
+  (``inserted`` / ``deduped`` / ``rejected_ids``), so a replication client advances
+  its cursor on inserted/deduped only. A late event is rejected and reported; a
+  ``replicated`` re-ingest of the same ended session is kept.
+* **File-ingest path:** ingest judges rows by the ends the index holds and records
+  any ``session.ended`` it reads, so a late event in an IPC file is left out on a
+  later rebuild as the put path leaves it out.
 
 The put-path test uses its own tmp daemon (like the write-resilience suite) so it
 never disturbs the canonical daemon. The file-ingest tests drive
@@ -23,7 +22,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -44,15 +43,16 @@ from testerkit.data.events import (
 )
 
 # --------------------------------------------------------------------------- #
-# Put path (GH-62) — disposition ack + live fence                             #
+# Put path (GH-62) — disposition ack + late events                            #
 # --------------------------------------------------------------------------- #
 
 
 def _put_batch(
-    event_id: str, session_id: str, event_type: str, payload: str = "{}"
+    event_id: str, session_id: str, event_type: str, payload: str = "{}", *, at: int = 0
 ) -> pa.RecordBatch:
-    """A one-row events batch carrying exactly the columns the insert selects."""
-    now = datetime.now(UTC)
+    """A one-row events batch carrying exactly the columns the insert selects, *at* seconds
+    after one fixed time."""
+    now = datetime(2026, 7, 2, tzinfo=UTC) + timedelta(seconds=at)
     cols: dict[str, pa.Array] = {
         "id": pa.array([event_id], pa.string()),
         "event_type": pa.array([event_type], pa.string()),
@@ -90,9 +90,9 @@ def _kill_daemon(events_dir: Path) -> None:
 
 
 def test_put_path_disposition_fences_producer_but_keeps_replicated(tmp_path: Path) -> None:
-    """After a session seals, a post-seal producer write is rejected and reported
-    in the ack disposition, while a ``replicated`` re-ingest of the same session
-    rides through — and the ack counts distinguish inserted / rejected."""
+    """After a session ends, a late event is rejected and reported in the ack
+    disposition, while a ``replicated`` re-ingest of the same session is kept — and
+    the ack counts distinguish inserted / rejected."""
     events_dir = tmp_path / "events"
     events_dir.mkdir(parents=True)
     sid = str(uuid4())
@@ -102,17 +102,17 @@ def test_put_path_disposition_fences_producer_but_keeps_replicated(tmp_path: Pat
         location, "events", "events", reacquire=lambda: duckdb_manager.acquire(events_dir)
     )
     try:
-        # Seal the session — session.ended is accepted and seals sid.
+        # End the session.
         put.write(_put_batch("seal", sid, "session.ended"))
         seal_disp = put.drain()
         assert len(seal_disp) == 1
         assert seal_disp[0].inserted == 1
         assert seal_disp[0].rejected_ids == []
 
-        # Post-seal producer revival (rejected) then a replicated re-ingest (kept),
+        # A late event (rejected) then a replicated re-ingest (kept),
         # as two batches so each yields its own disposition in send order.
-        put.write(_put_batch("revival", sid, "test.measurement"))
-        put.write(_put_batch("repl", sid, "test.measurement", payload='{"replicated": true}'))
+        put.write(_put_batch("revival", sid, "test.measurement", at=1))
+        put.write(_put_batch("repl", sid, "test.measurement", '{"replicated": true}', at=1))
         disps = put.drain()
         assert len(disps) == 2
 
@@ -123,9 +123,9 @@ def test_put_path_disposition_fences_producer_but_keeps_replicated(tmp_path: Pat
         assert repl_disp.rejected_ids == []
 
         ids = _query_event_ids(location)
-        assert "seal" in ids  # the sealing event landed
-        assert "repl" in ids  # replicated re-ingest rode through
-        assert "revival" not in ids  # post-seal producer revival was fenced
+        assert "seal" in ids  # the end landed
+        assert "repl" in ids  # replicated re-ingest was kept
+        assert "revival" not in ids  # the late event was left out
     finally:
         put.close()
         try:
@@ -135,19 +135,20 @@ def test_put_path_disposition_fences_producer_but_keeps_replicated(tmp_path: Pat
 
 
 # --------------------------------------------------------------------------- #
-# File-ingest path (GH-63) — same fence, feeds the sealed set                  #
+# File-ingest path (GH-63) — same rule, records the ends it reads              #
 # --------------------------------------------------------------------------- #
 
 
-def _events_ipc_file(path: Path, rows: Sequence[Mapping[str, str | None]]) -> None:
+def _events_ipc_file(path: Path, rows: Sequence[Mapping[str, str | None]], *, at: int = 0) -> None:
     """Write a schema-stamped events IPC file (so ingest's version dispatch
-    accepts it). Each row dict carries id / session_id / event_type / json."""
+    accepts it). Each row dict carries id / session_id / event_type / json. Every row
+    happened *at* seconds after one fixed time."""
     meta = {
         EVENT_CATALOG_VERSION_KEY: EVENT_CATALOG_VERSION.encode(),
         b"schema_version": EVENT_LOG_SCHEMA_VERSION.encode(),
     }
     schema = _IPC_SCHEMA.with_metadata(meta)
-    now = datetime(2026, 7, 2, tzinfo=UTC)
+    now = datetime(2026, 7, 2, tzinfo=UTC) + timedelta(seconds=at)
     n = len(rows)
     data: dict[str, list[object]] = {name: [None] * n for name in schema.names}
     data["id"] = [r["id"] for r in rows]
@@ -166,9 +167,8 @@ def _ingested_ids(conn: duckdb.DuckDBPyConnection) -> set[str]:
 
 
 def test_file_ingest_fences_presealed_producer_keeps_exempt(tmp_path: Path) -> None:
-    """When the session is already sealed, file-ingest rejects the post-seal
-    producer row and keeps the exempt rows (derived + replicated) — the SAME
-    outcome the put path produces (GH-63 parity)."""
+    """When the session has already ended, file-ingest leaves out the late row and keeps the
+    exempt rows (derived + replicated) — the SAME outcome the put path produces (GH-63)."""
     conn = duckdb.connect()
     _ensure_events_schema(conn)
     sid = "S-INGEST"
@@ -191,7 +191,7 @@ def test_file_ingest_fences_presealed_producer_keeps_exempt(tmp_path: Path) -> N
             },
         ],
     )
-    conn.execute("INSERT INTO sealed_sessions VALUES (?)", [sid])
+    conn.execute("INSERT INTO sealed_sessions VALUES (?, 0, 'w9', 0)", [sid])
     _ingest_events_file(conn, fpath, os.stat(fpath))
 
     assert _ingested_ids(conn) == {"repl", "deriv"}  # "prod" fenced
@@ -204,8 +204,8 @@ def test_file_ingest_fences_presealed_producer_keeps_exempt(tmp_path: Path) -> N
 
 
 def test_file_ingest_feeds_sealed_set(tmp_path: Path) -> None:
-    """A ``session.ended`` read from an IPC file feeds the daemon's sealed set, so
-    later writes to that session are fenced (the file-ingest half of the seal)."""
+    """A ``session.ended`` read from an IPC file records the end, so later writes to that
+    session are judged by it."""
     conn = duckdb.connect()
     _ensure_events_schema(conn)
     sid = "S-FEED"
@@ -219,16 +219,15 @@ def test_file_ingest_feeds_sealed_set(tmp_path: Path) -> None:
     )
     _ingest_events_file(conn, fpath, os.stat(fpath))
 
-    # Not sealed when the batch was fenced → both rows land.
+    # Both rows happened no later than the end, so both land.
     assert _ingested_ids(conn) == {"m1", "end"}
-    # …and the session is now sealed for subsequent writes.
+    # …and the end is recorded for later writes.
     assert conn.execute("SELECT session_id FROM sealed_sessions").fetchall() == [(sid,)]
     conn.close()
 
 
 def test_file_ingest_without_sealed_state_skips_fence(tmp_path: Path) -> None:
-    """Omitting the sealed state (an isolated caller that doesn't exercise the
-    fence) ingests everything — the fence is opt-in via the shared set."""
+    """A session with no recorded end has nothing late, so everything is ingested."""
     conn = duckdb.connect()
     _ensure_events_schema(conn)
     sid = "S-NOFENCE"

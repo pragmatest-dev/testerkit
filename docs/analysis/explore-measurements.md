@@ -12,7 +12,8 @@ By default, the screen leaves these out:
 
 - readings older than 90 days; set **Since** for more
 - runs that haven't ended
-- `development` runs and [rehearsals](../profiles/rehearsals.md), if the measurement also has runs that count; choose the phase to see them
+- `development` runs, if the measurement also has runs in another phase; choose the phase to see them
+- [rehearsals](../profiles/rehearsals.md), always, also when you choose their phase
 - attempts of a sweep that a [retry](../tests/retries.md) replaced; switch on **Include retried attempts** to see them
 
 ## Conditions

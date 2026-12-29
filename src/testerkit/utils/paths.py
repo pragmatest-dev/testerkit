@@ -3,8 +3,8 @@
 This module provides a single source of truth for where different
 resource types (parts, stations, instruments, etc.) are located.
 
-All paths are relative to the project root (defaults to cwd).
-Run the server from the project directory: `cd myproject && testerkit serve`
+All paths are relative to the project folder: the one holding ``testerkit.yaml``, at or
+above the current folder (a run keeps the one it started with).
 """
 
 from __future__ import annotations
@@ -28,8 +28,13 @@ class ResourceType(StrEnum):
 
 
 def _resolve_root(project_root: Path | None = None) -> Path:
-    """Resolve project root, defaulting to cwd."""
-    return project_root if project_root is not None else Path.cwd()
+    """*project_root*, else the project folder, else (no ``testerkit.yaml``) the current one."""
+    if project_root is not None:
+        return project_root
+    # Lazy: the models package imports this module.
+    from testerkit.models.names_and_units import project_folder
+
+    return project_folder() or Path.cwd()
 
 
 def get_search_paths(
@@ -40,7 +45,7 @@ def get_search_paths(
 
     Args:
         resource_type: Type of resource to find paths for.
-        project_root: Project root directory. Defaults to cwd.
+        project_root: Project root directory. Defaults to the project folder.
 
     Returns:
         List containing the single path for this resource type, if it exists.

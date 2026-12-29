@@ -120,15 +120,13 @@ def _write_or_check(path: Path, new_content: str, *, check: bool) -> bool:
 # The ordered list keeps the doc deterministic; sets don't preserve order.
 _EVENT_CATEGORIES: list[tuple[str, list[str]]] = [
     ("Session", ["SessionStarted", "SessionEnded"]),
-    ("Run", ["RunStarted", "RunEnded", "RunMaterialized"]),
+    ("Run", ["RunStarted", "RunEnded", "RunMaterialized", "WarningRaised"]),
     ("Site (multi-UUT)", ["SiteStarted", "SiteCompleted", "SyncArrived", "SyncRelease"]),
     (
         "Fixture",
         [
             "InstrumentConnected",
             "IdentityVerified",
-            "CalibrationWarning",
-            "UutScanned",
             "InstrumentDisconnected",
         ],
     ),
@@ -154,7 +152,6 @@ _EVENT_CATEGORIES: list[tuple[str, list[str]]] = [
         ["InstrumentReserved", "InstrumentReleased"],
     ),
     ("Channel (lifecycle)", ["ChannelStarted", "ChannelEnded", "ChannelCheckpoint"]),
-    ("Diagnostic", ["DiagnosticWarning", "DiagnosticError"]),
     ("File", ["FileStarted", "FileEnded", "FileCheckpoint"]),
     ("Prompt", ["PromptOpened", "PromptAnswerOffered", "PromptAnswered"]),
 ]
@@ -699,7 +696,9 @@ _GROUP_NOTES: dict[str, str] = {
     "PartBand": "A `when` entry is a value, a list of values, or a mapping of range, single "
     "value or value list keys.",
     "MeasurementLimitConfig": "In a sequence or profile, `low`, `high`, `nominal` and "
-    "`characteristic` also take `{param: name}`.",
+    "`characteristic` also take `{param: name}`. Each band under `bands` is a complete limit: "
+    "of the keys beside `bands`, only `unit` holds for a band too. The others are the limit "
+    "for conditions that no band fits, and have to be able to judge by themselves.",
     "ProfileStep": "Which keys a step takes depends on its kind.",
 }
 
@@ -1496,8 +1495,6 @@ _EVENT_SECTION_OF = {
     "Session": "Session and run",
     "Run": "Session and run",
     "Site (multi-UUT)": "Session and run",
-    "Diagnostic": "Session and run",
-    "UutScanned": "Session and run",
     "Test": "Steps and measurements",
     "Fixture": "Instruments",
     "Route (switching)": "Instruments",

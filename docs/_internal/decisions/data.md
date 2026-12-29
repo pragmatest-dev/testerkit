@@ -55,13 +55,13 @@ that gives the new one. *Why (owner):* "consistency is king". Not built yet: #24
 The terminal, the result with its Events tab, `show`, the reports, API and MCP all have the same warning. Those
 of other libraries are not saved. The outcome doesn't change. *Why:* a rule warns instead of stopping so that
 tools stay flexible, and that only helps if somebody sees it; a person at the browser saw none. *Owner:* the
-events of a run are the place where it shows up. *Not built yet: #345.*
+events of a run are the place where it shows up.
 
 **Y325 – The reference lists only events that can occur.** Removed, because nothing ever wrote them:
 `fixture.uut_scanned`, `fixture.calibration_warning` (now a `warning.raised`, Y324), `diagnostic.error` and the
 fields `row_counts` and `site_names`. `sync.arrived` and `sync.release` were written by 0.7.x; they stay
 readable, and the reference says so. *Why:* a program that waits for an event that never comes waits for
-ever. An event comes back together with the code that writes it. *Not built yet: #307.*
+ever. An event comes back together with the code that writes it.
 
 **Y280 – A saved value says who or what it came from, not how it was entered,** in one of these words:
 
@@ -115,7 +115,19 @@ digits, still marked `scalar:int`, and `value_int` is empty. A reader takes `val
 that TesterKit sends, such a number is text, because many programs would round it. A run whose file can't be written, for any
 reason, joins the list of refused runs with its cause, and is tried again when the service starts. *Why:* one such number
 lost the whole run without a word. Refusing the number when it is recorded was rejected: a register reading is valid.
-The saved form can't change after the release (#343). *The list and the new try are not built yet: #343.*
+The saved form can't change after the release (#343).
+
+**Y345 – An object as a sweep value doesn't count in the STDF test number.** A sweep value counts when it is saved
+as a value: a number, text, true, false, `None`, or a list, tuple or dictionary of these. An object, bytes, or a list
+that holds one doesn't, and the export warns that readings which differ only in it share one number. *Why:* the
+number was calculated from the text Python prints for an object, which changed with every run. Readings that share a
+number are easier to live with than numbers that never match, and some of these values can be counted later.
+*Completes Y304 and Y328.*
+
+**Y346 – A character outside ASCII is written into an STDF file as its code, `<U+00B5>`,** and in a unit as its
+usual spelling: `u`, `ohm`, `degC`. The test number is calculated from the text as it was. *Why:* STDF text is
+ASCII, 5 µV was exported as 5 V, and two units could share a serial number. The code has a frame because
+`U+10B5` followed by `1` would read like `U+10B51`.
 
 **Y310 – In a run without a sequence, a test is identified by its function name and its file,** wherever
 TesterKit itself groups results: failures by step, the history of a reading, rolled yield. The step is
@@ -138,3 +150,34 @@ true or false; never what a fixture gives. *Why:* the test did run at 5 V. When 
 to 12, both kinds of reading were in one history and one average, without a sign. Accepted: the history of
 a test with such a default starts again once after the upgrade; the upgrade guide says so (#295).
 *Completes Y13. Not built yet: #142.*
+
+**Y335 – A query during an index build gives everything or an error, never a part.** While an index is built,
+commands, Python, the HTTP API and the MCP tools wait until it is complete. Commands show the files read, the
+total and the seconds; a Python call gives one warning. The wait ends with an error that has both counts:
+in commands and Python after 60 seconds without progress or when the index service stops, in the HTTP API
+(status 503 with `Retry-After`) and the MCP tools after 10 seconds. What a call returns doesn't change. Screens don't wait:
+they show what has been read and say that it is incomplete. The limit is on the time without progress, not on
+the whole time, so that a large store can finish. *Why:* a part looks like a complete answer, and a wait
+without a sign of life looks like a hang. Not built yet: #120.
+
+**Y336 – `data prune` keeps the runs that this version can't show.** A refused run, whatever the reason, is kept
+by default. The command says how many it kept and why, and names the command that lists them and the one that
+deletes them: `--refused` deletes refused runs older than the given age, and only those. A run that waits for
+its upload to a server is still kept. *Why:* pruning can't be undone, and nobody should lose a run that was never in
+their list without asking for it. A run that was kept can still be deleted later.
+*Completes Y218 (179). Not built yet: #123.*
+
+**Y337 – A `Waveform` takes its unit: `Waveform(dt=..., Y=[...], unit="V")`.** The unit is saved with the curve.
+`attributes={"unit": "V"}` keeps working, but the docs teach only `unit=`. Two different units for one curve are
+an error, and so is an argument that `Waveform` doesn't know. *Why:* the driver knows the unit when it makes
+the curve, and it is what people write first; until now it was dropped without a message.
+*Not built yet: #124.*
+
+**Y338 – A second `observe` of a name in the same place keeps the last value and warns.** Each vector of a loop
+is a place of its own, and so is the test around the loop: a name observed in several of them is saved for
+each, and nothing warns. The warning
+names both values and says how to keep both: two names, or `stream` for many values of one signal. The same
+value twice gives no warning. Calls that TesterKit records from an instrument by itself are not affected.
+*Why:* an observed value isn't judged, so a repeat can't make a bad unit pass, and updating a value can be
+intended. Stopping the test would lose more data than the repeat. `measure` and `verify` still refuse a
+second reading of one name. *Not built yet: #125.*

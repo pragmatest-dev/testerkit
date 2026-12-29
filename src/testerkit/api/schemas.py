@@ -18,14 +18,19 @@ Each layer is sourced independently so measurement-less runs
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
+from uuid import UUID
 
 from pydantic import BaseModel, Field, PrivateAttr
 
 from testerkit.data._json_numbers import SPELLED, Number
+from testerkit.data.event_store import EventStore
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from testerkit.analysis.steps_query import StepNode, StepRow
@@ -33,6 +38,34 @@ if TYPE_CHECKING:
 
 def _opt_str(v: Any) -> str | None:
     return str(v) if v else None
+
+
+class RunWarning(BaseModel):
+    """A warning of TesterKit during a run (the run's ``warning.raised`` events)."""
+
+    message: str = Field(description="Text of the warning.")
+    step_path: str | None = Field(
+        default=None, description="Path of the step that it belongs to; empty outside a step."
+    )
+    step_index: int | None = Field(
+        default=None,
+        description="Position of the step in the run, counted from 0; empty outside a step.",
+    )
+
+
+def load_run_warnings(run_id: str, *, data_dir: Path | str | None = None) -> list[RunWarning]:
+    """The warnings of the run, oldest first; none when its events are no longer kept or
+    cannot be read."""
+    try:
+        store = EventStore(_data_dir=Path(data_dir) if data_dir else None)
+        try:
+            events = store.events(run_id=UUID(run_id), event_type="warning.raised")
+        finally:
+            store.close()
+    except Exception:  # noqa: BLE001 — the run is shown without them
+        logger.warning("The warnings of run %s could not be read", run_id, exc_info=True)
+        return []
+    return [RunWarning.model_validate(event) for event in events]
 
 
 class InstrumentView(BaseModel):
@@ -264,6 +297,9 @@ class RunView(BaseModel):
         default=None, description="Why the run ended early; empty for a normal end."
     )
     steps: list[StepView] = Field(default=[], description="Steps of the run, in order.")
+    warnings: list[RunWarning] = Field(
+        default=[], description="Warnings of TesterKit during the run, oldest first."
+    )
 
 
 def instruments_from_records(records: list[dict[str, Any]]) -> list[InstrumentView]:
@@ -504,13 +540,15 @@ def load_run_view(
 
     backend = ParquetBackend(data_dir=data_dir)
     measurement_rows = backend.get_measurements(run_id)
-    return build_run_view(
+    view = build_run_view(
         run,
         steps,
         measurement_rows,
         backend.get_step_instruments(run_id),
         include_incomplete=include_incomplete,
     )
+    view.warnings = load_run_warnings(run_id, data_dir=data_dir)
+    return view
 
 
 def load_run_steps(

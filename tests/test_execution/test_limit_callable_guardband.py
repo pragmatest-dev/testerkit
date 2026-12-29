@@ -247,13 +247,15 @@ def test_harness_shares_the_resolver_callable() -> None:
     assert (limit.low, limit.high) == (1.5, 2.5)
 
 
-def test_harness_band_row_inherits_the_entrys_tolerance_and_unit() -> None:
+def test_harness_band_row_has_the_unit_beside_bands() -> None:
     cfg = MeasurementLimitConfig.model_validate(
         {
             "nominal": 5,
             "tolerance_pct": 2,
             "unit": "V",
-            "bands": [{"when": {"temperature": {"low": 60, "high": 85}}, "nominal": 4}],
+            "bands": [
+                {"when": {"temperature": {"low": 60, "high": 85}}, "nominal": 4, "tolerance_pct": 2}
+            ],
         }
     )
     harness = TestHarness(limits={"m": cfg})

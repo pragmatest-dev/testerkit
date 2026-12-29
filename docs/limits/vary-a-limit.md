@@ -110,6 +110,8 @@ steps:
             high: 0.08
 ```
 
+Each band is a complete limit, so state in each one everything that it judges by. Only `unit`, written beside `bands`, holds for all of them.
+
 Run `pytest --sequence ripple`, copy the run's id from `testerkit runs`, and print the run with `testerkit show <run_id>`. Each reading has its own limit:
 
 ```text

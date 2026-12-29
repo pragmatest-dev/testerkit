@@ -22,7 +22,7 @@ def test_no_banner_when_nothing_was_refused() -> None:
 def test_empty_state_with_only_old_files_names_the_cause_and_the_next_step() -> None:
     title, reason = _empty_state_copy(_OLD.notice_lines("data"))
 
-    assert title == "No runs in the current data format."
+    assert title == "No runs to show."
     assert "written by an older TesterKit (data format 0.1)" in reason
     assert "Launch a test" in reason
 

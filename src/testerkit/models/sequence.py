@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import re
 import string
+import threading
 from collections.abc import Mapping
 from contextvars import ContextVar
 from typing import Annotated, Any, Literal, Self, get_args, get_origin
@@ -112,6 +113,12 @@ def _check_timeout_seconds(value: Any) -> Any:
             field="timeout_seconds",
             problem=f"`timeout_seconds:` must be a positive number of seconds; got {value!r}",
             fix="write a number above zero, e.g. `timeout_seconds: 30`",
+        )
+    if value > threading.TIMEOUT_MAX:
+        raise ConfigError(
+            field="timeout_seconds",
+            problem=f"`timeout_seconds:` is longer than a timer can hold; got {value!r}",
+            fix=f"write at most {int(threading.TIMEOUT_MAX)}, or leave the key out for no limit",
         )
     return value
 
@@ -343,7 +350,8 @@ class SequenceLimit(MeasurementLimitConfig):
         default_factory=list,
         description=(
             "Limits that each hold under their own conditions (`when`); the narrowest one "
-            "that fits is used."
+            "that fits is used. Each is complete by itself; of the fields beside `bands`, "
+            "only `unit` holds for it too."
         ),
     )
 
@@ -470,8 +478,8 @@ class SequenceStep(Clearable, _StepFields, _TestKey, _Name):
     timeout_seconds: TimeoutSeconds = Field(
         default=None,
         description=(
-            "Seconds that the step may take before it is stopped; waiting for an operator "
-            "doesn't count."
+            "Seconds that the step may take before it is stopped, or one run of the sequence "
+            "that the step calls; waiting for an operator doesn't count."
         ),
     )
 
@@ -514,8 +522,8 @@ class ActionStep(Clearable, _StepFields, _ActionKey, _Name):
     timeout_seconds: TimeoutSeconds = Field(
         default=None,
         description=(
-            "Seconds that the step may take before it is stopped; waiting for an operator "
-            "doesn't count."
+            "Seconds that the step may take before it is stopped, or one run of the sequence "
+            "that the step calls; waiting for an operator doesn't count."
         ),
     )
 
@@ -557,6 +565,13 @@ class CallStep(Clearable, _SequenceKey, _Name):
 
     params: dict[str, Any] = Field(
         default_factory=dict, description="Values for the params of the called sequence, by name."
+    )
+    timeout_seconds: TimeoutSeconds = Field(
+        default=None,
+        description=(
+            "Seconds that one run of the called sequence may take, in place of the value at the "
+            "top of its file; `null` removes that one."
+        ),
     )
     sweeps: list[SequenceSweepEntry] = Field(
         default_factory=list,
@@ -601,18 +616,6 @@ class CallStep(Clearable, _SequenceKey, _Name):
     def _check_raw(cls, data: Any) -> Any:
         reject_propagate(data)
         reject_timeout_key(data)
-        if isinstance(data, dict) and "timeout_seconds" in data:
-            raise ConfigError(
-                field="timeout_seconds",
-                problem=(
-                    "a call step cannot set `timeout_seconds:`; it would read as a limit on the "
-                    "whole called sequence"
-                ),
-                fix=(
-                    "set `timeout_seconds:` on the steps inside the called sequence, or at "
-                    "the top of it"
-                ),
-            )
         if isinstance(data, dict):
             for key in _CALL_REMOVED_KEYS:
                 if key in data:
@@ -1002,8 +1005,8 @@ class SequenceConfig(Clearable):
     timeout_seconds: TimeoutSeconds = Field(
         default=None,
         description=(
-            "Seconds that each step may take before it is stopped, where a step doesn't "
-            "say otherwise."
+            "Seconds that the whole sequence may take, from its first setup step to the end of "
+            "its last step; cleanup steps are never cut off by it."
         ),
     )
     setup: list[Step] = Field(

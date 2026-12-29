@@ -59,7 +59,11 @@ logger = logging.getLogger(__name__)
 
 class OpenRun(NamedTuple):
     """One open run as seen by the orphan sweep: its accumulator plus the
-    producer identity (pid + host + uuid) and the source-time inactivity clock."""
+    producer identity (pid + host + uuid) and the source-time inactivity clock.
+
+    ``session_open`` is whether this daemon saw the session start and not end. When it did
+    not, the pid may belong to another process by now: a dead one still settles that the
+    producer is gone, a live one settles nothing."""
 
     run_id: str
     acc: EventAccumulator
@@ -67,6 +71,7 @@ class OpenRun(NamedTuple):
     station_hostname: str | None
     process_uuid: str | None
     last_event_at: datetime | None
+    session_open: bool = True
 
 
 class OverlayDelta(NamedTuple):
@@ -167,6 +172,12 @@ class AccumulatorPool:
         # A run maps to its changed step paths, or ``None`` for all of it.
         self._dirty: dict[str, set[str] | None] = {}
         self._evicted: set[str] = set()
+        # The ids of the events each run has: replay, live push and a re-read index can all
+        # deliver one event, and it counts once.
+        self._seen: dict[str, set[str]] = {}
+        # Runs kept out of the live view: one that could not be saved is not shown while it
+        # is tried again.
+        self._hidden: set[str] = set()
 
     # ------------------------------------------------------------------
     # Write path — fed by the events-daemon subscription
@@ -219,6 +230,11 @@ class AccumulatorPool:
             acc = self._accs.get(run_id)
             if acc is None:
                 acc = self._accs[run_id] = self._accumulator_factory()
+            if event_id := evt_dict.get("id"):
+                seen = self._seen.setdefault(run_id, set())
+                if str(event_id) in seen:
+                    return
+                seen.add(str(event_id))
             acc.on_event(typed)
             # Source timestamp, not receive time: a replayed backlog on attach
             # must not re-stamp old runs as freshly active, and a forwarded run's
@@ -268,17 +284,13 @@ class AccumulatorPool:
                 if not acc._run_started or acc._run_ended is not None:
                     continue
                 session_id = self._run_session.get(run_id)
-                # The run's own process (a site's run is not the session owner's), trusted
-                # only while the session is open here: after it ended, or after a restart of
-                # this daemon, the number may belong to another process by now.
-                pid = host = None
-                if session_id in self._session_pid:
-                    started = acc._run_started
-                    pid = started.pid or self._session_pid[session_id]
-                    host = started.station_hostname or self._session_host.get(session_id)
-                uuid = self._session_uuid.get(session_id) if session_id else None
+                # The run's own process: a site's run is not the session owner's.
+                started, sid = acc._run_started, session_id or ""
+                pid = started.pid or self._session_pid.get(sid)
+                host = started.station_hostname or self._session_host.get(sid)
+                uuid = self._session_uuid.get(sid)
                 last = self._last_event_at.get(run_id)
-                out.append(OpenRun(run_id, acc, pid, host, uuid, last))
+                out.append(OpenRun(run_id, acc, pid, host, uuid, last, sid in self._session_pid))
         return out
 
     def mark_session_ended(self, session_id: str) -> None:
@@ -294,6 +306,7 @@ class AccumulatorPool:
         with self._lock:
             self._last_event_at.pop(run_id, None)
             self._run_session.pop(run_id, None)
+            self._seen.pop(run_id, None)
             acc = self._accs.pop(run_id, None)
             if acc is not None:
                 # Evicted runs must have their overlay rows removed; drop
@@ -302,6 +315,21 @@ class AccumulatorPool:
                 self._evicted.add(run_id)
                 self._generation += 1
             return acc
+
+    def hide(self, run_id: str) -> None:
+        """Keep ``run_id`` out of the live view until :meth:`unhide`."""
+        with self._lock:
+            self._hidden.add(run_id)
+            if run_id in self._accs:
+                self._dirty[run_id] = None
+                self._generation += 1
+
+    def unhide(self, run_id: str) -> None:
+        """Let ``run_id`` be shown again from its next change."""
+        if run_id not in self._hidden:
+            return  # without waiting for the lock: a drain of a large run holds it for long
+        with self._lock:
+            self._hidden.discard(run_id)
 
     def mark_changed(self, run_ids: set[str]) -> None:
         """Have the next drain rebuild ``run_ids`` whole (a drained delta was not applied)."""
@@ -329,8 +357,8 @@ class AccumulatorPool:
             meas_rows: list[dict[str, Any]] = []
             for rid, changed in dirty.items():
                 acc = self._accs.get(rid)
-                if acc is None:
-                    evicted.add(rid)  # vanished between dispatch and drain
+                if acc is None or rid in self._hidden:
+                    evicted.add(rid)  # vanished between dispatch and drain, or not shown
                     continue
                 if rr := acc.snapshot_run_row():
                     run_rows.append(rr)

@@ -11,7 +11,7 @@ from pathlib import Path
 import click
 
 from testerkit.cli.root import main
-from testerkit.models.names_and_units import find_project_root
+from testerkit.models.names_and_units import project_folder
 from testerkit.serve_state import clear_serve_state, write_serve_state
 
 _PKG_ROOT = Path(__file__).resolve().parent.parent
@@ -99,7 +99,7 @@ def _run_server(host: str, port: int, reload: bool) -> None:
         sighup = getattr(signal, "SIGHUP", None)
         if sighup is not None and signal.getsignal(sighup) == signal.SIG_DFL:
             signal.signal(sighup, lambda *_: signal.raise_signal(signal.SIGTERM))
-        project_pages = (find_project_root(Path.cwd()) or Path.cwd()) / "ui"
+        project_pages = (project_folder() or Path.cwd()) / "ui"
         uvicorn.run(
             "testerkit.ui._asgi:app",
             host=host,
@@ -119,7 +119,7 @@ def _run_server(host: str, port: int, reload: bool) -> None:
 
         create_app()
         app.on_startup(wait_for_runs_on_stop)
-        load_project_pages(find_project_root(Path.cwd()) or Path.cwd())
+        load_project_pages(project_folder() or Path.cwd())
         # ``timeout_graceful_shutdown=2`` makes Ctrl+C exit within ~2s
         # even when WebSocket clients are still connected. Without it,
         # uvicorn waits indefinitely for connections to close.

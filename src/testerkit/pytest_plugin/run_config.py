@@ -69,14 +69,18 @@ def chain_files(kind: str, entity_id: str, project_dir: Path) -> list[Path]:
 
 
 def _definition_section(
-    kind: SectionKind, entity_id: str | None, content: Any, project_dir: Path
+    kind: SectionKind,
+    entity_id: str | None,
+    content: Any,
+    project_dir: Path,
+    data_dir: Path | None,
 ) -> ConfigSection | None:
     if entity_id is None or content is None:
         return None
     files = chain_files(kind, entity_id, project_dir)
     if not files:
         return None
-    return build_section(kind, entity_id, content, files, project_dir)
+    return build_section(kind, entity_id, content, files, project_dir, data_dir)
 
 
 def overrides_given(config: pytest.Config) -> list[LaunchValue]:
@@ -99,6 +103,7 @@ def build_run_config(
     config: pytest.Config,
     *,
     project_dir: Path,
+    data_dir: Path | None = None,
     station_config: Any | None,
     fixture_config: Any | None,
     part: Any | None,
@@ -128,46 +133,56 @@ def build_run_config(
                 ),
                 [project_file],
                 project_dir,
+                data_dir,
             )
         )
 
     profile_name = get_active_profile_name()
     profile = get_active_profile()
     if profile_name and profile is not None and inline_profile_path() is not None:
-        sections.append(inline_section("profile", INLINE_NAME, profile))
+        sections.append(inline_section("profile", INLINE_NAME, profile, data_dir))
     elif profile_name and profile is not None:
         profile_file = next(
             (f for f in kind_yaml_files(project_dir / "profiles") if f.stem == profile_name), None
         )
         if profile_file is not None:
             sections.append(
-                build_section("profile", profile_name, profile, [profile_file], project_dir)
+                build_section(
+                    "profile", profile_name, profile, [profile_file], project_dir, data_dir
+                )
             )
 
     sections.append(
         _definition_section(
-            "station", getattr(station_config, "id", None), station_config, project_dir
+            "station", getattr(station_config, "id", None), station_config, project_dir, data_dir
         )
     )
-    sections.append(_definition_section("part", getattr(part, "id", None), part, project_dir))
+    sections.append(
+        _definition_section("part", getattr(part, "id", None), part, project_dir, data_dir)
+    )
     sections.append(
         _definition_section(
-            "fixture", getattr(fixture_config, "id", None), fixture_config, project_dir
+            "fixture", getattr(fixture_config, "id", None), fixture_config, project_dir, data_dir
         )
     )
     for definition in sorted(set(instrument_definitions)):
         entry = resolve_catalog_ref(definition, project_root=project_dir)
-        sections.append(_definition_section("instrument", definition, entry, project_dir))
+        sections.append(_definition_section("instrument", definition, entry, project_dir, data_dir))
 
     chosen = select_sequence(config)
     if chosen is not None:
         sequence_file, why = chosen
         sequence = load_sequence(sequence_file)
         sections.append(
-            inline_section("sequence", INLINE_NAME, sequence)
+            inline_section("sequence", INLINE_NAME, sequence, data_dir)
             if why == "inline"
             else build_section(
-                "sequence", sequence_file.stem, sequence, [sequence_file], project_dir
+                "sequence",
+                sequence_file.stem,
+                sequence,
+                [sequence_file],
+                project_dir,
+                data_dir,
             )
         )
 

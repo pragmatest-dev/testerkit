@@ -10,7 +10,7 @@ Read these files, but don't change them. For a script on this computer, the [que
 data/runs/runs/2026-12-26/20261226T082802Z_ec0b3300_SN002.parquet
 ```
 
-`data` is the project's [data directory](../data/data-directory.md). The folder is the date of the run, and the name has its start time, the first eight characters of its ID and the serial number. Date and time are in UTC. A run without a serial number has a name that ends after the ID.
+`data` is the project's [data directory](../data/data-directory.md). The folder is the date of the run, and the name has its start time, the first eight characters of its ID and the serial number. Date and time are in UTC. A run without a serial number has a name that ends after the ID. A character that isn't possible in a file name, such as `/`, is replaced with `_` in the name, and a very long serial number is cut there; the serial number inside the file is unchanged.
 
 ## Row kinds
 
@@ -70,7 +70,7 @@ The column `measurements` is a list. Each entry is one [measurement](../tests/me
 | Field | What it holds |
 |---|---|
 | `name`, `value` (double), `unit` | the reading |
-| `outcome` | `passed`, `failed`, or `done` for a reading that wasn't judged |
+| `outcome` | `passed`, `failed`, `errored` for an empty reading or a limit that can't judge it, or `done` for a reading that wasn't judged |
 | `timestamp` | when it was taken (time in UTC) |
 | `limit_low`, `limit_high`, `limit_nominal` (double), `limit_comparator` | the [limit](../limits/limits.md) it was compared with |
 | `characteristic`, `spec_ref` | the [specified property](../parts/characteristics.md) and the reference to its source |

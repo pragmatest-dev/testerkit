@@ -13,6 +13,7 @@ from typing import Any
 
 from nicegui import ui
 
+from testerkit.api.runner import served_project_root
 from testerkit.editing import CheckResult, EditorProblem
 from testerkit.execution.sequence import StepVectors, StepWarning
 from testerkit.schema_export import FileType
@@ -931,14 +932,15 @@ class SequenceEditorPage(CompareView):
             whole = int(number) if number is not None and number.is_integer() else number
             self.apply(lambda e: e.set(name, "timeout_seconds", whole))
 
-        inherited = None if name is None else self.sequence.all.get("timeout_seconds")
-        field = number_field(
-            "Timeout, s per vector",
-            value(),
-            typed,
-            self.frame.note.refused,
-            placeholder=f"{inherited} (default)" if inherited else "none",
-        )
+        unset = "none"
+        if name is None:
+            label = "Timeout for the whole sequence, s"
+        elif self.sequence.rows[name].kind == "call":
+            label = "Timeout, s per pass"
+            unset = params.called_limit(self.sequence, name) or unset
+        else:
+            label = "Timeout, s per vector"
+        field = number_field(label, value(), typed, self.frame.note.refused, placeholder=unset)
         self.on_panel(lambda: field.set_value(value()))
         self._was(name, "timeout_seconds")
 
@@ -1002,6 +1004,9 @@ class SequenceEditorPage(CompareView):
                             small=True,
                         )
                     self._was(name, "connections")
+        if row.kind == "call":
+            with el("div", "tk-wasat"):
+                self._timeout(name)
         with el("div", "tk-row2"):
             with el("div", "tk-wasat"):
                 self._text("Skip reason", name, "skip", "not skipped")
@@ -1269,7 +1274,7 @@ class SequenceEditorPage(CompareView):
         self._settings_of(None)
         with el("div", "tk-row2"):
             self._choice("Retry", None, "retry")
-            self._timeout(None)
+        self._timeout(None)
         roles = [str(r) for r in found.get("roles") or []]
         picker(
             "Instrument roles",
@@ -1308,7 +1313,7 @@ def _shape(row: data.Row) -> tuple[Any, ...]:
 
 def open_new_sequence() -> None:
     """A new, unsaved sequence, opened in the editor."""
-    root = Path.cwd()
+    root = served_project_root()
     page = SequenceEditorPage("", root, "", "")
     page.ws = session.workspace(root)
     page.new_file()
@@ -1316,7 +1321,7 @@ def open_new_sequence() -> None:
 
 def open_new_profile(sequence_id: str) -> None:
     """A new, unsaved profile of the sequence, opened on its tab of the sequence's page."""
-    root = Path.cwd()
+    root = served_project_root()
     page = SequenceEditorPage(sequence_id, root, "", "")
     name = profile_edit.new_profile(session.workspace(root), sequence_id)
     session.mark_unsaved(True)
@@ -1327,5 +1332,5 @@ def open_new_profile(sequence_id: str) -> None:
 async def sequence_editor_page(
     sequence_id: str, tab: str = "", select: str = "", new: str = "", profile: str = ""
 ):
-    page = SequenceEditorPage(sequence_id, Path.cwd(), tab, select, profile)
+    page = SequenceEditorPage(sequence_id, served_project_root(), tab, select, profile)
     await open_page(page, created=bool(new))

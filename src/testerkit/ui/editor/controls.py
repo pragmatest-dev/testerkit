@@ -15,6 +15,8 @@ from typing import Any
 
 from nicegui import ui
 
+from testerkit.execution.redaction import hide_userinfo
+from testerkit.ui.editor.hidden import Hidden
 from testerkit.ui.editor.icons import icon_svg
 from testerkit.ui.editor.offers import offering
 
@@ -184,9 +186,15 @@ def not_received(frame: ui.element, typed: Mapping[str, str]) -> list[tuple[str,
 
 def _seen(element: ui.element, text: str) -> None:
     """Tell the browser the server has this field's text: ``keep.py`` puts back what it does
-    not have when the field is redrawn."""
+    not have when the field is redrawn. A text that holds a password is not sent back."""
     frame = _frame(element)
     if frame is None:
+        return
+    if "data-wide" in frame.props:
+        shown = hide_userinfo(text, address="data-address" in element.props)
+    else:
+        shown = Hidden().text(text, wide=False)
+    if shown != text:
         return
     seen = json.loads(frame.props.get("data-seen") or "{}")
     seen.pop(element.html_id, None)
@@ -283,6 +291,7 @@ def number_field(
     placeholder: str = "",
     needed: bool = False,
     cell: bool = False,
+    bare: bool = False,
 ) -> Field:
     """A field for a number; empty is ``None``. Text that is not a number is taken back out,
     and ``on_refused`` gets the reason."""
@@ -308,6 +317,7 @@ def number_field(
         needed=needed,
         cell=cell,
         right=cell,
+        bare=bare,
     )
     field.element.props["inputmode"] = "decimal"
     return field

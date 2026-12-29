@@ -2,6 +2,8 @@
 
 List the [events](events.md) of a run or a session: in the operator UI, in the terminal, through an AI agent, or in Python. You need a project with at least one run. The output here comes from the [`08-waveform-evidence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/08-waveform-evidence), after `pytest --uut-serial SN001`.
 
+An event that a program writes after its session has ended is not in these lists; the event file keeps it. A run's `run.ended` is the exception: it is always listed, so that the run gets its outcome.
+
 ## Screen
 
 Start the operator UI in the project folder and open the address that the command prints:
@@ -38,6 +40,8 @@ occurred_at               event_type        session_id                          
 ```
 
 The table has only the main fields. `--json` prints them all, such as a measurement's name and value.
+
+A filter for an event type that doesn't exist is an error that names the closest one, not an empty list. This is so in the command, the agent tool, the HTTP API, the UI and Python. For a type that was removed in 0.8.0, the error says what to use, or that nothing ever wrote it. In the UI, the error stands in place of the table. The types are in the [Events reference](../reference/event-types.md).
 
 ## Agent tool
 

@@ -50,6 +50,7 @@ from testerkit.execution.sequence import (
     load_called,
 )
 from testerkit.models.asset import Asset, kind_of_asset
+from testerkit.models.names_and_units import project_folder
 from testerkit.models.project import ProfileConfig, ProfileEntry, ProfileStep
 from testerkit.models.sequence import (
     CODE_STEPS,
@@ -240,12 +241,16 @@ def _policy_view(
 ) -> SettingView | None:
     """``on_fail``, ``on_error`` or ``timeout_seconds`` as :func:`cascade` finds it: the value and
     the layer that states it, or the layer whose ``null`` removes an inherited one."""
+    # A limit is what it is written on (Y320): nothing above a step hands it one.
+    own = setting == "timeout_seconds"
+    if own and setting not in step.model_fields_set:
+        return None
     value = cascade(setting, step, profile, owner)
     if setting in step.model_fields_set:
         in_entry = entry is not None and setting in entry.model_fields_set
         origin: SettingLayer = _layer(setting, entry, original)
         removed: SettingLayer = "removed by profile" if in_entry else "removed by step"
-        below = (original if in_entry else None, profile, owner)
+        below = (original if in_entry else None, *(() if own else (profile, owner)))
     elif setting in profile.model_fields_set:
         origin, removed, below = "profile default", "removed by profile", (owner,)
     else:
@@ -364,8 +369,8 @@ def _step_view(
             )
     in_cleanup = original.name in {cleanup.name for cleanup in owner.cleanup}
     for setting in ("on_fail", "on_error", "timeout_seconds"):
-        if setting == "timeout_seconds" and not isinstance(step, CODE_STEPS):
-            continue  # a call or prompt step has no clock
+        if setting == "timeout_seconds" and not isinstance(step, (*CODE_STEPS, CallStep)):
+            continue  # a prompt step has no clock
         if in_cleanup and setting != "timeout_seconds":
             continue  # a cleanup step never stops anything, whatever is inherited
         view = _policy_view(setting, entry, original, step, profile, owner)
@@ -464,7 +469,7 @@ def profile_detail(profile_id: str, project_root: Path | None = None) -> Profile
         return None
     config = found.config
     if not config.sequence:
-        tests = static_tests(project_root or Path.cwd())
+        tests = static_tests(project_root or project_folder() or Path.cwd())
         return ProfileDetail(
             id=found.id,
             config=config,

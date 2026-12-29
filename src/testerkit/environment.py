@@ -8,6 +8,7 @@ we store only the hash here for correlation.
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import logging
 import platform
 from pathlib import Path
@@ -27,6 +28,29 @@ class EnvironmentSnapshot(BaseModel):
     testerkit_version: str
     dependencies: list[str]
     lockfile_hash: str | None = None
+
+
+class Package(BaseModel):
+    """One installed package."""
+
+    name: str
+    version: str
+
+
+class PackageList(BaseModel):
+    """The packages a run had installed, saved as the run file ``packages.json``."""
+
+    packages: list[Package]
+
+
+def installed_packages() -> list[Package]:
+    """Every installed package, sorted by name."""
+    seen: dict[str, str] = {}
+    for d in importlib.metadata.distributions():
+        name = d.metadata["Name"]
+        if name and name.lower() not in seen:
+            seen[name.lower()] = d.metadata["Version"] or ""
+    return [Package(name=name, version=version) for name, version in sorted(seen.items())]
 
 
 def _read_top_level_deps() -> list[str]:

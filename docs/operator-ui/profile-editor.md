@@ -16,7 +16,7 @@ Select a step. The panel has:
 
 - **Params:** the value each argument gets in this profile. Type a value, or a param of the sequence.
 - **Prompt**, on a prompt step: its text, kind of answer, choices and what is right. A profile states the whole prompt.
-- **Properties:** needs, on fail, on error, retry, timeout, connections, skip reason and description, as far as the kind of step takes them. When you change **Retry**, the step's delay and condition come along, except from a marker that [the page can't read](sequence-editor.md#a-marker-the-page-cant-read).
+- **Properties:** needs, on fail, on error, retry, timeout, connections, skip reason and description, as far as the kind of step takes them. An empty timeout on a step that calls a sequence shows the called file's and names it. When you change **Retry**, the step's delay and condition come along, except from a marker that [the page can't read](sequence-editor.md#a-marker-the-page-cant-read).
 - **Limits:** the step's [limits](sequence-editor-limits.md#limits-of-a-profile), with the same fields and forms as on the **Sequence** tab. They can also be typed and pasted in the list.
 - **Sweep:** the step's [loops](sequence-editor-values.md#sweeps-of-a-profile), with the same controls as on the **Sequence** tab.
 
@@ -34,7 +34,7 @@ Select **Whole run**, the first line. **Profile** has:
 |---|---|
 | **Phase** | The [test phase](../reference/project-file.md) of the run. **chosen at the run** leaves it to the command line. |
 | **Description** | What the profile is for. |
-| **Step timeout, s** | The timeout of each step that states none of its own. |
+| **Timeout for the whole sequence, s** | The [time limit of the whole sequence](../sequences/timeouts.md#sequence-limit), in place of the sequence's. |
 | **Stations** | The stations the profile runs on. With none, any station. |
 | **Fixture** | The fixture of the run. |
 | **Mock instruments** | Whether the run uses mocks. |

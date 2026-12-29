@@ -1,5 +1,5 @@
 # ai-agents/mcp-server
-Checked: f1fa48c8
+Checked: 9ca1bf40
 Code:
 - src/testerkit/mcp/server.py
 - src/testerkit/mcp/reads.py

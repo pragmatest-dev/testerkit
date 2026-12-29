@@ -9,7 +9,6 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from testerkit.cli.validate import validate_project
 from testerkit.config_errors import ConfigError
 from testerkit.execution.profile_steps import check_profile_steps
 from testerkit.execution.sequence import cascade
@@ -48,6 +47,11 @@ class TestTimeoutSeconds:
         assert model.model_validate(base | {"timeout_seconds": 30}).timeout_seconds == 30
         assert model.model_validate(base | {"timeout_seconds": 0.5}).timeout_seconds == 0.5
 
+    def test_a_call_step_takes_it_and_null_removes_it(self) -> None:
+        assert CallStep.model_validate(CALL | {"timeout_seconds": 30}).timeout_seconds == 30
+        removed = CallStep.model_validate(CALL | {"timeout_seconds": None})
+        assert "timeout_seconds" in removed.model_fields_set and removed.timeout_seconds is None
+
     def test_the_sequence_the_profile_and_a_profile_step_take_it(self) -> None:
         assert _seq(timeout_seconds=60).timeout_seconds == 60
         assert ProfileConfig.model_validate({"timeout_seconds": 60}).timeout_seconds == 60
@@ -58,6 +62,15 @@ class TestTimeoutSeconds:
         error = _refused(SequenceStep, TEST | {"timeout_seconds": bad})
         assert "timeout_seconds" in (error.field or "")
         assert "positive number" in error.problem
+
+    @pytest.mark.parametrize(
+        ("model", "base"), [(SequenceStep, TEST), (CallStep, CALL), (ProfileStep, {})]
+    )
+    def test_more_than_a_timer_can_hold_is_refused(self, model: type, base: dict[str, Any]) -> None:
+        error = _refused(model, base | {"timeout_seconds": 1e12})
+        assert error.field == "timeout_seconds"
+        assert "longer than a timer can hold" in error.problem
+        assert model.model_validate(base | {"timeout_seconds": 1e9}).timeout_seconds == 1e9
 
     @pytest.mark.parametrize(
         ("model", "data", "field"),
@@ -79,12 +92,6 @@ class TestTimeoutSeconds:
         self, model: type, data: dict[str, Any], field: str
     ) -> None:
         assert _refused(model, data).field == field
-
-    def test_a_call_step_refuses_it_and_says_why(self) -> None:
-        error = _refused(CallStep, CALL | {"timeout_seconds": 30})
-        assert error.field == "timeout_seconds"
-        assert "whole called sequence" in error.problem
-        assert "steps inside the called sequence" in (error.fix or "")
 
     def test_a_prompt_step_refuses_it_and_points_at_the_prompt(self) -> None:
         error = _refused(PromptStep, PROMPT | {"timeout_seconds": 30})
@@ -128,38 +135,28 @@ class TestTimeoutSeconds:
     def test_other_marks_still_load(self) -> None:
         assert _seq(marks=[{"slow": None}]).marks == [{"slow": None}]
 
-    def test_the_json_schema_lists_it_on_test_and_action_steps_only(self) -> None:
+    def test_the_json_schema_lists_it_on_every_step_but_a_prompt(self) -> None:
         schema = SCHEMA_MAP["sequence"].model_json_schema()
         assert "timeout_seconds" in schema["properties"]
         assert "timeout_seconds" in schema["$defs"]["SequenceStep"]["properties"]
         assert "timeout_seconds" in schema["$defs"]["ActionStep"]["properties"]
-        assert "timeout_seconds" not in schema["$defs"]["CallStep"]["properties"]
+        assert "timeout_seconds" in schema["$defs"]["CallStep"]["properties"]
         assert "timeout_seconds" not in schema["$defs"]["PromptStep"]["properties"]
         assert "timeout_seconds" in SCHEMA_MAP["profile"].model_json_schema()["properties"]
 
-    def test_a_profile_cannot_give_a_call_step_a_timeout(self) -> None:
+    def test_a_profile_gives_a_call_step_a_timeout(self, tmp_path: Path) -> None:
+        (tmp_path / "child.yaml").write_text("steps: []\n")
         sequence = _seq(steps=[CALL])
         profile = ProfileConfig.model_validate(
             {"sequence": "buck", "steps": {"a": {"timeout_seconds": 5}}}
         )
-        with pytest.raises(ConfigError, match="a call step, which has no `timeout_seconds:`"):
-            check_profile_steps(
-                "p",
-                profile,
-                sequence,
-                Path("sequences/buck.yaml"),
-                lambda step, file: (_seq(), file),
-            )
-
-    def test_validate_names_a_call_step_with_a_timeout(self, tmp_path: Path) -> None:
-        (tmp_path / "testerkit.yaml").write_text("name: demo\n")
-        (tmp_path / "sequences").mkdir()
-        (tmp_path / "sequences" / "bad.yaml").write_text(
-            "steps:\n  - {name: a, sequence: child, timeout_seconds: 5}\n"
+        check_profile_steps(
+            "p",
+            profile,
+            sequence,
+            tmp_path / "buck.yaml",
+            lambda step, file: (_seq(), file),
         )
-        (result,) = validate_project(tmp_path, [Path("sequences/bad.yaml")]).files
-        assert result.status == "FAIL"
-        assert "whole called sequence" in result.errors[0]
 
 
 class TestCascade:

@@ -1,5 +1,5 @@
 # parts/describe-a-part
-Checked: f1fa48c8
+Checked: 9ca1bf40
 Code:
 - src/testerkit/models/part.py
 - src/testerkit/models/capability.py

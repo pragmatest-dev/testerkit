@@ -13,7 +13,7 @@ Claims:
 - the percentage is not checked: src/testerkit/models/test_config.py, MeasurementLimitConfig.guardband_pct (issue 86)
 - not in a call: src/testerkit/models/test_config.py, Limit, extra forbid (issue 159)
 - "margins are sized per measurement, and one percentage for a phase fits none of them": Y82; no such setting: src/testerkit/models/project.py, _RETIRED_PHASE_KEYS
-- a band does not inherit it: src/testerkit/execution/sidecar.py, _inherit (issue 90)
+- a band does not take it: src/testerkit/models/test_config.py, band_limit
 - only the tightened limit is saved: src/testerkit/execution/sidecar.py, _window_limit returns the new ends; no guardband field under src/testerkit/data
 - no limit is tightened by itself: src/testerkit/execution/limits.py, derive_limit (guardband_pct 0); every use of _apply_guardband takes the entry's own guardband_pct
 Runs (copies of the examples, instruments simulated):

@@ -121,10 +121,18 @@ def test_without_the_fixture_lookup_the_early_checks_pass_everything() -> None:
     assert wider_requesters(node, "who") == []
 
 
+@pytest.fixture
+def _no_project_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stand-in config has no folders to look up a project from."""
+    monkeypatch.setattr("testerkit.pytest_plugin.hooks._keep_project_folder", lambda _: None)
+
+
+@pytest.mark.usefixtures("_no_project_lookup")
 def test_without_the_settings_cache_a_project_that_sets_the_option_runs() -> None:
     pytest_load_initial_conftests(SimpleNamespace(getini=lambda name: True), None, [])
 
 
+@pytest.mark.usefixtures("_no_project_lookup")
 def test_without_the_settings_cache_the_run_stops_and_names_the_line_to_add() -> None:
     """Never a run whose passing asserts are recorded as ``done``."""
     with pytest.raises(pytest.UsageError, match="enable_assertion_pass_hook = true"):
