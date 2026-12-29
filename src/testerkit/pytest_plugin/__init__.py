@@ -1063,7 +1063,7 @@ def observe(_testerkit_context: Context) -> Callable[..., None]:
 def connections(
     _testerkit_resolve_connections: None,  # noqa: F811  # pytest fixture-ordering dep
     _testerkit_context: Context,
-) -> _CurrentConnections:
+) -> ConnectionIterator:
     """The test's fixture connections, those of ``context.connections``.
 
     ``connections["vout_measure"]`` finds any connection of the site's fixture. A loop visits
@@ -1075,47 +1075,8 @@ def connections(
                 reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
                 verify("v_out", reading)
     """
-    return _CurrentConnections(_testerkit_context)
-
-
-class _CurrentConnections:
-    """``context.connections`` as it is at each use: a ``vectors`` loop gives every vector a
-    loop of its own."""
-
-    def __init__(self, context: Context) -> None:
-        self._context = context
-        assert context.connections is not None  # set for every test
-        self._given: ConnectionIterator = context.connections
-
-    @property
-    def _now(self) -> ConnectionIterator:
-        # A thread the test starts has no current context: it gets the test's own.
-        now = self._context.connections
-        return self._given if now is None else now
-
-    def __iter__(self) -> Iterator[Any]:
-        return iter(self._now)
-
-    def __next__(self) -> Any:
-        return next(self._now)
-
-    def __len__(self) -> int:
-        return len(self._now)
-
-    def __getitem__(self, key: str | int) -> Any:
-        return self._now[key]
-
-    def __contains__(self, key: object) -> bool:
-        return key in self._now
-
-    def keys(self) -> Any:
-        return self._now.keys()
-
-    def values(self) -> Any:
-        return self._now.values()
-
-    def for_characteristic(self, char_id: str) -> ConnectionIterator:
-        return self._now.for_characteristic(char_id)
+    assert _testerkit_context.connections is not None  # set for every test
+    return _testerkit_context.connections
 
 
 @pytest.fixture
