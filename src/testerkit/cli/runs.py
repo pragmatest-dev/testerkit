@@ -603,6 +603,8 @@ def export(
 
     for output in written:
         click.echo(f"Exported: {output.path}")
+        for note in output.notes:
+            click.echo(note)
     if not written:
         why = ""
         if not any(e.get("event_type") == "test.measurement" for e in events):

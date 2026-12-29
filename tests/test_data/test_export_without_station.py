@@ -142,13 +142,6 @@ def test_mdf4_holds_the_unit_and_the_run(tmp_path: Path) -> None:
     assert start == _STARTED
 
 
-def test_hdf5_refuses_a_retried_reading_in_plain_words(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="'v_rail' of step 'test_rail' more than once"):
-        _export("hdf5", _events(2.0, 5.0), tmp_path)
-
-    assert _files(tmp_path) == []
-
-
 def _break_writer(fmt: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the format's writer stop part way, with part of a file written."""
 
@@ -201,7 +194,8 @@ def test_failed_export_leaves_the_earlier_file(
 
 def test_export_command_gives_one_line(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("h5py")
-    events = [e.model_dump(mode="json") for e in _events(2.0, 5.0)]
+    events = [e.model_dump(mode="json") for e in _events(3.3)]
+    _break_writer("hdf5", monkeypatch)
     monkeypatch.setattr(runs_cli, "_whole_run_id", lambda run_id, _: run_id)
     monkeypatch.setattr(runs_cli, "_read_events_by_id", lambda *_: (events, "run_id"))
 
@@ -226,15 +220,6 @@ def test_mdf4_writes_a_control_character_as_text(tmp_path: Path) -> None:
         root = ET.fromstring(mdf.header.comment)
     values = {e.get("name"): e.text for e in root.iter("e")}
     assert values["uut_serial_number"] == "01\\x1d21\\x00"
-
-
-def test_hdf5_names_a_swept_class_for_a_repeated_reading(tmp_path: Path) -> None:
-    events = _events(3.3)
-    first = events[2]
-    events[2:3] = [first.model_copy(update={"vector_outer_index": i}) for i in (0, 1)]
-
-    with pytest.raises(ValueError, match="swept class.*export as csv,"):
-        _export("hdf5", events, tmp_path)
 
 
 @pytest.mark.parametrize("fmt", FORMATS)

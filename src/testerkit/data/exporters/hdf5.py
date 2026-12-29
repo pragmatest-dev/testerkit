@@ -31,7 +31,12 @@ from testerkit.data.events import (
     StepEnded,
     StepStarted,
 )
-from testerkit.data.exporters._helpers import StepEnds
+from testerkit.data.exporters._helpers import (
+    LastReadings,
+    StepEnds,
+    number_vectors,
+    vector_values,
+)
 from testerkit.data.subscribers._output_file import OutputFile
 
 # Instrument attributes written when set (``resource_name`` is always written).
@@ -193,39 +198,22 @@ class Hdf5Subscriber(EventSubscriber):
                 step_h5[idx] = grp
 
             # Measurements → datasets
-            for m in self._measurements:
+            numbered = number_vectors(self._measurements)
+            values = vector_values(numbered)
+            readings = LastReadings()
+            for number, m in numbered:
                 grp = step_h5.get(m.step_index)
-                if grp is None:
-                    continue
-                vec_idx = m.vector_index or 0
-                vec_path = f"vectors/{vec_idx}"
-                vec_grp = grp.require_group(vec_path)
+                if grp is not None:
+                    readings.add(grp.name, number, m)
 
-                # Store inputs/outputs as vec attrs. By the TesterKit data
-                # model, all measurements in a vector share the same
-                # ``params`` (parametrize args) and ``observations``
-                # (set once per vector via ``context.observe()``), so
-                # first-wins is equivalent to last-wins — the
-                # ``not in vec_grp.attrs`` guard just avoids redundant
-                # h5py writes.
-                for k, v in m.inputs.items():
-                    attr_key = f"input_{k}"
-                    if attr_key not in vec_grp.attrs:
-                        vec_grp.attrs[attr_key] = _h5_attr(v)
-                for k, v in m.outputs.items():
-                    attr_key = f"output_{k}"
+            for _, number, m in readings:
+                grp = step_h5[m.step_index]
+                vec_grp = grp.require_group(f"vectors/{number}")
+                for attr_key, v in values[m.step_index, number].items():
                     if attr_key not in vec_grp.attrs:
                         vec_grp.attrs[attr_key] = _h5_attr(v)
 
                 meas_grp = vec_grp.require_group("measurements")
-                if m.measurement_name in meas_grp:
-                    raise ValueError(
-                        f"the run holds the reading '{m.measurement_name}' of step "
-                        f"'{m.step_path or m.step_name}' more than once (a retry, a repeat, "
-                        "a swept class around the test, or a fixture that records after each "
-                        "test of a class), which the HDF5 export can't hold; "
-                        "export as csv, which has a row for each reading"
-                    )
                 if m.value is not None:
                     ds = meas_grp.create_dataset(
                         m.measurement_name,
@@ -258,4 +246,6 @@ class Hdf5Subscriber(EventSubscriber):
                     ds.attrs["instrument_role"] = m.instrument_role
 
         if self._on_output:
-            self._on_output(OutputFile(path=out_file, format="hdf5", run_id=run_id))
+            self._on_output(
+                OutputFile(path=out_file, format="hdf5", run_id=run_id, notes=readings.left_out())
+            )
