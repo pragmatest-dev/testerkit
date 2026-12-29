@@ -22,6 +22,7 @@ from testerkit.analysis.steps_query import StepsQuery
 from testerkit.cli import main
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.run_store import RunStore
+from testerkit.ui.pages.metrics_page import _fetch_run_level_counts
 from tests.test_read_models import _Meas, _synthetic_run
 
 # Serial -> start. Local time is UTC-7: Thursday 2026-03-12 at 01:00, 16:00, 17:52 and 23:30.
@@ -174,3 +175,30 @@ def test_a_bare_date_stays_a_station_day_and_a_time_an_instant(window_part: str)
             steps.pareto(part=part, phase="all", since="2026-03-13T00:00:00"),
         ):
             assert [r["total"] for r in rows] == [2]
+
+
+@pytest.mark.parametrize(
+    ("since", "until", "n"),
+    [
+        (None, "2026-03-12", 4),
+        ("2026-03-12", "2026-03-12", 4),
+        (None, "2026-03-11", 0),
+        # A date with a time is that moment, UTC without an offset.
+        (None, "2026-03-13T00:52:00", 3),
+        ("2026-03-13T00:52:00", None, 2),
+        (None, "2026-03-12T17:52:00-07:00", 3),
+    ],
+)
+def test_python_lists_and_counts_the_runs_of_a_date(
+    window_part: str, since: str | None, until: str | None, n: int
+) -> None:
+    with RunsQuery() as q:
+        assert len(q.list_recent(part=window_part, since=since, until=until)) == n
+        assert q.count(part=window_part, since=since, until=until) == n
+
+
+def test_the_metrics_screen_counts_the_runs_of_the_until_date(window_part: str) -> None:
+    counts = _fetch_run_level_counts(
+        str(resolve_data_dir()), "all", window_part, None, "2026-03-12", "2026-03-12"
+    )
+    assert counts["failed"] == 4
