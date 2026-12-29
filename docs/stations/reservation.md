@@ -62,7 +62,7 @@ A test waits only before it starts, never in the middle. When it needs several i
 
 A wait has no time limit and prints nothing, except [in a cleanup step](#sequence-reservation). A run that seems to hang before a test can be waiting for another run or a script. Ctrl-C ends the wait. If the program that holds the instrument is killed, the reservation ends with it. Its outputs stay as they were, so check them before the next run.
 
-**Connecting and disconnecting aren't reserved.** A second run connects to its instruments when it starts, also while another run is measuring with them, and disconnects at its end. So don't reset the instrument, change its settings or switch its output off in `connect()` or `disconnect()`. Do it in the test.
+**A run connects and disconnects without a reservation.** A second run connects to its instruments when it starts, also while another run is measuring with them, and disconnects at its end. So don't reset the instrument, change its settings or switch its output off in `connect()` or `disconnect()`. Do it in the test.
 
 ## Sequence reservation
 

@@ -86,7 +86,7 @@ def monitor():
 ui.run(host="127.0.0.1", reload=False)
 ```
 
-**Without `mock=True`, it reads the real multimeter.**
+**Without `mock=True`, it reads the real multimeter,** unless the project's [settings](../stations/mocks.md#whole-bench) ask for mocks.
 
 For [events](../data/events.md) instead of readings, use `subscribe` from `testerkit.ui`. `subscribe(bench.event_store, show_event, replay="none")` calls your function `show_event` with each new event.
 
