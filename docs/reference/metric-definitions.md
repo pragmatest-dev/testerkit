@@ -61,7 +61,8 @@ Concept page: [Process capability](../analysis/process-capability.md)
 - **Counts:** all readings except `NaN` and infinity, from all attempts and all runs.
 - **One limit:** Ppk uses that limit, and Pp is empty.
 - **Empty:** without limits, or if σ is 0.
-- **One row for:** each part, station, measurement name, characteristic, pin and pair of limits, with at least 10 readings, or `--min-samples`.
+- **One row for:** each part, station, measurement name, characteristic, pin, unit and pair of limits, with at least 10 readings, or `--min-samples`.
+- **Units:** readings and limits are converted to the unit of the latest reading. A unit that doesn't convert has a row of its own.
 - **Order:** lowest Ppk first.
 
 ## Retest

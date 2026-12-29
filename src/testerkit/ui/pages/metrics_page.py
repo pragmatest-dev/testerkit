@@ -1233,6 +1233,7 @@ def _render_ppk_table(container: Any, ppk_data: list[Any]) -> None:
                     "align": "left",
                 },
                 {"name": "pin", "label": "Pin", "field": "pin", "align": "left"},
+                {"name": "unit", "label": "Unit", "field": "unit", "align": "left"},
                 {"name": "ppk", "label": "Ppk", "field": "ppk", "align": "center"},
                 {"name": "mean", "label": "Mean", "field": "mean", "align": "center"},
                 {"name": "sigma", "label": "σ", "field": "sigma", "align": "center"},
@@ -1244,12 +1245,23 @@ def _render_ppk_table(container: Any, ppk_data: list[Any]) -> None:
                 ppk_val = item.ppk
                 # Composite key: rows can share a measurement name across
                 # characteristics / pins (the Ppk grain), so name alone is not unique.
-                key = f"{item.measurement_name}|{item.characteristic or ''}|{item.uut_pin or ''}"
+                key = "|".join(
+                    str(part)
+                    for part in (
+                        item.measurement_name,
+                        item.characteristic,
+                        item.uut_pin,
+                        item.measurement_unit,
+                        item.lsl,
+                        item.usl,
+                    )
+                )
                 row = {
                     "_key": key,
                     "measurement": item.measurement_name,
                     "characteristic": item.characteristic or "—",
                     "pin": item.uut_pin or "—",
+                    "unit": item.measurement_unit or "—",
                     "ppk": f"{ppk_val:.2f}" if ppk_val is not None else "N/A",
                     "mean": f"{(item.mean or 0):.3f}",
                     "sigma": f"{(item.sigma or 0):.3f}",

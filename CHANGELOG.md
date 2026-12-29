@@ -12,6 +12,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** Ppk converts readings and limits to the unit of the latest reading ([#329](https://github.com/pragmatest-dev/testerkit/issues/329)), in `testerkit metrics ppk`, the HTTP API, MCP, the Metrics page and `histogram()`. Before, readings in V and mV with limits of the same number went into one mean. A unit that doesn't convert has a row of its own. The table and the page have a new column `Unit`, and each result has `measurement_unit`.
+
 - `testerkit history`, and the same over MCP and HTTP, converts readings and limits to the unit of the reading it is about ([#328](https://github.com/pragmatest-dev/testerkit/issues/328)). Before, readings in V and mV were compared as if they had one unit. A reading in a unit that doesn't convert is named and left out of the numbers.
 
 - The sequence editor, also on a profile's tab, shows a limit with the comparator `NE` as `≠ 3.3 V` ([#330](https://github.com/pragmatest-dev/testerkit/issues/330)). Before, it showed `= 3.3 V`, the opposite. The judging was right.
