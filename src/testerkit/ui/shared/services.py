@@ -376,27 +376,41 @@ def launch_station_choice() -> tuple[str, str] | None:
     return (station_id, why) if why else None
 
 
-def launch_mock_default(test_profile: str | None) -> bool:
+def launch_profile_choice() -> tuple[str, str] | None:
+    """The profile a run would use here when the form names none, and why, as ``(name, why)``:
+    ``TESTERKIT_TEST_PROFILE`` of the server, else ``default_profile``. ``None`` when none applies.
+    """
+    project = load_project_defaults()
+    variable = os.environ.get("TESTERKIT_TEST_PROFILE")
+    name = resolve_default_profile(variable, False, project)
+    if not name:
+        return None
+    return name, "TESTERKIT_TEST_PROFILE" if variable else "default"
+
+
+def launch_mock_default(test_profile: str | None, *, no_profile: bool = False) -> bool:
     """The mock value a run would use, from Y73's order as the server sees it.
 
     The ``TESTERKIT_MOCK_INSTRUMENTS`` variable (inherited by the run), then the selected
     profile's ``mock_instruments`` (the project's ``default_profile`` when none is
-    selected), then ``testerkit.yaml``, then off.
+    selected, unless ``no_profile``), then ``testerkit.yaml``, then off.
     """
     project = load_project_defaults()
-    name = resolve_default_profile(test_profile, False, project)
+    name = resolve_default_profile(test_profile, no_profile, project)
     profile = project.profiles.get(name) if name else None
     return mock_instruments_default(profile, project)
 
 
-def launch_rules_phase(project: ProjectConfig, test_profile: str, development: bool) -> str:
+def launch_rules_phase(
+    project: ProjectConfig, test_profile: str, development: bool, *, no_profile: bool = False
+) -> str:
     """The phase whose policies a launch would be held to, from what the server sees: the
     chosen profile (else ``TESTERKIT_TEST_PROFILE``, else ``default_profile``) picks its phase,
     else ``TESTERKIT_TEST_PHASE``, else ``development``. A rehearsal keeps that phase's rules."""
     if development:
         return DEVELOPMENT
     chosen = test_profile or os.environ.get("TESTERKIT_TEST_PROFILE") or None
-    name = resolve_default_profile(chosen, False, project)
+    name = resolve_default_profile(chosen, no_profile, project)
     profile = project.profiles.get(name) if name else None
     phase = profile.test_phase if profile is not None else None
     return phase or os.environ.get("TESTERKIT_TEST_PHASE") or DEVELOPMENT
@@ -1659,6 +1673,15 @@ def get_launch_sites(launch_id: str) -> list[LaunchSite]:
             )
         )
     return sites
+
+
+def get_running_runs() -> list[tuple[str, str]]:
+    """Every run of the project's store that has not ended, wherever it was started, the
+    earliest first, as ``(run id, session id)``."""
+    sql = "SELECT run_id, session_id FROM runs WHERE ended_at IS NULL ORDER BY started_at"
+    with RunsQuery() as q:
+        rows = q._query_dicts(sql)  # noqa: SLF001 — documented escape hatch
+    return [(str(r["run_id"]), str(r["session_id"] or "")) for r in rows]
 
 
 def resolve_launch_id(any_id: str) -> str:

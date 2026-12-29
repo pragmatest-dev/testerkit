@@ -37,7 +37,8 @@ body {
    in ``page_layout()`` (testerkit.ui.shared.components). The shell
    constrains the page area to the visible viewport so any
    ``data_table`` or other fill-the-space component inside has a
-   finite height to scroll within — rows scroll, the page does not.
+   finite height to scroll within — rows scroll, and the page does only
+   in a window too short for them.
    Pages that need natural-flow content (docs, long forms) skip the
    shell and behave normally.
 
@@ -51,7 +52,7 @@ body {
   display: flex !important;
   flex-direction: column !important;
   width: 100% !important;
-  overflow: hidden !important;
+  overflow: auto !important;
 }
 
 /* Sticky table headers — wraps any q-table the data_table helper
@@ -111,6 +112,16 @@ body {
 }
 @media (max-width: 1180px) {
   .q-header { left: 0 !important; width: 100% !important; }
+}
+
+/* A short window: a table keeps its header and some rows (3rem each, 3.25rem of page controls
+   below them), and the page scrolls. A table of one or two rows gets no empty space. */
+.testerkit-data-table { min-height: 9.5rem; }
+.testerkit-data-table:has(tbody tr:nth-child(3)) { min-height: 16rem; }
+/* The run page's tabs keep room for such a table, and its summary scrolls away with the page. */
+.testerkit-run > .q-tab-panels { min-height: 20rem; }
+@media (max-height: 600px) {
+  .testerkit-run .testerkit-run-summary { position: static !important; }
 }
 
 /* The run page on a narrow window: a short summary, tabs without icons, tight rows.

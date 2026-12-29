@@ -51,7 +51,7 @@ async def test_the_lists_are_drawn_again_only_when_they_change(
 
     monkeypatch.setattr(layout, "_Timer", lambda _seconds, callback: timer(0.01, callback))
     monkeypatch.setattr(layout, "_get_pending_prompts", read)
-    monkeypatch.setattr(layout, "_get_active_runs", lambda: list(runs))
+    monkeypatch.setattr(layout, "_get_active_runs", lambda _running: list(runs))
     monkeypatch.setattr(layout, "prompts_ready", lambda: True)
     monkeypatch.setattr(components, "lookup_run_label", lambda run_id: (f"unit {run_id}", True))
     monkeypatch.setattr(ui.element, "clear", counted)

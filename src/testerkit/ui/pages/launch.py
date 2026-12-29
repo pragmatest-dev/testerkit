@@ -30,6 +30,7 @@ from testerkit.ui.shared.services import (
     launch_input_problem,
     launch_input_required,
     launch_mock_default,
+    launch_profile_choice,
     launch_required_inputs,
     launch_rules_phase,
     launch_station_choice,
@@ -42,7 +43,7 @@ logger = logging.getLogger(__name__)
 def launch_page(
     part: str = "",
     station: str = "",
-    test_profile: str = "",
+    test_profile: str | None = None,
     mock: str = "",
     rehearse: str = "",
     test_phase: str = "",
@@ -54,7 +55,8 @@ def launch_page(
         station: Pre-fill station ID from query param
         test_profile: Pre-fill profile name from query param. Set by the
             ``/profiles/{name}`` Launch button so a profile-driven run
-            opens with the right profile already chosen.
+            opens with the right profile already chosen. Empty: no profile.
+            Absent: the one a run would use.
         mock: Set the mock checkbox: ``1``/``true`` on, ``0``/``false`` off; absent →
             the value the run would use.
         rehearse: ``1`` pre-selects a rehearsal.
@@ -82,12 +84,18 @@ def launch_page(
         sequences = discover_sequences()
         required_inputs = launch_required_inputs()
         project = load_project_defaults()
+        profile_choice = launch_profile_choice()
+        default_profile = profile_choice[0] if profile_choice else ""
+        # A run cannot switch ``TESTERKIT_TEST_PROFILE`` off, so then "(none)" is not offered.
+        none_offered = not (profile_choice and profile_choice[1] == "TESTERKIT_TEST_PROFILE")
+        if test_profile is None or not (test_profile or none_offered):
+            test_profile = default_profile
         mock_url = mock.lower()
         mock_explicit = mock_url in ("1", "true", "0", "false")
         mock_default = (
             mock_url in ("1", "true")
             if mock_explicit
-            else launch_mock_default(test_profile or None)
+            else launch_mock_default(test_profile or None, no_profile=not test_profile)
         )
     except ConfigError as exc:
         # A definition the launch needs did not load: refuse to launch and say why.
@@ -215,18 +223,22 @@ def launch_page(
         params = {
             "part": form["part_id"],
             "station": form["station_id"],
-            "test_profile": form["test_profile"],
             "rehearse": "1" if form["run_as"] == "rehearse" else "",
             "test_phase": "development" if form["run_as"] == "development" else "",
         }
         if mock_state["explicit"]:
             params["mock"] = "1" if form["mock"] else "0"
-        push_url_state("/launch", params, keep=("mock",))
+        # The default stays out of the URL; an empty value then says "no profile".
+        chosen = form["test_profile"] or ""
+        if chosen != default_profile:
+            params["test_profile"] = chosen
+        push_url_state("/launch", params, keep=("mock", "test_profile"))
 
     def _mock_default() -> bool | None:
         """The box's computed value for the chosen profile; ``None`` when a file did not load."""
         try:
-            return launch_mock_default(form["test_profile"] or None)
+            name = form["test_profile"] or None
+            return launch_mock_default(name, no_profile=not name)
         except ConfigError as exc:
             render_definition_error(exc)
             return None
@@ -258,7 +270,10 @@ def launch_page(
         _mirror_to_url()
 
     def _phase() -> str:
-        return launch_rules_phase(project, form["test_profile"], form["run_as"] == "development")
+        name = form["test_profile"] or ""
+        return launch_rules_phase(
+            project, name, form["run_as"] == "development", no_profile=not name
+        )
 
     def _value_of(key: str) -> str:
         value = form["operator"] if key == "operator_id" else input_values[key]
@@ -306,7 +321,11 @@ def launch_page(
             station_definition=form["station_id"] or None,
             test_path=form["test_path"] or None,
             sequence=form["sequence"] or None,
-            test_profile=form["test_profile"] or None,
+            # The default is left to the run, which resolves it as it does without a form.
+            test_profile=(form["test_profile"] or None)
+            if form["test_profile"] != default_profile
+            else None,
+            no_test_profile=bool(default_profile) and not form["test_profile"],
             operator_id=form["operator"] or None,
             rehearse=form["run_as"] == "rehearse",
             test_phase="development" if form["run_as"] == "development" else None,
@@ -406,13 +425,16 @@ def launch_page(
 
                 # 5. Profile (optional) — selects a testerkit.yaml profile
                 # for limit / fixture / sweep overrides. Empty = no
-                # profile (use the test's own defaults). Pre-filled from
-                # ?test_profile=<name> when navigated from /profiles/{name}.
+                # profile (use the test's own defaults). Pre-filled with the one a
+                # run would use, or from ?test_profile=<name> (see /profiles/{name}).
                 with ui.column().classes("gap-1"):
                     ui.label("Profile (optional)").classes("text-sm font-medium text-slate-700")
-                    profile_options = {"": "(none)"}
+                    profile_options = {"": "(none)"} if none_offered else {}
                     for p in profiles:
                         profile_options[p.name] = p.name
+                    if profile_choice:
+                        name, why = profile_choice
+                        profile_options[name] = f"{name} ({why})"
                     # If the URL specifies a profile not in the discovered
                     # set, still allow it to round-trip as the form value
                     # — the run will fail visibly at pytest time instead
@@ -423,7 +445,9 @@ def launch_page(
                         form, "test_profile"
                     ).on_value_change(
                         lambda _: (apply_profile(), check_inputs(), _mirror_to_url())
-                    ).classes("w-full").props("outlined dense clearable")
+                    ).classes("w-full").props(
+                        "outlined dense" if default_profile else "outlined dense clearable"
+                    )
                 apply_profile()
 
                 # 6. Simulate checkbox

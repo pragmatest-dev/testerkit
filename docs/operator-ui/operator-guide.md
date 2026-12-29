@@ -54,7 +54,7 @@ Press **View Full Results →** and open the **Measurements** tab to see each va
 
 ## Next unit
 
-Choose **Launch Test** again, and enter the next serial number. The form starts fresh each time, so pick the profile again.
+Choose **Launch Test** again, and enter the next serial number. The form starts fresh each time, so check **Profile** again.
 
 ## Problems
 

@@ -1084,9 +1084,9 @@ async def test_page_reads_once_on_load_and_a_refresh_keeps_the_open_drill_down(
     )
     await explore_user.open(_explore_url(explore_part))
     await _see(explore_user, "4 cells, worst first")
-    # no replayed run.ended event renders the page a second time
+    # no replayed run.materialized event renders the page a second time
     assert len(subscriptions) == 1
-    assert subscriptions[0][0][1] == ["run.ended"]
+    assert subscriptions[0][0][1] == ["run.materialized"]
     assert subscriptions[0][1]["replay"] == "none"
     assert "drawn_at" not in subscriptions[0][1]
     before = len(reads)
