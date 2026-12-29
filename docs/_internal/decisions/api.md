@@ -24,6 +24,14 @@ filters of `testerkit` and the options for part and lot number were long already
 phase that requires the number asks for it. A short form could be added later; taking one away would break
 scripts. *Replaces the short serial options that Y36 and Y278 allowed. Not built yet: #229.*
 
+**Y354 – `--station-definition` and `--fixture-definition` everywhere, also in `pytest` (2026-12-29),** in place
+of `--station` and `--fixture`; `--part` of `fixture check` is `--part-definition`. An old one is an error that
+gives the new one. The rule: when a result holds several things about a unit, station or fixture (its
+definition, its serial number, its computer), the option says which one. `--sequence`, `--operator` and
+`--test-profile` each name one thing and stay. *Why (owner):* "short aliases are easy later but we're still
+establishing base terminology for everyone". *Replaces the short forms that Y36 and Y278 allowed for these.
+Not built yet: #229.*
+
 **Y278 – Python uses the names of the saved data,** in queries and when it saves a run:
 `list_recent(uut_serial_number="SN001")`, not `serial=`. The same holds for part, lot, station, profile,
 sequence and `test_phase` (Y35). An old name is an error that gives the new one. Options of `pytest`
