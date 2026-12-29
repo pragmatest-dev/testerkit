@@ -47,7 +47,7 @@ TesterKit copies the file and keeps its ending, here `.png`. The test may then c
 
 **A path written as text saves only the text,** without a warning: `observe("uut_photo", "uut.png")`. Use `Path("uut.png")`.
 
-**Give each file in a test its own name.** With the same name twice, both files are kept, but the run's **Files** tab shows only the last.
+**Give each file in a test its own name.** With the same name twice, both files are kept, but the run's **Files** tab shows only the last, and TesterKit gives a warning.
 
 A file that doesn't exist stops the test, and the test is errored:
 

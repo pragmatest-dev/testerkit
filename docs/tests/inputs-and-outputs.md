@@ -45,7 +45,16 @@ Record the value you set as the input, and the value you read back as an output.
 
 An unjudged number saved with `measure` is a measurement, which the measurements screen can draw across runs. That screen draws no outputs.
 
-**A second `observe` with the same name replaces the first,** without a warning. In a sweep, each condition keeps its own value.
+**A second `observe` with the same name replaces the first,** and TesterKit gives a warning with both values:
+
+```text
+'temp' was observed twice in test_rail: 1 was replaced by 2.
+To keep both, use two names, or stream("temp", value) for many values.
+```
+
+To keep both, use two names. For many values of one signal, use [`stream`](stream-a-signal.md). The same value twice gives no warning. For a list, a trace or a file, both are stored and the test links only to the second.
+
+Each condition of a [sweep](sweeps.md) keeps its own value, and so does the test around a loop over `vectors`. The same holds for a value saved on the run. Driver calls that TesterKit [records](../stations/recorded-calls.md) by itself give no warning.
 
 When a line stops the test, such as a failed `verify`, only the inputs and outputs recorded before it are saved, so call `observe` before `verify`.
 

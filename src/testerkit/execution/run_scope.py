@@ -661,6 +661,8 @@ class RunScope:
         # The run's own recorded values, held while the run is open and emitted on RunEnded.
         self._run_inputs: dict[str, Any] = {}
         self._run_outputs: dict[str, Any] = {}
+        # What ``observe`` was given for the run, and by fixtures outside a test, by place.
+        self.observed: dict[str, dict[str, tuple[Any, str | None]]] = {}
         self._run_input_units: dict[str, str] = {}
         self._run_output_units: dict[str, str] = {}
         self._run_output_pins: dict[str, str] = {}
