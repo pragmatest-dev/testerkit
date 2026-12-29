@@ -2,7 +2,7 @@
 
 The functions that save something from a test: `verify`, `measure`, `observe` and `stream`. [Record a value](../tests/record-a-value.md) helps you choose.
 
-Each exists in three forms that do the same: a [fixture](pytest-fixtures.md#recording) (`def test_rail(verify)`), an import (`from testerkit import verify`) and a method of [`context`](python-context.md#recording). The import works only while a test runs. Elsewhere it raises `RuntimeError`: "No active TesterKit context."
+Each exists in three forms that do the same: a [fixture](pytest-fixtures.md#recording) (`def test_rail(verify)`), an import (`from testerkit import verify`) and a method of [`context`](python-context.md#recording). The import works only while a test runs. Elsewhere it raises `RuntimeError`: "No active TesterKit context." `verify` and `measure`, in every form, are [refused in a fixture](../tests/measurements.md#in-a-fixture).
 
 ```python
 # tests/test_recording.py

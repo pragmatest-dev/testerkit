@@ -62,6 +62,12 @@ have passed.
 
 **Y218 (131) – A launch of several sites reports the most severe outcome of its sites.**
 
+## Readings
+
+**Y348 – No readings in a fixture** (2026-12-28). `measure` and `verify` while a pytest fixture is set up
+or torn down are refused, at every scope. Events, channels and files can still be made there.
+*Why:* fixtures aren't tests. Can be allowed later.
+
 ## Retries
 
 **Y224 – `retry: when: failed` or `errored`;** both when left out. No exception names. *Why (owner):*
