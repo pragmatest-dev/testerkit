@@ -91,3 +91,9 @@ missing from the failed units and the yield looked better than it was. TesterKit
 instrument that isn't reserved, stay `errored`. Saved runs stay as they are. **It acts like every other failure
 and follows `on_fail` (owner):** a sequence carries on by default, as after a false `assert`, where it went
 straight to its cleanup steps before. That is breaking. *Decides #127.*
+
+**Y390 – A passing `assert` in a helper file counts (2026-12-30).** *Owner:* "a helper with an assert called by a test
+should impact that test". It counts in every Python file in the tests folder: the test is `passed`, not `done`, as
+with the `assert` in the test itself. A false one was `failed` already. In a driver it doesn't count: it says
+something about the driver, not the unit, and a step that only records would become `passed`. *Considered:* leave it
+and explain `verify` or `pytest.register_assert_rewrite` on the Outcomes page. *Decides #158.*
