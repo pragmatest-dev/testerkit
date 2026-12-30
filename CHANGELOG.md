@@ -12,6 +12,24 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** every duration of `testerkit connect` and `testerkit forward` is an option that ends in `-seconds`, in seconds, with decimals allowed, and its variable ends in `_SECONDS` (Y370). An old option is an error that gives the new one, and an old variable that is set stops the command. **The five that were in milliseconds now take seconds: divide the number by 1000.** `replication.select_due_writers` takes `max_age_seconds` in place of `max_age_s`.
+
+  | Old | New | Old variable | New variable |
+  |---|---|---|---|
+  | `--timeout` (`connect`, `forward`) | `--timeout-seconds` | | |
+  | `--interval` | `--interval-seconds` | | |
+  | `--channel-flush-age` | `--channel-flush-age-seconds` | `TESTERKIT_FORWARD_CHANNEL_FLUSH_AGE` | `TESTERKIT_FORWARD_CHANNEL_FLUSH_AGE_SECONDS` |
+  | `--event-flush-age` | `--event-flush-age-seconds` | `TESTERKIT_FORWARD_EVENT_FLUSH_AGE` | `TESTERKIT_FORWARD_EVENT_FLUSH_AGE_SECONDS` |
+  | `--live-linger-ms` (0) | `--live-linger-seconds` (0) | `TESTERKIT_LIVE_LINGER_MS` | `TESTERKIT_LIVE_LINGER_SECONDS` |
+  | `--live-max-gate-s` | `--live-max-gate-seconds` | `TESTERKIT_LIVE_MAX_GATE_S` | `TESTERKIT_LIVE_MAX_GATE_SECONDS` |
+  | `--live-min-interval-s` | `--live-min-interval-seconds` | `TESTERKIT_LIVE_MIN_INTERVAL_S` | `TESTERKIT_LIVE_MIN_INTERVAL_SECONDS` |
+  | `--live-keepalive-after` | `--live-keepalive-after-seconds` | `TESTERKIT_LIVE_KEEPALIVE_AFTER_S` | `TESTERKIT_LIVE_KEEPALIVE_AFTER_SECONDS` |
+  | `--live-files-linger-ms` (0) | `--live-files-linger-seconds` (0) | `TESTERKIT_LIVE_FILES_LINGER_MS` | `TESTERKIT_LIVE_FILES_LINGER_SECONDS` |
+  | `--live-files-ended-grace-s` | `--live-files-ended-grace-seconds` | `TESTERKIT_LIVE_FILES_ENDED_GRACE_S` | `TESTERKIT_LIVE_FILES_ENDED_GRACE_SECONDS` |
+  | `--live-events-linger-ms` (0) | `--live-events-linger-seconds` (0) | `TESTERKIT_LIVE_EVENTS_LINGER_MS` | `TESTERKIT_LIVE_EVENTS_LINGER_SECONDS` |
+  | `--live-channels-linger-ms` (1000) | `--live-channels-linger-seconds` (1) | `TESTERKIT_LIVE_CHANNELS_LINGER_MS` | `TESTERKIT_LIVE_CHANNELS_LINGER_SECONDS` |
+  | `--live-channels-descriptor-refresh-ms` (1000) | `--live-channels-descriptor-refresh-seconds` (1) | `TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS` | `TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS` |
+
 - **Breaking:** the settings that are a duration are in seconds and end in `_seconds` (Y357): `delay` of a retry is `delay_seconds` (also in `testerkit_retry`), `settling_ms` of a switch route is `settling_seconds` (`settling_ms: 10` is `settling_seconds: 0.01`), and `sink_flush_interval`, `writer_flush_interval`, `push_max_wait` and `checkpoint_cadence` are `sink_flush_interval_seconds`, `writer_flush_interval_seconds`, `push_max_wait_seconds` and `checkpoint_interval_seconds`. An old key is an error that gives the line to write. The `timeout_seconds` of a prompt takes decimals.
 - **Breaking:** `channels:` of a capability and `pins:` of a characteristic take one name or a list of names (Y356). A range such as `CH[1:4]` or `1:4`, and several names in one text such as `CH1, CH2`, are errors that give the list to write. Before, `CH1, CH2` was one channel.
 - **Breaking:** in an instrument file, `connector_pin:` is `connector_pins:`, and each terminal takes one pin or a list of them (Y355). The old key is an error: rename it. Several pins in one text, such as `"9, 10, 11"`, are an error too: write a list.

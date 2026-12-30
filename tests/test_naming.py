@@ -78,6 +78,30 @@ def test_no_command_tool_route_or_event_uses_an_old_word() -> None:
     )
 
 
+# A word of an option's name that says it takes a duration, and the units written short.
+_A_DURATION = {"timeout", "interval", "age", "after", "linger", "grace", "gate", "delay", "refresh"}
+_A_SHORT_UNIT = {"ms", "s", "sec", "secs", "msec", "min", "h"}
+
+
+def _options(command: click.Command, path: str) -> Iterator[tuple[str, str]]:
+    for param in command.params:
+        if isinstance(param, click.Option) and not param.hidden:
+            yield from ((path, o) for o in param.opts if o.startswith("--"))
+    if isinstance(command, click.Group):
+        for name, sub in command.commands.items():
+            yield from _options(sub, f"{path} {name}")
+
+
+def test_a_command_option_for_a_duration_ends_in_seconds() -> None:
+    wrong = [
+        f"{path} {option}"
+        for path, option in _options(main, "testerkit")
+        if (words := option.lstrip("-").split("-"))[-1] != "seconds"
+        and (_A_DURATION.intersection(words) or words[-1] in _A_SHORT_UNIT)
+    ]
+    assert not wrong, f"A duration ends in -seconds and is in seconds (Y370): {wrong}"
+
+
 def test_creating_the_app_again_adds_no_route_twice() -> None:
     before = len(create_app().routes)
     assert len(create_app().routes) == before

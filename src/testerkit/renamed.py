@@ -1,4 +1,4 @@
-"""The options and variables that have the long name now (Y353, Y354). The old ones are errors
+"""The options and variables that have a new name now (Y353, Y354, Y370). The old ones are errors
 that give the new one."""
 
 from __future__ import annotations
@@ -15,6 +15,46 @@ OPTIONS = {
     "--fixture-serial": "--fixture-serial-number",
     "--station-serial": "--station-serial-number",
 }
+
+# The durations of ``testerkit connect`` and ``testerkit forward`` (Y370), and their variables.
+FORWARD_OPTIONS = {
+    "--timeout": "--timeout-seconds",
+    "--interval": "--interval-seconds",
+    "--channel-flush-age": "--channel-flush-age-seconds",
+    "--event-flush-age": "--event-flush-age-seconds",
+    "--live-linger-ms": "--live-linger-seconds",
+    "--live-max-gate-s": "--live-max-gate-seconds",
+    "--live-min-interval-s": "--live-min-interval-seconds",
+    "--live-keepalive-after": "--live-keepalive-after-seconds",
+    "--live-files-linger-ms": "--live-files-linger-seconds",
+    "--live-files-ended-grace-s": "--live-files-ended-grace-seconds",
+    "--live-events-linger-ms": "--live-events-linger-seconds",
+    "--live-channels-linger-ms": "--live-channels-linger-seconds",
+    "--live-channels-descriptor-refresh-ms": "--live-channels-descriptor-refresh-seconds",
+}
+FORWARD_VARIABLES = {
+    "TESTERKIT_FORWARD_CHANNEL_FLUSH_AGE": "TESTERKIT_FORWARD_CHANNEL_FLUSH_AGE_SECONDS",
+    "TESTERKIT_FORWARD_EVENT_FLUSH_AGE": "TESTERKIT_FORWARD_EVENT_FLUSH_AGE_SECONDS",
+    "TESTERKIT_LIVE_LINGER_MS": "TESTERKIT_LIVE_LINGER_SECONDS",
+    "TESTERKIT_LIVE_MAX_GATE_S": "TESTERKIT_LIVE_MAX_GATE_SECONDS",
+    "TESTERKIT_LIVE_MIN_INTERVAL_S": "TESTERKIT_LIVE_MIN_INTERVAL_SECONDS",
+    "TESTERKIT_LIVE_KEEPALIVE_AFTER_S": "TESTERKIT_LIVE_KEEPALIVE_AFTER_SECONDS",
+    "TESTERKIT_LIVE_FILES_LINGER_MS": "TESTERKIT_LIVE_FILES_LINGER_SECONDS",
+    "TESTERKIT_LIVE_FILES_ENDED_GRACE_S": "TESTERKIT_LIVE_FILES_ENDED_GRACE_SECONDS",
+    "TESTERKIT_LIVE_EVENTS_LINGER_MS": "TESTERKIT_LIVE_EVENTS_LINGER_SECONDS",
+    "TESTERKIT_LIVE_CHANNELS_LINGER_MS": "TESTERKIT_LIVE_CHANNELS_LINGER_SECONDS",
+    "TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS": (
+        "TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS"
+    ),
+}
+
+
+def forward_note(old: str) -> str:
+    """What the error for *old*, an option or variable of Y370, adds after the new name."""
+    if old.lower().endswith(("-ms", "_ms")):
+        return ", and takes seconds now, not milliseconds"
+    return ", in seconds"
+
 
 _VARIABLES = {
     "TESTERKIT_UUT_SERIAL": "TESTERKIT_UUT_SERIAL_NUMBER",

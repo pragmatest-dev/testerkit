@@ -22,6 +22,11 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
         r"\b(?:settling_ms|sink_flush_interval|writer_flush_interval|checkpoint_cadence)\b"
         r"|\bpush_max_wait\b|(?:testerkit_retry\(|retry: \{)[^)}\n]*\bdelay\b"
     ),
+    "renamed option or variable of a duration (now ends in seconds)": re.compile(
+        r"--(?:live-[a-z-]*(?:-ms|-s)|live-keepalive-after|(?:channel|event)-flush-age)(?![\w-])"
+        r"|testerkit (?:forward|connect)\b[^\n`]*--(?:timeout|interval)(?![\w-])"
+        r"|\bTESTERKIT_(?:LIVE_[A-Z_]*_(?:MS|S)|FORWARD_[A-Z]*_FLUSH_AGE)(?![A-Z_])"
+    ),
     "renamed serial option (now '-serial-number')": re.compile(
         r"--(?:uut|fixture|station)-serials?(?![\w-])"
     ),
