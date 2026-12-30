@@ -86,7 +86,7 @@ bea87d45-9a16 SN003: still not shown: [runs] schema version '0.3': unsupported s
 
 "Try adding again" reads files, and writes the file of a run that is not saved. It doesn't repeat a test. You can use it as often as you like: a run that still can't be added stays in the list of refused runs with its current reason.
 
-Agents and programs have the same action in the [MCP tool](../reference/mcp-tools.md) `testerkit_runs` and the [HTTP API](../reference/http-api.md).
+Programs have the same action in the [HTTP API](../reference/http-api.md). An AI assistant can list refused runs with the [MCP tool](../reference/mcp-tools.md) `testerkit_runs`, but the tool doesn't add them again.
 
 ## Related pages
 

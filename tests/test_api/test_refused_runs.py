@@ -149,17 +149,13 @@ def test_mcp_lists_refused_runs_exactly_as_http_does(client: TestClient, damaged
     assert mine(mcp) == mine(http) and len(mine(http)) == 1
 
 
-def test_http_and_mcp_try_adding_again(client: TestClient, damaged: Damaged) -> None:
-    http = TryAddingAgainResult.model_validate(
+def test_http_try_adding_again(client: TestClient, damaged: Damaged) -> None:
+    result = TryAddingAgainResult.model_validate(
         client.post("/api/runs/refused/try-adding-again").json()
     )
-    mcp = TryAddingAgainResult.model_validate(
-        _call_registered_tool("testerkit_runs", {"action": "try_adding_again"})
-    )
 
-    for result in (http, mcp):
-        mine = [r for r in result.runs if r.uut_serial_number == damaged.serial]
-        assert [r.outcome for r in mine] == [TryAddingAgainOutcome.STILL_NOT_ADDED]
+    mine = [r for r in result.runs if r.uut_serial_number == damaged.serial]
+    assert [r.outcome for r in mine] == [TryAddingAgainOutcome.STILL_NOT_ADDED]
     assert damaged.path.exists()
 
 
