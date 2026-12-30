@@ -6,7 +6,7 @@ import json
 
 import click
 
-from testerkit.cli._common import _get_data_dir
+from testerkit.cli._common import _get_data_dir, add_renamed
 from testerkit.cli._time import resolve_since_until, resolve_until, utc_or_variable
 from testerkit.cli.root import main
 from testerkit.data._json_numbers import spell_non_finite
@@ -109,7 +109,10 @@ def metrics_group():
     pass
 
 
-@metrics_group.command("summary")
+add_renamed(metrics_group, "summary", "metrics yield")
+
+
+@metrics_group.command("yield")
 @_base_filters
 @click.option(
     "--period",
@@ -117,10 +120,10 @@ def metrics_group():
     default="day",
     help="Length of time that one row covers.",
 )
-def metrics_summary(
+def metrics_yield(
     data_dir, phase, since, until_date, part, station, lot, profile, utc_mode, period, as_json
 ):
-    """Yield summary: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats."""
+    """Yield: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats."""
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
     with _measurements_query(data_dir) as store:
         rows = store.yield_summary(

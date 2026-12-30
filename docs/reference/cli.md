@@ -833,24 +833,6 @@ Retest rates: how often UUTs are retried.
 | `--data-dir` | `text` | Results directory |
 | `--period` | `{day, week, month}` | Length of time that one row covers.  *(default: `day`)* |
 
-#### `testerkit metrics summary`
-
-Yield summary: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `--json` | `flag` | Output as JSON |
-| `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
-| `--profile-id` | `text` | Test profile the run used |
-| `--uut-lot-number` | `text` | UUT lot number |
-| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
-| `--uut-part-number` | `text` | Part number |
-| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
-| `--since` | `text` | Include runs started at or after this time. |
-| `--test-phase` | `text` | Test phase (or 'all') |
-| `--data-dir` | `text` | Results directory |
-| `--period` | `{day, week, month}` | Length of time that one row covers.  *(default: `day`)* |
-
 #### `testerkit metrics time-loss`
 
 Time lost to failures and errors.
@@ -872,6 +854,24 @@ Time lost to failures and errors.
 #### `testerkit metrics trend`
 
 Yield trend over time.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--json` | `flag` | Output as JSON |
+| `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--profile-id` | `text` | Test profile the run used |
+| `--uut-lot-number` | `text` | UUT lot number |
+| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
+| `--uut-part-number` | `text` | Part number |
+| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
+| `--since` | `text` | Include runs started at or after this time. |
+| `--test-phase` | `text` | Test phase (or 'all') |
+| `--data-dir` | `text` | Results directory |
+| `--period` | `{day, week, month}` | Length of time that one row covers.  *(default: `day`)* |
+
+#### `testerkit metrics yield`
+
+Yield: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats.
 
 | Argument / option | Type | Description |
 |---|---|---|

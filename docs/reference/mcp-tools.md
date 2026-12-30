@@ -241,7 +241,7 @@ Query manufacturing-test analytics.
 
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="testerkit_metrics-action"></a>`action` | string | required |  | What to compute: `summary`, `pareto`, `ppk`, `trend`, `retest` or `time_loss`. |
+| <a id="testerkit_metrics-action"></a>`action` | string | required |  | What to compute: `yield`, `pareto`, `ppk`, `trend`, `retest` or `time_loss`. |
 | <a id="min_samples"></a>`min_samples` | integer | `10` |  | How many readings a measurement must have to be listed. |
 | <a id="period"></a>`period` | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
 | <a id="profile_id"></a>`profile_id` | string |  |  | Only runs with this test profile. |

@@ -42,7 +42,7 @@ For rolled throughput yield, `output_voltage` passed in 11 of 12 runs and `rippl
 The commands give the same numbers. Some columns are left out:
 
 ```text
-$ testerkit metrics summary --test-phase production
+$ testerkit metrics yield --test-phase production
 Period       Part     Runs  Pass  Fail    FPY  Final    RTY
 2026-12-25   PB-100     12     9     2  80.0%  90.0%  76.4%
 
@@ -70,7 +70,7 @@ Period          Total  Passed   Yield
 
 ## Screens and commands
 
-The **Yield** tab of the [Metrics screen](../operator-ui/metrics.md) shows these yields. `testerkit metrics summary` prints the first three for each part, station, phase and day, and `trend` prints the trend. To get the screen's number from the command, select one part, station and phase, and a period that holds all the runs.
+The **Yield** tab of the [Metrics screen](../operator-ui/metrics.md) shows these yields. `testerkit metrics yield` prints the first three for each part, station, phase and day, and `trend` prints the trend. To get the screen's number from the command, select one part, station and phase, and a period that holds all the runs.
 
 ## Related pages
 

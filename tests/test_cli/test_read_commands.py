@@ -42,12 +42,12 @@ _ELSEWHERE: dict[str, dict[str, list[tuple[str, str | None]]] | None] = {
     "testerkit_metrics": {
         "action": [
             (f"metrics {action}", None)
-            for action in ("summary", "pareto", "ppk", "trend", "retest", "time-loss")
+            for action in ("yield", "pareto", "ppk", "trend", "retest", "time-loss")
         ],
         **{
             name: [
                 (f"metrics {action}", option)
-                for action in ("summary", "pareto", "ppk", "trend", "retest", "time-loss")
+                for action in ("yield", "pareto", "ppk", "trend", "retest", "time-loss")
             ]
             for name, option in (
                 ("uut_part_number", "part"),
@@ -61,8 +61,7 @@ _ELSEWHERE: dict[str, dict[str, list[tuple[str, str | None]]] | None] = {
             )
         },
         "period": [
-            (f"metrics {action}", "period")
-            for action in ("summary", "trend", "retest", "time-loss")
+            (f"metrics {action}", "period") for action in ("yield", "trend", "retest", "time-loss")
         ],
         "top_n": [("metrics pareto", "top_n")],
         "min_samples": [("metrics ppk", "min_samples")],

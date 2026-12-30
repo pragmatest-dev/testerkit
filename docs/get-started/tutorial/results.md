@@ -76,7 +76,7 @@ passed               4  3.31   3.291  3.323  3.234      3.366
 ## Yield
 
 ```bash
-testerkit metrics summary
+testerkit metrics yield
 ```
 
 Without some columns:

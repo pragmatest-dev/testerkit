@@ -11,7 +11,7 @@ Start `testerkit serve` and open [**Metrics**](../operator-ui/metrics.md). Choos
 In the terminal, give the same phase and day:
 
 ```bash
-testerkit metrics summary --test-phase production --since 2026-12-25
+testerkit metrics yield --test-phase production --since 2026-12-25
 ```
 
 The command starts at [midnight in your time zone](metrics.md#filters). Use the same options with the `metrics` commands below, where they are left out.

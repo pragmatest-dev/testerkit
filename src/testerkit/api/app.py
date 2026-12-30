@@ -1310,10 +1310,10 @@ def create_api_router() -> APIRouter:
     # -------------------------------------------------------------------------
 
     @router.get(
-        "/metrics/summary",
+        "/metrics/yield",
         response_model=MetricsResponse,
     )
-    def metrics_summary(
+    def metrics_yield(
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
         uut_lot_number: LotFilter = None,
@@ -1323,7 +1323,7 @@ def create_api_router() -> APIRouter:
         until: MetricsUntil = None,
         period: MetricsPeriod = "day",
     ):
-        """Yield summary — FPY, final yield, RTY, DPMO, DPPM per (part, station, phase, period)."""
+        """Yield — FPY, final yield, RTY, DPMO, DPPM per (part, station, phase, period)."""
         with _measurements_query() as q:
             return {
                 "data": [

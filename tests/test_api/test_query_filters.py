@@ -17,7 +17,7 @@ from testerkit.mcp import tools as mcp_tools
 from testerkit.mcp.tools import metrics_tool
 from tests.test_measurements_query.test_lot_filter import lot_part  # noqa: F401  (fixture)
 
-_ROUTES = ["summary", "pareto", "ppk", "trend", "retest", "time-loss"]
+_ROUTES = ["yield", "pareto", "ppk", "trend", "retest", "time-loss"]
 
 
 @pytest.fixture(scope="module")
@@ -144,7 +144,7 @@ def test_http_metrics_old_filter_names_are_400(route: str, old: str, client: Tes
     assert old in response.json()["detail"]
 
 
-@pytest.mark.parametrize("action", ["summary", "pareto", "ppk", "trend", "retest", "time_loss"])
+@pytest.mark.parametrize("action", ["yield", "pareto", "ppk", "trend", "retest", "time_loss"])
 def test_mcp_metrics_filters_are_run_columns(action: str, lot_part: str) -> None:  # noqa: F811
     hit = metrics_tool(action, uut_part_number=lot_part, uut_lot_number="LOT-A", min_samples=1)
     miss = metrics_tool(action, uut_part_number=lot_part, uut_lot_number="LOT-NONE", min_samples=1)
@@ -156,25 +156,25 @@ def test_cli_metrics_uses_run_column_names(lot_part: str) -> None:  # noqa: F811
     runner = CliRunner()
     ok = runner.invoke(
         main,
-        ["metrics", "summary", "--uut-part-number", lot_part, "--test-phase", "all", "--json"],
+        ["metrics", "yield", "--uut-part-number", lot_part, "--test-phase", "all", "--json"],
     )
     assert ok.exit_code == 0, ok.output
     assert json.loads(ok.output)
-    old = runner.invoke(main, ["metrics", "summary", "--phase", "production"])
+    old = runner.invoke(main, ["metrics", "yield", "--phase", "production"])
     assert old.exit_code != 0
     assert "--test-phase" in old.output
-    old_part = runner.invoke(main, ["metrics", "summary", "--part", "x"])
+    old_part = runner.invoke(main, ["metrics", "yield", "--part", "x"])
     assert old_part.exit_code != 0
     assert "--uut-part-number" in old_part.output
-    old_station = runner.invoke(main, ["metrics", "summary", "--station", "x"])
+    old_station = runner.invoke(main, ["metrics", "yield", "--station", "x"])
     assert old_station.exit_code != 0
     assert "--station-hostname" in old_station.output
-    old_lot = runner.invoke(main, ["metrics", "summary", "--lot", "x"])
+    old_lot = runner.invoke(main, ["metrics", "yield", "--lot", "x"])
     assert old_lot.exit_code != 0
     assert "--uut-lot-number" in old_lot.output
 
 
 def test_http_metrics_station_hostname_filters(client: TestClient) -> None:
-    response = client.get("/api/metrics/summary", params={"station_hostname": "nowhere"})
+    response = client.get("/api/metrics/yield", params={"station_hostname": "nowhere"})
     assert response.status_code == 200
     assert response.json()["data"] == []

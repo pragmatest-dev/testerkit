@@ -100,6 +100,7 @@ from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import CLEARABLE_KEYS, Clearable, SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
+from testerkit.renamed import METRICS_ACTIONS
 from testerkit.serve_state import running_serve
 from testerkit.store import (
     ASSET_MODELS,
@@ -2450,9 +2451,9 @@ def schema_tool(yaml_type: str | None = None) -> dict[str, Any]:
 # Tool 10: testerkit_metrics — manufacturing-test analytics
 # ---------------------------------------------------------------------------
 
-MetricsAction = Literal["summary", "pareto", "ppk", "trend", "retest", "time_loss"]
+MetricsAction = Literal["yield", "pareto", "ppk", "trend", "retest", "time_loss"]
 _METRICS_ACTIONS: tuple[MetricsAction, ...] = (
-    "summary",
+    "yield",
     "pareto",
     "ppk",
     "trend",
@@ -2478,8 +2479,8 @@ def metrics_tool(
     """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
     Args:
-        action: One of: summary, pareto, ppk, trend, retest, time_loss.
-            ``summary`` returns yield rows with FPY, final yield, run counts,
+        action: One of: yield, pareto, ppk, trend, retest, time_loss.
+            ``yield`` returns yield rows with FPY, final yield, run counts,
             duration stats, RTY (rolled throughput yield), DPMO (defects per
             million step opportunities), and DPPM (defective parts per million).
         uut_part_number: Filter by part number.
@@ -2497,6 +2498,8 @@ def metrics_tool(
         min_samples: Minimum sample count for ppk (default: 10).
         project: Project root path.
     """
+    if new := METRICS_ACTIONS.get(action):
+        return problem(400, f"action '{action}' is now '{new}'")
     if action not in _METRICS_ACTIONS:
         return problem(400, f"Unknown action '{action}'. Valid: {list(_METRICS_ACTIONS)}")
 
@@ -2516,7 +2519,7 @@ def metrics_tool(
 
     with MeasurementsQuery(_data_dir=data_dir) as store:
         match action:
-            case "summary":
+            case "yield":
                 rows = store.yield_summary(**kwargs, period=period)
                 return {"data": [r.model_dump() for r in rows]}
             case "pareto":

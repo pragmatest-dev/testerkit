@@ -1,5 +1,5 @@
 """The options and variables that have a new name now (Y353, Y354, Y370). The old ones are errors
-that give the new one."""
+that give the new one. So is an old action of an MCP tool (Y381)."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ OPTIONS = {
     "--fixture-serial": "--fixture-serial-number",
     "--station-serial": "--station-serial-number",
 }
+
+METRICS_ACTIONS = {"summary": "yield"}  # of the MCP tool ``testerkit_metrics`` (Y381)
 
 # The durations of ``testerkit connect`` and ``testerkit forward`` (Y370), and their variables.
 FORWARD_OPTIONS = {

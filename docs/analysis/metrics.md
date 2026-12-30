@@ -9,7 +9,7 @@ TesterKit calculates it from the saved runs when you ask. For a single unit, sta
 Ten boards of part PB-100 were tested in the [phase](../profiles/phases.md) `production`, the stage of testing they are in. Two were tested again. The readings were made without real instruments:
 
 ```bash
-testerkit metrics summary --test-phase production
+testerkit metrics yield --test-phase production
 ```
 
 ```text
@@ -22,7 +22,7 @@ The columns are narrowed. `Station` is the name of the computer, not the one in 
 
 | Metric | Question | Command |
 |---|---|---|
-| [Yield](yield.md): FPY, Final, RTY | How many units, or runs, pass? | `summary`, `trend` |
+| [Yield](yield.md): FPY, Final, RTY | How many units, or runs, pass? | `yield`, `trend` |
 | [Defect rates](defect-rates.md): DPMO, DPPM | How many readings and runs fail? | `summary` |
 | [Pareto](pareto.md) | What fails most? | `pareto` |
 | [Process capability](process-capability.md): Ppk, Pp | How far are the readings from their limits? | `ppk` |
@@ -82,7 +82,7 @@ A unit is a part number and a serial number together. A run without a serial num
 
 - **[Metrics screen](../operator-ui/metrics.md):** it opens with the last 30 days, while the commands use all days. Its Phase filter lists only `all`, `development`, `validation`, `characterization` and `production`. For another phase, use the command.
 - **Command line:** `summary`, `trend`, `retest` and `time-loss` print a row for each part, station, phase and period. `--json` has the columns that the tables leave out.
-- **[HTTP API](../reference/http-api.md):** `GET /api/metrics/summary` and the other command names. Here, in the MCP tool and on the screen, a date in `since` or `until` is the station's day, itself included.
+- **[HTTP API](../reference/http-api.md):** `GET /api/metrics/yield` and the other command names. Here, in the MCP tool and on the screen, a date in `since` or `until` is the station's day, itself included.
 - **[MCP tools](../reference/mcp-tools.md), for AI agents:** `testerkit_metrics`.
 
 ## Related pages

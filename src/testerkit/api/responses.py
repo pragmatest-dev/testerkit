@@ -429,7 +429,7 @@ class AssetsResponse(BaseModel):
 class MetricsResponse(BaseModel):
     """Shared shape for ``GET /metrics/*`` endpoints.
 
-    Each metric (``summary``, ``pareto``, ``ppk``, ``trend``,
+    Each metric (``yield``, ``pareto``, ``ppk``, ``trend``,
     ``retest``, ``time-loss``) wraps its DuckDB-aggregated rows under
     ``data``. The row shape is metric-specific; this stays loosely
     typed until 1.0 when the analytics surface freezes.

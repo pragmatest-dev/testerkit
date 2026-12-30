@@ -31,7 +31,7 @@ These are the ten boards from [Yield](yield.md#example), with 12 runs. Each run 
 | DPPM | 12 runs, 2 failed and 1 errored: 3 / 12 × 1,000,000 | 250,000 |
 
 ```text
-$ testerkit metrics summary --test-phase production
+$ testerkit metrics yield --test-phase production
 Period       Part     Runs  Pass  Fail     DPMO     DPPM
 2026-12-25   PB-100     12     9     2    58824   250000
 ```
@@ -48,7 +48,7 @@ Some columns are left out.
 
 ## Screens and commands
 
-DPMO and DPPM are cards on the **Yield** tab of the [Metrics screen](../operator-ui/metrics.md) and columns of `testerkit metrics summary`. The card **Total Failures** beside them counts failed runs only, not errored ones.
+DPMO and DPPM are cards on the **Yield** tab of the [Metrics screen](../operator-ui/metrics.md) and columns of `testerkit metrics yield`. The card **Total Failures** beside them counts failed runs only, not errored ones.
 
 ## Related pages
 

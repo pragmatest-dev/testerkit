@@ -40,4 +40,4 @@ The address keeps the filters and the tab.
 
 - [Check line health](../analysis/check-line-health.md): read these tabs in order.
 - [Measurements](measurements.md): the values behind a Ppk.
-- [Command line](../reference/cli.md): `testerkit metrics summary` and its other subcommands print the same numbers, except those of **Assets**.
+- [Command line](../reference/cli.md): `testerkit metrics yield` and its other subcommands print the same numbers, except those of **Assets**.

@@ -46,6 +46,9 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
     "renamed result of validate (now 'passed' or 'failed')": re.compile(
         r"\.yaml (?:OK|FAIL)\b|Literal\[\"OK\", \"FAIL\"\]"
     ),
+    "renamed 'metrics summary' (now 'metrics yield')": re.compile(
+        r"\bmetrics[ /_]summary\b|testerkit_metrics\(action=\"summary\""
+    ),
     "removed command 'service restart' (now 'service stop')": re.compile(
         r"testerkit service restart\b"
     ),
