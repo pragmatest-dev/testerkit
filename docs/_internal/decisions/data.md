@@ -215,3 +215,11 @@ value is stored. *Considered:* keeping `value_double`, as OpenTelemetry says `do
 so there is one format before 0.8.0 and one after. TesterKit reads both. Other tools that read a folder with
 both (DuckDB and pandas by default) show the renamed fields of one of them as empty, without a warning, so the
 upgrade guide lists the old and new names and how to read both. After 0.8.0 no field in there is renamed.
+
+**Y374 – A run keeps `<commit>-dirty` in `git_commit` (2026-12-29).** The mark stays on the commit when the code
+wasn't fully committed: a file was changed, or the run used one that git doesn't know. Without git the field
+is empty. *Why (owner):* "anyone seeing the commit hash wouldn't accidentally use it"; git refuses it, too.
+*Considered:* a second yes/no field (`git_committed`, `git_files_committed`, `git_modified`,
+`git_uncommitted`, `git_dirty`). Each name was easily confused, untrue in one case or a contradiction beside a
+commit, and a reader had to know that the second field exists. One can still be added later, with the mark
+kept. *Decides #68.*
