@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from testerkit.cli.validate_discovered import check_discovered
 from testerkit.config_errors import ConfigError, with_file
 from testerkit.copies import no_such_fixture, no_such_station
-from testerkit.execution.phase_policy import check_phase_name, policy_for
+from testerkit.execution.phase_policy import policy_for, unlisted_phase_line
 from testerkit.execution.profile_steps import (
     Layer,
     apply_profile_interface,
@@ -68,14 +68,8 @@ class ProfileCheck:
 def settings_problems(
     root: Path, path: Path, profile: ProfileConfig, project: ProjectConfig
 ) -> list[Exception]:
-    """What the profile names that the project does not have: its phase, fixture and
-    stations."""
+    """What the profile names that the project does not have: its fixture and stations."""
     found: list[ConfigError] = []
-    if profile.test_phase is not None:
-        try:
-            check_phase_name(profile.test_phase, project)
-        except ConfigError as exc:
-            found.append(exc)
     if profile.fixture:
         fixtures = definition_files(root / "fixtures", project_root=root)
         if profile.fixture not in {f.stem for f in fixtures}:
@@ -137,6 +131,7 @@ def check_profile_file(
     if project is not None:
         found.previews += stand_in_notes(profile, project)
         found.file_warnings += _sequence_settings_warnings(path, profile, project)
+        found.file_warnings += _unlisted_phase_warnings(path, profile, project)
         found.previews += [w.line() for w in found.file_warnings]
     return found
 
@@ -160,6 +155,24 @@ def _sequence_settings_warnings(
             field=keys[0] if len(keys) == 1 else None,
             problem=f"{named} {need} a sequence: a run of this profile without one is refused",
             fix=fix,
+        )
+    ]
+
+
+def _unlisted_phase_warnings(
+    path: Path, profile: ProfileConfig, project: ProjectConfig
+) -> list[FileWarning]:
+    """A profile's phase that ``phases:`` does not list runs (Y245); a mistyped one is worth a
+    look."""
+    line = unlisted_phase_line(profile.test_phase, project) if profile.test_phase else None
+    if line is None:
+        return []
+    return [
+        FileWarning(
+            file=str(path),
+            field="test_phase",
+            problem=line,
+            fix="correct the name, or list it under `phases:` in testerkit.yaml",
         )
     ]
 

@@ -42,7 +42,6 @@ from testerkit.execution.inline import (
 from testerkit.execution.phase_policy import (
     PhaseRules,
     RequirementInForce,
-    check_phase_name,
     rehearsal_line,
     requirements_for,
 )
@@ -1300,7 +1299,6 @@ def _decide_phase_rules(config: pytest.Config) -> PhaseRules:
     phase = requested or DEVELOPMENT
     project = config.stash.get(PROJECT_KEY, None) or load_project_defaults()
     file = config.stash.get(PROJECT_FILE_KEY, None)
-    check_phase_name(phase, project)
     run_rehearsal = bool(config.getoption("--rehearse", default=False))
     if run_rehearsal:
         if typed_option(config, "--rehearse") is None:

@@ -45,7 +45,7 @@ See [Phases](../profiles/phases.md).
 | Option | Type | Default | Environment variable | Meaning |
 |---|---|---|---|---|
 | <a id="--rehearse"></a>`--rehearse` | switch |  |  | Run exactly as the phase asked for requires, and save the run in that phase as a rehearsal, so it does not count. |
-| <a id="--test-phase"></a>`--test-phase` | text |  | `TESTERKIT_TEST_PHASE` | The phase the run is saved in and whose policies it must meet: development (default, no policies) or a name under `phases:` in testerkit.yaml. |
+| <a id="--test-phase"></a>`--test-phase` | text |  | `TESTERKIT_TEST_PHASE` | The phase the run is saved in and whose policies it must meet: development (default, no policies) or any other name, with the policies `phases:` in testerkit.yaml sets for it. |
 
 ## Mocks and prompts
 

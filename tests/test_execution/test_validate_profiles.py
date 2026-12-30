@@ -136,7 +136,6 @@ FAULTS = {
     "gap after the sweep": ("steps: {gap: {sweeps: [{temp: [25, 55]}]}}", "steps.gap.sweeps"),
     "unknown fixture": ("fixture: ghost", "fixture"),
     "unknown station": ("stations: [bench, ghost]", "stations"),
-    "undeclared phase": ("test_phase: ghost", "test_phase"),
 }
 PLAIN_FAULTS = {
     "key that matches no test": ("steps: {test_zz: {skip: true}}", "steps.test_zz"),
@@ -169,7 +168,6 @@ def test_a_fault_of_a_profile_is_its_own(tmp_path: Path, body: str, field: str) 
     "body, said",
     [
         ("fixture: ghost", "profile fixture 'ghost' matches no fixture definition (found: nest)"),
-        ("test_phase: ghost", "unknown phase 'ghost'"),
         (
             "stations: [ghost]",
             "the profile's `stations:` 'ghost' matches no station definition (found: bench)",
@@ -181,6 +179,15 @@ def test_a_name_no_file_has_is_said_as_the_run_says_it(
 ) -> None:
     results = _results(_project(tmp_path, {**TABLE, "profiles/p.yaml": f"{body}\n"}))
     assert [p.problem for p in results["profiles/p.yaml"].problems] == [said]
+
+
+def test_a_phase_that_is_not_listed_is_warned_of_and_not_refused(tmp_path: Path) -> None:
+    files = {**TABLE, "profiles/p.yaml": "test_phase: ghost\n"}
+    result = _results(_project(tmp_path, files))["profiles/p.yaml"]
+    assert result.problems == []
+    (warning,) = result.warnings
+    assert warning.field == "test_phase"
+    assert warning.problem == "phase 'ghost' is not in testerkit.yaml: default rules apply"
 
 
 # Reading is enough: running this file would raise.
@@ -340,14 +347,14 @@ def test_the_profiles_of_the_examples_give_no_problem() -> None:
 def test_the_command_line_and_mcp_say_a_fault_of_a_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    profile = {"profiles/p.yaml": "sequence: buck\ntest_phase: ghost\n"}
+    profile = {"profiles/p.yaml": "sequence: buck\nfixture: ghost\n"}
     monkeypatch.chdir(_project(tmp_path, profile))
     printed = CliRunner().invoke(main, ["validate"])
     assert printed.exit_code == 1
     assert "profiles/p.yaml failed\n" in printed.output
-    assert "p.yaml: test_phase: unknown phase 'ghost'" in printed.output
+    assert "p.yaml: fixture: profile fixture 'ghost'" in printed.output
     answer = tools.testerkit_tool(action="validate", path="profiles/p.yaml", project=str(tmp_path))
-    assert "unknown phase 'ghost'" in str(answer)
+    assert "profile fixture 'ghost'" in str(answer)
 
 
 def test_the_tests_of_a_project_inside_the_project_are_not_its_tests(tmp_path: Path) -> None:

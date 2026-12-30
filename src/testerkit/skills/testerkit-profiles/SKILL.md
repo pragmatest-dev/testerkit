@@ -75,7 +75,8 @@ auto answers on, or uncommitted test files, does not start.
 
 A profile picks the phase (`test_phase:`); what a run of that phase must satisfy
 is repo-wide policy under `phases:` in `testerkit.yaml`, and a profile cannot
-loosen it. Every phase but `development` is declared there, and each policy
+loosen it. Any phase name runs with the default policies; listing it there changes
+them, and each policy
 is a yes/no setting (`phases.production.require_calibration: true`); one
 left out keeps its default. A run is saved in the phase it asked for, or it does
 not start. `--test-phase development` runs a profile's settings without the rules;
