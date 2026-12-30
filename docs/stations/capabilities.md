@@ -53,7 +53,7 @@ You choose the names in these groups and under `signals`. Matching goes by name,
 
 In a part's file, the direction is seen from the part. A 3.3 V rail is an `output` of the part and needs an `input` of the instrument.
 
-A power supply can often measure its own output. Mark such a capability with `readback: true`. The [System designer](../operator-ui/designer.md) then doesn't propose it for a pin. **Matching doesn't read the mark:** it can count a supply's own meter as the instrument that measures a rail.
+A power supply can often measure its own output. Mark such a capability with `readback: true`. The [System designer](../operator-ui/designer.md) then doesn't propose it for a pin. [Matching](matching.md#choice-of-the-instrument) uses it only when nothing else can measure, and says so.
 
 ## Range
 

@@ -106,7 +106,7 @@ Match part requirements to station capabilities.
 | <a id="part_definition"></a>`part_definition` | query | string | required |  | Part to check: its file name in `parts/` without `.yaml`. |
 | <a id="station_definition"></a>`station_definition` | query | string |  |  | Check only this station, in detail: its file name in `stations/` without `.yaml`. |
 
-Returns: an object with `id`, `name`, `location`, `coverage`, `satisfied`, `total`, `missing`, `problems`, `unchecked`, `compatible`, `matches` or an object with `part_id`, `stations`.
+Returns: an object with `id`, `name`, `location`, `coverage`, `satisfied`, `total`, `missing`, `problems`, `unchecked`, `notes`, `compatible`, `matches` or an object with `part_id`, `stations`.
 
 ### `POST /api/new/{entity_type}`
 

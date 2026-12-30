@@ -96,15 +96,13 @@ Turn it on when you have to show that a design meets its datasheet. If no part i
 
 `bands_covered`
 
-An instrument's accuracy depends on the conditions, so its datasheet gives it in bands: one accuracy from 45 Hz to 10 kHz, for example, and another above that. This policy compares the bands in the [instrument definition](../stations/instrument-definitions.md) with the `conditions` of the part's characteristics. If a characteristic is specified at 100 kHz and your meter's bands stop at 10 kHz, the accuracy of that reading isn't known, so the run doesn't start.
+An instrument's accuracy depends on the conditions, so its datasheet gives it in bands: one accuracy from 45 Hz to 10 kHz, for example, and another above that. This policy compares the bands in the [instrument definition](../stations/instrument-definitions.md) with the `conditions` of the part's characteristics and the `when` of their bands. If a characteristic is specified at 100 kHz and your meter's bands stop at 10 kHz, the accuracy of that reading isn't known, so the run doesn't start.
 
 Some gaps aren't found:
 
 - A characteristic that none of the station's instruments can measure isn't reported.
 - A general range, accuracy or resolution for the signal counts for every condition.
-- Conditions in the characteristic's own `bands` aren't compared.
-- Of a range, such as 1 to 15 kHz, only the middle is compared.
-- If a condition has different names in the part file and the instrument definition, you get a warning and the run starts.
+- If a condition has different names in the part file and the instrument definition, or the instrument doesn't mention it, you get a warning and the run starts.
 
 Turn it on when your instrument definitions give accuracy in bands. If no part is selected, the run doesn't start.
 

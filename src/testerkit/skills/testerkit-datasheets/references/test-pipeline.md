@@ -30,7 +30,7 @@ This is a collaborative workflow — the user approves at every gate. After rung
 - ALWAYS use ask_user_input_v0 (or AskUserQuestion in Claude Code) at approval gates — never present options as text like [A]pprove [E]dit.
 - Pass project= to ALL MCP calls after init.
 - Every step below is an MCP tool call. Read a schema with testerkit_schema before saving YAML of that kind.
-- Part characteristics use the full Capability schema (signals, conditions, controls, attributes) and their own `bands:`. Limits come from `bands:`; testerkit_match compares stations by `signals:` only. Write a value in both: in `bands:` with the keys `low`, `high`, `nominal`, `typical` and `accuracy`, each copied from the datasheet's column of that name (no `value`, `range` or `qualifier` in a part file's bands, and no `qualifier` anywhere in it). Read the schema with testerkit_project(action="read", path="docs:reference/part-file").
+- Part characteristics use the full Capability schema (signals, conditions, controls, attributes) and their own `bands:`. Limits come from `bands:`, and testerkit_match compares them too, with their `when:`. Write the values in `bands:` with the keys `low`, `high`, `nominal`, `typical` and `accuracy`, each copied from the datasheet's column of that name (no `value`, `range` or `qualifier` in a part file's bands, and no `qualifier` anywhere in it). Read the schema with testerkit_project(action="read", path="docs:reference/part-file").
 - When `validate` reports a file with status `FAIL`, show the user its errors, fix the file and validate again before moving to the next step.
 - A sequence is written only at rung 2. Instrument matching (testerkit_match) runs only once definitions exist, at rung 4.
 </rules>
@@ -245,7 +245,7 @@ Run it: testerkit_run(project=project_root, sequence="<part>", uut_serial_number
 Goal: save the datasheet's characteristics as a part spec so limits can bind to them.
 
 <step id="4.1">
-testerkit_schema(yaml_type="part"). Show the draft spec (YAML preview) built from the phase 1 extraction. Highlight any uncertainties or missing fields. Characteristics use the Capability schema — the same four dicts (signals, conditions, controls, attributes) and `when:` matching as instrument definitions. In the characteristic's `bands:`, for limits, write the datasheet's minimum and maximum as `low` and `high`, or its nominal value and deviation as `nominal` and `accuracy`; a typical value goes in `typical` and never judges. Put the value or range in `signals:` for matching stations at rung 4.
+testerkit_schema(yaml_type="part"). Show the draft spec (YAML preview) built from the phase 1 extraction. Highlight any uncertainties or missing fields. Characteristics use the Capability schema — the same four dicts (signals, conditions, controls, attributes) and `when:` matching as instrument definitions. In the characteristic's `bands:`, for limits, write the datasheet's minimum and maximum as `low` and `high`, or its nominal value and deviation as `nominal` and `accuracy`; a typical value goes in `typical` and never judges. Matching stations at rung 4 reads the bands too; a `signals:` entry is only for a range that no band states.
 </step>
 
 <step id="4.3">

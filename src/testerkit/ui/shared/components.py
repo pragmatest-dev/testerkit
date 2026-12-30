@@ -12,7 +12,7 @@ import logging
 import re
 import time
 import uuid
-from collections.abc import Callable, Collection, Coroutine
+from collections.abc import Callable, Collection, Coroutine, Sequence
 from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -1987,6 +1987,21 @@ def problems_list_link(file: str) -> str | None:
     """The list page's ``?status=problems`` URL for the kind of *file*, if it has one."""
     page = _LIST_PAGE_BY_KIND.get(detect_file_type(Path(file)) or "")
     return f"{page}?status={_PROBLEMS_FILTER_VALUE}" if page else None
+
+
+def render_match_findings(
+    notes: Sequence[str], problems: Sequence[str], unchecked: Sequence[str]
+) -> None:
+    """A station's match notes, band gaps and unchecked points (Y218 (31), Y313)."""
+    for label, texts, color in (
+        ("Notes", notes, "text-text"),
+        ("Gaps", problems, "text-fail"),
+        ("Can't check", unchecked, "text-warn"),
+    ):
+        if texts:
+            ui.label(f"{label}:").classes("text-xs text-muted mt-1")
+            for text in texts:
+                ui.label(text).classes(f"text-xs {color}")
 
 
 def render_definition_error(exc: ConfigError) -> None:
