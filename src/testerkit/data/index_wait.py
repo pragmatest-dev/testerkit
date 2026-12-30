@@ -40,8 +40,9 @@ _Report = Callable[..., None]
 class IndexStatus(NamedTuple):
     """How far an index is built. ``files_total`` is ``None`` while the files are listed.
 
-    ``files_looked`` counts every file the present attempt has listed or looked at, so that a
-    slow listing shows that it goes on. ``error`` is what the service last met.
+    ``files_looked`` counts every step of the present attempt over a file or folder, so that a
+    slow one shows that it goes on; ``files_found`` counts each file once, as it is listed.
+    ``error`` is what the service last met.
     """
 
     built: bool
@@ -49,10 +50,11 @@ class IndexStatus(NamedTuple):
     files_total: int | None = None
     files_looked: int = 0
     error: str = ""
+    files_found: int = 0
 
     def counts(self) -> str:
         if self.files_total is None:
-            found = f", {self.files_looked} found so far" if self.files_looked else ""
+            found = f", {self.files_found} found so far" if self.files_found else ""
             return f"the files are being listed{found}"
         return f"{self.files_read} of {self.files_total} files read"
 
@@ -99,7 +101,7 @@ class IndexBuild:
         """An attempt to read the files begins."""
         with self._lock:
             if not self._status.built:
-                self._status = self._status._replace(files_looked=0)
+                self._status = self._status._replace(files_looked=0, files_found=0)
 
     def look(self, files: int = 1) -> None:
         with self._lock:
@@ -111,6 +113,18 @@ class IndexBuild:
         """*files*, each counted as it is taken."""
         for file in files:
             self.look()
+            yield file
+
+    def found(self, files: int = 1) -> None:
+        with self._lock:
+            if not self._status.built:
+                found = self._status.files_found + files
+                self._status = self._status._replace(files_found=found)
+
+    def finding(self, files: Iterable[_File]) -> Iterator[_File]:
+        """*files* as they are listed, each counted once."""
+        for file in self.looking(files):
+            self.found()
             yield file
 
     def failed(self, cause: str) -> None:

@@ -329,7 +329,7 @@ def scan_sidecars(
         watermark = _index_epoch.get_scan_watermark(conn)
     folders, _full = _index_epoch.folders_to_scan(files_dir, watermark)
     sidecars = [
-        s for folder in folders for s in build.looking(folder.glob(f"*/*{_SIDECAR_SUFFIX}"))
+        s for folder in folders for s in build.finding(folder.glob(f"*/*{_SIDECAR_SUFFIX}"))
     ]
     build.listed(total=len(sidecars))
     added = 0
@@ -355,7 +355,7 @@ def _add_rows(conn: duckdb.DuckDBPyConnection, rows: list[dict[str, Any]]) -> in
     try:
         upsert_rows(conn, pa.Table.from_pylist(rows, schema=CATALOG_ARROW_SCHEMA))
         return len(rows)
-    except (duckdb.IOException, OSError):
+    except _index_epoch.NOT_THE_FILE:
         raise  # the disk or the catalog, not a file: the scan is tried again
     except Exception as exc:  # noqa: BLE001
         if len(rows) == 1:

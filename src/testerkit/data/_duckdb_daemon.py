@@ -1040,7 +1040,7 @@ def _ingest_ipc_files(
     # Replicated segments land in a non-date folder; always include it.
     replicated = events_dir / "_replicated"
     scan = [*folders, replicated] if replicated.is_dir() else folders
-    build.listed(total=sum(1 for folder in scan for _ in build.looking(folder.glob("*.arrow"))))
+    build.listed(total=sum(1 for folder in scan for _ in build.finding(folder.glob("*.arrow"))))
     for folder in scan:
         entries: dict[str, os.stat_result] = {}
         for fpath in sorted(build.looking(folder.glob("*.arrow")), key=event_file_order):
@@ -1104,6 +1104,8 @@ def _ingest_new_files(
                 try:
                     with lock:
                         _ingest_one_file(conn, f.path, f.stat)
+                except _index_epoch.NOT_THE_FILE:
+                    raise
                 except Exception as exc:  # noqa: BLE001
                     warn(f"Ingest skipped {f.path}: {exc}", stacklevel=2)
         if on_read is not None:
@@ -1117,6 +1119,8 @@ def _ingest_new_files(
         try:
             with lock:
                 table = _read_event_file(conn, fpath, stat)
+        except _index_epoch.INDEX_ERRORS:
+            raise  # an OSError here is the event file's: it is left out, below
         except Exception as exc:  # noqa: BLE001
             warn(f"Ingest skipped {fpath}: {exc}", stacklevel=2)
             table = None
@@ -1243,6 +1247,8 @@ def _ingest_one_file(
     try:
         _, left_out = _apply_batch(conn, table)
         _mark_file(conn, fpath, stat, "ok", row_count=_rows_kept(table, set(left_out)))
+    except _index_epoch.NOT_THE_FILE:
+        raise
     except (duckdb.Error, UnicodeDecodeError, pa.ArrowException, ValueError) as exc:
         # ``UnicodeDecodeError`` happens when an IPC file has a torn /
         # partial string buffer (mid-write crash, FS bit-flip).

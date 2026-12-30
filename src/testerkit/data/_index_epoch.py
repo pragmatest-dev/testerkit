@@ -150,6 +150,19 @@ def watermark_after(folders: list[Path], *, today: date | None = None) -> str:
     return min(max(names), ceiling) if names else ceiling
 
 
+#: Errors of the index itself, such as a full disk at a commit. They say nothing about the file
+#: that was being read.
+INDEX_ERRORS = (
+    duckdb.IOException,
+    duckdb.TransactionException,
+    duckdb.OutOfMemoryException,
+    duckdb.FatalException,
+)
+#: A scan that meets one of these stops and is run again: leaving the file out would leave a
+#: hole in an index that counts as built.
+NOT_THE_FILE = (OSError, *INDEX_ERRORS)
+
+
 def folders_to_scan(
     store_dir: Path, watermark: str | None, *, today: date | None = None
 ) -> tuple[list[Path], bool]:

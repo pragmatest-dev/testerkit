@@ -447,11 +447,12 @@ class ChannelIndex:
         try:
             reader = ipc.open_stream(pa.OSFile(path_str, "rb"))
             table = reader.read_all()
-        except (pa.ArrowInvalid, OSError):
+        except (pa.ArrowInvalid, OSError) as exc:
+            warn(f"Channel segment not read, cut off or damaged: {path_str}: {exc}", stacklevel=2)
             return False
         try:
             return self._index_segment(arrow_file, table, m)
-        except (OSError, duckdb.IOException):
+        except _index_epoch.NOT_THE_FILE:
             raise  # the disk or the index, not this segment: the scan tries again
         except Exception as exc:  # noqa: BLE001 - one bad segment must not stop the scan
             warn(f"Channel segment skipped, {path_str}: {exc}", stacklevel=2)
@@ -535,7 +536,7 @@ class ChannelIndex:
             watermark = _index_epoch.get_scan_watermark(self._index_db)
         folders, _full = _index_epoch.folders_to_scan(self._channels_dir, watermark)
         self.build.listed(
-            total=sum(1 for f in folders for _ in self.build.looking(f.glob("*.arrow")))
+            total=sum(1 for f in folders for _ in self.build.finding(f.glob("*.arrow")))
         )
         for folder in folders:
             files = sorted(self.build.looking(folder.glob("*.arrow")))

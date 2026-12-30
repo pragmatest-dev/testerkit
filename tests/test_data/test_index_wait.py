@@ -557,10 +557,15 @@ def test_the_files_index_is_not_built_until_the_scan_of_this_start_ends(
 
 class _Counted(IndexBuild):
     looks = 0
+    found_at_listing = -1
 
     def look(self, files: int = 1) -> None:
         self.looks += files
         super().look(files)
+
+    def listed(self, *, total: int, already_read: int = 0) -> None:
+        self.found_at_listing, self.total = self.status.files_found, total
+        super().listed(total=total, already_read=already_read)
 
 
 def test_every_scan_reports_the_files_it_lists_and_looks_at(tmp_path: Path) -> None:
@@ -595,6 +600,7 @@ def test_every_scan_reports_the_files_it_lists_and_looks_at(tmp_path: Path) -> N
 
     for build in (files, events, runs, names):
         assert build.looks >= 2 and build.status.built
+        assert build.found_at_listing == build.total >= 1  # each file is counted once
 
 
 def _asked(statuses: Iterator[IndexStatus], *, stall: float) -> bool:
@@ -711,3 +717,101 @@ def test_the_ref_endpoint_answers_503_while_the_index_is_built(
 
     assert response.status_code == 503
     assert "Retry-After" in response.headers
+
+
+def _three_event_files(events_dir: Path) -> None:
+    for _ in range(3):
+        session = uuid4()
+        log = EventLog(events_dir, session)
+        log.emit(SessionStarted(session_id=session, station_hostname="host"))
+        log.close()
+
+
+def _disk_full(monkeypatch: pytest.MonkeyPatch, error: Exception) -> threading.Event:
+    """Writing to the events index raises *error* until the returned event is set."""
+    lifted = threading.Event()
+    real = events_daemon._apply_batch
+
+    def write(cur: duckdb.DuckDBPyConnection, table: Any) -> tuple[int, list[str]]:
+        if not lifted.is_set():
+            raise error
+        return real(cur, table)
+
+    monkeypatch.setattr(events_daemon, "_apply_batch", write)
+    return lifted
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")  # a service logs them and goes on
+@pytest.mark.parametrize(
+    "error",
+    [
+        # What DuckDB raises when the disk is full at a commit.
+        duckdb.TransactionException("Failed to commit: Could not write file: File too large"),
+        duckdb.IOException("Could not write file: No space left on device"),
+        OSError("No space left on device"),
+    ],
+)
+def test_an_events_build_that_cannot_write_is_not_built_and_reads_all_once_it_can(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, error: Exception
+) -> None:
+    _three_event_files(tmp_path / "events")
+    conn, _ = events_daemon._open_index(tmp_path / "index.duckdb")
+    lifted = _disk_full(monkeypatch, error)
+    build, lock = IndexBuild(), threading.Lock()
+
+    def scan() -> None:
+        events_daemon._ingest_ipc_files(conn.cursor(), tmp_path / "events", lock, build)
+
+    thread = threading.Thread(
+        target=index_wait.build_until_done,
+        args=(scan, build, "events"),
+        kwargs={"retry_seconds": 0.05},
+        daemon=True,
+    )
+    thread.start()
+    try:
+        with index_wait.using(index_wait.WaitPolicy(stall_seconds=1)):
+            with pytest.raises(IndexNotReadyError, match=str(error)[-20:]):
+                index_wait.wait_until_built(lambda: build.status, "events")
+        assert not build.status.built
+    finally:
+        lifted.set()
+        thread.join(30)
+
+    assert build.status.built
+    assert conn.execute("SELECT count(*) FROM events").fetchall() == [(3,)]
+    conn.close()
+
+
+def test_an_unreadable_event_file_is_left_out_and_named(tmp_path: Path) -> None:
+    _three_event_files(tmp_path / "events")
+    [folder] = [p for p in (tmp_path / "events").iterdir() if p.is_dir()]
+    (folder / f"{uuid4()}-1.arrow").write_bytes(b"not an event file")
+    conn, _ = events_daemon._open_index(tmp_path / "index.duckdb")
+    build = IndexBuild()
+
+    with pytest.warns(UserWarning, match="unreadable IPC file"):
+        events_daemon._ingest_ipc_files(conn, tmp_path / "events", threading.Lock(), build)
+
+    assert build.status.built
+    assert conn.execute("SELECT count(*) FROM events").fetchall() == [(3,)]
+    conn.close()
+
+
+@pytest.mark.parametrize("content", [b"", b"not a segment"])
+def test_a_channel_segment_that_cannot_be_read_is_named(tmp_path: Path, content: bytes) -> None:
+    store = ChannelStore(tmp_path, uuid4())
+    store.open()
+    store.write("first", 1.0)
+    store.close()
+    [segment] = (tmp_path / "channels").rglob("*.arrow")
+    bad = segment.with_name(f"other_{uuid4().hex[:8]}.arrow")
+    bad.write_bytes(content)
+    index = ChannelIndex(tmp_path / "channels")
+    index.open(scan=False)
+
+    with pytest.warns(UserWarning, match=bad.name):
+        index._scan_disk()
+
+    assert index.build.status.built
+    index.close()

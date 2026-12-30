@@ -1968,11 +1968,15 @@ def _ingest_parquet_files(
                     ).fetchall()
                 )
     disk_entries: list[tuple[str, float, int, os.stat_result]] = []
-    found = [
-        pq_file for folder in folders for pq_file in _index_epoch.run_files(folder, seen=build.look)
-    ]
+    found: list[Path] = []
+    for folder in folders:
+        listed = _index_epoch.run_files(folder, seen=build.look)
+        build.found(len(listed))
+        found += listed
     for root in _index_epoch.runs_scan_roots(runs_dir):
-        found += _index_epoch.loose_run_files(root, seen=build.look)
+        listed = _index_epoch.loose_run_files(root, seen=build.look)
+        build.found(len(listed))
+        found += listed
     for pq_file in build.looking(found):
         try:
             stat = pq_file.stat()
