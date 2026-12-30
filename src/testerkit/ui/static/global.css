@@ -92,7 +92,9 @@ body.body--dark :is(.mermaid, .testerkit-diagram, .mermaid-overlay) > svg { filt
 @media (max-width: 1023.98px) {
   .nicegui-content:has(> .testerkit-run) { padding: 0; }
   .testerkit-run { padding: 10px 12px !important; gap: 6px !important; }
-  .testerkit-run .q-tab-panel { padding: 6px 0; }
+  .testerkit-run .q-tabs + .q-tab-panels .q-tab-panel { padding: 10px; }
+  .testerkit-run .q-tabs + .q-tab-panels .nicegui-tab-panel:is(:has(> .q-table__container:only-child), :has(> .q-card:only-child > .q-table__container:only-child)) { padding: 0; }
+  .testerkit-run .q-tabs:has(+ .q-tab-panels) { margin-bottom: -7px; }
   .testerkit-run .q-card { padding: 6px; gap: 4px; }
   .testerkit-run .testerkit-run-summary .q-card__section { padding: 2px 8px; }
   .testerkit-run .testerkit-run-summary .nicegui-row { column-gap: 18px; row-gap: 2px; }

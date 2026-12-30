@@ -155,7 +155,7 @@ def test_the_theme_keeps_its_rules_in_their_layers() -> None:
             assert all(n.startswith("--tk-") or n == "color-scheme" for n in own), own
     # The layer "theme" is for what must outrank Quasar's !important, and for the focus ring.
     for selector, body in _blocks(dict(top)["@layer theme"]):
-        if selector != ":focus-visible":
+        if not all(part.strip().endswith(":focus-visible") for part in selector.split(",")):
             assert all("!important" in d for d in body.split(";") if d.strip()), selector
             assert "testerkit-button" in selector or selector == ".q-tab__icon", selector
 
@@ -179,7 +179,7 @@ _PAIRS = [
         for ground in ("surface", "surface-raised", f"{text}-soft")
     ),
     ("text", "skip-soft"),
-    ("on-accent", "accent"),
+    *(("on-accent", fill) for fill in ("accent", "action", "action-hover")),
     *(("on-accent", fill) for fill in ("pass", "fail", "warn", "skip", "run")),  # timeline bars
     *(
         (text, ground)
@@ -198,15 +198,79 @@ def _luminance(colour: str) -> float:
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
+def _contrast(one: str, other: str) -> float:
+    low, high = sorted((_luminance(one), _luminance(other)))
+    return (high + 0.05) / (low + 0.05)
+
+
 @pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
 def test_every_text_can_be_read(dark: bool) -> None:
     values = theme_values.theme_values(dark=dark)
-    weak = {}
-    for text, ground in _PAIRS:
-        low, high = sorted((_luminance(values[text]), _luminance(values[ground])))
-        if (ratio := (high + 0.05) / (low + 0.05)) < 4.5:
-            weak[f"{text} on {ground}"] = round(ratio, 2)
+    weak = {
+        f"{text} on {ground}": round(ratio, 2)
+        for text, ground in _PAIRS
+        if (ratio := _contrast(values[text], values[ground])) < 4.5
+    }
     assert not weak
+
+
+def _mixed(colour: str, ground: str, opacity: float) -> str:
+    """What is seen of *colour* at *opacity* on *ground*."""
+    channels = (
+        opacity * int(colour[i : i + 2], 16) + (1 - opacity) * int(ground[i : i + 2], 16)
+        for i in (1, 3, 5)
+    )
+    return "#" + "".join(f"{round(c):02x}" for c in channels)
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_an_unchosen_tab_can_be_read(dark: bool) -> None:
+    """Quasar fades an unchosen tab to .85, unless the theme says otherwise."""
+    values = theme_values.theme_values(dark=dark)
+    own = re.search(r"\.q-tab--inactive\{opacity:([\d.]+)\}", _without_comments(_THEME))
+    opacity = float(own[1]) if own else 0.85
+    for ground in ("surface", "surface-raised"):
+        seen = _mixed(values["text-muted"], values[ground], opacity)
+        assert _contrast(seen, values[ground]) >= 4.5, ground
+
+
+# The rule that draws the edge of a field or a button, and the file it stands in.
+_EDGES = {
+    "theme.css": (
+        ".q-btn--outline:before",
+        ".q-field--outlined .q-field__control:before",
+        ".q-field--standard .q-field__control:before",
+    ),
+    "editor/editor.css": (
+        "body.tk-editor .tk-inp .q-field__control",
+        "body.tk-editor .q-btn.tk-btn",
+        "body.tk-editor .tk-seg",
+    ),
+}
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_the_edges_of_fields_and_buttons_can_be_seen(dark: bool) -> None:
+    values = theme_values.theme_values(dark=dark)
+    for ground in _GROUNDS:
+        assert _contrast(values["line-control"], values[ground]) >= 3, ground
+    for sheet, selectors in _EDGES.items():
+        css = _without_comments(_UI / "static" / sheet)
+        for selector in selectors:
+            rule = re.search(rf"^\s*{re.escape(selector)}\{{([^}}]*)\}}", css, re.MULTILINE)
+            assert rule and "var(--tk-line-control)" in rule[1], selector
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_the_focus_ring_can_be_seen(dark: bool) -> None:
+    """Accent on the pages, the menu's mark in the side menu."""
+    css = _without_comments(_THEME)
+    assert ":focus-visible{outline:2px solid var(--tk-accent)!important" in css
+    assert ".q-drawer :focus-visible{outline-color:var(--tk-menu-mark)!important}" in css
+    values = theme_values.theme_values(dark=dark)
+    for ring, grounds in (("accent", _GROUNDS), ("menu-mark", ("menu", "menu-raised"))):
+        for ground in grounds:
+            assert _contrast(values[ring], values[ground]) >= 3, f"{ring} on {ground}"
 
 
 # What each kind of colour blindness makes of a colour (Machado, Oliveira and Fernandes, 2009).
@@ -381,7 +445,7 @@ def test_one_changed_value_reaches_every_place(
     """Pages, editors and custom pages use the served theme.css and only its names (above).
     Charts, the timeline and reports can't, so they read the file."""
     changed = _THEME.read_text(encoding="utf-8")
-    for old, new in (("chart-1:#0067c8", "chart-1:#123456"), ("fail:#be123c", "fail:#654321")):
+    for old, new in (("chart-1:#0067c8", "chart-1:#123456"), ("fail:#b81039", "fail:#654321")):
         changed = changed.replace(f"--tk-{old}", f"--tk-{new}", 1)
     sheet = tmp_path / "theme.css"
     sheet.write_text(changed, encoding="utf-8")

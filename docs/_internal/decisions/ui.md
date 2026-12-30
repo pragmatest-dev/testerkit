@@ -55,3 +55,11 @@ git. *Why:* a run knows its settings and git knows who changed them and why, but
 changed at the bench and never committed could not be found. Nothing more is saved with a run, so either tab can be
 changed or removed later. Rejected: grouping committed runs by the fingerprint of their settings, because a new
 release changes it for a file nobody touched. Design and known limits: `docs/_internal/explorations/config-versions.md`.
+
+**Y403 – The operator UI looks like the front panel of an instrument (2026-12-30).** White panels stand on a cool grey
+page, and a chosen tab is joined to the panel it opens, with a blue line on top. Fields and buttons have an edge of
+at least 3 to 1 against their ground, and every control shows a ring when the keyboard reaches it; a test measures
+both. Pages keep their layout. *Why (owner):* did not "love the flatness of the tabs or the cream everywhere" and wants
+the framework "to feel precise, professional, intentional, clean"; chose this from three directions shown on the real
+pages. Rejected: a white page ruled with heavy black lines, and black on pure grey with raised tabs. Measurements:
+`docs/_internal/explorations/ui-theme.md`. Changes the colours of Y298, not its rule that they live in one file.
