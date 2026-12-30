@@ -1856,7 +1856,9 @@ def create_app():
     import testerkit.ui.app  # noqa: F401
 
     # Add the API routes, once: NiceGUI has one app for the whole process.
-    if not any(getattr(route, "path", None) == "/api/runs" for route in app.routes):
+    # Not read from the routes: newer FastAPI lists an included router as one entry.
+    if not getattr(app.state, "testerkit_api", False):
+        app.state.testerkit_api = True
         app.include_router(create_api_router())
         register_problem_handlers(app)
 

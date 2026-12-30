@@ -15,6 +15,7 @@ The exported ``app`` is the NiceGUI ASGI application ready for uvicorn.
 
 from __future__ import annotations
 
+import inspect
 import sys
 import time
 from pathlib import Path
@@ -62,20 +63,25 @@ load_project_pages(project_folder() or Path.cwd())
 
 # Configure NiceGUI the same way ui.run() would
 if not core.app.config.has_run_config:
-    core.app.config.add_run_config(
-        reload=True,
-        title="TesterKit",
-        viewport="width=device-width, initial-scale=1",
-        favicon=Path(__file__).resolve().parent / "static" / "branding" / "favicon-32.png",
-        dark=False,
-        language="en-US",
-        binding_refresh_interval=0.1,
-        reconnect_timeout=3.0,
-        message_history_length=1000,
-        tailwind=True,
-        prod_js=True,
-        show_welcome_message=True,
-    )
+    run_config = {
+        "reload": True,
+        "title": "TesterKit",
+        "viewport": "width=device-width, initial-scale=1",
+        "favicon": Path(__file__).resolve().parent / "static" / "branding" / "favicon-32.png",
+        "dark": False,
+        "language": "en-US",
+        "binding_refresh_interval": 0.1,
+        "reconnect_timeout": 3.0,
+        "message_history_length": 1000,
+        "tailwind": True,
+        "prod_js": True,
+        "show_welcome_message": True,
+        # From NiceGUI 4 on.
+        "unocss": None,
+        "markdown": False,
+    }
+    accepted = inspect.signature(core.app.config.add_run_config).parameters
+    core.app.config.add_run_config(**{k: v for k, v in run_config.items() if k in accepted})
 
     # Middleware that ui.run() normally adds
     core.app.add_middleware(GZipMiddleware)
