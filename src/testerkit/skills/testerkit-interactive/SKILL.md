@@ -96,9 +96,10 @@ A run you start with the `testerkit_run` MCP tool asks its questions of you, the
 (`action="list"`) between `testerkit_run_status` checks, relay each question to the user,
 and `answer` with what they said. Every answer says `answered_by`: `"agent_relayed"` for
 one the user named or said yes to, `"agent"` for one you chose or worked out yourself (also
-from a file, a photo or an earlier run). A run accepts an `agent` answer only with mock
-instruments (`agent_answers_allowed` on the question), else it ignores it and the question
-stays open. An answer is an offer: the run takes the first valid one.
+from a file, a photo or an earlier run). A run whose phase has `require_operator_answers`
+(every phase but `development` by default) ignores an `agent` answer and the question stays
+open; `agent_answers_allowed` on the question says which. Such a phase also refuses a start
+with a value you chose yourself: ask the user for it. An answer is an offer: the run takes the first valid one.
 Give a `required_inputs:` value up front with `testerkit_run`'s `inputs`. A start that sends
 `inputs`, a serial number or a part number also sends `relayed`: the names of those the user
 named or said yes to (`["cable", "uut_serial_number"]`), or `[]` if you chose them all.

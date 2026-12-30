@@ -4,7 +4,6 @@ import asyncio
 import logging
 import os
 import re
-import shlex
 import socket
 import sys
 import time
@@ -24,14 +23,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import project_data_dir
 from testerkit.execution import lifeline
-from testerkit.execution.agent_launch import (
-    REFUSAL_PROBLEM,
-    STARTED_BY_AGENT,
-    STARTED_BY_ENV,
-    agent_auto_answers_refusal,
-)
 from testerkit.execution.inline import (
-    INLINE_NAME,
     check_inline_sequence,
     remove_inline_files,
     write_inline_files,
@@ -43,8 +35,7 @@ from testerkit.execution.profiles import (
 from testerkit.execution.value_sources import VALUE_SOURCES_ENV, encode_value_sources
 from testerkit.models.data_options import resolve_orphan_timeout
 from testerkit.models.names_and_units import project_folder
-from testerkit.models.project import ProfileConfig, ProjectConfig
-from testerkit.prompts.core import TESTERKIT_USE_AUTO_ANSWERS, auto_answers_active
+from testerkit.models.project import ProjectConfig
 from testerkit.serve_state import live_url
 from testerkit.store import get_station, load_project_config, load_station, same_hostname
 
@@ -137,68 +128,6 @@ def _check_station_host(request: LaunchRequest, project_root: Path) -> None:
         )
 
 
-def _env_addopts() -> list[str]:
-    """The options an inherited ``PYTEST_ADDOPTS`` adds, the one source of pytest options the
-    launch can read. pytest's ini ``addopts`` comes before them and are read by the run."""
-    return shlex.split(os.environ.get("PYTEST_ADDOPTS", ""))
-
-
-def _addopt_value(options: list[str], flag: str) -> str | None:
-    """The last value *flag* is given in *options* (``--flag value`` or ``--flag=value``)."""
-    value = None
-    for i, token in enumerate(options):
-        if token.startswith(f"{flag}="):
-            value = token.split("=", 1)[1]
-        elif token == flag and i + 1 < len(options):
-            value = options[i + 1]
-    return value
-
-
-def _check_agent_launch(request: LaunchRequest, project: ProjectConfig) -> None:
-    """Refuse auto answers on an agent-started launch with real instruments (E5), as far as the
-    launch can see.
-
-    The rule, its sources and its fixes are :func:`agent_auto_answers_refusal`. The launch sees
-    the request, the inherited ``TESTERKIT_USE_AUTO_ANSWERS`` and ``PYTEST_ADDOPTS``, and the
-    profile
-    the request or ``PYTEST_ADDOPTS`` names. It does not read pytest's ini ``addopts``, which may
-    turn mock instruments on, name a profile or turn auto answers on, so what the request and
-    ``PYTEST_ADDOPTS`` leave open is passed on as unknown and the run decides (it applies the
-    same rule to the settings pytest resolved, before anything connects).
-
-    Raises:
-        ConfigError: an agent-started launch with real instruments turns auto answers on.
-    """
-    if request.started_by != "agent":
-        return
-    addopts = _env_addopts()
-    # Options on the command line win over ``addopts``, and ``PYTEST_ADDOPTS`` wins over the ini.
-    if request.mock_instruments is not None:
-        mocked: bool | None = request.mock_instruments
-    else:
-        flags = [t for t in addopts if t in ("--mock-instruments", "--no-mock-instruments")]
-        mocked = flags[-1] == "--mock-instruments" if flags else None
-    profile: ProfileConfig | None = None
-    profile_name: str | None = None
-    if request.inline_profile is not None:
-        # The request's own profile body replaces every named source (E1).
-        profile_name, profile = INLINE_NAME, request.inline_profile
-    else:
-        named = request.test_profile or _addopt_value(addopts, "--test-profile")
-        if named and not request.no_test_profile:
-            profile_name, profile = named, project.profiles.get(named)
-    error = agent_auto_answers_refusal(
-        mocked=mocked,
-        request_flag=bool(request.use_auto_answers),
-        env_name=TESTERKIT_USE_AUTO_ANSWERS if auto_answers_active() else None,
-        addopts_flag="--use-auto-answers" in addopts,
-        profile_name=profile_name,
-        profile_use_auto_answers=bool(profile and profile.use_auto_answers),
-    )
-    if error is not None:
-        raise error
-
-
 def _launch_ended_message(returncode: int | None) -> str:
     """Why a launch that ended says nothing of a run (Y218 (123)): the process's exit, named
     the way pytest names it. A run is never read from an exit code; this is only the reason
@@ -210,19 +139,6 @@ def _launch_ended_message(returncode: int | None) -> str:
     except ValueError:
         return f"launch ended before a run started: pytest exit {returncode}"
     return f"launch ended before a run started: pytest exit {returncode} ({name})"
-
-
-def _agent_refusal_in(output: list[str]) -> str | None:
-    """The reason the run itself refused an agent-started launch (E5), as it printed it, so the
-    launch shows that rather than a bare exit code; ``None`` when the output holds none."""
-    for i, line in enumerate(output):
-        if REFUSAL_PROBLEM in line:
-            reason = line.removeprefix("ERROR:").strip()
-            fix = output[i + 1].strip() if i + 1 < len(output) else ""
-            if fix.startswith("Fix:"):
-                reason = f"{reason} {fix}"
-            return f"launch ended before a run started: {reason}"
-    return None
 
 
 _COLOUR = re.compile(r"\x1b\[[0-9;]*m")
@@ -347,7 +263,6 @@ class TestRunner:
         _check_test_path(request)
         _check_station_host(request, project_root)
         _check_inputs(request, project)
-        _check_agent_launch(request, project)
         if request.inline_sequence is not None:
             check_inline_sequence(request.inline_sequence)
         run_info = RunInfo(
@@ -459,12 +374,6 @@ class TestRunner:
         env["_TESTERKIT_SESSION_ID"] = run_info.run_id
         # E1: the inline bodies ride as run-scoped files, found through these variables.
         env.update(run_info.inline_env)
-        # The run applies the agent rule too (E5), to the settings pytest resolved.
-        if req.started_by == "agent":
-            env[STARTED_BY_ENV] = STARTED_BY_AGENT
-        else:
-            env.pop(STARTED_BY_ENV, None)
-
         # Who gave each value an agent's run is given as a flag.
         if sources := req.value_sources():
             env[VALUE_SOURCES_ENV] = encode_value_sources(sources)
@@ -505,9 +414,7 @@ class TestRunner:
         pipe.close()
         run_info.returncode = proc.returncode
         run_info.status = "ended"
-        run_info.message = _agent_refusal_in(run_info.output_lines) or _launch_ended_message(
-            proc.returncode
-        )
+        run_info.message = _launch_ended_message(proc.returncode)
         run_info.ended_at = datetime.now(UTC)
         run_info.progress_pct = 100
 

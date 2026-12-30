@@ -13,6 +13,11 @@ from click.testing import CliRunner
 
 from testerkit.cli import main
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.execution.value_sources import (
+    VALUE_SOURCES_ENV,
+    SourceWord,
+    encode_value_sources,
+)
 from tests.test_api.test_match_api import _BANDED_INSTRUMENT
 from tests.test_execution.inner_run import INI, run_pytest
 from tests.test_execution.test_bands_covered import _GAP_PART
@@ -230,6 +235,38 @@ def test_a_phase_may_allow_mocks_and_auto_answers_and_is_saved_as_that_phase(
     assert "(phases.production.require_operator_answers): auto answers are allowed" in text
     run, _ = read_back(serial, want=1)
     assert run.test_phase == "production"
+
+
+@pytest.mark.parametrize(
+    ("phase", "source", "refused"),
+    [
+        ("production", "agent", True),
+        ("production", "agent_relayed", False),
+        ("development", "agent", False),
+    ],
+)
+def test_a_value_an_agent_chose_stops_a_run_that_needs_the_operators(
+    pytester: pytest.Pytester,
+    monkeypatch: pytest.MonkeyPatch,
+    phase: str,
+    source: SourceWord,
+    refused: bool,
+) -> None:
+    _project(pytester)
+    _write(pytester, "test_rail.py", "def test_x():\n    pass\n")
+    monkeypatch.setenv(VALUE_SOURCES_ENV, encode_value_sources({"uut_serial_number": source}))
+    serial = uuid.uuid4().hex
+    result = run_pytest(pytester, f"--test-phase={phase}", f"--uut-serial-number={serial}")
+    text = "\n".join(result.outlines + result.errlines)
+    if not refused:
+        result.assert_outcomes(passed=1)
+        return
+    _refused(
+        result,
+        text,
+        "policy 'require_operator_answers' (built in): an agent chose `uut_serial_number`",
+        "ask the operator for it",
+    )
 
 
 def test_a_required_input_is_asked_for_in_a_rehearsal(pytester: pytest.Pytester) -> None:

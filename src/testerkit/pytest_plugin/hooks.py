@@ -16,7 +16,6 @@ import bdb
 import functools
 import inspect
 import os
-import shlex
 import signal
 import sys
 import textwrap
@@ -90,11 +89,6 @@ from testerkit.execution._state import (
     set_session_scope,
     set_test_node_aliases,
     set_test_node_configs,
-)
-from testerkit.execution.agent_launch import (
-    STARTED_BY_AGENT,
-    STARTED_BY_ENV,
-    agent_auto_answers_refusal,
 )
 from testerkit.execution.audit import audit_traceability
 from testerkit.execution.dead_output import stdout_was_terminal
@@ -761,11 +755,10 @@ def _restore_env(name: str, value: str | None) -> None:
 
 
 def _agent_answers_allowed(config: pytest.Config) -> bool:
-    """Whether an agent may answer this run's prompts itself: the run uses mock instruments
-    (E5, amending Y218 (86): the development phase alone no longer allows it). A run whose
-    configuration cannot be resolved allows none."""
+    """Whether an agent may answer this run's prompts itself: yes unless the run's phase has
+    ``require_operator_answers`` (Y285). A run whose rules cannot be resolved allows none."""
     try:
-        return mocks_active(config)
+        return phase_rules(config).requirement("require_operator_answers") is None
     except ConfigError:
         return False
 
@@ -780,8 +773,8 @@ def pytest_configure(config):
     inherited_auto_answers = os.environ.get(TESTERKIT_USE_AUTO_ANSWERS)
     config.stash[_PRIOR_PART_KEY] = get_active_part_context()
     config.stash[VALUE_SOURCES_KEY] = read_value_sources()
-    # The run's prompts are relayed on the event log: an agent may answer one itself only with
-    # mock instruments (E5).
+    # The run's prompts are relayed on the event log: an agent's own answer is taken unless the
+    # phase requires the operator's.
     config.stash[_AGENT_ANSWERS_TOKEN] = set_agent_answers_allowed(
         lambda: _agent_answers_allowed(config)
     )
@@ -866,7 +859,6 @@ def pytest_configure(config):
         config.stash[PROJECT_KEY] = load_project_defaults()
         config.stash[PROJECT_FILE_KEY] = project_file()
         _install_profile_checks(config)
-        _refuse_agent_auto_answers(config, inherited_auto_answers)
     # A setting read at launch holds for the whole run: auto answers, once the flag and the
     # profile above have set it.
     hold_auto_answers()
@@ -946,44 +938,6 @@ def pytest_configure(config):
         setattr(fixtures_module, role, _make_owned())
 
     config.pluginmanager.register(fixtures_module, fixtures_module.__name__)
-
-
-def _refuse_agent_auto_answers(config: pytest.Config, inherited: str | None) -> None:
-    """Stop a run an agent started that turns auto answers on with real instruments (E5).
-
-    The launch sets ``_TESTERKIT_STARTED_BY`` for an agent's run and refuses what it can see;
-    this applies the same rule (:func:`agent_auto_answers_refusal`) to the settings as pytest
-    resolved them, ini ``addopts`` included, before anything connects or is reserved. The
-    orchestrator of a multi-site run checks once, before it starts any site; a site worker
-    does not repeat it. A run a person started is never checked.
-    """
-    if (
-        os.environ.get(STARTED_BY_ENV) != STARTED_BY_AGENT
-        or is_worker_mode()
-        or config.getoption("--collect-only", default=False)
-    ):
-        return
-    addopts = [
-        *_tokens(config.getini("addopts")),
-        *shlex.split(os.environ.get("PYTEST_ADDOPTS", "")),
-    ]
-    addopts_flag = "--use-auto-answers" in addopts
-    profile = get_active_profile()
-    error = agent_auto_answers_refusal(
-        mocked=mocks_active(config),
-        request_flag=bool(config.getoption("use_auto_answers", default=False)) and not addopts_flag,
-        env_name=TESTERKIT_USE_AUTO_ANSWERS if auto_answers_mode_of(inherited) else None,
-        addopts_flag=addopts_flag,
-        profile_name=get_active_profile_name(),
-        profile_use_auto_answers=bool(profile and profile.use_auto_answers),
-    )
-    if error is not None:
-        raise error
-
-
-def _tokens(value: object) -> list[str]:
-    """The tokens of an ini ``addopts`` value (a list, or a string pytest has not split)."""
-    return list(value) if isinstance(value, list | tuple) else shlex.split(str(value or ""))
 
 
 def _install_profile_checks(config) -> None:

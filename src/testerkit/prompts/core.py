@@ -126,7 +126,7 @@ _agent_answers_allowed_var: ContextVar[Callable[[], bool] | None] = ContextVar(
 
 def set_agent_answers_allowed(check: Callable[[], bool] | None) -> Token:
     """Install the run's rule for whether an agent may answer its prompts itself (the
-    mock instruments, E5 amending Y218 (86)); without one no agent's own answer is
+    phase's ``require_operator_answers``, Y285); without one no agent's own answer is
     accepted. Returns the token to hand :func:`reset_agent_answers_allowed`."""
     return _agent_answers_allowed_var.set(check)
 

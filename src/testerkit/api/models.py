@@ -134,8 +134,8 @@ class LaunchRequest(BaseModel):
     use_auto_answers: bool = Field(
         default=False,
         description=(
-            "`true` gives the auto answers, so nothing is asked; an AI agent may use it only "
-            "with mocks."
+            "`true` gives the auto answers, so nothing is asked. A phase with "
+            "`require_operator_answers` refuses the run."
         ),
     )
     started_by: Literal["operator", "agent"] = Field(

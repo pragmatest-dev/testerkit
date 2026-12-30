@@ -30,6 +30,7 @@ from testerkit.prompts.core import auto_answers_active
 from testerkit.pytest_plugin.helpers import (
     PROJECT_FILE_KEY,
     PROJECT_KEY,
+    VALUE_SOURCES_KEY,
     load_chosen_fixture,
     load_run_station,
     mocks_active,
@@ -88,6 +89,14 @@ def check_launch(
             "auto answers are on",
             "drop --use-auto-answers / TESTERKIT_USE_AUTO_ANSWERS / the profile's use_auto_answers",
         )
+    # A value an agent chose itself, given at the start (Y280): the same rule as at a prompt.
+    for name, source in config.stash.get(VALUE_SOURCES_KEY, {}).items():
+        if source == "agent":
+            require(
+                "require_operator_answers",
+                f"an agent chose `{name}`",
+                "ask the operator for it and list it in `relayed`",
+            )
     if uncommitted:
         require(
             "require_committed_files",
