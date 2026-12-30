@@ -2308,7 +2308,7 @@ def steps_tool(
 
 
 def runs_tool(
-    action: Literal["list", "get", "refused", "try_adding_again"] = "list",
+    action: Literal["list", "get", "refused"] = "list",
     run_id: str | None = None,
     limit: int = 50,
     project: str | None = None,
@@ -2327,9 +2327,7 @@ def runs_tool(
         action: ``list`` returns the most recent runs; ``get`` returns
             one run by ``run_id``, with TesterKit's warnings during it; ``refused``
             returns the runs the index could not show (not saved included), with the
-            reason for each (what ``GET /runs/refused`` returns); ``try_adding_again``
-            tries every one of them once and returns what happened to each (what
-            ``POST /runs/refused/try-adding-again`` returns; never deletes a file).
+            reason for each (what ``GET /runs/refused`` returns).
         run_id: Required when ``action='get'``: the run's id, or a start of it that only one
             run has.
         limit: Cap on rows returned by ``list`` (default 50).
@@ -2352,14 +2350,10 @@ def runs_tool(
 
     from testerkit.analysis.runs_query import RunsQuery
     from testerkit.api.schemas import load_run_warnings
-    from testerkit.data.refused_runs import refused_runs_report, try_adding_refused_runs_again
+    from testerkit.data.refused_runs import refused_runs_report
 
     if action == "refused":
         return refused_runs_report(data_dir=_resolve_data_dir(project)).model_dump(mode="json")
-    if action == "try_adding_again":
-        return try_adding_refused_runs_again(data_dir=_resolve_data_dir(project)).model_dump(
-            mode="json"
-        )
 
     q = RunsQuery(_data_dir=_resolve_data_dir(project))
     try:

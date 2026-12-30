@@ -200,7 +200,7 @@ Query the runs table — denormalized run-level summaries.
 
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="testerkit_runs-action"></a>`action` | string | `list` |  | What to do: `list` the runs, `get` one, list the `refused` ones that could not be shown, or `try_adding_again`, which reads their files once more and never deletes one. |
+| <a id="testerkit_runs-action"></a>`action` | string | `list` |  | What to do: `list` the runs, `get` one, or list the `refused` ones that could not be shown. |
 | <a id="testerkit_runs-limit"></a>`limit` | integer | `50` |  | How many entries the answer has at most; the newest ones are given. |
 | <a id="outcome"></a>`outcome` | object |  |  | Only runs with this result: `passed`, `failed`, `errored`, `skipped`, `done`, `terminated` or `aborted`. |
 | <a id="testerkit_runs-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |

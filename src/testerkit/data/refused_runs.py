@@ -2,9 +2,9 @@
 
 One service behind every surface: ``testerkit runs --refused`` and
 ``testerkit runs add-again`` (CLI), ``GET /runs/refused`` and
-``POST /runs/refused/try-adding-again`` (HTTP), the ``testerkit_runs`` MCP tool, and the
-Results page. Trying again re-reads the refused files and never deletes one; a run whose file
-could not be written is written again from its events.
+``POST /runs/refused/try-adding-again`` (HTTP), and the Results page. The ``testerkit_runs``
+MCP tool only lists them. Trying again re-reads the refused files and never deletes one; a run
+whose file could not be written is written again from its events.
 """
 
 from __future__ import annotations

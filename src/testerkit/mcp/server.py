@@ -1017,15 +1017,14 @@ def create_mcp_server() -> FastMCP:
     # Tool: testerkit_runs
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_runs")  # `try_adding_again` writes
+    @mcp.tool(name="testerkit_runs", annotations=_READS)
     def query_runs(
         action: Annotated[
             str,
             Field(
                 description=(
-                    "What to do: `list` the runs, `get` one, list the `refused` ones that could "
-                    "not be shown, or `try_adding_again`, which reads their files once more and "
-                    "never deletes one."
+                    "What to do: `list` the runs, `get` one, or list the `refused` ones that could "
+                    "not be shown."
                 )
             ),
         ] = "list",
@@ -1060,12 +1059,11 @@ def create_mcp_server() -> FastMCP:
         ] = None,
     ) -> dict[str, Any] | ToolResult:
         """Query the runs table — denormalized run-level summaries."""
-        if action not in ("list", "get", "refused", "try_adding_again"):
+        if action not in ("list", "get", "refused"):
             return _marked(
                 problem(
                     400,
-                    f"Unknown action '{action}'. Valid: "
-                    "['list', 'get', 'refused', 'try_adding_again']",
+                    f"Unknown action '{action}'. Valid: ['list', 'get', 'refused']",
                 )
             )
         return _marked(
