@@ -276,14 +276,17 @@ def refuse_old_value_type(owner: str, value_type: str | None) -> None:
     shape, colon, leaf = value_type.partition(":")
     if value_type == "struct":
         new = "dict"
+    elif value_type == "scalar:any":
+        new = None  # no one word: it is the type of the value
     elif colon and shape in ("scalar", "array"):
         new = "list" if leaf == "any" else leaf if shape == "scalar" else f"list[{leaf}]"
     else:
         return
+    problem = f"{owner} has no value_type {value_type!r}"
     raise ConfigError(
         field="value_type",
-        problem=f"{owner} has no value_type {value_type!r}; it is now {new!r}",
-        fix=f"pass {new!r}",
+        problem=f"{problem}; it is now {new!r}" if new else problem,
+        fix=f"pass {new!r}" if new else "pass the type of the value, such as 'float' or 'datetime'",
     )
 
 

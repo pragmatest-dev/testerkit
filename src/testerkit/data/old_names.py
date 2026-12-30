@@ -174,6 +174,10 @@ _CHANNEL_NAMES = {
 
 _LEAVES = ("bool", "int", "float", "str")
 _CHANNEL_DESCRIPTOR = b"testerkit.channel_descriptor"
+# The columns of a 0.7 segment that are not its values; the columns of a record are its fields.
+_SEGMENT_COLUMNS = frozenset(
+    {"received_at", "sampled_at", "source_method", "session_id", "sample_offset"}
+)
 
 
 def _move(data: dict[str, Any], old: str, new: str) -> None:
@@ -366,10 +370,30 @@ def upgrade_live_push(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def _column_word(column_type: pa.DataType) -> str | None:
+    """The ``value_type`` of a single value in a column of ``column_type``."""
+    for word, is_type in (
+        ("bool", pa.types.is_boolean),
+        ("int", pa.types.is_integer),
+        ("float", pa.types.is_floating),
+        ("str", pa.types.is_string),
+        ("datetime", pa.types.is_timestamp),
+        ("dict", pa.types.is_struct),
+        ("list", pa.types.is_list),
+    ):
+        if is_type(column_type):
+            return word
+    return None
+
+
 def _channel_value_type(value_type: str, column_type: pa.DataType | None) -> str:
     """``value_type`` of a channel as Python writes the type (Y368)."""
     if value_type == "struct":
         return "dict"
+    if value_type == "scalar:any":
+        # A single value of a type the old word did not say: the column says it. 0.7 wrote no
+        # such channel, so without a column the word stays.
+        return (column_type is not None and _column_word(column_type)) or value_type
     shape, _, leaf = value_type.partition(":")
     if leaf in _LEAVES:
         if shape == "scalar":
@@ -388,7 +412,27 @@ def _channel_value_type(value_type: str, column_type: pa.DataType | None) -> str
             ):
                 if is_type(inner.value_type):
                     return f"list[list[{name}]]"
-    return "list" if leaf == "any" else value_type
+    return "list" if value_type == "array:any" else value_type
+
+
+def _is_single_value_saved_as_struct(table: pa.Table) -> bool:
+    """Whether a file 0.7 called ``struct`` holds single values: a NumPy number, such as
+    ``np.float32``, was saved with the columns of an array, and no list in them."""
+    names = table.column_names
+    if not {"value", "sample_interval"} <= set(names):
+        return False
+    payload = set(names) - _SEGMENT_COLUMNS - {"sample_interval"}
+    return payload == {"value"} and not pa.types.is_list(table.schema.field("value").type)
+
+
+def _source_method_column(names: list[str]) -> int | None:
+    """Where TesterKit's own ``source_method`` column is. 0.7 wrote it after a record's fields,
+    one of which can have the same name, and before ``session_id``."""
+    found = [at for at, name in enumerate(names) if name == "source_method"]
+    if "session_id" in names:
+        before = len(names) - 1 - names[::-1].index("session_id") - 1
+        return before if before in found else None
+    return found[-1] if found else None
 
 
 def upgrade_channel_table(table: pa.Table) -> pa.Table:
@@ -396,7 +440,8 @@ def upgrade_channel_table(table: pa.Table) -> pa.Table:
 
     For a schema alone, pass ``schema.empty_table()``. A ``site`` that is a site's name, in the
     metadata or the column, is left as it is: the name does not say which index the site has.
-    A file written by this release is returned as it is: a record's own field can have an old name.
+    A file written by this release is returned as it is, and of a record only TesterKit's own
+    columns are renamed: a field of a record can have any name.
     """
     names = table.column_names
     metadata = dict(table.schema.metadata or {})
@@ -404,36 +449,41 @@ def upgrade_channel_table(table: pa.Table) -> pa.Table:
         return table
     saved_metadata = dict(metadata)
     column_type = table.schema.field("value").type if "value" in names else None
+    record = False
 
     if _CHANNEL_DESCRIPTOR in metadata:
         descriptor = json.loads(metadata[_CHANNEL_DESCRIPTOR])
         saved = dict(descriptor)
-        if descriptor.get("value_type"):
-            descriptor["value_type"] = _channel_value_type(descriptor["value_type"], column_type)
+        if value_type := descriptor.get("value_type"):
+            record = value_type in ("struct", "dict")
+            if value_type == "struct" and _is_single_value_saved_as_struct(table):
+                record, value_type = False, _column_word(column_type) or value_type
+            descriptor["value_type"] = _channel_value_type(value_type, column_type)
         _move(descriptor, "first_seen", _CHANNEL_NAMES["first_seen"])
         _rename_site(descriptor)
         if descriptor != saved:
             text = json.dumps(descriptor, separators=(",", ":"), ensure_ascii=False)
             metadata[_CHANNEL_DESCRIPTOR] = text.encode()
 
-    renamed: dict[str, tuple[str, pa.Array | pa.ChunkedArray]] = {}
-    if "source_method" in names:
-        methods = [_driver_method(m) for m in table.column("source_method").to_pylist()]
-        renamed["source_method"] = (_CHANNEL_NAMES["source_method"], pa.array(methods, pa.utf8()))
-    # A record's own key can have this name; the spacing of an array is beside ``value``.
-    if "sample_interval" in names and "value" in names:
-        name = _CHANNEL_NAMES["sample_interval"]
-        renamed["sample_interval"] = (name, table.column("sample_interval"))
-    if "site" in names:
-        sites = [_as_site_index(s) for s in table.column("site").to_pylist()]
-        if all(known for known, _ in sites):
-            renamed["site"] = ("site_index", pa.array([i for _, i in sites], pa.int64()))
+    renamed: dict[int, tuple[str, pa.Array | pa.ChunkedArray]] = {}
+    if (at := _source_method_column(names)) is not None:
+        methods = [_driver_method(m) for m in table.column(at).to_pylist()]
+        renamed[at] = (_CHANNEL_NAMES["source_method"], pa.array(methods, pa.utf8()))
+    if not record:
+        # The spacing of an array is beside ``value``.
+        if "sample_interval" in names and "value" in names:
+            at = names.index("sample_interval")
+            renamed[at] = (_CHANNEL_NAMES["sample_interval"], table.column(at))
+        if "site" in names:
+            at = names.index("site")
+            sites = [_as_site_index(s) for s in table.column(at).to_pylist()]
+            if all(known for known, _ in sites):
+                renamed[at] = ("site_index", pa.array([i for _, i in sites], pa.int64()))
 
     if not renamed and metadata == saved_metadata:
         return table
-    for old, (new, values) in renamed.items():
-        index = table.column_names.index(old)
-        table = table.set_column(index, pa.field(new, values.type), values)
+    for at, (new, values) in renamed.items():
+        table = table.set_column(at, pa.field(new, values.type), values)
     return table.replace_schema_metadata(metadata or None)
 
 
