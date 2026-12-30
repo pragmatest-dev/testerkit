@@ -143,7 +143,7 @@ def _getting_started_card():
                         ui.label("Scaffold a test file with instrument fixtures.").classes(
                             "text-sm text-muted"
                         )
-                        ui.label("testerkit new-test <name>").classes(
+                        ui.label("testerkit test new <name>").classes(
                             "text-xs text-muted font-mono mt-1"
                         )
 

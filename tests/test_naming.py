@@ -173,7 +173,7 @@ _NAMES_RENAMED_NAMES = {
     "src/testerkit/models/data_options.py",  # the same, of the project file
 }
 # A line that declares a command's old option, to refuse it.
-_REFUSES_AN_OLD_OPTION = re.compile(r"^.*\b_renamed\(.*$", re.MULTILINE)
+_REFUSES_AN_OLD_OPTION = re.compile(r"^.*_renamed\(.*$", re.MULTILINE)
 
 
 def _scanned_files() -> Iterator[Path]:

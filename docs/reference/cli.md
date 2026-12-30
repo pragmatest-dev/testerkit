@@ -40,16 +40,6 @@ Initialize a new TesterKit project.
 
 See [Projects](../configuration/projects.md).
 
-### `testerkit new-test`
-
-Scaffold a new test file.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `NAME` | `text` | Name of the test; the file is tests/test_<name>.py. |
-
-See [Write a test](../tests/write-a-test.md).
-
 ### `testerkit sbom`
 
 Export CycloneDX SBOM for a test run's software environment.
@@ -99,6 +89,20 @@ Print the JSON Schema of one YAML type; with none, list the types.
 | Argument / option | Type | Description |
 |---|---|---|
 | `YAML_TYPE` | `text` | Kind of file, such as part; left out, the kinds are listed. |
+
+### `testerkit test` (group)
+
+Create a test file.
+
+See [Write a test](../tests/write-a-test.md).
+
+#### `testerkit test new`
+
+Scaffold a new test file.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `NAME` | `text` | Name of the test; the file is tests/test_<name>.py. |
 
 ### `testerkit validate`
 

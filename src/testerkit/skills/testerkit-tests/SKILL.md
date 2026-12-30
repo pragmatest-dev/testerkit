@@ -69,7 +69,7 @@ def test_rail_readout(observe):
     observe("rail_voltage", 3.31)
 ```
 
-Scaffold a starting file with `testerkit new-test <name>` (writes
+Scaffold a starting file with `testerkit test new <name>` (writes
 `tests/test_<name>.py` with a `context, <roles>, verify` signature), or just write
 it directly. `verify` with no limit judges nothing: the reading is saved as `done`, with a
 warning, and in a phase that requires limits the step is an error. Always supply one

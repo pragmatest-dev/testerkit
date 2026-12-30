@@ -36,6 +36,7 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
     "renamed serial variable (now '_SERIAL_NUMBER')": re.compile(
         r"\bTESTERKIT_(?:UUT|FIXTURE)_SERIAL(?!_NUMBER)"
     ),
+    "renamed command 'new-test' (now 'test new')": re.compile(r"(?<![\w-])new-test(?![\w-])"),
 }
 
 DEAD_NAMES: dict[str, re.Pattern[str]] = {

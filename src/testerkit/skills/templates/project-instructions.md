@@ -24,7 +24,7 @@ pytest --station-definition=my_bench         # Run against specific station (id 
 pytest --test-profile=production  # Apply a named profile
 
 testerkit init [name] [--tier bringup|bench|factory]  # Scaffold a new project (skip-if-exists)
-testerkit new-test <name>             # Scaffold tests/test_<name>.py from your station
+testerkit test new <name>             # Scaffold tests/test_<name>.py from your station
 testerkit validate [paths] [--json]   # Validate YAML config files
 testerkit serve                       # Operator UI (localhost:8000)
 testerkit serve --reload              # Dev mode with auto-reload

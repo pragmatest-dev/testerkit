@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import configparser
+import shlex
 import sys
 import tomllib
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -32,6 +33,26 @@ class Argument(click.Argument):
 def argument(name: str, **attrs: Any) -> Callable[[_Command], _Command]:
     """``click.argument`` that also takes ``help=``."""
     return click.argument(name, cls=Argument, **attrs)
+
+
+def add_renamed(group: click.Group, old: str, new: str) -> None:
+    """Keep the command *old* of *group*, hidden, only to say that it is now ``testerkit <new>``.
+
+    Whatever was typed after it is repeated after the new command.
+    """
+
+    @group.command(
+        old,
+        hidden=True,
+        add_help_option=False,
+        context_settings={"ignore_unknown_options": True},
+    )
+    @click.argument("args", nargs=-1, type=click.UNPROCESSED)
+    @click.pass_context
+    def moved(ctx: click.Context, args: tuple[str, ...]) -> None:
+        raise click.UsageError(
+            f"{ctx.command_path} is now: {shlex.join(['testerkit', *new.split(), *args])}"
+        )
 
 
 class _Based(Protocol):

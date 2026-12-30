@@ -296,6 +296,8 @@ def _walk_commands(group: Any, prefix: str = "") -> list[tuple[str, Any]]:
     out: list[tuple[str, Any]] = []
     for name in sorted(group.commands):
         cmd = group.commands[name]
+        if cmd.hidden:  # an old name, kept only to say the new one
+            continue
         dotted = f"{prefix} {name}".strip()
         out.append((dotted, cmd))
         if isinstance(cmd, click.Group):
@@ -332,7 +334,6 @@ _CLI_HOMES: dict[str, tuple[str, str]] = {
     "mcp": ("AI setup", "ai-agents/mcp-server"),
     "measurement-identities": ("Metrics", "analysis/comparable-results"),
     "metrics": ("Metrics", "analysis/metrics"),
-    "new-test": ("Project", "tests/write-a-test"),
     "open": ("Servers", "operator-ui/tour"),
     "part": ("Definitions", "parts/parts"),
     "profile": ("Definitions", "profiles/profiles"),
@@ -348,6 +349,7 @@ _CLI_HOMES: dict[str, tuple[str, str]] = {
     "station": ("Definitions", "stations/stations"),
     "station-day-label": ("Metrics", "analysis/comparable-results"),
     "steps": ("Runs", "data/step-records"),
+    "test": ("Project", "tests/write-a-test"),
     "validate": ("Project", "configuration/validation"),
 }
 _CLI_SECTIONS = ["Project", "Definitions", "Runs", "Data", "Metrics", "Servers", "AI setup"]
@@ -356,7 +358,7 @@ _CLI_SECTIONS = ["Project", "Definitions", "Runs", "Data", "Metrics", "Servers",
 def _cli_body(main: Any) -> str:
     import click
 
-    unplaced = set(main.commands) - set(_CLI_HOMES)
+    unplaced = {name for name, cmd in main.commands.items() if not cmd.hidden} - set(_CLI_HOMES)
     if unplaced:
         raise SystemExit(
             f"error: command(s) {sorted(unplaced)} have no concept page: add them to _CLI_HOMES"

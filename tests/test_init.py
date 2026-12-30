@@ -444,7 +444,7 @@ class TestInitNamedProject:
             result = CliRunner().invoke(init, ["bench_a", "--no-input", "--no-git"])
         assert load_project(tmp_path / "bench_a" / "testerkit.yaml").name == "bench_a"
         # No --tier: no test was written, so the next steps write one first.
-        assert "testerkit new-test" in result.output
+        assert "testerkit test new" in result.output
 
     @pytest.mark.parametrize("tier", [None, "bringup", "bench"])
     def test_tests_can_import_from_the_project_root(self, tmp_path, tier):
