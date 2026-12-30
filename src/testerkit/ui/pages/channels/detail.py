@@ -49,7 +49,7 @@ from testerkit.ui.shared.event_binding import (
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import list_channels, list_stream_kinds, query_channel
-from testerkit.ui.shared.theme import colour
+from testerkit.ui.shared.theme import colour, line_type
 from testerkit.ui.shared.timestamps import local_time_text
 
 logger = logging.getLogger(__name__)
@@ -738,6 +738,7 @@ def _render_streams_chart(
                     "data": points,
                     "showSymbol": False,
                     "smooth": False,
+                    "lineStyle": {"type": line_type(len(series))},
                 }
             )
         return ui.echart(
@@ -949,6 +950,7 @@ def _append_live_samples(
                         "data": [],
                         "showSymbol": False,
                         "smooth": False,
+                        "lineStyle": {"type": line_type(len(series))},
                     }
                 )
                 opts["series"] = series
@@ -1324,6 +1326,7 @@ def _build_scalar_series(
                 "data": points,
                 "showSymbol": False,
                 "smooth": False,
+                "lineStyle": {"type": line_type(len(series))},
             }
         )
     return series
@@ -1359,6 +1362,7 @@ def _build_offset_array_series(rows: list[dict[str, Any]]) -> list[dict[str, Any
                 "data": points,
                 "showSymbol": False,
                 "smooth": False,
+                "lineStyle": {"type": line_type(len(series))},
             }
         )
     return series
