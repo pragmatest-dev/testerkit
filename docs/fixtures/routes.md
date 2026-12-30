@@ -87,7 +87,7 @@ If the supply has to go through the switch, switch it on and off in one test, wi
 
 **A closed route belongs to the run that closed it.** Each run opens only its own routes, because opening all channels could cut the power of a unit at another [site](sites.md), a position on the same test fixture.
 
-A test that takes `routes`, `pins` or `connections` [reserves](../stations/reservation.md) the instruments and switch channels of all its site's connections before it starts. Another run that needs one of them waits until the test has finished. Sites with their own channels can use the switch at the same time, but they still take turns with a shared multimeter.
+A test that takes `routes` or `pins` [reserves](../stations/reservation.md) the instruments and switch channels of all its site's connections before it starts. A test that takes `connections` reserves those of what its step lists, or all of them when it lists nothing. Another run that needs one of them waits until the test has finished. Sites with their own channels can use the switch at the same time, but they still take turns with a shared multimeter.
 
 This works between runs of one user on one computer, if the switch has a `resource_name` in the station file. In any other case, two runs can operate the switch at the same time. Don't start them together. For a run whose fixture doesn't route through the switch, this protection, and opening what a killed run left closed, also need `type: switch` in the station file.
 

@@ -150,7 +150,7 @@ A pin with two connections is an error that lists both.
 
 ### `connections`
 
-The [connections](../fixtures/connections.md) of the test, those of `context.connections`. Scope: test. A loop visits those chosen by `testerkit_characteristics` or `testerkit_connections`. A limit chooses none. It makes each one the active connection, and `verify` saves its pin, instrument and channel with the reading. [Use connections in a test](../fixtures/use-connections.md) shows the loop.
+The [connections](../fixtures/connections.md) of the test, those of `context.connections`. Scope: test. A loop visits those chosen by `testerkit_characteristics` or `testerkit_connections`. A limit chooses none. It makes each one the active connection, and `verify` saves its pin, instrument and channel with the reading. Before the test, it [reserves](../stations/reservation.md) and connects the instruments of those chosen, or of all the site's connections when none is chosen. [Use connections in a test](../fixtures/use-connections.md) shows the loop.
 
 | Call | Returns |
 |---|---|

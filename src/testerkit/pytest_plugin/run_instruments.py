@@ -154,27 +154,34 @@ def site_connection_sets(
 def item_connections(
     item: pytest.Item, fixture: FixtureDefinition | None, connections: dict[str, FixtureConnection]
 ) -> list[FixtureConnection]:
-    """The connections *item* takes among a site's *connections*: all of them when it takes
-    ``pins``, ``connections``, ``routes`` or ``fixture_manager``, plus the ones its
-    ``testerkit_connections`` marker names (a name the fixture does not have is reported by
-    the resolver at the step), or, for a test that takes ``context``, the ones its step's
-    characteristics lead to."""
-    taken: dict[str, FixtureConnection] = {}
-    if testerkit_fixtures(item, WIRING_FIXTURES):
-        taken.update(connections)
-    marker = next(iter(field_markers(item, "testerkit_connections")), None)
-    if marker is not None and fixture is not None:
-        flat = fixture.model_copy(update={"connections": connections, "sites": []})
-        try:
-            named = marked_connections(marker, flat)
-        except ConnectionResolutionError:
-            named = []
-        taken.update({connection.name: connection for connection in named})
-    elif fixture is not None and user_asks_for(item, "context"):
-        from testerkit.pytest_plugin.autouse import characteristic_connections  # cycle
+    """The connections *item* takes among a site's *connections*.
 
+    All of them when it takes ``pins``, ``routes`` or ``fixture_manager``. A test that takes
+    ``connections`` or ``context`` takes those of what its step lists: the ones a
+    ``testerkit_connections`` marker names (a name the fixture does not have is reported by the
+    resolver at the step), else the ones its characteristics lead to. ``connections`` with
+    nothing listed, or a list that can't be read before the test, takes all of them (Y400);
+    ``context`` then takes none. A connection looked up later is taken at first use.
+    """
+    wiring = testerkit_fixtures(item, WIRING_FIXTURES)
+    marker = next(iter(field_markers(item, "testerkit_connections")), None)
+    listed: list[FixtureConnection] = []
+    if fixture is not None and (
+        marker is not None or "connections" in wiring or user_asks_for(item, "context")
+    ):
         flat = fixture.model_copy(update={"connections": connections, "sites": []})
-        taken.update({c.name: c for c in characteristic_connections(item, flat)})
+        if marker is not None:
+            try:
+                listed = marked_connections(marker, flat)
+            except ConnectionResolutionError:
+                listed = []
+        else:
+            from testerkit.pytest_plugin.autouse import characteristic_connections  # cycle
+
+            listed = characteristic_connections(item, flat)
+    taken = {connection.name: connection for connection in listed}
+    if wiring - {"connections"} or (wiring and not listed):
+        taken = {**connections, **taken}
     return list(taken.values())
 
 

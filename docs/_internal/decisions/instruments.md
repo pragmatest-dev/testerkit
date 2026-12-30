@@ -91,6 +91,17 @@ changes how the wire is found, not the line that measures. An exception to Y49, 
 test code for later: it breaks tests, so it comes before 0.8.0. The five forms, for teaching:
 [ways to reach an instrument](../teaching/ways-to-reach-an-instrument.md).
 
+**Y400 – `connections` takes what its step lists.** A test that takes `connections` reserves and
+connects, before it starts, only the instruments of what its step lists (`characteristics:` or
+`connections:`, from the step, a marker, a class or a profile), as a test that takes `context` does.
+With nothing listed, or a listed name that can't be read before the test, it takes all of the site's
+connections: never less than the step may need. A lookup of an unlisted connection takes its instrument
+at first use and doesn't wait; the error says to list it. `pins`, `routes` and `fixture_manager` still
+take all. *Amends* the rule of #101 that `connections` always takes all of the site's connections.
+*Why:* tests use `connections` (Y394), and taking all would reserve and connect unused instruments
+(Y393). *Considered:* keep taking everything; docs with `context.connections`. *Owner:* yes,
+2026-12-30.
+
 **Y295 – A reading names its connection with `connection=`,** in `verify` and `measure`:
 `verify("v_out", reading, connection=vout)`. It is then saved with the pin, instrument and channel, as in a
 loop. It is optional; without it, a reading outside a loop is saved without a pin. In a loop, the loop's

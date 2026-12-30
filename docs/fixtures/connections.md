@@ -48,7 +48,7 @@ With one connection per function, a loop picks the right one. A lookup with `pin
 A test gets a connection in three ways:
 
 - **A loop** over `connections` visits the connections of the test's step. `connections` is an argument from TesterKit.
-- **By name,** `connections["vout_measure"]`, for any connection of the fixture, also one the step doesn't list.
+- **By name,** `connections["vout_measure"]`, for any connection of the fixture, also one the step doesn't list. [Reservation](../stations/reservation.md) says when its instrument is taken.
 - **By pin,** `pins["TP_VOUT"]`, for the one connection at that pin.
 
 All three give the same kind of object. It has the fields of the fixture file, such as `instrument_channel` and `uut_pin`, and `instrument`, your driver for the instrument on that wire:

@@ -152,7 +152,7 @@ def test_output_voltage(connections, verify):
     verify("rail_3v3", reading, limit=LIMIT, connection=vout)
 ```
 
-A name works without listing it in the step. A name the fixture doesn't have is an error that lists the ones it has.
+A name works without listing it in the step. A name the fixture doesn't have is an error that lists the ones it has. In a step that lists characteristics or connections, the instrument of an unlisted name is [reserved](../stations/reservation.md) when the test first uses it, and the test doesn't wait for it.
 
 ## Empty loop
 
