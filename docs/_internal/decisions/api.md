@@ -97,3 +97,7 @@ Five options also change from milliseconds to seconds: `--live-linger-ms`, `--li
 `-seconds` and take decimals. The environment variables follow. An old option or variable is an error that
 names the new one and says that it takes seconds. *Why:* one word everywhere (Y357); a short form can be added
 later without breaking anything.
+
+**Y371 – `testerkit new-test` becomes `testerkit test new` (2026-12-29),** the thing and then what to do with it,
+as in `testerkit instrument new`. `testerkit test` alone says that tests are run with `pytest` and how to create
+one. The old command is an error that gives the new one. *Why:* it was the only command the other way round.
