@@ -492,7 +492,14 @@ class ParquetBackend:
         run_file = self.find_run_file(run_id)
         if run_file is None:
             return []
-        columns = ["step_index", "step_path", "step_retry", "vector_outer_index", "instruments"]
+        columns = [
+            "step_index",
+            "step_path",
+            "step_target",
+            "step_retry",
+            "vector_outer_index",
+            "instruments",
+        ]
         steps = [("record_type", "=", "step")]
         return pq.read_table(run_file, columns=columns, filters=steps).to_pylist()
 

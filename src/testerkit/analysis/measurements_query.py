@@ -50,6 +50,7 @@ from testerkit.data._sql_helpers import (
 )
 from testerkit.data.backends._row_helpers import _coerce_io_map_value, is_json_kind
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.measurement_projection import identity_target_expr
 from testerkit.data.models import ensure_utc
 from testerkit.data.read_models import (
     InputSetCell,
@@ -108,6 +109,7 @@ _VECTOR_KEY = (
     "{a}.run_id = m.run_id"
     " AND {a}.step_index = m.step_index"
     " AND {a}.step_path IS NOT DISTINCT FROM m.step_path"
+    " AND {a}.step_target IS NOT DISTINCT FROM m.step_target"
     " AND {a}.step_retry IS NOT DISTINCT FROM m.step_retry"
     " AND {a}.vector_index IS NOT DISTINCT FROM m.vector_index"
     " AND {a}.vector_outer_index IS NOT DISTINCT FROM m.vector_outer_index"
@@ -706,7 +708,7 @@ step_agg AS (
     FROM steps AS s
     JOIN runs_filtered AS rf USING (run_id)
     WHERE s.step_path IS NOT NULL AND s.outcome IS NOT NULL
-    GROUP BY rf.part, rf.station, rf.phase, rf.period_day, s.step_path
+    GROUP BY rf.part, rf.station, rf.phase, rf.period_day, s.step_path, {step_target}
 ),
 step_rty AS (
     -- RTY = product of step yields over distinct steps. LN has no value at zero, so a step
@@ -851,7 +853,7 @@ step_agg AS (
     FROM steps AS s
     JOIN runs_filtered AS rf USING (run_id)
     WHERE s.step_path IS NOT NULL AND s.outcome IS NOT NULL
-    GROUP BY s.step_path
+    GROUP BY s.step_path, {step_target}
 ),
 step_rty AS (
     SELECT
@@ -924,6 +926,7 @@ SELECT
     COALESCE(uut_part_number, 'unknown') AS part,
     COALESCE(station_hostname, 'unknown') AS station,
     step_name,
+    {step_target} AS step_target,
     measurement_name,
     COUNT(*) AS total_count,
     COUNT(*) FILTER (WHERE measurement_outcome = 'failed') AS fail_count,
@@ -932,7 +935,7 @@ SELECT
 FROM measurements
 WHERE true
     {and_clauses}
-GROUP BY part, station, step_name, measurement_name
+GROUP BY part, station, step_name, {step_target}, measurement_name
 HAVING COUNT(*) FILTER (WHERE measurement_outcome = 'failed') > 0
 ORDER BY fail_count DESC
 LIMIT {top_n}
@@ -1258,6 +1261,7 @@ class MeasurementsQuery:
             _YIELD_SQL.format(
                 period_expr=_period_col(period),
                 where=where,
+                step_target=identity_target_expr("s.", "rf."),
             ),
             since,
             until,
@@ -1296,7 +1300,13 @@ class MeasurementsQuery:
             profile=profile,
         )
         sql = _filter_runs_scan(
-            _YIELD_OVERALL_SQL.format(where=where, day_expr=_period_col("day")), since, until
+            _YIELD_OVERALL_SQL.format(
+                where=where,
+                day_expr=_period_col("day"),
+                step_target=identity_target_expr("s.", "rf."),
+            ),
+            since,
+            until,
         )
         rows = self._query_dicts(sql)
         if not rows:
@@ -1320,6 +1330,7 @@ class MeasurementsQuery:
         Returns one row per (part, station, step, measurement).
         """
         sql = _PARETO_SQL.format(
+            step_target=identity_target_expr(),
             and_clauses=_build_and_clauses(
                 part=part,
                 station=station,

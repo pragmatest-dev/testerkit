@@ -6,6 +6,7 @@ import json
 
 import click
 
+from testerkit.analysis.measurement_facets import pareto_buckets
 from testerkit.cli._common import _get_data_dir
 from testerkit.cli._time import resolve_since_until, resolve_until, utc_or_variable
 from testerkit.cli.root import main
@@ -281,7 +282,7 @@ def metrics_pareto(
             )
         finally:
             store.close()
-        rows = [r.to_bucket_dict() for r in raw]
+        rows = pareto_buckets(raw)
         header = "Measurement (step: name)"
 
     if not rows:

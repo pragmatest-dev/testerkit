@@ -796,7 +796,7 @@ class Context:
         :meth:`_emit_observation` so in-body vectors land on the same timeline.
 
         ``vector_retry`` is sourced here as the 0-based occurrence ordinal of
-        this ``(step_path, vector_index)`` across the whole run, via the
+        this step's ``vector_index`` across the whole run, via the
         session-scoped :meth:`RunScope.next_vector_occurrence` counter. Because
         the counter survives pytest reruns, it counts in-body ``testerkit_retry``
         re-executions AND outer item reruns alike. The ordinal is written back
@@ -820,7 +820,10 @@ class Context:
         # The outer (class-level) vector this step's method runs inside.
         enc = run_scope._step_enclosing[-1] if run_scope._step_enclosing else None
         vector_outer_index: int | None = enc.index if enc is not None else None
-        occurrence = run_scope.next_vector_occurrence(step_path, vector_outer_index, vector_index)
+        step_target = getattr(step, "step_target", None) if step else None
+        occurrence = run_scope.next_vector_occurrence(
+            step_path, step_target, vector_outer_index, vector_index
+        )
         if vector is not None:
             vector.retry = occurrence
         # Inputs from the LIVE context (flattened chain) — the same view the test

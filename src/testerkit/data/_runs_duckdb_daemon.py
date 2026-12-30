@@ -559,6 +559,8 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
         CREATE TABLE IF NOT EXISTS steps_materialized (
             run_id VARCHAR NOT NULL,
             step_path VARCHAR NOT NULL,
+            step_target VARCHAR,
+            step_target_key VARCHAR NOT NULL DEFAULT '',
             step_retry BIGINT NOT NULL DEFAULT 0,
             vector_outer_index BIGINT,
             vector_outer_index_key BIGINT NOT NULL DEFAULT -1,
@@ -594,6 +596,8 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
         CREATE TABLE IF NOT EXISTS vectors_materialized (
             run_id VARCHAR NOT NULL,
             step_path VARCHAR NOT NULL,
+            step_target VARCHAR,
+            step_target_key VARCHAR NOT NULL DEFAULT '',
             step_retry BIGINT NOT NULL DEFAULT 0,
             vector_outer_index BIGINT,
             vector_outer_index_key BIGINT NOT NULL DEFAULT -1,
@@ -731,6 +735,7 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
             run_id                VARCHAR,
             step_index            INTEGER,
             step_path             VARCHAR,
+            step_target           VARCHAR,
             step_retry            BIGINT,
             vector_index          BIGINT,
             vector_outer_index    BIGINT,
@@ -933,6 +938,7 @@ _STEPS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
 _VECTORS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("run_id", "VARCHAR"),
     ("step_path", "VARCHAR"),
+    ("step_target", "VARCHAR"),
     ("step_retry", "BIGINT"),
     ("vector_outer_index", "BIGINT"),
     ("vector_index", "BIGINT"),
@@ -951,6 +957,7 @@ _MEASUREMENTS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("run_id", "VARCHAR"),
     ("step_index", "INTEGER"),
     ("step_path", "VARCHAR"),
+    ("step_target", "VARCHAR"),
     ("step_retry", "BIGINT"),
     ("vector_index", "BIGINT"),
     ("vector_outer_index", "BIGINT"),
@@ -1527,7 +1534,8 @@ def _measurement_unnest_insert(src: str, *, file_path_expr: str) -> str:
         INSERT INTO measurements_materialized BY NAME
         SELECT
             {file_path_expr} AS file_path,
-            v.run_id, v.step_index, v.step_path, COALESCE(v.step_retry, 0) AS step_retry,
+            v.run_id, v.step_index, v.step_path, v.step_target,
+            COALESCE(v.step_retry, 0) AS step_retry,
             {proj_vi} AS vector_index,
             v.vector_outer_index AS vector_outer_index,
             CASE WHEN v.record_type = 'vector' THEN COALESCE(v.vector_retry, 0) END AS vector_retry,
@@ -1827,17 +1835,22 @@ def _bulk_insert_steps(
             SELECT
                 run_id,
                 step_path,
+                COALESCE(step_target, '') AS step_target_key,
                 COALESCE(step_retry, 0) AS step_retry,
                 COALESCE(vector_outer_index, -1) AS vector_outer_index_key,
                 CAST(COALESCE(SUM(len(measurements)), 0) AS INTEGER) AS vector_measurement_count
             FROM {source}
             WHERE run_id IS NOT NULL AND record_type = 'vector'
-            GROUP BY run_id, step_path, COALESCE(step_retry, 0), COALESCE(vector_outer_index, -1)
+            GROUP BY
+                run_id, step_path, COALESCE(step_target, ''), COALESCE(step_retry, 0),
+                COALESCE(vector_outer_index, -1)
         ),
         grain AS (
             SELECT
                 run_id,
                 step_path,
+                step_target,
+                COALESCE(step_target, '') AS step_target_key,
                 COALESCE(step_retry, 0) AS step_retry,
                 vector_outer_index,
                 COALESCE(vector_outer_index, -1) AS vector_outer_index_key,
@@ -1851,16 +1864,15 @@ def _bulk_insert_steps(
                 ANY_VALUE(step_markers) AS markers,
                 ANY_VALUE(step_type) AS step_type,
                 ANY_VALUE(step_section) AS step_section,
-                ANY_VALUE(step_target) AS step_target,
                 ANY_VALUE(step_message) AS message
             FROM {source}
             WHERE run_id IS NOT NULL AND record_type = 'step'
             GROUP BY
-                filename, run_id, step_path, COALESCE(step_retry, 0),
+                filename, run_id, step_path, step_target, COALESCE(step_retry, 0),
                 vector_outer_index, step_index, step_name
         )
         SELECT
-            g.run_id, g.step_path, g.step_retry, g.vector_outer_index,
+            g.run_id, g.step_path, g.step_target_key, g.step_retry, g.vector_outer_index,
             g.vector_outer_index_key, g.step_index, g.file_path, g.step_name,
             {_done_when_ended_sql("g.outcome", "g.ended_at")} AS outcome,
             g.started_at, g.ended_at,
@@ -1871,9 +1883,10 @@ def _bulk_insert_steps(
         FROM grain g
         LEFT JOIN vector_counts vc
             ON vc.run_id = g.run_id AND vc.step_path = g.step_path
+            AND vc.step_target_key = g.step_target_key
             AND vc.step_retry = g.step_retry
             AND vc.vector_outer_index_key = g.vector_outer_index_key
-        ON CONFLICT (run_id, step_path, step_retry, vector_outer_index_key)
+        ON CONFLICT (run_id, step_path, step_target_key, step_retry, vector_outer_index_key)
         DO UPDATE SET
             step_index = excluded.step_index,
             file_path = excluded.file_path,
@@ -1895,6 +1908,8 @@ def _bulk_insert_steps(
             SELECT
                 run_id,
                 step_path,
+                step_target,
+                COALESCE(step_target, '') AS step_target_key,
                 COALESCE(step_retry, 0) AS step_retry,
                 vector_outer_index,
                 COALESCE(vector_outer_index, -1) AS vector_outer_index_key,
@@ -1909,13 +1924,13 @@ def _bulk_insert_steps(
             FROM {source}
             WHERE run_id IS NOT NULL AND record_type = 'vector'
             GROUP BY
-                filename, run_id, step_path, COALESCE(step_retry, 0),
+                filename, run_id, step_path, step_target, COALESCE(step_retry, 0),
                 vector_outer_index, vector_index, COALESCE(vector_retry, 0)
         )
         SELECT * REPLACE ({_done_when_ended_sql("outcome", "ended_at")} AS outcome),
             {_DURATION_S_EXPR}
         FROM grain
-        ON CONFLICT (run_id, step_path, step_retry, vector_outer_index_key,
+        ON CONFLICT (run_id, step_path, step_target_key, step_retry, vector_outer_index_key,
                      vector_index, vector_retry)
         DO UPDATE SET
             file_path = excluded.file_path,
@@ -2905,7 +2920,7 @@ def _index_unified_parquet(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
 
     Runs through every persistent index in one pass:
       * ``runs_materialized`` — one row per ``run_id``, aggregated.
-      * ``steps_materialized`` — one row per ``(run_id, step_path,
+      * ``steps_materialized`` — one row per ``(run_id, step_path, step_target,
         vector_index)``, aggregated; sweep variants get distinct rows.
       * ``measurement_stats_materialized`` — per-(file, step, name) rollup
         over the ``measurements_materialized`` fact rows (all-measurement by
@@ -3369,6 +3384,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             r.git_commit, r.git_branch, r.git_remote,
             r.python_version, r.testerkit_version, r.env_fingerprint,
             st.step_name, m.step_index, m.step_path, m.step_retry, st.step_section,
+            m.step_target,
             CAST(st.outcome AS VARCHAR) AS step_outcome,
             st.started_at AS step_started_at, st.ended_at AS step_ended_at,
             m.vector_index, m.vector_outer_index, m.vector_retry,
@@ -3383,10 +3399,12 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
         LEFT JOIN runs_materialized r ON r.run_id = m.run_id
         LEFT JOIN steps_materialized st
             ON st.run_id = m.run_id AND st.step_path = m.step_path
+            AND st.step_target_key = COALESCE(m.step_target, '')
             AND st.step_retry = m.step_retry
             AND st.vector_outer_index_key = COALESCE(m.vector_outer_index, -1)
         LEFT JOIN vectors_materialized ve
             ON ve.run_id = m.run_id AND ve.step_path = m.step_path
+            AND ve.step_target_key = COALESCE(m.step_target, '')
             AND ve.step_retry = m.step_retry
             AND ve.vector_outer_index_key = COALESCE(m.vector_outer_index, -1)
             AND ve.vector_index = m.vector_index AND ve.vector_retry = m.vector_retry
@@ -3406,7 +3424,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             operator_id, operator_name,
             git_commit, git_branch, git_remote,
             python_version, testerkit_version, env_fingerprint,
-            step_name, step_index, step_path, step_retry, step_section,
+            step_name, step_index, step_path, step_retry, step_section, step_target,
             step_outcome, step_started_at, step_ended_at,
             vector_index, vector_outer_index, vector_retry, vector_outcome,
             CAST(NULL AS BIGINT) AS ordinal,
@@ -3451,7 +3469,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             r.project_name, r.operator_id, r.operator_name,
             r.git_commit, r.git_branch, r.git_remote,
             r.python_version, r.testerkit_version, r.env_fingerprint,
-            m.step_index, m.step_path, m.step_retry,
+            m.step_index, m.step_path, m.step_target, m.step_retry,
             m.vector_index, m.vector_outer_index, m.vector_retry,
             m.measurement_name, m.measurement_value, m.measurement_outcome,
             m.measurement_unit, m.measured_at,
@@ -3476,7 +3494,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             operator_id, operator_name,
             git_commit, git_branch, git_remote,
             python_version, testerkit_version, env_fingerprint,
-            step_index, step_path, step_retry,
+            step_index, step_path, step_target, step_retry,
             vector_index, vector_outer_index, vector_retry,
             measurement_name, measurement_value, measurement_outcome,
             measurement_unit, measured_at,
@@ -3577,13 +3595,14 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             s.step_name, vm.outcome, vm.message, vm.started_at, vm.ended_at,
             vm.duration_seconds, vm.measurement_count, CAST(NULL AS VARCHAR) AS markers,
             CAST(NULL AS VARCHAR) AS step_type, s.step_section,
-            CAST(NULL AS VARCHAR) AS step_target,
+            vm.step_target,
             r.uut_serial_number, r.station_definition,
             {_EMPTY_MAP} AS inputs_map, {_EMPTY_MAP} AS outputs_map
         FROM vectors_materialized vm
         LEFT JOIN runs_materialized r ON r.run_id = vm.run_id
         LEFT JOIN steps_materialized s
             ON s.run_id = vm.run_id AND s.step_path = vm.step_path
+            AND s.step_target_key = vm.step_target_key
             AND s.step_retry = vm.step_retry
             AND s.vector_outer_index_key = vm.vector_outer_index_key
         UNION ALL BY NAME

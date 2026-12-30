@@ -2551,6 +2551,7 @@ def input_set_cells_tool(
     until: str | None = None,
     characteristic: str | None = None,
     uut_pin: str | None = None,
+    step_target: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
     test_phase: list[str] | None = None,
@@ -2570,6 +2571,8 @@ def input_set_cells_tool(
 
     Args:
         step_path: Step path of the measurement.
+        step_target: Only the test of this file and function, as a row's ``step_target``
+            names it (default: every test of the step).
         measurement_name: Measurement name.
         since: First station day of the window (``YYYY-MM-DD``).
         until: Last station day of the window (default: no upper bound).
@@ -2595,6 +2598,7 @@ def input_set_cells_tool(
         request = InputSetCellsRequest.model_validate(
             {
                 "step_path": step_path,
+                "step_target": step_target,
                 "measurement_name": measurement_name,
                 "characteristic": characteristic,
                 "uut_pin": uut_pin,
@@ -2622,6 +2626,7 @@ def input_set_days_tool(
     until: str | None = None,
     characteristic: str | None = None,
     uut_pin: str | None = None,
+    step_target: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
     test_phase: list[str] | None = None,
@@ -2642,6 +2647,8 @@ def input_set_days_tool(
 
     Args:
         step_path: Step path of the measurement.
+        step_target: Only the test of this file and function, as a row's ``step_target``
+            names it (default: every test of the step).
         measurement_name: Measurement name.
         since: First station day of the window (``YYYY-MM-DD``).
         until: Last station day of the window (default: no upper bound).
@@ -2668,6 +2675,7 @@ def input_set_days_tool(
         request = InputSetCellsRequest.model_validate(
             {
                 "step_path": step_path,
+                "step_target": step_target,
                 "measurement_name": measurement_name,
                 "characteristic": characteristic,
                 "uut_pin": uut_pin,
@@ -2696,6 +2704,7 @@ def input_sets_tool(
     measurement_name: str,
     characteristic: str | None = None,
     uut_pin: str | None = None,
+    step_target: str | None = None,
     project: str | None = None,
     *,
     data_dir: Path | None = None,
@@ -2706,6 +2715,8 @@ def input_sets_tool(
 
     Args:
         step_path: Step path of the measurement.
+        step_target: Only the test of this file and function, as a row's ``step_target``
+            names it (default: every test of the step).
         measurement_name: Measurement name.
         characteristic: Characteristic of the measurement (default: none).
         uut_pin: UUT pin of the measurement (default: none).
@@ -2718,6 +2729,7 @@ def input_sets_tool(
         identity = MeasurementIdentity.model_validate(
             {
                 "step_path": step_path,
+                "step_target": step_target,
                 "measurement_name": measurement_name,
                 "characteristic": characteristic,
                 "uut_pin": uut_pin,
@@ -2812,6 +2824,7 @@ def input_set_values_tool(
     day: str | None = None,
     characteristic: str | None = None,
     uut_pin: str | None = None,
+    step_target: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
     test_phase: list[str] | None = None,
@@ -2837,6 +2850,8 @@ def input_set_values_tool(
 
     Args:
         step_path: Step path of the measurement.
+        step_target: Only the test of this file and function, as a row's ``step_target``
+            names it (default: every test of the step).
         measurement_name: Measurement name.
         since: First station day of the window (``YYYY-MM-DD``).
         input_set_code: The input set's code, from ``testerkit_input_set_cells``.
@@ -2880,6 +2895,7 @@ def input_set_values_tool(
                 **(limit_set if any(v is not None for v in limit_set.values()) else {}),
                 "outcome": outcome,
                 "step_path": step_path,
+                "step_target": step_target,
                 "measurement_name": measurement_name,
                 "characteristic": characteristic,
                 "uut_pin": uut_pin,

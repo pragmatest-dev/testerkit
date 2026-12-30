@@ -18,6 +18,10 @@ These fields of the record identify a step. The values belong to `rail_holds_acr
 
 The same test can be used in several steps. They share a `step_target`, and the `step_path` tells them apart.
 
+Without a sequence, two files can each hold a test with one name, such as `test_voltage`. They are two steps: each has its own outcome, vectors, attempts and measurements. They have the same `step_name` and `step_path`, and `step_target` names the file. A list that shows both adds the file, as in `test_voltage (tests/test_a.py)`. So do the failures by step, the history of a reading and the rolled yield: each file's test counts by itself. A test moved to another file starts a new history. A step of a sequence is known by its own name, whatever test it runs.
+
+In your own queries and tables, group by `step_target` as well as `step_path` to keep such tests apart.
+
 In a run without a sequence, `step_name` is the name of the test function and `step_section` is empty. A test in a class has the class in its path, such as `TestIdle/test_idle_current`. A class that ran has a record of its own. A class inside a class has both in the path, such as `TestRail/TestIdle/test_idle_current`, and its outcome counts in the outcome of the class around it.
 
 The record also has the start and end time, the [outcome](../runs/outcomes.md), which is the verdict on the step, and [what the step measured and recorded](data-model.md). You can read the records [from Python](../analysis/query-from-python.md).

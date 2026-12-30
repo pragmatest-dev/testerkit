@@ -30,6 +30,7 @@ from testerkit.ui.components.artifact_grid import (
     files_by_step,
     render_artifact_grid,
     step_labels,
+    step_names,
 )
 from testerkit.ui.editor.marks import reading_places
 from testerkit.ui.pages.channels.list import build_channels_table, channel_row
@@ -689,6 +690,7 @@ def _collapse_unrun(steps: list, expanded: frozenset[str]) -> list[Any]:
             and steps[j].vector_index is not None
             and _did_not_run(steps[j])
             and steps[j].step_path == s.step_path
+            and steps[j].step_target == s.step_target
             and steps[j].outcome == s.outcome  # skipped ones show apart from never-ran ones
         ):
             j += 1
@@ -696,7 +698,7 @@ def _collapse_unrun(steps: list, expanded: frozenset[str]) -> list[Any]:
         if len(points) == 1:
             out.append(s)
         else:
-            key = f"{s.step_path}#{s.vector_index}"
+            key = f"{s.step_path}#{s.vector_index}#{s.step_target or ''}"
             out.append((key, points))
             if key in expanded:
                 out.extend(points)
@@ -711,6 +713,11 @@ def _build_step_rows(
     show: str = "all",
     expanded: frozenset[str] = frozenset(),
 ) -> list[dict]:
+    names = step_names(steps)
+
+    def name_of(s: Any) -> str:
+        return names[s.step_path or s.step_name or "", s.step_target]
+
     if show == "ran":
         steps = [s for s in steps if not _did_not_run(s)]
     elif show == "not_run":
@@ -720,7 +727,7 @@ def _build_step_rows(
         if isinstance(s, tuple):
             key, points = s
             first = points[0]
-            display = first.step_path or first.step_name or ""
+            display = name_of(first)
             rows.append(
                 {
                     "row_key": f"group:{key}",
@@ -744,16 +751,14 @@ def _build_step_rows(
                 }
             )
             continue
-        rows.append(_step_row(s, ordinal, parent_ended_at))
+        rows.append(_step_row(s, name_of(s), ordinal, parent_ended_at))
     return rows
 
 
-def _step_row(s: Any, ordinal: int, parent_ended_at: Any) -> dict:
-    """One steps-table row for a step or vector record."""
-    # Display step identity: prefer step_path (sequence-qualified, e.g.
-    # ``TestPowerSequence/test_efficiency``); fall back to step_name for
-    # rows where the path isn't populated.
-    display = s.step_path or s.step_name or ""
+def _step_row(s: Any, display: str, ordinal: int, parent_ended_at: Any) -> dict:
+    """One steps-table row for a step or vector record. ``display`` is its step_path
+    (sequence-qualified, e.g. ``TestPowerSequence/test_efficiency``; the step_name where there
+    is no path), with the file where two files share it."""
     if s.step_index is None:
         # Surfaced as a warning so broken data is visible — historically
         # this fallback masked an indexing bug silently.
@@ -804,11 +809,12 @@ class _Saved(NamedTuple):
     files: SavedGroups
     captures: SavedGroups
     labels: dict[SavedBy, str]
+    names: dict[tuple[str, str | None], str] = {}
 
 
 def _saved(steps: list, vectors: list) -> _Saved:
     rows = [*steps, *vectors]
-    return _Saved(files_by_step(rows), captures_by_step(rows), step_labels(rows))
+    return _Saved(files_by_step(rows), captures_by_step(rows), step_labels(rows), step_names(rows))
 
 
 class _RunData(NamedTuple):
@@ -974,6 +980,7 @@ def _build_meas_rows(measurements: list, saved: _Saved) -> list[dict]:
     def beside(m: dict) -> dict:
         label = saved.labels.get(SavedBy.of(m), "")
         step = m.get("step_path") or m.get("step_name") or ""
+        step = saved.names.get((step, m.get("step_target")), step)
         value = m.get("measurement_value")
         return {
             "saved_by": label,

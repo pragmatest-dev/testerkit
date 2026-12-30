@@ -338,7 +338,8 @@ def test_history_reads_an_observed_number_from_the_outputs_table() -> None:
     reading = ConditionedReading.model_construct(row=row, recorded={})
     with duckdb.connect() as db:
         db.execute(
-            "CREATE TABLE outputs AS SELECT 'r' AS run_id, 't' AS step_path, 0 AS step_retry, "
+            "CREATE TABLE outputs AS SELECT 'r' AS run_id, 't' AS step_path, "
+            "NULL::VARCHAR AS step_target, 0 AS step_retry, "
             "0 AS vector_index, NULL::INTEGER AS vector_outer_index, row.vector_retry AS "
             "vector_retry, 'read' AS name, 'int' AS value_type, NULL::BIGINT AS value_int, "
             "NULL::DOUBLE AS value_float, NULL::BOOLEAN AS value_bool, ? AS value_str "

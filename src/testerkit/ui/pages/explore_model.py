@@ -624,6 +624,7 @@ class ExploreState:
     """The whole view; every field is mirrored into the URL."""
 
     step_path: str = ""
+    step_target: str = ""  # tells tests of one name in different files apart
     measurement_name: str = ""
     characteristic: str | None = None
     uut_pin: str | None = None
@@ -644,6 +645,7 @@ class ExploreState:
 
 _SCALARS = {
     "step": "step_path",
+    "target": "step_target",
     "measurement": "measurement_name",
     "characteristic": "characteristic",
     "pin": "uut_pin",

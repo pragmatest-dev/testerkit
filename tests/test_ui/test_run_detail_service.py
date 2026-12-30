@@ -55,6 +55,7 @@ def _step(
     return SimpleNamespace(
         run_id="r",
         step_path=name,
+        step_target=None,
         vector_outer_index=None,
         step_retry=retry,
         outcome=outcome,

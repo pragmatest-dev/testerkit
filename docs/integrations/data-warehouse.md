@@ -67,6 +67,7 @@ for file in sorted(runs_dir.rglob(f"{day}/*.parquet")):
             measurements.append({
                 "run_id": row["run_id"],
                 "step_path": row["step_path"],
+                "step_target": row.get("step_target"),  # an older file can lack it
                 "step_retry": row["step_retry"],
                 "vector_index": row["vector_index"],
                 "vector_retry": row["vector_retry"],

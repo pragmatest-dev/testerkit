@@ -36,6 +36,7 @@ from testerkit.data.read_models import (
     StepRow,
     VectorRow,
 )
+from testerkit.data.step_names import target_file
 
 LIVE_WIRE_VERSION = 3
 
@@ -117,16 +118,17 @@ RUN_CONTEXT: dict[str, str] = {
 # Step-level columns repeated on vector / measurement / IO rows -> the step doc's
 # ``step`` map column (docs/41 §2.3). The attempt key columns come from the chunk key.
 STEP_CONTEXT: dict[str, dict[str, str]] = {
-    "vectors": {"step_index": "step_index", "step_name": "step_name"},
+    "vectors": {"step_index": "step_index", "step_name": "step_name", "step_target": "step_target"},
     "measurements": {
+        "step_target": "step_target",
         "step_index": "step_index",
         "step_name": "step_name",
         "step_outcome": "outcome",
         "step_started_at": "started_at",
         "step_ended_at": "ended_at",
     },
-    "inputs": {"step_index": "step_index"},
-    "outputs": {"step_index": "step_index"},
+    "inputs": {"step_index": "step_index", "step_target": "step_target"},
+    "outputs": {"step_index": "step_index", "step_target": "step_target"},
 }
 
 RowKind = Literal["vectors", "measurements", "inputs", "outputs"]
@@ -172,13 +174,15 @@ def _kept_columns(kind: str) -> set[str]:
 
 class LiveKey(BaseModel):
     """A step attempt: the ``StepRow`` grain (``step_path, step_retry,
-    vector_outer_index``), which matches ``run_object._step_sort_key``."""
+    vector_outer_index``), which matches ``run_object._step_sort_key``. ``step_target`` is set
+    only where tests of several files have the same ``step_path``, which it then tells apart."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     step_path: str
     step_retry: int
     vector_outer_index: int | None = None
+    step_target: str | None = None
 
 
 def row_id_for(kind: Literal["step", "chunk"], key: LiveKey, bucket: str | None = None) -> str:
@@ -189,6 +193,8 @@ def row_id_for(kind: Literal["step", "chunk"], key: LiveKey, bucket: str | None 
     parts = [kind, key.step_path, str(key.step_retry), voi]
     if kind == "chunk":
         parts.append(bucket or "")
+    if key.step_target:
+        parts.append(key.step_target)
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:24]
 
 
@@ -425,8 +431,20 @@ def bucket_for(
     return f"s{(ordinal or 0) // STEP_BUCKET_WIDTH}"
 
 
-def _key_of(row: StepRow | VectorRow | MeasurementRow | InputRow | OutputRow) -> LiveKey:
+def shared_step_paths(steps: Iterable[StepRow]) -> set[str]:
+    """The step paths under which ``steps`` hold tests of several files."""
+    files: dict[str, set[str]] = {}
+    for step in steps:
+        if step.step_target:  # a row that names no target is no other test
+            files.setdefault(step.step_path or "", set()).add(target_file(step.step_target))
+    return {path for path, found in files.items() if len(found) > 1}
+
+
+def _key_of(
+    row: StepRow | VectorRow | MeasurementRow | InputRow | OutputRow, shared_paths: set[str]
+) -> LiveKey:
     return LiveKey(
+        step_target=row.step_target if (row.step_path or "") in shared_paths else None,
         step_path=row.step_path or "",
         step_retry=row.step_retry or 0,
         vector_outer_index=row.vector_outer_index,
@@ -476,12 +494,15 @@ def doc_replaces(existing: LiveDoc | None, new: LiveDoc) -> bool:
     )
 
 
-def step_doc(step: StepRow, step_fields: set[str] | None = None) -> LiveDoc:
+def step_doc(
+    step: StepRow, step_fields: set[str] | None = None, shared_paths: set[str] | None = None
+) -> LiveDoc:
     """The step doc of one step row: its step-scope columns, run context stripped. The one
-    builder behind :func:`to_live_docs` and the live projection's never-ran docs."""
+    builder behind :func:`to_live_docs` and the live projection's never-ran docs.
+    ``shared_paths``: see :func:`shared_step_paths`."""
     fields = _step_fields() if step_fields is None else step_fields
     dumped = step.model_dump(mode="json")
-    key = _key_of(step)
+    key = _key_of(step, shared_paths or set())
     return LiveDoc(
         row_id=row_id_for("step", key),
         kind="step",
@@ -491,13 +512,19 @@ def step_doc(step: StepRow, step_fields: set[str] | None = None) -> LiveDoc:
 
 
 def to_live_docs(
-    detail: RunDetail, *, vector_bucket_width: int = DEFAULT_VECTOR_BUCKET_WIDTH
+    detail: RunDetail,
+    *,
+    vector_bucket_width: int = DEFAULT_VECTOR_BUCKET_WIDTH,
+    shared_paths: set[str] | None = None,
 ) -> LiveDocSet:
     """Split ``detail`` into live docs: one step doc per step attempt, chunk docs of
     ``vector_bucket_width`` sweep points per ``(attempt, bucket)`` (docs/41 §2.2), context stripped
     (§2.3), size-guarded (§2.4): a chunk over the soft budget splits per vector, and a
     doc over the hard budget is omitted (``truncated``). Of several step rows with one
-    ``row_id``, an executed one wins over a never-ran one (:func:`doc_replaces`)."""
+    ``row_id``, an executed one wins over a never-ran one (:func:`doc_replaces`).
+    ``shared_paths``: given when ``detail`` is a part of the run; else read from its steps."""
+    if shared_paths is None:
+        shared_paths = shared_step_paths(detail.steps)
     run_id = detail.run.run_id
     detail = sort_detail(detail)
     step_fields = _step_fields()
@@ -512,7 +539,7 @@ def to_live_docs(
             docs[doc.row_id] = doc
 
     for step in detail.steps:
-        doc = step_doc(step, step_fields)
+        doc = step_doc(step, step_fields, shared_paths)
         admit(doc, estimate_doc_size(run_id, doc))
 
     groups: dict[tuple[LiveKey, str], dict[str, list[BaseModel]]] = {}
@@ -527,7 +554,8 @@ def to_live_docs(
             bucket = bucket_for(
                 _vector_index_of(row), getattr(row, "ordinal", None), vector_bucket_width
             )
-            groups.setdefault((_key_of(row), bucket), {}).setdefault(kind, []).append(row)  # type: ignore[arg-type]
+            key = _key_of(row, shared_paths)  # type: ignore[arg-type]
+            groups.setdefault((key, bucket), {}).setdefault(kind, []).append(row)
 
     for (key, bucket), rows in groups.items():
         doc, size = _make_chunk(run_id, key, bucket, rows)

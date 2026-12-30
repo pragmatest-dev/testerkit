@@ -164,6 +164,7 @@ No export holds samples of [channels](../data/channels.md), [files](../data/file
 
 Some values differ from the saved run:
 
+- **Tests of one name in two files,** in a run without a sequence: HDF5 and TDMS give each its own step group, named with its file, such as `test_voltage (tests.test_a.py)`. CSV and JSON don't say which file a reading is from.
 - **Step with several vectors, or in a swept class:** JSON, HDF5 and TDMS have it once, with the most severe outcome of its vectors and passes.
 - **Retried step in JSON:** it is there once, with the outcome of its last attempt. Each attempt that took a reading has a vector of its own, with its attempt in `retry`, as in the CSV column.
 - **Vectors in JSON, HDF5 and MDF4:** every vector is kept. In a swept class, the vectors count on through its passes: two passes of two vectors are 0 to 3, and a test without its own sweep has one vector for each pass.

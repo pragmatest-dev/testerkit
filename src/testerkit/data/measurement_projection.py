@@ -159,6 +159,7 @@ MEASUREMENTS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("step_retry", "INTEGER"),
     ("step_name", "STRING"),
     ("step_section", "STRING"),
+    ("step_target", "STRING"),
     ("step_outcome", "STRING"),
     ("step_started_at", "TIMESTAMP"),
     ("step_ended_at", "TIMESTAMP"),
@@ -301,13 +302,15 @@ def steps_projection_select(source_sql: str) -> str:
             SELECT
                 run_id,
                 step_path,
+                step_target,
                 COALESCE(step_retry, 0) AS step_retry,
                 COALESCE(vector_outer_index, -1) AS vector_outer_index_key,
                 CAST(COALESCE(SUM(len(measurements)), 0) AS INTEGER) AS vector_measurement_count
             FROM {source_sql}
             WHERE run_id IS NOT NULL AND record_type = 'vector'
             GROUP BY
-                run_id, step_path, COALESCE(step_retry, 0), COALESCE(vector_outer_index, -1)
+                run_id, step_path, step_target, COALESCE(step_retry, 0),
+                COALESCE(vector_outer_index, -1)
         ),
         grain AS (
             SELECT
@@ -328,11 +331,11 @@ def steps_projection_select(source_sql: str) -> str:
                 ANY_VALUE(step_markers) AS markers,
                 ANY_VALUE(step_type) AS step_type,
                 ANY_VALUE(step_section) AS step_section,
-                ANY_VALUE(step_target) AS step_target
+                step_target
             FROM {source_sql}
             WHERE run_id IS NOT NULL AND record_type = 'step'
             GROUP BY
-                filename, run_id, step_path, COALESCE(step_retry, 0),
+                filename, run_id, step_path, step_target, COALESCE(step_retry, 0),
                 vector_outer_index, step_index, step_name
         )
         SELECT
@@ -351,6 +354,7 @@ def steps_projection_select(source_sql: str) -> str:
         FROM grain g
         LEFT JOIN vector_measurement_counts vc
             ON vc.run_id = g.run_id AND vc.step_path = g.step_path
+            AND vc.step_target IS NOT DISTINCT FROM g.step_target
             AND vc.step_retry = g.step_retry_norm
             AND vc.vector_outer_index_key = COALESCE(g.vector_outer_index, -1)"""
 
@@ -404,6 +408,7 @@ VECTORS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("vector_retry", "INTEGER"),
     ("step_index", "INTEGER"),
     ("step_name", "STRING"),
+    ("step_target", "STRING"),
     ("outcome", "STRING"),
     ("message", "STRING"),
     ("started_at", "TIMESTAMP"),
@@ -447,6 +452,7 @@ def vectors_projection_select(source_sql: str) -> str:
                 COALESCE(vector_retry, 0) AS vector_retry_norm,
                 ANY_VALUE(step_index) AS step_index,
                 ANY_VALUE(step_name) AS step_name,
+                step_target,
                 ANY_VALUE(vector_outcome) AS outcome,
                 ANY_VALUE(vector_message) AS message,
                 ANY_VALUE(vector_started_at) AS vector_started_at,
@@ -455,7 +461,7 @@ def vectors_projection_select(source_sql: str) -> str:
             FROM {source_sql}
             WHERE run_id IS NOT NULL AND record_type = 'vector'
             GROUP BY
-                filename, run_id, step_path, COALESCE(step_retry, 0),
+                filename, run_id, step_path, step_target, COALESCE(step_retry, 0),
                 vector_outer_index, vector_index, COALESCE(vector_retry, 0)
         )
         SELECT
@@ -464,7 +470,7 @@ def vectors_projection_select(source_sql: str) -> str:
             run_outcome,
             step_path, step_retry_norm AS step_retry, vector_outer_index,
             vector_index, vector_retry_norm AS vector_retry,
-            step_index, step_name,
+            step_index, step_name, step_target,
             outcome,
             message,
             vector_started_at AS started_at, vector_ended_at AS ended_at,
@@ -672,6 +678,7 @@ IO_TABLE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("run_id", "VARCHAR"),
     ("step_index", "INTEGER"),
     ("step_path", "VARCHAR"),
+    ("step_target", "VARCHAR"),
     ("step_retry", "BIGINT"),
     ("vector_index", "BIGINT"),
     ("vector_outer_index", "BIGINT"),
@@ -749,6 +756,7 @@ def io_table_select(
     return f"""
         SELECT
             {file_path_expr} AS file_path, ctx.run_id, ctx.step_index, ctx.step_path,
+            ctx.step_target,
             COALESCE(ctx.step_retry, 0) AS step_retry,
             ctx.vector_index, ctx.vector_outer_index,
             CASE WHEN ctx.vector_index IS NOT NULL THEN COALESCE(ctx.vector_retry, 0) END
@@ -757,7 +765,7 @@ def io_table_select(
             {index_expr} AS index,
             {_IO_TABLE_SELECT}
         FROM (
-            SELECT {prefix}run_id, step_index, step_path, step_retry, vector_index,
+            SELECT {prefix}run_id, step_index, step_path, step_target, step_retry, vector_index,
                    vector_outer_index, vector_retry, {col}
             FROM {source_sql}
             WHERE record_type IN ('step', 'vector')
@@ -783,6 +791,16 @@ def outputs_projection_select(source_sql: str) -> str:
     return io_table_select(
         source_sql, col="outputs", file_path_expr="ctx.filename", with_filename=True
     )
+
+
+def identity_target_expr(prefix: str = "", sequence_prefix: str | None = None) -> str:
+    """The ``step_target`` that, with the ``step_path``, identifies a step across runs.
+
+    A test of a run without a sequence is identified by its name and its file, so its
+    ``step_target`` counts; a step of a sequence keeps its name as identity, whatever it runs, so
+    this is NULL there. Every grouping across runs takes this beside ``step_path``."""
+    run = prefix if sequence_prefix is None else sequence_prefix
+    return f"CASE WHEN {run}sequence_id IS NULL THEN {prefix}step_target END"
 
 
 def _occurrence_index_expr(
@@ -853,13 +871,15 @@ def measurements_projection_select(source_sql: str) -> str:
             SELECT
                 run_id,
                 step_path,
+                step_target,
                 COALESCE(step_retry, 0) AS step_retry,
                 COALESCE(vector_outer_index, -1) AS vector_outer_index_key,
                 {WORST_STEP_OUTCOME_EXPR}
             FROM {source_sql}
             WHERE run_id IS NOT NULL AND record_type = 'step'
             GROUP BY
-                run_id, step_path, COALESCE(step_retry, 0), COALESCE(vector_outer_index, -1)
+                run_id, step_path, step_target, COALESCE(step_retry, 0),
+                COALESCE(vector_outer_index, -1)
         )
         SELECT
             v.run_id, v.filename AS file_path,
@@ -869,6 +889,7 @@ def measurements_projection_select(source_sql: str) -> str:
             v.step_index, v.step_path, COALESCE(v.step_retry, 0) AS step_retry,
             v.step_name,
             v.step_section,
+            v.step_target,
             so.outcome AS step_outcome,
             v.step_started_at, v.step_ended_at,
             {proj_vi} AS vector_index,
@@ -892,6 +913,7 @@ def measurements_projection_select(source_sql: str) -> str:
         CROSS JOIN UNNEST(v.measurements) WITH ORDINALITY AS t(m, ord)
         LEFT JOIN step_outcomes so
             ON so.run_id = v.run_id AND so.step_path = v.step_path
+            AND so.step_target IS NOT DISTINCT FROM v.step_target
             AND so.step_retry = COALESCE(v.step_retry, 0)
             AND so.vector_outer_index_key = COALESCE(v.vector_outer_index, -1)
         WHERE v.run_id IS NOT NULL AND v.record_type IN ('step', 'vector')"""

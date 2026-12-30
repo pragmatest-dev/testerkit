@@ -195,6 +195,9 @@ class StepView(BaseModel):
             "list) or `cleanup`; empty without a sequence."
         ),
     )
+    step_target: str | None = Field(
+        default=None, description="What the step runs, such as a test function with its file."
+    )
     step_retry: int = Field(
         default=0, description="Attempt of the step: 0 for the first one, 1 for the first retry."
     )
@@ -426,7 +429,13 @@ def build_run_view(
     # is None) and shouldn't show up as a measurement in the view.
     ordered = sorted(steps, key=lambda s: s.step_index or 0)
     records = {
-        (int(s.step_index or 0), s.step_path, s.step_retry or 0, s.vector_outer_index): i
+        (
+            int(s.step_index or 0),
+            s.step_path,
+            s.step_target,
+            s.step_retry or 0,
+            s.vector_outer_index,
+        ): i
         for i, s in enumerate(ordered)
     }
     at_index = {int(s.step_index or 0): i for i, s in enumerate(ordered)}
@@ -438,6 +447,7 @@ def build_run_view(
         key = (
             step_idx,
             row.get("step_path"),
+            row.get("step_target"),
             row.get("step_retry") or 0,
             row.get("vector_outer_index"),
         )
@@ -450,6 +460,7 @@ def build_run_view(
         (
             int(row.get("step_index") or 0),
             row.get("step_path"),
+            row.get("step_target"),
             row.get("step_retry") or 0,
             row.get("vector_outer_index"),
         ): row
@@ -462,13 +473,20 @@ def build_run_view(
             continue
         step_idx = int(step.step_index or 0)
         step_rows = rows_by_record.get(record, [])
-        key = (step_idx, step.step_path, step.step_retry or 0, step.vector_outer_index)
+        key = (
+            step_idx,
+            step.step_path,
+            step.step_target,
+            step.step_retry or 0,
+            step.vector_outer_index,
+        )
         step_views.append(
             StepView(
                 step_name=step.step_name or "",
                 step_index=step_idx,
                 step_path=step.step_path or "",
                 step_section=step.step_section,
+                step_target=step.step_target,
                 step_retry=step.step_retry or 0,
                 vector_outer_index=step.vector_outer_index,
                 started_at=step.started_at,

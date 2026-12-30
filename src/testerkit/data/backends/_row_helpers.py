@@ -1283,8 +1283,9 @@ def _call_reason(call_reasons: dict[str, str], step_path: str) -> str | None:
 def _append_not_started(
     manifest: list[dict[str, Any]],
     collected_items: list[dict[str, JsonValue]],
-    executed_passes: set[tuple[str, int | None]],
+    executed_passes: set[tuple[tuple[str, str], int | None]],
     not_started_message: str | None = None,
+    shared_paths: set[str] | None = None,
 ) -> None:
     """Append ``planned`` entries for each planned pass of a step that never started.
 
@@ -1298,8 +1299,10 @@ def _append_not_started(
 
     The plan holds one entry per step; its passes are expanded from the entry
     (:func:`planned_passes`). A pass gets a "not-started" entry iff its
-    ``(step_path, vector_outer_index)`` did not appear in the executed events.
+    ``((step_path, step_target), vector_outer_index)`` did not appear in the executed events,
+    the target "" for a path not in ``shared_paths`` (tests of one file only).
     """
+    shared_paths = shared_paths or set()
     # A call a ``stop`` inside ended says why on its own row; the rows of the call that never
     # started carry that reason, not the run's.
     call_reasons = {
@@ -1321,8 +1324,9 @@ def _append_not_started(
         step_section = raw_section if isinstance(raw_section, str) else None
         raw_skip = ci.get("skip_reason")
         skip_reason = raw_skip if isinstance(raw_skip, str) else None
+        node = (step_path, step_target if step_path in shared_paths else "")
         for outer in planned_passes(ci):
-            if (step_path, outer) in executed_passes:
+            if (node, outer) in executed_passes:
                 continue
             manifest.append(
                 {
@@ -1358,24 +1362,27 @@ def _append_not_started(
 
 def planned_vector_placeholders(
     collected_items: list[dict[str, JsonValue]],
-    executed_vectors: set[tuple[str, int | None, int]],
-    step_index_of: dict[tuple[str, int | None], int],
+    executed_vectors: set[tuple[tuple[str, str], int | None, int]],
+    step_index_of: dict[tuple[tuple[str, str], int | None], int],
     not_started_message: str | None,
+    shared_paths: set[str],
 ) -> list[dict[str, Any]]:
     """Vector entries for every planned sweep point that never ran.
 
     Each is expanded from the plan entry's sweep definitions (never stored per point): no
     outcome, the point's values (with its pass's outer values) as ``inputs``, and the
     not-started message. A vector's index runs on across the passes of its step, as a
-    running vector's does. ``executed_vectors`` holds ``(step_path, outer, vector_index)``
-    of every vector that started or ended; ``step_index_of`` maps ``(step_path, outer)`` to
-    the index of the step record the placeholder sits under. A skipped step has none.
+    running vector's does. ``executed_vectors`` holds ``(node, outer, vector_index)``
+    of every vector that started or ended; ``step_index_of`` maps ``(node, outer)`` to
+    the index of the step record the placeholder sits under. A skipped step has none. A
+    ``node`` is ``(step_path, step_target)``, the target "" for a path not in
+    ``shared_paths``.
     """
     out: list[dict[str, Any]] = []
-    # The vector indices that ran, once per (step path, pass) rather than scanned per pass.
-    ran_by_pass: dict[tuple[str, int | None], set[int]] = {}
-    for path, o, vi in executed_vectors:
-        ran_by_pass.setdefault((path, o), set()).add(vi)
+    # The vector indices that ran, once per (step, pass) rather than scanned per pass.
+    ran_by_pass: dict[tuple[tuple[str, str], int | None], set[int]] = {}
+    for ran_node, o, vi in executed_vectors:
+        ran_by_pass.setdefault((ran_node, o), set()).add(vi)
     for ci in collected_items:
         layers = ci.get("sweeps")
         if not isinstance(layers, list) or not layers or ci.get("skip_reason") is not None:
@@ -1398,12 +1405,13 @@ def planned_vector_placeholders(
         outer_rows = _plan_sweep_rows(outer_layers, ci) if outer_layers else [{}]
         if points is None or outer_rows is None:
             continue
+        node = (step_path, step_target if step_path in shared_paths else "")
         for position, outer_row in enumerate(outer_rows):
             outer = position if outer_layers else None
-            index = step_index_of.get((step_path, outer))
+            index = step_index_of.get((node, outer))
             if index is None:
                 continue
-            ran = ran_by_pass.get((step_path, outer), set())
+            ran = ran_by_pass.get((node, outer), set())
             # A step that walks its own vectors numbers them from 0 in every pass; a step
             # whose vectors are items numbers them on across the passes.
             walked = position > 0 and any(vi < len(points) for vi in ran)
