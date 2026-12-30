@@ -35,21 +35,22 @@ Readings and limits are converted to the unit of the latest reading first, so 33
 
 ## Example
 
-These are the ten boards from [Yield](yield.md#example). `v_rail` has 12 readings with the limits 3.2 and 3.4 V. Their average is 3.2949 V and sigma is 0.0400 V.
+These are the ten boards from [Yield](yield.md#example). `v_rail` has 12 readings with the limits 3.2 and 3.4 V. SN004 and SN007 were measured twice, so 10 readings count, each unit's first. Their average is 3.2846 V and sigma is 0.0432 V.
 
-- To the low limit: (3.2949 − 3.2) / (3 × 0.0400) = 0.79
-- To the high limit: (3.4 − 3.2949) / (3 × 0.0400) = 0.88
-- Pp: (3.4 − 3.2) / (6 × 0.0400) = 0.83
+- To the low limit: (3.2846 − 3.2) / (3 × 0.0432) = 0.65
+- To the high limit: (3.4 − 3.2846) / (3 × 0.0432) = 0.89
+- Pp: (3.4 − 3.2) / (6 × 0.0432) = 0.77
 
-Ppk is the smaller of the first two, 0.79:
+Ppk is the smaller of the first two, 0.65:
 
 ```text
 $ testerkit metrics ppk --test-phase production
-Measurement              Characteristic   Pin        Unit       N       Mean      Sigma     Ppk      Pp
-------------------------------------------------------------------------------------------------------
-ripple                   -                -          mV        11    36.4273     7.3870   0.612     N/A
-v_rail                   -                -          V         12     3.2949     0.0400   0.790   0.833
-i_idle                   -                -          mA        11    12.1727     0.2533   3.720     N/A
+Measurement              Characteristic   Pin        Unit       N Left out       Mean      Sigma     Ppk      Pp  Step, conditions
+---------------------------------------------------------------------------------------------------------------------------------
+ripple                   -                -          mV        10        1    38.9600     7.4897   0.491     N/A  ripple, (no inputs)
+v_rail                   -                -          V         10        2     3.2846     0.0432   0.652   0.771  output_voltage, (no inputs)
+i_idle                   -                -          mA        10        1    12.1000     0.2160   4.475     N/A  idle_current, (no inputs)
+Readings of each unit: first.
 ```
 
 The lowest Ppk comes first. `ripple` is in mV with a high limit of 50 mV, and `i_idle` is the idle current in mA with a high limit of 15 mA. Without a low limit they have no Pp.
