@@ -93,7 +93,5 @@ Concept pages: [Time loss](../analysis/time-loss.md), [Asset utilization](../ana
 | Connected time | sum of (disconnected − connected) over the connections of an instrument |
 | Share | connected time / connected time of all instruments in the table |
 
-- **Counts:** every run that has ended, with or without readings.
-
-- **Counts:** for run times, runs that have ended. For connected time, each connection once, from those made between the start of the **Since** day and the end of the **Until** day, both in the time zone of the computer that runs `testerkit serve`; one without an end, or with an end after the **Until** day, counts until now or the end of that day, whichever is first.
+- **Counts:** for run times, every run that has ended, with or without readings. For connected time, each connection once, from those made between the start of the **Since** day and the end of the **Until** day, both in the time zone of the computer that runs `testerkit serve`; one without an end, or with an end after the **Until** day, counts until now or the end of that day, whichever is first.
 - **One row for:** each part, station, phase and period. For connected time, each role and address.

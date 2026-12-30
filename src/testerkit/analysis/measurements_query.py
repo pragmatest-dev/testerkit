@@ -570,6 +570,68 @@ def _build_and_clauses(
     return ("\n    AND " + "\n    AND ".join(clauses)) if clauses else ""
 
 
+def other_phase_runs_in_view(
+    query_dicts: Callable[[str], list[dict[str, Any]]],
+    *,
+    part: str | list[str] | None = None,
+    station: str | list[str] | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    lot: str | list[str] | None = None,
+    profile: str | list[str] | None = None,
+    sequence: str | list[str] | None = None,
+) -> bool:
+    """Whether the runs under the part / station / sequence / lot / date filters hold a phase
+    other than ``development``.
+
+    The development rule of every metric that counts runs (the Pareto by Part and by Step
+    lenses call it too): a run that recorded no reading counts.
+    """
+    return _runs_in_view(
+        query_dicts,
+        counts_sql("phase"),
+        part=part,
+        station=station,
+        since=since,
+        until=until,
+        lot=lot,
+        profile=profile,
+        sequence=sequence,
+    )
+
+
+def _runs_in_view(
+    query_dicts: Callable[[str], list[dict[str, Any]]],
+    condition: str,
+    *,
+    part: str | list[str] | None,
+    station: str | list[str] | None,
+    since: str | None,
+    until: str | None,
+    lot: str | list[str] | None,
+    profile: str | list[str] | None,
+    sequence: str | list[str] | None,
+) -> bool:
+    """Whether a run under these filters meets ``condition``."""
+    filters = _build_filter_clauses(
+        part=part,
+        station=station,
+        phase="all",
+        since=since,
+        until=until,
+        lot=lot,
+        profile=profile,
+        sequence=sequence,
+        date_expr="run_day",
+    )
+    history = _HISTORY_CTE.replace("{period_expr}", _period_col("day"))
+    where = " AND ".join([condition, *filters])
+    rows = query_dicts(
+        f"WITH {history} SELECT EXISTS (SELECT 1 FROM history WHERE {where}) AS found"
+    )
+    return bool(rows and rows[0]["found"])
+
+
 def other_phase_in_view(
     query_dicts: Callable[[str], list[dict[str, Any]]],
     *,
@@ -584,9 +646,8 @@ def other_phase_in_view(
     """Whether the measurements under the part / station / sequence / lot / date filters hold a
     phase other than ``development``.
 
-    The one existence check behind the development rule on every metrics tab (the Pareto by
-    Part and by Step lenses call it too): it reads measurement rows, so a run that recorded
-    none does not count, and ``until`` is the inclusive day.
+    The development rule of the metrics that count only readings (Ppk and the Pareto by
+    measurement): a run that recorded none does not count, and ``until`` is the inclusive day.
     """
     other_filters = _build_and_clauses(
         part=part,
@@ -658,11 +719,10 @@ _ATTEMPT = "run_outcome IN ('passed', 'failed', 'errored')"
 # One row per run, from the run index, so a run that recorded no measurement counts too.
 # ``scoped`` is every run of the unit results in view: a unit's first attempt is its first
 # ever. ``ranged`` is the runs of ``scoped`` that the other filters and the dates leave.
-_RUN_CTES = f"""
+_HISTORY_CTE = f"""
 history AS (
     SELECT
         run_id,
-        run_rehearsal,
         run_rehearsal,
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
@@ -677,7 +737,9 @@ history AS (
         {_STATION_DAY} AS run_day,
         {{period_expr}} AS period_day
     FROM (SELECT *, started_at AS run_started_at FROM runs)
-),
+)"""
+
+_RUN_CTES = f"""{_HISTORY_CTE},
 scoped AS (
     SELECT * FROM history {{where}}
 ),
@@ -811,6 +873,8 @@ FROM run_counts AS c
 _YIELD_SQL = _yield_sql(("part", "station", "phase", "sequence", "period_day"), "period_expr")
 
 _YIELD_OVERALL_SQL = _yield_sql((), "day_expr")
+
+_YIELD_BY_SEQUENCE_SQL = _yield_sql(("sequence",), "day_expr")
 
 _PARETO_SQL = """
 SELECT
@@ -1029,16 +1093,20 @@ class MeasurementsQuery:
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
         sequence: str | list[str] | None = None,
+        *,
+        readings: bool = False,
     ) -> str | list[str] | None:
         """The phase filter the analytics apply.
 
         A given phase is returned unchanged. With none given, ``development`` is hidden only
         when the data in view (the other filters) holds another phase: one existence check
         resolves ``None`` (hide development) or ``"all"`` (the view holds only development).
+        ``readings`` is for a metric that counts only readings: it looks at them, not at runs.
         """
         if _coerce_filter_values(phase):
             return phase
-        if other_phase_in_view(
+        check = other_phase_in_view if readings else other_phase_runs_in_view
+        if check(
             self._query_dicts,
             part=part,
             station=station,
@@ -1062,13 +1130,16 @@ class MeasurementsQuery:
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
         sequence: str | list[str] | None = None,
+        readings: bool = False,
     ) -> bool:
         """Whether the analytics hide ``development`` for these filters: no phase given and
-        the data in view holds another phase (what a "development hidden" chip reports)."""
-        return (
-            self._effective_phase(part, station, phase, since, until, lot, profile, sequence)
-            is None
+        the data in view holds another phase (what a "development hidden" chip reports).
+        Metrics that count runs look at the runs; ``readings=True`` answers for those that
+        count only readings (Ppk, Pareto by measurement)."""
+        found = self._effective_phase(
+            part, station, phase, since, until, lot, profile, sequence, readings=readings
         )
+        return found is None
 
     def only_development_in_view(
         self,
@@ -1081,13 +1152,14 @@ class MeasurementsQuery:
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
         sequence: str | list[str] | None = None,
+        readings: bool = False,
     ) -> bool:
         """Whether, with no phase given, the analytics show ``development`` because it is the
-        only phase the data in view holds (and the view holds some)."""
+        only phase the data in view holds (and the view holds some). ``readings`` as in
+        ``development_hidden``."""
         if _coerce_filter_values(phase):
             return False  # a phase was given: the rule is not in play
-        if other_phase_in_view(
-            self._query_dicts,
+        if self.development_hidden(
             part=part,
             station=station,
             since=since,
@@ -1095,8 +1167,22 @@ class MeasurementsQuery:
             lot=lot,
             profile=profile,
             sequence=sequence,
+            readings=readings,
         ):
             return False  # another phase exists: development is hidden, not shown alone
+        if not readings:
+            # No other phase is in view, so any run there is a development run.
+            return _runs_in_view(
+                self._query_dicts,
+                counts_sql(None),
+                part=part,
+                station=station,
+                since=since,
+                until=until,
+                lot=lot,
+                profile=profile,
+                sequence=sequence,
+            )
         other_filters = _build_and_clauses(
             part=part,
             station=station,
@@ -1236,6 +1322,35 @@ class MeasurementsQuery:
             return None
         return YieldRow(**rows[0])
 
+    def yield_by_sequence(
+        self,
+        *,
+        part: str | list[str] | None = None,
+        station: str | list[str] | None = None,
+        phase: str | list[str] | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        lot: str | list[str] | None = None,
+        profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
+    ) -> list[YieldRow]:
+        """One pooled yield row per sequence, by name. The filters, the development rule
+        among them, are those of ``yield_overall`` and decided once for all rows."""
+        where, range_where = self._yield_where(
+            part=part,
+            station=station,
+            phase=phase,
+            since=since,
+            until=until,
+            lot=lot,
+            profile=profile,
+            sequence=sequence,
+        )
+        sql = _YIELD_BY_SEQUENCE_SQL.format(
+            day_expr=_period_col("day"), where=where, range_where=range_where
+        )
+        return [YieldRow(**r) for r in self._query_dicts(sql)]
+
     def pareto(
         self,
         *,
@@ -1258,7 +1373,7 @@ class MeasurementsQuery:
                 part=part,
                 station=station,
                 phase=self._effective_phase(
-                    part, station, phase, since, until, lot, profile, sequence
+                    part, station, phase, since, until, lot, profile, sequence, readings=True
                 ),
                 since=since,
                 until=until,
@@ -1370,7 +1485,9 @@ class MeasurementsQuery:
         base_and = _build_and_clauses(
             part=part,
             station=station,
-            phase=self._effective_phase(part, station, phase, since, until, lot, profile, sequence),
+            phase=self._effective_phase(
+                part, station, phase, since, until, lot, profile, sequence, readings=True
+            ),
             since=since,
             until=until,
             lot=lot,

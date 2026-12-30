@@ -121,7 +121,8 @@ async def metrics_page(
     until_filter: Any = None
     development_chip: Any = None
     development_note: Any = None
-    development_view: dict[str, DevelopmentView] = {"value": "none"}
+    # One state for the tabs that count runs, one for those that count only readings.
+    development_view: dict[str, DevelopmentView] = {"runs": "none", "readings": "none"}
     pareto_group_select: Any = None
     tabs: Any = None
     summary_container: Any = None
@@ -447,27 +448,34 @@ async def metrics_page(
         """Show the chip or the note for the rule's state and the active tab."""
         if development_chip is None or development_note is None or tabs is None:
             return
-        chip, note = _development_banner_visibility(
-            development_view["value"], str(tabs.value or "Yield")
+        active = str(tabs.value or "Yield")
+        by_measurement = pareto_group_select is not None and (
+            pareto_group_select.value == "measurement"
         )
+        counts = (
+            "readings" if active == "Ppk" or (active == "Pareto" and by_measurement) else "runs"
+        )
+        chip, note = _development_banner_visibility(development_view[counts], active)
         development_chip.set_visibility(chip)
         development_note.set_visibility(note)
 
     async def _update_development_chip() -> None:
         """Read what the development rule does for the current filters, then show it."""
         phase_, part_, station_, since_, until_, lot_, profile_, sequence_ = _filter_args()
-        development_view["value"] = await run.io_bound(
-            _fetch_development_view,
-            data_dir,
-            phase_,
-            part_,
-            station_,
-            since_,
-            until_,
-            lot_,
-            profile_,
-            sequence_,
-        )
+        for counts in ("runs", "readings"):
+            development_view[counts] = await run.io_bound(
+                _fetch_development_view,
+                data_dir,
+                phase_,
+                part_,
+                station_,
+                since_,
+                until_,
+                lot_,
+                profile_,
+                sequence_,
+                counts == "readings",
+            )
         _apply_development_banner()
 
     async def _include_development_click() -> None:
@@ -748,6 +756,7 @@ def _fetch_development_view(
     lot: str | list[str] | None = None,
     profile: str | list[str] | None = None,
     sequence: str | list[str] | None = None,
+    readings: bool = False,
 ) -> DevelopmentView:
     """What the development rule does for these filters (the chip's and the note's state)."""
     try:
@@ -762,9 +771,10 @@ def _fetch_development_view(
                 "profile": profile,
                 "sequence": sequence,
             }
-            if q.development_hidden(**filters):
+            if q.development_hidden(**filters, readings=readings):
                 return "hidden"
-            return "only" if q.only_development_in_view(**filters) else "none"
+            only = q.only_development_in_view(**filters, readings=readings)
+            return "only" if only else "none"
     except (OSError, ValueError, RuntimeError):
         return "none"
 
@@ -807,7 +817,7 @@ def _fetch_yield_data(
 
         final_yield = overall.final_passed / fpy_den if fpy_den else None
 
-        in_view = store.yield_summary(
+        by_sequence = store.yield_by_sequence(
             part=part,
             station=station,
             phase=phase,
@@ -817,21 +827,6 @@ def _fetch_yield_data(
             profile=profile,
             sequence=sequence,
         )
-        by_sequence = []
-        for name in sorted({r.sequence for r in in_view}):
-            row = store.yield_overall(
-                part=part,
-                station=station,
-                phase=phase,
-                since=since,
-                until=until,
-                lot=lot,
-                profile=profile,
-                sequence=name,
-            )
-            if row:
-                # A pooled row does not name its sequence.
-                by_sequence.append(row.model_copy(update={"sequence": name}))
 
         ppk_data = store.ppk(
             part=part,

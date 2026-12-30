@@ -64,7 +64,7 @@ A reading is one saved [measurement](../tests/measurements.md), for example from
 
 ## Phases
 
-If you choose no phase, `development` runs are left out as soon as the data you selected has a reading from another phase. If there are only `development` runs, they are counted.
+If you choose no phase, `development` runs are left out as soon as the data you selected has a run of another phase, also one without readings. Ppk and Pareto by measurement count only readings, so they leave `development` out only when another phase has a reading. If there are only `development` runs, they are counted.
 
 So if PB-100 has production runs and PB-200 only development runs, PB-200 is missing until you select it alone or use `--test-phase all`.
 

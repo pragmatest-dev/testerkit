@@ -19,7 +19,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescriptor
-from testerkit.analysis.measurements_query import other_phase_in_view, window_clauses
+from testerkit.analysis.measurements_query import other_phase_runs_in_view, window_clauses
 from testerkit.data import _index_epoch, runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._run_refusals import LIST_REFUSED_COMMAND, TRY_AGAIN_COMMAND, RefusalReason
@@ -682,7 +682,7 @@ class RunsQuery:
         clauses.extend(_run_window(since, until))
 
         def other_phase_exists() -> bool:
-            return other_phase_in_view(
+            return other_phase_runs_in_view(
                 self._query_dicts,
                 part=part,
                 station=station,

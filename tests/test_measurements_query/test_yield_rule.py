@@ -26,6 +26,7 @@ from testerkit.cli import main
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.run_store import RunStore
 from testerkit.mcp.tools import metrics_tool
+from testerkit.ui.pages.metrics_page import _fetch_yield_data
 from tests.test_read_models import _Meas, _synthetic_run
 
 _T0 = datetime(2026, 3, 2, 12, 0, tzinfo=UTC)
@@ -202,3 +203,34 @@ def test_every_metrics_surface_filters_by_sequence(client: TestClient) -> None:
         assert [r["total"] for r in steps.pareto(part=part, sequence="(no sequence)")] == [1]
         assert runs.count(part=part, sequence=["ict", "(no sequence)"]) == 2
         assert {"ict", "(no sequence)"} <= set(runs.distinct_filter_values()["sequence_id"])
+
+
+def test_runs_without_a_reading_hide_development() -> None:
+    """Three production runs that errored before their first reading, seven passed development
+    runs of the same sequence, and one passed production run of another."""
+    runs: list[_Run] = [(f"E{i}", 0, "errored", "ict", "production") for i in range(3)]
+    runs += [(f"D{i}", 0, "passed", "ict", "development") for i in range(7)]
+    part = _ingest([*runs, ("F", 0, "passed", "fct", "production")])
+    with MeasurementsQuery() as q:
+        ict = q.yield_overall(part=part, sequence="ict")
+        overall = q.yield_overall(part=part)
+        table = q.yield_by_sequence(part=part)
+        trend = q.trend(part=part, sequence="ict")
+        retest = q.retest(part=part, sequence="ict")
+        time_loss = q.time_loss(part=part, sequence="ict")
+        assert q.development_hidden(part=part, sequence="ict")
+        assert not q.only_development_in_view(part=part, sequence="ict")
+        assert not q.development_hidden(part=part, sequence="ict", readings=True)
+    assert ict is not None and overall is not None
+    assert (ict.total_runs, _units(ict)) == (3, (3, 0, 0))
+    assert (overall.total_runs, _units(overall)) == (4, (4, 1, 1))
+    assert {r.sequence: (r.total_runs, _units(r)) for r in table} == {
+        "fct": (1, (1, 1, 1)),
+        "ict": (3, (3, 0, 0)),
+    }
+    assert [(r.total, r.passed) for r in trend] == [(3, 0)]
+    assert [r.total_serials for r in retest] == [3]
+    assert [r.phase for r in time_loss] == ["production"]
+    page = _fetch_yield_data(str(resolve_data_dir()), None, [part], None, None, None)
+    assert page is not None
+    assert page["by_sequence"] == table
