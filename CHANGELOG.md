@@ -132,6 +132,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 ### Fixed
 
 - A run stopped during the settling time of a switch route opens the relays. They stayed closed, because the route was noted only after the wait.
+- A committed station, part or other definition file in a git submodule is saved with the run as committed ([#390](https://github.com/pragmatest-dev/testerkit/issues/390)). It was saved as modified.
 - The bell is amber while a question waits for an answer. It stayed blue, and only its shape changed.
 - **Breaking:** a value marked `skip`, or `skipif` with a true condition, is left out of a test's own `vectors` loop, and its vector is listed as skipped with the reason (Y350). Before, the mark was ignored and the test ran the value. Any other mark on a value of such a loop, such as `xfail`, is now an error. A `{value, id, marks}` entry in the `sweeps` of a sequence or of its steps now means what it means in a profile (Y350); before, the test got the dictionary.
 - **Breaking:** `Waveform` and `XYData` refuse an argument they don't know, such as `to=` for `t0=`, and `Waveform` refuses two different units ([#124](https://github.com/pragmatest-dev/testerkit/issues/124), Y337). Before, they were dropped without a message. `measure` and `verify` given a curve say to save it with `observe`.
