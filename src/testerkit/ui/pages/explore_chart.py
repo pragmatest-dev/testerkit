@@ -28,7 +28,7 @@ from testerkit.ui.pages.explore_model import (
     value_key,
     value_options,
 )
-from testerkit.ui.shared.theme import CHART_COLOURS, colour, line_type, series_dash
+from testerkit.ui.shared.theme import CHART_COLOURS, colour, data_range, line_type, series_dash
 
 _PALETTE = [colour(f"chart-{n}") for n in range(1, CHART_COLOURS + 1)]
 _BOX_HALF_WIDTH = 6
@@ -449,6 +449,8 @@ def build_option(plan: ChartPlan) -> dict[str, Any]:
         }
         if plan.x_kind == "category":
             x_axis["data"] = plan.categories
+        elif plan.x_range and plan.x_kind == "value":
+            x_axis.update(data_range(*plan.x_range))
         elif plan.x_range:
             x_axis["min"], x_axis["max"] = plan.x_range
         if plan.x_kind == "time":
@@ -464,7 +466,7 @@ def build_option(plan: ChartPlan) -> dict[str, Any]:
             "scale": True,
         }
         if y_range:
-            y_axis["min"], y_axis["max"] = y_range
+            y_axis.update(data_range(*y_range))
         y_axes.append(y_axis)
         if n_panels > 1:
             titles.append(

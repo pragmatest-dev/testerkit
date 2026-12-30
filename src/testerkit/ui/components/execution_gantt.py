@@ -18,6 +18,7 @@ from nicegui import ui
 from testerkit.analysis.steps_query import StepRow
 from testerkit.data.outcome_colors import outcome_bar
 from testerkit.ui.components.artifact_grid import step_names
+from testerkit.ui.shared.theme import data_range
 
 
 def render_execution_gantt(
@@ -177,8 +178,7 @@ def render_execution_gantt(
             "name": "Time (s)",
             "nameLocation": "middle",
             "nameGap": 25,
-            "min": 0,
-            "max": round(parallel_duration * 1.05, 3),
+            **data_range(0, parallel_duration * 1.05, round_low=True),
         },
         "yAxis": {
             "type": "category",
