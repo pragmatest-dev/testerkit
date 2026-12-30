@@ -18,18 +18,19 @@ from testerkit.config_errors import ConfigError, ConfigWarning, warn
 from testerkit.execution import _git
 from testerkit.execution._state import get_active_profile, get_active_profile_name
 from testerkit.execution.inline import inline_profile_path, load_inline_bodies
-from testerkit.execution.phase_policy import RequirementInForce, allows_stand_ins
+from testerkit.execution.phase_policy import PolicyInForce
 from testerkit.execution.sequence import load_called
 from testerkit.execution.site_runner import is_orchestrator_mode
 from testerkit.execution.sites import resolve_fixture_sites, site_label
 from testerkit.execution.uut_provider import CLIUUTProvider, UUTProviderError
 from testerkit.matching.service import band_findings
-from testerkit.models.project import Requirement
-from testerkit.models.sequence import CallStep
+from testerkit.models.project import PolicyName
+from testerkit.models.sequence import SequenceStepConfig
 from testerkit.prompts.core import auto_answers_active
 from testerkit.pytest_plugin.helpers import (
     PROJECT_FILE_KEY,
     PROJECT_KEY,
+    VALUE_SOURCES_KEY,
     load_chosen_fixture,
     load_run_station,
     mocks_active,
@@ -70,15 +71,8 @@ def check_launch(
     rules.committed = not uncommitted
 
     problems = _serial_problems(config)
-    if not allows_stand_ins(rules.phase):
-        problems += _mock_problems(session, running)
-        if auto_answers_active():
-            problems.append(
-                "auto answers are on. Fix: drop --use-auto-answers / TESTERKIT_USE_AUTO_ANSWERS / "
-                "the profile's use_auto_answers"
-            )
 
-    def require(name: Requirement, problem: str, fix: str) -> None:
+    def require(name: PolicyName, problem: str, fix: str) -> None:
         requirement = rules.requirement(name)
         if requirement is not None:
             problems.append(
@@ -86,24 +80,41 @@ def check_launch(
                 f"`{name}: false` under phases.{rules.phase} in testerkit.yaml"
             )
 
+    if rules.requirement("require_real_hardware") is not None:
+        for mocked, fix in _mock_problems(session, running):
+            require("require_real_hardware", mocked, fix)
+    if auto_answers_active():
+        require(
+            "require_operator_answers",
+            "auto answers are on",
+            "drop --use-auto-answers / TESTERKIT_USE_AUTO_ANSWERS / the profile's use_auto_answers",
+        )
+    # A value an agent chose itself, given at the start (Y280): the same rule as at a prompt.
+    for name, source in config.stash.get(VALUE_SOURCES_KEY, {}).items():
+        if source == "agent":
+            require(
+                "require_operator_answers",
+                f"an agent chose `{name}`",
+                "ask the operator for it and list it in `relayed`",
+            )
     if uncommitted:
         require(
-            "files_committed",
+            "require_committed_files",
             "the test files are not committed: " + _some(uncommitted),
             "commit them",
         )
     steps = _steps_left_out(config, left_out)
     if steps:
         require(
-            "all_steps_selected",
+            "require_all_steps",
             f"steps were left out: {steps}",
             "run the whole sequence",
         )
     part = select_part(config)
     if part is None:
-        for name in ("measurements_linked_to_spec", "bands_covered"):
+        for name in ("require_characteristics", "require_band_coverage"):
             require(name, "no part is selected, so it cannot be checked", "select a part")
-    elif (bands := rules.requirement("bands_covered")) is not None:
+    elif (bands := rules.requirement("require_band_coverage")) is not None:
         problems += _band_problems(config, part[0], bands)
 
     if problems:
@@ -139,7 +150,7 @@ def _serial_problems(config: pytest.Config) -> list[str]:
         serials = CLIUUTProvider.parse_serials(raw, sites)
     except UUTProviderError as exc:
         return [f"{exc}. Fix: correct --uut-serial-numbers"]
-    required = phase_rules(config).requirement("unit_serial_recorded")
+    required = phase_rules(config).requirement("require_uut_serial_number")
     problems = []
     for site in sites:
         label = site_label(site.site_name, site.site_index)
@@ -156,13 +167,16 @@ def _serial_problems(config: pytest.Config) -> list[str]:
     return problems
 
 
-def _mock_problems(session: pytest.Session, running: Sequence[pytest.Item]) -> list[str]:
-    """Every mock of the run: the whole run, a station role, or a test's ``mocks:``."""
+def _mock_problems(
+    session: pytest.Session, running: Sequence[pytest.Item]
+) -> list[tuple[str, str]]:
+    """Every mock of the run, with its fix: the whole run, a station role, or a test's
+    ``mocks:``."""
     config = session.config
-    problems: list[str] = []
+    problems: list[tuple[str, str]] = []
     if mocks_active(config):
         problems.append(
-            f"mock instruments are on ({_mock_source(config)}). Fix: turn them off for this run"
+            (f"mock instruments are on ({_mock_source(config)})", "turn them off for this run")
         )
     else:
         station = load_run_station(config)
@@ -179,8 +193,11 @@ def _mock_problems(session: pytest.Session, running: Sequence[pytest.Item]) -> l
             )
             if mocked:
                 problems.append(
-                    f"mocked in station {station.id!r}: {', '.join(mocked)}. Fix: remove "
-                    "`mock: true` from those roles, or use a station with the real instruments"
+                    (
+                        f"mocked in station {station.id!r}: {', '.join(mocked)}",
+                        "remove `mock: true` from those roles, or use a station with the real "
+                        "instruments",
+                    )
                 )
     patched: dict[str, list[str]] = {}
     for item in running:
@@ -194,8 +211,10 @@ def _mock_problems(session: pytest.Session, running: Sequence[pytest.Item]) -> l
     if patched:
         listed = "; ".join(f"{t} ({', '.join(dict.fromkeys(n))})" for t, n in patched.items())
         problems.append(
-            f"tests mock {listed}. Fix: remove those `mocks:`, or clear them in the profile "
-            "(`mocks: []`)"
+            (
+                f"tests mock {listed}",
+                "remove those `mocks:`, or clear them in the profile (`mocks: []`)",
+            )
         )
     return problems
 
@@ -224,7 +243,7 @@ def _steps_left_out(config: pytest.Config, left_out: Sequence[str]) -> str:
     return ", ".join(dict.fromkeys(left_out))
 
 
-def _band_problems(config: pytest.Config, part_file: Path, bands: RequirementInForce) -> list[str]:
+def _band_problems(config: pytest.Config, part_file: Path, bands: PolicyInForce) -> list[str]:
     station = load_run_station(config)
     if station is None:
         return []
@@ -316,7 +335,7 @@ def _sequence_files(path: Path) -> set[Path]:
         caller = pending.pop()
         try:
             for step in load_strict(load_sequence, caller).all_steps:
-                if isinstance(step, CallStep):
+                if isinstance(step, SequenceStepConfig):
                     callee = load_called(step, caller)[1]
                     if callee not in files:
                         files.add(callee)

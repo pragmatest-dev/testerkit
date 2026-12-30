@@ -23,10 +23,10 @@ from testerkit.execution.sequence import StepVectors, plan_step
 from testerkit.execution.test_source import source_loader
 from testerkit.models.sequence import (
     ActionStep,
-    CallStep,
     PromptStep,
     SequenceConfig,
-    SequenceStep,
+    SequenceStepConfig,
+    TestStepConfig,
 )
 from testerkit.models.test_config import Limit
 from testerkit.parts.context import PartContext
@@ -208,7 +208,7 @@ def test_the_fixture_uses_every_field() -> None:
     steps = stated["setup"] + stated["main"] + stated["cleanup"]
     assert set(SequenceConfig.model_fields) - {"id"} - set(stated) == set()  # the file's name
     for model, step in zip(
-        (ActionStep, SequenceStep, PromptStep, CallStep), steps[:4], strict=True
+        (ActionStep, TestStepConfig, PromptStep, SequenceStepConfig), steps[:4], strict=True
     ):
         written = set(model.model_fields) - {"name"}
         if model is ActionStep:
@@ -450,7 +450,7 @@ def test_a_limit_is_what_the_run_judges_by(
     sequence, load = load_sequence(path), source_loader(tmp_path)
     part = load_part(tmp_path / "parts/b.yaml")
     for step in sequence.all_steps:
-        assert isinstance(step, SequenceStep)
+        assert isinstance(step, TestStepConfig)
         _, code = load(step)
         effective, _, _ = plan_step(sequence, step, code, {}, path, parts=[part])
         limits = effective.entry.limits

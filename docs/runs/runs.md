@@ -53,7 +53,7 @@ This is the same test in the `production` [phase](../profiles/phases.md), a stag
 
 ```text
 ERROR: phase 'production': the run does not start:
-  - mock instruments are on (--mock-instruments, on the command line or in addopts). Fix: turn them off for this run
+  - policy 'require_real_hardware' (built in): mock instruments are on (--mock-instruments, on the command line or in addopts). Fix: turn them off for this run, or set `require_real_hardware: false` under phases.production in testerkit.yaml
 ```
 
 Other causes are:

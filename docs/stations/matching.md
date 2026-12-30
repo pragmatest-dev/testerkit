@@ -163,7 +163,7 @@ The same holds for a condition of the part that the instrument doesn't mention, 
 
 **A signal with a `range`, `accuracy` or `resolution` outside its bands isn't checked for gaps.** That value counts for every condition that no band covers.
 
-To stop a run with anything under `problems`, use the policy [`bands_covered`](../profiles/policies.md#instrument-coverage).
+To stop a run with anything under `problems`, use the policy [`require_band_coverage`](../profiles/policies.md#instrument-coverage).
 
 ## Related pages
 

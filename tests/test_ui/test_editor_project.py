@@ -19,7 +19,7 @@ from testerkit import store
 from testerkit.config_errors import ConfigError
 from testerkit.editing import EditorProblem, Workspace
 from testerkit.execution.redaction import HIDDEN, hide_userinfo
-from testerkit.models.project import DEFAULT_ON, PhasePolicy, ProjectConfig, Requirement
+from testerkit.models.project import DEFAULT_ON, PhasePolicy, PolicyName, ProjectConfig
 from testerkit.ui.editor.controls import _seen
 from testerkit.ui.editor.page import EditorPage, open_page
 from testerkit.ui.editor.values import Refused
@@ -33,7 +33,7 @@ _PROJECT = """\
 name: example
 default_station: bench  # the usual one
 phases:
-  production: {instruments_in_calibration: true}
+  production: {require_calibration: true}
 required_inputs:
   operator_id: {message: Your badge number, prompt_type: text}
   shift: Which shift?
@@ -86,25 +86,25 @@ def test_values_change_only_their_lines(tmp_path: Path) -> None:
 
 def test_every_requirement_has_its_words() -> None:
     listed = [name for name, _ in data.requirements()]
-    assert sorted(listed) == sorted(get_args(Requirement))
+    assert sorted(listed) == sorted(get_args(PolicyName))
     assert listed[: len(DEFAULT_ON)] == list(DEFAULT_ON)
-    assert set(data.WORDS) <= set(get_args(Requirement))
+    assert set(data.WORDS) <= set(get_args(PolicyName))
 
 
 def test_ticks_keep_only_what_differs(tmp_path: Path) -> None:
     ws = _project(tmp_path)
     for phase in ("development", "production"):
-        for name in get_args(Requirement):
+        for name in get_args(PolicyName):
             _ed(ws).tick(phase, name)
             found = data.Project(ws)
             assert found.holds(phase, name) != found.holds_usually(phase, name) or (
-                (phase, name) == ("production", "instruments_in_calibration")
+                (phase, name) == ("production", "require_calibration")
             )
             _ed(ws).tick(phase, name)
     # the one the file stated was not the usual one: back to it is written again
-    assert data.Project(ws).written("production", "instruments_in_calibration") is True
+    assert data.Project(ws).written("production", "require_calibration") is True
     assert "development" not in _text(ws)
-    assert PhasePolicy().setting("files_committed", "production")
+    assert PhasePolicy().setting("require_committed_files", "production")
 
 
 def test_phases(tmp_path: Path) -> None:
@@ -270,7 +270,7 @@ def test_random_edits_load_or_are_refused(tmp_path: Path) -> None:
                 ws.undo()
             elif what == "tick":
                 assert found
-                ed.tick(pick.choice(found.phases), pick.choice(get_args(Requirement)))
+                ed.tick(pick.choice(found.phases), pick.choice(get_args(PolicyName)))
             elif what == "phase":
                 assert found
                 name = pick.choice(found.phases)
@@ -569,7 +569,7 @@ def test_a_wait_below_zero_is_refused() -> None:
 
 def test_a_changed_tick_names_the_requirement(tmp_path: Path) -> None:
     ed = _ed(_project(tmp_path))
-    ed.tick("production", "unit_serial_recorded")
+    ed.tick("production", "require_uut_serial_number")
     assert "The unit has a serial number" in ed.said
 
 

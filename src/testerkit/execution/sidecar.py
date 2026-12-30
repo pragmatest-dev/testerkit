@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.execution._state import (
     get_active_characteristic,
     get_active_limits,
@@ -142,9 +142,11 @@ def bare_tolerance_error(field: str | None = None) -> ConfigError:
 def unknown_characteristic_error(part: Any, char_id: str, field: str | None = None) -> ConfigError:
     """A characteristic that *part* does not have, as a run and the check say it."""
     available = ", ".join(sorted(part.characteristics)) or "none"
+    hint = did_you_mean(char_id, part.characteristics)
+    near = f" (did you mean {hint!r}?)" if hint else ""
     return ConfigError(
         field=field,
-        problem=f"characteristic {char_id!r} is not on part {part.id!r}",
+        problem=f"characteristic {char_id!r} is not on part {part.id!r}{near}",
         fix=f"use one of the part's characteristics: {available}",
     )
 

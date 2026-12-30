@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict
 
 from testerkit import store
 from testerkit.editing import Edit, RenameKey, Workspace
-from testerkit.execution.phase_policy import requirements_for
+from testerkit.execution.phase_policy import policies_for
 from testerkit.models.asset import FixtureAsset, InstrumentAsset, StationAsset
 from testerkit.ui.editor.calibration import as_date, calibration
 from testerkit.ui.editor.changes import FileEditor
@@ -87,8 +87,8 @@ class Project(References):
 
     def __init__(self, workspace: Workspace) -> None:
         super().__init__(workspace)
-        in_force = requirements_for("production", self.project, self.root / "testerkit.yaml")
-        self.stops_production = any(r.name == "instruments_in_calibration" for r in in_force)
+        in_force = policies_for("production", self.project, self.root / "testerkit.yaml")
+        self.stops_production = any(r.name == "require_calibration" for r in in_force)
         self.definitions: dict[str, dict[str, str]] = {
             "instrument": {i: d.model or d.name or i for i, d in self.instruments.items()},
             "fixture": {i: f.name or i for i, f in self.fixtures.items()},

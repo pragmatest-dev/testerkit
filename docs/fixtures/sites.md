@@ -74,7 +74,7 @@ Each run is saved with the name and the index of its site. A test sees only the 
 --uut-serial-numbers left=SN001,right=SN002
 ```
 
-An index works in place of a name, and `SN001,SN002` follows the order of the file. Every site needs a number. If the [policy](../profiles/policies.md) `unit_serial_recorded` applies and you give none, you are asked for each site before the tests start. [Unit identity](../runs/unit-identity.md#several-sites) has the details.
+An index works in place of a name, and `SN001,SN002` follows the order of the file. Every site needs a number. If the [policy](../profiles/policies.md) `require_uut_serial_number` applies and you give none, you are asked for each site before the tests start. [Unit identity](../runs/unit-identity.md#several-sites) has the details.
 
 ## Launch result
 

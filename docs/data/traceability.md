@@ -21,7 +21,7 @@ This is one measurement of a production run that checks a 3.3 V supply rail:
 
 The details of the instrument are saved once in the run, under its role.
 
-You don't write these fields in the test. The pin, the role and the channel come from the connection the test measured through, and the characteristic comes from the limit. A measurement taken without a connection or a part file has empty fields. The [policy](../profiles/policies.md) `measurements_linked_to_spec` fails a test whose measurement names neither a characteristic nor a pin.
+You don't write these fields in the test. The pin, the role and the channel come from the connection the test measured through, and the characteristic comes from the limit, or else from what the test names: `characteristic=`, the marker or a loop. A measurement taken without a connection or a part file has empty fields. The [policy](../profiles/policies.md) `require_characteristics` fails a test whose measurement names no characteristic.
 
 ## Unit
 
@@ -66,7 +66,7 @@ A [mock](../stations/mocks.md), an object that takes the place of a driver and r
 
 For a project in git, the run has the commit, the branch and the address of the remote repository. The commit ends in `-dirty` when the code was not fully committed, for example when a file was changed or the run used a file git doesn't track.
 
-The policy `files_committed` refuses to start a run with such code. It is on by default in each phase except `development`. The [run configuration](run-configuration.md) holds the YAML files the run used.
+The policy `require_committed_files` refuses to start a run with such code. It is on by default in each phase except `development`. The [run configuration](run-configuration.md) holds the YAML files the run used.
 
 ## Environment
 

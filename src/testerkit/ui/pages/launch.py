@@ -9,7 +9,7 @@ from nicegui.elements.mixins.validation_element import ValidationElement
 from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import get_runner, served_project_root
 from testerkit.config_errors import ConfigError
-from testerkit.execution.profiles import load_project_defaults
+from testerkit.execution.profiles import launch_rules_phase, load_project_defaults
 from testerkit.models.test_config import PromptConfig
 from testerkit.store import scan_assets, scan_parts, scan_stations
 from testerkit.ui.shared.components import (
@@ -34,7 +34,6 @@ from testerkit.ui.shared.services import (
     launch_mock_default,
     launch_profile_choice,
     launch_required_inputs,
-    launch_rules_phase,
     launch_station_choice,
 )
 

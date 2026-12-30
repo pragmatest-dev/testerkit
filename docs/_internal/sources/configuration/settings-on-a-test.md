@@ -21,16 +21,16 @@ Code:
 - src/testerkit/store.py
 Decisions: S1, S2, Y11, Y15, Y79, Y124, Y223; examples/03-inline-limits/README.md ("Why this shape")
 Claims:
-- "the same test can have different settings in each place that uses it": S1, S2; src/testerkit/models/sequence.py, SequenceStep
+- "the same test can have different settings in each place that uses it": S1, S2; src/testerkit/models/sequence.py, TestStepConfig
 - "TesterKit's own markers start with testerkit_": src/testerkit/pytest_plugin/hooks.py, the marker list registered at configure
 - "the reading, 3.31 V", "a simulated power supply and multimeter": examples/03-inline-limits/conftest.py, psu, dmm; pytest.ini, testerkit.yaml
 - "A marker can also be on a test class, for all its tests": src/testerkit/pytest_plugin/autouse.py, limits_of; src/testerkit/pytest_plugin/hooks.py, _hoist_testerkit_marks (in a sequence)
 - "ignored, without a warning": src/testerkit/execution/run_scope.py, _resolve_measurement_limit; src/testerkit/execution/verify.py, _perform_verify
 - "the step's entry replaces the marker's whole entry", "Limits with other names stay": src/testerkit/execution/sequence.py, effective_step; src/testerkit/store.py, merge_definition; Y79
-- "Every TesterKit marker has this form in a step that runs a test": src/testerkit/pytest_plugin/hooks.py, the registered markers (limits, sweeps, params, retry, mocks, prompts, auto_answers, characteristics, connections); src/testerkit/models/sequence.py, _StepFields, which has a field for each. An action step has no limits (ActionStep), a call and a prompt step take fewer (CallStep, PromptStep), the top of a sequence has no characteristics or connections (SequenceConfig)
+- "Every TesterKit marker has this form in a step that runs a test": src/testerkit/pytest_plugin/hooks.py, the registered markers (limits, sweeps, params, retry, mocks, prompts, auto_answers, characteristics, connections); src/testerkit/models/sequence.py, _StepFields, which has a field for each. An action step has no limits (ActionStep), a call and a prompt step take fewer (SequenceStepConfig, PromptStep), the top of a sequence has no characteristics or connections (SequenceConfig)
 - "A marker can hold, for example, a function", "only YAML values": src/testerkit/models/test_config.py, MockEntry (further keys as given)
 - "linear": src/testerkit/expand.py, linear; src/testerkit/utils/generators.py, GENERATOR_ARGUMENTS; src/testerkit/models/test_config.py, GeneratorCall
-- "Only in files": src/testerkit/models/sequence.py, _StepFields.requires, SequenceStep.on_fail; no such marker is registered
+- "Only in files": src/testerkit/models/sequence.py, _StepFields.requires, TestStepConfig.on_fail; no such marker is registered
 - "whether the sequence continues after a failure": src/testerkit/pytest_plugin/hooks.py, StepPolicy, _policy_of
 - "v_rail: null removes a limit stated elsewhere, so the reading is saved without being judged", "unless a file states null for the limit": src/testerkit/execution/verify.py, _perform_verify (removed limit); src/testerkit/store.py, merge_definition; src/testerkit/execution/profile_steps.py, discovered_removals; not in a marker: src/testerkit/pytest_plugin/step_code.py, code_layers
 - "a limit's low or high can be a parameter": src/testerkit/models/sequence.py, SequenceLimit; src/testerkit/execution/sequence.py, _resolve_limits; not without a sequence: src/testerkit/execution/profile_steps.py, discovered_entry

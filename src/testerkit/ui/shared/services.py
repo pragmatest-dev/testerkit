@@ -36,7 +36,7 @@ from testerkit.data.measurement_text import last_attempts, step_status
 from testerkit.data.models import RunSummary, station_label
 from testerkit.data.ref import LinkNotice
 from testerkit.data.refused_runs import TryAddingAgainResult, try_adding_refused_runs_again
-from testerkit.execution.phase_policy import requirement_in_force
+from testerkit.execution.phase_policy import policy_in_force
 from testerkit.execution.profiles import (
     RUN_COLUMN_OPTIONS,
     load_project_defaults,
@@ -54,7 +54,7 @@ from testerkit.matching.service import MatchBuckets
 from testerkit.models.asset import Asset, InstrumentAsset, asset_definition, kind_of_asset
 from testerkit.models.config_problem import ConfigProblem, DefinitionScan
 from testerkit.models.part import PartDefinition
-from testerkit.models.project import DEVELOPMENT, ProfileEntry, ProjectConfig
+from testerkit.models.project import ProfileEntry, ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.prompts import PromptUnavailableError
@@ -408,21 +408,6 @@ def launch_mock_default(test_profile: str | None, *, no_profile: bool = False) -
     return mock_instruments_default(profile, project)
 
 
-def launch_rules_phase(
-    project: ProjectConfig, test_profile: str, development: bool, *, no_profile: bool = False
-) -> str:
-    """The phase whose policies a launch would be held to, from what the server sees: the
-    chosen profile (else ``TESTERKIT_TEST_PROFILE``, else ``default_profile``) picks its phase,
-    else ``TESTERKIT_TEST_PHASE``, else ``development``. A rehearsal keeps that phase's rules."""
-    if development:
-        return DEVELOPMENT
-    chosen = test_profile or os.environ.get("TESTERKIT_TEST_PROFILE") or None
-    name = resolve_default_profile(chosen, no_profile, project)
-    profile = project.profiles.get(name) if name else None
-    phase = profile.test_phase if profile is not None else None
-    return phase or os.environ.get("TESTERKIT_TEST_PHASE") or DEVELOPMENT
-
-
 class _LaunchFlags:
     """The one flag a launch form's field becomes, as the run reads its options."""
 
@@ -452,7 +437,7 @@ def launch_input_problem(project: ProjectConfig, key: str, value: str, phase: st
 
 def launch_input_required(project: ProjectConfig, phase: str) -> bool:
     """Whether *phase* requires a value for each required input."""
-    return requirement_in_force("required_inputs_recorded", phase, project) is not None
+    return policy_in_force("require_inputs", phase, project) is not None
 
 
 def launch_field_problem(project: ProjectConfig, key: str, value: str, phase: str) -> str | None:

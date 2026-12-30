@@ -315,7 +315,7 @@ Start a new test run.
 
 Body: [LaunchRequest](#launchrequest).
 
-Returns: an object with `run_id`, `status`, `live_url`.
+Returns: an object with `run_id`, `status`, `live_url`, `warning`.
 
 ### `GET /api/runs/refused`
 
@@ -378,7 +378,7 @@ Status of any run in the project this server serves, however it was started.
 |---|---|---|---|---|---|
 | <a id="get-apirunsrun_idstatus-run_id"></a>`run_id` | path | string | required |  | The run's id, or a start of it that only one run has. |
 
-Returns: an object with `run_id`, `status`, `outcome`, `message`, `started_at`, `ended_at`, `progress_pct`, `current_step`, `sequence_id`.
+Returns: an object with `run_id`, `status`, `outcome`, `message`, `warning`, `started_at`, `ended_at`, `progress_pct`, `current_step`, `sequence_id`.
 
 ### `GET /api/runs/{run_id}/steps`
 
@@ -828,7 +828,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="test_path"></a>`test_path` | str or list[str] or None |  | What runs: a folder, a file or a test such as `tests/test_rail.py::test_rail`, or a list of them; with a sequence, only its steps that run these tests. |
 | <a id="launchrequest-test_phase"></a>`test_phase` | str or None |  | Phase of the run, such as `production`. |
 | <a id="test_profile"></a>`test_profile` | str or None |  | Profile that the run uses: its file name in `profiles/` without `.yaml`. |
-| <a id="use_auto_answers"></a>`use_auto_answers` | bool | `false` | `true` gives the auto answers, so nothing is asked; an AI agent may use it only with mocks. |
+| <a id="use_auto_answers"></a>`use_auto_answers` | bool | `false` | `true` gives the auto answers, so nothing is asked. |
 | <a id="launchrequest-uut_lot_number"></a>`uut_lot_number` | str or None |  | Lot number of the unit. |
 | <a id="launchrequest-uut_part_number"></a>`uut_part_number` | str or None |  | Part number of the unit. |
 | <a id="uut_revision"></a>`uut_revision` | str or None |  | Revision of the unit. |
@@ -862,7 +862,7 @@ See [Launch requests](../runs/launch-requests.md).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="answered_by"></a>`answered_by` | `operator` or `agent` or `agent_relayed` | `operator` | Who chose the answer: `operator`, a person; `agent_relayed`, an AI agent that passes on an answer the user named or said yes to; or `agent`, an AI agent that chose it or worked it out, which is accepted only with mocks. |
+| <a id="answered_by"></a>`answered_by` | `operator` or `agent` or `agent_relayed` | `operator` | Who chose the answer: `operator`, a person; `agent_relayed`, an AI agent that passes on an answer the user named or said yes to; or `agent`, an AI agent that chose it or worked it out, which a phase with `require_operator_answers` does not accept (every phase but `development`, unless turned off or on). |
 | <a id="choice"></a>`choice` | int or None |  | Position of the chosen answer in `choices`, counted from 0. |
 | <a id="confirmed"></a>`confirmed` | bool | `false` | `true` to continue, for a confirm prompt. |
 | <a id="stopped"></a>`stopped` | bool | `false` | `true` stops the run. |

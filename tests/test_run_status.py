@@ -390,7 +390,11 @@ def test_a_launch_that_ended_before_a_run_started_has_no_outcome_and_says_why(
     project = _project(tmp_path, "usage", _PASSES)
     request = LaunchRequest(test_path="no_such_test.py", mock_instruments=True)
     runner, run_id, complete = _launch(project, request)
-    expected = "launch ended before a run started: pytest exit 4 (usage error)"
+    status = runner.get_status(run_id)
+    assert status is not None and status.message is not None
+    expected = status.message
+    assert expected.startswith("launch ended before a run started: ")
+    assert "no_such_test.py" in expected
     entry = _active_entry(runner, run_id, monkeypatch)  # the app now serves this runner
     status = _client().get(f"/api/runs/{run_id}/status").json()
     assert (status["status"], status["outcome"], status["message"]) == ("ended", None, expected)

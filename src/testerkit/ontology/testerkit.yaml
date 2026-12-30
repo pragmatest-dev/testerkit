@@ -489,7 +489,7 @@ concepts:
     summary: >
       One test step of a sequence: a pytest node id plus its own limits,
       params, sweeps and other marker fields.
-    model: testerkit.models.sequence.SequenceStep
+    model: testerkit.models.sequence.TestStepConfig
     relationships:
       - { kind: overlays,    target: pytest_test_function }
       - { kind: configures,  target: measurement_limit_config }
@@ -1411,7 +1411,7 @@ ontology_ignored:
     reason: "A sweep level as written in a sequence file; resolves to a SweepEntry."
   - model: testerkit.models.sequence.Clearable
     reason: "Mixin: how a sequence or profile model reads a written null apart from a key left out."
-  - model: testerkit.models.sequence.CallStep
+  - model: testerkit.models.sequence.SequenceStepConfig
     reason: "A sequence step that runs another sequence; it sets only the callee's params, sweeps and roles."
   - model: testerkit.models.sequence.ActionStep
     reason: "A sequence step that runs a function like a test step but is not meant to judge; it takes no limits of its own."

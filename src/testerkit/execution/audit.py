@@ -1,7 +1,7 @@
-"""Runner-neutral traceability audit (the ``measurements_linked_to_spec`` requirement).
+"""Runner-neutral traceability audit (the ``require_characteristics`` requirement).
 
-Walks the just-completed step's measurements and reports any that name neither a
-``characteristic`` nor a ``uut_pin``. Works for any runner that records measurements
+Walks the just-completed step's measurements and reports any that name no
+``characteristic``. Works for any runner that records measurements
 through :class:`RunScope` — pytest, OpenHTF, unittest wrappers all share this check.
 """
 
@@ -9,19 +9,20 @@ from __future__ import annotations
 
 from typing import Any
 
-from testerkit.execution.phase_policy import RequirementInForce
+from testerkit.execution.phase_policy import PolicyInForce
 
 
 def audit_traceability(
-    logger_inst: Any, *, requirement: RequirementInForce | None, spec_active: bool
+    logger_inst: Any, *, requirement: PolicyInForce | None, spec_active: bool
 ) -> None:
     """Check the current step's measurements are linked to the part.
 
-    Nothing is checked unless the stamped phase requires ``measurements_linked_to_spec``
+    Nothing is checked unless the stamped phase requires ``require_characteristics``
     (*requirement* is its in-force entry) and a part is in use (*spec_active*). Then every
     measurement of the just-completed step, step-level or in a vector, must name a
-    ``characteristic`` or a ``uut_pin``; otherwise :class:`AssertionError` is raised so
-    the test fails, naming the measurements, the requirement and where it was turned on.
+    ``characteristic`` (a pin alone is not enough, Y386); otherwise
+    :class:`AssertionError` is raised so the test fails, naming the measurements, the policy and
+    where it was turned on.
     """
     if requirement is None or not spec_active:
         return
@@ -31,12 +32,13 @@ def audit_traceability(
     step = steps[-1]
 
     measurements = [*step.measurements, *(m for vec in step.vectors for m in vec.measurements)]
-    unlinked = sorted({m.name for m in measurements if not m.characteristic and not m.uut_pin})
+    unlinked = sorted({m.name for m in measurements if not m.characteristic})
     if unlinked:
         raise AssertionError(
             f"{requirement.describe()}: "
-            f"{', '.join(repr(name) for name in unlinked)} name neither a characteristic nor a "
-            "uut_pin.\n  Fix: link each measurement to the part (a limit with `characteristic:`, "
-            "or a measurement on a connection's pin), or set "
-            "`measurements_linked_to_spec: false` under the phase in testerkit.yaml"
+            f"{', '.join(repr(name) for name in unlinked)} "
+            f"name{'s' if len(unlinked) == 1 else ''} no characteristic.\n"
+            "  Fix: name the characteristic of the part that each reading proves (a limit with "
+            "`characteristic:`, or `testerkit_characteristics` on the test), or set "
+            "`require_characteristics: false` under the phase in testerkit.yaml"
         )

@@ -14,9 +14,9 @@ mock_instruments: true
 default_profile: development
 phases:
   production:
-    fixture_serial_recorded: true
-    instruments_in_calibration: true
-    measurements_linked_to_spec: true
+    require_fixture_serial_number: true
+    require_calibration: true
+    require_characteristics: true
   characterization:
 ```
 <!-- GENERATED:project-file-example:end -->
@@ -58,15 +58,17 @@ A phase with nothing under it takes every default.
 
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="all_steps_selected"></a>`all_steps_selected` | true or false | on outside `development` |  | The run must contain all steps of its sequence. |
-| <a id="bands_covered"></a>`bands_covered` | true or false | off |  | The instruments must state their accuracy for all conditions of the part. |
-| <a id="files_committed"></a>`files_committed` | true or false | on outside `development` |  | The files that the run uses must be committed to git. |
-| <a id="fixture_serial_recorded"></a>`fixture_serial_recorded` | true or false | off |  | The run must have the serial number of the fixture, when the fixture is `serialized`. |
-| <a id="instruments_in_calibration"></a>`instruments_in_calibration` | true or false | off |  | The calibration of each real instrument must not have expired, or the run doesn't start. |
-| <a id="measurements_linked_to_spec"></a>`measurements_linked_to_spec` | true or false | off |  | Each measurement must name a characteristic or a pin of the part, or the step fails. |
-| <a id="required_inputs_recorded"></a>`required_inputs_recorded` | true or false | on outside `development` |  | Each of the `required_inputs` must have a value. |
-| <a id="unit_serial_recorded"></a>`unit_serial_recorded` | true or false | on outside `development` |  | The run must have the serial number of the unit. |
-| <a id="verify_limit_configured"></a>`verify_limit_configured` | true or false | on outside `development` |  | Each `verify` must have a limit; without one the step ends with an error. |
+| <a id="require_all_steps"></a>`require_all_steps` | true or false | on outside `development` |  | The run must contain all steps of its sequence. |
+| <a id="require_band_coverage"></a>`require_band_coverage` | true or false | off |  | The instruments must state their accuracy for all conditions of the part. |
+| <a id="require_calibration"></a>`require_calibration` | true or false | off |  | The calibration of each real instrument must not have expired, or the run doesn't start. |
+| <a id="require_characteristics"></a>`require_characteristics` | true or false | off |  | Each reading must name a characteristic of the part, or the step fails. |
+| <a id="require_committed_files"></a>`require_committed_files` | true or false | on outside `development` |  | The files that the run uses must be committed to git. |
+| <a id="require_fixture_serial_number"></a>`require_fixture_serial_number` | true or false | off |  | The run must have the serial number of the fixture, when the fixture is `serialized`. |
+| <a id="require_inputs"></a>`require_inputs` | true or false | on outside `development` |  | Each of the `required_inputs` must have a value. |
+| <a id="require_limits"></a>`require_limits` | true or false | on outside `development` |  | Each `verify` must have a limit; without one the step ends with an error. |
+| <a id="require_operator_answers"></a>`require_operator_answers` | true or false | on outside `development` |  | A person must answer the run's prompts: auto answers are refused. |
+| <a id="require_real_hardware"></a>`require_real_hardware` | true or false | on outside `development` |  | The run must use real instruments: no mock instruments and no `mocks:`. |
+| <a id="require_uut_serial_number"></a>`require_uut_serial_number` | true or false | on outside `development` |  | The run must have the serial number of the unit. |
 
 ## Required inputs
 

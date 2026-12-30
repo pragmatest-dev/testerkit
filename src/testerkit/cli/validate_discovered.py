@@ -29,7 +29,7 @@ from testerkit.execution.test_source import (
     source_loader,
     written_pytest_settings,
 )
-from testerkit.models.sequence import CodeStep, SequenceConfig, SequenceStep
+from testerkit.models.sequence import CodeStep, SequenceConfig, TestStepConfig
 
 if TYPE_CHECKING:
     from testerkit.cli.validate_profiles import ProfileCheck
@@ -137,16 +137,16 @@ def _check_test(
             code.sweeps = []
         return func, code
 
-    def check(step: SequenceStep, replace: bool, **answers) -> list[str]:
+    def check(step: TestStepConfig, replace: bool, **answers) -> list[str]:
         sequence = SequenceConfig(id="tests", main=[step])
         return check_sequence(sequence, path, lambda s: read(replace, s), **answers)
 
-    bare = SequenceStep(name=_STEP, test=node_id)
+    bare = TestStepConfig(name=_STEP, test=node_id)
     counted: list[StepVectors] = []
     warned: list[StepWarning] = []
     try:
         entry = discovered_entry(profile, *test)
-        step = SequenceStep.model_validate(
+        step = TestStepConfig.model_validate(
             {
                 "name": _STEP,
                 "test": node_id,

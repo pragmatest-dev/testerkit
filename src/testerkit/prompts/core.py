@@ -58,7 +58,6 @@ from testerkit.execution.sites import site_label
 from testerkit.execution.step_timeout import paused_step_timeout
 from testerkit.models.bounds import COMPARATOR_CHECKS
 from testerkit.models.names_and_units import get_project_root
-from testerkit.models.project import DEVELOPMENT
 from testerkit.models.test_config import ParamRef, PromptConfig, is_param_ref
 from testerkit.prompts.relay import OfferWatch, OpenPrompt, answer_problem, parse_number_text
 from testerkit.store import load_local_state, save_local_state
@@ -127,7 +126,7 @@ _agent_answers_allowed_var: ContextVar[Callable[[], bool] | None] = ContextVar(
 
 def set_agent_answers_allowed(check: Callable[[], bool] | None) -> Token:
     """Install the run's rule for whether an agent may answer its prompts itself (the
-    mock instruments, E5 amending Y218 (86)); without one no agent's own answer is
+    phase's ``require_operator_answers``, Y285); without one no agent's own answer is
     accepted. Returns the token to hand :func:`reset_agent_answers_allowed`."""
     return _agent_answers_allowed_var.set(check)
 
@@ -782,7 +781,7 @@ def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
             f"set {TESTERKIT_USE_AUTO_ANSWERS}=1 (--use-auto-answers) with an auto answer, "
         )
         refused = ""
-        if rules is not None and rules.phase != DEVELOPMENT:
+        if rules is not None and rules.requirement("require_operator_answers") is not None:
             use_switch = ""
             refused = (
                 f". {TESTERKIT_USE_AUTO_ANSWERS} cannot answer it: phase {rules.phase!r} "

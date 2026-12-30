@@ -10,7 +10,7 @@ Code:
 Decisions: Y130, Y131, Y146
 Claims:
 - marks that are errors, the form of an entry: src/testerkit/models/sequence.py, check_marks; src/testerkit/config_errors.py, USEFIXTURES_PROBLEM
-- which steps can have marks: src/testerkit/models/sequence.py, _StepFields (test, action), CallStep, PromptStep
+- which steps can have marks: src/testerkit/models/sequence.py, _StepFields (test, action), SequenceStepConfig, PromptStep
 - arguments, "the file's comes first": src/testerkit/pytest_plugin/markers.py, apply_entry_markers (append=False)
 - "replaces the whole list": src/testerkit/execution/sequence.py, _LAYER_FIELDS
 - "reads only the closest one": pytest-rerunfailures, get_closest_marker("flaky")

@@ -44,7 +44,7 @@ For one unit whose part file names a driver, TesterKit connects the unit before 
 
 **An unanswered question waits.** You can also [answer it from elsewhere](answer-a-prompt.md). On build servers, which set the variable `CI`, the start is normally refused.
 
-**A question about the part or fixture comes first.** If several fit and none is selected, TesterKit asks before it checks the policies, for a part together with the required inputs. In `development`, the start is refused. [Run selection](run-selection.md) has the rules.
+**A question about the part or fixture comes first.** If several fit and none is selected, TesterKit asks before it checks the policies, for a part together with the required inputs. Where nobody can answer, as with `CI` set, the start is refused. [Run selection](run-selection.md) has the rules.
 
 ## Connection
 

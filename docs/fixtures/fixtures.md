@@ -45,7 +45,7 @@ A test needs a test fixture only when it asks for wiring: it looks up a pin with
 
 You name the fixture when you start the run, in the profile or in `testerkit.yaml`. If you don't, the only fixture that fits is used, but only if a test takes `pins` or `connections`, or its step names connections. **A step that only lists [characteristics](../parts/characteristics.md) doesn't choose a fixture,** so name one.
 
-If several fit, the operator is asked which one is on the bench. In the `development` phase and in CI, nobody is asked and the run doesn't start. It doesn't start either if none fits. Here the project also has the file [`load_board`](#fixture-hardware):
+If several fit, the operator is asked which one is on the bench. In CI, nobody is asked and the run doesn't start. It doesn't start either if none fits. Here the project also has the file [`load_board`](#fixture-hardware):
 
 ```text
 ERROR: fixture: more than one fixture fits this part and station: buck_3v3_bench, load_board

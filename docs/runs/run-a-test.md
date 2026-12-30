@@ -87,7 +87,7 @@ To run only some steps, use pytest's own [ways to select tests](https://docs.pyt
 The steps keep their limits. Setup and cleanup steps run too, and so do steps that a selected one [requires](../sequences/dependencies.md).
 
 - **An undeclared dependency isn't noticed.** If an ordinary step switches the supply on for the next one, the next one alone measures an unpowered unit.
-- **Phases other than `development` refuse a start with steps left out,** unless you turn off their [policy](../profiles/policies.md) `all_steps_selected`.
+- **Phases other than `development` refuse a start with steps left out,** unless you turn off their [policy](../profiles/policies.md) `require_all_steps`.
 
 ## Session header
 

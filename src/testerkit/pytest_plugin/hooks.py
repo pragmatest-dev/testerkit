@@ -16,7 +16,6 @@ import bdb
 import functools
 import inspect
 import os
-import shlex
 import signal
 import sys
 import textwrap
@@ -91,11 +90,6 @@ from testerkit.execution._state import (
     set_test_node_aliases,
     set_test_node_configs,
 )
-from testerkit.execution.agent_launch import (
-    STARTED_BY_AGENT,
-    STARTED_BY_ENV,
-    agent_auto_answers_refusal,
-)
 from testerkit.execution.audit import audit_traceability
 from testerkit.execution.dead_output import stdout_was_terminal
 from testerkit.execution.fixture_phase import in_fixtures
@@ -111,10 +105,11 @@ from testerkit.execution.identity import (
     resolve_serial,
 )
 from testerkit.execution.phase_policy import (
-    RequirementInForce,
+    PolicyInForce,
     banner_lines,
     project_file,
     run_requirement,
+    unlisted_phase_line,
 )
 from testerkit.execution.profile_steps import (
     REPLACED_WHOLE,
@@ -220,8 +215,13 @@ from testerkit.models.names_and_units import (
     set_project_root,
 )
 from testerkit.models.part import PartDefinition
-from testerkit.models.project import DEVELOPMENT
-from testerkit.models.sequence import CODE_STEPS, ActionStep, CallStep, CodeStep, PromptStep
+from testerkit.models.sequence import (
+    CODE_STEPS,
+    ActionStep,
+    CodeStep,
+    PromptStep,
+    SequenceStepConfig,
+)
 from testerkit.models.test_config import (
     FixtureConnection,
     RetryConfig,
@@ -771,11 +771,10 @@ def _restore_env(name: str, value: str | None) -> None:
 
 
 def _agent_answers_allowed(config: pytest.Config) -> bool:
-    """Whether an agent may answer this run's prompts itself: the run uses mock instruments
-    (E5, amending Y218 (86): the development phase alone no longer allows it). A run whose
-    configuration cannot be resolved allows none."""
+    """Whether an agent may answer this run's prompts itself: yes unless the run's phase has
+    ``require_operator_answers`` (Y285). A run whose rules cannot be resolved allows none."""
     try:
-        return mocks_active(config)
+        return phase_rules(config).requirement("require_operator_answers") is None
     except ConfigError:
         return False
 
@@ -790,8 +789,8 @@ def pytest_configure(config):
     inherited_auto_answers = os.environ.get(TESTERKIT_USE_AUTO_ANSWERS)
     config.stash[_PRIOR_PART_KEY] = get_active_part_context()
     config.stash[VALUE_SOURCES_KEY] = read_value_sources()
-    # The run's prompts are relayed on the event log: an agent may answer one itself only with
-    # mock instruments (E5).
+    # The run's prompts are relayed on the event log: an agent's own answer is taken unless the
+    # phase requires the operator's.
     config.stash[_AGENT_ANSWERS_TOKEN] = set_agent_answers_allowed(
         lambda: _agent_answers_allowed(config)
     )
@@ -876,7 +875,6 @@ def pytest_configure(config):
         config.stash[PROJECT_KEY] = load_project_defaults()
         config.stash[PROJECT_FILE_KEY] = project_file()
         _install_profile_checks(config)
-        _refuse_agent_auto_answers(config, inherited_auto_answers)
     # A setting read at launch holds for the whole run: auto answers, once the flag and the
     # profile above have set it.
     hold_auto_answers()
@@ -956,44 +954,6 @@ def pytest_configure(config):
         setattr(fixtures_module, role, _make_owned())
 
     config.pluginmanager.register(fixtures_module, fixtures_module.__name__)
-
-
-def _refuse_agent_auto_answers(config: pytest.Config, inherited: str | None) -> None:
-    """Stop a run an agent started that turns auto answers on with real instruments (E5).
-
-    The launch sets ``_TESTERKIT_STARTED_BY`` for an agent's run and refuses what it can see;
-    this applies the same rule (:func:`agent_auto_answers_refusal`) to the settings as pytest
-    resolved them, ini ``addopts`` included, before anything connects or is reserved. The
-    orchestrator of a multi-site run checks once, before it starts any site; a site worker
-    does not repeat it. A run a person started is never checked.
-    """
-    if (
-        os.environ.get(STARTED_BY_ENV) != STARTED_BY_AGENT
-        or is_worker_mode()
-        or config.getoption("--collect-only", default=False)
-    ):
-        return
-    addopts = [
-        *_tokens(config.getini("addopts")),
-        *shlex.split(os.environ.get("PYTEST_ADDOPTS", "")),
-    ]
-    addopts_flag = "--use-auto-answers" in addopts
-    profile = get_active_profile()
-    error = agent_auto_answers_refusal(
-        mocked=mocks_active(config),
-        request_flag=bool(config.getoption("use_auto_answers", default=False)) and not addopts_flag,
-        env_name=TESTERKIT_USE_AUTO_ANSWERS if auto_answers_mode_of(inherited) else None,
-        addopts_flag=addopts_flag,
-        profile_name=get_active_profile_name(),
-        profile_use_auto_answers=bool(profile and profile.use_auto_answers),
-    )
-    if error is not None:
-        raise error
-
-
-def _tokens(value: object) -> list[str]:
-    """The tokens of an ini ``addopts`` value (a list, or a string pytest has not split)."""
-    return list(value) if isinstance(value, list | tuple) else shlex.split(str(value or ""))
 
 
 def _install_profile_checks(config) -> None:
@@ -1360,7 +1320,7 @@ def _resolve_serials(config: pytest.Config) -> None:
     the fixture serial (read from an active fixture's driver when it reports one) and last
     the unit serial, one per site for a multi-site fixture. A reported value is used without
     a prompt, and one given as well must match it; otherwise a flag or environment value;
-    otherwise a prompt the phase's requirements call for.
+    otherwise a prompt the phase's policies call for.
     """
     if config.getoption("--collect-only", default=False):
         return
@@ -1371,9 +1331,9 @@ def _resolve_serials(config: pytest.Config) -> None:
             reported = ReportedIdentity()
             if not orchestrator:
                 reported = _connect_unit(config)
-            _resolve_fixture_serial(config, needed.get("fixture_serial_recorded"))
+            _resolve_fixture_serial(config, needed.get("require_fixture_serial_number"))
             _resolve_unit_serial(
-                config, needed.get("unit_serial_recorded"), reported, orchestrator=orchestrator
+                config, needed.get("require_uut_serial_number"), reported, orchestrator=orchestrator
             )
     except BaseException:
         _disconnect_unit(config)
@@ -1452,7 +1412,7 @@ def _hold_if_ending(config: pytest.Config, key: pytest.StashKey[Any]) -> None:
         threading.Event().wait()
 
 
-def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce | None) -> None:
+def _resolve_fixture_serial(config: pytest.Config, required: PolicyInForce | None) -> None:
     """Decide the fixture serial of a ``serialized: true`` fixture whose phase requires it:
     what an active fixture's own driver reports (connected here, before the fixture-serial
     prompt), else a prompt."""
@@ -1490,7 +1450,7 @@ def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce 
 
 def _resolve_unit_serial(
     config: pytest.Config,
-    required: RequirementInForce | None,
+    required: PolicyInForce | None,
     reported: ReportedIdentity,
     *,
     orchestrator: bool,
@@ -1878,7 +1838,7 @@ def _check_limit_names(session: pytest.Session) -> None:
 
 
 def _check_launch(session: pytest.Session) -> None:
-    """Hold the launch to its phase's rules (:func:`check_launch`). A listing is never refused,
+    """Hold the launch to its phase's policies (:func:`check_launch`). A listing is never refused,
     a site was checked by its orchestrator, and collection errors that stop the session are
     reported instead."""
     config = session.config
@@ -1916,6 +1876,11 @@ def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> Non
         return
     # An xdist controller opens no run of its own; its workers' runs are this launch's.
     if config.stash.get(RAN_KEY, False) or config.pluginmanager.hasplugin("dsession"):
+        # Without the header, what it says of an unlisted phase comes here.
+        if config.option.verbose < 0 or config.option.no_header:
+            project = config.stash.get(PROJECT_KEY, None) or load_project_defaults()
+            if unlisted := unlisted_phase_line(phase_rules(config).phase, project):
+                terminalreporter.write_line(f"testerkit: {unlisted}")
         terminalreporter.write_line(phase_line(config))
 
 
@@ -3108,10 +3073,10 @@ def pytest_addoption(parser):
     group.addoption(
         "--test-phase",
         default=None,
-        help="The phase the run is saved in and whose rules it must meet: development "
-        "(default, no rules) or a name under `phases:` in testerkit.yaml. Typed with a "
-        "profile of another phase, only development is accepted: it runs the profile without "
-        "the phase's rules.",
+        help="The phase the run is saved in and whose policies it must meet: development "
+        "(default, no policies) or any other name, with the policies `phases:` in "
+        "testerkit.yaml sets for it. Typed with a profile of another phase, only development is "
+        "accepted: it runs the profile without the phase's policies.",
     )
     group.addoption(
         "--rehearse",
@@ -4273,8 +4238,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
     bare-assert visibility gap — ``assert v > 0`` failures escalate the
     step to FAILED even when no measurement was recorded). On a passing
     test, also runs :func:`_audit_traceability`: when the stamped phase requires
-    ``measurements_linked_to_spec``, every measurement must name a characteristic or a
-    uut_pin.
+    ``require_characteristics``, every measurement must name a characteristic.
     """
     logger_inst = get_current_run_scope()
     func = getattr(item, "function", None)
@@ -4911,12 +4875,12 @@ def pytest_keyboard_interrupt(excinfo: Any) -> None:
 
 
 def _audit_traceability(item: pytest.Item, logger_inst: Any) -> None:
-    """Pytest adapter — the ``measurements_linked_to_spec`` check for the run's rules.
+    """Pytest adapter — the ``require_characteristics`` check for the run's rules.
 
     A failed check fails the test and the step (the step was already stamped from the
     call outcome, so it is escalated here).
     """
-    requirement = run_requirement(logger_inst, "measurements_linked_to_spec")
+    requirement = run_requirement(logger_inst, "require_characteristics")
     try:
         audit_traceability(
             logger_inst,
@@ -5646,7 +5610,7 @@ def _sequence_test_refs(sequence_path: Path) -> list[str]:
         seen.add(path)
         sequence = load_strict(load_sequence, path)
         for step in sequence.all_steps:
-            if isinstance(step, CallStep):
+            if isinstance(step, SequenceStepConfig):
                 walk(load_called(step, path)[1])
             elif not isinstance(step, PromptStep):
                 refs.append(step.test)
@@ -5787,7 +5751,7 @@ def _without_the_sequence(config: pytest.Config) -> str:
     """How to run a test the sequence does not use (Y219)."""
     return (
         "--no-sequence"
-        if phase_rules(config).phase == DEVELOPMENT
+        if phase_rules(config).requirement("require_all_steps") is None
         else "--test-phase development: this run's phase does not allow steps left out"
     )
 
@@ -6229,7 +6193,7 @@ class SequenceFile(pytest.File):
             tests: list[tuple[Any, Callable[..., Any], Path, pytest.Collector]] = []
             callees: dict[str, _Callee] = {}
             for step in sequence.all_steps:
-                if isinstance(step, CallStep):
+                if isinstance(step, SequenceStepConfig):
                     callees[step.name] = self._load_callee(step, self.path, "")
                     tests.append((step, _prompt_step_body, self.path, self))
                 elif isinstance(step, PromptStep):
@@ -6263,7 +6227,7 @@ class SequenceFile(pytest.File):
                             step.name,
                         ),
                     )
-                    if isinstance(step, CallStep):
+                    if isinstance(step, SequenceStepConfig):
                         plan.extend(
                             self._plan_call(
                                 sequence,
@@ -6546,7 +6510,7 @@ class SequenceFile(pytest.File):
 
     def _load_callee(
         self,
-        call: CallStep,
+        call: SequenceStepConfig,
         file: Path,
         where: str,
     ) -> _Callee:
@@ -6565,7 +6529,7 @@ class SequenceFile(pytest.File):
             check_declared_params(callee, callee_path)
         steps: list[tuple[Any, Callable[..., Any], Path, Any, _Callee | None]] = []
         for child in callee.all_steps:
-            if isinstance(child, CallStep):
+            if isinstance(child, SequenceStepConfig):
                 nested = self._load_callee(child, callee_path, inner)
                 steps.append((child, _prompt_step_body, callee_path, self, nested))
             elif isinstance(child, PromptStep):
@@ -6577,7 +6541,7 @@ class SequenceFile(pytest.File):
     def _plan_call(
         self,
         sequence: Any,
-        call: CallStep,
+        call: SequenceStepConfig,
         info: _Callee,
         values: dict[str, Any],
         parent_groups: list[_GroupRef],

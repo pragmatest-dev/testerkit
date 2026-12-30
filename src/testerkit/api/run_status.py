@@ -229,6 +229,8 @@ def status_of_run(
                 )
     if logged is None:
         return launched
+    if launched is not None and launched.warning:
+        logged = logged.model_copy(update={"warning": launched.warning})
     with RunsQuery(_data_dir=data_dir) as runs_query:
         row = runs_query.get(run_id)
         # A multi-site launch id is its session's id: any of its site runs says it.

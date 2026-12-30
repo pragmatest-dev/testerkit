@@ -340,7 +340,7 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
 - `testerkit_prompts(action="list"|"get"|"answer")` — The operator prompts a running run
   waits on: relay each to the user and answer with their answer. Every `answer` says
   `answered_by`: `"agent_relayed"` for an answer the user named or said yes to, `"agent"` for
-  one you chose yourself (accepted only with mock instruments)
+  one you chose yourself (refused where the phase has `require_operator_answers`)
 - A `testerkit_run` that sends `inputs`, a serial number or a part number also sends
   `relayed`: the names of those the user named or said yes to (`[]` if none)
 - `testerkit_project(action="lookup_enum", id="FRES")` — Resolve datasheet abbreviation
@@ -850,7 +850,8 @@ def create_mcp_server() -> FastMCP:
                 description=(
                     "Required for `answer`: `agent_relayed` when you pass on an answer that the "
                     "user named or said yes to, `agent` when you chose it or worked it out "
-                    "yourself. There is no default. `agent` is accepted only with mocks."
+                    "yourself. There is no default. A phase with `require_operator_answers` "
+                    "refuses `agent`."
                 ),
                 json_schema_extra={"enum": ["agent", "agent_relayed"]},
             ),
@@ -879,9 +880,9 @@ def create_mcp_server() -> FastMCP:
 
         Who answers: every `answer` says it in `answered_by`. Ask the user, answer with what
         they said and send `answered_by="agent_relayed"`. Send `answered_by="agent"` when you
-        chose the answer yourself or worked it out; the run takes it only with mock
-        instruments (`agent_answers_allowed`), otherwise the offer is left unmatched and the
-        prompt stays open for the user.
+        chose the answer yourself or worked it out; the run takes it unless its phase has
+        `require_operator_answers` (`agent_answers_allowed` says which), otherwise the offer is
+        left unmatched and the prompt stays open for the user.
         """
         answer = PromptAnswerRequest(
             confirmed=confirmed,

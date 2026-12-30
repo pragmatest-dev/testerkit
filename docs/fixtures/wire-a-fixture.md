@@ -71,7 +71,7 @@ If you have several copies of the test fixture, label each with a serial number 
 pytest --fixture-serial-number FX-001
 ```
 
-A run without the number still starts, unless the [policy](../profiles/policies.md#fixture-serial-number) `fixture_serial_recorded` is on. To record more about a copy, such as its location, add an [asset](../stations/assets.md).
+A run without the number still starts, unless the [policy](../profiles/policies.md#fixture-serial-number) `require_fixture_serial_number` is on. To record more about a copy, such as its location, add an [asset](../stations/assets.md).
 
 ## Related pages
 

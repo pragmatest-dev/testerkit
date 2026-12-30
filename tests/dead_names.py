@@ -49,6 +49,11 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
     "renamed 'metrics summary' (now 'metrics yield')": re.compile(
         r"\bmetrics[ /_]summary\b|testerkit_metrics\(action=\"summary\""
     ),
+    "renamed policy of a phase (now 'require_…')": re.compile(
+        r"\b(?:verify_limit_configured|unit_serial_recorded|required_inputs_recorded|files_committed"
+        r"|all_steps_selected|fixture_serial_recorded|instruments_in_calibration"
+        r"|measurements_linked_to_spec|bands_covered)\b"
+    ),
     "removed command 'service restart' (now 'service stop')": re.compile(
         r"testerkit service restart\b"
     ),

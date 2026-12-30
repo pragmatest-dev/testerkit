@@ -20,7 +20,7 @@ from testerkit.execution._state import set_active_limits, set_active_part_contex
 from testerkit.execution.run_scope import _resolve_measurement_limit
 from testerkit.execution.sequence import plan_step
 from testerkit.execution.test_source import source_loader
-from testerkit.models.sequence import SequenceStep
+from testerkit.models.sequence import TestStepConfig
 from testerkit.models.test_config import Limit
 from testerkit.parts.context import PartContext
 from testerkit.pytest_plugin import autouse
@@ -300,7 +300,7 @@ def test_the_page_shows_the_limit_the_run_judges_by(
     monkeypatch.setattr(autouse, "_extract_characteristic_marker_ids", lambda _: [])
     rows = _sequence(ws).rows
     for step in sequence.all_steps:
-        assert isinstance(step, SequenceStep)
+        assert isinstance(step, TestStepConfig)
         _, code = load(step)
         effective, _, _ = plan_step(sequence, step, code, {}, path, parts=loaded)
         limits = effective.entry.limits

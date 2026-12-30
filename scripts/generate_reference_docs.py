@@ -1277,9 +1277,13 @@ _SESSION_HEADER = [
     ),
     ("testerkit: phase '<phase>'", "every run that is not a rehearsal"),
     ("testerkit: Rehearsal of <phase>", "`--rehearse`"),
-    ("testerkit: requires <requirement> (<source>)", "once for each requirement in force"),
     (
-        "testerkit: <requirement> is off for '<phase>' (phases.<phase>.<requirement>)",
+        "testerkit: phase '<phase>' is not in testerkit.yaml: default policies apply …",
+        "`testerkit.yaml` doesn't list the phase; with `-q` it comes at the end",
+    ),
+    ("testerkit: requires <policy> (<source>)", "once for each policy in force"),
+    (
+        "testerkit: <policy> is off for '<phase>' (phases.<phase>.<policy>) …",
         "once for each default the project turns off",
     ),
     (

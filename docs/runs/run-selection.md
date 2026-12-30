@@ -33,7 +33,7 @@ TesterKit uses the first entry that applies, from the left. Entries joined by "o
 | [Fixture](../fixtures/fixtures.md): the hardware that wires the unit to the instruments | `--fixture-definition`, the profile, `default_fixture`, the only file that fits | none if no test asks for one, asked or refused if several fit, refused if none does |
 | [Phase](../profiles/phases.md): the stage of testing the product is in | `--test-phase development`, the profile or `--test-phase` | `development` |
 
-"Asked or refused" depends on the phase: `development` refuses, other phases ask, except on a build server, where `CI` is set.
+"Asked or refused": you are asked, in every phase. Where nobody can answer, as on a build server with `CI` set, the run is refused.
 
 ## Hardware choices
 

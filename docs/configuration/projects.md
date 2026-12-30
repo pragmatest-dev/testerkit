@@ -57,9 +57,9 @@ default_profile: development
 
 phases:
   production:
-    fixture_serial_recorded: true
-    instruments_in_calibration: true
-    measurements_linked_to_spec: true
+    require_fixture_serial_number: true
+    require_calibration: true
+    require_characteristics: true
   characterization:
 ```
 
@@ -67,7 +67,7 @@ phases:
 - `data_dir` is the [folder for the results](../data/data-directory.md), relative to `testerkit.yaml`.
 - The `default_` settings name [what a run uses](#defaults) when nothing else does.
 - `mock_instruments: true` replaces the instruments with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. To use real instruments, remove it and the `--mock-instruments` in `pytest.ini`.
-- `phases` lists the stages of testing the product goes through, and [what each one asks of a run](../profiles/policies.md). Besides the defaults, such as the unit's serial number, `production` here asks for the serial number of a fixture that has one, instruments in calibration, and measurements linked to a pin or a specified value of the part. `characterization` keeps the defaults. `development` is built in.
+- `phases` lists the stages of testing the product goes through, and [what each one asks of a run](../profiles/policies.md). Besides the defaults, such as the unit's serial number, `production` here asks for the serial number of a fixture that has one, instruments in calibration, and each reading linked to a characteristic of the part. `characterization` keeps the defaults. `development` is built in.
 
 The file can also hold values to [ask the operator for](../runs/required-inputs.md), [units](../limits/units.md) and [storage settings](../data/storage-settings.md). An unknown setting stops the run before the first test.
 

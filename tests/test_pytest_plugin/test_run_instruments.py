@@ -743,7 +743,7 @@ def test_a_mocked_role_with_neither_is_not_an_error(pytester: pytest.Pytester) -
 
 
 _PAST = (datetime.now(UTC) - timedelta(days=10)).date().isoformat()
-_REQUIRED = "name: demo\nphases:\n  development:\n    instruments_in_calibration: true\n"
+_REQUIRED = "name: demo\nphases:\n  development:\n    require_calibration: true\n"
 
 
 def _asset(serial: str, model: str, due: str) -> str:

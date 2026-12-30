@@ -112,7 +112,7 @@ def test_calibration_words_and_tabs() -> None:
 async def test_the_page(tmp_path: Path, monkeypatch: Any) -> None:
     _project(tmp_path)
     (tmp_path / "testerkit.yaml").write_text(
-        "name: example\nphases:\n  production:\n    instruments_in_calibration: true\n",
+        "name: example\nphases:\n  production:\n    require_calibration: true\n",
         encoding="utf-8",
     )
     (tmp_path / "assets/broken.yaml").write_text("serial_number: [\n", encoding="utf-8")

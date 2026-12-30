@@ -75,7 +75,7 @@ def prompts_list(run_id: str | None, session_id: str | None, data_dir: str | Non
     "--as-agent",
     "as_agent",
     is_flag=True,
-    help="This is an agent's own answer (accepted only with mock instruments)",
+    help="This is an agent's own answer (refused where the phase needs the operator's)",
 )
 @click.option("--data-dir", default=None, help="Results directory")
 def prompts_answer(

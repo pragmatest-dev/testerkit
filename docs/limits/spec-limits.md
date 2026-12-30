@@ -101,5 +101,5 @@ A fixture that wires the characteristic's pin changes nothing for a test that on
 ## Related pages
 
 - [Derive limits from a part](derive-limits.md): link the limits of a step.
-- [Policies](../profiles/policies.md#spec-traceability): require that every reading names a characteristic or a pin.
+- [Policies](../profiles/policies.md#spec-traceability): require that every reading names a characteristic.
 - [Comparable results](../analysis/comparable-results.md): which readings count as the same measurement.

@@ -13,7 +13,7 @@ from testerkit.execution.profile_steps import (
 )
 from testerkit.execution.sequence import CodeLayers, effective_step
 from testerkit.models.project import ProfileConfig, ProfileStep
-from testerkit.models.sequence import SequenceConfig, SequenceStep
+from testerkit.models.sequence import SequenceConfig, TestStepConfig
 from testerkit.models.test_config import SweepEntry, sweep_rows
 from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import write_project
@@ -24,10 +24,10 @@ PAIRED = {"vin": [5, 9, 12], "load": [1, 2, 5]}
 
 
 def _rows(step: dict, code: CodeLayers | None = None, profile: dict | None = None) -> list:
-    made = SequenceStep(name="s", test="t.py::test_s", **step)
+    made = TestStepConfig(name="s", test="t.py::test_s", **step)
     if profile is not None:
         made = override_step(made, ProfileStep(**profile), "p", "s")
-        assert isinstance(made, SequenceStep)
+        assert isinstance(made, TestStepConfig)
     effective = effective_step(SequenceConfig(id="q"), made, code)
     return [{**row, **effective.params} for row in sweep_rows(effective.entry.sweeps)]
 

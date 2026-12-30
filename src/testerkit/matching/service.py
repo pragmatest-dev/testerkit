@@ -1302,7 +1302,7 @@ def match_capabilities(
         else:
             tried = [fit for (index, _), fit in fits.items() if index == r]
             # A point outside what an instrument states is why nothing covers it: a problem,
-            # as a gap is, so ``bands_covered`` stops the run.
+            # as a gap is, so ``require_band_coverage`` stops the run.
             if not any(fit.covered for fit in tried):
                 match.unspecified = list(
                     dict.fromkeys(text for fit in tried if not fit.lacks for text in fit.beyond)

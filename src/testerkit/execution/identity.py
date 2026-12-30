@@ -16,7 +16,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from testerkit.config_errors import ConfigError, warn
-from testerkit.execution.phase_policy import RequirementInForce
+from testerkit.execution.phase_policy import PolicyInForce
 from testerkit.instruments.lifecycle import (
     get_instrument_info,
     load_and_connect,
@@ -137,7 +137,7 @@ def resolve_serial(
     *,
     given: str | None,
     reported: str | None,
-    required: RequirementInForce | None,
+    required: PolicyInForce | None,
     prompt: Callable[[], str | None],
     flag: str = "--uut-serial-number",
     env_var: str | None = "TESTERKIT_UUT_SERIAL_NUMBER",
@@ -146,7 +146,7 @@ def resolve_serial(
 
     *given* is a flag, environment or scan value.
     A reported serial needs no prompt; one given as well must match it. When nothing is
-    known and *required* (the in-force ``unit_serial_recorded``) is set, *prompt* is asked;
+    known and *required* (the in-force ``require_uut_serial_number``) is set, *prompt* is asked;
     an empty answer stops the run naming the requirement.
     """
     if reported:
@@ -167,7 +167,7 @@ def resolve_serial(
             field="serial_number",
             problem=f"no unit serial was supplied, and {required.describe()} needs one",
             fix=f"pass {flag} <serial>{f' or set {env_var}' if env_var else ''}, or set "
-            "`unit_serial_recorded: false` under the phase in testerkit.yaml",
+            "`require_uut_serial_number: false` under the phase in testerkit.yaml",
         )
     return SerialChoice(serial=answered, source="entered")
 
@@ -217,13 +217,13 @@ def resolve_fixture_serial(
     *,
     given: str | None,
     reported: str | None = None,
-    required: RequirementInForce | None,
+    required: PolicyInForce | None,
     serialized: bool,
     prompt: Callable[[], str | None],
 ) -> str | None:
     """Decide the fixture serial: the one its own driver reported (no prompt; one given as
     well must match), else prompted for a ``serialized: true`` fixture in a phase that
-    requires ``fixture_serial_recorded``; otherwise what was given (or nothing)."""
+    requires ``require_fixture_serial_number``; otherwise what was given (or nothing)."""
     if reported:
         if given and given != reported:
             raise ConfigError(
@@ -243,6 +243,6 @@ def resolve_fixture_serial(
             problem=f"no fixture serial was supplied, and {required.describe()} needs one",
             fix="pass --fixture-serial-number <serial> or set "
             "TESTERKIT_FIXTURE_SERIAL_NUMBER, or set "
-            "`fixture_serial_recorded: false` under the phase in testerkit.yaml",
+            "`require_fixture_serial_number: false` under the phase in testerkit.yaml",
         )
     return answered

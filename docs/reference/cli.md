@@ -408,7 +408,7 @@ Offer an answer to an open prompt (an id, or the start of one).
 | `--choice` | `integer` | Answer a choice prompt: its index |
 | `--value` | `text` | Answer a text or number prompt: what you enter |
 | `--stop` | `flag` | Stop the run that asks |
-| `--as-agent` | `flag` | This is an agent's own answer (accepted only with mock instruments) |
+| `--as-agent` | `flag` | This is an agent's own answer (refused where the phase needs the operator's) |
 | `--data-dir` | `text` | Results directory |
 
 #### `testerkit prompts list`

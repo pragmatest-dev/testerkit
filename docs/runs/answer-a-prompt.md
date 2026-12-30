@@ -77,7 +77,18 @@ A run without a keyboard, such as one started by a script, prints the full ID of
 
 An assistant that is [connected to TesterKit](../ai-agents/connect-an-agent.md) can read the open questions of the project and pass on your answer, with the tool `testerkit_prompts`.
 
-An answer that the assistant declares as its own is accepted only when [mock instruments](../stations/mocks.md) are switched on for the whole run. Otherwise the question stays open for you. A mock takes the place of a driver and returns preset values. See [Agent runs](../ai-agents/agent-runs.md).
+A [phase](../profiles/phases.md) with [`require_operator_answers`](../profiles/policies.md#operator-answers) doesn't accept an answer that the assistant declares as its own, and the question stays open for you. Every phase but `development`, the default, has the policy unless you turn it off.
+
+**In `development` such an answer is accepted, also on real instruments.** On a real bench, turn the policy on there too:
+
+```yaml
+# testerkit.yaml (under phases:)
+phases:
+  development:
+    require_operator_answers: true
+```
+
+See [Agent runs](../ai-agents/agent-runs.md).
 
 ## First answer
 
