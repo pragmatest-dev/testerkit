@@ -60,7 +60,7 @@ Period          Total  Passed   Yield
 
 **In a table with several rows, a unit's first run belongs to one row.** If a board failed on Monday and passed on Tuesday, both yields of Monday count it as not passed, because its last run isn't in Monday's row. Tuesday counts it in final yield only. If a row has no first runs, FPY is `N/A`.
 
-**Select one part and one phase on the Yield tab.** The tab puts everything selected in one group. A board that fails in one phase and passes its first run in another counts there as passed, and two parts with the same serial number count as one unit. `summary` has a row for each part and phase.
+**Select one part and one phase on the Yield tab.** The tab puts everything selected in one group. A board that fails in one phase and passes its first run in another counts there as passed, and two parts with the same serial number count as one unit. `yield` has a row for each part and phase.
 
 **Several sequences hide failures,** in the command too. If one unit runs two sequences, passing the first run of either is enough for first-pass yield, and passing the last run of either for final yield. There is no filter for the sequence.
 

@@ -61,6 +61,10 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
 
 DEAD_NAMES: dict[str, re.Pattern[str]] = {
     **RENAMED_NAMES,
+    # A page names the command by its bare word too. The HTTP reference has a key of that name.
+    "renamed 'metrics summary' as a bare word (now 'yield')": re.compile(
+        r"(?<!an object with )`summary(?: --[\w-]+)*`"
+    ),
     "deleted 'testerkit refs' CLI": re.compile(r"testerkit refs\b"),
     "retired 'catalog/' folder (now instruments/)": re.compile(r"(?<![\w/])catalog/"),
     "removed model (fixtures use FixtureDefinition)": re.compile(r"\bFixtureConfig\b"),

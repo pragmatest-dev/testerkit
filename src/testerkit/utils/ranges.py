@@ -30,7 +30,6 @@ class Names:
 
     prefix: str
     numbers: range | None = None
-    suffix: str = ""
     width: int = 0
 
     @property
@@ -41,7 +40,7 @@ class Names:
     def name(self, index: int) -> str:
         if self.numbers is None:
             return self.prefix
-        return f"{self.prefix}{self.numbers[index]:0{self.width}d}{self.suffix}"
+        return f"{self.prefix}{self.numbers[index]:0{self.width}d}"
 
 
 def written_list(names: list[Names]) -> str:
@@ -84,10 +83,11 @@ def names_in(spec: str) -> list[Names]:
     return [Names(spec)]
 
 
+# The whole text is one range, so an address or a list such as (@101:103,105) is left alone.
 # The same letters before both numbers: CH1-CH4, CH1..CH4, CH1:CH4. J1-4 and 1-4 are names.
-_BOTH_ENDS = re.compile(r"^(.*[A-Za-z])(\d+)\s*(?:-|\.\.|:)\s*\1(\d+)()$")
+_BOTH_ENDS = re.compile(r"^((?:[A-Za-z_][A-Za-z0-9_./]*)?[A-Za-z])(\d+)\s*(?:-|\.\.|:)\s*\1(\d+)$")
 # A colon between two numbers: CH1:4, Dev1/ai0:3. NI's Dev1/port0/line0:7 can be one name.
-_COLON = re.compile(r"^(.*?)(?<!\d)(\d+):(\d+)(?!\d)(.*)$")
+_COLON = re.compile(r"^([A-Za-z_](?:[A-Za-z0-9_./-]*[A-Za-z_/-])?)(\d+):(\d+)$")
 
 
 def names_like_a_range(name: str) -> str | None:
@@ -106,11 +106,13 @@ def names_like_a_range(name: str) -> str | None:
     found = _BOTH_ENDS.match(name) or _COLON.match(name)
     if found is None:
         return None
-    prefix, first, last, suffix = found.groups()
+    prefix, first, last = found.groups()
     width = len(first) if first.startswith("0") else 0
     start, end = int(first), int(last)
-    step = 1 if end >= start else -1
-    return written_list([Names(prefix, range(start, end + step, step), suffix, width)])
+    if start == end:
+        return None
+    step = 1 if end > start else -1
+    return written_list([Names(prefix, range(start, end + step, step), width)])
 
 
 def _int_ranges(spec: str) -> list[range]:

@@ -23,7 +23,7 @@ The columns are narrowed. `Station` is the name of the computer, not the one in 
 | Metric | Question | Command |
 |---|---|---|
 | [Yield](yield.md): FPY, Final, RTY | How many units, or runs, pass? | `yield`, `trend` |
-| [Defect rates](defect-rates.md): DPMO, DPPM | How many readings and runs fail? | `summary` |
+| [Defect rates](defect-rates.md): DPMO, DPPM | How many readings and runs fail? | `yield` |
 | [Pareto](pareto.md) | What fails most? | `pareto` |
 | [Process capability](process-capability.md): Ppk, Pp | How far are the readings from their limits? | `ppk` |
 | [Retest rate](retest-rate.md) | How many units are tested again? | `retest` |
@@ -47,7 +47,7 @@ Wildcards don't work in `pareto` by part or by step.
 
 **`--since` and `--until` take a date, a date with a time, or how long ago,** such as `4h` or `7d`. Dates and times are read in this computer's time zone, or as UTC with `--utc`. A date alone in `--until`, such as `--until 2026-12-25`, includes the runs of that day. Both options select the same runs as in `testerkit runs`.
 
-`--period` sets the length of time in one row of `summary`, `trend`, `retest` and `time-loss`: `day`, the default, `week` or `month`. A week starts on Monday. A row's day, week or month is that of the station's local date when the run started. A week or month that `--since` or `--until` cuts holds only the runs inside.
+`--period` sets the length of time in one row of `yield`, `trend`, `retest` and `time-loss`: `day`, the default, `week` or `month`. A week starts on Monday. A row's day, week or month is that of the station's local date when the run started. A week or month that `--since` or `--until` cuts holds only the runs inside.
 
 ## Counted runs
 
@@ -81,7 +81,7 @@ A unit is a part number and a serial number together. A run without a serial num
 ## Screens and commands
 
 - **[Metrics screen](../operator-ui/metrics.md):** it opens with the last 30 days, while the commands use all days. Its Phase filter lists only `all`, `development`, `validation`, `characterization` and `production`. For another phase, use the command.
-- **Command line:** `summary`, `trend`, `retest` and `time-loss` print a row for each part, station, phase and period. `--json` has the columns that the tables leave out.
+- **Command line:** `yield`, `trend`, `retest` and `time-loss` print a row for each part, station, phase and period. `--json` has the columns that the tables leave out.
 - **[HTTP API](../reference/http-api.md):** `GET /api/metrics/yield` and the other command names. Here, in the MCP tool and on the screen, a date in `since` or `until` is the station's day, itself included.
 - **[MCP tools](../reference/mcp-tools.md), for AI agents:** `testerkit_metrics`.
 

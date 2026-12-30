@@ -87,6 +87,13 @@ def _located(loc: str | None, field: str | None, given: object) -> str | None:
     return f"{loc}.{field}"
 
 
+def warning_line(problem: str, fix: str, place: str | None = None) -> str:
+    """The ``warning:`` line that ``validate`` prints; *place* for a text that does not name it."""
+    where = f"{place}: " if place else ""
+    joint = ". " if fix[:1].isupper() else "; "
+    return f"warning: {where}{problem}{joint}{fix}"
+
+
 class FileWarning(BaseModel):
     """What ``validate`` warns of in a file that it does not refuse."""
 
@@ -99,9 +106,7 @@ class FileWarning(BaseModel):
 
     def line(self, *, with_field: bool = False) -> str:
         """The line ``validate`` prints; *with_field* for a text that does not name its place."""
-        place = f"{self.field}: " if with_field and self.field else ""
-        joint = ". " if self.fix[:1].isupper() else "; "
-        return f"warning: {place}{self.problem}{joint}{self.fix}"
+        return warning_line(self.problem, self.fix, self.field if with_field else None)
 
 
 class ConfigProblem(BaseModel):

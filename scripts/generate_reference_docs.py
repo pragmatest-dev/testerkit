@@ -1902,11 +1902,14 @@ def _http_body(router: Any) -> str:
     from fastapi.openapi.utils import get_openapi
     from fastapi.routing import APIRoute
 
+    from testerkit.renamed import ROUTES
+
     paths = get_openapi(title="api", version="1", routes=router.routes)["paths"]
     by_section: dict[str, list[tuple[str, str, Any]]] = {}
     bodies: list[type[BaseModel]] = []
     for path, route in _served_routes(router.routes):
-        if not isinstance(route, APIRoute):
+        # A renamed address is only an error that gives the new one.
+        if not isinstance(route, APIRoute) or path.removeprefix("/api") in ROUTES:
             continue
         matches = [
             (len(prefix), section)

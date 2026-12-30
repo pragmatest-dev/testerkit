@@ -174,6 +174,14 @@ def test_cli_metrics_uses_run_column_names(lot_part: str) -> None:  # noqa: F811
     assert "--uut-lot-number" in old_lot.output
 
 
+def test_http_the_old_metrics_address_gives_the_new_one(client: TestClient) -> None:
+    for query in ("", "?since=2026-01-31"):
+        response = client.get(f"/api/metrics/summary{query}")
+        assert response.status_code == 404
+        assert "/api/metrics/yield" in response.json()["detail"]
+    assert "/api/metrics/summary" not in client.get("/api/openapi.json").json()["paths"]
+
+
 def test_http_metrics_station_hostname_filters(client: TestClient) -> None:
     response = client.get("/api/metrics/yield", params={"station_hostname": "nowhere"})
     assert response.status_code == 200

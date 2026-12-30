@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import nullcontext
 from functools import cache, partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import click
 from pydantic import BaseModel, Field
@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     from testerkit.cli.validate_kept import ProfilesRun
     from testerkit.execution.sequence import CallableCheck, CodeLayers
     from testerkit.models.asset import Asset
-    from testerkit.models.catalog import InstrumentDefinition
     from testerkit.models.part import PartDefinition
     from testerkit.models.project import ProfileConfig, ProjectConfig
     from testerkit.models.sequence import CodeStep, SequenceConfig
@@ -103,16 +102,12 @@ def validate(paths, file_type, as_json):
         click.echo("No YAML files found.")
     else:
         for result in report.files:
-            if result.status == "passed":
-                click.echo(click.style(f"{result.file} passed", fg="green"))
-                for line in result.previews:
-                    click.echo(f"  {line}")
-            else:
-                click.echo(click.style(f"{result.file} failed", fg="red"))
-                for err in result.errors:
-                    click.echo(err)
-                for warning in result.warnings:
-                    click.echo(f"  {warning.line(with_field=True)}")
+            color = "green" if result.status == "passed" else "red"
+            click.echo(click.style(f"{result.file} {result.status}", fg=color))
+            for err in result.errors:
+                click.echo(err)
+            for line in result.previews:
+                click.echo(f"  {line}")
         if report.not_checked:
             click.echo(report.not_checked)
         click.echo(f"\n{report.passed} passed, {report.failed} failed")
@@ -123,7 +118,8 @@ def validate(paths, file_type, as_json):
 class FileResult(BaseModel):
     """One validated file: ``status`` is ``passed`` or ``failed``.
 
-    ``previews`` are the run-time notes; ``warnings`` are its ``warning:`` lines as data.
+    ``previews`` are the lines the terminal prints under it; ``warnings`` are its ``warning:``
+    lines as data.
     """
 
     file: str
@@ -154,6 +150,7 @@ class FileResult(BaseModel):
             status="failed",
             errors=[line for error in errors for line in error_lines(error)],
             problems=[ConfigProblem.from_error(error, path) for error in errors],
+            previews=[w.line(with_field=True) for w in warnings],
             warnings=list(warnings),
         )
 
@@ -300,6 +297,7 @@ def _validate_project(
     kinds = [file_type or detect_file_type(f, project_root=root) for f in files]
     results: dict[int, FileResult] = {}
     sequences_failed: dict[Path, bool] = {}
+    said: set[str] = set()  # the warnings about a test's markers that a file has shown
     project = _project_config(root) if "profile" in kinds else None
     # Imports the project's code, as finding a step's test does; an editor gives its own.
     check_callable = None if load_test else _callable_check(root)
@@ -390,9 +388,6 @@ def _validate_project(
                 _check_part(root, f)
             except ConfigError as exc:
                 errors = [exc]
-        if not errors and kind in ("part", "instrument"):
-            others = _range_name_warnings(str(rel), kind, f)
-            previews = [w.line(with_field=True) for w in others]
         if not errors and kind == "fixture":
             try:
                 _check_fixture_fits(root, f, stations)
@@ -420,15 +415,25 @@ def _validate_project(
             results[index] = FileResult.failure(rel, f, errors, written)
             report.failed += 1
         else:
+            # What a test's markers write is said once, whichever files run the test.
+            in_tests = {w.line() for w in warnings if w.in_test}
+            previews = [
+                line
+                for i, line in enumerate(previews)
+                if line not in in_tests or (line not in said and line not in previews[:i])
+            ]
             of_steps = [
                 FileWarning(
                     file=str(rel),
-                    field=w.field or f"steps.{w.step}",
+                    field=w.in_test or w.field or f"steps.{w.step}",
                     problem=w.problem,
                     fix=w.fix,
                 )
                 for w in warnings
+                if not w.in_test or w.line() not in said
             ]
+            of_steps = [w for i, w in enumerate(of_steps) if w not in of_steps[:i]]
+            said |= in_tests
             results[index] = FileResult(
                 file=str(rel),
                 status="passed",
@@ -786,62 +791,20 @@ def _check_fixture_fits(root: Path, file: Path, selectable) -> None:
     check_fixture_against(load_fixture(file), stations, project_root=root)
 
 
-def _range_names(
-    shown: str, definition: PartDefinition | InstrumentDefinition
-) -> list[FileWarning]:
-    """A warning for each channel or pin name of *definition* that looks like a range."""
-    from testerkit.models.part import PartDefinition
-
-    if isinstance(definition, PartDefinition):
-        written = [
-            (f"characteristics.{name}.pins", "pins", item.pins)
-            for name, item in definition.characteristics.items()
-        ]
-    else:
-        written = [
-            (f"capabilities.{c.function}.{c.direction}.channels", "channels", c.channels)
-            for c in definition.capabilities
-        ]
-    found: list[FileWarning] = []
-    for where, key, value in written:
-        for name in [value] if isinstance(value, str) else value or []:
-            if several := names_like_a_range(name):
-                found.append(
-                    FileWarning(
-                        file=shown,
-                        field=where,
-                        problem=f"{name!r} is read as one name",
-                        fix=f"if you mean several, write the list: {key}: {several}",
-                    )
-                )
-    return found
-
-
-def _range_name_warnings(
-    shown: str, kind: Literal["part", "instrument"], file: Path
-) -> list[FileWarning]:
-    """:func:`_range_names` of the file, without those its base has: they are the base's."""
-    from testerkit.store import load_base_definition, load_catalog_entry, load_part
-
-    definition = load_part(file) if kind == "part" else load_catalog_entry(file)
-    found = _range_names(shown, definition)
-    if found and definition.base:
-        base = load_base_definition(kind, file, definition.base)
-        of_base = _range_names(shown, base) if base else []
-        found = [warning for warning in found if warning not in of_base]
-    return [warning for i, warning in enumerate(found) if warning not in found[:i]]
-
-
 def _written_name_warnings(shown: str, kind: str | None, file: Path) -> list[FileWarning]:
     """The names *file* writes that are read as another, or are close to a declared one: a
-    condition name of a band's ``when:``, and an instrument type. What a ``base:`` writes is
-    the base's."""
+    channel or pin name that looks like a range, an instrument type, and a condition name of
+    a band's ``when:``. Read from the text, so a file that fails says them too. What a
+    ``base:`` writes is the base's."""
     from testerkit.store import read_yaml
 
     try:
         content = read_yaml(file)
     except (OSError, ValueError):
         return []  # its error says so
+    if not isinstance(content, dict):
+        return []  # so does this one's
+    said: list[tuple[str, tuple[str, str] | None]] = list(_range_like_names(kind, content))
     types: list[tuple[str, object]] = []
     if kind == "instrument":
         types = [("type", content.get("type"))]
@@ -851,27 +814,68 @@ def _written_name_warnings(shown: str, kind: str | None, file: Path) -> list[Fil
             for role, entry in roles.items()
             if isinstance(entry, dict)
         ]
-    said = [(where, instrument_type_synonym(raw)) for where, raw in types if isinstance(raw, str)]
-    said += [(where, near_condition_name(name)) for where, name in _band_condition_names(content)]
+    said += [(where, instrument_type_synonym(raw)) for where, raw in types if isinstance(raw, str)]
+    said += [
+        (where, near_condition_name(name))
+        for where, name in _band_condition_names(content, step_lists=kind == "sequence")
+    ]
     return [
         FileWarning(file=shown, field=where, problem=text[0], fix=text[1])
-        for where, text in said
+        for where, text in dict.fromkeys(said)
         if text
     ]
 
 
-def _band_condition_names(content: object, path: tuple[str, ...] = ()) -> Iterator[tuple[str, str]]:
-    """Each name under the ``when:`` of a band in *content*, with the key that holds it."""
+def _range_like_names(
+    kind: str | None, content: dict[str, Any]
+) -> Iterator[tuple[str, tuple[str, str]]]:
+    """Each channel or pin name in *content* that looks like a range, with its key and what is
+    said of it."""
+    written: list[tuple[str, str, object]] = []
+    if kind == "part" and isinstance(characteristics := content.get("characteristics"), dict):
+        written = [
+            (f"characteristics.{name}.pins", "pins", entry.get("pins"))
+            for name, entry in characteristics.items()
+            if isinstance(entry, dict)
+        ]
+    elif kind == "instrument" and isinstance(capabilities := content.get("capabilities"), list):
+        written = [
+            (
+                f"capabilities.{entry.get('function')}.{entry.get('direction')}.channels",
+                "channels",
+                entry.get("channels"),
+            )
+            for entry in capabilities
+            if isinstance(entry, dict)
+        ]
+    for where, key, value in written:
+        for name in value if isinstance(value, list) else [value]:
+            if isinstance(name, str) and (several := names_like_a_range(name)):
+                fix = f"if you mean several, write the list: {key}: {several}"
+                yield where, (f"{name!r} is read as one name", fix)
+
+
+_STEP_LISTS = ("setup", "main", "steps", "cleanup")
+
+
+def _band_condition_names(
+    content: object, path: tuple[str, ...] = (), *, step_lists: bool = False
+) -> Iterator[tuple[str, str]]:
+    """Each name under the ``when:`` of a band in *content*, with the key that holds it. With
+    *step_lists* (a sequence) a step is named by its name, as its errors name it."""
     if isinstance(content, dict):
         for key, value in content.items():
             if key == "when" and "bands" in path and isinstance(value, dict):
                 for name in value:
                     yield ".".join([*path, key]), str(name)
             else:
-                yield from _band_condition_names(value, (*path, str(key)))
+                yield from _band_condition_names(value, (*path, str(key)), step_lists=step_lists)
     elif isinstance(content, list):
+        steps = step_lists and len(path) == 1 and path[0] in _STEP_LISTS
         for index, item in enumerate(content):
-            yield from _band_condition_names(item, (*path, str(index)))
+            name = item.get("name") if steps and isinstance(item, dict) else None
+            entry = name if isinstance(name, str) else str(index)
+            yield from _band_condition_names(item, (*path, entry), step_lists=step_lists)
 
 
 def _test_loader(root, import_step_test, code_layers):

@@ -1,5 +1,6 @@
 """The options and variables that have a new name now (Y353, Y354, Y370). The old ones are errors
-that give the new one. So is an old action of an MCP tool (Y381)."""
+that give the new one. So are an old action of an
+MCP tool and an old address of the HTTP API (Y381)."""
 
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ OPTIONS = {
 }
 
 METRICS_ACTIONS = {"summary": "yield"}  # of the MCP tool ``testerkit_metrics`` (Y381)
+ROUTES = {"/metrics/summary": "/metrics/yield"}  # of the HTTP API, under its prefix (Y381)
 
 # The policies of a phase, renamed to ``require_`` and the thing required (Y270, Y382, Y386).
 POLICIES = {
