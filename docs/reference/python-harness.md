@@ -70,7 +70,7 @@ ValueError: Zip expansion requires equal-length lists. Got: {'a': 2, 'b': 1}
 
 `harness.step(name: str | None = None, description: str | None = None) → ContextManager[TestStep]`
 
-For a `with` block that is one step. It gives the step, whose `outcome` is set at the end of the block.
+For a `with` block that is one step. It gives the step, whose `outcome` is set at the end of the block. An exception that leaves the block is recorded on the step before it propagates, even outside a vector.
 
 ### `harness.context`
 
