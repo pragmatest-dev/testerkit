@@ -2825,9 +2825,11 @@ def _duplicate_run_files(
             if in_batch and held is not None:
                 held.add(filename)
                 continue
+            kept, other = _display_name(holder), _display_name(filename)
+            if kept == other:  # one name in two folders: only the full paths tell them apart
+                kept, other = holder, filename
             out[filename] = (
-                f"run {short_run_id(run_id)} is already stored from "
-                f"{_display_name(holder)}; remove one copy"
+                f"run {short_run_id(run_id)} is in two files, {kept} and {other}; remove one copy"
             )
     return out
 

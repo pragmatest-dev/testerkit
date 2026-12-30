@@ -96,6 +96,23 @@ def stamp_index_meta(
     )
 
 
+# The folder the index was built in. Its rows name files by their full path, so a copy, a
+# move or a rename of the folder leaves them naming files elsewhere.
+_FOLDER_KEY = "folder"
+
+
+def _folder_key(folder: Path) -> str:
+    return os.path.normcase(os.path.realpath(folder))
+
+
+def _stamp_folder(conn: duckdb.DuckDBPyConnection, folder: Path) -> None:
+    conn.execute(
+        "INSERT INTO _index_meta (key, value) VALUES (?, ?) "
+        "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        [_FOLDER_KEY, _folder_key(folder)],
+    )
+
+
 # ── Scan watermark ───────────────────────────────────────────────────
 #
 # Producers write into ``<store>/<YYYY-MM-DD>/`` folders and tell the index about
@@ -467,7 +484,7 @@ def open_index(
     repopulates it from parquet (its ``_ingested`` ledger is empty). The schema
     is idempotently aligned with the code via the injected ``ensure_schema``.
 
-    Two self-heal paths, both funnelling into a discard + rebuild:
+    Three self-heal paths, all funnelling into a discard + rebuild:
 
     1. **Unreadable file** (corrupt, #47): a ``kill -9`` mid-write, a bad disk
        block, a DuckDB storage-format bump on upgrade. Opening raises a DuckDB
@@ -485,6 +502,9 @@ def open_index(
        (``built_at`` in ``_index_meta``) was never written. A missing marker
        is treated as an interrupted build and the whole index is discarded
        and rebuilt from parquet.
+
+    3. **Built in another folder**: the folder was copied, moved or renamed. The
+       rows name files by their full path, so they are rebuilt from the files here.
 
     Every (re)build re-stamps ``_index_meta`` via the injected ``stamp_meta``
     (provenance + build-complete marker); a complete pre-existing index opens
@@ -523,25 +543,27 @@ def open_index(
                 pass
         conn = reset_index(index_path, ensure_schema=ensure_schema, extra_config=extra_config)
         stamp_meta(conn)
+        _stamp_folder(conn, index_path.parent)
         return conn, True
 
-    # Path 2 — readable. A pre-existing file with no build-complete marker
-    # was interrupted mid-build; a fresh file always needs (and gets) its
-    # first stamp below, unconditionally.
+    # Paths 2 and 3 — readable, but of no use: interrupted mid-build, or built in another
+    # folder. A fresh file always needs (and gets) its first stamp below.
     if not is_fresh:
-        if "built_at" in read_index_meta(conn):
-            return conn, False  # build complete → normal open, keep the existing rows
-        logger.warning(
-            "Derived index at %s has no build-complete marker (an interrupted "
-            "build) — discarding and rebuilding from parquet.",
-            index_path,
-        )
+        meta = read_index_meta(conn)
+        if "built_at" not in meta:
+            why = "has no build-complete marker (an interrupted build)"
+        elif meta.get(_FOLDER_KEY) != _folder_key(index_path.parent):
+            why = "does not say it was built in this folder (copied, moved or renamed)"
+        else:
+            return conn, False  # normal open, keep the existing rows
+        logger.warning("Derived index at %s %s — discarding and rebuilding it.", index_path, why)
         try:
             conn.close()
         except duckdb.Error:
             pass
         conn = reset_index(index_path, ensure_schema=ensure_schema, extra_config=extra_config)
     stamp_meta(conn)
+    _stamp_folder(conn, index_path.parent)
     return conn, True
 
 

@@ -397,7 +397,7 @@ class DaemonManager:
                 try:
                     data = json.loads(state.read_text())
                     if service := self._service(data):
-                        if self._can_reuse(data):
+                        if self._can_reuse(data) and self._serves_this_folder(data):
                             refs: list[int] = data.get("refs", [])
                             if os.getpid() not in refs:
                                 refs.append(os.getpid())
@@ -406,8 +406,9 @@ class DaemonManager:
                             self._register_cleanup()
                             return
                         else:
-                            # Expected after an upgrade: a log line, not a warning, so a
-                            # project with ``filterwarnings = error`` still starts its run.
+                            # Expected after an upgrade or a renamed folder: a log line, not a
+                            # warning, so a project with ``filterwarnings = error`` still
+                            # starts its run.
                             logger.warning(
                                 "Restarting %s daemon (running instance is incompatible with "
                                 "this client)",
@@ -478,6 +479,15 @@ class DaemonManager:
             return not os.path.samefile(data["daemon_dir"], self._dir)
         except (KeyError, TypeError, OSError):
             return True
+
+    def _serves_this_folder(self, data: dict[str, Any]) -> bool:
+        """False for a daemon started before the folder was moved or renamed: it still reads
+        and writes under the old path."""
+        served = data.get("daemon_dir", str(self._dir))
+        try:
+            return os.path.samefile(served, self._dir)
+        except OSError:
+            return False
 
     def _dir_id(self) -> list[int]:
         """What the file system knows the folder by."""
