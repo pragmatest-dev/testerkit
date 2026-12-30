@@ -13,7 +13,7 @@ You might have EVT, DVT and PVT instead, or a phase for repairs. You name the ph
 
 The same test can run in every phase, but its results are used differently. A reading of 3.12 V in production means a board failed. In characterization it is data about the design. In development it may come from an unfinished test.
 
-TesterKit saves the phase with each [run](../runs/runs.md), the results of testing one unit once, so that results from different phases can be kept apart. You can filter yield and most other [metrics](../analysis/metrics.md) by phase. If you don't, they leave `development` out as soon as the data you're looking at includes measurements from another phase.
+TesterKit saves the phase with each [run](../runs/runs.md), the results of testing one unit once, so that results from different phases can be kept apart. You can filter yield and most other [metrics](../analysis/metrics.md) by phase. If you don't, they leave `development` out as soon as the data you're looking at includes a run of another phase.
 
 ## Phase policies
 
@@ -32,7 +32,7 @@ So `development` differs from the phases you add:
 - **It is built in, and the default.** If nothing names a phase, the run is saved as `development`. The first `pytest` run needs no setup.
 - **It starts with no policies.** You can turn some on, one by one.
 - **It is the only phase with mocks.** [Mocks and auto answers](policies.md#mocks-and-auto-answers) work only here.
-- **Its results are kept apart.** Metrics [leave it out](#results-by-phase) once there are measurements from another phase, so an unfinished test doesn't lower the yield.
+- **Its results are kept apart.** Metrics [leave it out](#results-by-phase) once there are runs of another phase, so an unfinished test doesn't lower the yield.
 
 A run is never moved to `development` because something is missing. It is saved in another phase only when you or the profile asked for that phase, and then it meets the policies or doesn't start.
 

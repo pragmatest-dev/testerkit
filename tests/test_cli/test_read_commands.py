@@ -57,6 +57,7 @@ _ELSEWHERE: dict[str, dict[str, list[tuple[str, str | None]]] | None] = {
                 ("until", "until_date"),
                 ("uut_lot_number", "lot"),
                 ("profile_id", "profile"),
+                ("sequence_id", "sequence"),
                 ("project", "data_dir"),
             )
         },

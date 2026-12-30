@@ -6,38 +6,40 @@ A retest takes time on the station, and it hides in final [yield](yield.md): a b
 
 ## Definition
 
-- **Retest rate:** units with more than one run, divided by all units.
-- **Average retests:** runs after the first, divided by all units. The command calls it `Avg Ret`.
+- **Retest rate:** units with more than one run of the same [sequence](../sequences/sequences.md), the file that lists the steps of a test, divided by all units.
+- **Average retests:** further runs of the same sequence, divided by all units. The command calls it `Avg retests`.
+
+A retest is a new run of the same unit with the same sequence, on any day and at any station. A [retry](../tests/retries.md) repeats a step inside a run and doesn't count. A unit that ran two sequences once each is not retested. Runs without a sequence are one group.
 
 Both are calculated for each part, station, [phase](../profiles/phases.md) and period.
 
-A retest is a new run of the same unit. A [retry](../tests/retries.md) repeats a step inside a run and doesn't count.
-
 ## Counted runs
 
-The rate counts [runs with at least one reading](metrics.md#counted-runs), whatever their outcome. It doesn't look at why a unit was run again: a passed board that is run a second time counts as retested too.
+**The rate counts [attempts](yield.md#definition):** runs that passed, failed or errored, also without a reading. A run that you stopped is not an attempt. It doesn't look at why a unit was run again: a passed board that is run a second time counts as retested too.
 
 Runs [without a serial number](metrics.md#unit-of-counting) never count as retests.
 
+## Rows and filters
+
+**A unit is in the row of its first run:** that run's station and period. It counts there once, however many sequences it ran, and its later runs count wherever and whenever they ran. **So the rate of a past day can rise** when a board is retested later.
+
+`--since`, `--until`, the station, the lot and the profile choose units by their first run, as for [first-pass yield](yield.md#first-attempt).
+
 ## Example
 
-These are the ten boards from [Yield](yield.md#example). SN004 and SN007 were each run twice, the others once.
+These are the ten boards from [Yield](yield.md#example). SN004 and SN007 were each run twice with the same sequence, the others once.
 
 - Retest rate: 2 units of 10 = 20%
 - Average retests: 2 extra runs / 10 units = 0.2
 
 ```text
 $ testerkit metrics retest --test-phase production
-Period          Serials  Retested    Rate  Avg Ret
---------------------------------------------------
-2026-12-25           10         2   20.0%     0.2
+Period            Units  Retested    Rate  Avg retests
+------------------------------------------------------
+2026-12-30           10         2   20.0%          0.2
 ```
 
 ## Interpretation
-
-**A retest on another day isn't counted in a daily table.** The board then has one run on each day. [`--period week` or `month`](metrics.md#filters) includes more of them, but still misses a retest in the next week or month. The **Retest** tab is always by day, so its rate can be too low. A retest on another station is missed too, because each station has its own row.
-
-**Units that run several sequences count as retested.** A [sequence](../sequences/sequences.md) is the file that lists the steps of a test. If every board runs one sequence for the board and another for the finished product, both under the same part number and serial number, on the same day and station, the rate is 100%.
 
 **A high rate has different causes.** If retests mostly pass, compare the two readings of a board in [Failed units](failed-units.md#retest): the contact to the unit or the measurement may vary. If they fail again, test a board that is known to be good on the same station. If it fails too, the cause is the bench.
 

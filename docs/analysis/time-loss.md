@@ -23,7 +23,7 @@ The loss is `Fail(s)` plus `Error(s)`. TesterKit doesn't add them up for you.
 
 ## Counted runs
 
-Runs [with at least one reading](metrics.md#counted-runs) that have ended. Runs with [another outcome](../runs/outcomes.md) are in the total only: `terminated`, for example, when you stopped the run, or `done` when nothing in it was checked.
+Every run that has ended, also one without a reading, such as a run that errored before its first one. Runs with [another outcome](../runs/outcomes.md) are in the total only: `terminated`, for example, when you stopped the run, or `done` when nothing in it was checked.
 
 ## Example
 
@@ -50,8 +50,7 @@ The loss is 3.1 + 1.0 = 4.1 s, or 21% of the total. The average run took 19.3 / 
 
 **Passed retests aren't a loss here.** The second run of SN004 is in `Pass(s)`, although a good first test would have made it unnecessary. The [retest rate](retest-rate.md) shows such runs.
 
-**Time between runs is missing,** such as changing the board. So are runs without a reading, for example when an instrument failed at once.
-
+**Time between runs is missing,** such as changing the board.
 ## Screens and commands
 
 - **Command line:** `testerkit metrics time-loss`, and `summary` for the times of a run.

@@ -246,6 +246,7 @@ Query manufacturing-test analytics.
 | <a id="period"></a>`period` | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
 | <a id="profile_id"></a>`profile_id` | string |  |  | Only runs with this test profile. |
 | <a id="testerkit_metrics-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
+| <a id="sequence_id"></a>`sequence_id` | string |  |  | Only runs of this sequence. |
 | <a id="testerkit_metrics-since"></a>`since` | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="testerkit_metrics-station_hostname"></a>`station_hostname` | string |  |  | Only runs on the station with this computer name. |
 | <a id="testerkit_metrics-test_phase"></a>`test_phase` | string |  |  | Only runs of this phase, or `all` for every phase. |
@@ -269,7 +270,7 @@ Cells of one measurement over a window of station days (each station's local cal
 | <a id="input_set_codes"></a>`input_set_codes` | list of string |  |  | Only these input sets, by their `input_set_code` from `testerkit_input_sets`. |
 | <a id="testerkit_input_set_cells-measurement_name"></a>`measurement_name` | string | required |  | Name of the measurement. |
 | <a id="testerkit_input_set_cells-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
-| <a id="sequence_id"></a>`sequence_id` | string |  |  | Only this sequence. |
+| <a id="testerkit_input_set_cells-sequence_id"></a>`sequence_id` | string |  |  | Only this sequence. |
 | <a id="testerkit_input_set_cells-since"></a>`since` | string | required |  | First station day, `YYYY-MM-DD`: the calendar date at the station. |
 | <a id="testerkit_input_set_cells-station_hostname"></a>`station_hostname` | string |  |  | Only the station with this computer name. |
 | <a id="step_path"></a>`step_path` | string | required |  | Path of the step that has the measurement, such as `rail/check`. |

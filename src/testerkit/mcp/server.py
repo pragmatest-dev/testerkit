@@ -91,6 +91,7 @@ from testerkit.api.params import (
     PromptRun,
     PromptSession,
     Protocols,
+    SequenceFilter,
     StationFilter,
     TopN,
     UuidText,
@@ -972,15 +973,18 @@ def create_mcp_server() -> FastMCP:
         project: ProjectFolder = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
     ) -> dict[str, Any] | ToolResult:
         """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
         Fast analytics without loading all data into Python. Supports:
-        - summary: FPY, final yield, run counts, duration stats
+        - summary: FPY, final yield, total yield, runs per unit, run counts, duration stats,
+          one row per part, station, phase, sequence and period
         - pareto: Top failure modes by count
         - ppk: Process performance (Ppk/Pp) per measurement
         - trend: Yield trend over time
-        - retest: Retested units and retest rate per part, station, phase and period
+        - retest: Retested units and retest rate per part, station, phase and period; a unit is
+          in the row of its first run, and a further run of the same sequence is a retest
         - time_loss: Time lost to failures and errors
         """
         return _marked(
@@ -997,6 +1001,7 @@ def create_mcp_server() -> FastMCP:
                 project=project,
                 uut_lot_number=uut_lot_number,
                 profile_id=profile_id,
+                sequence_id=sequence_id,
             )
         )
 
