@@ -60,8 +60,8 @@ in the sequence.
 ## Picking a profile
 
 - `--test-profile <name>` picks one for a run.
-- `default_profile` in `testerkit.yaml` is what bare `pytest` uses.
-- `--no-test-profile` runs with neither.
+- Bare `pytest` uses `TESTERKIT_TEST_PROFILE` if set, otherwise `default_profile` in `testerkit.yaml`.
+- `--no-test-profile` skips both defaults. For example, `TESTERKIT_TEST_PROFILE=production uv run pytest --no-test-profile --test-phase development` runs without a profile.
 - The profile's `sequence:` selects the sequence; `--sequence` naming a different
   one is an error.
 

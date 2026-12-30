@@ -34,7 +34,7 @@ See [Run selection](../runs/run-selection.md).
 | Option | Type | Default | Environment variable | Meaning |
 |---|---|---|---|---|
 | <a id="--no-sequence"></a>`--no-sequence` | switch |  |  | Run without a sequence even when `default_sequence` is set in testerkit.yaml. |
-| <a id="--no-test-profile"></a>`--no-test-profile` | switch |  |  | Skip profile resolution. |
+| <a id="--no-test-profile"></a>`--no-test-profile` | switch |  |  | Ignore the environment and project profile defaults for this run. |
 | <a id="--sequence"></a>`--sequence` | text |  |  | Sequence id: run the steps of `sequences/<id>.yaml`. |
 | <a id="--test-profile"></a>`--test-profile` | text |  | `TESTERKIT_TEST_PROFILE` | Named profile from `profiles/` (its phase, fixture, sequence and step overrides for the session). |
 

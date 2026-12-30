@@ -131,6 +131,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `--no-test-profile` now skips both `TESTERKIT_TEST_PROFILE` and the project's `default_profile`. Giving it with `--test-profile` is an error. The launch form also offers **(none)** when the server sets the variable ([#361](https://github.com/pragmatest-dev/testerkit/issues/361)).
 - The Measurements chart keeps the same legend order and colours when reloaded with the same conditions. Numeric inputs are ordered by value ([#395](https://github.com/pragmatest-dev/testerkit/issues/395)).
 - A sequence step with `retry` now retries a failed or errored `unittest` subtest even when the method calls `skipTest` afterwards ([#371](https://github.com/pragmatest-dev/testerkit/issues/371)). Before, the step recorded the failure but stopped after one attempt.
 - The bell is amber while a question waits for an answer. It stayed blue, and only its shape changed.

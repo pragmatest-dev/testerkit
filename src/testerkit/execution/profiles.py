@@ -1,7 +1,7 @@
 """Profile resolution.
 
-Load the project's ``profiles/``, resolve the active profile from ``--test-profile`` or
-``default_profile``, and install the :class:`ProfileConfig` on the ``_active_profile``
+Load the project's ``profiles/``, resolve the active profile from the command line,
+environment or project, and install the :class:`ProfileConfig` on the ``_active_profile``
 ContextVar.
 
 Errors raise :class:`ProfileError` — the runner adapter wraps that to
@@ -117,17 +117,21 @@ def validate_phase_wiring(
 
 
 def install_active_profile(config) -> None:
-    """Resolve the profile (``--test-profile`` or ``default_profile``) and install it.
+    """Resolve the profile (command line, environment, project) and install it.
 
     A launch that carries an inline profile (E1) installs that one, named ``inline``;
     ``--test-profile`` or ``--no-test-profile`` beside it is an error.
     """
+    profile_name = config.getoption("--test-profile", default=None)
+    no_profile = config.getoption("--no-test-profile", default=False)
+    if profile_name is not None and no_profile:
+        raise ProfileError("--test-profile and --no-test-profile cannot be used together")
+    if profile_name is None:
+        profile_name = os.environ.get("TESTERKIT_TEST_PROFILE")
     inline = inline_profile_path()
     load_inline_bodies()  # refuses `marks:` in a body a launch did not check
     if inline is not None:
-        if config.getoption("--test-profile", default=None) or config.getoption(
-            "--no-test-profile", default=False
-        ):
+        if profile_name or no_profile:
             raise ProfileError(
                 "an inline profile cannot be combined with --test-profile or --no-test-profile"
             )
@@ -135,8 +139,6 @@ def install_active_profile(config) -> None:
         set_active_profile_name(INLINE_NAME)
         return
     project = load_project_defaults()
-    profile_name = config.getoption("--test-profile", default=None)
-    no_profile = config.getoption("--no-test-profile", default=False)
     profile_name = resolve_default_profile(profile_name, no_profile, project)
     resolved_name, profile = resolve_active_profile(profile_name, project)
     set_active_profile(profile)
@@ -372,7 +374,9 @@ def resolve_default_profile(
     (including profiles declared but none selected and no
     ``default_profile`` set — the report header then shows a tip).
     """
-    if profile_name or no_profile:
+    if no_profile:
+        return None
+    if profile_name:
         return profile_name
     if not project.profiles:
         return None
