@@ -473,7 +473,7 @@ def metrics_retest(
     period,
     as_json,
 ):
-    """Retest rates: how often UUTs are retried."""
+    """Retest rates: units run more than once with the same sequence."""
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
     with _measurements_query(data_dir) as store:
         rows = store.retest(

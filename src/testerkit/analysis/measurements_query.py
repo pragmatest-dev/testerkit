@@ -631,25 +631,6 @@ def _run_window_clauses(since: str | None, until: str | None) -> list[str]:
     return out
 
 
-def _filter_runs_scan(sql: str, since: str | None, until: str | None) -> str:
-    """``sql`` with the ``since`` / ``until`` filter added to its scan of ``measurement_facts``,
-    ahead of the per-run ``DISTINCT ON``.
-
-    The filter is on each run's own start, not on the period column, so a week or month that
-    begins before the window keeps the runs inside it. The coarse bounds let the scan skip
-    everything else. The shared SQL templates stay as the cloud server uses them.
-    """
-    exact = window_clauses(since, until, day_expr=_STATION_DAY)
-    if not exact:
-        return sql
-    head, marker, tail = sql.partition("FROM measurement_facts\n")
-    if not marker:
-        raise ValueError("the query has no scan of measurement_facts to filter")
-    clauses = [*_run_window_clauses(since, until), *exact]
-    cond = " AND ".join(clauses)
-    return head + marker + tail.replace("WHERE ", f"WHERE {cond} AND ", 1)
-
-
 def _period_col(period: str) -> str:
     """Return the SQL expression for a period bucket over the measurement views' columns
     ``run_started_at`` and ``station_utc_offset_minutes``: the station's local day, or the
@@ -925,26 +906,25 @@ GROUP BY part, station, phase, sequence, period_day
 ORDER BY period_day, part, station, phase, sequence
 """
 
-_RETEST_SQL = """
-WITH runs AS (
-    SELECT DISTINCT ON (run_id)
-        run_id,
-        run_rehearsal,
-        COALESCE(uut_part_number, 'unknown') AS part,
-        COALESCE(station_hostname, 'unknown') AS station,
-        COALESCE(test_phase, 'unknown') AS phase,
-        COALESCE(NULLIF(uut_serial_number, ''), CAST(run_id AS VARCHAR)) AS unit,
-        {period_expr} AS period_day
-    FROM measurement_facts
-    WHERE true
-        {lot_and}
-    ORDER BY run_id
+# A unit is in the row of its first attempt ever, one row per part, phase and period, however many
+# sequences it ran; it is retested when any of them was attempted again, wherever and whenever.
+_RETEST_SQL = f"""
+WITH {_RUN_CTES},
+results AS (
+    SELECT *, COUNT(*) OVER (PARTITION BY part, unit, phase, sequence) - 1 AS later_attempts
+    FROM scoped
+    WHERE {_ATTEMPT}
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY part, unit, phase, sequence ORDER BY run_started_at, run_id
+    ) = 1
 ),
-serial_counts AS (
-    SELECT part, station, phase, period_day, run_rehearsal,
-           unit, COUNT(*) AS executions
-    FROM runs
-    GROUP BY part, station, phase, period_day, unit, run_rehearsal
+units AS (
+    SELECT part, station, phase, period_day,
+        SUM(later_attempts) OVER (PARTITION BY part, unit, phase) AS retries
+    FROM (SELECT * FROM results {{range_where}})
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY part, unit, phase ORDER BY run_started_at, run_id
+    ) = 1
 )
 SELECT
     part,
@@ -952,14 +932,12 @@ SELECT
     phase,
     period_day AS period,
     COUNT(*) AS total_serials,
-    COUNT(*) FILTER (WHERE executions > 1) AS retested_count,
-    ROUND(COUNT(*) FILTER (WHERE executions > 1) * 100.0
-          / NULLIF(COUNT(*), 0), 2) AS retest_rate,
-    ROUND(AVG(executions - 1), 2) AS avg_retries
-FROM serial_counts
-{where}
+    COUNT(*) FILTER (WHERE retries > 0) AS retested_count,
+    ROUND(COUNT(*) FILTER (WHERE retries > 0) * 100.0 / NULLIF(COUNT(*), 0), 2) AS retest_rate,
+    ROUND(AVG(retries), 2) AS avg_retries
+FROM units
 GROUP BY part, station, phase, period_day
-ORDER BY period_day
+ORDER BY period_day, part, station, phase
 """
 
 # Reads ``runs``, not the measurements: a run that errored before its first reading took time too.
@@ -1453,33 +1431,25 @@ class MeasurementsQuery:
         profile: str | list[str] | None = None,
         sequence: str | list[str] | None = None,
     ) -> list[RetestRow]:
-        """Retest rates: how often UUTs require multiple attempts.
+        """Retest rates: the units that were attempted more than once.
 
-        Returns one row per (part, station, phase, period). ``lot`` narrows the runs counted
-        before they are grouped by serial.
+        Returns one row per (part, station, phase, period). A unit is in the row of its first
+        attempt, and counts once however many sequences it ran; it is retested when any of them
+        was attempted again. ``station``, ``lot``, ``profile``, ``since`` and ``until`` pick units
+        by their first attempt; a picked unit's later attempts count even outside them.
         """
-        where = _build_where(
+        where, range_where = self._yield_where(
             part=part,
             station=station,
-            phase=self._effective_phase(part, station, phase, since, until, lot, profile, sequence),
+            phase=phase,
+            since=since,
+            until=until,
+            lot=lot,
+            profile=profile,
+            sequence=sequence,
         )
-        lot_values = _coerce_filter_values(lot)
-        lot_and = f"AND {_in_or_eq('uut_lot_number', lot_values)}" if lot_values else ""
-        profile_values = _coerce_filter_values(profile)
-        if profile_values:
-            lot_and += f" AND {_in_or_eq('profile_id', profile_values)}"
-        sequence_values = _coerce_filter_values(sequence)
-        if sequence_values:
-            clause = _in_or_eq(sequence_expr(), sequence_values, wildcards=True)
-            lot_and += f" AND {clause}"
-        sql = _filter_runs_scan(
-            _RETEST_SQL.format(
-                period_expr=_period_col(period),
-                where=where,
-                lot_and=lot_and,
-            ),
-            since,
-            until,
+        sql = _RETEST_SQL.format(
+            period_expr=_period_col(period), where=where, range_where=range_where
         )
         return [RetestRow(**r) for r in self._query_dicts(sql)]
 

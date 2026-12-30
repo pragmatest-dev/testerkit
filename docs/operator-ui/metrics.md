@@ -11,7 +11,7 @@ The Metrics screen shows how a product or a line is doing over many runs. Open i
 | **Yield** | First pass yield, final yield, rolled throughput yield (RTY), runs, failures, defects per million opportunities (DPMO), units without an attempt, a table of yield by sequence, the total yield of each day and the test times. |
 | **Pareto** | The 15 parts, steps or measurements that fail most. |
 | **Ppk** | Process performance (Ppk) of each measurement with limits: how well the values fit in them, with their mean and spread. The 15 lowest are listed. |
-| **Retest** | How many units were run more than once on the same day. |
+| **Retest** | How many units were run more than once with the same sequence. |
 | **Time loss** | Time spent on passed, failed and errored runs, by day. |
 | **Assets** | How long each instrument was connected, to see which are in use. |
 
@@ -32,7 +32,7 @@ The Metrics screen shows how a product or a line is doing over many runs. Open i
 
 **Sequence** is shown when the runs hold at least two choices; runs without a sequence are the choice `(no sequence)`. **Phase** offers `development` and the phases found in the runs.
 
-On the **Yield** tab, **Station**, **Profile**, **Lot**, **Since** and **Until** choose [which first attempts count](../analysis/yield.md#first-attempt).
+On the **Yield** tab, **Station**, **Profile**, **Lot**, **Since** and **Until** choose [which first attempts count](../analysis/yield.md#first-attempt). The **Retest** tab does the same.
 
 The address keeps the filters and the tab.
 

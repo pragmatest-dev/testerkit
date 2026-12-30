@@ -815,7 +815,7 @@ Process performance (Ppk/Pp) per measurement.
 
 #### `testerkit metrics retest`
 
-Retest rates: how often UUTs are retried.
+Retest rates: units run more than once with the same sequence.
 
 | Argument / option | Type | Description |
 |---|---|---|

@@ -74,11 +74,12 @@ Concept page: [Retest rate](../analysis/retest-rate.md)
 
 | Metric | Formula |
 |---|---|
-| Retest rate | units with more than one run / units |
-| Average retests | (runs − units) / units |
+| Retest rate | units with more than one attempt of the same sequence / units with their first attempt in the row |
+| Average retests | further attempts of the same sequence / units with their first attempt in the row |
 
-- **Counts:** runs of any outcome and any sequence, also those that haven't ended.
-- **One row for:** each part, station, phase and period. Runs of a unit in different rows aren't counted together.
+- **Counts:** attempts, with or without readings, on any day and at any station.
+- **One row for:** each part, station, phase and period. A unit counts once, in the row of its first attempt. So the rate of a past day can rise when a unit is retested later.
+- **Filters:** as for first-pass yield.
 
 ## Time
 

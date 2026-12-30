@@ -55,8 +55,7 @@ A reading is one saved [measurement](../tests/measurements.md), for example from
 
 | Metric | Counts |
 |---|---|
-| Yield | every run, with or without readings |
-| Retest rate | runs with at least one reading, also those that haven't ended |
+| Yield, retest rate | every [attempt](yield.md#definition), with or without readings |
 | Time loss | runs that have ended, with or without readings |
 | DPMO, Ppk, Pareto by measurement | readings, also from runs that haven't ended |
 | Pareto by part and by step | runs that have ended, with or without readings; by part, those with a part number |

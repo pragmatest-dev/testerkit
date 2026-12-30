@@ -245,7 +245,7 @@ Process performance (Ppk/Pp) per measurement.
 
 `MeasurementsQuery.retest(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None) → list[RetestRow]`
 
-Retest rates: how often UUTs require multiple attempts.
+Retest rates: the units that were attempted more than once.
 
 #### `MeasurementsQuery.station_day_label`
 

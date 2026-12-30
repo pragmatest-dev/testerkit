@@ -311,7 +311,8 @@ class TrendRow(BaseModel):
 
 
 class RetestRow(BaseModel):
-    """One row from :meth:`MeasurementsQuery.retest` — one (part, station, phase, period)."""
+    """One row from :meth:`MeasurementsQuery.retest` — one (part, station, phase, period),
+    holding the units first run there."""
 
     part: str
     station: str

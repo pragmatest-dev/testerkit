@@ -1555,7 +1555,7 @@ def _render_retest_body(container: Any, rows: list[Any], day_label: str) -> None
         render_empty_card(
             container,
             "Retest rates",
-            "No retest data — record UUTs across multiple sessions to populate.",
+            "No retest data — once a run has passed, failed or errored, this populates.",
         )
         return
 
@@ -1563,9 +1563,8 @@ def _render_retest_body(container: Any, rows: list[Any], day_label: str) -> None
         with ui.card_section():
             ui.label("Retest rates").classes("font-semibold")
             ui.label(
-                "How often unique UUTs needed more than one attempt to clear "
-                "the same step. High retest rates flag flaky tests or marginal "
-                "hardware."
+                "How many units were run more than once with the same sequence, on any "
+                "day and station. Each unit counts on the day and station of its first run."
             ).classes("text-xs text-muted")
         ui.echart(
             {
