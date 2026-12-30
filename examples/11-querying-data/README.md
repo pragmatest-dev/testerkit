@@ -43,10 +43,10 @@ examples/11-querying-data/
 ```bash
 cd examples/11-querying-data
 uv run python scripts/seed_runs.py    # ~10 s — seeds 8 runs with 1 s spacing
-uv run python scripts/analyze.py      # waits for daemon ingest, then prints
+uv run python scripts/analyze.py      # waits for service ingest, then prints
 ```
 
-The analyze script polls `RunsQuery` until the runs daemon has
+The analyze script polls `RunsQuery` until the runs service has
 ingested the freshly-seeded parquets (typically a few seconds; the
 script waits up to 30 s).
 

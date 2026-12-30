@@ -1543,7 +1543,7 @@ class ChannelStore:
         """Run a read-only SQL statement over the daemon's index (see
         :meth:`ChannelIndex.sql_arrow`)."""
         if self._index is None:
-            raise RuntimeError("SQL needs the indexed channels daemon")
+            raise RuntimeError("SQL needs the indexed channels service")
         return self._index.sql_arrow(statement)
 
     def ingest_batch(self, key: StreamKey, batch: pa.RecordBatch) -> None:

@@ -492,7 +492,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
             render_no_data_card(
                 ui.column().classes("w-full"),
                 title="Measurements are unavailable",
-                reason=f"The query failed: {exc}. Check the data daemon, then reload.",
+                reason=f"The query failed: {exc}. Check the runs service, then reload.",
                 emphasis="warning",
             )
         return
@@ -562,7 +562,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
                         render_no_data_card(
                             chart_status,
                             title="The measurement could not be read",
-                            reason=f"{exc}. Try Refresh; if it persists, check the data daemon.",
+                            reason=f"{exc}. Try Refresh; if it persists, check the runs service.",
                             emphasis="warning",
                         )
                         return

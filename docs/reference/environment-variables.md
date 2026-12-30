@@ -51,7 +51,7 @@ You don't need these for normal use.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TESTERKIT_DAEMON_IDLE_TIMEOUT` | `300` | seconds a [background service](../data/background-services.md) stays running after its last use |
+| `TESTERKIT_SERVICE_IDLE_TIMEOUT_SECONDS` | `300` | seconds a [background service](../data/background-services.md) stays running after its last use |
 | `TESTERKIT_DAEMON_SPAWN_TIMEOUT` | `30` | seconds to wait for one to start |
 | `TESTERKIT_DAEMON_CPU_CAP` | `4` | processor cores each one uses; `0` removes the cap. Linux only |
 | `TESTERKIT_CHANNELS_SYNC_PUSH` | off | on sends each [channel](../data/channels.md) sample to the background service before the program goes on. It is slower, and only for finding faults |

@@ -1,4 +1,4 @@
-"""Daemon lifecycle commands."""
+"""The ``service`` commands: status, stop and restart of the background services."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from pathlib import Path
 
 import click
 
-from testerkit.cli._common import argument
+from testerkit.cli._common import add_renamed, argument
 from testerkit.cli.root import main
 from testerkit.data._services import service_managers
 
@@ -46,23 +46,26 @@ def _manager_for(label: str, daemon_dir: Path):
     return managers.get(label, managers["events"])(daemon_dir)
 
 
-@main.group("daemon")
+@main.group("service")
 def daemon_group():
-    """Manage TesterKit background daemons (runs / events / channels / files)."""
+    """Manage TesterKit background services (runs / events / channels / files)."""
     pass
+
+
+add_renamed(main, "daemon", "service")
 
 
 @daemon_group.command("status")
 def daemon_status() -> None:
-    """Show running daemons, their PIDs, refs, and locations.
+    """Show running services, their PIDs, refs, and locations.
 
-    Reads the per-daemon state file directly. No daemon contact
-    required — works even if a daemon is unreachable but its state
+    Reads the per-service state file directly. No service contact
+    required — works even if a service is unreachable but its state
     file is still on disk (in which case the listed PID may be
     dead; check with ``ps`` if in doubt).
     """
     rows = _resolve_daemon_dirs((), all_flag=True)
-    click.echo(f"{'daemon':<10} {'pid':<8} {'alive':<6} {'refs':<5} location")
+    click.echo(f"{'service':<10} {'pid':<8} {'alive':<6} {'refs':<5} location")
     click.echo("-" * 80)
     for label, daemon_dir in rows:
         if not daemon_dir.exists():
@@ -80,12 +83,12 @@ def daemon_status() -> None:
 
 
 @daemon_group.command("restart")
-@argument("targets", nargs=-1, help="Daemons to restart, such as runs, events, channels or files.")
-@click.option("--all", "all_flag", is_flag=True, help="Restart every daemon under the project")
+@argument("targets", nargs=-1, help="Services to restart, such as runs, events, channels or files.")
+@click.option("--all", "all_flag", is_flag=True, help="Restart every service under the project")
 def daemon_restart(targets: tuple[str, ...], all_flag: bool) -> None:
-    """Restart selected daemons (SIGTERM the running process; respawn on next access).
+    """Restart selected services (SIGTERM the running process; respawn on next access).
 
-    Use after editing daemon code while ``testerkit serve --reload``
+    Use after editing service code while ``testerkit serve --reload``
     is running, or after bumping ``_SCHEMA_VERSION`` so the schema
     rebuild path runs at the next acquire.
 
@@ -108,15 +111,15 @@ def daemon_restart(targets: tuple[str, ...], all_flag: bool) -> None:
 
 
 @daemon_group.command("stop")
-@argument("targets", nargs=-1, help="Daemons to stop, such as runs, events, channels or files.")
-@click.option("--all", "all_flag", is_flag=True, help="Stop every daemon under the project")
+@argument("targets", nargs=-1, help="Services to stop, such as runs, events, channels or files.")
+@click.option("--all", "all_flag", is_flag=True, help="Stop every service under the project")
 def daemon_stop(targets: tuple[str, ...], all_flag: bool) -> None:
-    """Stop selected daemons without respawning.
+    """Stop selected services without respawning.
 
     Same kill semantics as ``restart`` (SIGTERM the pid in state,
     SIGKILL after grace), but doesn't trigger a respawn. The next
     actual ``acquire()`` from a UI / CLI / test will lazily spawn
-    a fresh daemon when needed.
+    a fresh service when needed.
     """
     rows = _resolve_daemon_dirs(targets, all_flag=all_flag)
     for label, daemon_dir in rows:

@@ -594,7 +594,7 @@ def format_summary(report: BenchmarkReport) -> str:
             lines.append(f"    {s.store:<18}{cells}{s.factor():>12.2f}")
         lines.append("")
         lines.append(
-            "    (durable capture = local IPC, parallel; daemon ingest = the shared "
+            "    (durable capture = local IPC, parallel; service ingest = the shared "
             "single-writer projection, serialized by design)"
         )
 

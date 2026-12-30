@@ -137,9 +137,10 @@ def test_an_old_option_gives_the_new_one(pytester, old: str, new: str) -> None:
         ("TESTERKIT_UUT_SERIAL", "TESTERKIT_UUT_SERIAL_NUMBER"),
         ("TESTERKIT_UUT_SERIAL_SITE_1", "TESTERKIT_UUT_SERIAL_NUMBER_SITE_1"),
         ("TESTERKIT_FIXTURE_SERIAL", "TESTERKIT_FIXTURE_SERIAL_NUMBER"),
+        ("TESTERKIT_DAEMON_IDLE_TIMEOUT", "TESTERKIT_SERVICE_IDLE_TIMEOUT_SECONDS"),
     ],
 )
-def test_an_old_serial_variable_that_is_set_stops_the_run(
+def test_an_old_variable_that_is_set_stops_the_run(
     pytester, monkeypatch, old: str, new: str
 ) -> None:
     monkeypatch.setenv(old, "SN1")

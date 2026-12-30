@@ -64,6 +64,23 @@ _VARIABLES = {
 _SITE_PREFIX = ("TESTERKIT_UUT_SERIAL_SITE_", "TESTERKIT_UUT_SERIAL_NUMBER_SITE_")
 
 
+_SERVICE_VARIABLES = {"TESTERKIT_DAEMON_IDLE_TIMEOUT": "TESTERKIT_SERVICE_IDLE_TIMEOUT_SECONDS"}
+
+
+def check_renamed_service_variables() -> None:
+    """Refuse an old variable of the background services that is set.
+
+    Call it in the program that starts or uses a service, never in the service itself, which
+    would end with the message in its log only.
+
+    Raises:
+        ConfigError: naming the variable and its new name.
+    """
+    for old, new in _SERVICE_VARIABLES.items():
+        if os.environ.get(old, "").strip():
+            raise ConfigError(field=old, problem=f"{old} is now {new}", fix=f"set {new} instead")
+
+
 def check_renamed_variables() -> None:
     """Refuse an old variable that is set, so a unit is never saved without its serial number
     because of the old name. An empty variable is not set.
@@ -71,6 +88,7 @@ def check_renamed_variables() -> None:
     Raises:
         ConfigError: naming the variable and its new name.
     """
+    check_renamed_service_variables()
     old_prefix, new_prefix = _SITE_PREFIX
     for name, value in sorted(os.environ.items()):
         new = _VARIABLES.get(name)

@@ -244,7 +244,7 @@ class StepNode(BaseModel):
 
 
 class StepsQuery:
-    """Read-only client over the runs daemon's ``steps`` table.
+    """Read-only client over the runs service's ``steps`` table.
 
     Construct once and reuse — no explicit close needed::
 
@@ -275,7 +275,7 @@ class StepsQuery:
         return self._flight.query(sql)
 
     def close(self) -> None:
-        """Release daemon ref and close Flight client."""
+        """Release service ref and close Flight client."""
         self._flight.close()
         runs_duckdb_manager.release(self._runs_dir)
 

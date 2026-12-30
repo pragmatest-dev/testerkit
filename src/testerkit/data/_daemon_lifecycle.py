@@ -32,6 +32,7 @@ import psutil
 from filelock import BaseFileLock, FileLock, Timeout
 
 from testerkit.config_errors import warn
+from testerkit.renamed import check_renamed_service_variables
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,7 @@ logger = logging.getLogger(__name__)
 # (~1s python startup + parquet rediscovery, observed as ~10s
 # loads with multi-daemon pages). Override via env var if a
 # constrained dev environment needs more aggressive shutdown.
-_IDLE_TIMEOUT = int(os.environ.get("TESTERKIT_DAEMON_IDLE_TIMEOUT", "300"))
+_IDLE_TIMEOUT = int(os.environ.get("TESTERKIT_SERVICE_IDLE_TIMEOUT_SECONDS", "300"))
 _POLL_INTERVAL = 2  # seconds between daemon ref-count checks
 
 # Spawn timeout — how long a client waits for a freshly-spawned
@@ -173,10 +174,10 @@ def _daemon_log_tail(log_path: Path, n: int = 25) -> str:
             fh.seek(max(0, fh.tell() - _LOG_TAIL_BYTES))
             lines = fh.read().decode(errors="replace").splitlines()
     except OSError:
-        return "(no daemon log)"
+        return "(no service log)"
     significant = [ln for ln in lines if "poorly aligned" not in ln]
     tail = (significant or lines)[-n:]
-    return "--- daemon log tail ---\n" + "\n".join(tail)
+    return "--- service log tail ---\n" + "\n".join(tail)
 
 
 def _installed_version() -> str:
@@ -368,7 +369,7 @@ class DaemonManager:
         warn(
             f"Waiting for {what} (process {pid}, started "
             f"{time.strftime('%H:%M:%S', time.localtime(float(marker.get('started', 0))))}) "
-            f"to finish before starting the daemon in {self._dir}.",
+            f"to finish before starting the service in {self._dir}.",
             stacklevel=4,
         )
         began = time.monotonic()
@@ -385,6 +386,7 @@ class DaemonManager:
 
     def acquire(self) -> None:
         """Acquire a reference to the daemon, starting it if needed."""
+        check_renamed_service_variables()
         self._dir.mkdir(parents=True, exist_ok=True)
         state = self._dir / self._state_name
         # Worked out before the lock: the first time in a process it imports the daemon's
@@ -409,7 +411,7 @@ class DaemonManager:
                             # Expected after an upgrade: a log line, not a warning, so a
                             # project with ``filterwarnings = error`` still starts its run.
                             logger.warning(
-                                "Restarting %s daemon (running instance is incompatible with "
+                                "Restarting %s service (running instance is incompatible with "
                                 "this client)",
                                 type(self).__name__,
                             )
@@ -418,7 +420,7 @@ class DaemonManager:
                             (self._dir / self._ready_name).unlink(missing_ok=True)
                             (self._dir / self._pid_name).unlink(missing_ok=True)
                 except (json.JSONDecodeError, OSError, KeyError, TypeError) as exc:
-                    logger.warning("Stale daemon state, respawning: %s", exc)
+                    logger.warning("Stale service state, respawning: %s", exc)
                 state.unlink(missing_ok=True)
 
             self._spawn()
@@ -535,7 +537,7 @@ class DaemonManager:
         if probe(location):
             return location
         # A log line, not a warning, so a project with ``filterwarnings = error`` keeps its run.
-        logger.warning("%s daemon at %s is not responding; replacing it", label, location)
+        logger.warning("%s service at %s is not responding; replacing it", label, location)
         with self._hold_lock():
             if self.read_state().get("pid") == pid:
                 self._stop_and_forget()
@@ -640,7 +642,7 @@ class DaemonManager:
                     write_state_atomic(state, data)
                 except (json.JSONDecodeError, OSError, TypeError) as exc:
                     warn(
-                        f"Failed to update daemon state: {exc}",
+                        f"Failed to update service state: {exc}",
                         stacklevel=2,
                     )
 
@@ -656,7 +658,7 @@ class DaemonManager:
                     write_state_atomic(state, data)
                 except (json.JSONDecodeError, OSError, TypeError) as exc:
                     warn(
-                        f"Failed to update daemon state: {exc}",
+                        f"Failed to update service state: {exc}",
                         stacklevel=2,
                     )
 
@@ -785,7 +787,7 @@ class DaemonManager:
                 return
             if proc.poll() is not None:
                 raise RuntimeError(
-                    f"Daemon exited (code {proc.returncode}) before signaling ready. "
+                    f"Service exited (code {proc.returncode}) before signaling ready. "
                     f"dir={self._dir}, cmd={cmd}\n{_daemon_log_tail(log_path)}"
                 )
             time.sleep(0.05)
@@ -793,7 +795,7 @@ class DaemonManager:
         proc.kill()
         proc.wait(timeout=2)
         raise RuntimeError(
-            f"Daemon failed to start within {_SPAWN_TIMEOUT}s. dir={self._dir}, "
+            f"Service failed to start within {_SPAWN_TIMEOUT}s. dir={self._dir}, "
             f"cmd={cmd}\n{_daemon_log_tail(log_path)}"
         )
 
@@ -808,7 +810,7 @@ class DaemonManager:
                 except ValueError:
                     pass
             time.sleep(0.05)
-        raise RuntimeError("Daemon did not write PID file")
+        raise RuntimeError("Service did not write PID file")
 
     def _register_cleanup(self) -> None:
         key = str(self._dir) + ":" + self._state_name
@@ -844,6 +846,6 @@ def wait_for_location(mgr: DaemonManager, store_dir: Path, label: str) -> str:
             return location
         if time.monotonic() >= deadline:
             raise RuntimeError(
-                f"{label} daemon started but no location in state after 5s: {store_dir}"
+                f"{label} service started but no location in state after 5s: {store_dir}"
             )
         time.sleep(0.05)

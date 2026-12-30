@@ -526,7 +526,7 @@ See [Manage data](../data/manage-data.md).
 
 #### `testerkit data import`
 
-Merge another `data_dir` into this one; the store daemons rebuild from the files.
+Merge another `data_dir` into this one; the store services rebuild from the files.
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -546,7 +546,7 @@ Eagerly build the CURRENT index epoch of every store (or those named by --store)
 | `--store` | `{runs, events, channels, files, all}` | Indexes to build (required with --rebuild): runs, events, channels, files or all (repeatable). |
 | `--data-dir` | `text` | Results directory |
 | `--rebuild` | `flag` | Discard the current epoch of each --store first, so it rebuilds fresh from the files. |
-| `--background` | `flag` | Start the daemons and return immediately; don't block until the runs index is warm. |
+| `--background` | `flag` | Start the services and return immediately; don't block until the runs index is warm. |
 
 ##### `testerkit data index list`
 
@@ -577,7 +577,7 @@ Delete one index epoch file (any of the four stores) by fingerprint prefix.
 |---|---|---|
 | `FINGERPRINT` | `text` | Fingerprint of the index to delete, or its beginning, as `testerkit data index list` shows it. |
 | `--data-dir` | `text` | Results directory |
-| `--force` | `flag` | Also remove the CURRENT epoch (restarts its daemon first to release the lock). |
+| `--force` | `flag` | Also remove the CURRENT epoch (restarts its service first to release the lock). |
 
 #### `testerkit data promote`
 
@@ -603,7 +603,7 @@ Delete date-partitioned data older than the specified period.
 
 #### `testerkit data reindex`
 
-Kill the index daemons and rebuild on next access (all four unless --store names some).
+Kill the index services and rebuild on next access (all four unless --store names some).
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -913,36 +913,6 @@ Enroll this machine with a TesterKit cloud server.
 | `--url` | `text` | Server base URL (or $TESTERKIT_SERVER_URL, or testerkit.yaml `server.url`) |
 | `--timeout-seconds` | `float` | Per-request HTTP timeout (seconds)  *(default: `30.0`)* |
 
-### `testerkit daemon` (group)
-
-Manage TesterKit background daemons (runs / events / channels / files).
-
-See [Background services](../data/background-services.md).
-
-#### `testerkit daemon restart`
-
-Restart selected daemons (SIGTERM the running process; respawn on next access).
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `TARGETS`... | `text` | Daemons to restart, such as runs, events, channels or files. |
-| `--all` | `flag` | Restart every daemon under the project |
-
-#### `testerkit daemon status`
-
-Show running daemons, their PIDs, refs, and locations.
-
-*(no options or arguments.)*
-
-#### `testerkit daemon stop`
-
-Stop selected daemons without respawning.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `TARGETS`... | `text` | Daemons to stop, such as runs, events, channels or files. |
-| `--all` | `flag` | Stop every daemon under the project |
-
 ### `testerkit forward`
 
 Forward this bench's data artifacts to a central server (store-and-forward).
@@ -990,7 +960,7 @@ Forward this bench's data artifacts to a central server (store-and-forward).
 | `--live-channels-max-writes` | `integer` | Most documents (channel descriptors and chunks) in one live channels request (default and server cap 400, or $TESTERKIT_LIVE_CHANNELS_MAX_WRITES); a larger backlog goes out as sequential requests. |
 | `--live-channels-chunk-max-bytes` | `integer` | Largest encoded size of one live channel chunk (default and ceiling 524288, the server's per-document limit; or $TESTERKIT_LIVE_CHANNELS_CHUNK_MAX_BYTES). |
 | `--live-channels-max-buffer-bytes` | `integer` | Most live channel sample data held while sends fail or lag; past it new samples become gaps and a count is logged (default 33554432, or $TESTERKIT_LIVE_CHANNELS_MAX_BUFFER_BYTES). |
-| `--live-channels-descriptor-refresh-seconds` | `float` | Shortest wait between two reads of the channels daemon's registry while a channel has no descriptor yet; its samples are held until it does (default 1, or $TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS). |
+| `--live-channels-descriptor-refresh-seconds` | `float` | Shortest wait between two reads of the channels service's registry while a channel has no descriptor yet; its samples are held until it does (default 1, or $TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS). |
 
 ### `testerkit grafana` (group)
 
@@ -1056,6 +1026,36 @@ Start the operator UI server.
 | `--reload` | `flag` | Enable auto-reload for development. |
 
 See [Overview](../operator-ui/tour.md).
+
+### `testerkit service` (group)
+
+Manage TesterKit background services (runs / events / channels / files).
+
+See [Background services](../data/background-services.md).
+
+#### `testerkit service restart`
+
+Restart selected services (SIGTERM the running process; respawn on next access).
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `TARGETS`... | `text` | Services to restart, such as runs, events, channels or files. |
+| `--all` | `flag` | Restart every service under the project |
+
+#### `testerkit service status`
+
+Show running services, their PIDs, refs, and locations.
+
+*(no options or arguments.)*
+
+#### `testerkit service stop`
+
+Stop selected services without respawning.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `TARGETS`... | `text` | Services to stop, such as runs, events, channels or files. |
+| `--all` | `flag` | Stop every service under the project |
 
 ## AI setup
 

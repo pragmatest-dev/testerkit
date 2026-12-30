@@ -35,7 +35,7 @@ TesterKit is a **hardware test platform** organized into distinct subsystems:
 │                                                     ▼                │
 │                                        ┌─────────────────────────┐  │
 │                                        │   Event log → parquet   │  │
-│                                        │   (daemon-written)      │  │
+│                                        │   (service-written)     │  │
 │                                        └─────────────────────────┘  │
 └─────────────────────────────────────────────────────────────────────┘
 
@@ -273,10 +273,10 @@ class PartContext:
 
 4. Session ends
    ├── RunScope.finalize() computes the run outcome and emits RunEnded
-   └── The event log feeds the daemon, which writes the run's parquet
+   └── The event log feeds the runs service, which writes the run's parquet
 ```
 
-The pytest path writes results from events (`RunEnded` through the daemon to parquet). `ParquetBackend.save_test_run()` is not called by the plugin; the client (`testerkit/client.py`) uses it for results pushed through the simple API.
+The pytest path writes results from events (`RunEnded` through the runs service to parquet). `ParquetBackend.save_test_run()` is not called by the plugin; the client (`testerkit/client.py`) uses it for results pushed through the simple API.
 
 ### Measurement Recording Flow
 
@@ -458,7 +458,7 @@ class NewWriter:
     ) -> Path: ...
 ```
 
-The reference implementation, `ParquetBackend` (`data/backends/parquet.py`), exposes `save_test_run(test_run, instrument_records=None) -> Path`, `reconstruct_test_run(run_id) -> TestRun` and `list_runs(limit=50) -> list[RunSummary]`. The client calls `save_test_run` and `list_runs` (MCP and the station page also call `list_runs`; `reconstruct_test_run` has no callers today); the pytest plugin writes through events and the daemon. There is no backend setting that swaps `ParquetBackend` out; a new backend means changing the call sites.
+The reference implementation, `ParquetBackend` (`data/backends/parquet.py`), exposes `save_test_run(test_run, instrument_records=None) -> Path`, `reconstruct_test_run(run_id) -> TestRun` and `list_runs(limit=50) -> list[RunSummary]`. The client calls `save_test_run` and `list_runs` (MCP and the station page also call `list_runs`; `reconstruct_test_run` has no callers today); the pytest plugin writes through events and the runs service. There is no backend setting that swaps `ParquetBackend` out; a new backend means changing the call sites.
 
 ### Adding MCP Tools
 

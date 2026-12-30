@@ -34,7 +34,7 @@ Merged 56 file(s) from otherbench/data into my-project/data.
 18 file(s) already in my-project/data differ from the source's copy and were not overwritten:
   my-project/data/runs/_epochs.json
   ...
-Store daemons restarted; warm indexes rebuild on next access.
+Store services restarted; warm indexes rebuild on next access.
 ```
 
 Nothing is overwritten, and the source stays as it is. The list can name files that begin with `_`. They are not test data, and you can ignore them. For any other file, the two folders have different content under one name, and yours was kept. To compare a run, open it from each folder with `testerkit show <run ID> --data-dir <folder>`. The list stops after ten files. You can repeat the command: data that is already there is skipped.
@@ -119,7 +119,7 @@ testerkit data reindex
 ```
 
 ```text
-Index daemons stopped. Index will rebuild on next query.
+Index services stopped. Index will rebuild on next query.
 ```
 
 This doesn't change your data. The next command that reads it takes longer.

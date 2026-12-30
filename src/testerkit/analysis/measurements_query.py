@@ -1097,9 +1097,9 @@ ORDER BY period_day
 
 
 class MeasurementsQuery:
-    """Read-only client over the runs DuckDB daemon's ``measurements`` view.
+    """Read-only client over the runs DuckDB service's ``measurements`` view.
 
-    The daemon exposes a single ``measurements`` view that unions all
+    The service exposes a single ``measurements`` view that unions all
     raw measurement parquet files. Methods on this class send SQL
     queries over Arrow Flight and return typed result rows.
 
@@ -1217,7 +1217,7 @@ class MeasurementsQuery:
         return bool(rows and rows[0]["has_dev"])
 
     def close(self) -> None:
-        """Release daemon ref and close Flight client."""
+        """Release service ref and close Flight client."""
         self._flight.close()
         runs_duckdb_manager.release(self._runs_dir)
 

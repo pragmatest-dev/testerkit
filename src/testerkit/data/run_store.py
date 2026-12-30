@@ -328,7 +328,7 @@ class RunStore:
                 single_attempt=single_attempt,
             )
         except Exception:
-            logger.debug("Failed to notify runs daemon of new run %s", parquet_path, exc_info=True)
+            logger.debug("Failed to notify runs service of new run %s", parquet_path, exc_info=True)
             self._flight.reset()
 
     def close(self) -> None:

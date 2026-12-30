@@ -200,7 +200,7 @@ def _ask_daemon_to_delete(
         )
         return int(json.loads(replies[0].body.to_pybytes())["sessions"]) if replies else 0
     except (flight.FlightError, OSError, pa.ArrowException, ValueError, KeyError) as exc:
-        warn(f"Events daemon did not apply the prune ({exc}); applying it offline.", stacklevel=2)
+        warn(f"Events service did not apply the prune ({exc}); applying it offline.", stacklevel=2)
         return None
 
 

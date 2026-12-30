@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** the background helpers are called services (Y372). `testerkit daemon` is `testerkit service`, and `TESTERKIT_DAEMON_IDLE_TIMEOUT` is `TESTERKIT_SERVICE_IDLE_TIMEOUT_SECONDS`. The old command is an error that gives the new one, and the old variable, when set, stops a program that would use a service. Messages and screens say "service".
 - **Breaking:** `testerkit new-test NAME` is `testerkit test new NAME` (Y371). The old command is an error that gives the new one, with what you typed. `testerkit test` alone says that tests are run with `pytest` and how to create one.
 - **Breaking:** every duration of `testerkit connect` and `testerkit forward` is an option that ends in `-seconds`, in seconds, with decimals allowed, and its variable ends in `_SECONDS` (Y370). An old option is an error that gives the new one, and an old variable that is set stops the command. **The five that were in milliseconds now take seconds: divide the number by 1000.** `replication.select_due_writers` takes `max_age_seconds` in place of `max_age_s`.
 

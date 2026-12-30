@@ -1,8 +1,8 @@
 # Background services
 
-Background services are TesterKit processes that keep running for a while after a command or a test has ended. One of them, for example, collects the runs of a project so that `testerkit runs` can list them. The commands call them daemons.
+Background services are TesterKit processes that keep running for a while after a command or a test has ended. One of them, for example, collects the runs of a project so that `testerkit runs` can list them.
 
-You don't start them, and in normal work you don't stop them. This page is for when you see them in a list of processes, or when a message names the data daemon.
+You don't start them, and in normal work you don't stop them. This page is for when you see them in a list of processes, or when a message names one.
 
 ## Services
 
@@ -12,10 +12,10 @@ Each [data directory](data-directory.md) has its own services. Two projects with
 
 ## Status
 
-After a test run, `testerkit daemon status` shows:
+After a test run, `testerkit service status` shows:
 
 ```text
-daemon     pid      alive  refs  location
+service    pid      alive  refs  location
 --------------------------------------------------------------------------------
 runs       1633653  yes    0     grpc://127.0.0.1:38885
 events     1632845  yes    1     grpc://127.0.0.1:34883
@@ -41,7 +41,7 @@ A service ends by itself about five minutes after the last program that used it 
 To end all of them at once:
 
 ```bash
-testerkit daemon stop
+testerkit service stop
 ```
 
 ```text
@@ -51,19 +51,19 @@ testerkit daemon stop
 [files] stopped (pid 1635401)
 ```
 
-To stop one, name it: `testerkit daemon stop runs`. Your data stays on disk, and the next command starts the services it needs.
+To stop one, name it: `testerkit service stop runs`. Your data stays on disk, and the next command starts the services it needs.
 
 Do this when no test is running. If you stop the services during a test, the test goes on and its results are kept, but `pytest` can print warnings and take longer.
 
 ## Restart cases
 
-`testerkit daemon restart` ends the services too. In spite of its name, it doesn't start new ones: the next command does.
+`testerkit service restart` ends the services too. In spite of its name, it doesn't start new ones: the next command does.
 
 ```text
 [runs] restarted (next acquire spawns fresh)
 ```
 
-When a screen says "Check the data daemon", use `testerkit daemon restart runs` and reload the page. If a list looks wrong after you copied files by hand, [rebuild the index](manage-data.md#index-rebuild).
+When a screen says "Check the runs service", use `testerkit service restart runs` and reload the page. If a list looks wrong after you copied files by hand, [rebuild the index](manage-data.md#index-rebuild).
 
 The first `testerkit runs` after a restart can miss the newest runs, because the service is still reading them. Repeat the command after a few seconds.
 

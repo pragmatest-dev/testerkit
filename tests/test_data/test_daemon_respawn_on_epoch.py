@@ -125,4 +125,4 @@ def test_replacing_an_incompatible_daemon_is_logged_not_warned(
         with caplog.at_level(logging.WARNING, logger="testerkit.data._daemon_lifecycle"):
             manager.acquire()
     assert killed == [os.getpid()]
-    assert "Restarting RunsDuckDBManager daemon" in caplog.text
+    assert "Restarting RunsDuckDBManager service" in caplog.text

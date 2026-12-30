@@ -243,23 +243,23 @@ def warm_data_daemons() -> None:
     try:
         _runs_mgr.acquire(runs_dir)
     except Exception:  # noqa: BLE001 — best-effort eager acquire
-        logger.exception("runs daemon eager acquire failed")
+        logger.exception("runs service eager acquire failed")
     try:
         # Warm the events daemon through the EventStore seam (not the raw
         # duckdb_manager): get_shared() spawns the daemon AND caches the
         # thread-flat shared instance the API's read paths reuse.
         EventStore.get_shared(results)
     except Exception:  # noqa: BLE001
-        logger.exception("events daemon eager acquire failed")
+        logger.exception("events service eager acquire failed")
     channels_location: str | None = None
     try:
         channels_location = _channels_mgr.acquire(channels_dir)
     except Exception:  # noqa: BLE001
-        logger.exception("channels daemon eager acquire failed")
+        logger.exception("channels service eager acquire failed")
     try:
         _files_mgr.acquire(files_dir)
     except Exception:  # noqa: BLE001
-        logger.exception("files catalog daemon eager acquire failed")
+        logger.exception("files catalog service eager acquire failed")
 
     # Bridge the channels daemon's Flight server into NiceGUI Event
     # signals so live-channel pages (channel detail chart, /live

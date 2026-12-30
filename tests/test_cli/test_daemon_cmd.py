@@ -1,4 +1,4 @@
-"""``testerkit daemon``: which services it covers, and the order it stops them in.
+"""``testerkit service``: which services it covers, and the order it stops them in.
 
 No service is started as a process: the managers only read the (empty) folders they are
 given.
@@ -15,7 +15,8 @@ import pytest
 from click.testing import CliRunner
 
 import testerkit
-from testerkit.cli import main
+from testerkit.cli import main, serve_cmd
+from testerkit.config_errors import ConfigError
 from testerkit.data import _runs_duckdb_daemon as runs_daemon
 from testerkit.data import duckdb_manager
 from testerkit.data._daemon_lifecycle import DaemonManager
@@ -44,7 +45,7 @@ def test_every_service_is_in_the_one_list() -> None:
 
 
 def test_status_lists_every_service(data: Path) -> None:
-    output = CliRunner().invoke(main, ["daemon", "status"]).output
+    output = CliRunner().invoke(main, ["service", "status"]).output
     assert [line.split()[0] for line in output.splitlines()[2:]] == list(service_managers())
 
 
@@ -64,7 +65,7 @@ def test_stop_ends_a_service_before_the_one_it_uses(
         DaemonManager, "_kill_daemon", staticmethod(lambda service: killed.append(service.store))
     )
 
-    result = CliRunner().invoke(main, ["daemon", "stop", *targets])
+    result = CliRunner().invoke(main, ["service", "stop", *targets])
 
     assert result.exit_code == 0, result.output
     assert killed == stopped
@@ -76,7 +77,7 @@ def test_the_runs_service_does_not_start_the_events_service(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The runs service runs in this process and finds the events service gone just as it
-    attaches to it, as during ``testerkit daemon stop``."""
+    attaches to it, as during ``testerkit service stop``."""
     started: list[str] = []
     attached = threading.Event()
 
@@ -109,3 +110,46 @@ def test_the_runs_service_does_not_start_the_events_service(
 
     assert attached.is_set()
     assert started == []
+
+
+@pytest.mark.parametrize(
+    ("typed", "new"),
+    [
+        (["daemon"], "testerkit service"),
+        (["daemon", "stop", "runs", "--all"], "testerkit service stop runs --all"),
+        (["daemon", "status", "--help"], "testerkit service status --help"),
+    ],
+)
+def test_the_old_command_gives_the_new_one(typed: list[str], new: str) -> None:
+    result = CliRunner().invoke(main, typed)
+
+    assert result.exit_code == 2
+    assert f"is now: {new}\n" in result.stderr
+    assert "daemon " not in CliRunner().invoke(main, ["--help"]).output.lower()
+
+
+def test_the_old_variable_stops_a_program_before_it_starts_a_service(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def spawn(self: DaemonManager) -> None:
+        raise AssertionError("a service was started")
+
+    monkeypatch.setattr(DaemonManager, "_spawn", spawn)
+    monkeypatch.setenv("TESTERKIT_DAEMON_IDLE_TIMEOUT", "30")
+
+    with pytest.raises(ConfigError, match="now TESTERKIT_SERVICE_IDLE_TIMEOUT_SECONDS"):
+        DuckDBDaemonManager(tmp_path / "events").acquire()
+
+
+def test_serve_refuses_the_old_variable_before_it_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    def started(*args: object) -> None:
+        raise AssertionError("serve started")
+
+    monkeypatch.setattr(serve_cmd, "_run_server", started)
+    monkeypatch.setattr(serve_cmd, "write_serve_state", started)
+    monkeypatch.setenv("TESTERKIT_DAEMON_IDLE_TIMEOUT", "30")
+
+    result = CliRunner().invoke(main, ["serve"])
+
+    assert result.exit_code == 1
+    assert "set TESTERKIT_SERVICE_IDLE_TIMEOUT_SECONDS instead" in result.stderr

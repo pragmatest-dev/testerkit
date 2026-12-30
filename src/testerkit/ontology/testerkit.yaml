@@ -730,7 +730,7 @@ concepts:
     category: store
     summary: >
       Materialized parquet read model for runs, steps, vectors,
-      measurements. Backed by a long-lived daemon ingesting RunEnded
+      measurements. Backed by a long-lived service ingesting RunEnded
       cohorts into DuckDB-queryable parquet.
     model: testerkit.data.run_store.RunStore
     docs: docs/data/data-stores.md

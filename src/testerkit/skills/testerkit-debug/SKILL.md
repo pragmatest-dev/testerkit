@@ -111,16 +111,16 @@ just without the intended override.
 
 ## 5. Stale index
 
-Runs/events/channels are read through background daemons caching a warm
+Runs/events/channels are read through background services caching a warm
 DuckDB index over the parquet on disk. If `testerkit runs`/`testerkit show` look
 out of date after another process wrote data:
 
 ```bash
-testerkit daemon status                            # PID, alive/dead, ref count per daemon
-testerkit daemon restart [events|runs|channels|--all]
+testerkit service status                           # PID, alive/dead, ref count per service
+testerkit service restart [events|runs|channels|--all]
 testerkit data index list [--store runs|events|channels|files|all]   # every index epoch: fingerprint, schema version, row count
 testerkit data index build [--store ...] [--rebuild] [--background]  # --rebuild needs --store; plain build covers all four
-testerkit data reindex [--store ...]               # stop the index daemons (all four unless named), drop index files, rebuild from the durable files
+testerkit data reindex [--store ...]               # stop the index services (all four unless named), drop index files, rebuild from the durable files
 ```
 
 Rebuilding an index is never a data-loss risk — it's a cache over durable

@@ -3265,7 +3265,7 @@ class ChannelsLivePusher:
         self,
     ) -> tuple[list[dict[str, Any]], dict[tuple[str, str], dict[str, Any]]]:
         if self._client is None:
-            raise RuntimeError("not attached to the channels daemon")
+            raise RuntimeError("not attached to the channels service")
         rows = self._client.channel_registry().to_pylist()
         attributes = {
             (d.channel_id, d.stream_key.tag): d.attributes for d in self._client.channels()
@@ -3842,11 +3842,11 @@ def _refuse_old_variables() -> None:
     "--live-channels-descriptor-refresh-seconds",
     type=float,
     default=None,
-    help=f"Shortest wait between two reads of the channels daemon's registry while a channel "
+    help=f"Shortest wait between two reads of the channels service's registry while a channel "
     f"has no descriptor yet; its samples are held until it does (default "
     f"{_DEFAULT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS:g}, or "
-    f"${_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS_ENV}). Trades daemon load against the delay of a "
-    f"late-registering channel's first live samples.",
+    f"${_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS_ENV}). Trades service load against the delay "
+    f"of a late-registering channel's first live samples.",
 )
 def forward(  # noqa: PLR0913
     url: str | None,

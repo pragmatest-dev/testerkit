@@ -37,6 +37,12 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
         r"\bTESTERKIT_(?:UUT|FIXTURE)_SERIAL(?!_NUMBER)"
     ),
     "renamed command 'new-test' (now 'test new')": re.compile(r"(?<![\w-])new-test(?![\w-])"),
+    "renamed command 'daemon' (now 'service')": re.compile(
+        r"testerkit daemon\b|testerkit\" daemon\b"
+    ),
+    "renamed variable of the services (now '_SERVICE_')": re.compile(
+        r"\bTESTERKIT_DAEMON_IDLE_TIMEOUT\b"
+    ),
 }
 
 DEAD_NAMES: dict[str, re.Pattern[str]] = {
