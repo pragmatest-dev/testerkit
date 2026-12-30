@@ -1,0 +1,321 @@
+"""One theme for the operator UI (Y298): theme.css is the only place that names a colour.
+
+No process and no browser: the pages are built in NiceGUI's in-process user simulation.
+"""
+
+from __future__ import annotations
+
+import importlib
+import io
+import re
+import tokenize
+from pathlib import Path
+
+import pytest
+from nicegui import app, ui
+from nicegui.testing.user_simulation import user_simulation
+
+from testerkit import ui as testerkit_ui
+from testerkit.data import outcome_colors, theme_values
+from testerkit.ui.shared import components, layout, theme
+
+_UI = Path(testerkit_ui.__file__).parent
+_SRC = _UI.parent
+_THEME = _UI / "static" / "theme.css"
+
+# Files that still name a colour of their own. The list only shrinks, and ends empty.
+_NOT_CONVERTED: set[str] = set()
+
+_HUES = (
+    "slate gray zinc neutral stone red orange amber yellow lime green emerald teal cyan sky blue "
+    "indigo violet purple fuchsia pink rose"
+).split()
+_QUASAR = (
+    "red pink purple deep-purple indigo blue light-blue cyan teal green light-green lime yellow "
+    "amber orange deep-orange brown grey blue-grey white black"
+).split()
+# Every colour word of CSS.
+_NAMED = "|".join(
+    (
+        "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue "
+        "blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk "
+        "crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki "
+        "darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen "
+        "darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue "
+        "dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite "
+        "gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki "
+        "lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan "
+        "lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen "
+        "lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen "
+        "linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen "
+        "mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream "
+        "mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid "
+        "palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum "
+        "powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown "
+        "seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen "
+        "steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow "
+        "yellowgreen"
+    ).split()
+)
+_PARTS = "bg|text|border(?:-[trblxy])?|ring|from|to|via|fill|stroke|outline|divide|shadow|accent"
+_FIXED_COLOUR = re.compile(
+    "|".join(
+        (
+            r"(?<![&\w])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b",
+            r"\b(?:rgb|rgba|hsl|hsla|oklch)\(",
+            rf"\b(?:{_PARTS})-(?:(?:{'|'.join(_HUES)})-\d{{2,3}}|white|black)\b",
+            rf"\b(?:{_PARTS})-\{{[^}}\n]*\}}-\d{{2,3}}\b",  # f"text-{color}-500"
+            rf"\b(?:{_PARTS})-\[(?:{_NAMED})\]",
+            rf"\bcolor\s*=\s*[\"']?(?:{'|'.join(_QUASAR)})(?:-\d+)?\b",
+            rf"[?:] '(?:{'|'.join(_QUASAR)})(?:-\d+)?'",  # a choice in a table's template
+            rf"(?:[Cc]olor|background|border(?:-[a-z]+)?)[\"']?\s*:\s*[\"']?"
+            rf"(?:[\w.%]+[ \t]+)*(?:{_NAMED})\b",
+            rf"\bcolor\s*=\s*[\"'](?:{_NAMED})[\"']",
+        )
+    )
+)
+
+
+def _without_comments(path: Path) -> str:
+    text = path.read_text(encoding="utf-8")
+    if path.suffix != ".py":
+        return re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    lines = text.splitlines(keepends=True)
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
+        if token.type == tokenize.COMMENT:
+            row, column = token.start
+            lines[row - 1] = lines[row - 1][:column] + "\n"
+    return "".join(lines)
+
+
+def _files() -> list[Path]:
+    """Everything that draws a page, and the outcome colours that pages and reports share."""
+    found = [p for suffix in ("py", "css", "js") for p in _UI.rglob(f"*.{suffix}")]
+    return sorted([*(p for p in found if p != _THEME), _SRC / "data" / "outcome_colors.py"])
+
+
+def _fixed_colours() -> dict[str, list[str]]:
+    found = {
+        str(p.relative_to(_SRC)): _FIXED_COLOUR.findall(_without_comments(p)) for p in _files()
+    }
+    return {name: colours for name, colours in found.items() if colours}
+
+
+def test_only_the_theme_names_a_colour() -> None:
+    new = {n: c for n, c in _fixed_colours().items() if n not in _NOT_CONVERTED}
+    assert not new, f"name the colour in ui/static/theme.css and use its name: {new}"
+
+
+def test_the_list_of_files_not_converted_only_shrinks() -> None:
+    done = _NOT_CONVERTED - set(_fixed_colours())
+    assert not done, f"no fixed colour left, take it off the list: {sorted(done)}"
+
+
+def test_every_name_in_use_is_in_the_theme() -> None:
+    declared = set(theme_values.theme_values())
+    for path in _files():
+        text = _without_comments(path)
+        unknown = set(re.findall(r"var\(--tk-([a-z0-9-]+)\)", text)) - declared
+        assert not unknown, f"{path.name} uses names theme.css lacks: {sorted(unknown)}"
+        if path.suffix == ".css":  # a second value would win over the theme's
+            own = set(re.findall(r"--tk-([a-z0-9-]+)\s*:", text)) & declared
+            assert not own, f"{path.name} gives {sorted(own)} a value of its own"
+
+
+def _blocks(css: str) -> list[tuple[str, str]]:
+    """The (selector, body) of each block that stands directly in *css*."""
+    found: list[tuple[str, str]] = []
+    depth = start = opened = 0
+    for at, character in enumerate(css):
+        if character == "{":
+            if not depth:
+                opened = at
+            depth += 1
+        elif character == "}":
+            depth -= 1
+            if not depth:
+                found.append((css[start:opened].strip(), css[opened + 1 : at]))
+                start = at + 1
+        elif character == ";" and not depth:
+            start = at + 1
+    return found
+
+
+def test_the_theme_keeps_its_rules_in_their_layers() -> None:
+    """A rule outside a layer beats every class that a page puts on an element."""
+    top = _blocks(_without_comments(_THEME))
+    values = {"body", "body.body--dark", "@font-face"}
+    assert {s for s, _ in top} - values == {"@layer components", "@layer theme"}
+    for selector, body in top:
+        if selector in ("body", "body.body--dark"):  # names and values only
+            own = [d.split(":")[0].strip() for d in body.split(";") if d.strip()]
+            assert all(n.startswith("--tk-") or n == "color-scheme" for n in own), own
+    # The layer "theme" is for what must outrank Quasar's !important, and for the focus ring.
+    for selector, body in _blocks(dict(top)["@layer theme"]):
+        if selector != ":focus-visible":
+            assert all("!important" in d for d in body.split(";") if d.strip()), selector
+            assert "testerkit-button" in selector or selector == ".q-tab__icon", selector
+
+
+def test_the_editors_short_names_are_gone() -> None:
+    short = re.compile(
+        r"var\(--(?:page|raise|sunk|line2?|ink|mute|faint|band|rail|act|actbg|actfg|pass|passbg|fail|"
+        r"failbg|warn|warnbg|dot|shadow|ui|mono|disp)\b(?!-)"
+    )
+    for path in _files():
+        assert not short.findall(path.read_text(encoding="utf-8")), path.name
+
+
+# Every text on the grounds it stands on.
+_GROUNDS = ("surface", "surface-raised", "surface-sunken")
+_PAIRS = [
+    *((text, ground) for text in ("text", "text-muted") for ground in _GROUNDS),
+    *(
+        (text, ground)
+        for text in ("accent", "pass", "fail", "warn", "skip", "run")
+        for ground in ("surface", "surface-raised", f"{text}-soft")
+    ),
+    ("text", "skip-soft"),
+    ("on-accent", "accent"),
+    *(("on-accent", fill) for fill in ("pass", "fail", "warn", "skip", "run")),  # timeline bars
+    *(
+        (text, ground)
+        for text in ("menu-text", "menu-text-muted", "menu-mark", "menu-warn")
+        for ground in ("menu", "menu-raised")
+    ),
+]
+
+
+def _luminance(colour: str) -> float:
+    digits = colour.lstrip("#")
+    if len(digits) == 3:
+        digits = "".join(d * 2 for d in digits)
+    channels = [int(digits[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+    r, g, b = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_every_text_can_be_read(dark: bool) -> None:
+    values = theme_values.theme_values(dark=dark)
+    weak = {}
+    for text, ground in _PAIRS:
+        low, high = sorted((_luminance(values[text]), _luminance(values[ground])))
+        if (ratio := (high + 0.05) / (low + 0.05)) < 4.5:
+            weak[f"{text} on {ground}"] = round(ratio, 2)
+    assert not weak
+
+
+def test_done_is_filled_and_what_did_not_run_is_an_outline() -> None:
+    values = theme_values.theme_values()
+    done, _ = outcome_colors.outcome_bar("done")
+    skipped, _ = outcome_colors.outcome_bar("skipped")
+    assert done == {"color": values["skip"]}
+    assert skipped["borderColor"] == values["skip"] and skipped["color"] != values["skip"]
+    assert values["skip-soft"] not in (values["surface"], values["surface-raised"])
+
+
+_LAYOUTS = {
+    "create_layout": lambda: layout.create_layout("Bring-up"),
+    "page_layout": lambda: components.page_layout(),
+    "page_header": lambda: components.page_header("Bring-up", icon="speed"),
+    "data_table": lambda: components.data_table(
+        columns=[{"name": "a", "label": "A", "field": "a"}], rows=[{"a": 1}], row_key="a"
+    ),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", _LAYOUTS)
+async def test_each_layout_function_brings_the_theme(name: str) -> None:
+    def page() -> None:
+        _LAYOUTS[name]()
+        _LAYOUTS[name]()
+
+    async with user_simulation(root=lambda: None) as user:  # a server of the user's own
+        ui.page("/own")(page)
+        html = (await user.http_client.get("/own")).text
+        for sheet in ("theme.css", "global.css"):
+            assert html.count(f"{theme.URL}/{sheet}?v=") <= 2, sheet  # the link, and its JSON
+            assert f"{theme.URL}/{sheet}?v=" in html, sheet
+        assert "--color-muted:var(--tk-text-muted)" in html
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("before", [True, False], ids=["before", "after"])
+async def test_a_pages_own_colours_win(before: bool) -> None:
+    def page() -> None:
+        if before:
+            ui.colors(primary="#ff0000")
+        components.page_layout()
+        if not before:
+            ui.colors(primary="#ff0000")
+
+    async with user_simulation(root=lambda: None) as user:
+        ui.page("/own")(page)
+        await user.open("/own")
+        # The browser applies them in the page's order, so the last one wins.
+        assert user.client
+        found = [e for e in user.client.layout.descendants() if isinstance(e, ui.colors)]
+        assert [e.props["primary"] for e in found] == ["var(--tk-accent)", "#ff0000"]
+
+
+@pytest.mark.skipif(not hasattr(app, "colors"), reason="app.colors() is from NiceGUI 3.6")
+def test_app_colours_win(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(app.config.quasar_config, "brand", {"primary": "#ff0000"})
+    assert theme._brand()["primary"] == "#ff0000"
+    assert theme._brand()["negative"] == "var(--tk-fail)"
+
+
+@pytest.mark.asyncio
+async def test_a_pages_own_header_and_button_are_left_alone() -> None:
+    def page() -> None:
+        ui.header().mark("own-header")
+        ui.button("Own").mark("own-button")
+        components.page_header("Bring-up")
+        components.refresh_button(lambda: None)
+
+    async with user_simulation(root=lambda: None) as user:
+        ui.page("/own")(page)
+        ui.page("/built-in")(lambda: layout.create_layout("Bring-up"))
+        await user.open("/own")
+        own = user.find(marker="own-header").elements | user.find(marker="own-button").elements
+        assert not any({"testerkit-header", "testerkit-button"} & set(e.classes) for e in own)
+        assert "testerkit-button" in next(iter(user.find("Refresh").elements)).classes
+        await user.open("/built-in")
+        header = user.find(kind=ui.header).elements
+        assert all("testerkit-header" in e.classes for e in header)
+    css = _without_comments(_UI / "static" / "global.css")
+    moved = [line for line in css.splitlines() if ".q-header" in line]
+    assert moved and all(".q-header.testerkit-header" in line for line in moved)
+
+
+@pytest.mark.asyncio
+async def test_the_server_serves_the_theme_and_the_charts_take_it() -> None:
+    charts: list[ui.echart] = []
+    async with user_simulation(root=lambda: None) as user:
+        importlib.reload(theme)  # the simulation starts with no routes, as a new server does
+        ui.page("/chart")(lambda: charts.append(ui.echart({})))
+        await user.http_client.get("/chart")
+        assert charts[0].props["theme"] == theme.CHART_THEME_URL
+        css = await user.http_client.get(f"{theme.URL}/theme.css")
+        assert css.text == _THEME.read_text(encoding="utf-8")
+        chart = await user.http_client.get(theme.CHART_THEME_URL)
+        assert chart.json() == theme.chart_theme()
+
+
+def test_one_changed_value_reaches_every_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pages, editors and custom pages use the served theme.css and only its names (above).
+    Charts, the timeline and reports can't, so they read the file."""
+    changed = _THEME.read_text(encoding="utf-8")
+    for old, new in (("chart-1:#0067c8", "chart-1:#123456"), ("fail:#be123c", "fail:#654321")):
+        changed = changed.replace(f"--tk-{old}", f"--tk-{new}", 1)
+    sheet = tmp_path / "theme.css"
+    sheet.write_text(changed, encoding="utf-8")
+    monkeypatch.setattr(theme_values, "STYLESHEET", sheet)
+
+    assert theme.chart_theme()["color"][0] == "#123456"
+    assert outcome_colors.outcome_bar("failed")[0] == {"color": "#654321"}
+    assert "color:#654321" in outcome_colors.outcome_css("failed")

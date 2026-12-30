@@ -11,6 +11,8 @@ from testerkit.ui.shared.components import (
     data_table,
     definition_problem_lines,
     info_field,
+    page_header,
+    page_layout,
     setup_hash_sync_for_tabs,
 )
 from testerkit.ui.shared.layout import create_layout
@@ -39,7 +41,7 @@ def fixture_detail_page(fixture_id: str):
     else:
         create_layout("Fixture Not Found")
 
-    with ui.column().classes("w-full p-6 gap-6"):
+    with page_layout():
         if error:
             config_error_card_for(error, fixture_id)
         elif config:
@@ -52,25 +54,22 @@ def _render_fixture_detail(fixture_id: str, config, parts: dict):
     """Render the fixture detail view."""
     connections = config.connections or {}
 
+    def _buttons() -> None:
+        ui.button(
+            "Edit",
+            icon="edit",
+            on_click=lambda: ui.navigate.to(f"/fixtures/{quote(fixture_id)}/edit"),
+        ).classes("testerkit-button").props("color=primary dense")
+        ui.button(
+            "Back",
+            icon="arrow_back",
+            on_click=lambda: ui.navigate.to("/fixtures"),
+        ).classes("testerkit-button").props("flat")
+
+    page_header(config.name or fixture_id, icon="hub", buttons=_buttons)
+
     # Fixture info card
     with ui.card().classes("w-full"):
-        with ui.card_section():
-            with ui.row().classes("items-center justify-between w-full"):
-                with ui.row().classes("items-center gap-4"):
-                    ui.icon("hub").classes("text-2xl text-slate-600")
-                    ui.label(config.name or fixture_id).classes("text-xl font-semibold")
-                with ui.row().classes("gap-2"):
-                    ui.button(
-                        "Edit",
-                        icon="edit",
-                        on_click=lambda: ui.navigate.to(f"/fixtures/{quote(fixture_id)}/edit"),
-                    ).props("color=primary dense")
-                    ui.button(
-                        "Back",
-                        icon="arrow_back",
-                        on_click=lambda: ui.navigate.to("/fixtures"),
-                    ).props("flat")
-
         with ui.card_section():
             with ui.grid(columns=3).classes("gap-6"):
                 info_field("Fixture ID", config.id or fixture_id)
@@ -81,20 +80,20 @@ def _render_fixture_detail(fixture_id: str, config, parts: dict):
 
             if config.description:
                 with ui.column().classes("gap-1 mt-4"):
-                    ui.label("Description").classes("text-xs text-slate-500 uppercase")
-                    ui.label(config.description).classes("text-slate-700")
+                    ui.label("Description").classes("text-xs text-muted")
+                    ui.label(config.description).classes("text-text")
 
             # Part link
             for part_id in config.parts or []:
                 part = parts.get(part_id)
                 with ui.row().classes("items-center gap-2 mt-4"):
-                    ui.icon("memory").classes("text-slate-500")
-                    ui.label("Part:").classes("text-slate-500")
+                    ui.icon("memory").classes("text-muted")
+                    ui.label("Part:").classes("text-muted")
                     if part:
                         ui.link(
                             part.get("name", part_id),
                             f"/parts/{part_id}",
-                        ).classes("text-blue-600 hover:underline font-semibold")
+                        ).classes("text-accent hover:underline font-semibold")
                     else:
                         ui.label(part_id).classes("font-mono")
 
@@ -119,14 +118,14 @@ def _render_fixture_detail(fixture_id: str, config, parts: dict):
     # Actions
     with ui.row().classes("mt-6 gap-2"):
         ui.link("← Back to Fixtures", "/fixtures").classes(
-            "text-blue-600 hover:underline self-center"
+            "text-accent hover:underline self-center"
         )
 
 
 def _render_mappings_tab(connections: dict):
     """Render the pin mappings table."""
     if not connections:
-        ui.label("No pin mappings defined.").classes("text-slate-500 italic")
+        ui.label("No pin mappings defined.").classes("text-muted italic")
         return
 
     columns = [
@@ -175,7 +174,7 @@ def _render_stations_tab(fixture_id: str, connections: dict):
 
     if required_instruments:
         with ui.row().classes("items-center gap-2 mb-4"):
-            ui.label("Required instruments:").classes("text-sm text-slate-500")
+            ui.label("Required instruments:").classes("text-sm text-muted")
             for inst in required_instruments:
                 ui.badge(inst).props("outline")
 
@@ -185,22 +184,20 @@ def _render_stations_tab(fixture_id: str, connections: dict):
 
     if compatible:
         with ui.row().classes("items-center gap-2 mb-4"):
-            ui.icon("check_circle", color="green")
-            ui.label(f"{len(compatible)} compatible station(s)").classes(
-                "text-green-700 font-semibold"
-            )
+            ui.icon("check_circle", color="positive")
+            ui.label(f"{len(compatible)} compatible station(s)").classes("text-pass font-semibold")
 
         with ui.row().classes("gap-4 flex-wrap"):
             for station in compatible:
                 _station_card(station, required_instruments)
     else:
-        with ui.card().classes("w-full p-6 text-center bg-amber-50"):
-            ui.icon("warning", color="amber").classes("text-2xl")
-            ui.label("No compatible stations found").classes("text-amber-800 font-semibold mt-2")
+        with ui.card().classes("w-full p-6 text-center bg-warn-soft"):
+            ui.icon("warning", color="warning").classes("text-2xl")
+            ui.label("No compatible stations found").classes("text-warn font-semibold mt-2")
             ui.label(
                 "Add these roles to a station file in stations/, "
                 "or add stations/<id>.yaml with them."
-            ).classes("text-amber-700 text-sm mt-1")
+            ).classes("text-warn text-sm mt-1")
 
 
 def _station_card(station, required_instruments: list[str]):
@@ -210,14 +207,14 @@ def _station_card(station, required_instruments: list[str]):
     with ui.card().classes("w-72"):
         with ui.card_section():
             with ui.row().classes("items-center gap-2"):
-                ui.icon("dns").classes("text-slate-600")
+                ui.icon("dns").classes("text-muted")
                 ui.label(station.name or station.id).classes("font-semibold")
 
         with ui.card_section():
-            ui.label(station.location or "").classes("text-sm text-slate-500")
+            ui.label(station.location or "").classes("text-sm text-muted")
 
             # Show which instruments are present
-            ui.label("Instruments").classes("text-xs text-slate-500 uppercase mt-3")
+            ui.label("Instruments").classes("text-xs text-muted mt-3")
             with ui.column().classes("gap-1 mt-1"):
                 for inst in required_instruments:
                     present = inst in station_instruments
@@ -225,7 +222,7 @@ def _station_card(station, required_instruments: list[str]):
                         ui.icon(
                             "check_circle" if present else "cancel",
                             size="xs",
-                            color="green" if present else "red",
+                            color="positive" if present else "negative",
                         )
                         ui.label(inst).classes("text-sm font-mono")
 
@@ -234,7 +231,7 @@ def _station_card(station, required_instruments: list[str]):
                 "View Station",
                 icon="visibility",
                 on_click=lambda _, s=station: ui.navigate.to(f"/stations/{s.id}"),
-            ).props("flat dense")
+            ).classes("testerkit-button").props("flat dense")
 
 
 def _render_diagram_tab(fixture, connections: dict):
@@ -294,11 +291,11 @@ def _render_diagram_tab(fixture, connections: dict):
     mermaid_code = "\n".join(lines)
 
     with ui.card().classes("w-full p-4"):
-        ui.mermaid(mermaid_code).classes("w-full")
+        ui.mermaid(mermaid_code).classes("w-full testerkit-diagram")
 
 
 def _render_not_found():
     """Render fixture not found message."""
     with ui.card().classes("w-full p-6 text-center"):
-        ui.label("Fixture not found.").classes("text-xl text-slate-600")
-        ui.link("← Back to Fixtures", "/fixtures").classes("text-blue-600 hover:underline")
+        ui.label("Fixture not found.").classes("text-xl text-muted")
+        ui.link("← Back to Fixtures", "/fixtures").classes("text-accent hover:underline")

@@ -52,11 +52,19 @@ async def results_page() -> None:
         # screenshot-regeneration script (scripts/regenerate-ui-
         # screenshots.py). Don't drop them without updating that
         # script's MANIFEST.
-        notice_holder = ui.column().classes("w-full").props('data-testid="results-old-data"')
-        stats_holder = ui.column().classes("w-full").props('data-testid="results-stats"')
-        empty_holder = ui.column().classes("w-full").props('data-testid="results-empty"')
+        notice_holder = (
+            ui.column().classes("testerkit-holder w-full").props('data-testid="results-old-data"')
+        )
+        stats_holder = (
+            ui.column().classes("testerkit-holder w-full").props('data-testid="results-stats"')
+        )
+        empty_holder = (
+            ui.column().classes("testerkit-holder w-full").props('data-testid="results-empty"')
+        )
         table_holder = (
-            ui.column().classes("w-full flex-1 min-h-0 gap-0").props('data-testid="results-table"')
+            ui.column()
+            .classes("testerkit-holder w-full flex-1 min-h-0 gap-0")
+            .props('data-testid="results-table"')
         )
 
         # The refused-file set changes only when a run is ingested, so it is read once, on page
@@ -150,7 +158,7 @@ async def results_page() -> None:
                             "Launch a Test",
                             icon="play_arrow",
                             on_click=lambda: ui.navigate.to("/launch"),
-                        ).classes("mt-2")
+                        ).classes("testerkit-button").classes("mt-2")
                 return
 
             _draw_notice(lines=True)
@@ -262,17 +270,19 @@ def _render_notice(
     slot.clear()
     if not notice:
         return
-    with slot, ui.card().classes("w-full bg-amber-50 border border-amber-200"):
+    with slot, ui.card().classes("w-full bg-warn-soft border border-warn"):
         if show_lines:
             for line in notice:
-                ui.label(line).classes("text-sm text-amber-800")
-        ui.button("Hide runs" if expanded else "Show runs", on_click=on_toggle).props(
-            "flat dense no-caps"
-        ).classes("text-amber-900 self-start").props('data-testid="results-show-refused"')
+                ui.label(line).classes("text-sm text-warn")
+        ui.button("Hide runs" if expanded else "Show runs", on_click=on_toggle).classes(
+            "testerkit-button"
+        ).props("flat dense no-caps").classes("text-warn self-start").props(
+            'data-testid="results-show-refused"'
+        )
         if expanded:
-            ui.button("Try adding again", icon="refresh", on_click=on_try_again).props(
-                "dense no-caps"
-            ).props('data-testid="results-try-adding-again"')
+            ui.button("Try adding again", icon="refresh", on_click=on_try_again).classes(
+                "testerkit-button"
+            ).props("dense no-caps").props('data-testid="results-try-adding-again"')
             data_table(
                 columns=[
                     {"name": "serial", "label": "Serial", "field": "serial", "align": "left"},
@@ -299,12 +309,12 @@ def _render_stats(slot: ui.column, runs: list, total: int) -> None:
     last_started = next((r["started"] for r in runs if r.get("started")), None)
 
     with slot, ui.card().classes("w-full"), ui.card_section().classes("py-2"):
-        with ui.row().classes("gap-10 items-center"):
+        with ui.row().classes("gap-x-10 gap-y-1 items-center"):
             stat_card(str(total), "Total Runs")
-            stat_card(f"{pass_rate}%", "Pass Rate (page)", "text-blue-600")
-            stat_card(str(passed), "Passed", "text-emerald-600")
-            stat_card(str(failed), "Failed", "text-red-600")
-            stat_card(str(errored), "Errored", "text-amber-600")
+            stat_card(f"{pass_rate}%", "Pass Rate (page)")
+            stat_card(str(passed), "Passed", "text-pass")
+            stat_card(str(failed), "Failed", "text-fail")
+            stat_card(str(errored), "Errored", "text-warn")
             if last_started:
                 stat_card(last_started, "Latest")
 

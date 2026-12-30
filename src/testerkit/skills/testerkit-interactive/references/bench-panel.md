@@ -155,16 +155,16 @@ JUDGED = {"vout": ("Output voltage", vout_limit)}  # reading: (name shown, its l
 def overall(now):
     """The whole bench in one line, and its color."""
     if status["text"] != "Live":
-        return status["text"], "text-slate-500"
+        return status["text"], "text-muted"
     found = {title: (limit(now), now[name]) for name, (title, limit) in JUDGED.items()}
     judged = {title: value in applies for title, (applies, value) in found.items()
               if applies is not None}
     bad = [title for title, good in judged.items() if not good]
     if bad:
-        return f"OUT OF SPEC: {', '.join(bad)}", "text-red-700"
+        return f"OUT OF SPEC: {', '.join(bad)}", "text-fail"
     if judged:
-        return f"In spec: {', '.join(judged)}", "text-green-700"
-    return "No limit at this setting", "text-slate-500"
+        return f"In spec: {', '.join(judged)}", "text-pass"
+    return "No limit at this setting", "text-muted"
 
 
 @ui.page("/buck")
@@ -234,10 +234,10 @@ def card(name, title, unit, factor=1):
             edges = [f"{text} {edge * factor:.5g}" for text, edge in
                      (("min", applies.low), ("max", applies.high)) if edge is not None]
             verdict.set_text(f"{'In spec' if good else 'Out of spec'}: {', '.join(edges)} {unit}")
-            verdict.classes(replace="text-green-700" if good else "text-red-700")
+            verdict.classes(replace="text-pass" if good else "text-fail")
         elif limit:
             verdict.set_text("No limit at this setting")
-            verdict.classes(replace="text-slate-500")
+            verdict.classes(replace="text-muted")
         chart.options["series"][0]["data"] = [[t * 1000, p[name] * factor] for t, p in list(points)]
         chart.update()
 

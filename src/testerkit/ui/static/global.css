@@ -1,36 +1,8 @@
-/* TesterKit Global Styles */
+/* TesterKit page layout and the documentation pages. Colours and fonts: theme.css. */
 
-/* CSS Variables */
 :root {
-  --color-primary: #3b82f6;
-  --color-primary-dark: #2563eb;
-  --color-success: #10b981;
-  --color-danger: #ef4444;
-  --color-warning: #f59e0b;
-  --color-info: #3b82f6;
-
-  --color-bg: #f8fafc;
-  --color-bg-card: #ffffff;
-  --color-border: #e2e8f0;
-
-  --color-text: #1e293b;
-  --color-text-muted: #64748b;
-  --color-text-light: #94a3b8;
-
   --sidebar-width: 240px;
-  --header-height: 56px;
-}
-
-/* Base */
-body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
-  background: var(--color-bg);
-  color: var(--color-text);
-}
-
-/* Quasar overrides */
-.q-page {
-  background: var(--color-bg);
+  --header-height: 52px;
 }
 
 /* TesterKit design-system page shell. Pages opt in by wrapping content
@@ -55,16 +27,11 @@ body {
   overflow: auto !important;
 }
 
-/* Sticky table headers — wraps any q-table the data_table helper
-   builds. Keeps column labels visible while rows scroll. */
-.testerkit-data-table .q-table thead tr th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: #f1f5f9;
-}
+/* Column labels stay in sight while the rows scroll. */
+.testerkit-data-table .q-table thead tr th { position: sticky; top: 0; z-index: 2; }
 
-.q-header {
+/* TesterKit's own header. A header of a page's own starts where NiceGUI puts it. */
+.q-header.testerkit-header {
   left: var(--sidebar-width) !important;
   width: calc(100% - var(--sidebar-width)) !important;
 }
@@ -73,63 +40,58 @@ body {
   top: 0 !important;
 }
 
-.q-table th {
-  background: #f1f5f9 !important;
-  font-weight: 600;
-  text-transform: uppercase;
-  font-size: 0.75rem;
-  letter-spacing: 0.05em;
-  color: var(--color-text-muted);
-}
-
-.q-table td {
-  font-size: 0.875rem;
-}
-
-.q-table tbody tr:hover {
-  background: #f8fafc;
-  cursor: pointer;
-}
-
-/* Sidebar */
-.q-drawer {
-  background: #0f172a !important;
-}
-
-.q-drawer .q-item {
-  border-radius: 0.375rem;
-  margin: 0.125rem 0.5rem;
-}
-
-.q-drawer .q-item:hover {
-  background: rgba(255, 255, 255, 0.1);
-}
-
 /* A narrow window: the sidebar folds away (layout.py has the same width), nothing keeps
    room for it, and the header's button opens it over the page. */
 @media (min-width: 1181px) {
   .testerkit-menu-button { display: none !important; }
 }
 @media (max-width: 1180px) {
-  .q-header { left: 0 !important; width: 100% !important; }
+  .q-header.testerkit-header { left: 0 !important; width: 100% !important; }
 }
 
-/* A short window: a table keeps its header and some rows (3rem each, 3.25rem of page controls
-   below them), and the page scrolls. A table of one or two rows gets no empty space. */
-.testerkit-data-table { min-height: 9.5rem; }
-.testerkit-data-table:has(tbody tr:nth-child(3)) { min-height: 16rem; }
+/* A short window: a table keeps its header and up to five rows, and the page scrolls. 34px of
+   header, 41px of page controls, 2px of border and 34px a row: no empty space below the rows. */
+.testerkit-data-table { --rows: 1; min-height: calc(77px + var(--rows) * 34px); }
+.testerkit-data-table:has(tbody tr:nth-child(2)) { --rows: 2; }
+.testerkit-data-table:has(tbody tr:nth-child(3)) { --rows: 3; }
+.testerkit-data-table:has(tbody tr:nth-child(4)) { --rows: 4; }
+.testerkit-data-table:has(tbody tr:nth-child(5)) { --rows: 5; }
+.testerkit-data-table:has(tbody tr:nth-child(6)) { --rows: 5.4; }  /* part of the next row shows */
 /* The run page's tabs keep room for such a table, and its summary scrolls away with the page. */
 .testerkit-run > .q-tab-panels { min-height: 20rem; }
 @media (max-height: 600px) {
   .testerkit-run .testerkit-run-summary { position: static !important; }
 }
 
-/* The run page on a narrow window: a short summary, tabs without icons, tight rows.
+/* A frame's blocks keep their height; what fills the rest of the page has flex-1. */
+.testerkit-page > :not(.flex-1) { flex-shrink: 0; }
+/* A narrow window: tabs without icons, where a word stays. */
+@media (max-width: 1023.98px) {
+  .testerkit-page .q-tab:has(.q-tab__label:not(:empty)) .q-tab__icon { display: none; }
+}
+
+/* In dark, a diagram drawn for a light ground is turned over, hues kept. */
+body.body--dark :is(.mermaid, .testerkit-diagram, .mermaid-overlay) > svg { filter: invert(.9) hue-rotate(180deg); background: none !important; }
+
+/* A row of filters: fields and their buttons on one line of sight. A hint takes its own room
+   under its field and moves nothing beside it. */
+.testerkit-filters > :is(.q-btn, .q-btn-group) { margin-top: 4px; }
+.testerkit-filters > .q-chip { margin-top: 6px; }
+.testerkit-filters > .nicegui-label { margin-top: 10px; }
+.testerkit-filters .q-field--with-bottom { padding-bottom: 0; }
+.testerkit-filters .q-field__bottom { position: static; transform: none; min-height: 0; padding: 2px 2px 0; }
+/* A phone: two fields in a row. A field with long values has the class testerkit-wide. */
+@media (max-width: 599.98px) {
+  .testerkit-filters > :is(.q-field, .testerkit-date-utc) { width: calc(50% - 6px) !important; min-width: 0; }
+  .testerkit-filters > .testerkit-date-utc > .q-field { width: 100%; }
+  .testerkit-filters > .testerkit-wide { width: 100% !important; }
+}
+
+/* The run page on a narrow window: a short summary, tight rows.
    Its columns carry Quasar's own gt-xs and gt-sm classes, which hide them at the same widths. */
 @media (max-width: 1023.98px) {
   .nicegui-content:has(> .testerkit-run) { padding: 0; }
   .testerkit-run { padding: 10px 12px !important; gap: 6px !important; }
-  .testerkit-run .q-tab__icon { display: none; }
   .testerkit-run .q-tab-panel { padding: 6px 0; }
   .testerkit-run .q-card { padding: 6px; gap: 4px; }
   .testerkit-run .testerkit-run-summary .q-card__section { padding: 2px 8px; }
@@ -152,9 +114,9 @@ body {
   flex: 1 1 0; min-height: 0; overflow-y: auto; align-content: flex-start;
 }
 .testerkit-run .q-table--grid .q-table__bottom { flex: none; min-height: 36px; padding: 0 8px; }
-.testerkit-reading { font-size: 0.84375rem; border-bottom: 1px solid var(--color-border); }
+.testerkit-reading { font-size: 0.84375rem; border-bottom: 1px solid var(--tk-line); }
 .testerkit-reading-step {
-  padding: 4px 8px; background: #f1f5f9; color: #475569; font-size: 0.78125rem; font-weight: 600;
+  padding: 4px 8px; background: var(--tk-surface-sunken); color: var(--tk-text-muted); font-size: 0.78125rem; font-weight: 600;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .testerkit-reading-line {
@@ -162,79 +124,27 @@ body {
   align-items: center; height: 36px; padding: 0 8px; cursor: pointer;
 }
 .testerkit-reading-under { padding-left: 18px; }
-.testerkit-reading-line > span { color: var(--color-text); }
-.testerkit-reading-bad { background: #fef2f2; }
+.testerkit-reading-line > span { color: var(--tk-text); }
+.testerkit-reading-bad { background: var(--tk-fail-soft); }
 .testerkit-reading-bad .testerkit-reading-line,
-.testerkit-reading-bad .testerkit-reading-value { color: #b91c1c; font-weight: 700; }
+.testerkit-reading-bad .testerkit-reading-value { color: var(--tk-fail); font-weight: 700; }
 .testerkit-reading-what { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-weight: 400; }
 .testerkit-reading-what > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .testerkit-reading-what > i {
   flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-style: normal; font-size: 0.75rem; color: var(--color-text-muted);
+  font-style: normal; font-size: 0.75rem; color: var(--tk-text-muted);
 }
 .testerkit-reading-band { position: relative; height: 16px; }
 .testerkit-reading-band > s {
-  position: absolute; top: 2px; bottom: 2px; background: #dbe7f3;
-  border: solid #64748b; border-width: 0 2px;
+  position: absolute; top: 2px; bottom: 2px; background: var(--tk-band);
+  border: solid var(--tk-dot); border-width: 0 2px;
 }
-.testerkit-reading-band > b { position: absolute; top: 3px; bottom: 3px; width: 2px; margin-left: -1px; background: #0f172a; }
-.testerkit-reading-bad .testerkit-reading-band > b { top: 0; bottom: 0; background: #c81e3a; }
+.testerkit-reading-band > b { position: absolute; top: 3px; bottom: 3px; width: 2px; margin-left: -1px; background: var(--tk-band-edge); }
+.testerkit-reading-bad .testerkit-reading-band > b { top: 0; bottom: 0; background: var(--tk-fail); }
 .testerkit-reading-value { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .testerkit-reading-more {
   display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; padding: 0 8px 8px 30px;
-  font-size: 0.78125rem; color: #475569; overflow-wrap: anywhere;
-}
-
-/* Cards */
-.q-card {
-  border-radius: 0.5rem;
-  box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1);
-  border: 1px solid var(--color-border);
-}
-
-/* Buttons */
-.q-btn {
-  text-transform: none;
-  font-weight: 500;
-}
-
-/* Status badges */
-.badge-pass {
-  background: #dcfce7;
-  color: #166534;
-}
-
-.badge-fail {
-  background: #fee2e2;
-  color: #991b1b;
-}
-
-.badge-running {
-  background: #dbeafe;
-  color: #1e40af;
-}
-
-.badge-pending {
-  background: #f1f5f9;
-  color: #475569;
-}
-
-/* Log output */
-.nicegui-log {
-  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
-  font-size: 0.8125rem;
-  line-height: 1.5;
-}
-
-/* Form inputs */
-.q-field--outlined .q-field__control {
-  border-radius: 0.375rem;
-}
-
-/* Progress bar */
-.q-linear-progress {
-  border-radius: 0.25rem;
-  height: 0.5rem !important;
+  font-size: 0.78125rem; color: var(--tk-text-muted); overflow-wrap: anywhere;
 }
 
 /* Animations */
@@ -254,10 +164,6 @@ body {
   white-space: nowrap;
 }
 
-.font-mono {
-  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
-}
-
 .line-clamp-2 {
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -267,27 +173,29 @@ body {
 
 /* Prose styles for documentation */
 .prose {
-  color: var(--color-text);
+  color: var(--tk-text);
   line-height: 1.75;
 }
 
 .prose h1 {
+  font-family: var(--tk-font-title);
   font-size: 2.25rem;
   font-weight: 700;
   margin-top: 0;
   margin-bottom: 1rem;
   line-height: 1.2;
-  color: #1e293b;
+  color: var(--tk-text);
 }
 
 .prose h2 {
+  font-family: var(--tk-font-title);
   font-size: 1.5rem;
   font-weight: 600;
   margin-top: 2rem;
   margin-bottom: 0.75rem;
   line-height: 1.3;
-  color: #1e293b;
-  border-bottom: 1px solid #e2e8f0;
+  color: var(--tk-text);
+  border-bottom: 1px solid var(--tk-line);
   padding-bottom: 0.5rem;
 }
 
@@ -297,7 +205,7 @@ body {
   margin-top: 1.5rem;
   margin-bottom: 0.5rem;
   line-height: 1.4;
-  color: #334155;
+  color: var(--tk-text);
 }
 
 .prose h4 {
@@ -305,7 +213,7 @@ body {
   font-weight: 600;
   margin-top: 1.25rem;
   margin-bottom: 0.5rem;
-  color: #475569;
+  color: var(--tk-text-muted);
 }
 
 .prose p {
@@ -314,7 +222,7 @@ body {
 }
 
 .prose a {
-  color: #2563eb;
+  color: var(--tk-accent);
   text-decoration: none;
 }
 
@@ -324,34 +232,33 @@ body {
 
 .prose strong {
   font-weight: 600;
-  color: #1e293b;
+  color: var(--tk-text);
 }
 
 .prose code {
-  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  font-family: var(--tk-font-code);
   font-size: 0.875em;
-  background: #f1f5f9;
+  background: var(--tk-surface-sunken);
   padding: 0.125rem 0.375rem;
   border-radius: 0.25rem;
-  color: #be185d;
+  color: var(--tk-text);
 }
 
-/* Code blocks: light bg + Pygments syntax highlighting.
+/* Code blocks: the theme's ground + Pygments syntax highlighting.
  *
  * markdown2's `fenced-code-blocks` extra delegates to Pygments and
  * emits tokenized <span class="k|s|n|...">. The .codehilite stylesheet
- * below colors those tokens to match pragmatest's github-light theme
- * (closest match available in Pygments is the `default` style). */
+ * below colors those tokens with the names of theme.css. */
 .prose pre {
-  background: #f8fafc;
-  color: #1e293b;
+  background: var(--tk-surface-raised);
+  color: var(--tk-text);
   padding: 1rem;
   border-radius: 0.5rem;
   overflow-x: auto;
   margin: 1.5rem 0;
   font-size: 0.875rem;
   line-height: 1.6;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tk-line);
 }
 
 .prose pre code {
@@ -361,38 +268,38 @@ body {
   font-size: inherit;
 }
 
-/* Pygments `default` style — generated via
+/* The token classes of Pygments, from
  *   HtmlFormatter(style='default', cssclass='codehilite').get_style_defs('.codehilite')
- * Comments + colors trimmed for readability; behavior unchanged. */
+ * the colours are the names of theme.css. */
 .prose .codehilite { background: transparent; }
 .prose .codehilite .c,
 .prose .codehilite .ch,
 .prose .codehilite .cm,
 .prose .codehilite .c1,
 .prose .codehilite .cs,
-.prose .codehilite .cpf { color: #3D7B7B; font-style: italic; }
-.prose .codehilite .cp { color: #9C6500; }
-.prose .codehilite .err { border: 1px solid #F00; }
+.prose .codehilite .cpf { color: var(--tk-text-muted); font-style: italic; }
+.prose .codehilite .cp { color: var(--tk-chart-8); }
+.prose .codehilite .err { border: 1px solid var(--tk-fail); }
 .prose .codehilite .k,
 .prose .codehilite .kc,
 .prose .codehilite .kd,
 .prose .codehilite .kn,
 .prose .codehilite .kr,
-.prose .codehilite .nt { color: #008000; font-weight: bold; }
+.prose .codehilite .nt { color: var(--tk-chart-3); font-weight: bold; }
 .prose .codehilite .kp,
 .prose .codehilite .nb,
 .prose .codehilite .bp,
-.prose .codehilite .sx { color: #008000; }
-.prose .codehilite .kt { color: #B00040; }
-.prose .codehilite .o { color: #666; }
-.prose .codehilite .ow { color: #A2F; font-weight: bold; }
+.prose .codehilite .sx { color: var(--tk-chart-3); }
+.prose .codehilite .kt { color: var(--tk-chart-5); }
+.prose .codehilite .o { color: var(--tk-chart-4); }
+.prose .codehilite .ow { color: var(--tk-chart-4); font-weight: bold; }
 .prose .codehilite .m,
 .prose .codehilite .mb,
 .prose .codehilite .mf,
 .prose .codehilite .mh,
 .prose .codehilite .mi,
 .prose .codehilite .mo,
-.prose .codehilite .il { color: #666; }
+.prose .codehilite .il { color: var(--tk-chart-4); }
 .prose .codehilite .s,
 .prose .codehilite .sa,
 .prose .codehilite .sb,
@@ -400,35 +307,35 @@ body {
 .prose .codehilite .dl,
 .prose .codehilite .s2,
 .prose .codehilite .sh,
-.prose .codehilite .s1 { color: #BA2121; }
-.prose .codehilite .sd { color: #BA2121; font-style: italic; }
-.prose .codehilite .se { color: #AA5D1F; font-weight: bold; }
-.prose .codehilite .si { color: #A45A77; font-weight: bold; }
-.prose .codehilite .sr { color: #A45A77; }
+.prose .codehilite .s1 { color: var(--tk-chart-8); }
+.prose .codehilite .sd { color: var(--tk-chart-8); font-style: italic; }
+.prose .codehilite .se { color: var(--tk-chart-8); font-weight: bold; }
+.prose .codehilite .si { color: var(--tk-chart-5); font-weight: bold; }
+.prose .codehilite .sr { color: var(--tk-chart-5); }
 .prose .codehilite .ss,
 .prose .codehilite .nv,
 .prose .codehilite .vc,
 .prose .codehilite .vg,
 .prose .codehilite .vi,
-.prose .codehilite .vm { color: #19177C; }
-.prose .codehilite .na { color: #687822; }
+.prose .codehilite .vm { color: var(--tk-chart-1); }
+.prose .codehilite .na { color: var(--tk-chart-7); }
 .prose .codehilite .nc,
-.prose .codehilite .nn { color: #00F; font-weight: bold; }
-.prose .codehilite .no { color: #800; }
-.prose .codehilite .nd { color: #A2F; }
-.prose .codehilite .ne { color: #CB3F38; font-weight: bold; }
+.prose .codehilite .nn { color: var(--tk-chart-1); font-weight: bold; }
+.prose .codehilite .no { color: var(--tk-chart-8); }
+.prose .codehilite .nd { color: var(--tk-chart-4); }
+.prose .codehilite .ne { color: var(--tk-fail); font-weight: bold; }
 .prose .codehilite .nf,
-.prose .codehilite .fm { color: #00F; }
-.prose .codehilite .ni { color: #717171; font-weight: bold; }
-.prose .codehilite .nl { color: #767600; }
-.prose .codehilite .w { color: #BBB; }
+.prose .codehilite .fm { color: var(--tk-chart-1); }
+.prose .codehilite .ni { color: var(--tk-text-muted); font-weight: bold; }
+.prose .codehilite .nl { color: var(--tk-chart-7); }
+.prose .codehilite .w { color: var(--tk-line-strong); }
 .prose .codehilite .gh,
-.prose .codehilite .gp { color: #000080; font-weight: bold; }
-.prose .codehilite .gu { color: #800080; font-weight: bold; }
-.prose .codehilite .gd { color: #A00000; }
-.prose .codehilite .gi { color: #008400; }
-.prose .codehilite .gr { color: #E40000; }
-.prose .codehilite .go { color: #717171; }
+.prose .codehilite .gp { color: var(--tk-chart-1); font-weight: bold; }
+.prose .codehilite .gu { color: var(--tk-chart-4); font-weight: bold; }
+.prose .codehilite .gd { color: var(--tk-fail); }
+.prose .codehilite .gi { color: var(--tk-pass); }
+.prose .codehilite .gr { color: var(--tk-fail); }
+.prose .codehilite .go { color: var(--tk-text-muted); }
 .prose .codehilite .gs { font-weight: bold; }
 .prose .codehilite .ge { font-style: italic; }
 
@@ -454,10 +361,10 @@ body {
 }
 
 .prose blockquote {
-  border-left: 4px solid #3b82f6;
+  border-left: 4px solid var(--tk-accent);
   padding-left: 1rem;
   margin: 1.5rem 0;
-  color: #64748b;
+  color: var(--tk-text-muted);
   font-style: italic;
 }
 
@@ -469,35 +376,35 @@ body {
 }
 
 .prose thead {
-  background: #f1f5f9;
-  border-bottom: 2px solid #cbd5e1; /* slate-300, defines header */
+  background: var(--tk-surface-sunken);
+  border-bottom: 2px solid var(--tk-line-strong);
 }
 
 .prose th {
   font-weight: 600;
   text-align: left;
   padding: 0.5rem 0.75rem;
-  color: #0f172a; /* slate-900 for stronger header weight */
+  color: var(--tk-text);
 }
 
 .prose td {
   padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid #e2e8f0; /* slate-200, row separator only */
+  border-bottom: 1px solid var(--tk-line);
   vertical-align: top;
 }
 
-/* Zebra striping — slate-50 on odd rows for scannability. */
+/* Zebra striping: odd rows, for scanning. */
 .prose tbody tr:nth-child(odd) {
-  background: #f8fafc;
+  background: var(--tk-surface);
 }
 
 .prose tbody tr:hover {
-  background: #f1f5f9; /* slate-100, contrasts both white + zebra */
+  background: var(--tk-surface-sunken);
 }
 
 .prose hr {
   border: none;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--tk-line);
   margin: 2rem 0;
 }
 
@@ -508,16 +415,16 @@ body {
   margin: 1.5rem 0;
 }
 
-/* Prose slate variant */
+/* Headings */
 .prose-slate h1,
 .prose-slate h2,
 .prose-slate h3,
 .prose-slate h4 {
-  color: #1e293b;
+  color: var(--tk-text);
 }
 
 .prose-slate strong {
-  color: #1e293b;
+  color: var(--tk-text);
 }
 
 /* Max width for prose */

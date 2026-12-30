@@ -105,21 +105,21 @@ def limit_strip_svg(
     fixed = 'vector-effect="non-scaling-stroke"'
     if unjudged:
         ground = (
-            f'<path d="M0 {height / 2:g}H{_WIDTH}" stroke="var(--line2)" '
+            f'<path d="M0 {height / 2:g}H{_WIDTH}" stroke="var(--tk-line-strong)" '
             f'stroke-dasharray="2 3" {fixed}/>'
         )
         if middle is not None:
             ground += (
-                f'<path d="M{x(middle):.2f} 2V{height - 2}" stroke="var(--faint)" '
+                f'<path d="M{x(middle):.2f} 2V{height - 2}" stroke="var(--tk-text-muted)" '
                 f'stroke-width="1" {fixed}/>'
             )
     else:
         ground = (
             f'<rect x="{start:.2f}" y="2" width="{max(0, end - start):.2f}" '
-            f'height="{height - 4}" fill="var(--band)"/>'
+            f'height="{height - 4}" fill="var(--tk-band)"/>'
         )
     rails = "".join(
-        f'<path d="M{at:.2f} 0V{height}" stroke="var(--rail)" stroke-width="2" {fixed}/>'
+        f'<path d="M{at:.2f} 0V{height}" stroke="var(--tk-band-edge)" stroke-width="2" {fixed}/>'
         for at, limit in ((start, low), (end, high))
         if limit is not None
     )
@@ -134,8 +134,9 @@ def limit_strip_svg(
     return (
         f'<svg width="100%" height="{height}" viewBox="0 0 {_WIDTH} {height}" '
         f'preserveAspectRatio="none" role="img" aria-label="{name}">{ground}'
-        f'<path d="{inside}" stroke="var(--dot)" stroke-opacity=".34" stroke-width="1.2" {fixed}/>'
-        f'<path d="{outside}" stroke="var(--fail)" stroke-width="1.8" {fixed}/>{rails}</svg>'
+        f'<path d="{inside}" stroke="var(--tk-dot)" stroke-opacity=".34" '
+        f'stroke-width="1.2" {fixed}/>'
+        f'<path d="{outside}" stroke="var(--tk-fail)" stroke-width="1.8" {fixed}/>{rails}</svg>'
     )
 
 
@@ -286,17 +287,17 @@ def condition_chart_svg(windows: Sequence[Window], *, unit: str, axis_unit: str,
         high = last if window.end is None else window.end
         return high - low
 
-    drawing = '<rect x="46" y="10" width="292" height="96" fill="var(--sunk)"/>'
+    drawing = '<rect x="46" y="10" width="292" height="96" fill="var(--tk-surface-sunken)"/>'
     for w in sorted(windows, key=width, reverse=True):
         start = x(first if w.start is None else w.start)
         end = x(last if w.end is None else w.end)
         drawing += (
             f'<rect x="{start:.1f}" y="{y(w.high):.1f}" width="{end - start:.1f}" '
-            f'height="{y(w.low) - y(w.high):.1f}" fill="var(--band)"/>'
+            f'height="{y(w.low) - y(w.high):.1f}" fill="var(--tk-band)"/>'
             f'<path d="M{start:.1f} {y(w.high):.1f}H{end:.1f}M{start:.1f} {y(w.low):.1f}'
-            f'H{end:.1f}" stroke="var(--rail)" stroke-width="2.2"/>'
+            f'H{end:.1f}" stroke="var(--tk-band-edge)" stroke-width="2.2"/>'
         )
-    text = 'font-size="11" fill="var(--mute)"'
+    text = 'font-size="11" fill="var(--tk-text-muted)"'
     for value in (bottom + room, top - room):
         drawing += f'<text x="39" y="{y(value) + 4:.1f}" text-anchor="end" {text}>{value:g}</text>'
     for value, anchor in ((edges[0], "start"), (edges[-1], "end")):
@@ -362,12 +363,12 @@ def value_axis_svg(
         for power in range(floor(log10(low)), ceil(log10(high)) + 1):
             if low * 0.999 <= 10**power <= high * 1.001:
                 at = f"{x(10**power):.1f}"
-                ticks += f'<line x1="{at}" x2="{at}" y1="1" y2="17" stroke="var(--mute)"/>'
+                ticks += f'<line x1="{at}" x2="{at}" y1="1" y2="17" stroke="var(--tk-text-muted)"/>'
     dots = "".join(
-        f'<circle cx="{x(value):.1f}" cy="9" r="3" fill="var(--act)" fill-opacity=".75"/>'
+        f'<circle cx="{x(value):.1f}" cy="9" r="3" fill="var(--tk-accent)" fill-opacity=".75"/>'
         for value in values[:_AXIS_DOTS]
     )
     return (
         '<svg class="tk-axis" width="100%" height="18" viewBox="0 0 320 18" aria-hidden="true">'
-        f'<line x1="4" x2="316" y1="9" y2="9" stroke="var(--line2)"/>{ticks}{dots}</svg>'
+        f'<line x1="4" x2="316" y1="9" y2="9" stroke="var(--tk-line-strong)"/>{ticks}{dots}</svg>'
     )

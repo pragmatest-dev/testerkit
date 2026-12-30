@@ -63,10 +63,10 @@ def stations_page(filter: str = "All", status: str = ""):
 
         if not rows_data and not scan.problems:
             with ui.card().classes("w-full p-6 text-center"):
-                ui.icon("settings_input_hdmi").classes("text-4xl text-slate-300")
-                ui.label("No stations configured or observed.").classes("text-slate-500 mt-2")
+                ui.icon("settings_input_hdmi").classes("text-4xl text-line-strong")
+                ui.label("No stations configured or observed.").classes("text-muted mt-2")
                 ui.label("Run `testerkit station setup`, or add stations/<id>.yaml.").classes(
-                    "text-sm text-slate-400"
+                    "text-sm text-muted"
                 )
             return
 
@@ -158,10 +158,12 @@ def stations_page(filter: str = "All", status: str = ""):
 
         with ui.card().classes("w-full").props('data-testid="stations-filters"'):
             with ui.row().classes("items-center gap-2"):
-                ui.label("Show").classes("text-sm font-medium text-slate-600 mr-2")
+                ui.label("Show").classes("text-sm font-medium text-muted mr-2")
                 for opt in _FILTER_OPTIONS:
-                    btn = ui.button(opt, on_click=lambda _e, o=opt: _apply_filter(o)).props(
-                        "dense no-caps"
+                    btn = (
+                        ui.button(opt, on_click=lambda _e, o=opt: _apply_filter(o))
+                        .classes("testerkit-button")
+                        .props("dense no-caps")
                     )
                     if opt == active_filter:
                         btn.props("unelevated color=primary")

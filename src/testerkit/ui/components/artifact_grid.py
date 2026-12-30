@@ -145,7 +145,7 @@ def render_artifact_grid(groups: SavedGroups) -> None:
     """One card per file, under the step that saved it."""
     for step, found in groups.items():
         with ui.column().classes("gap-2 w-full"):
-            ui.label(step).classes("text-sm font-medium text-slate-700")
+            ui.label(step).classes("text-sm font-medium text-text")
             with ui.row().classes("gap-3 flex-wrap"):
                 for f in found:
                     _render_card(f.run_id, f"{f.site}: {f.name}" if f.site else f.name, f.uri)
@@ -170,11 +170,11 @@ def _render_card(run_id: str, name: str, uri: str) -> None:
         with (
             ui.element("q-intersection")
             .props("once")
-            .classes("w-full h-24 flex items-center justify-center overflow-hidden bg-slate-50")
+            .classes("w-full h-24 flex items-center justify-center overflow-hidden bg-surface")
         ) as seen:
             slot = ui.element("div").classes("w-full h-full flex items-center justify-center")
         ui.label(name).classes("text-sm font-medium truncate w-full").tooltip(name)
-        detail = ui.label(_NAMES.get(kind, kind.capitalize())).classes("text-xs text-slate-500")
+        detail = ui.label(_NAMES.get(kind, kind.capitalize())).classes("text-xs text-muted")
     seen.on(
         "visibility", _loader(run_id, uri, slot, detail), js_handler="(shown) => shown && emit()"
     )
@@ -213,7 +213,7 @@ def _render_preview(preview: _Preview, url: str) -> None:
             "text-xs font-mono whitespace-pre overflow-hidden w-full h-full p-1"
         )
     else:
-        ui.icon(_ICONS.get(preview.kind, "insert_drive_file"), size="lg").classes("text-slate-400")
+        ui.icon(_ICONS.get(preview.kind, "insert_drive_file"), size="lg").classes("text-muted")
 
 
 def _read_preview(run_id: str, uri: str) -> _Preview:
@@ -290,6 +290,6 @@ def sparkline(y: np.ndarray, x: np.ndarray | None = None) -> str:
     )
     return (
         '<svg viewBox="0 0 100 40" preserveAspectRatio="none" style="width:100%;height:6rem">'
-        f'<polyline points="{points}" fill="none" stroke="#2563eb" stroke-width="1.5" '
+        f'<polyline points="{points}" fill="none" stroke="var(--tk-accent)" stroke-width="1.5" '
         'vector-effect="non-scaling-stroke"/></svg>'
     )

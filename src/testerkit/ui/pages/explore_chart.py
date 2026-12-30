@@ -27,17 +27,9 @@ from testerkit.ui.pages.explore_model import (
     value_key,
     value_options,
 )
+from testerkit.ui.shared.theme import colour
 
-_PALETTE = [
-    "#2563eb",
-    "#d97706",
-    "#059669",
-    "#7c3aed",
-    "#db2777",
-    "#0891b2",
-    "#65a30d",
-    "#dc2626",
-]
+_PALETTE = [colour(f"chart-{n}") for n in range(1, 9)]
 _BOX_HALF_WIDTH = 6
 # Cells sharing an X in a panel are spread by this many pixels each, within this limit either
 # side of the X. The renderer shrinks the spread so it stays within 40% of the pixel distance
@@ -74,12 +66,13 @@ _RENDER_ITEM = (
   for (const limit of [low, high]) {
     if (Number.isFinite(limit)) {
       kids.push({type: 'line', shape: {x1: px - w - 4, y1: yAt(limit), x2: px + w + 4,
-                 y2: yAt(limit)}, style: {stroke: '#1f2937', lineWidth: 1.2, lineDash: [3, 2]}});
+                 y2: yAt(limit)}, style: {stroke: window.tkColor('band-edge'),
+                 lineWidth: 1.2, lineDash: [3, 2]}});
     }
   }
   if (fails > 0) {
     kids.push({type: 'text', style: {text: '\\u2715' + fails, x: px, y: yAt(vmax) - 12,
-               fill: '#dc2626', fontSize: 11, textAlign: 'center'}});
+               fill: window.tkColor('fail'), fontSize: 11, textAlign: 'center'}});
   }
   return {type: 'group', children: kids};
 }""".replace("__W__", str(_BOX_HALF_WIDTH))
@@ -169,7 +162,7 @@ def _cell_tip(cell: Cell, label: str) -> str:
         if m is not None:
             lines.append(f"margin {m:.4g}{unit}")
     if cell.failures:
-        lines.append(f"<span style='color:#dc2626'>{cell.failures:,} failed</span>")
+        lines.append(f"<span style='color:var(--tk-fail)'>{cell.failures:,} failed</span>")
     return "<br/>".join(lines)
 
 
@@ -531,7 +524,7 @@ def raw_box_option(
     the cell's limits as lines. Box plots are drawn only here, from loaded raw values."""
     lo, q1, med, q3, hi = quartiles(values)
     mark = [
-        {"yAxis": v, "lineStyle": {"type": "dashed", "color": "#1f2937"}}
+        {"yAxis": v, "lineStyle": {"type": "dashed", "color": colour("band-edge")}}
         for v in limits
         if v is not None
     ]

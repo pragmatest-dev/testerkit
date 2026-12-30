@@ -30,6 +30,7 @@ from testerkit.data.channels.models import ChannelSample, stream_key
 from testerkit.data.event_store import EventStore
 from testerkit.ui.components.site_scope import SiteScope
 from testerkit.ui.shared.event_binding import ui_channel_data, ui_subscribe
+from testerkit.ui.shared.theme import load_theme
 from testerkit.ui.shared.timestamps import format_time_short
 
 
@@ -77,19 +78,20 @@ def create_channel_values_panel(
     # when painted, so a site learned after the row opened relabels it.
     rows: dict[tuple[str, str], _ChannelRow] = {}
 
+    load_theme()
     container = ui.column().classes("w-full gap-2")
 
     with container:
-        placeholder = ui.label("No channels yet").classes("text-sm text-slate-400 italic")
+        placeholder = ui.label("No channels yet").classes("text-sm text-muted italic")
         # Table header (hidden until first data)
-        header = ui.row().classes("w-full px-3 py-1 border-b border-slate-200 hidden")
+        header = ui.row().classes("w-full px-3 py-1 border-b border-line hidden")
         with header:
             if scope is not None:
-                ui.label("Site").classes("w-16 text-xs font-semibold text-slate-500")
-            ui.label("Channel").classes("w-1/3 text-xs font-semibold text-slate-500")
-            ui.label("Value").classes("w-1/4 text-xs font-semibold text-slate-500")
-            ui.label("Units").classes("w-1/6 text-xs font-semibold text-slate-500")
-            ui.label("Last Update").classes("w-1/4 text-xs font-semibold text-slate-500")
+                ui.label("Site").classes("w-16 text-xs font-semibold text-muted")
+            ui.label("Channel").classes("w-1/3 text-xs font-semibold text-muted")
+            ui.label("Value").classes("w-1/4 text-xs font-semibold text-muted")
+            ui.label("Units").classes("w-1/6 text-xs font-semibold text-muted")
+            ui.label("Last Update").classes("w-1/4 text-xs font-semibold text-muted")
         rows_container = ui.column().classes("w-full gap-0")
 
     placeholder_removed = False
@@ -126,20 +128,18 @@ def create_channel_values_panel(
             header.classes(remove="hidden")
 
         with rows_container:
-            with ui.row().classes(
-                "w-full px-3 py-1.5 border-b border-slate-100 items-center"
-            ) as line:
+            with ui.row().classes("w-full px-3 py-1.5 border-b border-line items-center") as line:
                 site_lbl = (
                     ui.label((scope.site_of(evt) if scope is not None else "") or "—").classes(
-                        "w-16 text-sm font-semibold text-slate-600"
+                        "w-16 text-sm font-semibold text-muted"
                     )
                     if scope is not None
                     else None
                 )
-                ui.label(ch_id).classes("w-1/3 text-sm font-mono text-slate-700")
+                ui.label(ch_id).classes("w-1/3 text-sm font-mono text-text")
                 val_lbl = ui.label("—").classes("w-1/4 text-sm font-mono font-semibold")
-                unit_lbl = ui.label(evt.get("unit") or "").classes("w-1/6 text-xs text-slate-500")
-                ts_lbl = ui.label("").classes("w-1/4 text-xs text-slate-400")
+                unit_lbl = ui.label(evt.get("unit") or "").classes("w-1/6 text-xs text-muted")
+                ts_lbl = ui.label("").classes("w-1/4 text-xs text-muted")
 
         row = _ChannelRow(
             val_lbl, unit_lbl, ts_lbl, line, site_lbl, evt, unit=evt.get("unit") or ""

@@ -47,17 +47,17 @@ def topic_of(sidebar: Sidebar, address: str) -> SidebarTopic | None:
 def _link(entry: SidebarEntry, current: str | None, under: bool, note: str = "") -> None:
     indent = "pl-6" if under else "pl-2"
     look = (
-        "border-blue-600 bg-blue-50 text-blue-900 font-medium"
+        "border-accent bg-accent-soft text-text font-medium"
         if entry.address == current
-        else "border-transparent hover:border-slate-300 hover:bg-white hover:text-blue-600 "
-        + ("text-slate-500" if under else "text-slate-700")
+        else "border-transparent hover:border-line-strong hover:bg-raised hover:text-accent "
+        + ("text-muted" if under else "text-text")
     )
     with ui.link(target=f"/docs/{entry.address}").classes(
         f"block w-full text-sm py-1 {indent} pr-2 border-l-2 rounded-r no-underline {look}"
     ):
         ui.label(entry.title).classes("text-sm")
         if note:
-            ui.label(note).classes("text-xs text-slate-400")
+            ui.label(note).classes("text-xs text-muted")
 
 
 def _entry(entry: SidebarEntry, current: str | None, under: bool) -> None:
@@ -66,7 +66,7 @@ def _entry(entry: SidebarEntry, current: str | None, under: bool) -> None:
         with (
             ui.expansion(entry.title, value=holds_current)
             .classes("w-full")
-            .props("dense header-class='text-sm text-slate-700 pl-2'")
+            .props("dense header-class='text-sm text-text pl-2'")
         ):
             for page in entry.pages:
                 _entry(page, current, under=True)
@@ -86,21 +86,26 @@ def render_sidebar(root: Path, current: str | None = None) -> None:
         return
     open_topic = topic_of(sidebar, current) if current else None
     with ui.column().classes("docs-tree gap-0"):
-        toggle = ui.button("Menu", icon="menu").props("flat no-caps dense").classes("docs-menu")
+        toggle = (
+            ui.button("Menu", icon="menu")
+            .classes("testerkit-button")
+            .props("flat no-caps dense")
+            .classes("docs-menu")
+        )
         nav = ui.column().classes(
-            "docs-sidebar docs-nav w-56 p-3 gap-0 flex-nowrap border-r border-slate-200 bg-slate-50"
+            "docs-sidebar docs-nav w-56 p-3 gap-0 flex-nowrap border-r border-line bg-sunken"
         )
         toggle.on_click(lambda: nav.classes(toggle="docs-nav-open"))
         with nav:
             heading = None
             for topic in sidebar.topics:
                 if topic.heading and topic.heading != heading:
-                    ui.label(topic.heading).classes("text-xs text-slate-500 font-medium mt-3 px-2")
+                    ui.label(topic.heading).classes("text-xs text-muted font-medium mt-3 px-2")
                 heading = topic.heading
                 with (
                     ui.expansion(topic.title, value=topic is open_topic, group="docs-topics")
                     .classes("w-full")
-                    .props("dense header-class='text-sm text-slate-900 font-semibold px-2'")
+                    .props("dense header-class='text-sm text-text font-semibold px-2'")
                 ):
                     for page in topic.pages:
                         _entry(page, current, under=False)

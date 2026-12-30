@@ -7,8 +7,9 @@ Code:
 - src/testerkit/ui/shared/layout.py
 - src/testerkit/cli/serve_cmd.py
 - src/testerkit/connect.py
-Decisions: Y258
+Decisions: Y258, Y298
 Claims:
+- the names, the classes made from them, the chart theme and the defaults for tabs and fields: src/testerkit/ui/shared/theme.py and ui/static/theme.css; which functions bring the styles: tests/test_ui/test_theme.py
 - which files are loaded, and what happens to a page that fails: custom.py, load_project_pages
 - "the readings of both": event_binding.py, ui_channel_data (keyed by the channel name only)
 - --reload watches ui/: serve_cmd.py, _run_server
