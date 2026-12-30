@@ -28,7 +28,7 @@ program yet. If you use it there, check first that **Stop** runs your cleanup, w
   on pytest for the `tests` folder in `.vscode/settings.json`, unless you chose a test setup there already. It needs the Python extension.
 - **AI assistants**: Copilot gets TesterKit's tools from the extension, in VS Code 1.101 or newer. **Set Up AI Assistant** adds
   the skills that tell it when to use them. For Claude Code, Cursor, Cline and Codex, it runs the matching
-  `testerkit setup` command. It is in the Project section's **…** menu, in the Command Palette, and in the section itself while the
+  `testerkit setup` command. It is in the **…** menu of the Run and Project sections, in the Command Palette, and in the section itself while the
   assistant in your editor is not set up. The tools can start runs and change project files; whether the assistant
   asks first depends on its own settings.
 
@@ -40,5 +40,5 @@ tests use the same one. The panel says what is missing and offers to fix it:
 - **Update TesterKit** when it is older than 0.8.0, which this extension needs.
 
 Each shows its commands before it runs them. With Copilot in the editor, **Create** and **Install** have a second button that adds
-its skills too, and **Update** renews them. Later, **Install or Update TesterKit** and **Choose Python** are in the Project section's **…** menu.
+its skills too, and **Update** renews them. Later, **Install or Update TesterKit** and **Choose Python** are in the **…** menu of the Run and Project sections.
 It uses the Python named in `testerkit.python`, then the project's `.venv`, then the interpreter chosen in the Python extension.

@@ -374,3 +374,12 @@ test('every command in the manifest exists, and every command the code runs is i
   const known = new Set([...manifest.matchAll(/"command":"(testerkit\.\w+)"/g)].map((m) => m[1]));
   for (const [, used] of manifest.matchAll(/command:(testerkit\.\w+)/g)) assert.ok(known.has(used), used);
 });
+
+test('setup is in the menu of the first section too: VS Code keeps the one above it to itself', () => {
+  const menu = require('../package.json').contributes.menus['view/title'];
+  for (const name of ['install', 'choosePython', 'setupAssistant', 'showLog']) {
+    const { when } = menu.find((entry) => entry.command === `testerkit.${name}`);
+    const shown = new RegExp(when.match(/^view =~ \/(.*)\/$/)[1]);
+    assert.ok(shown.test('testerkit.next') && shown.test('testerkit.project') && !shown.test('testerkit.runs'), name);
+  }
+});
