@@ -44,6 +44,11 @@ function item(label, options = {}) {
   const state = vscode.TreeItemCollapsibleState;
   const it = new vscode.TreeItem(label, children ? (open ? state.Expanded : state.Collapsed) : state.None);
   Object.assign(it, rest);
+  if (rest.description?.includes('\n')) {  // A row is one line; the tooltip has the rest.
+    it.description = rest.description.split('\n')[0];
+    const more = rest.description.slice(it.description.length);
+    if (!rest.tooltip?.includes(more)) it.tooltip = [rest.tooltip, rest.description].filter(Boolean).join('\n\n');
+  }
   if (icon) it.iconPath = new vscode.ThemeIcon(icon, color && new vscode.ThemeColor(color));
   it.children = children;
   return it;
@@ -105,13 +110,21 @@ const reason = (step) => {
 const topStep = (step) => (step.step_path || step.step_name).split('/')[0];
 const sequenceId = (file) => path.basename(file).replace(/\.ya?ml$/, '');
 
+/** A step's name in a run, with its file when a test of another file has the same one. */
+function stepName(step, steps) {
+  const name = step.step_path || step.step_name;
+  const file = (s) => (s.step_target || '').split('::')[0];
+  const shared = steps.some((s) => (s.step_path || s.step_name) === name && file(s) !== file(step));
+  return shared && file(step) ? `${name} (${file(step)})` : name;
+}
+
 /** The bad readings of an attempt that still count. A sweep's vectors share one attempt, and only the one
  * that went wrong is tried again: its new readings take the place of the old ones, the others stay. */
 function badReadings(step, later) {
   const again = new Set(later.flatMap((s) => s.measurements.map((m) => m.vector_index)));
   return step.measurements.filter((m) => BAD.has(m.measurement_outcome) && !again.has(m.vector_index));
 }
-const laterTries = (step, steps) => steps.filter((s) => s.step_path === step.step_path && s.vector_outer_index === step.vector_outer_index && s.step_retry > step.step_retry);
+const laterTries = (step, steps) => steps.filter((s) => s.step_path === step.step_path && s.step_target === step.step_target && s.vector_outer_index === step.vector_outer_index && s.step_retry > step.step_retry);
 const stayedBad = (step, steps) => {
   const later = laterTries(step, steps);
   return BAD.has(step.outcome) && (!later.length || badReadings(step, later).length > 0);
@@ -477,7 +490,7 @@ class Project {
     const mocked = view.steps.some((s) => s.instruments.some((i) => i.mocked));
     const over = run.ended_at || view.ended_at;  // the list can be older than the run just read
     const steps = view.steps.map((step) => {
-      const label = step.step_path || step.step_name;
+      const label = stepName(step, view.steps);
       return item(label, {
         // A step still to come says nothing in its line while the run is going, as on the run page.
         ...worded(label, status(step, over), [step.step_retry ? 'attempt ' + (step.step_retry + 1) : ''], reason(step),

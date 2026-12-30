@@ -152,6 +152,21 @@ test('a retry of one condition does not hide another that failed', () => {
   assert.match(project.failure({ steps }), /^v 0 /);
 });
 
+test('tests of one name in different files are told apart', async () => {
+  const at = (file, outcome, more) => step('test_v', outcome, { step_target: `tests/${file}.py::test_v`, ...more });
+  const steps = [at('a', 'failed', { message: 'a is bad\nassert False' }), at('b', 'errored'), at('b', 'passed', { step_retry: 1 }), step('other', 'passed')];
+  assert.equal(project.failure({ steps }), 'a is bad\nassert False');
+  const run = ran('A', 'failed', steps);
+  const rows = await project.runSteps(run || runs[0]);
+  assert.deepEqual(rows.map((r) => r.label), ['test_v (tests/a.py)', 'test_v (tests/b.py)', 'test_v (tests/b.py)', 'other']);
+  assert.equal(rows[0].description, 'failed · a is bad', 'a row is one line');
+  assert.match(rows[0].tooltip, /assert False/);
+  assert.match(project.runItem(runs[0], 'A failed', 'a is bad\nassert False').tooltip, /a is bad\nassert False/, 'what a row cuts is in its tooltip');
+  const made = [step('inner', 'passed', { step_target: 'tests/a.py::one' }), step('inner', 'passed', { step_target: 'tests/a.py::two' })];
+  ran('A', 'passed', made);
+  assert.deepEqual((await project.runSteps(runs[0])).map((r) => r.label), ['inner', 'inner'], 'one file: no file named');
+});
+
 test('a run that cannot be read does not clear its unit', async () => {
   ran('A', 'failed', [step('a', 'failed')]);
   ran('A', 'passed', [step('a', 'passed')]);
