@@ -121,3 +121,8 @@ question which one is right. *With Y372, decides #300.*
 code": a saved row needs the prefix (`cal_due`, `step_message`), and in a class the class name says it
 (`due`, `message`). `--due` and `--last` of the command have the same words. Asset files and saved data keep
 `cal_due` and `cal_last`. *Considered:* `cal_due` and so on in the class, which breaks that pattern.
+
+**Y380 – `testerkit validate` says `passed` or `failed` for each file (2026-12-30),** in the terminal, JSON, the
+HTTP API and MCP, in place of `OK` and `FAIL`. *Why:* its counts already say `passed` and `failed`; whoever
+looked for the files that are `failed` found none. *Considered:* `valid` and `invalid`, a third pair beside the
+counts. *Part of #249.*
