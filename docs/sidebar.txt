@@ -171,6 +171,7 @@ Operator UI
   operator-ui/channels: Channels
   operator-ui/files: Files
   operator-ui/editing: Editing files
+  operator-ui/versions: Versions of a file
   operator-ui/project-settings: Project settings editor
   operator-ui/stations: Stations
     operator-ui/station-editor: Station editor

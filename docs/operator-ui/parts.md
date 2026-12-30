@@ -16,6 +16,8 @@ A part's own page has these tabs:
 
 **Function** is what has to be measured or sourced. **Inst. Direction** shows the part's direction, not the instrument's. For `rail_3v3`, the 3.3 V output of the example part, the instrument needs an input. **Signals** is empty unless the part file lists signals for the characteristic.
 
+A fourth tab, **Versions**, has every [version](versions.md) of the part file.
+
 A station with only some of the capabilities isn't on that tab. `/parts/<part>/stations`, typed as the address, lists those under **Needs Additional Instruments**, with what each one is missing.
 
 ## Actions

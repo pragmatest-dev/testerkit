@@ -8,6 +8,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.execution.phase_policy import phase_label
+from testerkit.ui.pages.versions import observed_or, versions_tab, versions_view
 from testerkit.ui.shared.components import (
     config_error_card_for,
     data_table,
@@ -46,10 +47,11 @@ def station_detail_page(station_id: str):
     with page_layout():
         if error:
             config_error_card_for(error, station_id)
+            versions_view("station", station_id)
         elif config:
             _render_station_detail(station_id, config)
         else:
-            _render_not_found()
+            observed_or("station", station_id, "/stations", _render_not_found)
 
 
 def _render_station_detail(station_id: str, config):
@@ -93,8 +95,9 @@ def _render_station_detail(station_id: str, config):
         instruments_tab = ui.tab("Instruments", icon="cable")
         capabilities_tab = ui.tab("Capabilities", icon="list_alt")
         runs_tab = ui.tab("Recent Runs", icon="history")
+        ui.tab("Versions", icon="difference")
 
-    setup_hash_sync_for_tabs(tabs, ["Instruments", "Capabilities", "Recent Runs"])
+    setup_hash_sync_for_tabs(tabs, ["Instruments", "Capabilities", "Recent Runs", "Versions"])
 
     with ui.tab_panels(tabs, value=instruments_tab).classes("w-full"):
         with ui.tab_panel(instruments_tab):
@@ -105,6 +108,9 @@ def _render_station_detail(station_id: str, config):
 
         with ui.tab_panel(runs_tab):
             _render_runs_tab(station_id)
+
+        with ui.tab_panel("Versions"):
+            versions_tab(tabs, "station", station_id)
 
     # Actions
     with ui.row().classes("mt-6 gap-2"):
