@@ -22,7 +22,7 @@ const say = (kind) => async (text, ...rest) => {
 const vscode = {
   EventEmitter: Emitter, TreeItem, Task, ProcessExecution, ThemeIcon: Thing, ThemeColor: Thing, MarkdownString: Text, Range: Thing,
   TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 }, StatusBarAlignment: { Left: 1 }, TaskScope: { Workspace: 2 },
-  DecorationRangeBehavior: {}, TaskRevealKind: {}, TaskPanelKind: {}, ConfigurationTarget: { Workspace: 2 },
+  DecorationRangeBehavior: {}, TaskRevealKind: {}, TaskPanelKind: {}, ConfigurationTarget: { Workspace: 2, WorkspaceFolder: 3 },
   Uri: { file: (fsPath) => ({ fsPath }), parse: (text) => ({ text }) },
   commands: { registerCommand() {}, async executeCommand(name, ...args) { if (name === 'setContext') state.contexts[args[0]] = args[1]; } },
   env: { get appName() { return state.app; } },
@@ -40,7 +40,11 @@ const vscode = {
     showErrorMessage: say('error'), showInformationMessage: say('info'), showQuickPick: say('pick'),
   },
   workspace: {
-    getConfiguration: () => ({ get: (key) => state.settings[key] }),
+    getConfiguration: () => ({
+      get: (key) => state.settings[key],
+      inspect: (key) => ({ defaultValue: false, workspaceFolderValue: state.settings[key] }),
+      update: async (key, value) => { state.settings[key] = value; },
+    }),
     get workspaceFolders() { return state.folders; }, onDidChangeConfiguration() {}, onDidChangeWorkspaceFolders() {}, onDidChangeTextDocument() {},
     createFileSystemWatcher: () => ({ onDidCreate() {}, onDidChange() {}, onDidDelete() {}, dispose() {} }),
   },

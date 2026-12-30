@@ -208,7 +208,11 @@ def _marked(result: _R) -> _R | ToolResult:
     return spell_non_finite(result)
 
 
-def _register(mcp: FastMCP, name: str, *, read_only: bool = False) -> None:
+# Tells an assistant that the tool changes nothing. Whether it asks before a call is its own choice.
+_READS = ToolAnnotations(readOnlyHint=True)
+
+
+def _register(mcp: FastMCP, name: str) -> None:
     """Register a read tool: the function of :mod:`testerkit.mcp.reads`, its answer marked."""
     read = READ_TOOLS[name]
     signature = inspect.signature(read, eval_str=True)
@@ -221,8 +225,7 @@ def _register(mcp: FastMCP, name: str, *, read_only: bool = False) -> None:
     tool.__signature__ = signature  # type: ignore[attr-defined]
     tool.__annotations__ = {p.name: p.annotation for p in signature.parameters.values()}
     tool.__annotations__["return"] = signature.return_annotation
-    annotations = ToolAnnotations(readOnlyHint=True) if read_only else None
-    mcp.tool(name=name, annotations=annotations)(tool)
+    mcp.tool(name=name, annotations=_READS)(tool)
 
 
 def _load_example_snippet(relative_path: str, max_lines: int = 40) -> str:
@@ -812,7 +815,7 @@ def create_mcp_server() -> FastMCP:
     # Tool 4b: testerkit_run_status
     # -------------------------------------------------------------------------
 
-    _register(mcp, "testerkit_run_status", read_only=True)
+    _register(mcp, "testerkit_run_status")
 
     # -------------------------------------------------------------------------
     # Tool 4c: testerkit_prompts
@@ -899,7 +902,7 @@ def create_mcp_server() -> FastMCP:
     # Tool 6: testerkit_schema
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_schema")
+    @mcp.tool(name="testerkit_schema", annotations=_READS)
     def schema(
         yaml_type: Annotated[
             str | None,
@@ -949,7 +952,7 @@ def create_mcp_server() -> FastMCP:
     # Tool 10: testerkit_metrics
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_metrics")
+    @mcp.tool(name="testerkit_metrics", annotations=_READS)
     def query_metrics(
         action: Annotated[
             str,
@@ -1014,7 +1017,7 @@ def create_mcp_server() -> FastMCP:
     # Tool: testerkit_runs
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_runs")
+    @mcp.tool(name="testerkit_runs")  # `try_adding_again` writes
     def query_runs(
         action: Annotated[
             str,
@@ -1091,7 +1094,7 @@ def create_mcp_server() -> FastMCP:
     # Tool: testerkit_history
     # -------------------------------------------------------------------------
 
-    _register(mcp, "testerkit_history", read_only=True)
+    _register(mcp, "testerkit_history")
 
     # -------------------------------------------------------------------------
     # Prompt: datasheet-to-test workflow

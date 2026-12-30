@@ -41,6 +41,19 @@ def test_cline_setup_writes_the_file_cline_reads(
     assert servers["testerkit"]["args"] == ["mcp", "serve"]
 
 
+def test_copilot_setup_can_leave_the_tools_to_the_extension(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(setup, ["copilot", "--no-mcp"])
+
+    assert result.exit_code == 0, result.output
+    assert not (tmp_path / ".vscode").exists()
+    assert (tmp_path / ".github/skills/testerkit-data/SKILL.md").exists()
+    assert (tmp_path / ".github/copilot-instructions.md").exists()
+
+
 def test_setup_show_prints_the_tools_the_server_registers() -> None:
     result = CliRunner().invoke(setup, ["show"])
 

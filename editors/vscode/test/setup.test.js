@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { afterEach, beforeEach, test } = require('node:test');
 const { state, reset } = require('./vscode');
-const { NEEDS, inside, installSteps, older, stateOf } = require('../setup');
+const { NEEDS, inside, install, installSteps, older, runSteps, showTests, stateOf } = require('../setup');
 
 const PACKAGE = 'testerkit>=' + NEEDS;
 const SYSTEM = { python: '/usr/bin/python3', own: false };
@@ -67,4 +67,78 @@ test('a Python chosen in the settings is the one installed into', () => {
 test('no Python: uv brings one, else there is nothing to run', () => {
   assert.equal(installSteps(root, null, undefined), null);
   assert.equal(installSteps(root, null, 'uv')[0][1], 'venv');
+});
+
+test('uv updates a version that would do', () => {
+  makeEnv();
+  const found = { python: own, own: true, version: '0.8.0' };
+  assert.deepEqual(installSteps(root, found, 'uv'), [['uv', 'pip', 'install', '--python', own, '--upgrade-package', 'testerkit', PACKAGE]]);
+  fs.writeFileSync(path.join(root, 'uv.lock'), '[[package]]\nname = "pyvisa"\n');
+  assert.equal(installSteps(root, found, 'uv')[0][1], 'pip', 'installed by hand');
+  fs.appendFileSync(path.join(root, 'uv.lock'), '[[package]]\nname = "testerkit"\n');
+  assert.deepEqual(installSteps(root, found, 'uv'), [['uv', 'sync', '--inexact', '--upgrade-package', 'testerkit']], 'the project\'s own limit stays');
+  assert.deepEqual(installSteps(root, { ...found, version: '0.7.2' }, 'uv'), [['uv', 'add', PACKAGE]]);
+});
+
+test('a TesterKit that other projects share is not moved into an empty environment', async () => {
+  const cp = require('node:child_process');
+  const { execFile } = cp;
+  cp.execFile = (file, args, options, done) => done(null, JSON.stringify({ python: '/usr/bin/python3', own: false, version: '0.8.0' }));
+  try {
+    assert.equal(await install(root), false);
+  } finally { cp.execFile = execFile; }
+  assert.equal(state.tasks.length, 0);
+  assert.match(state.shown[0].text, /installed in \/usr\/bin\/python3/);
+});
+
+test('a second button runs its own steps after the others', async () => {
+  const more = { button: 'Install with Copilot Skills', about: 'Adds skills.', steps: [['testerkit', 'setup', 'copilot', '--no-mcp']] };
+  let released = 0;
+  const ran = async (answer) => {
+    state.answers = [answer];
+    state.tasks = [];
+    const done = runSteps(root, 'Install?', 'Install', [['uv', 'pip']], '', more, () => { released += 1; });
+    for (let i = 0; i < 2; i++) {
+      await new Promise(setImmediate);
+      const task = state.tasks[i];
+      if (task) state.ended.fire({ execution: { task }, exitCode: 0 });
+    }
+    return [await done, state.tasks.map((t) => t.definition.step)];
+  };
+  assert.deepEqual(await ran('Install'), [true, ['uv pip']]);
+  assert.deepEqual(await ran('Install with Copilot Skills'), [true, ['uv pip', 'testerkit setup copilot --no-mcp']]);
+  assert.equal(released, 2);
+  assert.deepEqual(await ran(undefined), [false, []]);
+  assert.equal(released, 2, 'nothing is stopped before the user agrees');
+  const { buttons, options } = state.shown[0];
+  assert.deepEqual(buttons, ['Install', more.button]);
+  assert.match(options.detail, /uv pip\n\nInstall with Copilot Skills also runs:\n\ntesterkit setup copilot --no-mcp\n\nAdds skills\./);
+});
+
+test('the Testing view lists a project\'s tests without a word from the user', async () => {
+  const folder = { uri: { fsPath: root } };
+  await showTests(folder);
+  assert.deepEqual(state.settings, {}, 'no Python extension, no tests folder');
+  state.installed = ['ms-python.python'];
+  await showTests(folder);
+  assert.deepEqual(state.settings, {}, 'no tests folder');
+  fs.mkdirSync(path.join(root, 'tests'));
+  await showTests(folder);
+  assert.deepEqual(state.settings, { pytestArgs: ['tests'], pytestEnabled: true });
+  assert.equal(state.shown.length, 1);
+  await showTests(folder);
+  assert.equal(state.shown.length, 1, 'said once');
+});
+
+test('what someone chose for the Testing view stays', async () => {
+  state.installed = ['ms-python.python'];
+  fs.mkdirSync(path.join(root, 'tests'));
+  for (const chosen of [{ pytestEnabled: false }, { unittestEnabled: true }]) {
+    state.settings = { ...chosen };
+    await showTests({ uri: { fsPath: root } });
+    assert.deepEqual(state.settings, chosen);
+  }
+  state.settings = { pytestArgs: ['bench'] };
+  await showTests({ uri: { fsPath: root } });
+  assert.deepEqual(state.settings, { pytestArgs: ['bench'], pytestEnabled: true });
 });
