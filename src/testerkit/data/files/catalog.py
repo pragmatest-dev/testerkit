@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ from testerkit.data import _index_epoch
 from testerkit.data._daemon_lifecycle import _installed_version
 from testerkit.data._json_numbers import spell_floats
 from testerkit.data.files.models import FileArtifactMetadata
+from testerkit.data.index_wait import IndexBuild
 from testerkit.data.schema_dispatch import (
     _ADAPTERS,
     SchemaVersionRefused,
@@ -40,6 +42,7 @@ from testerkit.data.schema_versions import (
 )
 
 _SIDECAR_SUFFIX = ".meta.json"
+_SCAN_BATCH = 500
 
 CATALOG_DDL = """
 CREATE TABLE IF NOT EXISTS file_catalog (
@@ -300,7 +303,13 @@ def _known_uris(conn: duckdb.DuckDBPyConnection, uris: list[str], chunk: int = 2
     return found
 
 
-def scan_sidecars(conn: duckdb.DuckDBPyConnection, files_dir: Path) -> int:
+def scan_sidecars(
+    conn: duckdb.DuckDBPyConnection,
+    files_dir: Path,
+    *,
+    build: IndexBuild | None = None,
+    lock: AbstractContextManager[Any] | None = None,
+) -> int:
     """Fold sidecars not yet cataloged into the (persistent) catalog.
 
     Layout: ``{files_dir}/{date}/{session_id}/{filename}`` with a
@@ -308,14 +317,38 @@ def scan_sidecars(conn: duckdb.DuckDBPyConnection, files_dir: Path) -> int:
     whose uri is already in the catalog is skipped, and only the date folders
     from the scan watermark (one day back) forward are read — every folder once
     for a fresh/rebuilt catalog. A sidecar dropped into an older folder is picked
-    up only by the explicit rebuild. Returns
-    the count of newly-ingested rows.
+    up only by the explicit rebuild. Read in batches, so that ``build`` counts them; ``lock``
+    is held while ``conn`` is used. Returns the count of newly-ingested rows.
     """
-    watermark = _index_epoch.get_scan_watermark(conn)
+    lock = lock or nullcontext()
+    with lock:
+        watermark = _index_epoch.get_scan_watermark(conn)
     folders, _full = _index_epoch.folders_to_scan(files_dir, watermark)
-    rows: list[dict[str, Any]] = []
     sidecars = [s for folder in folders for s in folder.glob(f"*/*{_SIDECAR_SUFFIX}")]
-    known = _known_uris(conn, [_uri_of(s) for s in sidecars])
+    if build is not None:
+        build.listed(total=len(sidecars))
+    added = 0
+    for start in range(0, len(sidecars), _SCAN_BATCH):
+        batch = sidecars[start : start + _SCAN_BATCH]
+        with lock:
+            known = _known_uris(conn, [_uri_of(s) for s in batch])
+        rows = _sidecar_rows(batch, known)
+        if rows:
+            with lock:
+                upsert_rows(conn, pa.Table.from_pylist(rows, schema=CATALOG_ARROW_SCHEMA))
+        added += len(rows)
+        if build is not None:
+            build.advance(len(batch))
+    with lock:
+        _index_epoch.bump_after_scan(conn, folders)
+    if build is not None:
+        build.done()
+    return added
+
+
+def _sidecar_rows(sidecars: list[Path], known: set[str]) -> list[dict[str, Any]]:
+    """The catalog rows of the *sidecars* whose uri is not *known*."""
+    rows: list[dict[str, Any]] = []
     for sidecar in sidecars:
         blob = sidecar.with_name(sidecar.name[: -len(_SIDECAR_SUFFIX)])
         if not blob.exists():
@@ -354,7 +387,4 @@ def scan_sidecars(conn: duckdb.DuckDBPyConnection, files_dir: Path) -> int:
                 created_at=created_at,
             )
         )
-    if rows:
-        upsert_rows(conn, pa.Table.from_pylist(rows, schema=CATALOG_ARROW_SCHEMA))
-    _index_epoch.bump_after_scan(conn, folders)
-    return len(rows)
+    return rows

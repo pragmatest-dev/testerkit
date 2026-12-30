@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
-from testerkit.data._index_epoch import SCAN_WATERMARK_KEY
 from testerkit.data._sql_helpers import sql_escape
 
 
@@ -25,13 +23,6 @@ def short_run_id(run_id: object) -> str:
     """A run id as lists and pages show it: ``3f9a1c2b-4d5e``, its first 12 characters and their
     dash. It can be given back wherever a run id is taken."""
     return str(run_id or "")[:13]
-
-
-def _wait_until_built(query: Callable[[str], list[dict[str, Any]]]) -> None:
-    """A new index reads the run files one by one. A short id could name one run now and several
-    once they are all read, so it is not looked up before then."""
-    while not query(f"SELECT 1 FROM _index_meta WHERE key = '{SCAN_WATERMARK_KEY}'"):
-        time.sleep(0.25)
 
 
 def resolve_run_id(given: str, query: Callable[[str], list[dict[str, Any]]]) -> str | None:
@@ -52,7 +43,6 @@ def resolve_run_id(given: str, query: Callable[[str], list[dict[str, Any]]]) -> 
         if whole != given and query(f"SELECT 1 FROM runs WHERE run_id = {literal} LIMIT 1"):
             return given
         return whole
-    _wait_until_built(query)
     # An exact id sorts before every longer one that starts with it.
     rows = query(
         f"SELECT DISTINCT run_id FROM runs WHERE starts_with(run_id, {literal}) "

@@ -49,6 +49,7 @@ from testerkit.data.channels.models import (
     wiring_tag,
 )
 from testerkit.data.channels.window import decode_value_column, dedup_on_sample_offset, m4_table
+from testerkit.data.index_wait import IndexBuild
 from testerkit.data.schema_dispatch import (
     _ADAPTERS,
     SchemaVersionRefused,
@@ -268,6 +269,7 @@ class ChannelIndex:
         self._pending_threshold = 100
         self._scan_stop = threading.Event()
         self._scan_thread: threading.Thread | None = None
+        self.build = IndexBuild(built=False)
 
     # ---- descriptor cache ----
 
@@ -331,6 +333,8 @@ class ChannelIndex:
             "CREATE TABLE live.channel_live AS SELECT * FROM channel_index LIMIT 0"
         )
         self._load_listing()
+        if _index_epoch.get_scan_watermark(self._index_db) is not None:
+            self.build.done()
         if scan:
             self._scan_disk()
 
@@ -519,6 +523,7 @@ class ChannelIndex:
         with self._index_lock:
             watermark = _index_epoch.get_scan_watermark(self._index_db)
         folders, _full = _index_epoch.folders_to_scan(self._channels_dir, watermark)
+        self.build.listed(total=sum(1 for folder in folders for _ in folder.glob("*.arrow")))
         for folder in folders:
             files = sorted(folder.glob("*.arrow"))
             with self._index_lock:
@@ -528,9 +533,11 @@ class ChannelIndex:
             for arrow_file in files:
                 if str(arrow_file) not in seen:
                     self._ingest_segment(arrow_file)
+                self.build.advance(1)
         self.trim_live()
         with self._index_lock:
             _index_epoch.bump_after_scan(self._index_db, folders)
+        self.build.done()
 
     def start_background_scan(self, interval: float = 5.0) -> None:
         """Run the catch-up scan on a timer, OFF the query path. Backstop for a notify

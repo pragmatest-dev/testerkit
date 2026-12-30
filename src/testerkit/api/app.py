@@ -157,6 +157,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
 from testerkit.data.data_dir import project_data_dir, resolve_data_dir
+from testerkit.data.index_wait import SERVER, IndexNotReadyError, using
 from testerkit.data.models import Outcome, Waveform
 from testerkit.data.read_models import (
     InputSetCell,
@@ -182,6 +183,7 @@ from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.matching.service import MatchAllResponse, MatchSingleResponse
 from testerkit.models.config_problem import (
     DefinitionProblemResponse,
+    IndexNotReadyResponse,
     RequestNotValidResponse,
     is_problem,
     problem,
@@ -329,7 +331,17 @@ class _DefinitionAwareRoute(APIRoute):
 
         async def guarded(request: Request) -> Response:
             try:
-                return await handler(request)
+                # Copied into the thread that a route runs on.
+                with using(SERVER):
+                    return await handler(request)
+            except IndexNotReadyError as exc:
+                body = IndexNotReadyResponse.from_error(exc)
+                return JSONResponse(
+                    body.body(),
+                    status_code=body.status,
+                    media_type="application/problem+json",
+                    headers={"Retry-After": str(int(SERVER.limit_seconds or 0))},
+                )
             except ConfigError as exc:
                 body = DefinitionProblemResponse.from_error(exc)
                 return JSONResponse(

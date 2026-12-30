@@ -30,12 +30,13 @@ The upgrade doesn't change or delete saved runs. A version lists only runs in th
 
 ```text
 Restarting RunsDuckDBManager service (running instance is incompatible with this client)
-Reading the run files into a new index...
+Building the runs index: the files are being listed, 0 s
+Building the runs index: all files read, 0 s
 No test runs found.
 1 run in data was written by an older TesterKit (data format 0.1) and is not shown. It is still on disk. See the upgrade notes.
 ```
 
-The first two lines are normal after an upgrade: TesterKit restarts the background service that lists the runs. "The upgrade notes" are this page.
+The first three lines are normal after an upgrade: TesterKit restarts the background service that lists the runs, and waits while it [builds the new index](../data/manage-data.md#index-rebuild). "The upgrade notes" are this page.
 
 These are refused runs: runs that this version can't show. `testerkit runs --refused` lists them with their serial numbers. They are missing from the metrics too, and [adding them again](../data/refused-runs.md#adding-again) doesn't help. **No command converts them.** `testerkit data prune` [keeps them](../data/manage-data.md#pruning) unless you add `--refused`. To look at them, install the old version in a virtual environment of its own, and use it in the project folder:
 

@@ -60,7 +60,7 @@ The [HTTP API](../reference/http-api.md) has the same filters at `/api/events`.
 
 ## Python
 
-`queries.RunsQuery` finds the run, and `queries.EventStore` reads its events. Run this in the project folder:
+`queries.RunsQuery` finds the run, and `queries.EventStore` reads its events. Both [wait while an index is built](manage-data.md#index-rebuild). Run this in the project folder:
 
 ```python
 # list_events.py

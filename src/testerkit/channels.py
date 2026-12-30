@@ -390,6 +390,15 @@ def query(
     return table
 
 
+def index_built() -> bool:
+    """Whether the channels index has read every channel file, without waiting for it.
+
+    Until then :func:`query` waits for it.
+    """
+    with channel_query_client(_channels_dir()) as client:
+        return client.index_built()
+
+
 def latest(
     name: str,
     callback: Callable[[ChannelSample], None],

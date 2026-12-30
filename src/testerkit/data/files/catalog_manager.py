@@ -113,6 +113,18 @@ def query_catalog(files_dir: Path, sql: str) -> list[dict[str, Any]]:
         release(files_dir)
 
 
+def index_built(files_dir: Path) -> bool:
+    """Whether the catalog has read every stored file. Never waits."""
+    location = acquire(files_dir)
+    try:
+        client = FlightQueryClient(
+            location, "files", reacquire=lambda: acquire(files_dir), label="FileCatalog"
+        )
+        return client.index_built()
+    finally:
+        release(files_dir)
+
+
 def resolve_uri(files_dir: Path, uri: str) -> str | None:
     """Resolve a ``file://`` URI to its on-disk path via the warm catalog."""
     rows = query_catalog(

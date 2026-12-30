@@ -79,7 +79,7 @@ For a `with` block that adds many samples. The object it gives has `write(sample
 
 ## Channel reads
 
-Reading needs no connection to a station. It finds the data of the project in the current folder. A sample can be read a moment after it was written, so the example waits a second. These parameters choose samples in every read function:
+Reading needs no connection to a station. While the [index](../data/manage-data.md#index-rebuild) of a store is being built, a read waits, gives one warning, and raises `testerkit.IndexNotReadyError` if no further file is read for 60 seconds. `channels.index_built()` and `files.index_built()` say whether the index is complete, without waiting. Reading finds the data of the project in the current folder. A sample can be read a moment after it was written, so the example waits a second. These parameters choose samples in every read function:
 
 | Parameter | Meaning |
 |---|---|

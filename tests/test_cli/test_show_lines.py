@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 from click.testing import CliRunner
 
-from testerkit.analysis.runs_query import RunRow, RunsQuery
+from testerkit.analysis.runs_query import RunsQuery
 from testerkit.cli import main
 from testerkit.cli.runs import show
 from testerkit.data.measurement_text import (
@@ -78,30 +78,6 @@ def test_conditions_leave_out_stored_recordings() -> None:
 
 def test_a_reading_just_over_its_limit_does_not_read_as_equal_to_it() -> None:
     assert number_text(0.1980001) != number_text(0.19799999999999998)
-
-
-def _lookup(
-    monkeypatch: pytest.MonkeyPatch, rows: list[RunRow | None], built: list[bool]
-) -> RunRow | None:
-    found, answers = iter(rows), iter(built)
-    monkeypatch.setattr(RunsQuery, "_row_of", lambda self, run_id: next(found))
-    monkeypatch.setattr(RunsQuery, "index_built", lambda self: next(answers))
-    monkeypatch.setattr("testerkit.analysis.runs_query.time.sleep", lambda s: None)
-    return RunsQuery.get(RunsQuery.__new__(RunsQuery), "abc")
-
-
-def test_a_run_not_read_yet_is_waited_for(monkeypatch: pytest.MonkeyPatch) -> None:
-    run = RunRow.model_construct(run_id="abc")
-    assert _lookup(monkeypatch, [None, None, run], [False, False]) is run
-
-
-def test_a_run_read_as_the_index_finishes_is_found(monkeypatch: pytest.MonkeyPatch) -> None:
-    run = RunRow.model_construct(run_id="abc")
-    assert _lookup(monkeypatch, [None, run], [True]) is run
-
-
-def test_an_unknown_run_is_missing_once_every_file_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _lookup(monkeypatch, [None, None, None], [False, True]) is None
 
 
 _RUN = """

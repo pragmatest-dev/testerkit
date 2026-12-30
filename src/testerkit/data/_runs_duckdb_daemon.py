@@ -111,6 +111,12 @@ from testerkit.data.events import (
     RunMaterialized,
     RunStarted,
 )
+from testerkit.data.index_wait import (
+    INDEX_STATUS_ACTION,
+    SCREEN,
+    IndexBuild,
+    set_default_policy,
+)
 from testerkit.data.measurement_projection import (
     IO_TABLE_COLUMNS as _IO_PERSISTED_COLUMNS,
 )
@@ -1904,6 +1910,7 @@ def _ingest_parquet_files(
     retries: RetryQueue | None = None,
     *,
     every_folder: bool = False,
+    build: IndexBuild | None = None,
 ) -> None:
     """Ingest new/changed parquet files into the runs index, newest first.
 
@@ -1986,6 +1993,8 @@ def _ingest_parquet_files(
     # query. A batch that hits a corrupt file rolls back and retries
     # per-file to isolate it.
     _BATCH = 500
+    if build is not None:
+        build.listed(total=len(disk_entries), already_read=len(disk_entries) - len(needs_ingest))
     new_run_ids: list[str] = []
     for i in range(0, len(needs_ingest), _BATCH):
         batch = needs_ingest[i : i + _BATCH]
@@ -1995,6 +2004,8 @@ def _ingest_parquet_files(
                     conn, batch, collect_run_ids=on_ingested is not None, retries=retries
                 )
             )
+        if build is not None:
+            build.advance(len(batch))
     if on_ingested is not None and new_run_ids:
         try:
             on_ingested(new_run_ids)
@@ -2022,6 +2033,8 @@ def _ingest_parquet_files(
         # A copy refused as a duplicate of a run whose stored file is gone gets its turn.
         _retry_refused_duplicates(conn, sorted(set(freed)))
         _index_epoch.bump_after_scan(conn, folders)
+        if build is not None:
+            build.done()
 
         # Flush WAL → main file so next daemon start opens instantly
         # without replaying a large WAL.
@@ -3734,6 +3747,7 @@ def daemon_run(runs_dir: Path) -> None:
     index_path = runs_dir / _index_file_name(fingerprint)
     conn, _ = _open_index(index_path)
     _stamp_epochs_ledger(runs_dir, fingerprint, _installed_version())
+    build = IndexBuild(built=_index_epoch.get_scan_watermark(conn) is not None)
 
     # Writer lock — serializes the index WRITERS (materialize ingest,
     # do_put, background recovery) against each other on the daemon's
@@ -4000,6 +4014,7 @@ def daemon_run(runs_dir: Path) -> None:
     def _register_actions(server: DuckDBFlightServer) -> None:
         """Requests other commands send, registered before the service reports ready so the
         first one after a start is never refused as unknown."""
+        server.register_action(INDEX_STATUS_ACTION, build.action)
         # ``testerkit data prune`` asks this daemon to drop the pruned runs' rows.
         server.register_action(
             RUNS_PRUNE_ACTION, lambda body: _run_prune_action(conn, write_lock, body)
@@ -4032,6 +4047,7 @@ def daemon_run(runs_dir: Path) -> None:
     threading.Thread(
         target=_ingest_parquet_files,
         args=(conn, runs_dir, write_lock, None, retries),
+        kwargs={"build": build},
         daemon=True,
         name="runs-ingest",
     ).start()
@@ -4235,4 +4251,6 @@ def _classify_orphan(
 
 
 if __name__ == "__main__":
+    # What this service reads of the events index, it reads as far as it is built.
+    set_default_policy(SCREEN)
     daemon_run(Path(sys.argv[1]).resolve())

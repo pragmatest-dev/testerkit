@@ -180,6 +180,7 @@ one. See `testerkit docs show profiles/policies`.
   the test source first.
 - **A missing run is a collection problem, not a data problem** — check
   `testerkit validate` and marker stacking before touching the index.
+- **A query waits while an index is built** — after a rebuild or an upgrade a read returns everything or an error (`IndexNotReadyError`, HTTP 503, or an MCP tool error with `files_read` and `files_total`), never a part; try again, it is not data loss
 - **Index staleness is never data loss** — `testerkit data reindex` rebuilds
   from parquet.
 

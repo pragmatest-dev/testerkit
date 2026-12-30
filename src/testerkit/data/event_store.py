@@ -50,6 +50,7 @@ from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import KEEPS_RUN_OPEN, EventBase
+from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import ensure_utc
 from testerkit.data.old_names import check_event_type
 from testerkit.execution.step_timeout import held_step_timeout
@@ -288,6 +289,13 @@ class EventStore:
         """
         body = json_mod.dumps([str(p) for p in paths]).encode()
         return bool(json_mod.loads(self._flight.action(INGEST_FILES_ACTION, body))["read"])
+
+    def index_built(self) -> bool:
+        """Whether the events index has read every event file, without waiting for it.
+
+        Until then a query waits for it.
+        """
+        return self._flight.index_built()
 
     def caught_up(self) -> bool:
         """Whether the events service has read every event file on disk into its index.
@@ -713,6 +721,8 @@ class EventStore:
             cursor_event_number = (
                 int(cursor_rows[0]["m"]) if cursor_rows and cursor_rows[0].get("m") else 0
             )
+        except IndexNotReadyError:
+            raise  # a replay from a half-built index would leave events out
         except Exception as exc:  # noqa: BLE001
             if replay == "none":
                 # Without a cursor the watcher would stream the whole log, which "no

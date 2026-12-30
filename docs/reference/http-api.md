@@ -12,6 +12,7 @@ See [Launch requests](../runs/launch-requests.md).
 - A query parameter the route does not list is refused with `400`.
 - A list that takes `limit` returns at most that many rows.
 - Every error is an `application/problem+json` body (RFC 9457).
+- While an index is built, a route that reads it waits up to 10 seconds, then answers `503` with `Retry-After`, `files_read` and `files_total`.
 
 ## Definitions
 
@@ -886,7 +887,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="422"></a>`422` | the request is understood and its content cannot be used, or a definition file did not load |
 | <a id="500"></a>`500` | an unexpected failure |
 | <a id="502"></a>`502` | a saved value that could not be read |
-| <a id="503"></a>`503` | a launch that could not be started |
+| <a id="503"></a>`503` | a launch that could not be started, or an index that is still being built |
 
 ### `DefinitionProblemResponse`
 
@@ -932,4 +933,15 @@ See [Launch requests](../runs/launch-requests.md).
 |---|---|---|---|
 | <a id="parametererrordetail-detail"></a>`detail` | str | required | What is wrong with it. |
 | <a id="parameter"></a>`parameter` | str | required | Name of the query parameter that is wrong. |
+
+### `IndexNotReadyResponse`
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| <a id="indexnotreadyresponse-detail"></a>`detail` | str | required | What is wrong in this case. |
+| <a id="files_read"></a>`files_read` | int | required | Files that the index has read. |
+| <a id="files_total"></a>`files_total` | int or None |  | Files that it has to read; left out while they are listed. |
+| <a id="indexnotreadyresponse-status"></a>`status` | int | `503` | HTTP status of the answer. |
+| <a id="indexnotreadyresponse-title"></a>`title` | str | `The index is being built` | Summary of the kind of problem. |
+| <a id="indexnotreadyresponse-type"></a>`type` | str | `index-not-ready` | Kind of problem, as a short name. |
 <!-- GENERATED:http-api:end -->

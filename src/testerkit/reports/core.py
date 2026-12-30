@@ -22,6 +22,7 @@ from testerkit.analysis.steps_query import StepsQuery
 from testerkit.api.schemas import RunWarning, instruments_from_records, load_run_view
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.measurement_text import (
     bound_value,
     conditions_text,
@@ -272,6 +273,8 @@ def _load_extras_from_parquet(run_id: str, data_dir: str) -> dict[str, str]:
     store = RunStore(_data_dir=Path(data_dir))
     try:
         rows = store.get_measurements(run_id)
+    except IndexNotReadyError:
+        raise
     except Exception:  # noqa: BLE001 — extras are optional; daemon unavailable is fine
         return {}
     finally:

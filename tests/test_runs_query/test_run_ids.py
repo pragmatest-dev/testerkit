@@ -87,23 +87,6 @@ def test_the_python_queries_find_one_run_or_none(alike: tuple[str, str]) -> None
         assert first in str(error.value) and second in str(error.value)
 
 
-def test_a_short_id_waits_for_every_run_file(monkeypatch: pytest.MonkeyPatch) -> None:
-    """While the index is being built, one match may be the first of several."""
-    monkeypatch.setattr("testerkit.data.run_ids.time.sleep", lambda s: None)
-    built = iter([[], [{"1": 1}]])
-    asked: list[str] = []
-
-    def query(sql: str) -> list[dict[str, Any]]:
-        asked.append(sql)
-        return next(built) if "_index_meta" in sql else [{"run_id": "abc1"}, {"run_id": "abc2"}]
-
-    with pytest.raises(AmbiguousRunIdError):
-        resolve_run_id("abc", query)
-    assert ["_index_meta" in sql for sql in asked] == [True, True, False]
-    whole = str(uuid4())
-    assert resolve_run_id(whole, query) == whole and len(asked) == 3
-
-
 def test_a_run_stored_under_an_id_without_dashes_is_found_by_it() -> None:
     stored = uuid4().hex
     assert resolve_run_id(stored, lambda sql: [{"1": 1}]) == stored
