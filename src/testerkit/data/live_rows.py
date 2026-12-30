@@ -27,6 +27,7 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from testerkit.data._json_numbers import SPELLED
+from testerkit.data.models import refuse_old_value_type
 from testerkit.data.read_models import (
     InputRow,
     MeasurementRow,
@@ -239,6 +240,8 @@ class LiveDoc(BaseModel):
                 raise ValueError(f"unknown {kind} columns: {sorted(unknown)}")
             if len({len(c) for c in cols.values()}) > 1:
                 raise ValueError(f"{kind} columns differ in length")
+            for value_type in set(cols.get("value_type", ())):
+                refuse_old_value_type(type(self).__name__, value_type)
         return self
 
 

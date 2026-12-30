@@ -268,6 +268,25 @@ class RefusesOldNames(BaseModel):
         return data
 
 
+def refuse_old_value_type(owner: str, value_type: str | None) -> None:
+    """Refuse a `value_type` word of 0.7, naming the current one, for data that was not saved by
+    0.7: what a reader of its files upgraded has the current words."""
+    if value_type is None:
+        return
+    shape, colon, leaf = value_type.partition(":")
+    if value_type == "struct":
+        new = "dict"
+    elif colon and shape in ("scalar", "array"):
+        new = "list" if leaf == "any" else leaf if shape == "scalar" else f"list[{leaf}]"
+    else:
+        return
+    raise ConfigError(
+        field="value_type",
+        problem=f"{owner} has no value_type {value_type!r}; it is now {new!r}",
+        fix=f"pass {new!r}",
+    )
+
+
 class Measurement(RefusesOldNames):
     """A single measurement with optional limit checking."""
 

@@ -7,6 +7,9 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from testerkit.data.live_channels import LiveChannelDescriptor
 from testerkit.data.live_rows import LIVE_WIRE_VERSION, LivePush, RunRow, StepRow, VectorRow
 from testerkit.data.old_names import upgrade_live_push
 from testerkit.data.read_models import InputRow, MeasurementRow, OutputRow
@@ -67,3 +70,25 @@ def test_a_03_a_push_of_wire_3_is_returned_unchanged() -> None:
     push = upgrade_live_push(_wire_2())
 
     assert upgrade_live_push(copy.deepcopy(push)) == push
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [("scalar:float", "float"), ("array:float", "list[float]"), ("struct", "dict")],
+)
+def test_a_04_wire_3_refuses_a_value_type_word_of_0_7(old: str, new: str) -> None:
+    said = f"has no value_type '{old}'; it is now '{new}'".replace("[", r"\[")
+    push = upgrade_live_push(_wire_2())
+    outputs = next(d["outputs"] for d in push["upserts"] if d.get("outputs"))
+    outputs["value_type"][0] = old
+
+    with pytest.raises(ValueError, match=said):
+        LivePush.model_validate(push)
+    with pytest.raises(ValueError, match=said):
+        LiveChannelDescriptor(
+            channel_id="c",
+            session_id="s",
+            hostname="h",
+            instrument_role="dmm",
+            value_type=old,
+        )

@@ -35,10 +35,18 @@ from datetime import datetime
 from typing import Any
 
 import pyarrow as pa
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from testerkit.data._catalog_keys import SAMPLE_WIRING_COL
 from testerkit.data.channels.models import site_label_of, wiring_tag
+from testerkit.data.models import refuse_old_value_type
 
 LIVE_CHANNELS_WIRE_VERSION = 3
 """``v`` in every body; bumped only by a breaking wire change."""
@@ -91,6 +99,12 @@ class LiveChannelDescriptor(BaseModel):
     instrument_channel: str | None = None
     uut_pin: str | None = None
     attributes: dict[str, Any] | None = None
+
+    @field_validator("value_type")
+    @classmethod
+    def _current_value_type(cls, value_type: str) -> str:
+        refuse_old_value_type(cls.__name__, value_type)
+        return value_type
 
     @property
     def key(self) -> StreamId:
