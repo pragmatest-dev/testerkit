@@ -159,3 +159,9 @@ capability and `pins:` of a characteristic: a colon between two numbers (`CH1:4`
 letters twice with numbers (`CH1-CH4`). The warning says that it is read as one name and gives the list to
 write. `J1-4` is no such case. *Why:* these were taken as one channel without a message, but each can be a real
 name, such as NI's `Dev1/port0/line0:7`, so they are not refused like `CH[1:4]` (Y356). *Part of #316.*
+
+**Y389 – An action that is rarely needed can be in the command line only (2026-12-30).** *Owner:* "infrequent
+stuff can go to cli". So the MCP tool `testerkit_runs` loses `try_adding_again` and only reads; it still lists
+the refused runs. `testerkit runs add-again`, the Results page and the HTTP API keep the action. *Why:* one rare
+action that writes cost the whole tool its read-only mark, by which an assistant can tell that listing runs
+changes nothing. *Considered:* a tool of its own for the action. *Built with #224.*
