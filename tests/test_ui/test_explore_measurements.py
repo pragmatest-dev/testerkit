@@ -653,6 +653,19 @@ def test_facet_panels_share_one_y_range(explore_part: str) -> None:
     assert [t["text"] for t in option["title"]] == ["load = 1", "load = 2"]
 
 
+def test_an_end_worked_out_from_the_data_has_no_label(explore_part: str) -> None:
+    """A padded range ends on numbers such as 3.1073973343483576, which would be written
+    with every digit beside the round labels between them (#414)."""
+    data = _view(explore_part)
+    plan = build_parametric_plan(
+        _cells(data), data.sets, x_input="vin", facet_by="load", group_by=None, y_name="v"
+    )
+    option = build_option(plan)
+    for axis in [*option["xAxis"], *option["yAxis"]]:
+        assert axis["min"] < axis["max"]
+        assert axis["axisLabel"] == {"showMinLabel": False, "showMaxLabel": False}
+
+
 def test_the_window_defaults_to_ninety_days() -> None:
     today = date(2026, 11, 20)
     assert page.window_of(ExploreState(), today) == ("2026-08-22", None)

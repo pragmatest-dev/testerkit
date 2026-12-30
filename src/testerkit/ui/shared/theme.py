@@ -93,6 +93,16 @@ document.addEventListener('DOMContentLoaded', () => {
 </script>"""
 
 
+def data_range(low: float, high: float, *, round_low: bool = False) -> dict[str, Any]:
+    """The ``min`` and ``max`` of a value axis that a chart works out from its data. Such an
+    end is no round number, and ECharts would write it with every digit, so it gets no label;
+    the round labels between stay. *round_low* keeps the label of a *low* that is one (0)."""
+    labels = (
+        {"showMaxLabel": False} if round_low else {"showMinLabel": False, "showMaxLabel": False}
+    )
+    return {"min": low, "max": high, "axisLabel": labels}
+
+
 def chart_theme() -> dict[str, Any]:
     """The ECharts theme, made from theme.css: a chart can't read the names."""
     text, muted, line = colour("text"), colour("text-muted"), colour("line")
