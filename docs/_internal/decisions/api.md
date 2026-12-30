@@ -132,3 +132,8 @@ counts. *Part of #249.*
 *Why:* the same view is the Yield tab on the screen, and every other view has one name on all surfaces.
 `time-loss` in commands and addresses and `time_loss` as a value stay: each is the normal spelling there.
 *Decides #248.*
+
+**Y382 – The policy for the unit's serial number is `require_uut_serial_number` (2026-12-30),** in place of
+`require_unit_serial` (Y270): `require_` and the exact name of the saved field that must have a value. "Unit"
+also means V or A. `require_fixture_serial` becomes `require_fixture_serial_number` by the same rule and Y353.
+*Built with the policies (#285).*
