@@ -245,6 +245,7 @@ def _open_index(index_path: Path) -> tuple[duckdb.DuckDBPyConnection, bool]:
         ensure_schema=ensure_schema,
         stamp_meta=_stamp_index_meta,
         index_file_is_the_cause=_index_epoch.index_file_is_the_cause,
+        names_full_paths=False,  # the rows hold keys below the files folder
     )
 
 

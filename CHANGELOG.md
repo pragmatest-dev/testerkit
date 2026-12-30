@@ -234,7 +234,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 - The editors open with NiceGUI 4, which a new install gets: `/sequences/<id>/edit` answered with an error and `/project/edit` stayed empty. `testerkit serve --reload` starts with it too. NiceGUI 3.5 and newer still work.
 - With the newest FastAPI, building the server's app twice in one process adds the API once.
-- A copied, moved or renamed project folder keeps its runs, events, channels and files: TesterKit builds its indexes again from the files. Before, a copy could report runs as not added and ask you to remove "one copy" of a file that existed once. The message for a real second copy now names both files.
+- A copied, moved or renamed project folder keeps its runs, events, channels and files: TesterKit builds the indexes of runs, events and channels again from the files. Before, a copy could report runs as not added and ask you to remove "one copy" of a file that existed once. The message for a real second copy now names both files.
 - Ppk no longer shows a small mean or sigma, such as 0.2 uA saved in amperes, as 0.
 - Failures by measurement and the step times of `timing_stats` identify a step by its path, as the failures by step do. Two calls of one sequence were one row, and one step's time was left out. A row of the failures by measurement is now named like `cold/rail_5v: v_rail` and has a `step_path`.
 - A run stopped during the settling time of a switch route opens the relays. They stayed closed, because the route was noted only after the wait.

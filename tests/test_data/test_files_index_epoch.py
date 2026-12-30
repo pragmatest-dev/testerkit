@@ -131,6 +131,24 @@ def test_open_stamps_epochs_ledger(tmp_path: Path) -> None:
     assert "last_seen" in ledger[fp[:12]]
 
 
+def test_the_catalog_of_a_moved_folder_is_kept(tmp_path: Path) -> None:
+    """Its rows hold keys below the files folder, so nothing has to be read again."""
+    FileStore(_data_dir=tmp_path).write("a.bin", b"aaa", session_id=uuid4().hex)
+    files_dir = tmp_path / "files"
+    name = index_epoch.index_file_name(files_catalog_module._projection_fingerprint())
+    conn, _ = _open_index(files_dir / name)
+    scan_sidecars(conn, files_dir)
+    conn.close()
+
+    moved = files_dir.rename(tmp_path / "moved")
+    conn, is_fresh = _open_index(moved / name)
+    try:
+        assert not is_fresh
+        assert _count(conn, "file_catalog") == 1
+    finally:
+        conn.close()
+
+
 # ── fork-on-schema-change (the scenario that crashed a fixed filename) ──
 
 

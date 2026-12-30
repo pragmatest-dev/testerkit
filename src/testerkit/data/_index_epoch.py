@@ -492,6 +492,7 @@ def open_index(
     stamp_meta: Callable[[duckdb.DuckDBPyConnection], None],
     index_file_is_the_cause: Callable[[Path], bool],
     extra_config: dict[str, Any] | None = None,
+    names_full_paths: bool = True,
 ) -> tuple[duckdb.DuckDBPyConnection, bool]:
     """Open the content-addressed derived index at *index_path* (named
     ``_index.<fp>.duckdb`` by the caller, see :func:`index_file_name`) and
@@ -524,6 +525,8 @@ def open_index(
 
     3. **Built in another folder**: the folder was copied, moved or renamed. The
        rows name files by their full path, so they are rebuilt from the files here.
+       Not for a store whose rows name files relative to its folder (``names_full_paths``
+       off), which holds wherever the folder is.
 
     Every (re)build re-stamps ``_index_meta`` via the injected ``stamp_meta``
     (provenance + build-complete marker); a complete pre-existing index opens
@@ -571,7 +574,7 @@ def open_index(
         meta = read_index_meta(conn)
         if "built_at" not in meta:
             why = "has no build-complete marker (an interrupted build)"
-        elif meta.get(_FOLDER_KEY) != _folder_key(index_path.parent):
+        elif names_full_paths and meta.get(_FOLDER_KEY) != _folder_key(index_path.parent):
             why = "does not say it was built in this folder (copied, moved or renamed)"
         else:
             return conn, False  # normal open, keep the existing rows

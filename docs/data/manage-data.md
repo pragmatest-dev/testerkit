@@ -112,7 +112,7 @@ There is no command to delete a single run.
 
 ## Index rebuild
 
-An index is a file TesterKit builds from the data to search it fast. If a list looks wrong, for example after you copied files by hand, rebuild it. To add runs from another folder, use [`testerkit data import`](#merge) instead.
+An index is a file TesterKit builds from the data to search it fast. If a list looks wrong, for example after you copied files by hand, rebuild it. To add runs from another folder, use [`testerkit data import`](#merge) instead. TesterKit rebuilds the indexes of runs, events and channels itself when their folder has another path than before, as after a move or a copy, so a folder that two mounts reach under different paths is rebuilt at each switch.
 
 ```bash
 testerkit data reindex
