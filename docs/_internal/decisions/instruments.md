@@ -113,7 +113,14 @@ With a switch in the station the result names it. Without one it says that someo
 during the test; the station is still `compatible`. A supply channel serves one input. *Why (owner):* "To use
 a multimeter on two test points through automation you'd need a switch/mux", and "some tests might have an
 operator manually move a test probe". Counting a meter once made the usual bench look incomplete. The
-station shows that a switch exists; only the fixture shows what is wired to it. *Not built yet: #138, #162.*
+station shows that a switch exists; only the fixture shows what is wired to it. *Not built yet: #138, #162.
+Amended by Y397.*
+
+**Y397 – One instrument channel serves everything asked of one pin:** it supplies the voltage, delivers
+the current and reads both back. Pins of one `net` are one pin. Different pins each need their own output;
+a measuring channel is shared across pins as before. *Considered:* keeping one job per output. *Why:*
+example 06 asks 5 V and 0.05 A at `TP_VIN`, and a supply with one output was reported as missing the
+voltage. *Owner: yes, 2026-12-30.*
 
 **Y123 – A wiring check is an ordinary step.** *Why (owner):* "anyone can write a step and not rely on
 magic".

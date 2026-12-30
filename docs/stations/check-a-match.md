@@ -100,7 +100,7 @@ The characteristic with `"matched_by": null` is the one that nothing covers. Loo
 1. **The role has no `definition`,** or its definition has no capabilities. Then everything that instrument should cover is missing.
 2. **The capability isn't in the file.** The instrument can do it, and the definition doesn't say so. Add it from the datasheet.
 3. **The names differ,** such as the signal `voltage` in one file and `vout` in the other.
-4. **The supply channel is already used.** Another characteristic took the only one. A meter's channel serves [several](matching.md#one-instrument-several-characteristics).
+4. **The supply channel is already used.** Characteristics at another pin took it. One channel serves [what is asked of one pin](matching.md#one-instrument-several-characteristics), and a meter's channel serves any number of pins.
 5. **The instrument can't do it.** The station needs another one.
 
 For the last case, the tool can search the definitions in your project. Here `direction` is the instrument's:
