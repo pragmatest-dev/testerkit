@@ -99,7 +99,7 @@ When several units are tested at once, they can share an [instrument](../station
 
 ## Retry versus retest
 
-A retry happens inside a run. A retest is a new run of the same unit. [First-pass yield](../analysis/yield.md) is the share of units whose first run passed, with or without a retry. A unit whose first run failed on a reading counts as not passed, even if it passes a retest. A run without a reading isn't counted.
+A retry happens inside a run. A retest is a new run of the same unit. [First-pass yield](../analysis/yield.md) is the share of units that passed on their first attempt, with or without a retry. A unit whose first run failed on a reading counts as not passed, even if it passes a retest. A run without a reading isn't counted.
 
 ## Related pages
 

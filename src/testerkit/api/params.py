@@ -65,6 +65,10 @@ HostnameFilter = Annotated[
     str | None, Field(description="Only runs on the station with this computer name.")
 ]
 ProfileFilter = Annotated[str | None, Field(description="Only runs with this test profile.")]
+SequenceFilter = Annotated[
+    str | None,
+    Field(description="Only runs of this sequence. `(no sequence)` selects the runs without one."),
+]
 PhaseFilter = Annotated[str | None, Field(description="Only runs of this phase.")]
 MetricsPhase = Annotated[
     str | None,

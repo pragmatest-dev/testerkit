@@ -14,7 +14,7 @@ detail, or an export is `testerkit-data`; diagnosing a single failure is
 
 | Question | Reach for |
 |---|---|
-| First-pass / final yield, RTY, DPMO, DPPM, counts | `testerkit metrics summary` |
+| First-pass / final / total yield, runs per unit, RTY, DPMO, counts | `testerkit metrics summary` (`--sequence-id` for one sequence) |
 | Top-N failing parts / steps / measurements | `testerkit metrics pareto --group-by part\|step\|measurement` |
 | Process capability (Ppk / Pp) | `testerkit metrics ppk --min-samples N` |
 | Yield bucketed over time | `testerkit metrics trend --period day\|week\|month` |
