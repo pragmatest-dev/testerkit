@@ -5,6 +5,7 @@ Code:
 - src/testerkit/ui/shared/components.py
 Decisions: Y143
 Claims:
+- the Configuration tab lists --mock-instruments under Command line: src/testerkit/ui/pages/results/configuration.py, _command_panel; src/testerkit/pytest_plugin/run_config.py, _OVERRIDE_FLAGS
 - columns and counts: src/testerkit/ui/pages/results/list.py, _build_table, _render_stats
 - no filters; the heading arrows do not sort: src/testerkit/ui/pages/results/list.py, results_page; src/testerkit/ui/shared/components.py, data_table (_on_request drops the sort)
 - the refused runs: src/testerkit/ui/pages/results/list.py, _render_notice, _try_again

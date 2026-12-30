@@ -45,3 +45,13 @@ repeats and the line is dashed. *Why (owner):* asked for colours "already balanc
 readers that also "pop" on white; chose this set knowing the light ones, with "We can change later". Rejected: 13
 published palettes, IBM Carbon the closest, because none passed everything for eight lines; hues spread evenly,
 because the lines came closer together. Measurements: `docs/_internal/explorations/ui-theme.md`. *Built with #317.*
+
+**Y398 – A run's settings are shown against its git commit (2026-12-30).** A run's page has a Configuration tab,
+and each definition's page a Versions tab. A file the run found committed is shown from git; one that was not is
+shown from what the run saved, as a version of its own beside the commits. A run belongs to a definition by
+repository, project name, kind and path, never by the optional display name. The version equal to the file on disk is marked
+Current. A dot is black for a commit, orange for a version git does not have, and grey when the project is not in
+git. *Why:* a run knows its settings and git knows who changed them and why, but no page showed both, so a setting
+changed at the bench and never committed could not be found. Nothing more is saved with a run, so either tab can be
+changed or removed later. Rejected: grouping committed runs by the fingerprint of their settings, because a new
+release changes it for a file nobody touched. Design and known limits: `docs/_internal/explorations/config-versions.md`.

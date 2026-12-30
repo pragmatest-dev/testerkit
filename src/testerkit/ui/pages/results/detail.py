@@ -34,6 +34,7 @@ from testerkit.ui.components.artifact_grid import (
 from testerkit.ui.editor.marks import reading_places
 from testerkit.ui.pages.channels.list import build_channels_table, channel_row
 from testerkit.ui.pages.events.list import MAX_EVENTS, event_rows, render_events_table
+from testerkit.ui.pages.results.configuration import configuration_container, load_configuration
 from testerkit.ui.shared.components import (
     attach_status_chip,
     data_table,
@@ -376,6 +377,7 @@ async def result_detail_page(
             overview_tab = ui.tab("Overview", icon="dashboard")
             steps_tab = ui.tab("Steps", icon="list_alt")
             measurements_tab = ui.tab("Measurements", icon="science")
+            configuration_tab = ui.tab("Configuration", icon="tune")
             files_tab = ui.tab("Files", icon="folder")
             channels_tab = ui.tab("Channels", icon="signal_cellular_alt")
             events_tab = ui.tab("Events", icon="notifications")
@@ -418,6 +420,10 @@ async def result_detail_page(
 
             with ui.tab_panel(measurements_tab).props('data-testid="result-measurements"'):
                 meas_table = _create_meas_table(meas_rows(), show_saved, several=several)
+
+            with ui.tab_panel(configuration_tab).props('data-testid="result-configuration"'):
+                configuration_slot = configuration_container()
+                render_skeleton(configuration_slot, "h-64")
 
             with ui.tab_panel(files_tab).props('data-testid="result-files"'):
                 files_slot = ui.column().classes("testerkit-holder w-full")
@@ -534,8 +540,20 @@ async def result_detail_page(
                 none_reason=reason,
             )
 
+        async def _load_configuration() -> None:
+            if state.get("configured"):  # written at run start: it does not change
+                return
+            opened["Configuration"] = None
+            state["configured"] = True
+            live = any(r.ended_at is None for r in state["launch"])
+            state["configured"] = await load_configuration(
+                configuration_slot, chosen, shown_sites, live=live
+            )
+
         async def _load_tab(active: str) -> None:
-            if active == "Channels":
+            if active == "Configuration":
+                await _load_configuration()
+            elif active == "Channels":
                 await _load_channels()
             elif active == "Events":
                 await _load_events()
@@ -555,7 +573,7 @@ async def result_detail_page(
 
         if not is_live:
             ui.timer(0.1, _load_history, once=True)
-        if tab in ("Channels", "Events"):
+        if tab in ("Configuration", "Channels", "Events"):
             ui.timer(0.1, lambda: _load_tab(tab), once=True)
 
         # ── Live refresh (in-flight runs only) ────────────────────────────

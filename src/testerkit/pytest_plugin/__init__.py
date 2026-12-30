@@ -48,7 +48,11 @@ from testerkit.execution.harness import Context, _ScopedContext, attempt_broke
 from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
 from testerkit.execution.profiles import record_required_inputs
-from testerkit.execution.run_config import write_package_list, write_run_config
+from testerkit.execution.run_config import (
+    fixture_at_site,
+    write_package_list,
+    write_run_config,
+)
 from testerkit.execution.run_scope import RunScope
 from testerkit.execution.step_timeout import restart_step_timeout
 from testerkit.execution.verify import (
@@ -711,16 +715,7 @@ def _fixture_config_for(config: pytest.Config) -> FixtureDefinition | None:
     if fc.sites:
         from testerkit.execution._state import get_current_site_index
 
-        site_index = get_current_site_index()
-        if site_index < len(fc.sites):
-            # Return a flat fixture config with just this site's connections
-            fc = fc.model_copy(
-                update={
-                    "connections": fc.site_connections(site_index),
-                    "sites": [],
-                    "uut_resource_name": fc.site_uut_resource_name(site_index),
-                }
-            )
+        fc = fixture_at_site(fc, get_current_site_index())
 
     return fc
 
