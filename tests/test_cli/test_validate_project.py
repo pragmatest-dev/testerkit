@@ -689,6 +689,25 @@ def test_a_name_that_looks_like_a_range_is_warned_of(
     assert f"warning: {where}: {said}channels: {json.dumps(several)}" in output
 
 
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("CH1-CH9", '["CH1", "CH2", ..., "CH9"]'),
+        ("CH1-CH64", '["CH1", "CH2", ..., "CH64"]'),
+        ("CH64-CH1", '["CH64", "CH63", ..., "CH1"]'),
+        ("x1:1000000000000", '["x1", "x2", ..., "x1000000000000"]'),
+    ],
+)
+def test_a_wide_range_is_warned_of_in_a_short_line(tmp_path, monkeypatch, name: str, shown: str):
+    _part_and_instrument(tmp_path, name)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+    assert f"pins: {shown}" in output
+    assert f"channels: {shown}" in output
+
+
 @pytest.mark.parametrize("name", ["J1-4", "1-4", "CH1", "D[0]", "CH1-AI4", "TCPIP0::1::2"])
 def test_a_name_that_is_no_range_is_not_warned_of(tmp_path, monkeypatch, name: str):
     _part_and_instrument(tmp_path, name)

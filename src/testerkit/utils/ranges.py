@@ -15,6 +15,7 @@ Prior Art:
 
 from __future__ import annotations
 
+import json
 import re
 
 
@@ -51,15 +52,20 @@ _BOTH_ENDS = re.compile(r"^(.*[A-Za-z])(\d+)\s*(?:-|\.\.|:)\s*\1(\d+)()$")
 _COLON = re.compile(r"^(.*?)(?<!\d)(\d+):(\d+)(?!\d)(.*)$")
 
 
-def names_like_a_range(name: str) -> list[str] | None:
-    """The names *name* may have been meant as, when it looks like a range but is read as one
-    name (Y385); ``None`` for any other name.
+# The most names a warning lists in full: the eight lines of a digital port.
+_LISTED_IN_FULL = 8
+
+
+def names_like_a_range(name: str) -> str | None:
+    """The list to write instead of *name*, when it looks like a range but is read as one
+    name (Y385); ``None`` for any other name. A long list shows its first two names and its
+    last, and is never built.
 
     Examples:
         >>> names_like_a_range("CH1-CH3")
-        ['CH1', 'CH2', 'CH3']
-        >>> names_like_a_range("Dev1/ai0:1")
-        ['Dev1/ai0', 'Dev1/ai1']
+        '["CH1", "CH2", "CH3"]'
+        >>> names_like_a_range("x1:100000")
+        '["x1", "x2", ..., "x100000"]'
         >>> names_like_a_range("J1-4") is None
         True
     """
@@ -70,7 +76,15 @@ def names_like_a_range(name: str) -> list[str] | None:
     width = len(first) if first.startswith("0") else 0
     start, end = int(first), int(last)
     step = 1 if end >= start else -1
-    return [f"{prefix}{n:0{width}d}{suffix}" for n in range(start, end + step, step)]
+
+    def quoted(n: int) -> str:
+        return json.dumps(f"{prefix}{n:0{width}d}{suffix}")
+
+    if abs(end - start) < _LISTED_IN_FULL:
+        shown = [quoted(n) for n in range(start, end + step, step)]
+    else:
+        shown = [quoted(start), quoted(start + step), "...", quoted(end)]
+    return f"[{', '.join(shown)}]"
 
 
 def _expand_int_range(spec: str) -> list[int]:

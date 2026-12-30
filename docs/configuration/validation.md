@@ -75,7 +75,7 @@ Besides the settings, it checks what the files refer to. For example:
 - the values a step sweeps are all inside the bands of the characteristic that its limit reads
 - a `callable` limit that a step calls names a function that its module has, when one module file in the project has that name and it imports; the command imports it to see
 - a param that a sequence declares and nothing uses is a `warning:`
-- a name in a capability's `channels` or a characteristic's `pins` that looks like a range, such as `CH1:4` or `CH1-CH4`, is a `warning:`: it is read as one name, and the line gives the list to write for several
+- a name in a capability's `channels` or a characteristic's `pins` that looks like a range, such as `CH1:4` or `CH1-CH4`, is a `warning:`: it is read as one name, and the line gives the list to write for several (a list of more than eight names shows the first two and the last)
 
 For a fixture without `parts:`, a `net` is a mistake only when no part that has all the fixture's pins puts the pin on that net. With several parts, a characteristic or a swept value is a mistake only when none of the parts can take it. A run takes characteristics and swept values from the one part it tests. It checks a fixture's nets against every part under the fixture's `parts:`, or, without `parts:`, against the part it tests.
 

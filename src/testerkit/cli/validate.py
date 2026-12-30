@@ -765,7 +765,7 @@ def _range_names(definition: PartDefinition | InstrumentDefinition) -> list[str]
             if several := names_like_a_range(name):
                 lines.append(
                     f"warning: {where}: {name!r} is read as one name; if you mean several, "
-                    f"write the list: {key}: {json.dumps(several)}"
+                    f"write the list: {key}: {several}"
                 )
     return lines
 
