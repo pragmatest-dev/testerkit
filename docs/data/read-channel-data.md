@@ -65,7 +65,7 @@ for row in table.to_pylist():
 | `kind` | one kind of value, such as `"number"` |
 | `max_points` | fewer samples for a chart, with the peaks kept |
 
-A name that has no samples gives an empty table. A name that holds numbers in one session and text in another gives an error that asks for `kind`.
+After an [index rebuild](manage-data.md#index-rebuild), the first read waits until every channel file is read again. A name that has no samples gives an empty table. A name that holds numbers in one session and text in another gives an error that asks for `kind`.
 
 ## Latest value
 

@@ -18,6 +18,7 @@ def _make_index(path: Path) -> None:
     c.execute("INSERT INTO _index_meta VALUES ('built_at', 'x')")
     c.execute("CREATE TABLE t (x INTEGER)")
     c.execute("INSERT INTO t VALUES (1)")
+    _index_epoch._stamp_folder(c, path.parent)
     c.close()
 
 

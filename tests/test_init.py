@@ -316,12 +316,12 @@ class TestInitProject:
         project = load_project(tmp_path / "testerkit.yaml")
         written = project.phases["production"].model_dump(exclude_none=True)
         assert written == {
-            "unit_serial_recorded": True,
-            "fixture_serial_recorded": True,
-            "instruments_in_calibration": True,
-            "measurements_linked_to_spec": True,
-            "verify_limit_configured": True,
-            "required_inputs_recorded": True,
+            "require_uut_serial_number": True,
+            "require_fixture_serial_number": True,
+            "require_calibration": True,
+            "require_characteristics": True,
+            "require_limits": True,
+            "require_inputs": True,
         }
         assert set(project.phases) == {"production", "validation", "characterization"}
         rows = text.splitlines()

@@ -1,7 +1,7 @@
 """Profile resolution.
 
-Load the project's ``profiles/``, resolve the active profile from ``--test-profile`` or
-``default_profile``, and install the :class:`ProfileConfig` on the ``_active_profile``
+Load the project's ``profiles/``, resolve the active profile from the command line,
+environment or project, and install the :class:`ProfileConfig` on the ``_active_profile``
 ContextVar.
 
 Errors raise :class:`ProfileError` — the runner adapter wraps that to
@@ -28,9 +28,9 @@ from testerkit.execution._state import (
     set_session_inputs,
 )
 from testerkit.execution.inline import INLINE_NAME, inline_profile_path, load_inline_bodies
-from testerkit.execution.phase_policy import requirement_in_force
+from testerkit.execution.phase_policy import policy_in_force
 from testerkit.execution.value_sources import SourceWord
-from testerkit.models.project import ProfileConfig, ProjectConfig
+from testerkit.models.project import DEVELOPMENT, ProfileConfig, ProjectConfig
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import UnansweredInCIError
 from testerkit.prompts import ask as ask_prompt
@@ -117,17 +117,21 @@ def validate_phase_wiring(
 
 
 def install_active_profile(config) -> None:
-    """Resolve the profile (``--test-profile`` or ``default_profile``) and install it.
+    """Resolve the profile (command line, environment, project) and install it.
 
     A launch that carries an inline profile (E1) installs that one, named ``inline``;
     ``--test-profile`` or ``--no-test-profile`` beside it is an error.
     """
+    profile_name = config.getoption("--test-profile", default=None)
+    no_profile = config.getoption("--no-test-profile", default=False)
+    if profile_name is not None and no_profile:
+        raise ProfileError("--test-profile and --no-test-profile cannot be used together")
+    if profile_name is None:
+        profile_name = os.environ.get("TESTERKIT_TEST_PROFILE")
     inline = inline_profile_path()
     load_inline_bodies()  # refuses `marks:` in a body a launch did not check
     if inline is not None:
-        if config.getoption("--test-profile", default=None) or config.getoption(
-            "--no-test-profile", default=False
-        ):
+        if profile_name or no_profile:
             raise ProfileError(
                 "an inline profile cannot be combined with --test-profile or --no-test-profile"
             )
@@ -135,8 +139,6 @@ def install_active_profile(config) -> None:
         set_active_profile_name(INLINE_NAME)
         return
     project = load_project_defaults()
-    profile_name = config.getoption("--test-profile", default=None)
-    no_profile = config.getoption("--no-test-profile", default=False)
     profile_name = resolve_default_profile(profile_name, no_profile, project)
     resolved_name, profile = resolve_active_profile(profile_name, project)
     set_active_profile(profile)
@@ -203,7 +205,7 @@ def resolve_required_inputs(
        answered for the key are offered.
 
     A value not given by flag or environment is asked only when the run's phase requires
-    ``required_inputs_recorded`` (Y202); otherwise it is left out, with no warning. When
+    ``require_inputs`` (Y202); otherwise it is left out, with no warning. When
     required, a value that cannot be had stops the session with a :class:`ConfigError` naming
     the flag, the environment variable and the requirement's line.
 
@@ -216,7 +218,7 @@ def resolve_required_inputs(
 
     launch_source: SourceWord = "config" if in_ci() else "operator"
 
-    requirement = requirement_in_force("required_inputs_recorded", phase, project)
+    requirement = policy_in_force("require_inputs", phase, project)
 
     resolved: dict[str, SessionInput] = {}
     for key, prompt_config in project.required_inputs.items():
@@ -372,7 +374,9 @@ def resolve_default_profile(
     (including profiles declared but none selected and no
     ``default_profile`` set — the report header then shows a tip).
     """
-    if profile_name or no_profile:
+    if no_profile:
+        return None
+    if profile_name:
         return profile_name
     if not project.profiles:
         return None
@@ -420,3 +424,18 @@ def mock_instruments_default(profile: ProfileConfig | None, project: ProjectConf
     if profile is not None and profile.mock_instruments is not None:
         return profile.mock_instruments
     return project.mock_instruments
+
+
+def launch_rules_phase(
+    project: ProjectConfig, test_profile: str, development: bool, *, no_profile: bool = False
+) -> str:
+    """The phase whose policies a launch would be held to, from what the server sees: the
+    chosen profile (else ``TESTERKIT_TEST_PROFILE``, else ``default_profile``) picks its phase,
+    else ``TESTERKIT_TEST_PHASE``, else ``development``. A rehearsal keeps that phase's policies."""
+    if development:
+        return DEVELOPMENT
+    chosen = test_profile or os.environ.get("TESTERKIT_TEST_PROFILE") or None
+    name = resolve_default_profile(chosen, no_profile, project)
+    profile = project.profiles.get(name) if name else None
+    phase = profile.test_phase if profile is not None else None
+    return phase or os.environ.get("TESTERKIT_TEST_PHASE") or DEVELOPMENT

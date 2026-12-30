@@ -43,8 +43,10 @@ from testerkit.ui.shared.components import (
     format_number,
     format_values,
     info_field,
+    look_up,
     page_layout,
     push_url_state,
+    render_index_building,
     render_no_data_card,
     render_skeleton,
     stat_card,
@@ -113,13 +115,19 @@ async def result_detail_page(
 
         drawn_at = datetime.now(UTC)  # before the snapshot read, for the live subscribe below
         try:
-            run_obj, steps, measurements, is_multi_site = await run.io_bound(get_run_detail, run_id)
+            found, building = await run.io_bound(
+                look_up, "runs", partial(get_run_detail, run_id), lambda d: d[0] is not None
+            )
         except AmbiguousRunIdError as exc:
             loading.delete()
             _render_not_found(str(exc))
             return
         loading.delete()
+        run_obj, steps, measurements, is_multi_site = found
 
+        if not run_obj and building is not None:
+            render_index_building("runs", building)
+            return
         if not run_obj:
             _render_not_found("Run not found.")
             return

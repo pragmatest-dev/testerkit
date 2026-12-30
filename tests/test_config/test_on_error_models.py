@@ -15,10 +15,10 @@ from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.project import ProfileConfig, ProfileStep
 from testerkit.models.sequence import (
     ActionStep,
-    CallStep,
     PromptStep,
     SequenceConfig,
-    SequenceStep,
+    SequenceStepConfig,
+    TestStepConfig,
 )
 from testerkit.schema_export import SCHEMA_MAP
 
@@ -42,7 +42,12 @@ def _refused(model: type, data: dict[str, Any]) -> ConfigError:
 class TestOnError:
     @pytest.mark.parametrize(
         ("model", "base"),
-        [(SequenceStep, TEST), (ActionStep, ACTION), (CallStep, CALL), (PromptStep, PROMPT)],
+        [
+            (TestStepConfig, TEST),
+            (ActionStep, ACTION),
+            (SequenceStepConfig, CALL),
+            (PromptStep, PROMPT),
+        ],
     )
     def test_every_step_kind_takes_on_error(self, model: type, base: dict[str, Any]) -> None:
         assert model.model_validate(base).on_error is None
@@ -73,7 +78,7 @@ class TestOnError:
     def test_the_json_schema_lists_on_error_where_on_fail_is(self) -> None:
         schema = SCHEMA_MAP["sequence"].model_json_schema()
         assert "on_error" in schema["properties"]
-        for step in ("SequenceStep", "ActionStep", "CallStep", "PromptStep"):
+        for step in ("TestStepConfig", "ActionStep", "SequenceStepConfig", "PromptStep"):
             assert "on_error" in schema["$defs"][step]["properties"]
         assert "on_error" in SCHEMA_MAP["profile"].model_json_schema()["properties"]
 
@@ -92,7 +97,7 @@ class TestCascade:
     """One place says the order: the step, then the profile's top level, then the sequence's."""
 
     def test_the_first_place_that_says_wins(self) -> None:
-        step = SequenceStep.model_validate(TEST | {"on_error": "continue"})
+        step = TestStepConfig.model_validate(TEST | {"on_error": "continue"})
         profile = ProfileConfig.model_validate({"on_error": "stop"})
         sequence = _seq(on_error="stop", on_fail="stop")
         assert cascade("on_error", step, profile, sequence, "stop") == "continue"
@@ -100,7 +105,7 @@ class TestCascade:
         assert (
             cascade(
                 "on_error",
-                SequenceStep.model_validate(TEST),
+                TestStepConfig.model_validate(TEST),
                 profile,
                 _seq(on_error="continue"),
                 "stop",
@@ -109,6 +114,6 @@ class TestCascade:
         )
 
     def test_a_missing_profile_and_nothing_stated_give_the_default(self) -> None:
-        step = SequenceStep.model_validate(TEST)
+        step = TestStepConfig.model_validate(TEST)
         assert cascade("on_error", step, None, _seq(), "stop") == "stop"
         assert cascade("on_fail", step, None, _seq(on_fail="stop"), "continue") == "stop"

@@ -12,6 +12,7 @@ See [Launch requests](../runs/launch-requests.md).
 - A query parameter the route does not list is refused with `400`.
 - A list that takes `limit` returns at most that many rows.
 - Every error is an `application/problem+json` body (RFC 9457).
+- While an index is built, a route that reads it waits up to 10 seconds, then answers `503` with `Retry-After`, `files_read` and `files_total`.
 
 ## Definitions
 
@@ -315,7 +316,7 @@ Start a new test run.
 
 Body: [LaunchRequest](#launchrequest).
 
-Returns: an object with `run_id`, `status`, `live_url`.
+Returns: an object with `run_id`, `status`, `live_url`, `warning`.
 
 ### `GET /api/runs/refused`
 
@@ -378,7 +379,7 @@ Status of any run in the project this server serves, however it was started.
 |---|---|---|---|---|---|
 | <a id="get-apirunsrun_idstatus-run_id"></a>`run_id` | path | string | required |  | The run's id, or a start of it that only one run has. |
 
-Returns: an object with `run_id`, `status`, `outcome`, `message`, `started_at`, `ended_at`, `progress_pct`, `current_step`, `sequence_id`.
+Returns: an object with `run_id`, `status`, `outcome`, `message`, `warning`, `started_at`, `ended_at`, `progress_pct`, `current_step`, `sequence_id`.
 
 ### `GET /api/runs/{run_id}/steps`
 
@@ -618,6 +619,7 @@ Process performance.
 | <a id="get-apimetricsppk-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricsppk-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="min_samples"></a>`min_samples` | query | integer | `10` |  | How many readings a measurement must have to be listed. |
+| <a id="readings"></a>`readings` | query | string | `first` | `first`, `last`, `all` | Which readings count when a unit was measured more than once: its `first` ever, its `last` or `all`. |
 
 Returns: an object with `data`.
 
@@ -830,7 +832,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="test_path"></a>`test_path` | str or list[str] or None |  | What runs: a folder, a file or a test such as `tests/test_rail.py::test_rail`, or a list of them; with a sequence, only its steps that run these tests. |
 | <a id="launchrequest-test_phase"></a>`test_phase` | str or None |  | Phase of the run, such as `production`. |
 | <a id="test_profile"></a>`test_profile` | str or None |  | Profile that the run uses: its file name in `profiles/` without `.yaml`. |
-| <a id="use_auto_answers"></a>`use_auto_answers` | bool | `false` | `true` gives the auto answers, so nothing is asked; an AI agent may use it only with mocks. |
+| <a id="use_auto_answers"></a>`use_auto_answers` | bool | `false` | `true` gives the auto answers, so nothing is asked. |
 | <a id="launchrequest-uut_lot_number"></a>`uut_lot_number` | str or None |  | Lot number of the unit. |
 | <a id="launchrequest-uut_part_number"></a>`uut_part_number` | str or None |  | Part number of the unit. |
 | <a id="uut_revision"></a>`uut_revision` | str or None |  | Revision of the unit. |
@@ -865,7 +867,7 @@ See [Launch requests](../runs/launch-requests.md).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="answered_by"></a>`answered_by` | `operator` or `agent` or `agent_relayed` | `operator` | Who chose the answer: `operator`, a person; `agent_relayed`, an AI agent that passes on an answer the user named or said yes to; or `agent`, an AI agent that chose it or worked it out, which is accepted only with mocks. |
+| <a id="answered_by"></a>`answered_by` | `operator` or `agent` or `agent_relayed` | `operator` | Who chose the answer: `operator`, a person; `agent_relayed`, an AI agent that passes on an answer the user named or said yes to; or `agent`, an AI agent that chose it or worked it out, which a phase with `require_operator_answers` does not accept (every phase but `development`, unless turned off or on). |
 | <a id="choice"></a>`choice` | int or None |  | Position of the chosen answer in `choices`, counted from 0. |
 | <a id="confirmed"></a>`confirmed` | bool | `false` | `true` to continue, for a confirm prompt. |
 | <a id="stopped"></a>`stopped` | bool | `false` | `true` stops the run. |
@@ -896,7 +898,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="422"></a>`422` | the request is understood and its content cannot be used, or a definition file did not load |
 | <a id="500"></a>`500` | an unexpected failure |
 | <a id="502"></a>`502` | a saved value that could not be read |
-| <a id="503"></a>`503` | a launch that could not be started |
+| <a id="503"></a>`503` | a launch that could not be started, or an index that is still being built |
 
 ### `DefinitionProblemResponse`
 
@@ -942,4 +944,15 @@ See [Launch requests](../runs/launch-requests.md).
 |---|---|---|---|
 | <a id="parametererrordetail-detail"></a>`detail` | str | required | What is wrong with it. |
 | <a id="parameter"></a>`parameter` | str | required | Name of the query parameter that is wrong. |
+
+### `IndexNotReadyResponse`
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| <a id="indexnotreadyresponse-detail"></a>`detail` | str | required | What is wrong in this case. |
+| <a id="files_read"></a>`files_read` | int | required | Files that the index has read. |
+| <a id="files_total"></a>`files_total` | int or None |  | Files that it has to read; left out while they are listed. |
+| <a id="indexnotreadyresponse-status"></a>`status` | int | `503` | HTTP status of the answer. |
+| <a id="indexnotreadyresponse-title"></a>`title` | str | `The index is being built` | Summary of the kind of problem. |
+| <a id="indexnotreadyresponse-type"></a>`type` | str | `index-not-ready` | Kind of problem, as a short name. |
 <!-- GENERATED:http-api:end -->

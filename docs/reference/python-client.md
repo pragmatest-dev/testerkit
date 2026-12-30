@@ -54,11 +54,10 @@ Starts a [run](../runs/runs.md) and returns a run builder. Nothing is saved unti
 | `operator` | who ran it |
 | `test_phase` | the [phase](../profiles/phases.md); `development` if left out |
 
-A phase the project doesn't declare is saved as given, with a warning:
+A phase that `testerkit.yaml` doesn't list is saved as given, with a warning:
 
 ```text
-UserWarning: test_phase: unknown phase 'production'
-  Fix: declared: development. To add it, name it under `phases:` in testerkit.yaml
+UserWarning: phase 'production' is not in testerkit.yaml: default policies apply
 ```
 
 ### `client.list_runs`

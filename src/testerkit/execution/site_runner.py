@@ -994,13 +994,13 @@ def _recover_served_switch_orphans(
 def _gate_shared_calibration(
     config, records: dict[str, InstrumentRecord], drivers: dict[str, Any]
 ) -> None:
-    """Before any worker starts, a phase that requires ``instruments_in_calibration`` stops
+    """Before any worker starts, a phase that requires ``require_calibration`` stops
     the run when a shared (served) instrument is not in calibration. The workers judge the
     roles they connect themselves; these they only reach through the server. The rules are
     the launch's (the orchestrator opens no run of its own)."""
     from testerkit.pytest_plugin.helpers import phase_rules
 
-    requirement = phase_rules(config).requirement("instruments_in_calibration")
+    requirement = phase_rules(config).requirement("require_calibration")
     if requirement is None:
         return
     try:

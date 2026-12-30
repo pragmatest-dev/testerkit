@@ -101,6 +101,16 @@ def test_two_files_give_two_steps_and_two_histories(pytester: pytest.Pytester) -
 
     _the_input_set_reads_take_a_row_of_one_test(part, a.step_target, b.step_target)
 
+    with MeasurementsQuery() as query:
+        rows = query.ppk("v_out", part=part, min_samples=1)
+    assert {(r.step_target, r.mean) for r in rows} == {(a.step_target, 9.0), (b.step_target, 3.3)}
+    ppk = CliRunner().invoke(
+        main, ["metrics", "ppk", "--uut-part-number", part, "--min-samples", "1"]
+    )
+    assert ppk.exit_code == 0, ppk.output
+    for file in ("tests/test_a.py", "tests/test_b.py"):
+        assert f"test_voltage ({file})" in ppk.output
+
     shown = CliRunner().invoke(main, ["show", run_id])
     assert shown.exit_code == 0, shown.output
     for file in ("tests/test_a.py", "tests/test_b.py"):

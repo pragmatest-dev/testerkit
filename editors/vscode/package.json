@@ -2,7 +2,7 @@
   "name": "testerkit",
   "displayName": "TesterKit",
   "description": "Hardware test runs, units and project files beside your code.",
-  "version": "0.0.4",
+  "version": "0.0.7",
   "publisher": "pragmatest",
   "icon": "media/icon.png",
   "private": true,
@@ -66,13 +66,20 @@
           "id": "testerkit.next",
           "name": "Run",
           "when": "testerkit.project",
-          "initialSize": 2
+          "initialSize": 3
         },
         {
           "id": "testerkit.attention",
           "name": "Needs Attention",
-          "when": "testerkit.project",
+          "when": "testerkit.project && testerkit.needsAttention",
           "initialSize": 2
+        },
+        {
+          "id": "testerkit.calm",
+          "name": "Needs Attention",
+          "when": "testerkit.project && !testerkit.needsAttention",
+          "visibility": "collapsed",
+          "initialSize": 1
         },
         {
           "id": "testerkit.project",
@@ -124,7 +131,7 @@
         "when": "testerkit.setup == old"
       },
       {
-        "view": "testerkit.attention",
+        "view": "testerkit.calm",
         "contents": "Every file loads, and no unit's latest run failed.",
         "when": "testerkit.ready"
       },
@@ -216,6 +223,11 @@
         "category": "TesterKit"
       },
       {
+        "command": "testerkit.openResults",
+        "title": "All Runs",
+        "category": "TesterKit"
+      },
+      {
         "command": "testerkit.openRun",
         "title": "Open Run",
         "category": "TesterKit",
@@ -278,22 +290,22 @@
         },
         {
           "command": "testerkit.install",
-          "when": "view == testerkit.project",
+          "when": "view =~ /^testerkit\\.(next|project)$/",
           "group": "1_setup@1"
         },
         {
           "command": "testerkit.choosePython",
-          "when": "view == testerkit.project",
+          "when": "view =~ /^testerkit\\.(next|project)$/",
           "group": "1_setup@2"
         },
         {
           "command": "testerkit.setupAssistant",
-          "when": "view == testerkit.project",
+          "when": "view =~ /^testerkit\\.(next|project)$/",
           "group": "1_setup@3"
         },
         {
           "command": "testerkit.showLog",
-          "when": "view == testerkit.project",
+          "when": "view =~ /^testerkit\\.(next|project)$/",
           "group": "2_log@1"
         }
       ],
@@ -395,6 +407,10 @@
         },
         {
           "command": "testerkit.chooseUut",
+          "when": "testerkit.project"
+        },
+        {
+          "command": "testerkit.openResults",
           "when": "testerkit.project"
         },
         {

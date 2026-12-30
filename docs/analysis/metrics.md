@@ -57,7 +57,8 @@ A reading is one saved [measurement](../tests/measurements.md), for example from
 |---|---|
 | Yield, retest rate | every [attempt](yield.md#definition), with or without readings |
 | Time loss | runs that have ended, with or without readings |
-| DPMO, Ppk, Pareto by measurement | readings, also from runs that haven't ended |
+| DPMO, Pareto by measurement | readings, also from runs that haven't ended |
+| Ppk | readings of runs that have ended; one of each unit unless you choose [otherwise](process-capability.md#counted-runs) |
 | Pareto by part and by step | runs that have ended, with or without readings; by part, those with a part number |
 
 **A running or stopped run is not a yield [attempt](yield.md#definition).** Neither is a run in which nothing was checked, whose outcome is `done`.
@@ -72,7 +73,7 @@ So if PB-100 has production runs and PB-200 only development runs, PB-200 is mis
 
 ## Unit of counting
 
-First-pass yield, final yield and the retest rate count units. Total yield and the yield trend count runs, DPMO and Ppk readings.
+First-pass yield, final yield and the retest rate count units. Total yield and the yield trend count runs, DPMO readings. Ppk counts one reading of each unit unless you choose otherwise.
 
 A unit is a part number and a serial number together. A run without a serial number is a unit of its own, so its retest looks like another unit. First-pass yield is then too high and the retest rate too low.
 

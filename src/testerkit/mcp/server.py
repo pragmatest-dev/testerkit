@@ -92,6 +92,7 @@ from testerkit.api.params import (
     PromptRun,
     PromptSession,
     Protocols,
+    ReadingsOfUnit,
     SequenceFilter,
     StationFilter,
     TopN,
@@ -99,6 +100,7 @@ from testerkit.api.params import (
 )
 from testerkit.config_errors import ConfigError
 from testerkit.data._json_numbers import spell_non_finite
+from testerkit.data.index_wait import SERVER, IndexNotReadyError, using
 from testerkit.data.models import Outcome
 from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.mcp.reads import READ_TOOLS
@@ -112,7 +114,12 @@ from testerkit.mcp.tools import (
     schema_tool,
     testerkit_tool,
 )
-from testerkit.models.config_problem import RequestNotValidResponse, is_problem, problem
+from testerkit.models.config_problem import (
+    IndexNotReadyResponse,
+    RequestNotValidResponse,
+    is_problem,
+    problem,
+)
 from testerkit.models.project import ProfileConfig
 from testerkit.schema_export import SCHEMA_MAP
 
@@ -176,14 +183,20 @@ def _arguments_problem(tool: str, error: ValidationError) -> dict[str, Any]:
 
 
 class _DefinitionProblems(Middleware):
-    """A definition file a tool needs that does not load (a ``testerkit.yaml`` that names the
+    """Also: a tool waits a short time for an index that is being built, and then says so.
+
+    A definition file a tool needs that does not load (a ``testerkit.yaml`` that names the
     data folder, say), or an argument it cannot take, is the HTTP routes' 422 problem object,
     whichever tool it is."""
 
     async def on_call_tool(self, context: MiddlewareContext, call_next: Any) -> Any:
         try:
-            return await call_next(context)
+            with using(SERVER):
+                return await call_next(context)
         except Exception as error:
+            if isinstance(error.__cause__, IndexNotReadyError):
+                unready = IndexNotReadyResponse.from_error(error.__cause__)
+                return _ToolError(structured_content=unready.body())
             # FastMCP wraps what a tool raised; the definition error is its cause.
             if isinstance(error.__cause__, ConfigError):
                 return _ToolError(structured_content=definition_problem(error.__cause__))
@@ -342,7 +355,7 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
 - `testerkit_prompts(action="list"|"get"|"answer")` — The operator prompts a running run
   waits on: relay each to the user and answer with their answer. Every `answer` says
   `answered_by`: `"agent_relayed"` for an answer the user named or said yes to, `"agent"` for
-  one you chose yourself (accepted only with mock instruments)
+  one you chose yourself (refused where the phase has `require_operator_answers`)
 - A `testerkit_run` that sends `inputs`, a serial number or a part number also sends
   `relayed`: the names of those the user named or said yes to (`[]` if none)
 - `testerkit_project(action="lookup_enum", id="FRES")` — Resolve datasheet abbreviation
@@ -852,7 +865,8 @@ def create_mcp_server() -> FastMCP:
                 description=(
                     "Required for `answer`: `agent_relayed` when you pass on an answer that the "
                     "user named or said yes to, `agent` when you chose it or worked it out "
-                    "yourself. There is no default. `agent` is accepted only with mocks."
+                    "yourself. There is no default. A phase with `require_operator_answers` "
+                    "refuses `agent`."
                 ),
                 json_schema_extra={"enum": ["agent", "agent_relayed"]},
             ),
@@ -881,9 +895,9 @@ def create_mcp_server() -> FastMCP:
 
         Who answers: every `answer` says it in `answered_by`. Ask the user, answer with what
         they said and send `answered_by="agent_relayed"`. Send `answered_by="agent"` when you
-        chose the answer yourself or worked it out; the run takes it only with mock
-        instruments (`agent_answers_allowed`), otherwise the offer is left unmatched and the
-        prompt stays open for the user.
+        chose the answer yourself or worked it out; the run takes it unless its phase has
+        `require_operator_answers` (`agent_answers_allowed` says which), otherwise the offer is
+        left unmatched and the prompt stays open for the user.
         """
         answer = PromptAnswerRequest(
             confirmed=confirmed,
@@ -978,6 +992,7 @@ def create_mcp_server() -> FastMCP:
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
         sequence_id: SequenceFilter = None,
+        readings: ReadingsOfUnit = "first",
     ) -> dict[str, Any] | ToolResult:
         """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
@@ -985,7 +1000,7 @@ def create_mcp_server() -> FastMCP:
         - yield: FPY, final yield, total yield, runs per unit, run counts, duration stats,
           one row per part, station, phase, sequence and period
         - pareto: Top failure modes by count
-        - ppk: Process performance (Ppk/Pp) per measurement
+        - ppk: Process performance (Ppk/Pp) per step, set of conditions and measurement
         - trend: Yield trend over time
         - retest: Retested units and retest rate per part, station, phase and period; a unit is
           in the row of its first run, and a further run of the same sequence is a retest
@@ -1006,6 +1021,7 @@ def create_mcp_server() -> FastMCP:
                 uut_lot_number=uut_lot_number,
                 profile_id=profile_id,
                 sequence_id=sequence_id,
+                readings=readings,
             )
         )
 

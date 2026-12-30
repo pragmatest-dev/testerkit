@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -50,6 +51,7 @@ from testerkit.data.channels.models import (
     wiring_tag,
 )
 from testerkit.data.channels.window import decode_value_column, dedup_on_sample_offset, m4_table
+from testerkit.data.index_wait import IndexBuild
 
 # Importing it also registers the reading of 0.7 segments.
 from testerkit.data.old_names import record_columns
@@ -272,6 +274,7 @@ class ChannelIndex:
         self._pending_threshold = 100
         self._scan_stop = threading.Event()
         self._scan_thread: threading.Thread | None = None
+        self.build = IndexBuild(built=False)
 
     # ---- descriptor cache ----
 
@@ -335,6 +338,8 @@ class ChannelIndex:
             "CREATE TABLE live.channel_live AS SELECT * FROM channel_index LIMIT 0"
         )
         self._load_listing()
+        watermark = _index_epoch.get_scan_watermark(self._index_db)
+        self.build.opened(with_index=watermark is not None)
         if scan:
             self._scan_disk()
 
@@ -449,8 +454,19 @@ class ChannelIndex:
         try:
             reader = ipc.open_stream(pa.OSFile(path_str, "rb"))
             table = reader.read_all()
-        except (pa.ArrowInvalid, OSError):
+        except (pa.ArrowInvalid, OSError) as exc:
+            warn(f"Channel segment not read, cut off or damaged: {path_str}: {exc}", stacklevel=2)
             return False
+        try:
+            return self._index_segment(arrow_file, table, m)
+        except _index_epoch.NOT_THE_FILE:
+            raise  # the disk or the index, not this segment: the scan tries again
+        except Exception as exc:  # noqa: BLE001 - one bad segment must not stop the scan
+            warn(f"Channel segment skipped, {path_str}: {exc}", stacklevel=2)
+            return False
+
+    def _index_segment(self, arrow_file: Path, table: pa.Table, m: re.Match[str]) -> bool:
+        path_str = str(arrow_file)
         try:
             adapter = dispatch(
                 SchemaStore.CHANNELS, stamp_from_arrow_metadata(table.schema.metadata)
@@ -526,8 +542,11 @@ class ChannelIndex:
         with self._index_lock:
             watermark = _index_epoch.get_scan_watermark(self._index_db)
         folders, _full = _index_epoch.folders_to_scan(self._channels_dir, watermark)
+        self.build.listed(
+            total=sum(1 for f in folders for _ in self.build.finding(f.glob("*.arrow")))
+        )
         for folder in folders:
-            files = sorted(folder.glob("*.arrow"))
+            files = sorted(self.build.looking(folder.glob("*.arrow")))
             with self._index_lock:
                 seen = _index_epoch.known_paths(
                     self._index_db, "_ingested", [str(f) for f in files]
@@ -535,9 +554,11 @@ class ChannelIndex:
             for arrow_file in files:
                 if str(arrow_file) not in seen:
                     self._ingest_segment(arrow_file)
+                self.build.advance(1)
         self.trim_live()
         with self._index_lock:
             _index_epoch.bump_after_scan(self._index_db, folders)
+        self.build.done()
 
     def start_background_scan(self, interval: float = 5.0) -> None:
         """Run the catch-up scan on a timer, OFF the query path. Backstop for a notify
@@ -552,9 +573,11 @@ class ChannelIndex:
             first = True
             while first or not self._scan_stop.wait(interval):
                 first = False
+                self.build.started()
                 try:
                     self._scan_disk()
-                except (duckdb.Error, OSError) as exc:
+                except Exception as exc:  # noqa: BLE001 - a thread that ends leaves queries waiting
+                    self.build.failed(str(exc))
                     warn(f"Channel background scan failed: {exc}", stacklevel=2)
 
         self._scan_thread = threading.Thread(target=_loop, daemon=True, name="channels-scan")

@@ -28,6 +28,7 @@ from testerkit.data._sql_helpers import io_map_select
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.backends._row_helpers import _decode_io_maps
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import RunSummary
 from testerkit.data.old_names import upgrade_run_table
 from testerkit.data.run_ids import in_run
@@ -236,6 +237,8 @@ class RunStore:
                 WHERE m.{this_run}
                 ORDER BY m.step_index, m.measured_at, m.measurement_name
             """)
+        except IndexNotReadyError:
+            raise  # no rows would read as a run without measurements
         except Exception as exc:
             logger.debug("Failed to query measurements for %s: %s", run_id, exc)
             return []

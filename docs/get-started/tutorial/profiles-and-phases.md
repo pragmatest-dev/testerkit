@@ -88,11 +88,11 @@ The run doesn't start:
 
 ```text
 ERROR: phase 'production': the run does not start:
-  - mock instruments are on (mock_instruments in testerkit.yaml). Fix: turn them off for this run
-  - requirement 'files_committed' (built in): the test files are not committed: not in a git repository with a commit. Fix: commit them, or set `files_committed: false` under phases.production in testerkit.yaml
+  - policy 'require_real_hardware' (built in): mock instruments are on (mock_instruments in testerkit.yaml). Fix: turn them off for this run, or set `require_real_hardware: false` under phases.production in testerkit.yaml
+  - policy 'require_committed_files' (built in): the test files are not committed: not in a git repository with a commit. Fix: commit them, or set `require_committed_files: false` under phases.production in testerkit.yaml
 ```
 
-"Requirement" means a policy. A production result from a mock meter would say nothing about the board, so mocks run only in `development`. You fix both points in the next lesson.
+A production result from a mock meter would say nothing about the board, so production refuses mocks. You fix both points in the next lesson.
 
 ## Rehearsal
 

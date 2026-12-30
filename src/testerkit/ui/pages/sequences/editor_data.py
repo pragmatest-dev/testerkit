@@ -41,7 +41,7 @@ from testerkit.execution.test_source import (
 )
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig
-from testerkit.models.sequence import SequenceStep
+from testerkit.models.sequence import TestStepConfig
 from testerkit.models.test_config import is_param_ref
 from testerkit.ui.editor.project import folder_contents
 from testerkit.ui.editor.sweeps import value_text
@@ -746,7 +746,7 @@ class Sequence:
                 roles=set(as_list(called.get("roles"))) or None,
             )
         try:
-            loaded = SequenceStep.model_validate({"name": "step", "test": offer.ref})
+            loaded = TestStepConfig.model_validate({"name": "step", "test": offer.ref})
             func, code = self._load(loaded)
         except (ConfigError, LookupError, ValueError):
             func, code = None, CodeLayers(partial=True)

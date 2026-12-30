@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -34,18 +33,6 @@ if TYPE_CHECKING:
     from testerkit.data.event_log import EventSubscriber
 
 
-def _wait_for_index(q: RunsQuery) -> None:
-    """Wait until a new or rebuilt index has read every run file, saying so.
-
-    It lists runs only as it reads their files, so an unfinished one would read as missing runs.
-    """
-    if q.index_built():
-        return
-    click.echo("Reading the run files into a new index...", err=True)
-    while not q.index_built():
-        time.sleep(0.25)
-
-
 def _run_named(q: RunsQuery, run_id: str) -> RunRow | None:
     """The run *run_id* names. Several runs that start with it end the command with that message."""
     try:
@@ -55,12 +42,10 @@ def _run_named(q: RunsQuery, run_id: str) -> RunRow | None:
 
 
 def _whole_run_id(run_id: str, data_dir: str) -> str:
-    """The whole id of the run *run_id* names, once the index has read every run file; *run_id*
-    itself when there is no such run."""
+    """The whole id of the run *run_id* names; *run_id* itself when there is no such run."""
     from testerkit.analysis.runs_query import RunsQuery
 
     with RunsQuery(_data_dir=data_dir) as q:
-        _wait_for_index(q)
         run = _run_named(q, run_id)
     return run.run_id if run is not None and run.run_id else run_id
 
@@ -203,7 +188,6 @@ def runs(
 
     try:
         with RunsQuery(_data_dir=data_dir) as q:
-            _wait_for_index(q)
             test_runs = q.list_recent(
                 limit=limit,
                 since=since_utc,

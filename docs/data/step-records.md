@@ -12,7 +12,7 @@ These fields of the record identify a step. The values belong to `rail_holds_acr
 |---|---|---|
 | `step_name` | `rail_holds_across_input` | the `name` of the step in its sequence |
 | `step_path` | `rail_checks/rail_holds_across_input` | the names of the calls around the step, then its own name |
-| `step_type` | `test` | `test`, `action` (code that is not meant to judge, such as switching on a supply), `prompt` (a message to the operator, who confirms or answers it) or `sequence` (a call, or a test class) |
+| `step_type` | `test` | `test`, `action` (code that is not meant to judge, such as switching on a supply), `prompt` (a message to the operator, who confirms or answers it) or `sequence` (a call, or a test class: `step_target` tells the two apart, and holds the name of the called sequence or of the class) |
 | `step_target` | `tests/test_rail.py::test_rail_holds_across_input` | what the step runs: the file and function, the name of the called sequence, or the text of the prompt |
 | `step_section` | `main` | the list of its sequence the step is in: `setup`, `main` (the `steps` list) or `cleanup` |
 

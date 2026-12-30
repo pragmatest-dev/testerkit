@@ -84,6 +84,7 @@ from testerkit.api.params import (
     PartFilter,
     PhaseFilter,
     ProfileFilter,
+    ReadingsOfUnit,
     RunId,
     SequenceFilter,
     ServedProject,
@@ -159,6 +160,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
 from testerkit.data.data_dir import project_data_dir, resolve_data_dir
+from testerkit.data.index_wait import SERVER, IndexNotReadyError, using
 from testerkit.data.models import Outcome, Waveform
 from testerkit.data.read_models import (
     InputSetCell,
@@ -184,6 +186,7 @@ from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.matching.service import MatchAllResponse, MatchSingleResponse
 from testerkit.models.config_problem import (
     DefinitionProblemResponse,
+    IndexNotReadyResponse,
     RequestNotValidResponse,
     is_problem,
     problem,
@@ -331,7 +334,17 @@ class _DefinitionAwareRoute(APIRoute):
 
         async def guarded(request: Request) -> Response:
             try:
-                return await handler(request)
+                # Copied into the thread that a route runs on.
+                with using(SERVER):
+                    return await handler(request)
+            except IndexNotReadyError as exc:
+                body = IndexNotReadyResponse.from_error(exc)
+                return JSONResponse(
+                    body.body(),
+                    status_code=body.status,
+                    media_type="application/problem+json",
+                    headers={"Retry-After": str(int(SERVER.limit_seconds or 0))},
+                )
             except ConfigError as exc:
                 body = DefinitionProblemResponse.from_error(exc)
                 return JSONResponse(
@@ -772,6 +785,8 @@ def create_api_router() -> APIRouter:
                     result = load_ref(uri, parquet_path=parquet_path, channel_store=client)
             else:
                 result = load_ref(uri, parquet_path=parquet_path, channel_store=None)
+        except IndexNotReadyError:
+            raise  # answered as 503 with Retry-After, not as a ref that can't be loaded
         except Exception as exc:  # noqa: BLE001 — surface load failures uniformly
             raise HTTPException(status_code=502, detail=f"Failed to load ref: {exc}") from exc
 
@@ -1411,6 +1426,7 @@ def create_api_router() -> APIRouter:
         since: MetricsSince = None,
         until: MetricsUntil = None,
         min_samples: MinSamples = 10,
+        readings: ReadingsOfUnit = "first",
     ):
         """Process performance (DuckDB SQL)."""
         with _measurements_query() as q:
@@ -1427,6 +1443,7 @@ def create_api_router() -> APIRouter:
                         since=since,
                         until=until,
                         min_samples=min_samples,
+                        readings=readings,
                     )
                 ]
             }
@@ -1889,7 +1906,9 @@ def create_app():
     import testerkit.ui.app  # noqa: F401
 
     # Add the API routes, once: NiceGUI has one app for the whole process.
-    if not any(getattr(route, "path", None) == "/api/runs" for route in app.routes):
+    # Not read from the routes: newer FastAPI lists an included router as one entry.
+    if not getattr(app.state, "testerkit_api", False):
+        app.state.testerkit_api = True
         app.include_router(create_api_router())
         register_problem_handlers(app)
 

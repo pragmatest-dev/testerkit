@@ -40,10 +40,9 @@ from testerkit.execution.inline import (
 )
 from testerkit.execution.phase_policy import (
     PhaseRules,
-    RequirementInForce,
-    check_phase_name,
+    PolicyInForce,
+    policies_for,
     rehearsal_line,
-    requirements_for,
 )
 from testerkit.execution.profile_steps import check_needs_no_sequence
 from testerkit.execution.profiles import (
@@ -1119,7 +1118,7 @@ def _fitting_fixtures(config) -> tuple[list[Path], list[tuple[str, str]]]:
 
 
 def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
-    """Several fixtures fit: ``development`` and headless runs stop; an operator is asked."""
+    """Several fixtures fit: an operator is asked, and a run that nobody can answer stops."""
     names = ", ".join(path.stem for path in fitting)
     error = ConfigError(
         field="fixture",
@@ -1128,8 +1127,6 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
     )
     if config.getoption("--collect-only", default=False):
         return None
-    if phase_rules(config).phase == DEVELOPMENT:
-        raise error
     try:
         answer = ask(
             PromptConfig(
@@ -1287,7 +1284,7 @@ def requested_test_phase(config: pytest.Config) -> str | None:
                 f"which sets test_phase {chosen!r}"
             ),
             fix=f"{stop} (the profile picks the phase), give --test-phase development "
-            "to run it without the phase's rules, or pick another profile",
+            "to run it without the phase's policies, or pick another profile",
         )
     return chosen
 
@@ -1303,7 +1300,6 @@ def _decide_phase_rules(config: pytest.Config) -> PhaseRules:
     phase = requested or DEVELOPMENT
     project = config.stash.get(PROJECT_KEY, None) or load_project_defaults()
     file = config.stash.get(PROJECT_FILE_KEY, None)
-    check_phase_name(phase, project)
     run_rehearsal = bool(config.getoption("--rehearse", default=False))
     if run_rehearsal:
         if typed_option(config, "--rehearse") is None:
@@ -1315,7 +1311,7 @@ def _decide_phase_rules(config: pytest.Config) -> PhaseRules:
         if typed_option(config, "--test-phase") == DEVELOPMENT:
             raise ConfigError(
                 field="--rehearse",
-                problem="--rehearse enforces a phase's rules and --test-phase development "
+                problem="--rehearse enforces a phase's policies and --test-phase development "
                 "drops them",
                 fix="give one of them",
             )
@@ -1329,7 +1325,7 @@ def _decide_phase_rules(config: pytest.Config) -> PhaseRules:
         requested=requested,
         phase=phase,
         run_rehearsal=run_rehearsal,
-        requirements=requirements_for(phase, project, file),
+        requirements=policies_for(phase, project, file),
     )
 
 
@@ -1440,15 +1436,10 @@ def stream_site_index(config: pytest.Config | None = None) -> int | None:
 
 
 def identity_prompts_allowed(config: pytest.Config) -> bool:
-    """Whether a missing identity value may be asked for: not a collect-only run, not a
-    site worker (its orchestrator already asked), and not ``development``, which never
-    prompts for the serial, part number or revision. A required input its phase names is
-    asked in every phase, ``development`` included; this gate does not cover it."""
-    return (
-        not config.getoption("--collect-only", default=False)
-        and not is_worker_mode()
-        and phase_rules(config).phase != DEVELOPMENT
-    )
+    """Whether a missing identity value may be asked for: not a collect-only run, and not a
+    site worker (its orchestrator already asked). A serial is asked only where a policy
+    requires it; a part number or revision whenever there are several to choose from."""
+    return not config.getoption("--collect-only", default=False) and not is_worker_mode()
 
 
 def ask_identity(
@@ -1456,7 +1447,7 @@ def ask_identity(
     message: str,
     *,
     given_by: str,
-    requirement: RequirementInForce | None = None,
+    requirement: PolicyInForce | None = None,
     choices: list[str] | None = None,
     field: str | None = None,
 ) -> str | None:
@@ -1486,6 +1477,6 @@ def ask_identity(
         ) from exc
     except PromptStoppedError:
         raise
-    except PromptUnavailableError:
+    except (PromptUnavailableError, ConfigError):  # auto answers have none for this
         return None
     return str(answer).strip() if answer is not None else None

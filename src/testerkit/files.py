@@ -37,6 +37,8 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.files import catalog_manager
 from testerkit.execution._state import (
     get_current_run_scope,
     no_active_resource_error,
@@ -232,4 +234,14 @@ def stream(
         sink.close()
 
 
-__all__ = ["stream", "write"]
+def index_built() -> bool:
+    """Whether the files index has read every stored file, without waiting for it.
+
+    Until then a read of the list of files waits for it.
+    """
+    files_dir = resolve_data_dir() / "files"
+    files_dir.mkdir(parents=True, exist_ok=True)
+    return catalog_manager.index_built(files_dir)
+
+
+__all__ = ["index_built", "stream", "write"]

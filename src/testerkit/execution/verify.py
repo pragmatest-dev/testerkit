@@ -8,7 +8,7 @@ runner-agnostic pieces every runner needs:
 * :class:`LimitFailure` — raised on FAIL, subclasses ``AssertionError``
 * :class:`EmptyReading` — raised when a value to judge is ``None``
 * a ``verify`` with no limit set raises ``ConfigError`` when the stamped phase requires
-  ``verify_limit_configured`` (else it records unjudged and warns once per name)
+  ``require_limits`` (else it records unjudged and warns once per name)
 * :func:`_compute_outcome` — pure function that returns the verify
   outcome for a value against a resolved limit
 * :class:`_LimitsMapping` — read-only ``name → Limit`` view
@@ -186,22 +186,37 @@ def refuse(reason: str) -> NoReturn:
     raise _Refusal(reason, pytrace=False)
 
 
+# Where pytest calls ``pytest.fail`` for a check the test wrote, by module and function. Everything
+# else it fails is a complaint about how the test is written.
+_PYTEST_CHECKS = frozenset(
+    {
+        ("_pytest.raises", "__exit__"),  # raises, RaisesGroup (pytest 8.4 and later)
+        ("_pytest.python_api", "raises"),  # the call form, before 8.4
+        ("_pytest.python_api", "__exit__"),  # the with block, before 8.4
+        ("_pytest.recwarn", "__exit__"),  # warns, deprecated_call
+        ("_pytest.unittest", "addUnexpectedSuccess"),
+    }
+)
+
+
 def _raised_by_a_tool(exc: BaseException) -> bool:
-    """Whether ``pytest.fail`` was called by pytest itself (``pytest.raises`` with nothing
-    raised, ``pytest.warns`` with no warning, a ``unittest`` unexpected success) or by the
-    pytest-timeout plugin, whose timeout is errored (Y320)."""
-    tb, caller = exc.__traceback__, ""
+    """Whether ``pytest.fail`` was called by pytest for something other than a check of the
+    test's, or by the pytest-timeout plugin, whose timeout is errored (Y320)."""
+    tb, module, function = exc.__traceback__, "", ""
     while tb is not None:
-        module = tb.tb_frame.f_globals.get("__name__", "")
-        if module != "_pytest.outcomes":  # where ``pytest.fail`` itself is
-            caller = module
+        name = tb.tb_frame.f_globals.get("__name__", "")
+        if name != "_pytest.outcomes":  # where ``pytest.fail`` itself is
+            module, function = name, tb.tb_frame.f_code.co_name
         tb = tb.tb_next
-    return caller.startswith("_pytest.") or caller == "pytest_timeout"
+    if module == "pytest_timeout":
+        return True
+    return module.startswith("_pytest.") and (module, function) not in _PYTEST_CHECKS
 
 
 def is_failed_check(exc: BaseException) -> bool:
-    """Whether *exc*, raised in a test, says the unit failed: a false ``assert`` or the test's
-    own ``pytest.fail`` (``pytest.xfail``, a subclass of it, is neither)."""
+    """Whether *exc*, raised in a test, says the unit failed: a check the test wrote that does
+    not hold, such as a false ``assert``, the test's own ``pytest.fail`` or an expected error
+    that is missing (``pytest.xfail``, a subclass of ``pytest.fail``'s, is none)."""
     if isinstance(exc, AssertionError):
         return True
     if not isinstance(exc, pytest.fail.Exception):
@@ -258,7 +273,7 @@ _NO_LIMIT_FIX = (
 
 def _require_limit(run_scope: Any, name: str) -> None:
     """Stop a ``verify`` with nothing set when the run's phase requires a limit."""
-    requirement = run_requirement(run_scope, "verify_limit_configured")
+    requirement = run_requirement(run_scope, "require_limits")
     if requirement is None:
         return
     rules = run_scope.phase_rules
@@ -276,7 +291,7 @@ def _require_limit(run_scope: Any, name: str) -> None:
 def _record_unjudged(run_scope: Any, name: str, value: Any, unit: str | None) -> Measurement:
     """Handle a ``verify`` with nothing set: the run's rules decide.
 
-    A phase that requires ``verify_limit_configured`` stops the step (ERRORED, a
+    A phase that requires ``require_limits`` stops the step (ERRORED, a
     configuration mistake); any other phase records the value unjudged (DONE) and warns
     once per measurement name for the run.
     """

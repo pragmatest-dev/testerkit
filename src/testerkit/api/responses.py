@@ -114,6 +114,9 @@ class RunLaunchResponse(BaseModel):
     status: Literal["running"]
     #: The run's live page, when ``testerkit serve`` is running on this machine.
     live_url: str | None = None
+    #: What to check about the launch's settings, such as a phase that
+    #: ``testerkit.yaml`` does not list.
+    warning: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -328,7 +331,7 @@ class ProfileStepView(BaseModel):
     """One step of a profile's sequence as the profile leaves it."""
 
     path: str
-    kind: Literal["test", "action", "call", "prompt"]
+    kind: Literal["test", "action", "sequence", "prompt"]
     target: str
     # The step's applied ``description:``: the profile's override when set, else the file's.
     description: str | None = None

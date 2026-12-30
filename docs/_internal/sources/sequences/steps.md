@@ -14,7 +14,7 @@ Claims:
 - "unique in the whole file": src/testerkit/models/sequence.py, SequenceConfig._check_unique_step_names
 - "exactly one of these keys": src/testerkit/models/sequence.py, _step_kind
 - forms of a target: src/testerkit/pytest_plugin/hooks.py, _step_file, _resolve_step_test
-- settings by step type: src/testerkit/models/sequence.py, _StepFields, SequenceStep, ActionStep, CallStep, PromptStep
+- settings by step type: src/testerkit/models/sequence.py, _StepFields, TestStepConfig, ActionStep, SequenceStepConfig, PromptStep
 - "never with results": Y142; src/testerkit/ui/pages/profiles/detail.py and src/testerkit/cli/sequence.py show it
 - step path with -v: src/testerkit/cli/runs.py, show
 Runs (the project of sequences/sequences):

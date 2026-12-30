@@ -54,8 +54,8 @@ def _files_index_path(files_dir: Path) -> Path:
     return files_dir / _index_epoch.index_file_name(_files_fingerprint())
 
 
-def _mark_build_complete(conn: duckdb.DuckDBPyConnection, fingerprint: str) -> None:
-    """Stamp a hand-seeded stale table as a COMPLETE prior build at
+def _mark_build_complete(conn: duckdb.DuckDBPyConnection, fingerprint: str, folder: Path) -> None:
+    """Stamp a hand-seeded stale table as a COMPLETE prior build of *folder* at
     *fingerprint* so :func:`_index_epoch.open_index` treats the next open as
     a normal reopen (idempotent ``ensure_schema`` ALTER-reconcile) rather
     than an interrupted-build self-heal (discard + rebuild from durable
@@ -63,6 +63,7 @@ def _mark_build_complete(conn: duckdb.DuckDBPyConnection, fingerprint: str) -> N
     _index_epoch.stamp_index_meta(
         conn, testerkit_version="0.0.0-test-stale", schema_version="0.1", fingerprint=fingerprint
     )
+    _index_epoch._stamp_folder(conn, folder)
 
 
 def _count(conn: duckdb.DuckDBPyConnection, sql: str) -> int:
@@ -255,7 +256,7 @@ class TestChannelsPersistentIndex:
                 )
                 """
             )
-            _mark_build_complete(stale_conn, _channel_fingerprint())
+            _mark_build_complete(stale_conn, _channel_fingerprint(), index_path.parent)
         finally:
             stale_conn.close()
 
@@ -318,7 +319,7 @@ class TestChannelsPersistentIndex:
                 )
                 """
             )
-            _mark_build_complete(stale_conn, _channel_fingerprint())
+            _mark_build_complete(stale_conn, _channel_fingerprint(), index_path.parent)
         finally:
             stale_conn.close()
 

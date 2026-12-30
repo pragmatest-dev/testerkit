@@ -23,7 +23,7 @@ from testerkit.execution.profile_steps import check_profile_steps
 from testerkit.execution.sequence import check_requires, load_called
 from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.project import ProfileConfig
-from testerkit.models.sequence import ActionStep, SequenceConfig, SequenceStep
+from testerkit.models.sequence import ActionStep, SequenceConfig, TestStepConfig
 from testerkit.schema_export import SCHEMA_MAP
 from testerkit.store import load_sequence
 
@@ -128,7 +128,7 @@ class TestAction:
         )
         assert all(isinstance(s, ActionStep) for s in seq.all_steps)
         assert isinstance(seq.setup[0], ActionStep) and seq.setup[0].test == T
-        assert not isinstance(seq.setup[0], SequenceStep)
+        assert not isinstance(seq.setup[0], TestStepConfig)
 
     def test_limits_on_an_action_are_refused_as_an_unsupported_key(self) -> None:
         error = _refused(steps=[{"name": "go", "action": T, "limits": {"v": {"low": 1}}}])

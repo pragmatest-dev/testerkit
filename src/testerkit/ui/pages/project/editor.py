@@ -18,7 +18,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.editing import EditorProblem
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.models.names_and_units import get_names_and_units
-from testerkit.models.project import DEVELOPMENT, PhasePolicy, Requirement
+from testerkit.models.project import DEVELOPMENT, PhasePolicy, PolicyName
 from testerkit.ui import editor
 from testerkit.ui.editor.changes import repairable
 from testerkit.ui.editor.dialogs import yaml_html
@@ -399,7 +399,7 @@ class ProjectEditorPage(EditorPage):
                 el("i", "tk-req tk-set")
                 ui.label("set in this file").classes("inline")
 
-    def _tick(self, phase: str, name: Requirement, words: str) -> None:
+    def _tick(self, phase: str, name: PolicyName, words: str) -> None:
         with hit("tk-req", lambda: self.apply(lambda e: e.tick(phase, name))) as box:
             mark = ui.label("")
         box.props["aria-label"] = f"{self.found.hide(phase)}: {words}"

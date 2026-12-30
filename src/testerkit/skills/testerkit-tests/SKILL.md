@@ -108,7 +108,7 @@ cleanup, however often they come. For one test or class, a `yield` fixture is th
 A supply that a setup step or class fixture leaves on must be wired directly: a `route:` opens after each step or test.
 `requires: [step, ...]` skips a step whose prerequisite did not pass (only PASSED or
 DONE counts as passed); `on_fail: stop` (step or top of file) ends the run after that
-step fails (a missed limit or a failed `assert`), `on_error: stop` (the default) ends it when
+step fails (a check that does not hold: a missed limit, a failed `assert`, `pytest.fail()`, or `pytest.raises` with nothing raised; a protection check that must stop needs it), `on_error: stop` (the default) ends it when
 the step errors (any other exception, an empty reading, a timeout), so a crashing step stops a
 sequence unless it says `on_error: continue`; `{output: prompt_step}` in `params:` hands an operator's answer to a test.
 A prompt waits until answered; `timeout_seconds` inside `prompt:` caps the wait only when you set it.

@@ -13,7 +13,7 @@ sequence: power_board
 test_phase: development
 ```
 
-`power_board` is the sequence in `sequences/power_board.yaml`. `test_phase` is the [phase](phases.md) the runs are saved in; any other than `development` has to be [declared](set-up-a-phase.md) first.
+`power_board` is the sequence in `sequences/power_board.yaml`. `test_phase` is the [phase](phases.md) the runs are saved in. To change what it requires, [list it](set-up-a-phase.md) in `testerkit.yaml`.
 
 So far the profile runs the sequence as it is.
 

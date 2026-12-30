@@ -102,7 +102,7 @@ A sequence can list its parts too, with [the same key](../sequences/sequences.md
 
 | Mistake | What happens |
 |---|---|
-| Part number or revision left out, with several to choose from | refused in the `development` [phase](../profiles/phases.md), or stage of testing; other phases ask, or refuse on a build server, where the variable `CI` is set |
+| Part number or revision left out, with several to choose from | asked, or refused on a build server, where the variable `CI` is set |
 | Part number or revision that no file has | refused |
 | Part that isn't in the fixture's or the sequence's `parts` list | refused |
 | Station that isn't in the profile's `stations` list | refused |
@@ -110,7 +110,7 @@ A sequence can list its parts too, with [the same key](../sequences/sequences.md
 | Another product's sequence, without a profile | **not noticed** if it lists no `parts` and its tests need no fixture |
 | Wrong board on the bench | **not noticed,** unless the board reports what it is |
 
-If you leave out `--test-profile`, the project's `default_profile` applies. With no default profile or sequence, the test functions run without the limits in your sequences.
+Without either profile option, `TESTERKIT_TEST_PROFILE` takes precedence over the project's `default_profile`. Use `--no-test-profile` to skip both. With no default profile or sequence, the test functions run without the limits in your sequences.
 
 ## Reported identity
 

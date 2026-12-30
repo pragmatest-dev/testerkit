@@ -61,6 +61,7 @@ from testerkit.data.backends._row_helpers import (
 )
 from testerkit.data.channels.models import site_label_of
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import (
     RunSummary,
     TestRun,
@@ -1044,6 +1045,8 @@ def load_ref(
                 wiring=ticket.wiring,
             )
             return table
+        except IndexNotReadyError:
+            raise
         except Exception:  # noqa: BLE001
             # A dangling or unreachable channel degrades to "unavailable" (return
             # the URI) — never crash the caller/UI. Mirrors load_file's missing-

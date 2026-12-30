@@ -6,6 +6,8 @@ replaced, so no daemon starts.
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -490,6 +492,15 @@ def _spec_row(user: User, label: str) -> ui.input:
     return fields[0]
 
 
+async def _until(true: Callable[[], bool]) -> None:
+    """The page checks its files in a thread; wait for what that changes."""
+    for _ in range(100):
+        if true():
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("the page did not get there")
+
+
 def _fire(user: User, element: ui.element, event: str) -> None:
     assert user.client is not None
     for listener in list(element._event_listeners.values()):
@@ -551,8 +562,12 @@ async def test_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
         _press(user, "+ Add a spec")
         await user.should_see("Added a spec")
         await user.should_see("left", retries=100)  # it has no pin and no value yet
+        assert user.client is not None
+        (left,) = [e for e in user.client.elements.values() if "tk-left" in e.classes]
+        await _until(lambda: left.visible)  # the new spec is checked
         _press(user, "Undo")
         await user.should_not_see("new_spec", retries=50)
+        await _until(lambda: not left.visible)  # and so is the undone file
 
         _save(user)
         await user.should_see("1 file changed", retries=100)

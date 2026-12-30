@@ -17,6 +17,7 @@ from testerkit.data.files.models import FileArtifactMetadata
 from testerkit.ui.shared.components import (
     format_datetime,
     format_file_size,
+    index_being_built,
     info_field,
     lookup_session_label,
     page_header,
@@ -112,6 +113,8 @@ def _render_metadata_card(
             session_label, session_found = lookup_session_label(session_id)
             if session_found:
                 info_field("Session", session_label)
+            elif (building := index_being_built("events")) is not None:
+                info_field("Session", f"events index still being built: {building.counts()}")
             else:
                 info_field(
                     "Session",

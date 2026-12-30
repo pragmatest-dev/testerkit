@@ -26,14 +26,14 @@ TesterKit uses the first entry that applies, from the left. Entries joined by "o
 
 | Kind | Order | If none applies |
 |---|---|---|
-| [Profile](../profiles/profiles.md): settings for running a sequence in one situation | `--test-profile`, `default_profile` | no profile |
+| [Profile](../profiles/profiles.md): settings for running a sequence in one situation | `--test-profile`, `TESTERKIT_TEST_PROFILE`, `default_profile` | no profile |
 | [Station](../stations/stations.md): the file that lists a bench's instruments | `--station-definition` or `--station-serial-number`, the computer's hostname, `default_station`, the only file, not counting a [base](../configuration/base-definitions.md) without bench details | none if there is no file, refused if there are several |
 | [Part](../parts/parts.md): the specification of the product | `--uut-part-number`, the only file | none if there is no file, asked or refused if there are several |
 | [Sequence](../sequences/sequences.md): the tests to run, in order | `--sequence` or the profile (one with step settings but no sequence means a plain pytest run) or a sequence file given as the test path, `default_sequence` | plain pytest run |
 | [Fixture](../fixtures/fixtures.md): the hardware that wires the unit to the instruments | `--fixture-definition`, the profile, `default_fixture`, the only file that fits | none if no test asks for one, asked or refused if several fit, refused if none does |
 | [Phase](../profiles/phases.md): the stage of testing the product is in | `--test-phase development`, the profile or `--test-phase` | `development` |
 
-"Asked or refused" depends on the phase: `development` refuses, other phases ask, except on a build server, where `CI` is set.
+"Asked or refused": you are asked, in every phase. Where nobody can answer, as on a build server with `CI` set, the run is refused.
 
 ## Hardware choices
 
@@ -61,6 +61,7 @@ The profile and the sequence say what is tested and with which limits. Neither i
 The start is also refused when:
 
 - the chosen name has no file
+- you give both `--test-profile` and `--no-test-profile`
 - you or the profile name a sequence and you give `--no-sequence`
 - the station isn't in the profile's `stations:` list, which only checks the choice
 - the named fixture doesn't fit, `default_fixture` included, even if another would

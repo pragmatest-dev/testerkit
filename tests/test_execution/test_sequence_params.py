@@ -19,7 +19,7 @@ from testerkit.execution.sequence import (
     resolve_step_params,
     unused_params,
 )
-from testerkit.models.sequence import SequenceConfig, SequenceStep
+from testerkit.models.sequence import SequenceConfig, TestStepConfig
 from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import (
     DEFAULTS,
@@ -226,7 +226,7 @@ def test_param_references_resolve_in_a_list_element_a_whole_list_and_a_generator
         }
     )
     step = sequence.main[0]
-    assert isinstance(step, SequenceStep)
+    assert isinstance(step, TestStepConfig)
     effective = effective_step(sequence, step)
     assert [s.root for s in effective.entry.sweeps] == [
         {"vin": [3.3, 5.0]},
@@ -360,7 +360,7 @@ steps:
 def test_a_swept_value_is_checked_like_a_param(tmp_path: Path) -> None:
     def func(vin: float = 12.0, table: list[int] = [1]) -> None: ...  # noqa: B006
 
-    step = SequenceStep.model_validate(
+    step = TestStepConfig.model_validate(
         {"name": "rail", "test": "t.py::func", "sweeps": [{"vin": [1]}, {"table": [2]}]}
     )
     sequence = SequenceConfig.model_validate({"id": "seq", "steps": [step]})

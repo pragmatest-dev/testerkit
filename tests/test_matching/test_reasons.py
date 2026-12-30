@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from testerkit.config_errors import ConfigError
-from testerkit.execution.phase_policy import RequirementInForce, enforce_band_coverage
+from testerkit.execution.phase_policy import PolicyInForce, enforce_band_coverage
 from testerkit.matching.service import (
     MatchResult,
     StationCapability,
@@ -63,7 +63,7 @@ _FAST = {"bands": [{"nominal": 5, "when": {"frequency": 5000}}]}
     ],
     ids=["with-a-general-range", "with-bands-only"],
 )
-def test_a_point_outside_the_stated_conditions_stops_bands_covered(signal: dict) -> None:
+def test_a_point_outside_the_stated_conditions_stops_require_band_coverage(signal: dict) -> None:
     result = _match(_part(v=_FAST), _meter(**signal))
 
     assert not result.compatible
@@ -72,7 +72,7 @@ def test_a_point_outside_the_stated_conditions_stops_bands_covered(signal: dict)
         "the instrument states frequency 0 to 1000"
     ]
     with pytest.raises(ConfigError, match="not covered at frequency=5000"):
-        enforce_band_coverage(result, RequirementInForce(name="bands_covered"))
+        enforce_band_coverage(result, PolicyInForce(name="require_band_coverage"))
 
 
 def test_no_reason_when_another_instrument_covers_the_point() -> None:

@@ -13,7 +13,7 @@ import string
 import threading
 from collections.abc import Mapping
 from contextvars import ContextVar
-from typing import Annotated, Any, Literal, Self, get_args, get_origin
+from typing import Annotated, Any, ClassVar, Literal, Self, get_args, get_origin
 
 from pydantic import (
     AliasChoices,
@@ -459,8 +459,10 @@ class _SequenceKey(BaseModel):
     )
 
 
-class SequenceStep(Clearable, _StepFields, _TestKey, _Name):
+class TestStepConfig(Clearable, _StepFields, _TestKey, _Name):
     """One test step of a sequence."""
+
+    __test__: ClassVar[bool] = False  # not a test for pytest to collect
 
     on_fail: Literal["continue", "stop"] | None = Field(
         default=None,
@@ -549,11 +551,11 @@ class ActionStep(Clearable, _StepFields, _ActionKey, _Name):
 
 
 #: A step that runs code: a ``test:`` or an ``action:``. Everything but the verdict is shared.
-CodeStep = SequenceStep | ActionStep
-CODE_STEPS = (SequenceStep, ActionStep)
+CodeStep = TestStepConfig | ActionStep
+CODE_STEPS = (TestStepConfig, ActionStep)
 
 
-class CallStep(Clearable, _SequenceKey, _Name):
+class SequenceStepConfig(Clearable, _SequenceKey, _Name):
     """A step that runs another sequence; it sets only what the callee declares (Y161).
 
     ``params`` and ``sweeps`` are keyed by the callee's params; ``roles`` maps the callee's
@@ -753,9 +755,9 @@ def _step_kind(value: Any) -> str:
     ``prompt:``."""
     if isinstance(value, BaseModel):
         return {
-            "SequenceStep": "test",
+            "TestStepConfig": "test",
             "ActionStep": "action",
-            "CallStep": "sequence",
+            "SequenceStepConfig": "sequence",
             "PromptStep": "prompt",
         }[type(value).__name__]
     present = [
@@ -781,18 +783,18 @@ def _step_kind(value: Any) -> str:
 
 
 Step = Annotated[
-    Annotated[SequenceStep, Tag("test")]
+    Annotated[TestStepConfig, Tag("test")]
     | Annotated[ActionStep, Tag("action")]
-    | Annotated[CallStep, Tag("sequence")]
+    | Annotated[SequenceStepConfig, Tag("sequence")]
     | Annotated[PromptStep, Tag("prompt")],
     Discriminator(_step_kind),
 ]
 
 
 _STEP_CLASSES: dict[str, type[BaseModel]] = {
-    "test": SequenceStep,
+    "test": TestStepConfig,
     "action": ActionStep,
-    "sequence": CallStep,
+    "sequence": SequenceStepConfig,
     "prompt": PromptStep,
 }
 

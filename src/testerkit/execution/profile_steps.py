@@ -49,9 +49,9 @@ from testerkit.models.sequence import (
     CODE_STEPS,
     SECTIONS,
     ActionStep,
-    CallStep,
     PromptStep,
     SequenceConfig,
+    SequenceStepConfig,
     Step,
 )
 from testerkit.models.test_config import MeasurementLimitConfig, TestEntry
@@ -142,7 +142,7 @@ _DISCOVERED_FIELDS = frozenset(
 
 
 def _kind(step: Step) -> tuple[str, frozenset[str]]:
-    if isinstance(step, CallStep):
+    if isinstance(step, SequenceStepConfig):
         return "a call step", _CALL_FIELDS
     if isinstance(step, PromptStep):
         return "a prompt step", _PROMPT_FIELDS
@@ -164,7 +164,7 @@ def _walk(
     for step in sequence.all_steps:
         path = f"{prefix}{step.name}"
         yield path, step, sequence, file
-        if isinstance(step, CallStep):
+        if isinstance(step, SequenceStepConfig):
             callee, callee_file = load_called(step, file)
             yield from _walk(callee, callee_file, f"{path}/", load_called)
 
@@ -209,7 +209,7 @@ def skip_choices(
             effective = inherited if inherited is not None else own
             if effective is not None:
                 choices[path] = effective
-            if isinstance(step, CallStep):
+            if isinstance(step, SequenceStepConfig):
                 callee, callee_file = load_called(step, owner_file)
                 below = effective if effective is not None and effective.skips else None
                 visit(callee, callee_file, f"{path}/", below)
@@ -395,7 +395,7 @@ def check_profile_steps(
                 field=f"steps.{key}.{field}",
             )
         _, owner, owner_file = walked[key]
-        if isinstance(step, CallStep):
+        if isinstance(step, SequenceStepConfig):
             # The call step the entry makes is held to what the file's own call step is.
             made = override_step(step, entry, name, key)
             with Layer(profile, name).blaming(key[: key.rfind("/") + 1]):
@@ -523,7 +523,7 @@ def skip_effects(
                 elif why is not None:
                     knock_on[path] = KnockOn(why, origin_of(asked[-1]))
                     dead[path] = knock_on[path].origin
-            if isinstance(step, CallStep):
+            if isinstance(step, SequenceStepConfig):
                 callee, callee_file = load_called(step, owner_file)
                 leaves[path] = visit(callee, callee_file, f"{path}/", knock_on.get(path))
                 beneath.extend(leaves[path])

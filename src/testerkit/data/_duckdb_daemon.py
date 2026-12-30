@@ -24,7 +24,7 @@ import sys
 import threading
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -59,6 +59,7 @@ from testerkit.data.events import (
     TYPED_PAYLOAD_COLUMNS,
     UNSAVED,
 )
+from testerkit.data.index_wait import INDEX_STATUS_ACTION, IndexBuild, build_until_done
 from testerkit.data.schema_dispatch import (
     _ADAPTERS,
     SchemaVersionRefused,
@@ -1012,6 +1013,7 @@ def _ingest_ipc_files(
     conn: duckdb.DuckDBPyConnection,
     events_dir: Path,
     lock: threading.Lock,
+    build: IndexBuild | None = None,
 ) -> None:
     """Background thread: catch up the events index from the scan watermark.
 
@@ -1031,15 +1033,17 @@ def _ingest_ipc_files(
     File-ingest and the live put-hook write through :func:`_apply_batch`, which leaves
     the same late events out, so a re-derive ends in the state live writing left (#63).
     """
+    build = build or IndexBuild(built=True)  # nobody waits for this scan
     with lock:
         watermark = _index_epoch.get_scan_watermark(conn)
     folders, _full = _index_epoch.folders_to_scan(events_dir, watermark)
     # Replicated segments land in a non-date folder; always include it.
     replicated = events_dir / "_replicated"
     scan = [*folders, replicated] if replicated.is_dir() else folders
+    build.listed(total=sum(1 for folder in scan for _ in build.finding(folder.glob("*.arrow"))))
     for folder in scan:
         entries: dict[str, os.stat_result] = {}
-        for fpath in sorted(folder.glob("*.arrow"), key=event_file_order):
+        for fpath in sorted(build.looking(folder.glob("*.arrow")), key=event_file_order):
             try:
                 entries[str(fpath)] = fpath.stat()
             except OSError:
@@ -1051,9 +1055,11 @@ def _ingest_ipc_files(
             for path_str, stat in entries.items()
             if known.get(path_str) != (stat.st_mtime, stat.st_size)
         ]
-        _ingest_new_files(conn, new, lock)
+        build.advance(len(entries) - len(new))
+        _ingest_new_files(conn, new, lock, build.advance, build.look)
     with lock:
         _index_epoch.bump_after_scan(conn, folders)
+    build.done()
 
 
 @dataclass(frozen=True)
@@ -1075,6 +1081,8 @@ def _ingest_new_files(
     conn: duckdb.DuckDBPyConnection,
     files: list[tuple[Path, os.stat_result]],
     lock: threading.Lock,
+    on_read: Callable[[int], None] | None = None,
+    looked: Callable[[], None] | None = None,
 ) -> None:
     """Ingest ``files`` in order, in groups, with the result of one at a time.
 
@@ -1096,19 +1104,29 @@ def _ingest_new_files(
                 try:
                     with lock:
                         _ingest_one_file(conn, f.path, f.stat)
+                except _index_epoch.NOT_THE_FILE:
+                    raise
                 except Exception as exc:  # noqa: BLE001
                     warn(f"Ingest skipped {f.path}: {exc}", stacklevel=2)
+        if on_read is not None:
+            on_read(len(group))
         group.clear()
         rows = 0
 
     for fpath, stat in files:
+        if looked is not None:
+            looked()
         try:
             with lock:
                 table = _read_event_file(conn, fpath, stat)
-            if table is None:
-                continue
+        except _index_epoch.INDEX_ERRORS:
+            raise  # an OSError here is the event file's: it is left out, below
         except Exception as exc:  # noqa: BLE001
             warn(f"Ingest skipped {fpath}: {exc}", stacklevel=2)
+            table = None
+        if table is None:
+            if on_read is not None:
+                on_read(1)
             continue
         if len(group) >= _GROUP_FILES or rows + table.num_rows > _GROUP_ROWS:
             _flush()
@@ -1231,6 +1249,8 @@ def _ingest_one_file(
     try:
         _, left_out = _apply_batch(conn, table)
         _mark_file(conn, fpath, stat, "ok", row_count=_rows_kept(table, set(left_out)))
+    except _index_epoch.NOT_THE_FILE:
+        raise
     except (duckdb.Error, UnicodeDecodeError, pa.ArrowException, ValueError) as exc:
         # ``UnicodeDecodeError`` happens when an IPC file has a torn /
         # partial string buffer (mid-write crash, FS bit-flip).
@@ -1331,6 +1351,7 @@ def _catch_up(
     cur: duckdb.DuckDBPyConnection,
     events_dir: Path,
     caught_up: threading.Event,
+    build: IndexBuild | None = None,
 ) -> None:
     """:func:`_ingest_ipc_files`, then sending the events of every open run to the live
     subscribers. All of them, not only those read now: a service killed while it read leaves
@@ -1338,7 +1359,7 @@ def _catch_up(
 
     Only the runs still open are sent (a finished one would be saved again), with their
     ``run.materialized`` last. Sets *caught_up* when done."""
-    _ingest_ipc_files(cur, events_dir, threading.Lock())
+    _ingest_ipc_files(cur, events_dir, threading.Lock(), build)
     open_runs = cur.sql(
         "SELECT * FROM events WHERE run_id IN (SELECT run_id FROM unmaterialized_runs) "
         "ORDER BY event_type = 'run.materialized', writer_key, event_offset"
@@ -1369,6 +1390,8 @@ def daemon_run(events_dir: Path) -> None:
     _index_epoch.stamp_epochs_ledger(events_dir, fingerprint, _installed_version())
     _reopen_unsaved_runs(conn, _installed_version())
     index_id = _index_id(conn)
+    build = IndexBuild()
+    build.opened(with_index=_index_epoch.get_scan_watermark(conn) is not None)
 
     # Fully lock-free (``parallel=True``): reads AND writes run on
     # per-thread cursors under DuckDB MVCC, no Python mutex. One batch's
@@ -1435,6 +1458,7 @@ def daemon_run(events_dir: Path) -> None:
             replay_sql="SELECT * FROM events WHERE event_number > {cursor} ORDER BY event_number",
         )
         # ``testerkit data prune`` asks this daemon to drop the pruned sessions' rows.
+        server.register_action(INDEX_STATUS_ACTION, build.action)
         server.register_action(PRUNE_ACTION, lambda body: run_prune_action(_events_cursor(), body))
 
         # The runs daemon's orphan sweep has a dead process's files read before it ends a run.
@@ -1466,9 +1490,10 @@ def daemon_run(events_dir: Path) -> None:
     # thread on its OWN cursor (concurrent with the put-hook cursors;
     # _insert_events retry reconciles append conflicts). The lock is a
     # private, uncontended guard for ingest's own sequential ops.
+    catch_up = functools.partial(_catch_up, server, conn.cursor(), events_dir, caught_up, build)
     threading.Thread(
-        target=_catch_up,
-        args=(server, conn.cursor(), events_dir, caught_up),
+        target=build_until_done,
+        args=(catch_up, build, "events"),
         daemon=True,
         name="duckdb-ingest",
     ).start()

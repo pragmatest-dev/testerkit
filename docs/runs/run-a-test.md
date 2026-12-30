@@ -42,7 +42,7 @@ Without `--test-phase=development`, the run would be in the profile's own [phase
 |---|---|
 | `--test-profile=production` | uses this profile |
 | `--sequence=rail` | uses this sequence; refused if the profile names another one |
-| `--no-test-profile` | ignores the default profile for this run |
+| `--no-test-profile` | ignores `TESTERKIT_TEST_PROFILE` and the project's `default_profile` for this run |
 | `--no-sequence` | ignores the default sequence for this run; refused if the profile names one |
 
 With both `--no-` options, pytest runs the test functions by themselves, without the sequence's values. Here that is the input voltage `vin`:
@@ -87,7 +87,7 @@ To run only some steps, use pytest's own [ways to select tests](https://docs.pyt
 The steps keep their limits. Setup and cleanup steps run too, and so do steps that a selected one [requires](../sequences/dependencies.md).
 
 - **An undeclared dependency isn't noticed.** If an ordinary step switches the supply on for the next one, the next one alone measures an unpowered unit.
-- **Phases other than `development` refuse a start with steps left out,** unless you turn off their [policy](../profiles/policies.md) `all_steps_selected`.
+- **Phases other than `development` refuse a start with steps left out,** unless you turn off their [policy](../profiles/policies.md) `require_all_steps`.
 
 ## Session header
 

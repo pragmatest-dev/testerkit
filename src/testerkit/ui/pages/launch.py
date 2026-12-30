@@ -9,7 +9,7 @@ from nicegui.elements.mixins.validation_element import ValidationElement
 from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import get_runner, served_project_root
 from testerkit.config_errors import ConfigError
-from testerkit.execution.profiles import load_project_defaults
+from testerkit.execution.profiles import launch_rules_phase, load_project_defaults
 from testerkit.models.test_config import PromptConfig
 from testerkit.store import scan_assets, scan_parts, scan_stations
 from testerkit.ui.shared.components import (
@@ -34,7 +34,6 @@ from testerkit.ui.shared.services import (
     launch_mock_default,
     launch_profile_choice,
     launch_required_inputs,
-    launch_rules_phase,
     launch_station_choice,
 )
 
@@ -88,9 +87,7 @@ def launch_page(
         project = load_project_defaults()
         profile_choice = launch_profile_choice()
         default_profile = profile_choice[0] if profile_choice else ""
-        # A run cannot switch ``TESTERKIT_TEST_PROFILE`` off, so then "(none)" is not offered.
-        none_offered = not (profile_choice and profile_choice[1] == "TESTERKIT_TEST_PROFILE")
-        if test_profile is None or not (test_profile or none_offered):
+        if test_profile is None:
             test_profile = default_profile
         mock_url = mock.lower()
         mock_explicit = mock_url in ("1", "true", "0", "false")
@@ -427,7 +424,7 @@ def launch_page(
                 # run would use, or from ?test_profile=<name> (see /profiles/{name}).
                 with ui.column().classes("gap-1"):
                     ui.label("Profile (optional)").classes("text-sm font-medium text-text")
-                    profile_options = {"": "(none)"} if none_offered else {}
+                    profile_options = {"": "(none)"}
                     for p in profiles:
                         profile_options[p.name] = p.name
                     if profile_choice:

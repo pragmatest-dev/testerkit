@@ -13,7 +13,7 @@ default_profile: development
 # on mocks, so a production run does not start until real instruments and git are in play.
 phases:
   production:
-    fixture_serial_recorded: true
-    instruments_in_calibration: true
-    measurements_linked_to_spec: true
+    require_fixture_serial_number: true
+    require_calibration: true
+    require_characteristics: true
   characterization:

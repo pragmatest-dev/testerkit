@@ -12,6 +12,8 @@ from testerkit.cli._time import resolve_since_until, resolve_until, utc_or_varia
 from testerkit.cli.root import main
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data._sql_helpers import NO_SEQUENCE
+from testerkit.data.measurement_text import statistic_text
+from testerkit.data.step_names import with_files
 
 
 def _renamed(old: str, new: str, note: str = ""):
@@ -337,6 +339,13 @@ def metrics_pareto(
 @metrics_group.command("ppk")
 @_base_filters
 @click.option("--min-samples", default=10, help="Minimum sample count")
+@click.option(
+    "--readings",
+    type=click.Choice(["first", "last", "all"]),
+    default="first",
+    show_default=True,
+    help="Which readings count when a unit was measured more than once.",
+)
 def metrics_ppk(
     data_dir,
     phase,
@@ -349,6 +358,7 @@ def metrics_ppk(
     sequence,
     utc_mode,
     min_samples,
+    readings,
     as_json,
 ):
     """Process performance (Ppk/Pp) per measurement."""
@@ -364,6 +374,7 @@ def metrics_ppk(
             since=since,
             until=until_date,
             min_samples=min_samples,
+            readings=readings,
         )
 
         if not rows:
@@ -378,10 +389,12 @@ def metrics_ppk(
 
         click.echo(
             f"{'Measurement':<24} {'Characteristic':<16} {'Pin':<10} {'Unit':<6} "
-            f"{'N':>5} {'Mean':>10} {'Sigma':>10} {'Ppk':>7} {'Pp':>7}"
+            f"{'N':>5} {'Left out':>8} {'Mean':>10} {'Sigma':>10} {'Ppk':>7} {'Pp':>7}  "
+            "Step, conditions"
         )
-        click.echo("-" * 102)
-        for r in rows:
+        click.echo("-" * 129)
+        steps = with_files([(r.step_path or "-", r.step_target) for r in rows])
+        for r, step in zip(rows, steps, strict=True):
             name = str(r.measurement_name)
             if len(name) > 22:
                 name = name[:19] + "..."
@@ -395,9 +408,12 @@ def metrics_ppk(
             pp_val = f"{r.pp:.3f}" if r.pp is not None else "N/A"
             unit = r.measurement_unit or "-"
             click.echo(
-                f"{name:<24} {char:<16} {pin:<10} {unit:<6} {r.n or 0:>5} {r.mean or 0:>10.4f} "
-                f"{r.sigma or 0:>10.4f} {ppk_val:>7} {pp_val:>7}"
+                f"{name:<24} {char:<16} {pin:<10} {unit:<6} {r.n or 0:>5} "
+                f"{r.readings_left_out:>8} {statistic_text(r.mean, 4):>10} "
+                f"{statistic_text(r.sigma, 4):>10} {ppk_val:>7} {pp_val:>7}  "
+                f"{step}, {r.conditions}"
             )
+        click.echo(f"Readings of each unit: {readings}.")
 
 
 @metrics_group.command("trend")

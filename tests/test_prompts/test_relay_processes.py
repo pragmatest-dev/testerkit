@@ -555,7 +555,7 @@ def test_in_ci_a_prompt_in_a_fixture_stops_the_whole_run(
 
 
 @pytest.mark.usefixtures("prompts_may_wait")
-def test_the_development_phase_alone_does_not_allow_an_agent_answer(
+def test_a_phase_that_requires_the_operator_does_not_take_an_agents_answer(
     project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = _launched(monkeypatch)
@@ -565,6 +565,8 @@ def test_the_development_phase_alone_does_not_allow_an_agent_answer(
         + "    answer, _ = number('Read lux')\n"
         + "    assert answer == 9\n"
     )
+    with (project.path / "testerkit.yaml").open("a") as settings:
+        settings.write("  development:\n    require_operator_answers: true\n")
     run = _Run(project, *_args("development", "--no-mock-instruments"))
     try:
         prompt = _open_question(session, "Read lux")

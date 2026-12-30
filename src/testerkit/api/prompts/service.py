@@ -70,9 +70,9 @@ def answer_prompt(
     """Offer an answer to an open prompt.
 
     The asking run decides: it takes the first valid offer. An agent's own answer
-    (``answered_by="agent"``) is refused by the run unless it allows one (mock instruments);
-    the prompt then stays open for a person. List the open prompts again to see whether
-    the offer was taken.
+    (``answered_by="agent"``) is refused by the run when its phase has
+    ``require_operator_answers``; the prompt then stays open for a person. List the open
+    prompts again to see whether the offer was taken.
 
     Raises:
         PromptRefused: no open prompt has that id (404), or the answer does not answer this

@@ -19,7 +19,6 @@ import math
 import random
 import statistics
 import sys
-import time
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -1000,8 +999,6 @@ def load_history(
         run = runs.get(run_id)
         if run is None:
             return None
-        while not runs.index_built():  # a half-read index would hide earlier units
-            time.sleep(0.25)
     full_id = run.run_id or run_id
 
     def nothing(message: str) -> RunHistory:

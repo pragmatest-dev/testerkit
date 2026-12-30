@@ -58,6 +58,8 @@ Do this when no test is running. If you stop the services during a test, the tes
 
 When a screen says "Check the runs service", use `testerkit service stop runs` and reload the page. If a list looks wrong after you copied files by hand, [rebuild the index](manage-data.md#index-rebuild).
 
+A service that builds its index for the first time reads every file before it answers. Commands and Python [wait for it](manage-data.md#index-rebuild).
+
 The first `testerkit runs` after a stop can miss the newest runs, because the service is still reading them. Repeat the command after a few seconds.
 
 ## Related pages

@@ -89,11 +89,11 @@ def test_generated_claude_md_zero_config_observe(observe) -> None:
 
 def test_canonical_step_shapes_validate() -> None:
     """The limit / sweep / mock shapes shown in testerkit-tests / testerkit-mocks /
-    testerkit-datasheets must pass SequenceStep (extra=forbid) — catches a drift back
+    testerkit-datasheets must pass TestStepConfig (extra=forbid) — catches a drift back
     to `ref:`, `vectors:`, or dict-`mocks:`."""
-    from testerkit.models.sequence import SequenceStep
+    from testerkit.models.sequence import TestStepConfig
 
-    SequenceStep.model_validate(
+    TestStepConfig.model_validate(
         {
             "name": "output_voltage",
             "test": "tests/test_part.py::test_output_voltage",
@@ -112,13 +112,13 @@ def test_guardband_step_shape_validates() -> None:
     §4 and testerkit-parts) must pass both the step-level model and the
     per-measurement limit model directly — catches a drift in either the
     field names or their nesting under `limits:`."""
-    from testerkit.models.sequence import SequenceStep
+    from testerkit.models.sequence import TestStepConfig
     from testerkit.models.test_config import MeasurementLimitConfig
 
     shape = {"characteristic": "rail_voltage", "guardband_pct": 5}
 
     MeasurementLimitConfig.model_validate(shape)
-    SequenceStep.model_validate(
+    TestStepConfig.model_validate(
         {"name": "rail", "test": "tests/test_rail.py::test_rail", "limits": {"rail_voltage": shape}}
     )
 

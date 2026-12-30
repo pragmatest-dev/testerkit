@@ -12,6 +12,7 @@ first text in it.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -28,7 +29,8 @@ class _Node(BaseModel):
     key: tuple[str, ...]
     names: frozenset[str]
     """The names of the elements in it that take events."""
-    listeners: list[str]
+    listeners: list[int | str]
+    """Their ids: text in NiceGUI 3, a number counted per browser tab from 4 on."""
     children: list[_Node]
 
 
@@ -56,7 +58,7 @@ def _children(element: ui.element) -> list[ui.element]:
 
 def _node(element: ui.element) -> _Node:
     children = [_node(child) for child in _children(element)]
-    listeners = list(element._event_listeners)
+    listeners: list[int | str] = list(element._event_listeners)
     types = [listener.type for listener in element._event_listeners.values()]
     name = str(element.props.get("aria-label") or element.props.get("data-keep") or "")
     if types and not name:
@@ -117,8 +119,10 @@ def _take_over(was: _Node, element: ui.element) -> None:
     client.outbox.updates.pop(drawn, None)
     client.elements[element.id] = element
     listeners = {}
-    for listener_id, listener in zip(was.listeners, element._event_listeners.values()):
-        listener.id, listener.element_id = listener_id, element.id
+    for listener_id, drawn_listener in zip(was.listeners, element._event_listeners.values()):
+        # A copy: from NiceGUI 4 on, a listener keeps what it once sent to the browser.
+        listener = dataclasses.replace(drawn_listener, element_id=element.id)
+        listener.id = listener_id  # type: ignore[assignment]
         listeners[listener_id] = listener
     element._event_listeners = listeners
     for name, value in list(element.props.items()):
