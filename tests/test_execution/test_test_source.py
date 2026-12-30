@@ -190,8 +190,8 @@ def test_reading_and_importing_say_the_same(tmp_path: Path) -> None:
     for file, said in imported.items():
         assert read[file] == said, file
     # The table holds both kinds, so equal answers are not two empty ones.
-    assert imported["params.yaml"][0] == "OK" and imported["sweeps.yaml"][2]
-    assert imported["unknown_param.yaml"][0] == imported["no_method.yaml"][0] == "FAIL"
+    assert imported["params.yaml"][0] == "passed" and imported["sweeps.yaml"][2]
+    assert imported["unknown_param.yaml"][0] == imported["no_method.yaml"][0] == "failed"
 
 
 def test_a_syntax_error_is_a_problem_of_the_step_that_names_it(tmp_path: Path) -> None:

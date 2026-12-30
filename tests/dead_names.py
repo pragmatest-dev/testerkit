@@ -43,6 +43,9 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
     "renamed variable of the services (now '_SERVICE_')": re.compile(
         r"\bTESTERKIT_DAEMON_[A-Z_]+\b|\bTESTERKIT_RUN_ORPHAN_TIMEOUT(?![A-Z_])"
     ),
+    "renamed result of validate (now 'passed' or 'failed')": re.compile(
+        r"\.yaml (?:OK|FAIL)\b|Literal\[\"OK\", \"FAIL\"\]"
+    ),
     "removed command 'service restart' (now 'service stop')": re.compile(
         r"testerkit service restart\b"
     ),

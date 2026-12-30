@@ -41,16 +41,16 @@ testerkit validate
 ```
 
 ```text
-instruments/bench_dmm.yaml OK
-instruments/bench_psu.yaml OK
-instruments/generic_dmm.yaml OK
-instruments/generic_psu.yaml OK
-parts/buck_3v3.yaml OK
-stations/bench_01.yaml OK
-fixtures/buck_3v3_bench.yaml OK
-sequences/rail.yaml FAIL
+instruments/bench_dmm.yaml passed
+instruments/bench_psu.yaml passed
+instruments/generic_dmm.yaml passed
+instruments/generic_psu.yaml passed
+parts/buck_3v3.yaml passed
+stations/bench_01.yaml passed
+fixtures/buck_3v3_bench.yaml passed
+sequences/rail.yaml failed
 sequences/rail.yaml: steps.within_spec.limits.v_rail: 'min' is not a limit key. Did you mean 'low'?
-testerkit.yaml OK
+testerkit.yaml passed
 
 8 passed, 1 failed
 ```
@@ -89,7 +89,7 @@ A file named `testerkit.yaml` in one of the folders for a kind, such as `station
 A wrong setting in `testerkit.yaml` ends the check there, because the other files depend on it. The output says that they were not checked.
 If a file fails, the command exits with code 1, so a script can stop on it. `--json` prints the result for a program to read.
 
-**A run can still stop on a file that is OK.** The command doesn't find these, for example:
+**A run can still stop on a file that passed.** The command doesn't find these, for example:
 
 - a `default_station` without a station file
 - a name under `characteristics` that the part doesn't have
@@ -101,7 +101,7 @@ If a file fails, the command exits with code 1, so a script can stop on it. `--j
 
 ## Profile checks
 
-For a [profile](../profiles/profiles.md) with a `sequence:`, the command lays the profile over the sequence and checks what a run of the profile would check: the steps the profile names, its sweeps, params, `requires` and `roles`, and the bands of each limit against the vectors the profile gives. It does this with each station that the profile's `stations:` lists, or with each station of the project. Under an OK profile, you see its own numbers of vectors.
+For a [profile](../profiles/profiles.md) with a `sequence:`, the command lays the profile over the sequence and checks what a run of the profile would check: the steps the profile names, its sweeps, params, `requires` and `roles`, and the bands of each limit against the vectors the profile gives. It does this with each station that the profile's `stations:` lists, or with each station of the project. Under a profile that passed, you see its own numbers of vectors.
 
 A mistake that the profile makes is reported for the profile's file, with the key in that file:
 

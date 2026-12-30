@@ -99,12 +99,12 @@ def validate(paths, file_type, as_json):
         click.echo("No YAML files found.")
     else:
         for result in report.files:
-            if result.status == "OK":
-                click.echo(click.style(f"{result.file} OK", fg="green"))
+            if result.status == "passed":
+                click.echo(click.style(f"{result.file} passed", fg="green"))
                 for line in result.previews:
                     click.echo(f"  {line}")
             else:
-                click.echo(click.style(f"{result.file} FAIL", fg="red"))
+                click.echo(click.style(f"{result.file} failed", fg="red"))
                 for err in result.errors:
                     click.echo(err)
         if report.not_checked:
@@ -115,10 +115,13 @@ def validate(paths, file_type, as_json):
 
 
 class FileResult(BaseModel):
-    """One validated file: ``status`` is ``OK`` or ``FAIL``; ``previews`` are the run-time notes."""
+    """One validated file: ``status`` is ``passed`` or ``failed``.
+
+    ``previews`` are the run-time notes.
+    """
 
     file: str
-    status: Literal["OK", "FAIL"]
+    status: Literal["passed", "failed"]
     errors: list[str] = Field(default_factory=list)
     previews: list[str] = Field(default_factory=list)
     # The counts behind the sweep lines of ``previews``, for the editors.
@@ -135,7 +138,7 @@ class FileResult(BaseModel):
 
         return cls(
             file=str(file),
-            status="FAIL",
+            status="failed",
             errors=[line for error in errors for line in error_lines(error)],
             problems=[ConfigProblem.from_error(error, path) for error in errors],
         )
@@ -396,7 +399,7 @@ def _validate_project(
         else:
             results[index] = FileResult(
                 file=str(rel),
-                status="OK",
+                status="passed",
                 previews=previews,
                 vectors=vectors,
                 warnings=warnings,

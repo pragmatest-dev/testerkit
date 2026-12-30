@@ -689,7 +689,7 @@ class ValidatedFile(BaseModel):
     """One validated file."""
 
     file: str
-    status: Literal["OK", "FAIL"]
+    status: Literal["passed", "failed"]
     errors: list[str]
 
 

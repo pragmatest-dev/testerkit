@@ -141,7 +141,7 @@ class TestStandInsCheckedAtLoad:
         )
         monkeypatch.chdir(pytester.path)
         out = CliRunner().invoke(validate, ["sequences/buck.yaml"]).output
-        assert "expected" in out and "OK" not in out
+        assert "expected" in out and ".yaml passed" not in out
         text = error_text(pytester, "--sequence", "buck", "--collect-only", "-q")
         assert "expected" in text and "steps.asks" in text
 
@@ -210,7 +210,7 @@ class TestValidateCoversPromptAndCallSteps:
         )
         monkeypatch.chdir(pytester.path)
         out = CliRunner().invoke(validate, ["sequences/buck.yaml"]).output
-        assert "nope" in out and "OK" not in out
+        assert "nope" in out and ".yaml passed" not in out
 
     def test_a_call_with_an_unresolved_param_is_reported(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
@@ -222,7 +222,7 @@ class TestValidateCoversPromptAndCallSteps:
         )
         monkeypatch.chdir(pytester.path)
         out = CliRunner().invoke(validate, ["sequences/buck.yaml"]).output
-        assert "nope" in out and "OK" not in out
+        assert "nope" in out and ".yaml passed" not in out
 
 
 class TestTheCallsGroupRowSitsAtItsLevel:
@@ -409,7 +409,7 @@ class TestJudgedOnce:
         assert "ValidationError" not in text
         monkeypatch.chdir(pytester.path)
         out = CliRunner().invoke(validate, ["sequences/buck.yaml"]).output
-        assert "judge `lux` in one place" in out and "OK" not in out
+        assert "judge `lux` in one place" in out and ".yaml passed" not in out
 
 
 @pytest.mark.usefixtures("operator_answers")

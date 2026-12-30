@@ -58,7 +58,7 @@ Replace `data` with your [data directory](../data/data-directory.md), the folder
 A setting that the new version no longer has is an error, and a run that reads the file doesn't start. `testerkit validate` shows where. This station file has the name that 0.6.0 used for an instrument's address:
 
 ```text
-stations/starter_station.yaml FAIL
+stations/starter_station.yaml failed
 stations/starter_station.yaml: instruments.psu.resource: `resource` is no longer a key here
   Fix: use resource_name
 ```

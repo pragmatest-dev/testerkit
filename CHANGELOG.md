@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** `testerkit validate` says `passed` or `failed` for each file, in place of `OK` and `FAIL` (Y380): in the terminal, in `--json`, in `GET /api/validate` and in the MCP tool. A script that reads `status` must read the new words.
 - **Breaking:** the background helpers are called services (Y372, Y373). `testerkit daemon` is `testerkit service`, with `status` and `stop`. `restart` is gone: use `stop`, and a stopped service starts again by itself when something needs it. An old command is an error that gives the new one, and an old variable that is set stops a program that would use a service. Messages and screens say "service". The durations among these variables take decimals.
 
   | Old | New |

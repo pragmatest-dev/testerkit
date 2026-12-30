@@ -37,8 +37,8 @@ def test_two_station_files_with_one_id_fail(tmp_path, monkeypatch):
     code, output = _validate(tmp_path, monkeypatch)
 
     assert code == 1
-    assert "stations/bench.yaml FAIL" in output
-    assert "stations/lab/bench.yaml FAIL" in output
+    assert "stations/bench.yaml failed" in output
+    assert "stations/lab/bench.yaml failed" in output
     assert "also defined in" in output
     assert "Fix:" in output
     assert first.name in output and second.parent.name in output
@@ -143,7 +143,7 @@ def test_a_profile_step_key_naming_no_step_fails_validate(tmp_path, monkeypatch)
     code, output = _validate(tmp_path, monkeypatch)
 
     assert code == 1
-    assert "profiles/p.yaml FAIL" in output
+    assert "profiles/p.yaml failed" in output
     assert "ghost" in output and "rail" in output
 
 
@@ -185,7 +185,11 @@ def test_a_good_profile_passes_validate(tmp_path, monkeypatch):
 
 
 def _fails(output: str) -> list[str]:
-    return [line.removesuffix(" FAIL") for line in output.splitlines() if line.endswith(" FAIL")]
+    return [
+        line.removesuffix(" failed")
+        for line in output.splitlines()
+        if line.endswith(".yaml failed")
+    ]
 
 
 def test_a_bad_project_file_with_an_asset_present_is_one_fail_and_no_traceback(
@@ -222,7 +226,7 @@ def test_a_broken_project_file_stops_validate_there(tmp_path, monkeypatch):
     assert code == 1
     assert "fix testerkit.yaml first; other files were not checked" in output
     assert "p.yaml" not in output
-    assert " OK" not in output
+    assert ".yaml passed" not in output
 
 
 def test_a_broken_project_file_json_lists_only_it(tmp_path, monkeypatch):
@@ -238,7 +242,7 @@ def test_a_broken_project_file_json_lists_only_it(tmp_path, monkeypatch):
     assert data["failed"] == 1
     (entry,) = data["files"]
     assert entry["file"] == "testerkit.yaml"
-    assert entry["status"] == "FAIL"
+    assert entry["status"] == "failed"
     assert len(entry["errors"]) == 1
     assert isinstance(entry["errors"][0], str)
     assert data["not_checked"] == "fix testerkit.yaml first; other files were not checked"
@@ -398,7 +402,7 @@ def test_a_fixture_naming_an_unknown_station_fails_validate(tmp_path, monkeypatc
     code, output = _validate(tmp_path, monkeypatch)
 
     assert code == 1
-    assert "fixtures/fx.yaml FAIL" in output
+    assert "fixtures/fx.yaml failed" in output
     assert "fixture `fx` lists station `bench_10`, but no station definition has that id" in output
 
 
@@ -432,7 +436,7 @@ def test_validate_fails_a_station_role_with_no_driver_and_no_resource_name(tmp_p
     code, output = _validate(tmp_path, monkeypatch)
 
     assert code == 1
-    assert "stations/bench.yaml FAIL" in output
+    assert "stations/bench.yaml failed" in output
     assert "instruments.dmm" in output
     assert "has no driver and no resource_name" in output
 
@@ -476,7 +480,7 @@ def test_validate_skips_a_template_and_reports_its_role_through_a_station_built_
 
     assert code == 1
     assert _fails(output) == ["stations/bench_a.yaml"]
-    assert "stations/family.yaml OK" in output
+    assert "stations/family.yaml passed" in output
     # The error names the template that declares the role, not just the station built on it.
     error_lines = [
         line for line in output.splitlines() if "has no driver and no resource_name" in line
@@ -496,7 +500,7 @@ def test_a_station_that_does_not_load_does_not_turn_off_template_skipping(tmp_pa
     code, output = _validate(tmp_path, monkeypatch)
 
     assert code == 1
-    assert "stations/family.yaml OK" in output  # still a template: its own role is not checked
+    assert "stations/family.yaml passed" in output  # still a template: its own role is not checked
     assert "stations/broken.yaml" in _fails(output)
 
 
@@ -638,6 +642,6 @@ def test_a_station_asset_that_leaves_out_an_address_fails_validate(tmp_path: Pat
 
     report = validate_project(tmp_path, find_driver=lambda _: None)
 
-    failed = {f.file: f.errors for f in report.files if f.status != "OK"}
+    failed = {f.file: f.errors for f in report.files if f.status != "passed"}
     assert set(failed) == {"assets/two.yaml", "assets/zz.yaml"}
     assert "no address for `dmm`" in failed["assets/two.yaml"][0]
