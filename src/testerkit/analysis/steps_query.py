@@ -19,7 +19,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, Field
 
 from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescriptor
-from testerkit.analysis.measurements_query import other_phase_in_view, window_clauses
+from testerkit.analysis.measurements_query import other_phase_runs_in_view, window_clauses
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._json_numbers import SPELLED, Number
@@ -27,6 +27,7 @@ from testerkit.data._sql_helpers import (
     io_map_select,
     multi_filter_clauses,
     phase_clauses,
+    sequence_expr,
     sql_escape,
 )
 from testerkit.data.backends._row_helpers import _decode_io_maps
@@ -377,6 +378,7 @@ class StepsQuery:
         until: str | None = None,
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Failure pareto of failing steps grouped by ``step_path``.
 
@@ -409,6 +411,7 @@ class StepsQuery:
             until=until,
             lot=lot,
             profile=profile,
+            sequence=sequence,
         )
         where = " AND ".join([*clauses, "COALESCE(steps.step_path, '') != ''"])
         return self._query_dicts(f"""
@@ -440,6 +443,7 @@ class StepsQuery:
         until: str | None = None,
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
     ) -> bool:
         """Whether a failed step under these filters has no step path, so :meth:`pareto`
         could not rank it."""
@@ -451,6 +455,7 @@ class StepsQuery:
             until=until,
             lot=lot,
             profile=profile,
+            sequence=sequence,
         )
         where = " AND ".join(
             [
@@ -473,6 +478,7 @@ class StepsQuery:
         until: str | None,
         lot: str | list[str] | None,
         profile: str | list[str] | None,
+        sequence: str | list[str] | None,
     ) -> list[str]:
         """The ``WHERE`` clauses that pick the steps of a Pareto."""
         run_filters = ["runs.ended_at IS NOT NULL"]
@@ -486,6 +492,7 @@ class StepsQuery:
                     "runs.station_hostname": station,
                     "runs.uut_lot_number": lot,
                     "runs.profile_id": profile,
+                    sequence_expr("runs.sequence_id"): sequence,
                 }
             )
         )
@@ -496,7 +503,7 @@ class StepsQuery:
         )
 
         def other_phase_exists() -> bool:
-            return other_phase_in_view(
+            return other_phase_runs_in_view(
                 self._query_dicts,
                 part=part,
                 station=station,
@@ -504,6 +511,7 @@ class StepsQuery:
                 until=until,
                 lot=lot,
                 profile=profile,
+                sequence=sequence,
             )
 
         run_filters.extend(
@@ -560,8 +568,8 @@ class StepsQuery:
         ``(step_path, step_retry, vector_outer_index)`` so a method run under
         each outer sweep iteration keeps its own node and gets its own vectors.
 
-        ``include_incomplete`` also returns the steps and vectors that are running, waiting
-        or never ran.
+        ``include_incomplete`` also returns the steps and vectors that are running or have
+        not started.
         """
         run_id = resolve_run_id(run_id, self._query_dicts) or run_id
         parent_anchor: dict[str, StepNode] = {}

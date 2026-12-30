@@ -73,7 +73,7 @@ class Tree {
  * with an outcome but no end is still running; after that, one without either was cut off. */
 function status(row, over) {
   if (!row.ended_at && row.started_at && !over && row.outcome !== 'aborted') return 'running';
-  return row.outcome || (row.started_at ? (row.ended_at ? 'ended' : 'aborted') : over ? 'never ran' : 'waiting');
+  return row.outcome || (row.started_at ? (row.ended_at ? 'ended' : 'aborted') : 'not started');
 }
 
 function outcomeIcon(row, over) {
@@ -82,10 +82,11 @@ function outcomeIcon(row, over) {
   return { icon, color };
 }
 
-/** The word stands in the line unless it is "passed" (Y330); pointing at the line always shows it. */
-function worded(label, word, about, why) {
+/** The word stands in the line unless it is one of `unsaid`, such as "passed" (Y330); pointing at
+ * the line always shows it. */
+function worded(label, word, about, why, unsaid = ['passed']) {
   return {
-    description: [word === 'passed' ? '' : word, ...about, why].filter(Boolean).join(' · '),
+    description: [unsaid.includes(word) ? '' : word, ...about, why].filter(Boolean).join(' · '),
     tooltip: [word ? `${label}: ${word}` : label, why].filter(Boolean).join('\n'),
   };
 }
@@ -94,7 +95,12 @@ function worded(label, word, about, why) {
 const notSelected = (step) => step.outcome === 'skipped' && (step.message || '').startsWith('not selected');
 const partial = (view) => view.steps.some(notSelected);
 // TesterKit stores a step stopped with Ctrl-C with Python's word for it. The outcome says it already.
-const reason = (step) => ((step.message || '').startsWith('KeyboardInterrupt') ? '' : step.message || '');
+// Of a step that did not start, "not started" says what the saved message starts with.
+const reason = (step) => {
+  const message = step.message || '';
+  if (message.startsWith('KeyboardInterrupt')) return '';
+  return step.outcome || step.started_at ? message : message.replace(/^not started: /, '');
+};
 const topStep = (step) => (step.step_path || step.step_name).split('/')[0];
 const sequenceId = (file) => path.basename(file).replace(/\.ya?ml$/, '');
 
@@ -456,7 +462,9 @@ class Project {
     const steps = view.steps.map((step) => {
       const label = step.step_path || step.step_name;
       return item(label, {
-        ...worded(label, status(step, over), [step.step_retry ? 'attempt ' + (step.step_retry + 1) : ''], reason(step)),
+        // A step still to come says nothing in its line while the run is going, as on the run page.
+        ...worded(label, status(step, over), [step.step_retry ? 'attempt ' + (step.step_retry + 1) : ''], reason(step),
+          over ? ['passed'] : ['passed', 'not started']),
         ...outcomeIcon(step, over), open: BAD.has(step.outcome),
         children: step.measurements.length ? step.measurements.map((m) => this.readingItem(m)) : undefined,
       });

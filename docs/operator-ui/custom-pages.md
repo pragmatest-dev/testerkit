@@ -115,7 +115,7 @@ Name a colour by what it is for, and it matches the built-in pages:
 | text | `text-text`, `text-muted` | `--tk-text`, `--tk-text-muted` |
 | actions | `text-accent`, `bg-accent-soft` | `--tk-accent`, `--tk-accent-soft` |
 | outcomes | `text-pass`, `text-fail`, `text-warn`, `text-skip`, `text-run`; a soft ground as in `bg-pass-soft` | `--tk-pass`, `--tk-pass-soft` and so on |
-| chart series | `text-chart-1` to `text-chart-8` | `--tk-chart-1` to `--tk-chart-8` |
+| chart series: lines and fills, not text, because some are light | `bg-chart-1` to `bg-chart-8` | `--tk-chart-1` to `--tk-chart-8` |
 
 ```python
 ui.label("Out of range").classes("bg-fail-soft text-fail px-2 rounded")
@@ -124,7 +124,7 @@ ui.element("div").style("border-left: 3px solid var(--tk-accent)")
 
 A class or a style that you put on an element wins over the built-in look.
 
-Importing from `testerkit.ui` also changes NiceGUI's defaults: tabs are compact with the icon beside the word, input fields are compact, and a `ui.echart` takes the colours of the built-in charts. A chart or an element that sets its own keeps it.
+Importing from `testerkit.ui` also changes NiceGUI's defaults: tabs are compact with the icon beside the word, input fields are compact, and a `ui.echart` takes the colours of the built-in charts. A chart or an element that sets its own keeps it. There are eight chart colours, and a ninth series starts again with the first. Give that one `"lineStyle": {"type": "dashed"}`, as the built-in charts do.
 
 ## Load errors
 

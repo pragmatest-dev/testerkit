@@ -20,6 +20,7 @@ import pytest
 
 from testerkit.data.models import Outcome
 from testerkit.execution.step_timeout import SequenceTimeout
+from testerkit.execution.verify import is_failed_check
 from testerkit.models.test_config import RetryConfig
 from testerkit.prompts import PromptStoppedError
 from testerkit.pytest_plugin.autouse import note_break
@@ -86,7 +87,9 @@ def judge_report(
     if call.excinfo is not None and not issubclass(call.excinfo.type, pytest.skip.Exception):
         exc_type = call.excinfo.type
     note_break(item, call.excinfo.type if call.excinfo is not None else None, recorded)
-    check = exc_type is not None and report.when == "call" and issubclass(exc_type, AssertionError)
+    check = (
+        call.excinfo is not None and report.when == "call" and is_failed_check(call.excinfo.value)
+    )
     if recorded == Outcome.ERRORED or (exc_type is not None and not check):
         note_verdict(item, "errored")
     elif check:

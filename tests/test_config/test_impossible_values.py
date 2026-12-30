@@ -320,7 +320,7 @@ def test_one_message_everywhere_and_the_file_can_be_repaired(
     # and from a file written by hand
     path.write_text(bad, encoding="utf-8")
     line = said(path.resolve(), case.field, case.problem, fix)
-    failed = {r.file: r.errors for r in validate_project(tmp_path).files if r.status == "FAIL"}
+    failed = {r.file: r.errors for r in validate_project(tmp_path).files if r.status == "failed"}
     assert failed[str(shown)] == [line], failed
     # a station that uses a broken instrument definition fails with the same line
     assert all(errors == [line] for errors in failed.values()), failed
@@ -404,5 +404,5 @@ def test_an_ac_level_may_be_written_as_datasheets_do(tmp_path: Path) -> None:
 def test_a_file_that_is_not_yaml_says_which_line(tmp_path: Path) -> None:
     _project(tmp_path)
     (tmp_path / "stations" / "x.yaml").write_text("instruments:\n\tdmm: 1\n")
-    (result,) = [r for r in validate_project(tmp_path).files if r.status == "FAIL"]
+    (result,) = [r for r in validate_project(tmp_path).files if r.status == "failed"]
     assert result.errors == [f"{tmp_path / 'stations' / 'x.yaml'}:2: line 2 is not valid YAML"]

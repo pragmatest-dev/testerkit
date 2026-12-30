@@ -174,7 +174,7 @@ TASKS = [
         rung=0,
         skill="testerkit-analysis",
         requires_pytest=False,
-        expect_cli="testerkit metrics summary",
+        expect_cli="testerkit metrics yield",
     ),
     # ── testerkit-debug ─────────────────────────────────────────────────────────
     Task(

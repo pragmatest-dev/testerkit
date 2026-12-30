@@ -491,7 +491,7 @@ Query the steps table for one run.
 | `RUN_ID` | `text` | The run's id, or a start of it that only one run has. |
 | `--action` | `text` | list for the steps in order, tree for the steps below the ones they belong to.  *(default: `list`)* |
 | `--data-dir` | `text` | Results directory |
-| `--include-incomplete` | `flag` | Also gives the steps that are running, waiting or never ran. |
+| `--include-incomplete` | `flag` | Also gives the steps that are running or have not started. |
 | `--json` | `flag` | Output as JSON |
 
 See [Step records](../data/step-records.md).
@@ -786,6 +786,7 @@ Top failures (Pareto).
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -805,6 +806,7 @@ Process performance (Ppk/Pp) per measurement.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -817,30 +819,13 @@ Process performance (Ppk/Pp) per measurement.
 
 #### `testerkit metrics retest`
 
-Retest rates: how often UUTs are retried.
+Retest rates: units run more than once with the same sequence.
 
 | Argument / option | Type | Description |
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
-| `--profile-id` | `text` | Test profile the run used |
-| `--uut-lot-number` | `text` | UUT lot number |
-| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
-| `--uut-part-number` | `text` | Part number |
-| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
-| `--since` | `text` | Include runs started at or after this time. |
-| `--test-phase` | `text` | Test phase (or 'all') |
-| `--data-dir` | `text` | Results directory |
-| `--period` | `{day, week, month}` | Length of time that one row covers.  *(default: `day`)* |
-
-#### `testerkit metrics summary`
-
-Yield summary: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `--json` | `flag` | Output as JSON |
-| `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -859,6 +844,7 @@ Time lost to failures and errors.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -877,6 +863,26 @@ Yield trend over time.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
+| `--profile-id` | `text` | Test profile the run used |
+| `--uut-lot-number` | `text` | UUT lot number |
+| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
+| `--uut-part-number` | `text` | Part number |
+| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
+| `--since` | `text` | Include runs started at or after this time. |
+| `--test-phase` | `text` | Test phase (or 'all') |
+| `--data-dir` | `text` | Results directory |
+| `--period` | `{day, week, month}` | Length of time that one row covers.  *(default: `day`)* |
+
+#### `testerkit metrics yield`
+
+Yield: FPY, final yield, total yield, runs per unit, RTY, DPMO, duration stats.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--json` | `flag` | Output as JSON |
+| `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |

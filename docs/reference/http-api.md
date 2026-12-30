@@ -106,7 +106,7 @@ Match part requirements to station capabilities.
 | <a id="part_definition"></a>`part_definition` | query | string | required |  | Part to check: its file name in `parts/` without `.yaml`. |
 | <a id="station_definition"></a>`station_definition` | query | string |  |  | Check only this station, in detail: its file name in `stations/` without `.yaml`. |
 
-Returns: an object with `id`, `name`, `location`, `coverage`, `satisfied`, `total`, `missing`, `problems`, `unchecked`, `compatible`, `matches` or an object with `part_id`, `stations`.
+Returns: an object with `id`, `name`, `location`, `coverage`, `satisfied`, `total`, `missing`, `problems`, `unchecked`, `notes`, `compatible`, `matches` or an object with `part_id`, `stations`.
 
 ### `POST /api/new/{entity_type}`
 
@@ -257,7 +257,7 @@ Returns: an object with `station_id`, `capabilities`.
 
 ### `GET /api/validate`
 
-Validate a project file or folder, or the whole project when `path` is left out, as `testerkit validate --json` does.
+Validate a project file or folder, or the whole project when `path` is left out, as `testerkit validate --json` does: each file with its status, errors and warnings.
 
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
@@ -336,7 +336,7 @@ Get a specific test run with steps, instruments, and measurements.
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="run_id"></a>`run_id` | path | string | required |  | The run's id, or a start of it that only one run has. |
-| <a id="include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running, waiting or never ran. |
+| <a id="include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running or have not started. |
 
 Returns: [RunView](data-models.md#runview).
 
@@ -387,7 +387,7 @@ List steps for a run, ordered by step_index.
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="get-apirunsrun_idsteps-run_id"></a>`run_id` | path | string | required |  | The run's id, or a start of it that only one run has. |
-| <a id="get-apirunsrun_idsteps-include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running, waiting or never ran. |
+| <a id="get-apirunsrun_idsteps-include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running or have not started. |
 
 Returns: an object with `steps`.
 
@@ -398,7 +398,7 @@ Hierarchical step tree built from `step_path`.
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="get-apirunsrun_idstepstree-run_id"></a>`run_id` | path | string | required |  | The run's id, or a start of it that only one run has. |
-| <a id="get-apirunsrun_idstepstree-include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running, waiting or never ran. |
+| <a id="get-apirunsrun_idstepstree-include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running or have not started. |
 
 Returns: an object with `tree`.
 
@@ -595,6 +595,7 @@ Top failure modes.
 | <a id="get-apimetricspareto-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
 | <a id="get-apimetricspareto-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricspareto-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
+| <a id="sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
 | <a id="get-apimetricspareto-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
 | <a id="get-apimetricspareto-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricspareto-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
@@ -612,6 +613,7 @@ Process performance.
 | <a id="get-apimetricsppk-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
 | <a id="get-apimetricsppk-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricsppk-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
+| <a id="get-apimetricsppk-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
 | <a id="get-apimetricsppk-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
 | <a id="get-apimetricsppk-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricsppk-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
@@ -629,6 +631,7 @@ Retest rates.
 | <a id="get-apimetricsretest-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
 | <a id="get-apimetricsretest-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricsretest-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
+| <a id="get-apimetricsretest-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
 | <a id="get-apimetricsretest-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
 | <a id="get-apimetricsretest-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricsretest-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
@@ -649,23 +652,6 @@ The label for the station days of the runs of `uut_part_number` and `station_hos
 
 Returns: an object with `data`.
 
-### `GET /api/metrics/summary`
-
-Yield summary — FPY, final yield, RTY, DPMO, DPPM per (part, station, phase, period).
-
-| Parameter | In | Type | Default | Allowed | Meaning |
-|---|---|---|---|---|---|
-| <a id="get-apimetricssummary-uut_part_number"></a>`uut_part_number` | query | string |  |  | Only runs of this part number. |
-| <a id="get-apimetricssummary-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
-| <a id="get-apimetricssummary-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
-| <a id="get-apimetricssummary-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
-| <a id="get-apimetricssummary-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
-| <a id="get-apimetricssummary-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
-| <a id="get-apimetricssummary-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
-| <a id="get-apimetricssummary-period"></a>`period` | query | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
-
-Returns: an object with `data`.
-
 ### `GET /api/metrics/time-loss`
 
 Time lost to failures/errors.
@@ -676,6 +662,7 @@ Time lost to failures/errors.
 | <a id="get-apimetricstime-loss-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
 | <a id="get-apimetricstime-loss-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricstime-loss-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
+| <a id="get-apimetricstime-loss-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
 | <a id="get-apimetricstime-loss-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
 | <a id="get-apimetricstime-loss-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricstime-loss-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
@@ -693,10 +680,29 @@ Yield trend.
 | <a id="get-apimetricstrend-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
 | <a id="get-apimetricstrend-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricstrend-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
+| <a id="get-apimetricstrend-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
 | <a id="get-apimetricstrend-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
 | <a id="get-apimetricstrend-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricstrend-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricstrend-period"></a>`period` | query | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
+
+Returns: an object with `data`.
+
+### `GET /api/metrics/yield`
+
+Yield — FPY, final yield, total yield, runs per unit, RTY, DPMO per (part, station, phase, sequence, period).
+
+| Parameter | In | Type | Default | Allowed | Meaning |
+|---|---|---|---|---|---|
+| <a id="get-apimetricsyield-uut_part_number"></a>`uut_part_number` | query | string |  |  | Only runs of this part number. |
+| <a id="get-apimetricsyield-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
+| <a id="get-apimetricsyield-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
+| <a id="get-apimetricsyield-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
+| <a id="get-apimetricsyield-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
+| <a id="get-apimetricsyield-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
+| <a id="get-apimetricsyield-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
+| <a id="get-apimetricsyield-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
+| <a id="get-apimetricsyield-period"></a>`period` | query | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
 
 Returns: an object with `data`.
 
@@ -732,7 +738,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="n"></a>`n` | int | required | Number of readings that have a number; the statistics cover only these. |
 | <a id="row_count"></a>`row_count` | int | required | Number of readings, also those without a usable number. |
 | <a id="run_rehearsal"></a>`run_rehearsal` | bool or None |  | True for a rehearsal; empty for every other run. |
-| <a id="sequence_id"></a>`sequence_id` | str or None |  | Sequence of the runs; empty for runs without one. |
+| <a id="inputsetcell-sequence_id"></a>`sequence_id` | str or None |  | Sequence of the runs; empty for runs without one. |
 | <a id="inputsetcell-station_hostname"></a>`station_hostname` | str or None |  | Name of the station's computer. |
 | <a id="step_path"></a>`step_path` | str or None |  | Path of the step that has the measurement, such as `rail/check`. |
 | <a id="inputsetcell-test_phase"></a>`test_phase` | str or None |  | Phase of the runs, such as `production`. |

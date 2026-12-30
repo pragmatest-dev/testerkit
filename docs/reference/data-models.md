@@ -334,7 +334,7 @@ Calibration status from configuration.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | <a id="certificate"></a>`certificate` | str or None |  | Number or name of the calibration certificate. |
-| <a id="due_date"></a>`due_date` | date or None |  | Date on which the calibration expires. |
+| <a id="due"></a>`due` | date or None |  | Date on which the calibration expires. |
 | <a id="lab"></a>`lab` | str or None |  | Laboratory that did the calibration. |
-| <a id="last_cal"></a>`last_cal` | date or None |  | Date of the last calibration. |
+| <a id="last"></a>`last` | date or None |  | Date of the last calibration. |
 <!-- GENERATED:data-models:end -->

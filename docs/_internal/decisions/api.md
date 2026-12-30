@@ -99,3 +99,67 @@ later without breaking anything.
 **Y371 – `testerkit new-test` becomes `testerkit test new` (2026-12-29),** the thing and then what to do with it,
 as in `testerkit instrument new`. `testerkit test` alone says that tests are run with `pytest` and how to create
 one. The old command is an error that gives the new one. *Why:* it was the only command the other way round.
+
+**Y372 – The background helpers are called "service" everywhere (2026-12-29).** `testerkit daemon` becomes
+`testerkit service`, in the singular like `instrument` and `station`, and messages and screens say "service",
+such as "Check the runs service". `TESTERKIT_DAEMON_IDLE_TIMEOUT` becomes
+`TESTERKIT_SERVICE_IDLE_TIMEOUT_SECONDS`. The old command and the old variable are errors that give the new name.
+*Why:* the docs already said service, and a test engineer doesn't necessarily know the word daemon. `TESTERKIT_DAEMON_SPAWN_TIMEOUT`,
+`TESTERKIT_DAEMON_CPU_CAP` and `TESTERKIT_RUN_ORPHAN_TIMEOUT` follow this and Y357:
+`TESTERKIT_SERVICE_SPAWN_TIMEOUT_SECONDS`, `TESTERKIT_SERVICE_CPU_CAP` and
+`TESTERKIT_RUN_ORPHAN_TIMEOUT_SECONDS`.
+
+**Y373 – `restart` goes: there is only `testerkit service stop` (2026-12-29).** It did the same as `stop`. After
+stopping, `stop` says that the service starts again by itself when something needs it; `restart` is an error
+that points to `stop`. *Why:* nobody has to start a service, and two commands for one thing only raise the
+question which one is right. *With Y372, decides #300.*
+
+**Y377 – `CalibrationInfo` has `due` and `last`, in place of `due_date` and `last_cal` (2026-12-30).** Its
+`certificate` and `lab` stay. *Why (owner):* "Lots of things store with a prefix that aren't prefixed in
+code": a saved row needs the prefix (`cal_due`, `step_message`), and in a class the class name says it
+(`due`, `message`). `--due` and `--last` of the command have the same words. Asset files and saved data keep
+`cal_due` and `cal_last`. *Considered:* `cal_due` and so on in the class, which breaks that pattern.
+
+**Y380 – `testerkit validate` says `passed` or `failed` for each file (2026-12-30),** in the terminal, JSON, the
+HTTP API and MCP, in place of `OK` and `FAIL`. *Why:* its counts already say `passed` and `failed`; whoever
+looked for the files that are `failed` found none. *Considered:* `valid` and `invalid`, a third pair beside the
+counts. *Part of #249.*
+
+**Y381 – `metrics summary` becomes `metrics yield` (2026-12-30),** in the command, the HTTP API
+(`/metrics/yield`) and the MCP tool (`action="yield"`). The old name is an error that gives the new one.
+*Why:* the same view is the Yield tab on the screen, and every other view has one name on all surfaces.
+`time-loss` in commands and addresses and `time_loss` as a value stay: each is the normal spelling there.
+*Decides #248.*
+
+**Y382 – The policy for the unit's serial number is `require_uut_serial_number` (2026-12-30),** in place of
+`require_unit_serial` (Y270): `require_` and the exact name of the saved field that must have a value. "Unit"
+also means V or A. `require_fixture_serial` becomes `require_fixture_serial_number` by the same rule and Y353.
+*Built with the policies (#285).*
+
+**Y383 – The policy for what a reading proves is `require_characteristic_or_pin` (2026-12-30),** in place of
+`require_spec_links` (Y270). *Why:* a reading passes it by naming either one, and both are words of the part
+file; "spec" also means an instrument's accuracy. *Considered:* `require_characteristics`, which would not say
+that a pin is enough. *Built with the policies (#285). Part of #240.*
+
+**Y386 – A pin alone no longer meets that policy (2026-12-30).** Every reading must name a characteristic, by its
+limit or in the test; one that names only a pin fails its step. *Why:* the policy is there to show which line of
+the datasheet a reading proves, and several characteristics, such as voltage and ripple, can share a pin.
+It is called `require_characteristics`, in the plural like `require_limits`; this replaces the name in Y383,
+which said that a pin is enough.
+
+**Y384 – Where a setting comes from is `sequence_default`, `profile_default`, `removed_by_profile` or
+`removed_by_step` (2026-12-30)** in the API and MCP, with underscores in place of spaces, beside `profile` and
+`step`. A screen writes them with spaces. *Why:* every other fixed value is written that way. `env-launch`
+goes from the allowed values of `run_config.json`: nothing ever wrote it. *Part of #249.*
+
+**Y385 – `validate` warns of a channel or pin name that looks like a range (2026-12-30),** in `channels:` of a
+capability and `pins:` of a characteristic: a colon between two numbers (`CH1:4`, `Dev1/ai0:3`) or the same
+letters twice with numbers (`CH1-CH4`). The warning says that it is read as one name and gives the list to
+write. `J1-4` is no such case. *Why:* these were taken as one channel without a message, but each can be a real
+name, such as NI's `Dev1/port0/line0:7`, so they are not refused like `CH[1:4]` (Y356). *Part of #316.*
+
+**Y389 – An action that is rarely needed can be in the command line only (2026-12-30).** *Owner:* "infrequent
+stuff can go to cli". So the MCP tool `testerkit_runs` loses `try_adding_again` and only reads; it still lists
+the refused runs. `testerkit runs add-again`, the Results page and the HTTP API keep the action. *Why:* one rare
+action that writes cost the whole tool its read-only mark, by which an assistant can tell that listing runs
+changes nothing. *Considered:* a tool of its own for the action. *Built with #224.*

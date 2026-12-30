@@ -215,3 +215,44 @@ value is stored. *Considered:* keeping `value_double`, as OpenTelemetry says `do
 so there is one format before 0.8.0 and one after. TesterKit reads both. Other tools that read a folder with
 both (DuckDB and pandas by default) show the renamed fields of one of them as empty, without a warning, so the
 upgrade guide lists the old and new names and how to read both. After 0.8.0 no field in there is renamed.
+
+**Y374 – A run keeps `<commit>-dirty` in `git_commit` (2026-12-29).** The mark stays on the commit when the code
+wasn't fully committed: a file was changed, or the run used one that git doesn't know. Without git the field
+is empty. *Why (owner):* "anyone seeing the commit hash wouldn't accidentally use it"; git refuses it, too.
+*Considered:* a second yes/no field (`git_committed`, `git_files_committed`, `git_modified`,
+`git_uncommitted`, `git_dirty`). Each name was easily confused, untrue in one case or a contradiction beside a
+commit, and a reader had to know that the second field exists. One can still be added later, with the mark
+kept. *Decides #68.*
+
+**Y375 – A channel saves `site_index` in place of `site` (2026-12-29).** In the channel file's metadata, the live
+stream, the channel events and the index: the number of the site, as runs have it, and empty where `site` is
+empty today. The site's name is not copied onto channels; a screen shows it from the run. *Why (owner):* the
+"underlying index is most consistent with other strings as display". `site` held the name or, without one,
+the number as text, so `site="0"` found nothing for a site called `left`, without a message. A channel saves
+what identifies it and the run describes it: of the station, too, a channel has only the hostname.
+*Considered:* `site_index` and `site_name`; the name can still be added later. *Built with the one change of the
+saved format (Y357). New files have the number in the code of their name; older ones keep the site's
+name, so that they and links to them keep working.*
+
+**Y387 – A channel filter and the Channels page use the site's number (2026-12-30):** `site_index=0`. The name is
+shown on a run's page only, where the run is loaded. *Why:* every site has a number and the name is optional;
+a channel looks nothing up in a run today, and only `pytest` runs with several units have sites at all, not
+`connect()` or a panel. *Considered:* also the name, as in `pytest --site`; it can be added later.
+
+**Y376 – The event of a site that ended says `message`, not `error_message` (2026-12-30).** The events of runs,
+steps and vectors have the reason in `message` already. *Why:* one word for one thing, and a reason isn't
+always an error. Older events stay readable. *Built with the one change of the saved format (Y357).*
+
+**Y378 – A step whose turn never came is `not_started`, "Not Started" on screen (2026-12-30).** In place of
+`never_ran`, "Never Ran" and the count "Not Run". The saved outcome stays empty. The reason below it no longer
+repeats "not started:". *Why:* the owner found `never_ran` and `not_run` "a little obtuse"; the step has no
+start time, whether the run was stopped, an earlier step ended it or `-k` left the test out. `skipped` stays
+the word for a step skipped on purpose. The filter "Didn't run" shows both kinds and keeps its name.
+
+**Y379 – A step still to come has no status on the run's page while the run is going (2026-12-30).** In place of
+"Waiting"; a screen reader gets a hidden "Not started". When the run has ended, the step is "Not Started"
+(Y378). `testerkit show`, reports and JSON say `not_started` during the run as well, and the page's count of
+such steps is "Not Started". *Why (owner):* a status on each of them is "a noisy status signal". A program
+needs a word, because an empty place could look like an error, and that word is hard to change later; the
+page is easy to change. "Waiting" stays the word for an operator's answer or an instrument in use.
+*Considered:* a faint "Not started" on the page.

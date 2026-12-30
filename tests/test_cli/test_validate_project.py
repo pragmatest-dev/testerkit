@@ -37,8 +37,8 @@ def test_two_station_files_with_one_id_fail(tmp_path, monkeypatch):
     code, output = _validate(tmp_path, monkeypatch)
 
     assert code == 1
-    assert "stations/bench.yaml FAIL" in output
-    assert "stations/lab/bench.yaml FAIL" in output
+    assert "stations/bench.yaml failed" in output
+    assert "stations/lab/bench.yaml failed" in output
     assert "also defined in" in output
     assert "Fix:" in output
     assert first.name in output and second.parent.name in output
@@ -143,7 +143,7 @@ def test_a_profile_step_key_naming_no_step_fails_validate(tmp_path, monkeypatch)
     code, output = _validate(tmp_path, monkeypatch)
 
     assert code == 1
-    assert "profiles/p.yaml FAIL" in output
+    assert "profiles/p.yaml failed" in output
     assert "ghost" in output and "rail" in output
 
 
@@ -185,7 +185,11 @@ def test_a_good_profile_passes_validate(tmp_path, monkeypatch):
 
 
 def _fails(output: str) -> list[str]:
-    return [line.removesuffix(" FAIL") for line in output.splitlines() if line.endswith(" FAIL")]
+    return [
+        line.removesuffix(" failed")
+        for line in output.splitlines()
+        if line.endswith(".yaml failed")
+    ]
 
 
 def test_a_bad_project_file_with_an_asset_present_is_one_fail_and_no_traceback(
@@ -222,7 +226,7 @@ def test_a_broken_project_file_stops_validate_there(tmp_path, monkeypatch):
     assert code == 1
     assert "fix testerkit.yaml first; other files were not checked" in output
     assert "p.yaml" not in output
-    assert " OK" not in output
+    assert ".yaml passed" not in output
 
 
 def test_a_broken_project_file_json_lists_only_it(tmp_path, monkeypatch):
@@ -238,7 +242,7 @@ def test_a_broken_project_file_json_lists_only_it(tmp_path, monkeypatch):
     assert data["failed"] == 1
     (entry,) = data["files"]
     assert entry["file"] == "testerkit.yaml"
-    assert entry["status"] == "FAIL"
+    assert entry["status"] == "failed"
     assert len(entry["errors"]) == 1
     assert isinstance(entry["errors"][0], str)
     assert data["not_checked"] == "fix testerkit.yaml first; other files were not checked"
@@ -398,7 +402,7 @@ def test_a_fixture_naming_an_unknown_station_fails_validate(tmp_path, monkeypatc
     code, output = _validate(tmp_path, monkeypatch)
 
     assert code == 1
-    assert "fixtures/fx.yaml FAIL" in output
+    assert "fixtures/fx.yaml failed" in output
     assert "fixture `fx` lists station `bench_10`, but no station definition has that id" in output
 
 
@@ -432,7 +436,7 @@ def test_validate_fails_a_station_role_with_no_driver_and_no_resource_name(tmp_p
     code, output = _validate(tmp_path, monkeypatch)
 
     assert code == 1
-    assert "stations/bench.yaml FAIL" in output
+    assert "stations/bench.yaml failed" in output
     assert "instruments.dmm" in output
     assert "has no driver and no resource_name" in output
 
@@ -476,7 +480,7 @@ def test_validate_skips_a_template_and_reports_its_role_through_a_station_built_
 
     assert code == 1
     assert _fails(output) == ["stations/bench_a.yaml"]
-    assert "stations/family.yaml OK" in output
+    assert "stations/family.yaml passed" in output
     # The error names the template that declares the role, not just the station built on it.
     error_lines = [
         line for line in output.splitlines() if "has no driver and no resource_name" in line
@@ -496,7 +500,7 @@ def test_a_station_that_does_not_load_does_not_turn_off_template_skipping(tmp_pa
     code, output = _validate(tmp_path, monkeypatch)
 
     assert code == 1
-    assert "stations/family.yaml OK" in output  # still a template: its own role is not checked
+    assert "stations/family.yaml passed" in output  # still a template: its own role is not checked
     assert "stations/broken.yaml" in _fails(output)
 
 
@@ -638,6 +642,143 @@ def test_a_station_asset_that_leaves_out_an_address_fails_validate(tmp_path: Pat
 
     report = validate_project(tmp_path, find_driver=lambda _: None)
 
-    failed = {f.file: f.errors for f in report.files if f.status != "OK"}
+    failed = {f.file: f.errors for f in report.files if f.status != "passed"}
     assert set(failed) == {"assets/two.yaml", "assets/zz.yaml"}
     assert "no address for `dmm`" in failed["assets/two.yaml"][0]
+
+
+# -- a channel or pin name that looks like a range (Y385) ------------------------------------
+
+_RANGE_LIKE = [
+    ("CH1:4", ["CH1", "CH2", "CH3", "CH4"]),
+    ("Dev1/ai0:3", ["Dev1/ai0", "Dev1/ai1", "Dev1/ai2", "Dev1/ai3"]),
+    ("Dev1/port0/line0:7", [f"Dev1/port0/line{n}" for n in range(8)]),
+    ("CH1-CH4", ["CH1", "CH2", "CH3", "CH4"]),
+    ("CH1..CH4", ["CH1", "CH2", "CH3", "CH4"]),
+]
+
+
+def _part_and_instrument(root: Path, name: str) -> None:
+    written = json.dumps(name)
+    _write(
+        root,
+        "parts/p.yaml",
+        "name: P\ncharacteristics:\n  rail:\n    function: dc_voltage\n"
+        f"    direction: output\n    pins: {written}\n",
+    )
+    _write(
+        root,
+        "instruments/i.yaml",
+        "manufacturer: A\nmodel: B\ntype: dmm\ncapabilities:\n  - function: dc_voltage\n"
+        f"    direction: input\n    channels: [{written}]\n",
+    )
+
+
+@pytest.mark.parametrize(("name", "several"), _RANGE_LIKE)
+def test_a_name_that_looks_like_a_range_is_warned_of(
+    tmp_path, monkeypatch, name: str, several: list[str]
+):
+    _part_and_instrument(tmp_path, name)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+    said = f"'{name}' is read as one name; if you mean several, write the list: "
+    assert f"warning: characteristics.rail.pins: {said}pins: {json.dumps(several)}" in output
+    where = "capabilities.dc_voltage.input.channels"
+    assert f"warning: {where}: {said}channels: {json.dumps(several)}" in output
+
+
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("CH1-CH9", '["CH1", "CH2", ..., "CH9"]'),
+        ("CH1-CH64", '["CH1", "CH2", ..., "CH64"]'),
+        ("CH64-CH1", '["CH64", "CH63", ..., "CH1"]'),
+        ("x1:1000000000000", '["x1", "x2", ..., "x1000000000000"]'),
+    ],
+)
+def test_a_wide_range_is_warned_of_in_a_short_line(tmp_path, monkeypatch, name: str, shown: str):
+    _part_and_instrument(tmp_path, name)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+    assert f"pins: {shown}" in output
+    assert f"channels: {shown}" in output
+
+
+@pytest.mark.parametrize("name", ["J1-4", "1-4", "CH1", "D[0]", "CH1-AI4", "TCPIP0::1::2"])
+def test_a_name_that_is_no_range_is_not_warned_of(tmp_path, monkeypatch, name: str):
+    _part_and_instrument(tmp_path, name)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+    assert "warning:" not in output
+
+
+@pytest.mark.parametrize("name", ["CH[1:4]", "1:4", "CH1, CH2"])
+def test_a_range_is_still_an_error(tmp_path, monkeypatch, name: str):
+    _part_and_instrument(tmp_path, name)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1, output
+    assert "parts/p.yaml failed" in output and "instruments/i.yaml failed" in output
+
+
+def test_a_name_from_a_base_is_warned_of_once(tmp_path, monkeypatch):
+    _part_and_instrument(tmp_path, "CH1-CH4")
+    _write(tmp_path, "parts/child.yaml", "base: p\nname: C\n")
+    _write(tmp_path, "instruments/child.yaml", "base: i\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+    assert output.count("warning:") == 2, output
+
+
+# -- warnings as data -------------------------------------------------------------------------
+
+
+def test_json_has_each_warning_and_the_terminal_prints_the_same(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: w\ncondition_names:\n  temperature: {}\n")
+    _write(
+        tmp_path,
+        "parts/p.yaml",
+        "name: P\ncharacteristics:\n  rail:\n    function: dc_voltage\n    direction: output\n"
+        "    unit: V\n    pins: CH1-CH2\n    bands:\n"
+        "      - when: {temperatur: 25}\n        nominal: 3.3\n",
+    )
+    _write(tmp_path, "sequences/s.yaml", "params:\n  unused: 1\nsteps: []\n")
+    _write(tmp_path, "profiles/lab.yaml", "on_fail: stop\n")
+    _write(tmp_path, "parts/child.yaml", "base: p\nname: C\n")
+    monkeypatch.chdir(tmp_path)
+
+    printed = CliRunner().invoke(validate, [])
+    result = CliRunner().invoke(validate, ["--json"])
+
+    assert result.exit_code == printed.exit_code == 0, printed.output
+    files = {f["file"]: f for f in json.loads(result.stdout)["files"]}
+    assert {f["status"] for f in files.values()} == {"passed"}
+    assert {name: [w["field"] for w in f["warnings"]] for name, f in files.items()} == {
+        "parts/p.yaml": ["characteristics.rail.pins", "characteristics.rail.bands.0.when"],
+        "parts/child.yaml": [],
+        "sequences/s.yaml": ["params.unused"],
+        "profiles/lab.yaml": ["on_fail"],
+        "testerkit.yaml": [],
+    }
+    for name, entry in files.items():
+        for warning in entry["warnings"]:
+            assert warning["file"] == name
+            assert f"{warning['problem']}; {warning['fix']}" in printed.output
+
+
+def test_a_failed_file_says_what_it_writes_too(tmp_path, monkeypatch):
+    _write(tmp_path, "instruments/i.yaml", "manufacturer: A\ntype: eload\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1, output
+    assert "warning: type: instrument type 'eload' is a synonym" in output

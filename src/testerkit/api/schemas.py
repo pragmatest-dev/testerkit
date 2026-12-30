@@ -407,7 +407,7 @@ def build_run_view(
             ``ParquetBackend.get_measurements``). May be empty for
             setup-only / all-skipped runs.
         step_records: The run file's step rows with the instruments each step used.
-        include_incomplete: Also return the steps that are running, waiting or never ran.
+        include_incomplete: Also return the steps that are running or have not started.
             Without it ``steps`` may still hold them: their readings are left out with them
             instead of showing on another step.
 
@@ -514,7 +514,7 @@ def load_run_view(
     - ``testerkit`` MCP tool's ``get`` action
     - report generation in ``testerkit.reports``
 
-    ``include_incomplete`` also returns the steps that are running, waiting or never ran.
+    ``include_incomplete`` also returns the steps that are running or have not started.
 
     Returns ``None`` if the run isn't in the runs table. Callers
     decide whether that means 404 or a fallback view.

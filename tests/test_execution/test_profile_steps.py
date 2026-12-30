@@ -255,7 +255,7 @@ steps:
     assert "requires 'rail_a', which was skipped" in (by_name["rail_b"].message or "")
     monkeypatch.chdir(pytester.path)
     checked = CliRunner().invoke(validate, ["sequences/buck.yaml"])
-    assert "FAIL" not in checked.output
+    assert ".yaml failed" not in checked.output
     assert "rail_b: skipped, requires 'rail_a', which was skipped" in checked.output
 
 
@@ -294,7 +294,7 @@ def test_a_profile_un_skip_inside_a_skipped_call_does_not_run_and_is_no_error(
     assert by_path["after"].outcome == "passed"
     monkeypatch.chdir(pytester.path)
     checked = CliRunner().invoke(validate, ["profiles/p.yaml"])
-    assert "FAIL" not in checked.output
+    assert ".yaml failed" not in checked.output
     assert "down/rail: not run, skipped by profile p (call down)" in checked.output
 
 
@@ -800,7 +800,7 @@ steps:
     _profile(pytester, "sequence: buck\nsteps:\n  rail_a: {skip: true}\n")
     monkeypatch.chdir(pytester.path)
     out = CliRunner().invoke(validate, ["profiles/p.yaml"]).output
-    assert "FAIL" not in out
+    assert ".yaml failed" not in out
     assert "rail_b: skipped, requires 'rail_a', which was skipped" in out
 
 

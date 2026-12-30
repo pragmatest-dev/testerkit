@@ -236,7 +236,8 @@ def _band_problems(config: pytest.Config, part_file: Path, bands: RequirementInF
     gaps = "\n".join(f"      {text}" for text in match.problems)
     return [
         f"{bands.describe()}: the part needs points the station's instruments do not cover:\n"
-        f"{gaps}\n    Fix: add a band for that point, or a top-level value the bands fall back to"
+        f"{gaps}\n    Fix: for a gap, add a band or a top-level value the bands fall back to; "
+        "for a point outside what the instrument states, use one that states it"
     ]
 
 

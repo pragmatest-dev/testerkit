@@ -57,9 +57,11 @@ def test_later_run_of_another_sequence_does_not_replace_earlier_result() -> None
     _ingest(part, serial="S1", minutes=10, outcome="failed", sequence_id="seq-b")
     with MeasurementsQuery() as q:
         overall = q.yield_overall(part=part, phase="all")
+        by_sequence = {r.sequence: r for r in q.yield_summary(part=part, phase="all")}
     assert overall is not None
-    assert overall.first_pass_passed == 1
-    assert overall.final_passed == 1
+    # One result per sequence, and the unit is good only if both passed.
+    assert (overall.first_pass_total, overall.first_pass_passed, overall.final_passed) == (1, 0, 0)
+    assert (by_sequence["seq-a"].final_passed, by_sequence["seq-b"].final_passed) == (1, 0)
 
 
 def test_bare_run_does_not_hide_a_sequenced_run() -> None:
@@ -68,10 +70,12 @@ def test_bare_run_does_not_hide_a_sequenced_run() -> None:
     _ingest(part, serial="S2", minutes=10, outcome="passed", sequence_id=None)
     with MeasurementsQuery() as q:
         overall = q.yield_overall(part=part, phase="all")
+        by_sequence = {r.sequence: r for r in q.yield_summary(part=part, phase="all")}
     assert overall is not None
-    # The bare run is the first run of its own group, so it counts as a first pass.
-    assert overall.first_pass_passed == 1
-    assert overall.final_passed == 1
+    assert (overall.first_pass_passed, overall.final_passed) == (0, 0)
+    # The bare run is its own group: the first run there, so it counts as a first pass.
+    assert by_sequence["(no sequence)"].first_pass_passed == 1
+    assert by_sequence["seq-a"].first_pass_passed == 0
 
 
 def test_retest_on_another_station_is_a_retest_not_a_second_first_pass() -> None:
@@ -83,4 +87,6 @@ def test_retest_on_another_station_is_a_retest_not_a_second_first_pass() -> None
     by_station = {r.station: r for r in rows}
     assert by_station["bench-a"].first_pass_total == 1
     assert by_station["bench-b"].first_pass_total == 0
-    assert by_station["bench-b"].final_passed == 1
+    # The later pass counts for the unit where it was first tested.
+    assert (by_station["bench-a"].final_passed, by_station["bench-b"].final_passed) == (1, 0)
+    assert by_station["bench-b"].passed == 1

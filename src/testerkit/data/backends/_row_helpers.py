@@ -1334,9 +1334,9 @@ def _append_not_started(
                     "step_path": step_path,
                     "description": None,
                     # No outcome stamped — the absence IS the receipt
-                    # that this step never ran (the row was collected
+                    # that this step did not start (the row was collected
                     # but its turn never came). Display layer renders
-                    # "Never Ran" for outcome=None at finalize time.
+                    # "Not Started" for outcome=None at finalize time.
                     # An empty reason is a call whose steps are all skipped: SKIPPED, no message.
                     "outcome": "skipped" if skip_reason is not None else None,
                     "message": (skip_reason or None)

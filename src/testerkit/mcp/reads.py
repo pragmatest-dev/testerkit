@@ -100,8 +100,8 @@ def match(
     Usage patterns:
     - match(requirements=[...], project="...") → Recommend catalog instruments
     - match(part_definition="...") → every station, grouped compatible / partial /
-      incompatible, each with its missing capabilities, band gaps and unchecked points
-      (the `GET /api/match` body)
+      incompatible, each with its missing capabilities, band gaps, unchecked points and
+      `notes` (one meter for several readings, a supply's readback) (the `GET /api/match` body)
     - match(part_definition="...", station_definition="...") → that station's row plus
       `compatible` and `matches` (the `GET /api/match` body)
     - match(fixture_definition="...", project="...") → Find stations with required

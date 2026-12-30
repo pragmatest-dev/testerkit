@@ -20,7 +20,7 @@ _HUES = {
     "running": "blue",
     "skipped": "outline",
     "waiting": "outline",
-    "never ran": "outline",
+    "not started": "outline",
 }
 
 # Colour family → (classes of the chip, class of a number, and the theme's names for the chip's

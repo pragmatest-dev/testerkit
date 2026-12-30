@@ -370,7 +370,7 @@ def instrument_cal_fields(rec: InstrumentRecord) -> dict[str, Any]:
     cal = rec.calibration
     return {
         "cal_due": rec.cal_due_iso(),
-        "cal_last": cal.last_cal.isoformat() if cal and cal.last_cal else None,
+        "cal_last": cal.last.isoformat() if cal and cal.last else None,
         "cal_certificate": cal.certificate if cal else None,
         "cal_lab": cal.lab if cal else None,
         "identity_source": rec.identity_source(),

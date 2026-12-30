@@ -8,7 +8,7 @@ They are separate because a failed reading is a result, and later readings can s
 
 ## Failed and errored
 
-- **`failed`:** a reading was outside its limit, an `assert` was false, or the operator's answer to a [prompt](../tests/prompts.md) missed its limit.
+- **`failed`:** a reading was outside its limit, an `assert` was false, the operator's answer to a [prompt](../tests/prompts.md) missed its limit, or the test called `pytest.fail()`. **`pytest.fail()` doesn't end the sequence by itself: write `on_fail: stop` on the step for that.**
 - **`errored`:** something else broke. Examples are an exception from a driver, a reading of `None`, or a step that ran past its [time limit](timeouts.md). When the [limit of a sequence](timeouts.md#sequence-limit) runs out, nothing more of that sequence starts but its cleanup steps, whatever `on_error` says on its steps.
 
 pytest prints `FAILED` for both, or `ERROR` if a fixture broke. TesterKit's [results](../runs/outcomes.md) tell them apart.
@@ -22,16 +22,16 @@ Step Results:
    0. power_on [setup]: done
    1. rail [main]: errored
       OSError: no reply from the meter
-   2. input_current [main]: never_ran
-      not started: run stopped after `rail` errored (on_error: stop)
-   3. burn_in [main]: never_ran
-      not started: run stopped after `rail` errored (on_error: stop)
-   4. rail_warm [main]: never_ran
-      not started: run stopped after `rail` errored (on_error: stop)
+   2. input_current [main]: not_started
+      run stopped after `rail` errored (on_error: stop)
+   3. burn_in [main]: not_started
+      run stopped after `rail` errored (on_error: stop)
+   4. rail_warm [main]: not_started
+      run stopped after `rail` errored (on_error: stop)
    5. power_off [cleanup]: done
 ```
 
-`never_ran` means that the run ended before the step's turn. The cleanup steps still switch the supply off.
+`not_started` means that the run ended before the step's turn. The cleanup steps still switch the supply off.
 
 Steps in `setup` and `cleanup` have [rules of their own](setup-and-cleanup.md#failure-by-list).
 
@@ -56,8 +56,8 @@ This is what each setting on `rail` does:
 | `rail` | Setting | `input_current` | `burn_in` | `power_off` | Run |
 |---|---|---|---|---|---|
 | failed | none | runs | skipped | runs | `failed` |
-| failed | `on_fail: stop` | never ran | never ran | runs | `failed` |
-| errored | none | never ran | never ran | runs | `errored` |
+| failed | `on_fail: stop` | not started | not started | runs | `failed` |
+| errored | none | not started | not started | runs | `errored` |
 | errored | `on_error: continue` | runs | skipped | runs | `errored` |
 
 The settings decide what runs next. They don't change the outcome of the step or of the run.

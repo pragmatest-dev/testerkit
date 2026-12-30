@@ -109,7 +109,7 @@ def test_rail_in_loop(vectors, verify, psu, dmm) -> None:
 
 Use `vectors` when the setup is too slow to repeat: code before the loop, and fixtures that pytest prepares for each test, run once. When something goes wrong:
 
-- **An error or false `assert`** ends the loop. When pytest loops, the other vectors still run. But in a [sequence](../sequences/sequences.md), the YAML file that lists what to run, an error, unlike a false `assert`, [stops the run](../sequences/failures-and-errors.md) by default.
+- **An error, a false `assert` or `pytest.fail()`** ends the loop. When pytest loops, the other vectors still run. But in a [sequence](../sequences/sequences.md), the YAML file that lists what to run, an error, unlike a false `assert`, [stops the run](../sequences/failures-and-errors.md) by default.
 - **A [retry](retries.md),** running a test again after a failure or an error, repeats the whole loop instead of one vector.
 
 After a missed limit, the remaining vectors run by default in both cases.

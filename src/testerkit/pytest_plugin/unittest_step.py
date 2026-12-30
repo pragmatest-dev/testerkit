@@ -103,18 +103,22 @@ class CaseStep:
         self._own_end = False
         try:
             super().runtest()  # type: ignore[misc]
-            # pytest reports a failed subtest apart and passes the method's own report, so a
-            # retry would not see it. A step with a retry says it in that report too.
-            # Only where the method ended in nothing: a second end of it would be reported in
-            # teardown, as an error.
-            retried = self.get_closest_marker("flaky") is not None
-            if retried and self._failed_subtest is not None and not self._own_end:
+            if self._needs_subtest_failure():
                 self.addFailure(case, self._failed_subtest)
         finally:
             self.obj = method
             self.name, self.parent = name, parent
             for held in (self.method, "setUp", "asyncSetUp", "subTest"):
                 case.__dict__.pop(held, None)
+
+    def _needs_subtest_failure(self: Any) -> bool:
+        # pytest reports a failed subtest separately. A retry needs the failure in the
+        # method's own report, but a second failure would be reported as a teardown error.
+        return (
+            self._failed_subtest is not None
+            and not self._own_end
+            and self.get_closest_marker("flaky") is not None
+        )
 
     def setup(self: Any) -> None:
         # The instance of a retry is made while the run is on. It is made in an empty context:
@@ -151,6 +155,9 @@ class CaseStep:
     def addSkip(self: Any, testcase: Any, reason: str, **kwargs: Any) -> None:
         # A skipped subtest is reported with its own block, not with the method.
         if testcase is self.instance:
+            # Leave the method's report for the earlier failure so the retry sees it.
+            if self._needs_subtest_failure():
+                return
             self._own_end = True
         super().addSkip(testcase, reason, **kwargs)  # type: ignore[misc]
 

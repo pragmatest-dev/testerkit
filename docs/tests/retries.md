@@ -42,7 +42,7 @@ A [sequence](../sequences/sequences.md), the YAML file that lists what to run, o
 
 A test that goes wrong is recorded as failed or errored:
 
-- **failed**: a reading was outside its limit, or an `assert`, Python's own check, was false in the test.
+- **failed**: a reading was outside its limit, an `assert`, Python's own check, was false in the test, or the test called `pytest.fail()`.
 - **errored**: another error stopped the test, one of its fixtures broke, or `verify` got no value.
 
 An attempt with a failed reading and then an error in the test counts as errored. To retry only errors, set `when` to `errored`:
@@ -99,7 +99,7 @@ When several units are tested at once, they can share an [instrument](../station
 
 ## Retry versus retest
 
-A retry happens inside a run. A retest is a new run of the same unit. [First-pass yield](../analysis/yield.md) is the share of units whose first run passed, with or without a retry. A unit whose first run failed on a reading counts as not passed, even if it passes a retest. A run without a reading isn't counted.
+A retry happens inside a run. A retest is a new run of the same unit. [First-pass yield](../analysis/yield.md) is the share of units that passed on their first attempt, with or without a retry. A unit whose first run failed on a reading counts as not passed, even if it passes a retest. So does a unit whose first run errored, also before its first reading.
 
 ## Related pages
 

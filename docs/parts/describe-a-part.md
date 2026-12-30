@@ -105,7 +105,7 @@ testerkit validate parts/buck_3v3.yaml
 ```
 
 ```text
-parts/buck_3v3.yaml OK
+parts/buck_3v3.yaml passed
 
 1 passed, 0 failed
 ```

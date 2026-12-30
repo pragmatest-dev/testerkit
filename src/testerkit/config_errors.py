@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import difflib
 import warnings
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Self
 
@@ -117,6 +119,26 @@ def warn(message: str, category: type[Warning] = UserWarning, stacklevel: int = 
     warning = category(message)
     setattr(warning, _TESTERKIT_WARNING, True)
     warnings.warn(warning, stacklevel=stacklevel + 1)
+
+
+# Set while ``testerkit validate`` reads a project, which reports these warnings as data.
+_FILE_WARNINGS_REPORTED: ContextVar[bool] = ContextVar("file_warnings_reported", default=False)
+
+
+@contextmanager
+def file_warnings_reported() -> Iterator[None]:
+    """Within, :func:`warn_of_file` raises nothing: the caller reports what the files write."""
+    token = _FILE_WARNINGS_REPORTED.set(True)
+    try:
+        yield
+    finally:
+        _FILE_WARNINGS_REPORTED.reset(token)
+
+
+def warn_of_file(text: str) -> None:
+    """A :class:`ConfigWarning` about what a file writes, raised as the file is loaded."""
+    if not _FILE_WARNINGS_REPORTED.get():
+        warn(text, ConfigWarning, stacklevel=3)
 
 
 def is_testerkit_warning(warning: object) -> bool:

@@ -65,6 +65,10 @@ HostnameFilter = Annotated[
     str | None, Field(description="Only runs on the station with this computer name.")
 ]
 ProfileFilter = Annotated[str | None, Field(description="Only runs with this test profile.")]
+SequenceFilter = Annotated[
+    str | None,
+    Field(description="Only runs of this sequence. `(no sequence)` selects the runs without one."),
+]
 PhaseFilter = Annotated[str | None, Field(description="Only runs of this phase.")]
 MetricsPhase = Annotated[
     str | None,
@@ -131,10 +135,9 @@ IncludeIncomplete = Annotated[
     bool,
     Field(
         description=(
-            "Also gives the steps that are running, waiting or never ran. A step "
-            "with no `started_at` and no outcome is waiting, or never ran once the run "
-            "has ended. One that has started and not ended is running, until the run has "
-            "ended."
+            "Also gives the steps that are running or have not started. A step "
+            "with no `started_at` and no outcome has not started. One that has started "
+            "and not ended is running, until the run has ended."
         )
     ),
 ]

@@ -49,14 +49,15 @@ class Outcome(StrEnum):
       pytest ``passed`` propagates when no measurement-level outcome
       contradicts.
     * ``FAILED`` — measurement violated its limit OR the test failed an
-      assertion. Producer: ``_compute_outcome`` when ``value not in
+      assertion or called ``pytest.fail``. Producer: ``_compute_outcome`` when ``value not in
       limit``; ``pytest_runtest_makereport`` escalates ``step.outcome``
       to ``FAILED`` when pytest reports ``failed`` and no measurement
       already failed.
-    * ``ERRORED`` — exception during execution (not an assertion).
-      Producer: pytest ``error`` (setup/teardown failures); uncaught
-      non-AssertionError during call; ``_compute_outcome`` when value
-      is ``None`` (couldn't measure → can't judge).
+    * ``ERRORED`` — exception during execution (no failed check).
+      Producer: pytest ``error`` (setup/teardown failures); during the call,
+      an exception that is neither an ``AssertionError`` nor the test's own
+      ``pytest.fail``; ``_compute_outcome`` when value is ``None``
+      (couldn't measure → can't judge).
     * ``SKIPPED`` — explicit skip by operator/marker/condition.
       Producer: pytest ``skipped`` (``pytest.skip()`` /
       ``@pytest.mark.skip`` / skipif); ``VectorBuilder.skip()`` on the
@@ -85,10 +86,10 @@ class Outcome(StrEnum):
       Producer: ``the materializer`` fallback;
       ``RunBuilder.abort()`` on the catch-all client.
 
-    Note on the "never ran" case: there is no ``Planned`` value.
+    Note on the "not started" case: there is no ``Planned`` value.
     A step that pytest collected but never executed is signaled by
     ``outcome is None`` at finalize time — the field-missingness IS
-    the receipt. The display layer derives "Never Ran" from
+    the receipt. The display layer derives "Not Started" from
     ``outcome is None`` plus the run's finalized state.
     """
 

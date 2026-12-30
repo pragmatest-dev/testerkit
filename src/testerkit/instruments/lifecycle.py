@@ -120,7 +120,7 @@ def calibration_problems(record: InstrumentRecord) -> list[str]:
     if record.mocked:
         return []
     problems: list[str] = []
-    recorded = record.calibration.due_date
+    recorded = record.calibration.due
     reported = record.reported_cal_due
     today = datetime.now(UTC).date()
     if recorded is None:
@@ -147,7 +147,7 @@ def check_calibration(role: str, record: InstrumentRecord) -> None:
     days_until = calibration.days_until_due()
     if days_until is not None and days_until < _CALIBRATION_WARNING_DAYS:
         warn(
-            f"{role}: calibration due soon ({calibration.due_date}, {days_until} days remaining)",
+            f"{role}: calibration due soon ({calibration.due}, {days_until} days remaining)",
             UserWarning,
             stacklevel=3,
         )

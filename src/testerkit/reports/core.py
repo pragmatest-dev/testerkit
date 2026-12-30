@@ -26,8 +26,9 @@ from testerkit.data.measurement_text import (
     bound_value,
     conditions_text,
     limit_text,
-    never_ran_vectors,
+    not_started_vectors,
     observed_lines,
+    shown_reason,
     step_status,
 )
 from testerkit.data.models import Outcome, station_label
@@ -78,7 +79,7 @@ class ReportData:
     measurements: list[dict[str, Any]] = field(default_factory=list)
     instruments: list[dict[str, Any]] = field(default_factory=list)
     # Every step with its outcome, why it ended that way and what it observed; after a step,
-    # its vectors that never ran.
+    # its vectors that did not start.
     step_notes: list[dict[str, str]] = field(default_factory=list)
     # TesterKit's warnings during the run, each with the step it belongs to.
     warnings: list[RunWarning] = field(default_factory=list)
@@ -223,7 +224,7 @@ def _load_instruments(run_id: str, data_dir: str) -> list[dict[str, Any]]:
 
 
 def _load_step_notes(run_id: str, data_dir: str, *, run_ended: bool) -> list[dict[str, str]]:
-    """Every step in the order run, each followed by its vectors that never ran."""
+    """Every step in the order run, each followed by its vectors that did not start."""
     with StepsQuery(_data_dir=Path(data_dir)) as query:
         steps = query.list_for_run(run_id, include_incomplete=True)
         vectors = query.list_vectors_for_run(run_id, include_incomplete=True)
@@ -236,21 +237,24 @@ def _load_step_notes(run_id: str, data_dir: str, *, run_ended: bool) -> list[dic
             name += f" [{step.step_section}]"
         if step.step_retry:
             name += f", retry {step.step_retry}"
+        status = step_status(step, run_ended=run_ended)
         notes.append(
             {
                 "step_name": name,
-                "outcome": step_status(step, run_ended=run_ended),
-                "message": step.message or "",
+                "outcome": status,
+                "message": shown_reason(step.message or "", status),
                 "observed": "\n".join(observed_lines(step, steps, vectors)),
             }
         )
-        for vector in never_ran_vectors(step, steps, vectors):
+        for vector in not_started_vectors(step, steps, vectors):
             at = conditions_text(vector.inputs)
+            word = vector.outcome or "not_started"
+            reason = shown_reason(vector.message or "", word)
             notes.append(
                 {
                     "step_name": name,
-                    "outcome": vector.outcome or "never_ran",
-                    "message": f"{f'at {at}: ' if at else ''}{vector.message or ''}",
+                    "outcome": word,
+                    "message": f"{f'at {at}: ' if at else ''}{reason}",
                     "observed": "",
                 }
             )

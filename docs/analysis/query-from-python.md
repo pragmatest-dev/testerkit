@@ -89,7 +89,7 @@ for row in rows:
 2026-12-26: 2 of 3 passed first time
 ```
 
-There is one row for each day, part, station and phase. `station` is the computer's name here, not the ID of the station file. `period="week"` gives one row for each week. Without `phase`, runs in `development` are left out as soon as there are runs in another phase. [Yield](yield.md) explains what counts as a first pass.
+There is one row for each day, part, station, phase and sequence. `station` is the computer's name here, not the ID of the station file. `period="week"` gives one row for each week. Without `phase`, runs in `development` are left out as soon as there are runs in another phase. [Yield](yield.md) explains what counts as a first pass.
 
 The [`11-querying-data` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/11-querying-data) makes its own runs and reads them with these classes.
 

@@ -46,6 +46,7 @@ from testerkit.data._sql_helpers import (
     glob_to_like_pattern,
     has_wildcard,
     partition_exact_and_glob,
+    sequence_expr,
     sql_escape,
 )
 from testerkit.data.backends._row_helpers import _coerce_io_map_value, is_json_kind
@@ -360,6 +361,8 @@ def _build_filter_clauses(
     until: str | None = None,
     lot: str | list[str] | None = None,
     profile: str | list[str] | None = None,
+    sequence: str | list[str] | None = None,
+    sequence_expr: str = "sequence",
     part_expr: str = "part",
     station_expr: str = "station",
     phase_expr: str = "phase",
@@ -408,6 +411,9 @@ def _build_filter_clauses(
     profile_values = _coerce_filter_values(profile)
     if profile_values:
         clauses.append(_in_or_eq(profile_expr, profile_values))
+    sequence_values = _coerce_filter_values(sequence)
+    if sequence_values:
+        clauses.append(_in_or_eq(sequence_expr, sequence_values, wildcards=True))
     clauses.extend(window_clauses(since, until, day_expr=date_expr))
     return clauses
 
@@ -502,10 +508,11 @@ def _build_where(
     until: str | None = None,
     lot: str | list[str] | None = None,
     profile: str | list[str] | None = None,
+    sequence: str | list[str] | None = None,
 ) -> str:
     """Build a SQL ``WHERE`` clause for subquery-based queries.
 
-    Uses aliased column names (part, station, phase, lot, period_day).
+    Uses aliased column names (part, station, phase, sequence, lot, period_day).
     """
     clauses = _build_filter_clauses(
         part=part,
@@ -515,6 +522,7 @@ def _build_where(
         until=until,
         lot=lot,
         profile=profile,
+        sequence=sequence,
     )
     return (" WHERE " + " AND ".join(clauses)) if clauses else ""
 
@@ -528,6 +536,7 @@ def _build_and_clauses(
     until: str | None = None,
     lot: str | list[str] | None = None,
     profile: str | list[str] | None = None,
+    sequence: str | list[str] | None = None,
 ) -> str:
     """Build SQL ``AND`` clauses for inline queries (pareto, ppk).
 
@@ -541,6 +550,8 @@ def _build_and_clauses(
         until=until,
         lot=lot,
         profile=profile,
+        sequence=sequence,
+        sequence_expr=sequence_expr(),
         lot_expr="uut_lot_number",
         profile_expr="profile_id",
         part_expr="COALESCE(uut_part_number, 'unknown')",
@@ -557,6 +568,68 @@ def _build_and_clauses(
     return ("\n    AND " + "\n    AND ".join(clauses)) if clauses else ""
 
 
+def other_phase_runs_in_view(
+    query_dicts: Callable[[str], list[dict[str, Any]]],
+    *,
+    part: str | list[str] | None = None,
+    station: str | list[str] | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    lot: str | list[str] | None = None,
+    profile: str | list[str] | None = None,
+    sequence: str | list[str] | None = None,
+) -> bool:
+    """Whether the runs under the part / station / sequence / lot / date filters hold a phase
+    other than ``development``.
+
+    The development rule of every metric that counts runs (the Pareto by Part and by Step
+    lenses call it too): a run that recorded no reading counts.
+    """
+    return _runs_in_view(
+        query_dicts,
+        counts_sql("phase"),
+        part=part,
+        station=station,
+        since=since,
+        until=until,
+        lot=lot,
+        profile=profile,
+        sequence=sequence,
+    )
+
+
+def _runs_in_view(
+    query_dicts: Callable[[str], list[dict[str, Any]]],
+    condition: str,
+    *,
+    part: str | list[str] | None,
+    station: str | list[str] | None,
+    since: str | None,
+    until: str | None,
+    lot: str | list[str] | None,
+    profile: str | list[str] | None,
+    sequence: str | list[str] | None,
+) -> bool:
+    """Whether a run under these filters meets ``condition``."""
+    filters = _build_filter_clauses(
+        part=part,
+        station=station,
+        phase="all",
+        since=since,
+        until=until,
+        lot=lot,
+        profile=profile,
+        sequence=sequence,
+        date_expr="run_day",
+    )
+    history = _HISTORY_CTE.replace("{period_expr}", _period_col("day"))
+    where = " AND ".join([condition, *filters])
+    rows = query_dicts(
+        f"WITH {history} SELECT EXISTS (SELECT 1 FROM history WHERE {where}) AS found"
+    )
+    return bool(rows and rows[0]["found"])
+
+
 def other_phase_in_view(
     query_dicts: Callable[[str], list[dict[str, Any]]],
     *,
@@ -566,16 +639,23 @@ def other_phase_in_view(
     until: str | None = None,
     lot: str | list[str] | None = None,
     profile: str | list[str] | None = None,
+    sequence: str | list[str] | None = None,
 ) -> bool:
-    """Whether the measurements under the part / station / lot / date filters hold a phase
-    other than ``development``.
+    """Whether the measurements under the part / station / sequence / lot / date filters hold a
+    phase other than ``development``.
 
-    The one existence check behind the development rule on every metrics tab (the Pareto by
-    Part and by Step lenses call it too): it reads measurement rows, so a run that recorded
-    none does not count, and ``until`` is the inclusive day.
+    The development rule of the metrics that count only readings (Ppk and the Pareto by
+    measurement): a run that recorded none does not count, and ``until`` is the inclusive day.
     """
     other_filters = _build_and_clauses(
-        part=part, station=station, phase="all", since=since, until=until, lot=lot, profile=profile
+        part=part,
+        station=station,
+        phase="all",
+        since=since,
+        until=until,
+        lot=lot,
+        profile=profile,
+        sequence=sequence,
     )
     rows = query_dicts(
         "SELECT EXISTS (SELECT 1 FROM measurement_facts "
@@ -610,29 +690,6 @@ def _run_window_clauses(since: str | None, until: str | None) -> list[str]:
     return out
 
 
-def _filter_runs_scan(sql: str, since: str | None, until: str | None) -> str:
-    """``sql`` with the ``since`` / ``until`` filter added to its scan of ``measurement_facts``,
-    ahead of the per-run ``DISTINCT ON``.
-
-    The filter is on each run's own start, not on the period column, so a week or month that
-    begins before the window keeps the runs inside it. The coarse bounds let the scan skip
-    everything else. The shared SQL templates stay as the cloud server uses them.
-    """
-    exact = window_clauses(since, until, day_expr=_STATION_DAY)
-    if not exact:
-        return sql
-    head, marker, tail = sql.partition("FROM measurement_facts\n")
-    if not marker:
-        raise ValueError("the query has no scan of measurement_facts to filter")
-    clauses = [*_run_window_clauses(since, until), *exact]
-    cond = " AND ".join(clauses)
-    if tail.lstrip().startswith("WHERE "):
-        tail = tail.replace("WHERE ", f"WHERE {cond} AND ", 1)
-    else:
-        tail = f"    WHERE {cond}\n" + tail
-    return head + marker + tail
-
-
 def _period_col(period: str) -> str:
     """Return the SQL expression for a period bucket over the measurement views' columns
     ``run_started_at`` and ``station_utc_offset_minutes``: the station's local day, or the
@@ -652,272 +709,170 @@ def _period_col(period: str) -> str:
 # won't prune for an aggregate that never reads those columns (0.3.1 phase 9).
 # ---------------------------------------------------------------------------
 
-_YIELD_SQL = """
-WITH runs AS (
-    SELECT DISTINCT ON (run_id)
+# What counts as an attempt: a run that passed, failed or errored (an errored run is an attempt
+# that did not pass). A run that was stopped, or in which nothing was judged, is not one. This,
+# ``_RUN_CTES`` and ``_yield_sql`` are the whole counting rule of the yield and trend queries.
+_ATTEMPT = "run_outcome IN ('passed', 'failed', 'errored')"
+
+# One row per run, from the run index, so a run that recorded no measurement counts too.
+# ``scoped`` is every run of the unit results in view: a unit's first attempt is its first
+# ever. ``ranged`` is the runs of ``scoped`` that the other filters and the dates leave.
+_HISTORY_CTE = f"""
+history AS (
+    SELECT
         run_id,
         run_rehearsal,
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
+        {sequence_expr()} AS sequence,
         uut_lot_number AS lot,
         profile_id AS profile,
         COALESCE(NULLIF(uut_serial_number, ''), CAST(run_id AS VARCHAR)) AS unit,
-        run_outcome,
+        CAST(outcome AS VARCHAR) AS run_outcome,
         run_started_at,
-        run_ended_at,
-        sequence_id,
-        {period_expr} AS period_day
-    FROM measurement_facts
-    ORDER BY run_id
+        ended_at AS run_ended_at,
+        {_STATION_DAY} AS run_day,
+        {{period_expr}} AS period_day
+    FROM (SELECT *, started_at AS run_started_at FROM runs)
+)"""
+
+_RUN_CTES = f"""{_HISTORY_CTE},
+scoped AS (
+    SELECT * FROM history {{where}}
 ),
-runs_filtered AS (
-    SELECT * FROM runs {where}
+ranged AS (
+    SELECT * FROM scoped {{range_where}}
+)"""
+
+_DURATION = "EPOCH(run_ended_at::TIMESTAMP - run_started_at::TIMESTAMP)"
+
+
+def _yield_sql(keys: tuple[str, ...], period_placeholder: str) -> str:
+    """The yield query, one row per ``keys`` (none: one pooled row).
+
+    A unit (part and serial) has one result per phase and sequence, placed where its first
+    attempt is: the station, lot, profile, dates and period of that run. It passed first if that
+    attempt passed, and finally if any attempt did, wherever and whenever it ran. A unit counts
+    as passed only if each of its results in the row did. Run counts, total yield and runs per
+    unit are over the runs that the filters leave.
+    """
+    group_by = f"GROUP BY {', '.join(keys)}" if keys else ""
+    select_keys = "".join(f"{k}, " for k in keys)
+    unit_keys = ", ".join(dict.fromkeys((*keys, "part", "unit")))
+
+    def join(alias: str) -> str:
+        on = " AND ".join(f"{alias}.{k} IS NOT DISTINCT FROM c.{k}" for k in keys) or "TRUE"
+        return f"LEFT JOIN {alias} ON {on}"
+
+    row_fields = {"part": "part", "station": "station", "phase": "phase", "sequence": "sequence"}
+    row_fields["period"] = "period_day"
+    identity = ",\n    ".join(
+        f"c.{column} AS {field}" if column in keys else f"'all' AS {field}"
+        for field, column in row_fields.items()
+    )
+    order_by = f"ORDER BY {', '.join(f'c.{k}' for k in reversed(keys))}" if keys else ""
+    ctes = _RUN_CTES.replace("{period_expr}", "{" + period_placeholder + "}")
+    return f"""
+WITH {ctes},
+results AS (
+    SELECT *, BOOL_OR(run_outcome = 'passed') OVER (
+        PARTITION BY part, unit, phase, sequence
+    ) AS ever_passed
+    FROM scoped
+    WHERE {_ATTEMPT}
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY part, unit, phase, sequence ORDER BY run_started_at, run_id
+    ) = 1
 ),
-first_runs AS (
-    SELECT *,
-        ROW_NUMBER() OVER (
-            PARTITION BY part, unit, phase, sequence_id
-            ORDER BY run_started_at
-        ) AS rn
-    FROM runs_filtered
+first_tried AS (
+    SELECT {unit_keys},
+        BOOL_AND(run_outcome = 'passed') AS first_good,
+        BOOL_AND(ever_passed) AS final_good
+    FROM (SELECT * FROM results {{range_where}})
+    GROUP BY {unit_keys}
 ),
-last_runs AS (
-    SELECT *,
-        ROW_NUMBER() OVER (
-            PARTITION BY part, unit, phase, sequence_id
-            ORDER BY run_started_at DESC
-        ) AS rn
-    FROM runs_filtered
+unit_counts AS (
+    SELECT {select_keys}
+        COUNT(*) AS total,
+        COUNT(*) FILTER (WHERE first_good) AS first_good,
+        COUNT(*) FILTER (WHERE final_good) AS final_good
+    FROM first_tried
+    {group_by}
+),
+run_counts AS (
+    SELECT {select_keys}
+        COUNT(*) AS total_runs,
+        COUNT(*) FILTER (WHERE run_outcome = 'passed') AS passed,
+        COUNT(*) FILTER (WHERE run_outcome = 'failed') AS failed,
+        COUNT(*) FILTER (WHERE run_outcome = 'errored') AS errored,
+        COUNT(*) FILTER (WHERE {_ATTEMPT}) AS attempts,
+        COUNT(DISTINCT (part, unit)) AS unique_serials,
+        COUNT(DISTINCT (part, unit)) FILTER (WHERE {_ATTEMPT}) AS attempt_units,
+        COUNT(DISTINCT (part, unit)) FILTER (
+            WHERE (part, unit) NOT IN (SELECT (part, unit) FROM results)
+        ) AS units_without_attempt,
+        ROUND(AVG({_DURATION}), 2) AS avg_duration_seconds,
+        ROUND(QUANTILE_CONT({_DURATION}, 0.95), 2) AS p95_duration_seconds,
+        ROUND(MIN({_DURATION}), 2) AS min_duration_seconds,
+        ROUND(MAX({_DURATION}), 2) AS max_duration_seconds
+    FROM ranged
+    {group_by}
+    HAVING COUNT(*) > 0
 ),
 step_agg AS (
-    -- Per-(part, station, phase, period_day, step_path) pass rate, joined from
-    -- steps + runs views. Filters to runs already matching the caller's scope
-    -- by joining on run_id from runs_filtered.
-    SELECT
-        rf.part,
-        rf.station,
-        rf.phase,
-        rf.period_day,
-        s.step_path,
+    SELECT {select_keys}s.step_path,
         COUNT(*) AS step_total,
         COUNT(*) FILTER (WHERE s.outcome = 'passed') AS step_passed,
         COUNT(*) FILTER (WHERE s.outcome IN ('failed', 'errored')) AS step_not_passed
     FROM steps AS s
-    JOIN runs_filtered AS rf USING (run_id)
+    JOIN ranged USING (run_id)
     WHERE s.step_path IS NOT NULL AND s.outcome IS NOT NULL
-    GROUP BY rf.part, rf.station, rf.phase, rf.period_day, s.step_path
+    GROUP BY {select_keys}s.step_path
 ),
 step_rty AS (
     -- RTY = product of step yields over distinct steps. LN has no value at zero, so a step
     -- that failed or errored and never passed sets the product to 0; a step that nothing
     -- judged stays out.
-    SELECT
-        part,
-        station,
-        phase,
-        period_day,
+    SELECT {select_keys}
         CASE WHEN BOOL_OR(step_passed = 0 AND step_not_passed > 0) THEN 0.0
              ELSE EXP(SUM(LN(NULLIF(step_passed::DOUBLE / NULLIF(step_total, 0), 0)))) END AS rty
     FROM step_agg
-    GROUP BY part, station, phase, period_day
+    {group_by}
 ),
 meas_agg AS (
-    -- Per-(part, station, phase, period_day) measurement defect counts.
-    -- Predicate mirrors pareto: failed=measurement_outcome='failed'.
-    SELECT
-        rf.part,
-        rf.station,
-        rf.phase,
-        rf.period_day,
-        COUNT(*) AS total_measurements,
-        COUNT(*) FILTER (WHERE m.measurement_outcome = 'failed') AS failed_measurements
-    FROM measurement_facts AS m
-    JOIN runs_filtered AS rf USING (run_id)
-    GROUP BY rf.part, rf.station, rf.phase, rf.period_day
-),
-meas_dpmo AS (
     -- DPMO = failed measurement opportunities / total measurement opportunities x 1e6.
-    SELECT
-        part,
-        station,
-        phase,
-        period_day,
-        ROUND(failed_measurements * 1000000.0 / NULLIF(total_measurements, 0), 0) AS dpmo
-    FROM meas_agg
-),
-run_dppm AS (
-    -- DPPM = (failed + errored) runs / total_runs x 1e6.
-    SELECT
-        part,
-        station,
-        phase,
-        period_day,
-        ROUND(
-            COUNT(*) FILTER (WHERE run_outcome IN ('failed', 'errored')) * 1000000.0
-            / NULLIF(COUNT(*), 0),
-        0) AS dppm
-    FROM runs_filtered
-    GROUP BY part, station, phase, period_day
+    -- Predicate mirrors pareto: failed=measurement_outcome='failed'.
+    SELECT {select_keys}
+        ROUND(COUNT(*) FILTER (WHERE m.measurement_outcome = 'failed') * 1000000.0
+              / NULLIF(COUNT(*), 0), 0) AS dpmo
+    FROM measurement_facts AS m
+    JOIN ranged USING (run_id)
+    {group_by}
 )
 SELECT
-    r.part,
-    r.station,
-    r.phase,
-    r.period_day AS period,
-    COUNT(*) AS total_runs,
-    COUNT(*) FILTER (WHERE r.run_outcome = 'passed') AS passed,
-    COUNT(*) FILTER (WHERE r.run_outcome = 'failed') AS failed,
-    COUNT(*) FILTER (WHERE r.run_outcome = 'errored') AS errored,
-    COUNT(DISTINCT r.unit) AS unique_serials,
-    COUNT(DISTINCT r.unit) FILTER (
-        WHERE r.run_id IN (SELECT run_id FROM first_runs WHERE rn = 1)
-    ) AS first_pass_total,
-    COUNT(DISTINCT r.unit) FILTER (
-        WHERE r.run_id IN (SELECT run_id FROM first_runs WHERE rn = 1 AND run_outcome = 'passed')
-    ) AS first_pass_passed,
-    COUNT(DISTINCT r.unit) FILTER (
-        WHERE r.run_id IN (SELECT run_id FROM last_runs WHERE rn = 1 AND run_outcome = 'passed')
-    ) AS final_passed,
-    ROUND(AVG(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2)
-        AS avg_duration_seconds,
-    ROUND(QUANTILE_CONT(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP), 0.95), 2)
-        AS p95_duration_seconds,
-    ROUND(MIN(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2)
-        AS min_duration_seconds,
-    ROUND(MAX(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2)
-        AS max_duration_seconds,
-    sr.rty,
-    md.dpmo,
-    rd.dppm
-FROM runs_filtered AS r
-LEFT JOIN step_rty AS sr
-    ON sr.part = r.part AND sr.station = r.station
-    AND sr.phase = r.phase AND sr.period_day = r.period_day
-LEFT JOIN meas_dpmo AS md
-    ON md.part = r.part AND md.station = r.station
-    AND md.phase = r.phase AND md.period_day = r.period_day
-LEFT JOIN run_dppm AS rd
-    ON rd.part = r.part AND rd.station = r.station
-    AND rd.phase = r.phase AND rd.period_day = r.period_day
-GROUP BY r.part, r.station, r.phase, r.period_day, sr.rty, md.dpmo, rd.dppm
-ORDER BY r.period_day
+    {identity},
+    c.total_runs, c.passed, c.failed, c.errored,
+    c.unique_serials, c.attempts, c.attempt_units, c.units_without_attempt,
+    COALESCE(unit_counts.total, 0) AS first_pass_total,
+    COALESCE(unit_counts.first_good, 0) AS first_pass_passed,
+    COALESCE(unit_counts.final_good, 0) AS final_passed,
+    c.avg_duration_seconds, c.p95_duration_seconds, c.min_duration_seconds, c.max_duration_seconds,
+    step_rty.rty,
+    meas_agg.dpmo
+FROM run_counts AS c
+{join("unit_counts")}
+{join("step_rty")}
+{join("meas_agg")}
+{order_by}
 """
 
-_YIELD_OVERALL_SQL = """
-WITH runs AS (
-    SELECT DISTINCT ON (run_id)
-        run_id,
-        run_rehearsal,
-        COALESCE(uut_part_number, 'unknown') AS part,
-        COALESCE(station_hostname, 'unknown') AS station,
-        COALESCE(test_phase, 'unknown') AS phase,
-        uut_lot_number AS lot,
-        profile_id AS profile,
-        COALESCE(NULLIF(uut_serial_number, ''), CAST(run_id AS VARCHAR)) AS unit,
-        run_outcome,
-        run_started_at,
-        run_ended_at,
-        sequence_id,
-        {day_expr} AS period_day
-    FROM measurement_facts
-    ORDER BY run_id
-),
-runs_filtered AS (
-    SELECT * FROM runs {where}
-),
-first_runs AS (
-    SELECT *,
-        ROW_NUMBER() OVER (
-            PARTITION BY part, unit, phase, sequence_id
-            ORDER BY run_started_at
-        ) AS rn
-    FROM runs_filtered
-),
-last_runs AS (
-    SELECT *,
-        ROW_NUMBER() OVER (
-            PARTITION BY part, unit, phase, sequence_id
-            ORDER BY run_started_at DESC
-        ) AS rn
-    FROM runs_filtered
-),
-step_agg AS (
-    SELECT
-        s.step_path,
-        COUNT(*) AS step_total,
-        COUNT(*) FILTER (WHERE s.outcome = 'passed') AS step_passed,
-        COUNT(*) FILTER (WHERE s.outcome IN ('failed', 'errored')) AS step_not_passed
-    FROM steps AS s
-    JOIN runs_filtered AS rf USING (run_id)
-    WHERE s.step_path IS NOT NULL AND s.outcome IS NOT NULL
-    GROUP BY s.step_path
-),
-step_rty AS (
-    SELECT
-        CASE WHEN BOOL_OR(step_passed = 0 AND step_not_passed > 0) THEN 0.0
-             ELSE EXP(SUM(LN(NULLIF(step_passed::DOUBLE / NULLIF(step_total, 0), 0)))) END AS rty
-    FROM step_agg
-),
-meas_agg AS (
-    -- Measurement defect counts over all filtered runs.
-    -- Predicate mirrors pareto: failed=measurement_outcome='failed'.
-    SELECT
-        COUNT(*) AS total_measurements,
-        COUNT(*) FILTER (WHERE m.measurement_outcome = 'failed') AS failed_measurements
-    FROM measurement_facts AS m
-    JOIN runs_filtered AS rf USING (run_id)
-),
-meas_dpmo AS (
-    -- DPMO = failed measurement opportunities / total measurement opportunities x 1e6.
-    SELECT
-        ROUND(failed_measurements * 1000000.0 / NULLIF(total_measurements, 0), 0) AS dpmo
-    FROM meas_agg
-),
-run_dppm AS (
-    SELECT
-        ROUND(
-            COUNT(*) FILTER (WHERE run_outcome IN ('failed', 'errored')) * 1000000.0
-            / NULLIF(COUNT(*), 0),
-        0) AS dppm
-    FROM runs_filtered
-)
-SELECT
-    'all' AS part,
-    'all' AS station,
-    'all' AS phase,
-    'all' AS period,
-    COUNT(*) AS total_runs,
-    COUNT(*) FILTER (WHERE r.run_outcome = 'passed') AS passed,
-    COUNT(*) FILTER (WHERE r.run_outcome = 'failed') AS failed,
-    COUNT(*) FILTER (WHERE r.run_outcome = 'errored') AS errored,
-    COUNT(DISTINCT r.unit) AS unique_serials,
-    COUNT(DISTINCT r.unit) FILTER (
-        WHERE r.run_id IN (SELECT run_id FROM first_runs WHERE rn = 1)
-    ) AS first_pass_total,
-    COUNT(DISTINCT r.unit) FILTER (
-        WHERE r.run_id IN (SELECT run_id FROM first_runs WHERE rn = 1 AND run_outcome = 'passed')
-    ) AS first_pass_passed,
-    COUNT(DISTINCT r.unit) FILTER (
-        WHERE r.run_id IN (SELECT run_id FROM last_runs WHERE rn = 1 AND run_outcome = 'passed')
-    ) AS final_passed,
-    ROUND(AVG(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2)
-        AS avg_duration_seconds,
-    ROUND(QUANTILE_CONT(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP), 0.95), 2)
-        AS p95_duration_seconds,
-    ROUND(MIN(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2)
-        AS min_duration_seconds,
-    ROUND(MAX(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2)
-        AS max_duration_seconds,
-    sr.rty,
-    md.dpmo,
-    rd.dppm
-FROM runs_filtered AS r
-CROSS JOIN step_rty AS sr
-CROSS JOIN meas_dpmo AS md
-CROSS JOIN run_dppm AS rd
-GROUP BY sr.rty, md.dpmo, rd.dppm
-"""
+
+_YIELD_SQL = _yield_sql(("part", "station", "phase", "sequence", "period_day"), "period_expr")
+
+_YIELD_OVERALL_SQL = _yield_sql((), "day_expr")
+
+_YIELD_BY_SEQUENCE_SQL = _yield_sql(("sequence",), "day_expr")
 
 _PARETO_SQL = """
 SELECT
@@ -995,56 +950,43 @@ _PPK_SQL = _PPK_ROWS_SQL.format(
     min_samples="{min_samples}",
 )
 
-_TREND_SQL = """
-WITH runs AS (
-    SELECT DISTINCT ON (run_id)
-        run_id,
-        run_rehearsal,
-        COALESCE(uut_part_number, 'unknown') AS part,
-        COALESCE(station_hostname, 'unknown') AS station,
-        COALESCE(test_phase, 'unknown') AS phase,
-        uut_lot_number AS lot,
-        profile_id AS profile,
-        run_outcome,
-        {period_expr} AS period_day
-    FROM measurement_facts
-    ORDER BY run_id
-)
+_TREND_SQL = f"""
+WITH {_RUN_CTES}
 SELECT
     part,
     station,
     phase,
+    sequence,
     period_day AS period,
     COUNT(*) AS total,
     COUNT(*) FILTER (WHERE run_outcome = 'passed') AS passed,
     ROUND(COUNT(*) FILTER (WHERE run_outcome = 'passed') * 100.0
           / NULLIF(COUNT(*), 0), 1) AS yield_pct
-FROM runs
-{where}
-GROUP BY part, station, phase, period_day
-ORDER BY period_day
+FROM ranged
+WHERE {_ATTEMPT}
+GROUP BY part, station, phase, sequence, period_day
+ORDER BY period_day, part, station, phase, sequence
 """
 
-_RETEST_SQL = """
-WITH runs AS (
-    SELECT DISTINCT ON (run_id)
-        run_id,
-        run_rehearsal,
-        COALESCE(uut_part_number, 'unknown') AS part,
-        COALESCE(station_hostname, 'unknown') AS station,
-        COALESCE(test_phase, 'unknown') AS phase,
-        COALESCE(NULLIF(uut_serial_number, ''), CAST(run_id AS VARCHAR)) AS unit,
-        {period_expr} AS period_day
-    FROM measurement_facts
-    WHERE true
-        {lot_and}
-    ORDER BY run_id
+# A unit is in the row of its first attempt ever, one row per part, phase and period, however many
+# sequences it ran; it is retested when any of them was attempted again, wherever and whenever.
+_RETEST_SQL = f"""
+WITH {_RUN_CTES},
+results AS (
+    SELECT *, COUNT(*) OVER (PARTITION BY part, unit, phase, sequence) - 1 AS later_attempts
+    FROM scoped
+    WHERE {_ATTEMPT}
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY part, unit, phase, sequence ORDER BY run_started_at, run_id
+    ) = 1
 ),
-serial_counts AS (
-    SELECT part, station, phase, period_day, run_rehearsal,
-           unit, COUNT(*) AS executions
-    FROM runs
-    GROUP BY part, station, phase, period_day, unit, run_rehearsal
+units AS (
+    SELECT part, station, phase, period_day,
+        SUM(later_attempts) OVER (PARTITION BY part, unit, phase) AS retries
+    FROM (SELECT * FROM results {{range_where}})
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY part, unit, phase ORDER BY run_started_at, run_id
+    ) = 1
 )
 SELECT
     part,
@@ -1052,32 +994,36 @@ SELECT
     phase,
     period_day AS period,
     COUNT(*) AS total_serials,
-    COUNT(*) FILTER (WHERE executions > 1) AS retested_count,
-    ROUND(COUNT(*) FILTER (WHERE executions > 1) * 100.0
-          / NULLIF(COUNT(*), 0), 2) AS retest_rate,
-    ROUND(AVG(executions - 1), 2) AS avg_retries
-FROM serial_counts
-{where}
+    COUNT(*) FILTER (WHERE retries > 0) AS retested_count,
+    ROUND(COUNT(*) FILTER (WHERE retries > 0) * 100.0 / NULLIF(COUNT(*), 0), 2) AS retest_rate,
+    ROUND(AVG(retries), 2) AS avg_retries
+FROM units
 GROUP BY part, station, phase, period_day
-ORDER BY period_day
+ORDER BY period_day, part, station, phase
 """
 
+# Reads ``runs``, not the measurements: a run that errored before its first reading took time too.
 _TIME_LOSS_SQL = """
-WITH runs AS (
-    SELECT DISTINCT ON (run_id)
-        run_id,
+WITH ended AS (
+    SELECT
         run_rehearsal,
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
+        {sequence_expr} AS sequence,
         uut_lot_number AS lot,
         profile_id AS profile,
-        run_outcome,
-        EPOCH(run_ended_at::TIMESTAMP - run_started_at::TIMESTAMP) AS duration_seconds,
-        {period_expr} AS period_day
-    FROM measurement_facts
-    WHERE run_started_at IS NOT NULL AND run_ended_at IS NOT NULL
-    ORDER BY run_id
+        CAST(outcome AS VARCHAR) AS run_outcome,
+        started_at AS run_started_at,
+        station_utc_offset_minutes,
+        EPOCH(ended_at::TIMESTAMP - started_at::TIMESTAMP) AS duration_seconds
+    FROM runs
+    WHERE started_at IS NOT NULL AND ended_at IS NOT NULL
+),
+timed AS (
+    SELECT *, {period_expr} AS period_day
+    FROM ended
+    {window}
 )
 SELECT
     part,
@@ -1088,7 +1034,7 @@ SELECT
     ROUND(SUM(duration_seconds) FILTER (WHERE run_outcome = 'passed'), 2) AS pass_time_seconds,
     ROUND(SUM(duration_seconds) FILTER (WHERE run_outcome = 'failed'), 2) AS fail_time_seconds,
     ROUND(SUM(duration_seconds) FILTER (WHERE run_outcome = 'errored'), 2) AS error_time_seconds
-FROM runs
+FROM timed
 {where}
 GROUP BY part, station, phase, period_day
 ORDER BY period_day
@@ -1144,16 +1090,21 @@ class MeasurementsQuery:
         until: str | None,
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
+        *,
+        readings: bool = False,
     ) -> str | list[str] | None:
         """The phase filter the analytics apply.
 
         A given phase is returned unchanged. With none given, ``development`` is hidden only
         when the data in view (the other filters) holds another phase: one existence check
         resolves ``None`` (hide development) or ``"all"`` (the view holds only development).
+        ``readings`` is for a metric that counts only readings: it looks at them, not at runs.
         """
         if _coerce_filter_values(phase):
             return phase
-        if other_phase_in_view(
+        check = other_phase_in_view if readings else other_phase_runs_in_view
+        if check(
             self._query_dicts,
             part=part,
             station=station,
@@ -1161,6 +1112,7 @@ class MeasurementsQuery:
             until=until,
             lot=lot,
             profile=profile,
+            sequence=sequence,
         ):
             return None
         return "all"
@@ -1175,10 +1127,17 @@ class MeasurementsQuery:
         until: str | None = None,
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
+        readings: bool = False,
     ) -> bool:
         """Whether the analytics hide ``development`` for these filters: no phase given and
-        the data in view holds another phase (what a "development hidden" chip reports)."""
-        return self._effective_phase(part, station, phase, since, until, lot, profile) is None
+        the data in view holds another phase (what a "development hidden" chip reports).
+        Metrics that count runs look at the runs; ``readings=True`` answers for those that
+        count only readings (Ppk, Pareto by measurement)."""
+        found = self._effective_phase(
+            part, station, phase, since, until, lot, profile, sequence, readings=readings
+        )
+        return found is None
 
     def only_development_in_view(
         self,
@@ -1190,21 +1149,38 @@ class MeasurementsQuery:
         until: str | None = None,
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
+        readings: bool = False,
     ) -> bool:
         """Whether, with no phase given, the analytics show ``development`` because it is the
-        only phase the data in view holds (and the view holds some)."""
+        only phase the data in view holds (and the view holds some). ``readings`` as in
+        ``development_hidden``."""
         if _coerce_filter_values(phase):
             return False  # a phase was given: the rule is not in play
-        if other_phase_in_view(
-            self._query_dicts,
+        if self.development_hidden(
             part=part,
             station=station,
             since=since,
             until=until,
             lot=lot,
             profile=profile,
+            sequence=sequence,
+            readings=readings,
         ):
             return False  # another phase exists: development is hidden, not shown alone
+        if not readings:
+            # No other phase is in view, so any run there is a development run.
+            return _runs_in_view(
+                self._query_dicts,
+                counts_sql(None),
+                part=part,
+                station=station,
+                since=since,
+                until=until,
+                lot=lot,
+                profile=profile,
+                sequence=sequence,
+            )
         other_filters = _build_and_clauses(
             part=part,
             station=station,
@@ -1213,6 +1189,7 @@ class MeasurementsQuery:
             until=until,
             lot=lot,
             profile=profile,
+            sequence=sequence,
         )
         rows = self._query_dicts(
             "SELECT EXISTS (SELECT 1 FROM measurement_facts "
@@ -1231,6 +1208,38 @@ class MeasurementsQuery:
     def __exit__(self, *_: object) -> None:
         self.close()
 
+    def _yield_where(
+        self,
+        *,
+        part: str | list[str] | None,
+        station: str | list[str] | None,
+        phase: str | list[str] | None,
+        since: str | None,
+        until: str | None,
+        lot: str | list[str] | None,
+        profile: str | list[str] | None,
+        sequence: str | list[str] | None,
+    ) -> tuple[str, str]:
+        """The two filters of the yield and trend queries. The first names unit results (part,
+        phase, sequence) and keeps their whole history. The second (station, lot, profile,
+        dates) picks the runs that are counted and which first attempts count; it never makes
+        a later attempt into a first one."""
+        where = _build_where(
+            part=part,
+            phase=self._effective_phase(part, station, phase, since, until, lot, profile, sequence),
+            sequence=sequence,
+        )
+        picks = _build_filter_clauses(
+            phase="all",
+            station=station,
+            lot=lot,
+            profile=profile,
+            since=since,
+            until=until,
+            date_expr="run_day",
+        )
+        return where, (" WHERE " + " AND ".join(picks)) if picks else ""
+
     def yield_summary(
         self,
         *,
@@ -1242,25 +1251,28 @@ class MeasurementsQuery:
         period: str = "day",
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
     ) -> list[YieldRow]:
-        """Yield summary: FPY, final yield, run counts, duration stats.
+        """Yield summary: FPY, final yield, total yield, run counts, duration stats.
 
-        Returns one row per (part, station, phase, period).
+        Returns one row per (part, station, phase, sequence, period). A unit is in the row of
+        its first attempt; ``first_pass_total`` is the units of that row, the denominator of
+        both first-pass and final yield. ``station``, ``lot``, ``profile``, ``since`` and ``until``
+        pick runs, and units by their first attempt; a picked unit's later attempts count
+        even outside them.
         """
-        where = _build_where(
+        where, range_where = self._yield_where(
             part=part,
             station=station,
-            phase=self._effective_phase(part, station, phase, since, until, lot, profile),
+            phase=phase,
+            since=since,
+            until=until,
             lot=lot,
             profile=profile,
+            sequence=sequence,
         )
-        sql = _filter_runs_scan(
-            _YIELD_SQL.format(
-                period_expr=_period_col(period),
-                where=where,
-            ),
-            since,
-            until,
+        sql = _YIELD_SQL.format(
+            period_expr=_period_col(period), where=where, range_where=range_where
         )
         return [YieldRow(**r) for r in self._query_dicts(sql)]
 
@@ -1274,34 +1286,68 @@ class MeasurementsQuery:
         until: str | None = None,
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
     ) -> YieldRow | None:
-        """Pooled yield metrics over the entire filtered set — no part/station/period grouping.
+        """Pooled yield metrics over the entire filtered set — no grouping.
 
-        Returns one :class:`YieldRow` with ``part``, ``station``, and ``period`` all
-        set to ``"all"``, or ``None`` when no runs match the filters.
+        Returns one :class:`YieldRow` with ``part``, ``station``, ``phase``, ``sequence`` and
+        ``period`` all set to ``"all"``, or ``None`` when no runs match the filters.
 
-        Use this for headline cards (FPY, Final Yield, RTY, DPMO, DPPM) where
+        Use this for headline cards (FPY, Final Yield, RTY, DPMO) where
         per-group aggregation would produce incorrect values:
 
         - ``unique_serials`` counts units over all rows (a run with no serial is one) — no
-          double-counting of serials tested on multiple stations.
+          double-counting of serials tested on multiple stations. A unit is good only if all its
+          results (one per phase and sequence) passed.
         - ``rty`` is ``EXP(SUM(LN(per-step FPY)))`` pooled over all filtered runs.
-        - ``dpmo`` is pooled over all filtered measurement records; ``dppm`` is pooled over runs.
+        - ``dpmo`` is pooled over all filtered measurement records.
         """
-        where = _build_where(
+        where, range_where = self._yield_where(
             part=part,
             station=station,
-            phase=self._effective_phase(part, station, phase, since, until, lot, profile),
+            phase=phase,
+            since=since,
+            until=until,
             lot=lot,
             profile=profile,
+            sequence=sequence,
         )
-        sql = _filter_runs_scan(
-            _YIELD_OVERALL_SQL.format(where=where, day_expr=_period_col("day")), since, until
+        sql = _YIELD_OVERALL_SQL.format(
+            day_expr=_period_col("day"), where=where, range_where=range_where
         )
         rows = self._query_dicts(sql)
         if not rows:
             return None
         return YieldRow(**rows[0])
+
+    def yield_by_sequence(
+        self,
+        *,
+        part: str | list[str] | None = None,
+        station: str | list[str] | None = None,
+        phase: str | list[str] | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        lot: str | list[str] | None = None,
+        profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
+    ) -> list[YieldRow]:
+        """One pooled yield row per sequence, by name. The filters, the development rule
+        among them, are those of ``yield_overall`` and decided once for all rows."""
+        where, range_where = self._yield_where(
+            part=part,
+            station=station,
+            phase=phase,
+            since=since,
+            until=until,
+            lot=lot,
+            profile=profile,
+            sequence=sequence,
+        )
+        sql = _YIELD_BY_SEQUENCE_SQL.format(
+            day_expr=_period_col("day"), where=where, range_where=range_where
+        )
+        return [YieldRow(**r) for r in self._query_dicts(sql)]
 
     def pareto(
         self,
@@ -1314,6 +1360,7 @@ class MeasurementsQuery:
         top_n: int = 10,
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
     ) -> list[ParetoRow]:
         """Failure pareto analysis: top failure modes by count.
 
@@ -1323,11 +1370,14 @@ class MeasurementsQuery:
             and_clauses=_build_and_clauses(
                 part=part,
                 station=station,
-                phase=self._effective_phase(part, station, phase, since, until, lot, profile),
+                phase=self._effective_phase(
+                    part, station, phase, since, until, lot, profile, sequence, readings=True
+                ),
                 since=since,
                 until=until,
                 lot=lot,
                 profile=profile,
+                sequence=sequence,
             ),
             top_n=int(top_n),
         )
@@ -1400,6 +1450,7 @@ class MeasurementsQuery:
         min_samples: int = 10,
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
     ) -> list[PpkRow]:
         """Process performance (Ppk/Pp) per measurement.
 
@@ -1432,11 +1483,14 @@ class MeasurementsQuery:
         base_and = _build_and_clauses(
             part=part,
             station=station,
-            phase=self._effective_phase(part, station, phase, since, until, lot, profile),
+            phase=self._effective_phase(
+                part, station, phase, since, until, lot, profile, sequence, readings=True
+            ),
             since=since,
             until=until,
             lot=lot,
             profile=profile,
+            sequence=sequence,
         )
         readings = self._in_one_unit(
             _PPK_READINGS_SQL.format(and_clauses=base_and + name_clause),
@@ -1457,25 +1511,25 @@ class MeasurementsQuery:
         period: str = "day",
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
     ) -> list[TrendRow]:
         """Yield trend over time.
 
-        Returns one row per (part, station, phase, period).
+        Returns one row per (part, station, phase, sequence, period). ``total`` and ``yield_pct``
+        count attempts (runs that passed, failed or errored).
         """
-        where = _build_where(
+        where, range_where = self._yield_where(
             part=part,
             station=station,
-            phase=self._effective_phase(part, station, phase, since, until, lot, profile),
+            phase=phase,
+            since=since,
+            until=until,
             lot=lot,
             profile=profile,
+            sequence=sequence,
         )
-        sql = _filter_runs_scan(
-            _TREND_SQL.format(
-                period_expr=_period_col(period),
-                where=where,
-            ),
-            since,
-            until,
+        sql = _TREND_SQL.format(
+            period_expr=_period_col(period), where=where, range_where=range_where
         )
         return [TrendRow(**r) for r in self._query_dicts(sql)]
 
@@ -1490,30 +1544,27 @@ class MeasurementsQuery:
         period: str = "day",
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
     ) -> list[RetestRow]:
-        """Retest rates: how often UUTs require multiple attempts.
+        """Retest rates: the units that were attempted more than once.
 
-        Returns one row per (part, station, phase, period). ``lot`` narrows the runs counted
-        before they are grouped by serial.
+        Returns one row per (part, station, phase, period). A unit is in the row of its first
+        attempt, and counts once however many sequences it ran; it is retested when any of them
+        was attempted again. ``station``, ``lot``, ``profile``, ``since`` and ``until`` pick units
+        by their first attempt; a picked unit's later attempts count even outside them.
         """
-        where = _build_where(
+        where, range_where = self._yield_where(
             part=part,
             station=station,
-            phase=self._effective_phase(part, station, phase, since, until, lot, profile),
+            phase=phase,
+            since=since,
+            until=until,
+            lot=lot,
+            profile=profile,
+            sequence=sequence,
         )
-        lot_values = _coerce_filter_values(lot)
-        lot_and = f"AND {_in_or_eq('uut_lot_number', lot_values)}" if lot_values else ""
-        profile_values = _coerce_filter_values(profile)
-        if profile_values:
-            lot_and += f" AND {_in_or_eq('profile_id', profile_values)}"
-        sql = _filter_runs_scan(
-            _RETEST_SQL.format(
-                period_expr=_period_col(period),
-                where=where,
-                lot_and=lot_and,
-            ),
-            since,
-            until,
+        sql = _RETEST_SQL.format(
+            period_expr=_period_col(period), where=where, range_where=range_where
         )
         return [RetestRow(**r) for r in self._query_dicts(sql)]
 
@@ -1528,25 +1579,27 @@ class MeasurementsQuery:
         period: str = "day",
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
     ) -> list[TimeLossRow]:
         """Time lost to failures and errors.
 
-        Returns one row per (part, station, phase, period).
+        Returns one row per (part, station, phase, period), over every run that has ended,
+        also one without a reading.
         """
         where = _build_where(
             part=part,
             station=station,
-            phase=self._effective_phase(part, station, phase, since, until, lot, profile),
+            phase=self._effective_phase(part, station, phase, since, until, lot, profile, sequence),
             lot=lot,
             profile=profile,
+            sequence=sequence,
         )
-        sql = _filter_runs_scan(
-            _TIME_LOSS_SQL.format(
-                period_expr=_period_col(period),
-                where=where,
-            ),
-            since,
-            until,
+        window = window_clauses(since, until, day_expr=_STATION_DAY)
+        sql = _TIME_LOSS_SQL.format(
+            period_expr=_period_col(period),
+            sequence_expr=sequence_expr(),
+            window=f"WHERE {' AND '.join(window)}" if window else "",
+            where=where,
         )
         return [TimeLossRow(**r) for r in self._query_dicts(sql)]
 

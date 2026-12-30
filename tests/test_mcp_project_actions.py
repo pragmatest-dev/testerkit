@@ -79,12 +79,14 @@ def test_validate_returns_the_cli_json_report(project: str) -> None:
     folder = mcp_tools.testerkit_tool(action="validate", path="instruments", project=project)
 
     assert ok == {
-        "files": [{"file": "instruments/d1.yaml", "status": "OK", "errors": []}],
+        "files": [
+            {"file": "instruments/d1.yaml", "status": "passed", "errors": [], "warnings": []}
+        ],
         "passed": 1,
         "failed": 0,
     }
     assert bad["failed"] == 1
-    assert bad["files"][0]["status"] == "FAIL"
+    assert bad["files"][0]["status"] == "failed"
     assert any("model" in err for err in bad["files"][0]["errors"])
     assert (folder["passed"], folder["failed"]) == (1, 1)
 
@@ -119,9 +121,9 @@ def test_validate_without_a_path_checks_the_whole_project_like_the_cli(project: 
 
     assert report == same
     assert [(f["file"], f["status"]) for f in report["files"]] == [
-        ("instruments/bad.yaml", "FAIL"),
-        ("instruments/d1.yaml", "OK"),
-        ("testerkit.yaml", "OK"),
+        ("instruments/bad.yaml", "failed"),
+        ("instruments/d1.yaml", "passed"),
+        ("testerkit.yaml", "passed"),
     ]
 
 
@@ -293,3 +295,40 @@ def test_the_instructions_show_the_part_and_station_examples() -> None:
     instructions = _build_instructions()
     assert "part_number: DEMO-BUCK-3V3" in instructions
     assert "resource_name: TCPIP::192.168.1.101::INSTR" in instructions
+
+
+def _write_a_file_that_warns(project: str) -> list[dict[str, str]]:
+    (Path(project) / "instruments").mkdir(exist_ok=True)
+    (Path(project) / "instruments" / "i.yaml").write_text(
+        "manufacturer: A\nmodel: B\ntype: eload\ncapabilities: []\n"
+    )
+    return [
+        {
+            "file": "instruments/i.yaml",
+            "field": "type",
+            "problem": "instrument type 'eload' is a synonym; read as 'electronic_load'",
+            "fix": "write `electronic_load`",
+        }
+    ]
+
+
+def test_validate_returns_the_warnings_of_a_passed_file(project: str) -> None:
+    warnings = _write_a_file_that_warns(project)
+
+    report = mcp_tools.testerkit_tool(action="validate", path="instruments/i.yaml", project=project)
+
+    assert report["files"][0]["status"] == "passed"
+    assert report["files"][0]["warnings"] == warnings
+
+
+def test_http_validate_returns_the_warnings(project: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(project)
+    warnings = _write_a_file_that_warns(project)
+    app = FastAPI()
+    app.include_router(create_api_router())
+
+    reply = TestClient(app).get(
+        "/api/validate", params={"path": "instruments/i.yaml", "project": project}
+    )
+
+    assert reply.json()["files"][0]["warnings"] == warnings

@@ -107,16 +107,16 @@ test('a step says its outcome in its line unless it passed, and always when poin
   const lines = async (over) => {
     ran('A', 'errored', [
       step('ok', 'passed'), step('dmm', 'errored', { message: 'DMM timeout', step_retry: 1 }),
-      step('cut_off', null, { ended_at: null }), step('failing', 'failed', { ended_at: null }), step('later', null, { started_at: null, ended_at: null }),
+      step('cut_off', null, { ended_at: null }), step('failing', 'failed', { ended_at: null }), step('later', null, { started_at: null, ended_at: null, message: 'not started: stopped with Ctrl-C' }),
     ], over ? {} : { ended_at: null });
     return (await project.runSteps(runs[0])).map((row) => [row.description, row.tooltip, row.iconPath.args[0]]);
   };
   assert.deepEqual(await lines(true), [
     ['', 'ok: passed', 'pass'], ['errored · attempt 2 · DMM timeout', 'dmm: errored\nDMM timeout', 'warning'],
-    ['aborted', 'cut_off: aborted', 'debug-disconnect'], ['failed', 'failing: failed', 'error'], ['never ran', 'later: never ran', 'circle-outline'],
+    ['aborted', 'cut_off: aborted', 'debug-disconnect'], ['failed', 'failing: failed', 'error'], ['not started · stopped with Ctrl-C', 'later: not started\nstopped with Ctrl-C', 'circle-outline'],
   ]);
   assert.deepEqual((await lines(false)).slice(2), [
-    ['running', 'cut_off: running', 'sync~spin'], ['running', 'failing: running', 'sync~spin'], ['waiting', 'later: waiting', 'circle-outline'],
+    ['running', 'cut_off: running', 'sync~spin'], ['running', 'failing: running', 'sync~spin'], ['stopped with Ctrl-C', 'later: not started\nstopped with Ctrl-C', 'circle-outline'],
   ]);
   details[runs[0].run_id].ended_at = 't';  // it ended after the list was read
   assert.equal((await project.runSteps(runs[0]))[2].description, 'aborted');

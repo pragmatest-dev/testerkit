@@ -3991,8 +3991,8 @@ def daemon_run(runs_dir: Path) -> None:
 
         * **Tests** that construct parquets via ``ParquetBackend`` and
           push them in for end-to-end query coverage.
-        * **Try adding again** (``testerkit runs add-again``, the Results page, the
-          HTTP route and the MCP action): rows with ``single_attempt`` set get one try, no
+        * **Try adding again** (``testerkit runs add-again``, the Results page and the
+          HTTP route): rows with ``single_attempt`` set get one try, no
           waiting, so the answer comes back at once.
         * **External tooling** that may want to inject a parquet into
           the daemon's index (no current consumer).

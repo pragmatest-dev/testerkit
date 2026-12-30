@@ -311,7 +311,7 @@ def test_validate_checks_a_call(pytester: pytest.Pytester, monkeypatch: pytest.M
     write(pytester, BUCK)
     monkeypatch.chdir(pytester.path)
     ok = CliRunner().invoke(validate, ["sequences/buck.yaml"]).output
-    assert "sequences/buck.yaml OK" in ok
+    assert "sequences/buck.yaml passed" in ok
     (pytester.path / "sequences" / "buck.yaml").write_text(
         "steps:\n  - {name: a, sequence: buck}\n"
     )
@@ -343,7 +343,7 @@ def test_a_call_value_is_type_checked_against_the_interface_default(
     )
     monkeypatch.chdir(pytester.path)
     out = CliRunner().invoke(validate, ["sequences/buck.yaml"]).output
-    assert "FAIL" in out
+    assert ".yaml failed\n" in out
     assert "`temp`" in out
     assert "number" in out
     assert "text" in out

@@ -358,7 +358,7 @@ def test_validate_from_a_subfolder_checks_the_project_and_typed_paths(subfolder)
     whole = CliRunner().invoke(validate, [])
     typed = CliRunner().invoke(validate, ["../stations/bench.yaml"])
 
-    assert "bench.yaml OK" in whole.output, whole.output
+    assert "bench.yaml passed" in whole.output, whole.output
     assert "1 passed" in typed.output, typed.output
 
 

@@ -96,3 +96,9 @@ A way to switch dark on: asked separately. The dark values stay complete.
   empty columns are left alone; tables of one to five rows show every row; the panels and tables bring the
   theme by themselves; the timeline and a chart with a theme of its own are right in dark. NiceGUI minimum
   3.5: below that, charts don't take the theme.
+- 2026-12-30: the chart palette is decided by the owner. No published palette (13 measured, IBM Carbon the best fit)
+  passes contrast on white and dark and red-green colour blindness for eight lines, so the eight come from a search:
+  vivid, the same hue in light and dark, no red or green, line 1 the accent. Reached: red-green distance 9.3 light and
+  7.8 dark (8 is good), normal sight 15.8 and 14.6. Accepted: 3, 4 and 8 are below 3 to 1 on white (lowest 2.3), so no
+  words in a chart colour. test_theme.py measures it. A colour that repeats is dashed, then dotted. Hues spread evenly
+  and ten colours were tried and lost too much distance.

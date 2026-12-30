@@ -77,7 +77,7 @@ What is the first-pass yield of PB-100 in development? How many boards is that?
 ```
 
 ```text
-testerkit_metrics(action="summary", uut_part_number="PB-100", test_phase="development")
+testerkit_metrics(action="yield", uut_part_number="PB-100", test_phase="development")
 ```
 
 The answer, shortened:
@@ -88,7 +88,7 @@ The answer, shortened:
 
 5 of 6 units passed at the first try, 83.3 %. SN105 was tested twice and counts once.
 
-Ask for the count with every percentage. On the command line, `testerkit metrics summary --uut-part-number PB-100 --test-phase development` prints the yield in the column `FPY`, here `83.3%`.
+Ask for the count with every percentage. On the command line, `testerkit metrics yield --uut-part-number PB-100 --test-phase development` prints the yield in the column `FPY`, here `83.3%`.
 
 ## Answer check
 

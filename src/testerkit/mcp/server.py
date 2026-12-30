@@ -18,7 +18,7 @@ servers in a multi-server agent setup. Within the prefix:
   is the table or store being queried. Sub-actions ride on an
   ``action=`` parameter so the tool count stays manageable:
   ``testerkit_runs(action="list"|"get")``, ``testerkit_steps(action=
-  "list"|"tree")``, ``testerkit_metrics(action="summary"|"pareto"|
+  "list"|"tree")``, ``testerkit_metrics(action="yield"|"pareto"|
   "ppk"|"trend"|"retest"|"time_loss")``. Single-action queries
   drop the ``action`` parameter: ``testerkit_events``, ``testerkit_
   sessions``, ``testerkit_channels``, ``testerkit_files``.
@@ -92,6 +92,7 @@ from testerkit.api.params import (
     PromptRun,
     PromptSession,
     Protocols,
+    SequenceFilter,
     StationFilter,
     TopN,
     UuidText,
@@ -463,8 +464,7 @@ def create_mcp_server() -> FastMCP:
             bool,
             Field(
                 description=(
-                    "For `get` of `run`: also gives the steps that are running, waiting or "
-                    "never ran."
+                    "For `get` of `run`: also gives the steps that are running or have not started."
                 )
             ),
         ] = False,
@@ -507,7 +507,8 @@ def create_mcp_server() -> FastMCP:
                  template="generic_dmm", project="/path/to/project")
 
         - validate: Validate a file or folder, as `testerkit validate --json` does; leave path
-          out to check the whole project as `testerkit validate --json` with no path does
+          out to check the whole project as `testerkit validate --json` with no path does.
+          Each file has its status, errors and warnings; a warning does not fail it
           testerkit_project(action="validate", path="instruments/bench_dmm.yaml",
                  project="/path/to/project")
           testerkit_project(action="validate", project="/path/to/project")
@@ -961,7 +962,7 @@ def create_mcp_server() -> FastMCP:
             str,
             Field(
                 description=(
-                    "What to compute: `summary`, `pareto`, `ppk`, `trend`, `retest` or `time_loss`."
+                    "What to compute: `yield`, `pareto`, `ppk`, `trend`, `retest` or `time_loss`."
                 )
             ),
         ],
@@ -976,15 +977,18 @@ def create_mcp_server() -> FastMCP:
         project: ProjectFolder = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
     ) -> dict[str, Any] | ToolResult:
         """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
         Fast analytics without loading all data into Python. Supports:
-        - summary: FPY, final yield, run counts, duration stats
+        - yield: FPY, final yield, total yield, runs per unit, run counts, duration stats,
+          one row per part, station, phase, sequence and period
         - pareto: Top failure modes by count
         - ppk: Process performance (Ppk/Pp) per measurement
         - trend: Yield trend over time
-        - retest: Retested units and retest rate per part, station, phase and period
+        - retest: Retested units and retest rate per part, station, phase and period; a unit is
+          in the row of its first run, and a further run of the same sequence is a retest
         - time_loss: Time lost to failures and errors
         """
         return _marked(
@@ -1001,6 +1005,7 @@ def create_mcp_server() -> FastMCP:
                 project=project,
                 uut_lot_number=uut_lot_number,
                 profile_id=profile_id,
+                sequence_id=sequence_id,
             )
         )
 
@@ -1020,15 +1025,14 @@ def create_mcp_server() -> FastMCP:
     # Tool: testerkit_runs
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_runs")  # `try_adding_again` writes
+    @mcp.tool(name="testerkit_runs", annotations=_READS)
     def query_runs(
         action: Annotated[
             str,
             Field(
                 description=(
-                    "What to do: `list` the runs, `get` one, list the `refused` ones that could "
-                    "not be shown, or `try_adding_again`, which reads their files once more and "
-                    "never deletes one."
+                    "What to do: `list` the runs, `get` one, or list the `refused` ones that could "
+                    "not be shown."
                 )
             ),
         ] = "list",
@@ -1063,12 +1067,11 @@ def create_mcp_server() -> FastMCP:
         ] = None,
     ) -> dict[str, Any] | ToolResult:
         """Query the runs table — denormalized run-level summaries."""
-        if action not in ("list", "get", "refused", "try_adding_again"):
+        if action not in ("list", "get", "refused"):
             return _marked(
                 problem(
                     400,
-                    f"Unknown action '{action}'. Valid: "
-                    "['list', 'get', 'refused', 'try_adding_again']",
+                    f"Unknown action '{action}'. Valid: ['list', 'get', 'refused']",
                 )
             )
         return _marked(

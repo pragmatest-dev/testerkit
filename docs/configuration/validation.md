@@ -41,16 +41,16 @@ testerkit validate
 ```
 
 ```text
-instruments/bench_dmm.yaml OK
-instruments/bench_psu.yaml OK
-instruments/generic_dmm.yaml OK
-instruments/generic_psu.yaml OK
-parts/buck_3v3.yaml OK
-stations/bench_01.yaml OK
-fixtures/buck_3v3_bench.yaml OK
-sequences/rail.yaml FAIL
+instruments/bench_dmm.yaml passed
+instruments/bench_psu.yaml passed
+instruments/generic_dmm.yaml passed
+instruments/generic_psu.yaml passed
+parts/buck_3v3.yaml passed
+stations/bench_01.yaml passed
+fixtures/buck_3v3_bench.yaml passed
+sequences/rail.yaml failed
 sequences/rail.yaml: steps.within_spec.limits.v_rail: 'min' is not a limit key. Did you mean 'low'?
-testerkit.yaml OK
+testerkit.yaml passed
 
 8 passed, 1 failed
 ```
@@ -75,6 +75,7 @@ Besides the settings, it checks what the files refer to. For example:
 - the values a step sweeps are all inside the bands of the characteristic that its limit reads
 - a `callable` limit that a step calls names a function that its module has, when one module file in the project has that name and it imports; the command imports it to see
 - a param that a sequence declares and nothing uses is a `warning:`
+- a name in a capability's `channels` or a characteristic's `pins` that looks like a range, such as `CH1:4` or `CH1-CH4`, is a `warning:`: it is read as one name, and the line gives the list to write for several (a list of more than eight names shows the first two and the last)
 
 For a fixture without `parts:`, a `net` is a mistake only when no part that has all the fixture's pins puts the pin on that net. With several parts, a characteristic or a swept value is a mistake only when none of the parts can take it. A run takes characteristics and swept values from the one part it tests. It checks a fixture's nets against every part under the fixture's `parts:`, or, without `parts:`, against the part it tests.
 
@@ -87,9 +88,11 @@ A file that [builds on](base-definitions.md) a wrong file fails too. For a stati
 A file named `testerkit.yaml` in one of the folders for a kind, such as `stations/`, is a mistake: rename it. One in another folder below the project belongs to a project of its own.
 
 A wrong setting in `testerkit.yaml` ends the check there, because the other files depend on it. The output says that they were not checked.
-If a file fails, the command exits with code 1, so a script can stop on it. `--json` prints the result for a program to read.
+A warning does not fail a file: the file passes and the exit code stays 0. Besides those above, the command warns of a `when:` name that is close to one declared under [`condition_names`](../limits/condition-names.md), and of an instrument type that is a synonym of another.
 
-**A run can still stop on a file that is OK.** The command doesn't find these, for example:
+If a file fails, the command exits with code 1, so a script can stop on it. `--json` prints the result for a program to read. Each file has its `errors` and its `warnings`, and each warning has the `file`, the `field` it is about, the `problem` and the `fix`. `GET /api/validate` and the MCP tool return the same.
+
+**A run can still stop on a file that passed.** The command doesn't find these, for example:
 
 - a `default_station` without a station file
 - a name under `characteristics` that the part doesn't have
@@ -101,7 +104,7 @@ If a file fails, the command exits with code 1, so a script can stop on it. `--j
 
 ## Profile checks
 
-For a [profile](../profiles/profiles.md) with a `sequence:`, the command lays the profile over the sequence and checks what a run of the profile would check: the steps the profile names, its sweeps, params, `requires` and `roles`, and the bands of each limit against the vectors the profile gives. It does this with each station that the profile's `stations:` lists, or with each station of the project. Under an OK profile, you see its own numbers of vectors.
+For a [profile](../profiles/profiles.md) with a `sequence:`, the command lays the profile over the sequence and checks what a run of the profile would check: the steps the profile names, its sweeps, params, `requires` and `roles`, and the bands of each limit against the vectors the profile gives. It does this with each station that the profile's `stations:` lists, or with each station of the project. Under a profile that passed, you see its own numbers of vectors.
 
 A mistake that the profile makes is reported for the profile's file, with the key in that file:
 

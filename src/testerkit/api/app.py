@@ -85,6 +85,7 @@ from testerkit.api.params import (
     PhaseFilter,
     ProfileFilter,
     RunId,
+    SequenceFilter,
     ServedProject,
     StationFilter,
     TopN,
@@ -187,6 +188,7 @@ from testerkit.models.config_problem import (
     is_problem,
     problem,
 )
+from testerkit.renamed import ROUTES
 from testerkit.store import definition_snapshot
 from testerkit.store import get_asset as store_get_asset
 
@@ -494,6 +496,8 @@ def _describe_request_not_valid(schema: dict[str, Any]) -> dict[str, Any]:
 def reject_unknown_query_parameters(request: Request) -> None:
     """A query parameter the route does not declare is a 400 (Y144)."""
     route = request.scope["route"]
+    if route.path.removeprefix(API_PREFIX) in ROUTES:
+        return  # a renamed address says its new one, whatever it is asked with
     known = {param.alias for param in route.dependant.query_params}
     unknown = sorted(set(request.query_params) - known)
     if "site" in unknown and "site_index" in known:
@@ -504,6 +508,15 @@ def reject_unknown_query_parameters(request: Request) -> None:
             detail=f"Unknown query parameter {', '.join(unknown)}; this route takes "
             f"{', '.join(sorted(known)) or 'no query parameters'}",
         )
+
+
+def _moved(old: str, new: str) -> Callable[[], None]:
+    """The route of a renamed address: a 404 that gives the new one."""
+
+    def moved() -> None:
+        raise HTTPException(status_code=404, detail=f"{API_PREFIX}{old} is now {API_PREFIX}{new}")
+
+    return moved
 
 
 def create_api_router() -> APIRouter:
@@ -633,7 +646,7 @@ def create_api_router() -> APIRouter:
     ):
         """Get a specific test run with steps, instruments, and measurements.
 
-        ``include_incomplete`` also returns the steps that are running, waiting or never ran."""
+        ``include_incomplete`` also returns the steps that are running or have not started."""
         view = load_run_view(run_id, include_incomplete=include_incomplete, data_dir=data_dir)
         if view is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
@@ -682,7 +695,7 @@ def create_api_router() -> APIRouter:
     ):
         """List steps for a run, ordered by step_index.
 
-        ``include_incomplete`` also returns the steps that are running, waiting or never ran."""
+        ``include_incomplete`` also returns the steps that are running or have not started."""
         rows = load_run_steps(run_id, include_incomplete=include_incomplete, data_dir=data_dir)
         if rows is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
@@ -698,8 +711,8 @@ def create_api_router() -> APIRouter:
     ):
         """Hierarchical step tree built from ``step_path``.
 
-        ``include_incomplete`` also returns the steps and vectors that are running, waiting or
-        never ran."""
+        ``include_incomplete`` also returns the steps and vectors that are running or have not
+        started."""
         tree = load_run_steps(
             run_id, tree=True, include_incomplete=include_incomplete, data_dir=data_dir
         )
@@ -1313,20 +1326,22 @@ def create_api_router() -> APIRouter:
     # -------------------------------------------------------------------------
 
     @router.get(
-        "/metrics/summary",
+        "/metrics/yield",
         response_model=MetricsResponse,
     )
-    def metrics_summary(
+    def metrics_yield(
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
         test_phase: MetricsPhase = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
         period: MetricsPeriod = "day",
     ):
-        """Yield summary — FPY, final yield, RTY, DPMO, DPPM per (part, station, phase, period)."""
+        """Yield — FPY, final yield, total yield, runs per unit, RTY, DPMO per
+        (part, station, phase, sequence, period)."""
         with _measurements_query() as q:
             return {
                 "data": [
@@ -1336,6 +1351,7 @@ def create_api_router() -> APIRouter:
                         station=station_hostname,
                         lot=uut_lot_number,
                         profile=profile_id,
+                        sequence=sequence_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1343,6 +1359,9 @@ def create_api_router() -> APIRouter:
                     )
                 ]
             }
+
+    for old, new in ROUTES.items():
+        router.add_api_route(old, _moved(old, new), include_in_schema=False)
 
     @router.get(
         "/metrics/pareto",
@@ -1353,6 +1372,7 @@ def create_api_router() -> APIRouter:
         station_hostname: HostnameFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
         test_phase: MetricsPhase = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
@@ -1368,6 +1388,7 @@ def create_api_router() -> APIRouter:
                         station=station_hostname,
                         lot=uut_lot_number,
                         profile=profile_id,
+                        sequence=sequence_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1385,6 +1406,7 @@ def create_api_router() -> APIRouter:
         station_hostname: HostnameFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
         test_phase: MetricsPhase = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
@@ -1400,6 +1422,7 @@ def create_api_router() -> APIRouter:
                         station=station_hostname,
                         lot=uut_lot_number,
                         profile=profile_id,
+                        sequence=sequence_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1417,6 +1440,7 @@ def create_api_router() -> APIRouter:
         station_hostname: HostnameFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
         test_phase: MetricsPhase = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
@@ -1432,6 +1456,7 @@ def create_api_router() -> APIRouter:
                         station=station_hostname,
                         lot=uut_lot_number,
                         profile=profile_id,
+                        sequence=sequence_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1449,6 +1474,7 @@ def create_api_router() -> APIRouter:
         station_hostname: HostnameFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
         test_phase: MetricsPhase = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
@@ -1464,6 +1490,7 @@ def create_api_router() -> APIRouter:
                         station=station_hostname,
                         lot=uut_lot_number,
                         profile=profile_id,
+                        sequence=sequence_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1635,6 +1662,7 @@ def create_api_router() -> APIRouter:
         station_hostname: HostnameFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
         test_phase: MetricsPhase = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
@@ -1650,6 +1678,7 @@ def create_api_router() -> APIRouter:
                         station=station_hostname,
                         lot=uut_lot_number,
                         profile=profile_id,
+                        sequence=sequence_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1808,7 +1837,8 @@ def create_api_router() -> APIRouter:
         project: ServedProject = None,
     ):
         """Validate a project file or folder, or the whole project when `path` is left out,
-        as ``testerkit validate --json`` does.
+        as ``testerkit validate --json`` does: each file with its status, errors and warnings.
+        A warning does not fail a file.
 
         HTTP equivalent of testerkit_project(action='validate', ...) MCP tool action.
         """

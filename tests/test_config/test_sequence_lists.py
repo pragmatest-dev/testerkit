@@ -308,7 +308,7 @@ class TestSurfaces:
             "steps:\n  - {name: a, action: tests/test_rail.py::test_rail, limits: {v: {low: 1}}}\n"
         )
         (result,) = validate_project(project, [Path("sequences/bad.yaml")]).files
-        assert result.status == "FAIL"
+        assert result.status == "failed"
         assert "takes no `limits:`" in result.errors[0]
 
     def test_validate_warns_when_an_action_takes_verify(self, project: Path) -> None:
@@ -323,7 +323,7 @@ class TestSurfaces:
             "  - {name: quiet, action: tests/test_rail.py::test_plain}\n"
         )
         (result,) = validate_project(project, [Path("sequences/warns.yaml")]).files
-        assert result.status == "OK", result.errors
+        assert result.status == "passed", result.errors
         warnings = [line for line in result.previews if line.startswith("warning:")]
         assert len(warnings) == 1
         assert "'judges' takes `verify`" in warnings[0] and "`test:`" in warnings[0]

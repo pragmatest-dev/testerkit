@@ -46,7 +46,7 @@ def _record(
     return InstrumentRecord(
         role=role,
         resource_name="R",
-        calibration=CalibrationInfo(due_date=due) if due else CalibrationInfo(),
+        calibration=CalibrationInfo(due=due) if due else CalibrationInfo(),
         reported_cal_due=reported,
         identity_reported=identity,
         mocked=mocked,

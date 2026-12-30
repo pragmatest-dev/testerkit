@@ -425,7 +425,7 @@ def test_the_check_answers_as_collection_does(pytester: pytest.Pytester) -> None
         counted: list[StepVectors] = []
         report = validate_project(pytester.path, load_test=source_loader(pytester.path))
         (of_profile,) = [r for r in report.files if r.file == "profiles/p.yaml"]
-        if (of_profile.status == "OK") != (result.ret == 0):
+        if (of_profile.status == "passed") != (result.ret == 0):
             refused.append(f"{body}: validate says {of_profile.errors}; run: {out[-600:]}")
         try:
             _check(pytester, counted)

@@ -49,7 +49,7 @@ def _refused(tool: str, **arguments: Any) -> dict[str, Any]:
         ("/metrics/trend?since=2026-01-01T14", "since"),
         ("/metrics/station-day-label?since=yesterday", "since"),
         ("/metrics/trend?period=year", "period"),
-        *((f"/metrics/{m}?since=yesterday", "since") for m in ("summary", "pareto", "ppk")),
+        *((f"/metrics/{m}?since=yesterday", "since") for m in ("yield", "pareto", "ppk")),
         *((f"/metrics/{m}?until=yesterday", "until") for m in ("trend", "retest", "time-loss")),
     ],
 )
@@ -69,7 +69,7 @@ def test_a_bad_id_in_the_path_is_named_too(client: TestClient) -> None:
 
 def test_an_empty_or_a_full_date_is_accepted(client: TestClient) -> None:
     for since in ("", "2026-01-31", "2026-01-31T14:00:00Z", "2026-01-31 14:00:00+02:00"):
-        for path in ("/metrics/summary", "/metrics/station-day-label", "/events"):
+        for path in ("/metrics/yield", "/metrics/station-day-label", "/events"):
             answer = client.get(
                 f"/api{path}",
                 params={"since": since, "session_id": ""}

@@ -352,8 +352,8 @@ def test_an_asset_failing_a_cross_file_check_is_its_own_problem(project: Path) -
         (project / "assets" / f"{name}.yaml").write_text(text)
     result = CliRunner().invoke(main, ["validate"])
     assert result.exit_code == 1, result.output
-    assert "assets/lost.yaml FAIL" in result.output and "assets/b.yaml FAIL" in result.output
-    assert "stations/st.yaml OK" in result.output and "2 failed" in result.output
+    assert "assets/lost.yaml failed" in result.output and "assets/b.yaml failed" in result.output
+    assert "stations/st.yaml passed" in result.output and "2 failed" in result.output
 
 
 def test_validate_reads_only_the_project_it_is_given(

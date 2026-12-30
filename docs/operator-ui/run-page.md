@@ -11,7 +11,7 @@ The top has the outcome, part number, serial number, station, hostname, project 
 | Tab | Content |
 |---|---|
 | **Overview** | Counts of measurements, and of steps by [outcome](../runs/outcomes.md). A retried step counts once, by its last attempt. The pass rate of steps counts only those that passed or failed. |
-| **Steps** | Every [step](../data/step-records.md), also those that never ran, with its message, inputs and outputs. |
+| **Steps** | Every [step](../data/step-records.md), also those that did not start, with its message, inputs and outputs. |
 | **Measurements** | Each value with its limits. A step with a [sweep](../tests/sweeps.md) has one row for each vector; its inputs are on the **Steps** tab. **Saved** counts the files and captures of the same step. |
 | **Files** | Pictures, logs and data the steps saved. |
 | **Channels** | The signals of the run, and the captures of each step. A capture is one saved reading of a signal, such as a [waveform](../tests/waveforms.md). |

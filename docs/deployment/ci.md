@@ -36,7 +36,7 @@ No station file names the CI server, so the run uses `default_station` from `tes
 **A mocked run doesn't load your drivers.** With a misspelled driver in the station file, it still passes. `testerkit validate` loads them and finds the mistake:
 
 ```text
-stations/bench_01.yaml FAIL
+stations/bench_01.yaml failed
 stations/bench_01.yaml: instruments.dmm.driver: driver 'drivers.DMMM' could not be loaded: module 'drivers' has no attribute 'DMMM'
   Fix: correct the import path, or install the package that provides it
 ```

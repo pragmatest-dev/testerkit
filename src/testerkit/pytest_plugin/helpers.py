@@ -180,10 +180,13 @@ def item_vector_params(item: pytest.Item) -> dict[str, Any]:
 
 def item_conditions(item: pytest.Item) -> dict[str, Any]:
     """The values the item's test gets: the sequence's sweep values, under the step's own
-    params, under the step's vector. A param that sets a name the sequence sweeps wins."""
+    params, under the step's vector. A param that sets a name the sequence sweeps wins. Without
+    a sequence, they are its sweep values and what ``testerkit_params`` gives it."""
     callspec = getattr(item, "callspec", None)
+    function = getattr(item, "function", None)
     return {
         **(dict(callspec.params) if callspec is not None else {}),
+        **getattr(function, "testerkit_marker_params", {}),
         **item.stash.get(STEP_OUTER, {}),
         **resolve_answers(item.stash.get(STEP_PARAMS, {}), missing_ok=True),
         **item.stash.get(STEP_VECTOR, {}),
