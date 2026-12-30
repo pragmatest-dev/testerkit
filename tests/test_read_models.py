@@ -32,6 +32,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from pydantic import JsonValue
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
@@ -45,6 +46,7 @@ from testerkit.data.events import (
     OutputRecorded,
     RunStarted,
     StepEnded,
+    StepsDiscovered,
     StepStarted,
     VectorEnded,
     VectorStarted,
@@ -693,6 +695,41 @@ def test_derive_run_steps_slim_matches_steps_query(scenario: _Scenario) -> None:
         assert row["test_phase"] == "production"
 
 
+@pytest.mark.parametrize("sequence_id", [None, "burn-in"], ids=["no-sequence", "sequence"])
+def test_slim_rows_say_which_test_a_step_is(sequence_id: str | None, tmp_path: Path) -> None:
+    """Both slim shapes carry `step_target` as recorded and the run's `sequence_id`, so a
+    reader can tell two files' `test_voltage` apart, and keep a sequence's step as one (Y310)."""
+    acc = EventAccumulator()
+    run_id, session_id = uuid4(), uuid4()
+    acc.on_event(_run_started(run_id, session_id).model_copy(update={"sequence_id": sequence_id}))
+    targets = [f"tests/test_{board}.py::test_voltage" for board in ("aux", "main")]
+    collected: list[dict[str, JsonValue]] = [
+        {"step_path": "test_voltage", "step_target": target} for target in targets
+    ]
+    acc.on_event(StepsDiscovered(session_id=session_id, run_id=run_id, items=collected))
+    for index, target in enumerate(targets):
+        step: dict[str, Any] = {
+            "session_id": session_id,
+            "run_id": run_id,
+            "step_name": "voltage",
+            "step_index": index,
+            "step_path": "test_voltage",
+        }
+        acc.on_event(StepStarted(**step, step_target=target))
+        acc.on_event(
+            MeasurementRecorded(**step, measurement_name="v", value=5.0, unit="V", outcome="passed")
+        )
+        acc.on_event(StepEnded(**step, step_target=target, outcome="passed"))
+    path = materialize_run_to_parquet(acc, tmp_path, outcome="passed")
+    assert path is not None
+
+    derived = read_models.derive_run(path)
+
+    for rows in (derived.steps, derived.measurements):
+        found = sorted((row.step_path, row.step_target, row.sequence_id) for row in rows)
+        assert found == [("test_voltage", target, sequence_id) for target in targets]
+
+
 # --------------------------------------------------------------------------- #
 # Fingerprints                                                                #
 # --------------------------------------------------------------------------- #
@@ -751,9 +788,9 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
     "measurements": "e99407c58563f088bb26c4b57b316620311d41dd11f2110254d30734f6bf7201",
     "inputs": "8f909ff7e7eb780ae7e5c8ae6f2ed439421bd8dfaf6f0bd3b157b8bd10bec6f6",
     "outputs": "0aeed44a3f0af63cb9416f71d937aa44eb18bd3c5e4fb39cdced7bc273a03851",
-    "measurements_slim": "64b5a28d2a53d08be9f7fad2bd24b254636c35d1562a410bf2bb2f59c0fe3844",
+    "measurements_slim": "06e80d51062ec17190f60dede693d9345f6b52ed4e2116a731594f48cd1f9a96",
     "runs_slim": "95d78595b932f35f40354db15bee5384c183cf3a4f68c7a32c87966663206e05",
-    "steps_slim": "c384ef03fed7d7a7d200c8e8444d4fa19c7ff27c8221326657ce52ebc53dd686",
+    "steps_slim": "df9076ecc9c0f2a435a8377cff43d2f62d34e95c0aef9862af1b0b67a4dd23e1",
     "steps_catalog": "eba83a46eb151997253ae517521534c487bb3c8791ff6366a7d4cf114a4e15c8",
     "inputs_catalog": "983a0a3dfd649f2f9afd4a8f9c28a9ff2f2b37dcb162f916df09078bbd7985b8",
     "outputs_catalog": "59a0665b2c45e02f15bc44e3b8d261cc556a198fcc0569039bf226f682b101e0",
@@ -830,6 +867,10 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 # joined the step, vector, measurement, input and output shapes, and the identity of the catalogs
 # and summaries, so every model but `runs`, `runs_slim`, `runs_catalog` and `station_days_catalog`
 # moved on purpose. Each forks its server store (`X__{fp8}`).
+
+# The slim shapes say which test a step is (Y310): `steps_slim` gained `step_target` and
+# `sequence_id`, and `measurements_slim` gained `sequence_id`, so both moved on purpose (before:
+# steps_slim c384ef03..., measurements_slim 64b5a28d...). Each forks its server store.
 
 # D28 P1: these two catalogs' identity grew `characteristic` and `uut_pin` (the
 # four-field measurement identity: step + name + characteristic ID + pin), so their

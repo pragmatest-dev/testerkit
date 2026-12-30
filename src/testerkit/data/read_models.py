@@ -244,6 +244,7 @@ _MEASUREMENTS_SLIM_NAMES: tuple[str, ...] = (
     "fixture_definition",
     "test_phase",
     "run_rehearsal",
+    "sequence_id",
     "step_path",
     "step_name",
     "step_target",
@@ -399,7 +400,10 @@ def measurements_slim_select(source_sql: str) -> str:
     nested as a list (docs/48 §4b track A1), so parametric/multivari need no
     join. Built from the two existing shared builders
     (`measurements_projection_select` + `inputs_projection_select`, via
-    :func:`_measurement_input_entries_select`) — no hand-copied SQL shape."""
+    :func:`_measurement_input_entries_select`) — no hand-copied SQL shape.
+
+    A step is the same across runs by `step_path`, and also by `step_target` only where
+    `sequence_id` is NULL (:func:`mp.identity_target_expr`)."""
     slim_cols = ", ".join(f"ms.{name}" for name in _MEASUREMENTS_SLIM_NAMES)
     return _measurements_with_nested_inputs(source_sql, slim_cols)
 
@@ -444,7 +448,9 @@ _STEPS_SLIM_NAMES: tuple[str, ...] = (
     "station_definition",
     "fixture_definition",
     "run_outcome",
+    "sequence_id",
     "step_path",
+    "step_target",
     "step_retry",
     "outcome",
     "started_at",
@@ -476,7 +482,10 @@ def steps_slim_select(source_sql: str) -> str:
     partition/window-filter column is a server-side stamp at staging
     (denormalized from the run header), the same pattern `measurements_
     slim`'s docstring already establishes for `org_id` — see this task's
-    report for the exact staging need."""
+    report for the exact staging need.
+
+    A step is the same across runs by `step_path`, and also by `step_target` only where
+    `sequence_id` is NULL (:func:`mp.identity_target_expr`)."""
     cols = ", ".join(_STEPS_SLIM_NAMES)
     return f"SELECT {cols} FROM ({mp.steps_projection_select(source_sql)})"
 
@@ -2043,7 +2052,9 @@ class StepSlimRow(BaseModel):
     station_definition: str | None = None
     fixture_definition: str | None = None
     run_outcome: str | None = None
+    sequence_id: str | None = None
     step_path: str | None = None
+    step_target: str | None = None
     step_retry: int | None = None
     outcome: str | None = None
     started_at: datetime | None = None
@@ -2430,6 +2441,7 @@ class MeasurementSlimRow(BaseModel):
     fixture_definition: str | None = None
     test_phase: str | None = None
     run_rehearsal: bool | None = None
+    sequence_id: str | None = None
     step_path: str | None = None
     step_name: str | None = None
     step_target: str | None = None
