@@ -14,7 +14,7 @@ let details;
 let runs;
 
 const step = (step_path, outcome, more) => ({
-  step_path, step_name: step_path, step_section: 'main', outcome, measurements: [], instruments: [], started_at: 't', ended_at: 't', ...more,
+  step_path, step_name: step_path, step_section: 'main', step_retry: 0, outcome, measurements: [], instruments: [], started_at: 't', ended_at: 't', ...more,
 });
 const left = (name) => step(name, 'skipped', { message: 'not selected (narrowed by sequences/rail.yaml::a)' });
 /** The next run, newest first as TesterKit lists them. */
@@ -134,9 +134,15 @@ test('a reading says its outcome the same way', () => {
 
 test('failed steps: the last attempt counts, setup and cleanup never', () => {
   assert.deepEqual(failedSteps([
-    step('retried', 'failed'), step('retried', 'passed'), step('bad', 'failed'),
+    step('retried', 'failed'), step('retried', 'passed', { step_retry: 1 }), step('bad', 'failed'),
     step('power_on', 'errored', { step_section: 'setup' }), step('power_off', 'errored', { step_section: 'cleanup' }),
   ]), ['bad']);
+});
+
+test('the reason is that of a step that stayed bad, not of an attempt that a retry made good', () => {
+  assert.equal(project.failure({ steps: [
+    step('glitch', 'errored', { message: 'VISA timeout' }), step('glitch', 'passed', { step_retry: 1 }), step('idle', 'errored', { message: 'no supply' }),
+  ] }), 'no supply');
 });
 
 test('failed steps: a call gives way to its own failed steps', () => {
@@ -150,6 +156,16 @@ test('Rerun Failed uses the failed run\'s unit, profile and station', async () =
   assert.equal(state.shown[0].options.value, 'A');
   assert.deepEqual(state.tasks[0].execution.args, ['-m', 'pytest', '--mock-instruments', '--uut-serial', 'A', '--test-profile', 'dev',
     '--station', 'bench_02', 'sequences/rail.yaml::a', 'sequences/rail.yaml::c']);
+});
+
+test('the newest ten runs are listed, one line each, then a way to all of them', async () => {
+  assert.deepEqual(project.runRows(), [], 'the empty text shows');
+  for (let i = 1; i <= 12; i++) ran('SN-' + i, i === 12 ? 'failed' : 'passed', [step('a', 'passed')], { started_at: new Date().toISOString() });
+  await project.poll();
+  const rows = project.runRows();
+  assert.deepEqual([rows.length, rows[0].label, rows[9].label, rows[10].label], [11, 'SN-12', 'SN-3', 'All Runs']);
+  assert.match(rows[0].description, /^failed · rail · /);
+  assert.match(rows[1].description, /^rail · /);
 });
 
 test('without a serial number nothing runs', async () => {

@@ -10,8 +10,10 @@ program yet. If you use it there, check first that **Stop** runs your cleanup, w
   other phase ask each time. A fixture with several sites asks for each site's unit.
 - **Needs Attention**: files that do not load, and units that failed a sequence and have not passed the whole of it since,
   with the reading and its limit. Rehearsals don't count.
+  It is collapsed while nothing does.
 - **Project**: sequences, profiles, parts, stations, fixtures and instruments.
-- **Runs**: runs by unit, with their steps and readings, updated while a run is in progress.
+- **Runs**: the 10 latest runs, newest first, with their steps and readings, updated while a run is in progress. **All Runs**
+  opens the Results page, which lists every run.
 - **Run sequence**, **Run step** and **Debug** above the lines of a sequence file. Debug stops at breakpoints in
   tests and drivers; Stop ends the step and runs the sequence's cleanup. It needs the Python Debugger extension.
 - **Stop**, in the Run section while a run started here is going: the step ends and the cleanup runs. Pressing it again never
