@@ -13,3 +13,10 @@ that run alone writes, with its own run ID and serial number, in every format. T
 It names a run that gives no file and says why, and goes on with the others; if an export failed, it ends
 with an error. *Why:* the readings of two units can't be mixed up, every format can do it, and one file for
 a whole session can still be added later.
+
+**Y391 – A retest is a further run of the same unit with the same sequence (2026-12-30).** *Owner:* "Overall retest is
+for a unit at a sequence regardless", so on any day and at any station in the chosen period. A unit is a part number
+and a serial number; phases stay apart, as in yield. A board that runs two sequences once each is not retested. A row
+for a day and a station counts the unit where it was first tested, so the rate of a past day can still rise.
+*Why:* it was counted within one day and one station, so a board tested again on Tuesday or on another bench was
+missed. *Decides #133; that time loss counts runs without a reading follows Y229.*
