@@ -8,11 +8,21 @@ markers, ``MeasurementLimitConfig`` policy resolution, and the
 from __future__ import annotations
 
 import textwrap
+from collections.abc import Callable
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
-from testerkit.execution._state import get_active_characteristic, get_active_connection
+from testerkit.config_errors import ConfigError
+from testerkit.execution._state import (
+    get_active_characteristic,
+    get_active_connection,
+    get_active_part_context,
+    set_active_part_context,
+)
 from testerkit.execution.connections import ConnectionIterator
+from testerkit.models.enums import MeasurementFunction
 from testerkit.models.test_config import FixtureConnection
 from tests.test_execution.test_sequence_run import write_default_profile
 
@@ -281,13 +291,17 @@ def test_unused_listed_connections_warn(pytester: pytest.Pytester) -> None:
 
 
 def test_no_markers_ctx_connections_is_empty(pytester: pytest.Pytester) -> None:
-    """Without spec/connections markers, a loop visits nothing; test runs normally."""
+    """Without spec/connections markers, there is nothing to visit; asking how many is an error."""
     pytester.makeini(_INI)
     pytester.makepyfile(
         test_seq=textwrap.dedent(
             """
+            import pytest
+            from testerkit.config_errors import ConfigError
+
             def test_rail(context, verify):
-                assert len(context.connections) == 0
+                with pytest.raises(ConfigError):
+                    len(context.connections)
                 verify("v_rail", 3.30)
             """
         )
@@ -885,7 +899,8 @@ def test_a_limit_only_judges(pytester: pytest.Pytester) -> None:
 
             def test_lists_nothing(context, request, verify):
                 assert context.characteristics == ()
-                assert len(context.connections) == 0
+                with pytest.raises(Exception, match="no connection to visit"):
+                    len(context.connections)
                 assert not item_take(request.node).roles
                 assert verify("rail_3v3", 3.3).characteristic == "rail_3v3"
 
@@ -990,6 +1005,12 @@ def test_a_loop_in_a_step_that_lists_nothing_says_what_to_add(pytester: pytest.P
                 for _ in context.connections:
                     pass
 
+            @pytest.mark.testerkit_limits(v_in={"characteristic": "idle_current", "low": 0,
+                                                "high": 1, "unit": "A"})
+            def test_named_beside_numbers(context):
+                for _ in context.connections:
+                    pass
+
             def test_none_named(context):
                 for _ in context.connections:
                     pass
@@ -997,8 +1018,61 @@ def test_a_loop_in_a_step_that_lists_nothing_says_what_to_add(pytester: pytest.P
         )
     )
     result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
-    result.assert_outcomes(failed=2)
+    result.assert_outcomes(failed=3)
     text = str(result.stdout)
     assert "characteristics: [rail_3v3]" in text
     assert 'for_characteristic("rail_3v3")' in text
-    assert "characteristics: [<name>]" in text
+    assert "characteristics: [idle_current]" in text
+    assert "characteristics: [<name>]" in text and "idle_current, rail_3v3" in text
+
+
+@pytest.mark.parametrize("no_fixture_for", [(), ("rail_3v3",)], ids=["nothing", "no fixture"])
+@pytest.mark.parametrize(
+    "ask",
+    [iter, len, bool, lambda c: c.keys(), lambda c: c.values()],
+    ids=["loop", "len", "if", "keys", "values"],
+)
+def test_every_way_to_take_all_connections_is_an_error_where_a_loop_is(
+    ask: Callable[[ConnectionIterator], object], no_fixture_for: tuple[str, ...]
+) -> None:
+    """Else a test that takes them all checks nothing, and passes (Y233)."""
+    connections = ConnectionIterator([], no_fixture_for=no_fixture_for)
+    with pytest.raises(ConfigError):
+        ask(connections)
+
+
+@pytest.mark.parametrize(
+    ("listed", "visited"),
+    [(["vin_volt", "vin_amp"], ["vin_amp"]), (["vin_volt"], [])],
+    ids=["both meters", "voltmeter only"],
+)
+def test_for_characteristic_skips_a_listed_instrument_of_another_function(
+    listed: list[str], visited: list[str]
+) -> None:
+    """A current is not read with the voltmeter that is at the same pin; none left is the
+    error of an empty loop."""
+    current = SimpleNamespace(resolved_pins=["TP_VIN"], function=MeasurementFunction.DC_CURRENT)
+    part = SimpleNamespace(characteristics={"idle_current": current})
+    functions = {
+        "vin_volt": MeasurementFunction.DC_VOLTAGE,
+        "vin_amp": MeasurementFunction.DC_CURRENT,
+    }
+    connections = [
+        FixtureConnection(
+            name=name, instrument_role=name, uut_pin="TP_VIN", function=functions[name]
+        )
+        for name in listed
+    ]
+    before = get_active_part_context()
+    set_active_part_context(cast(Any, SimpleNamespace(part=part)))
+    try:
+        found = ConnectionIterator(connections, listed_connections=True).for_characteristic(
+            "idle_current"
+        )
+        if visited:
+            assert [c.name for c in found] == visited
+        else:
+            with pytest.raises(ConfigError, match="no connection of the step's"):
+                list(found)
+    finally:
+        set_active_part_context(before)

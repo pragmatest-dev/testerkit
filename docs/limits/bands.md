@@ -53,7 +53,7 @@ rail:
 
 At 85 °C, the limit is at most 3.5 V. At every other temperature, it is 3.2 to 3.4 V.
 
-Write in each band what it needs: `low`, `high`, `nominal`, a tolerance, a [guardband](guardbands.md), a [comparator](comparators.md), a `spec_ref` or a `characteristic`. A band that states nothing to judge by, such as a guardband alone, is refused when the file is loaded, and so are bands inside a band.
+Write in each band what it needs: `low`, `high`, `nominal`, a tolerance, a [guardband](guardbands.md), a [comparator](comparators.md), a `spec_ref` or a `characteristic`. A band that states nothing to judge by, such as a guardband alone, is refused when the file is loaded, and so are bands inside a band. So is a band with only a tolerance where `characteristic` stands beside `bands`: name it in the band.
 
 - **`unit` is the exception.** Written beside `bands`, it holds for every band. A band can have a `unit` of its own that differs only in the prefix, such as `mV` under `V`. All numbers of that band are then in it. A limit that a [function](limit-functions.md) returns is in the `unit` beside `bands` when it states none, and is converted to it when it states another prefix. See [Units](units.md).
 - **A band with `characteristic` alone is the [part's limit](spec-limits.md)** at these conditions, in the part's unit. If the part gives only a `high`, the limit has only a `high`. A guardband or tolerance in the band applies to it.

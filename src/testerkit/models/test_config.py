@@ -1725,6 +1725,15 @@ def _check_band(entry: MeasurementLimitConfig, row: MeasurementLimitConfig, fiel
             problem="a band can't have bands of its own",
             fix="write each as a band of the limit, with all its conditions under `when`",
         )
+    of_nothing = (row.low, row.high, row.nominal, row.callable, row.characteristic)
+    tolerance = row.tolerance_pct is not None or row.tolerance_abs is not None
+    if entry.characteristic and tolerance and all(value is None for value in of_nothing):
+        raise ConfigError(
+            field=field,
+            problem="the band states a tolerance of no characteristic; a band takes nothing "
+            "from the fields beside `bands`, `characteristic` neither",
+            fix=f"name the characteristic in the band: `characteristic: {entry.characteristic}`",
+        )
     try:
         check_units_meet(entry.unit, row.unit, project_names_and_units())
     except ConfigError as error:

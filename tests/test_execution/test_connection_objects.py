@@ -17,16 +17,19 @@ import pytest
 
 from testerkit.execution._state import (
     get_active_connection,
+    push_active_characteristic,
     push_active_connection,
     reset_active_connection,
 )
 from testerkit.execution.connections import Connection
+from testerkit.instruments.locks import ResourceInUse
 from testerkit.instruments.proxy import InstrumentProxy, wired
 from testerkit.instruments.route_manager import RouteManager
 from testerkit.instruments.server import RouteRefusal
 from testerkit.instruments.switch import RouteConflictError
 from testerkit.models.enums import MeasurementFunction
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
+from testerkit.pytest_plugin import hooks
 from tests.test_execution.inner_run import run_inner
 
 DRIVER = """
@@ -535,3 +538,42 @@ def test_a_connection_can_be_copied_and_refuses_pickle() -> None:
         assert copied == connection
     with pytest.raises(TypeError, match="cannot be pickled"):
         pickle.dumps(connection)
+
+
+@pytest.mark.parametrize(
+    ("in_loop", "to_list"),
+    [(True, "characteristics: [rail]"), (False, "connections: [vin]")],
+    ids=["for_characteristic", "by name"],
+)
+def test_a_busy_instrument_taken_at_first_use_says_what_to_list(
+    monkeypatch: pytest.MonkeyPatch, in_loop: bool, to_list: str
+) -> None:
+    """It is not waited for; listed on the step it is reserved before the test, which waits."""
+
+    def busy(role: str, **_kwargs: object) -> None:
+        raise ResourceInUse("SIM::dmm")
+
+    pool = SimpleNamespace(
+        note_record=lambda role, record: None,
+        holds_reservation=lambda role: False,
+        reserve=busy,
+    )
+    monkeypatch.setattr(hooks, "_run_pool", lambda config: pool)
+    hold = SimpleNamespace(step_index=1, step_retry=0)
+    item = SimpleNamespace(
+        config=SimpleNamespace(
+            stash={hooks.RUN_RECORDS_KEY: {"dmm": SimpleNamespace(mocked=False)}}
+        ),
+        session=SimpleNamespace(stash={hooks._STEP_HOLD: hold}),
+    )
+    connection = FixtureConnection(name="vin", instrument_role="dmm", uut_pin="VIN")
+    if in_loop:
+        push_active_connection(connection)
+        push_active_characteristic("rail")
+    try:
+        with pytest.raises(ResourceInUse) as raised:
+            hooks.reserve_looked_up(cast(pytest.Item, item), connection, None)
+    finally:
+        push_active_connection(None)
+        push_active_characteristic(None)
+    assert to_list in str(raised.value)

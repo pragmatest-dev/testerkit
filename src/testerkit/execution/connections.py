@@ -215,6 +215,12 @@ class ConnectionIterator:
         return Connection(definition, self._resolve)
 
     def __iter__(self) -> Iterator[Connection]:
+        self._check_something_to_visit()
+        return self._loop()
+
+    def _check_something_to_visit(self) -> None:
+        """Raise where there is no connection to visit: a test that took them all, in a loop
+        or otherwise, would check nothing and pass."""
         if self._no_fixture_for:
             raise ConfigError(
                 field="fixture",
@@ -239,7 +245,6 @@ class ConnectionIterator:
                 + self._why_none(),
                 fix=self._how_to_get_one(),
             )
-        return self._loop()
 
     def _why_none(self) -> str:
         if not self._characteristics:
@@ -249,11 +254,11 @@ class ConnectionIterator:
 
     def _how_to_get_one(self) -> str:
         if not self._characteristics:
-            name = _the_characteristic_of_the_limits() or "<name>"
+            name, choices = _characteristic_to_suggest()
             return (
                 f"add `characteristics: [{name}]` to the step (on a test, "
                 f'`@pytest.mark.testerkit_characteristics("{name}")`), or loop over '
-                f'`connections.for_characteristic("{name}")`'
+                f'`connections.for_characteristic("{name}")`{choices}'
             )
         listed = (
             "; and list that connection in the step's `connections:`"
@@ -282,6 +287,7 @@ class ConnectionIterator:
                     _activate(before)
 
     def __len__(self) -> int:
+        self._check_something_to_visit()
         return len(self._connections)
 
     def __getitem__(self, key: str | int) -> Connection:
@@ -312,9 +318,11 @@ class ConnectionIterator:
         return key in self._by_name
 
     def keys(self) -> KeysView[str]:
+        self._check_something_to_visit()
         return self._by_name.keys()
 
     def values(self) -> ValuesView[Connection]:
+        self._check_something_to_visit()
         return {name: self._wrap(c) for name, c in self._by_name.items()}.values()
 
     def for_characteristic(self, char_id: str) -> ConnectionIterator:
@@ -358,7 +366,10 @@ class ConnectionIterator:
         if self._listed_connections:
             pins = {char_id: list(spec.part.characteristics[char_id].resolved_pins)}
             at = _connections_to_chars_map(self._connections, pins, spec)
-            return [c for c in self._connections if c.name in at], []
+            # An instrument of another function doesn't measure it, listed or not.
+            function = spec.part.characteristics[char_id].function
+            fit = [c for c in self._connections if c.function in (None, function) or not function]
+            return [c for c in fit if c.name in at], []
         fixture = self._fixture() if self._fixture is not None else None
         if fixture is None:
             return [], [char_id]
@@ -369,18 +380,22 @@ class ConnectionIterator:
         _activate(self._before)
 
 
-def _the_characteristic_of_the_limits() -> str | None:
-    """The one characteristic of the part that the test's limits are about, if one alone."""
+def _characteristic_to_suggest() -> tuple[str, str]:
+    """The name to write in a fix: the one characteristic the test's limits are about, else
+    ``<name>`` and the ones to choose from."""
     spec = get_active_part_context()
     if spec is None:
-        return None
-    found = {
-        char_id
-        for name, cfg in get_active_limits().items()
-        for char_id in limit_characteristics(name, cfg)
-        if char_id in spec.part.characteristics
-    }
-    return found.pop() if len(found) == 1 else None
+        return "<name>", ""
+    found: set[str] = set()
+    for name, cfg in get_active_limits().items():
+        found |= limit_characteristics(name, cfg)
+        found |= {row.characteristic for row in (cfg, *cfg.bands) if row.characteristic}
+    found &= set(spec.part.characteristics)
+    if len(found) == 1:
+        return found.pop(), ""
+    whose, names = ("the limits name", found) if found else ("the part has", None)
+    listed = ", ".join(sorted(names if names is not None else spec.part.characteristics))
+    return "<name>", f"; {whose}: {listed}"
 
 
 def _active() -> tuple[FixtureConnection | None, str | None]:

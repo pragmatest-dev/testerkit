@@ -92,7 +92,7 @@ To see that it follows the part, change `nominal` to 3.35 and run again: the lim
 characteristic 'rail_33' is not on part 'buck_3v3'
 ```
 
-A run doesn't check this beforehand: the step is errored when the reading is judged.
+A run with that part stops before its first step with the same message. For a limit at the top of a sequence, both only warn, since the sequence may serve several parts.
 
 ## Related pages
 

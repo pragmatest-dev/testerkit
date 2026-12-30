@@ -60,6 +60,8 @@ from testerkit.execution import dead_output, lifeline
 from testerkit.execution._state import (
     add_selection_line,
     clear_selection_lines,
+    get_active_characteristic,
+    get_active_connection,
     get_active_instruments,
     get_active_part_context,
     get_active_profile,
@@ -176,7 +178,11 @@ from testerkit.execution.sequence import (
     unused_param_text,
     unused_params,
 )
-from testerkit.execution.sidecar import check_limit_names
+from testerkit.execution.sidecar import (
+    check_limit_names,
+    unknown_characteristic_error,
+    unknown_characteristics,
+)
 from testerkit.execution.site_runner import is_orchestrator_mode, is_worker_mode
 from testerkit.execution.sites import site_label
 from testerkit.execution.step_timeout import (
@@ -326,6 +332,7 @@ from testerkit.pytest_plugin.helpers import (
     store_answer,
 )
 from testerkit.pytest_plugin.markers import (
+    DEFAULT_LIMITS,
     FILE_LAYERS,
     FILE_LIMITS,
     REPLACED_MARKS,
@@ -1727,6 +1734,7 @@ def _start_after_collection(session: pytest.Session) -> None:
             check_identical_models_are_pinned(station_model, mocks_active(config))
     # What can be known now is checked before anything connects or anyone is asked for a serial.
     _check_limit_names(session)
+    _check_limit_characteristics(session)
     _check_launch(session)
     _ask_run_inputs(config)
     _resolve_serials(config)
@@ -1824,6 +1832,39 @@ def _check_limit_names(session: pytest.Session) -> None:
                     check_limit_names(name, limits[name], parts[0] if parts else None, supplied)
                 except ConfigError as exc:
                     raise pytest.UsageError(f"{item.nodeid}: {exc}") from exc
+
+
+def _check_limit_characteristics(session: pytest.Session) -> None:
+    """Refuse, before anything runs, a limit of a test or step that names a characteristic the
+    run's part doesn't have. One at the top of a sequence warns: the sequence may serve several
+    parts, and no step of this one may measure it."""
+    config = session.config
+    goes_on = config.option.continue_on_collection_errors
+    if config.option.collectonly or is_worker_mode() or (session.testsfailed and not goes_on):
+        return
+    with _config_errors_as_usage():
+        choice = select_part(config)
+        part = load_part(choice[0]) if choice else None
+    if part is None:
+        return
+    warned: set[str] = set()
+    for item in session.items:
+        if (
+            not isinstance(item, pytest.Function)
+            or _CONFIG_SKIP in item.stash
+            or _certainly_skipped(item)
+        ):
+            continue
+        with _config_errors_as_usage():
+            limits = limits_of(item)[0]
+        for name, limit in limits.items():
+            for char_id in unknown_characteristics(limit, [part]):
+                error = unknown_characteristic_error(part, char_id, field=f"limits.{name}")
+                if name not in item.stash.get(DEFAULT_LIMITS, frozenset()):
+                    raise pytest.UsageError(f"{item.nodeid}: {error}")
+                if str(error) not in warned:
+                    warned.add(str(error))
+                    show_config_warning(str(error))
 
 
 def _check_launch(session: pytest.Session) -> None:
@@ -3458,12 +3499,32 @@ def reserve_looked_up(item: pytest.Item, connection: FixtureConnection, route_ma
         elif pool.holds_reservation(role):
             continue
         hold = _lookup_hold(item)
-        if channels:
-            pool.reserve_channels(role, channels, timeout=0)
-            route_manager.refuse_when_busy(connection.name)  # also a route closed by a script
-        else:
-            pool.reserve(role, step_index=hold.step_index, step_retry=hold.step_retry)
+        try:
+            if channels:
+                pool.reserve_channels(role, channels, timeout=0)
+                route_manager.refuse_when_busy(connection.name)  # also a route closed by a script
+            else:
+                pool.reserve(role, step_index=hold.step_index, step_retry=hold.step_retry)
+        except ResourceInUse as exc:
+            exc.args = (f"{exc}. {_how_to_wait_for(connection)}",)
+            raise
         hold.held.taken.append((role, channels))
+
+
+def _how_to_wait_for(connection: FixtureConnection) -> str:
+    """What to list on the step so that a connection taken at first use is waited for."""
+    char = get_active_characteristic() if get_active_connection() is connection else None
+    key, marker, value = (
+        ("characteristics", "testerkit_characteristics", char)
+        if char
+        else ("connections", "testerkit_connections", connection.name)
+    )
+    written = f'("{value}")' if char else f'(["{value}"])'
+    return (
+        "A connection the step doesn't list is reserved when the test first uses it, and is not "
+        f"waited for. To reserve it before the test starts, and wait for it, add `{key}: "
+        f"[{value}]` to the step (on a test, `@pytest.mark.{marker}{written}`)"
+    )
 
 
 def _lookup_hold(item: pytest.Item) -> _StepHold:
@@ -6968,6 +7029,7 @@ def _apply_step_config(item: SequenceStepItem, effective: Any, stated: set[str])
     apply_entry_markers(item, entry)
     item.stash[FILE_LIMITS] = frozenset(effective.file_limits)
     item.stash[FILE_LAYERS] = effective.limit_layers
+    item.stash[DEFAULT_LIMITS] = frozenset(effective.default_limits)
     if effective.removed_limits:
         removed = dict.fromkeys(effective.removed_limits)
         item.add_marker(pytest.mark.testerkit_limits(**removed))

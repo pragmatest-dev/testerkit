@@ -45,6 +45,7 @@ from testerkit.execution.sidecar import (
     check_characteristic_units,
     limit_characteristics,
     unknown_characteristic_error,
+    unknown_characteristics,
 )
 from testerkit.models.capability import (
     describe_values,
@@ -357,6 +358,8 @@ class EffectiveStep(BaseModel):
     step_limits: list[str] = Field(default_factory=list)
     # For each name in ``file_limits``, what each file layer states, the replaced ones too.
     limit_layers: dict[str, list[MeasurementLimitConfig | None]] = Field(default_factory=dict)
+    # The names whose limit is stated only at the top of the step's sequence.
+    default_limits: list[str] = Field(default_factory=list)
 
 
 def _layer_entries(
@@ -597,6 +600,11 @@ def effective_step(
         file_limits=file_limits,
         limit_layers={name: _layer_entries(step, name, layers, defaults) for name in file_limits},
         step_limits=sorted(n for n, v in step_layer.get("limits", {}).items() if v is not None),
+        default_limits=sorted(
+            set(_layer(sequence).get("limits") or {}).difference(
+                step_layer.get("limits", {}), *step._under_limits
+            )
+        ),
         removed_limits=sorted(
             (set(code.limits) | _nulled(sequence, step, "limits")) - set(entry.limits)
         ),
@@ -946,6 +954,12 @@ def check_when_names(
     for limit_name, cfg in limits.items():
         if cfg is None:
             continue
+        # One named beside the limit's own numbers reads no band, and the reading errors on it.
+        for char_id in unknown_characteristics(cfg, parts) if unknown and parts else ():
+            if limit_name in own and char_id not in limit_characteristics(limit_name, cfg):
+                raise unknown_characteristic_error(
+                    parts[0], char_id, f"{where}.limits.{limit_name}"
+                )
         for part in parts if limit_name in own else ():
             try:
                 check_characteristic_units(limit_name, cfg, part)
@@ -1805,6 +1819,15 @@ def check_sequence(
             previews.extend(counted[-1].lines())
     if all_read:
         check_auto_answer_names(sequence, file, prompt_names)
+    # A limit at the top may be for steps of one of the sequence's parts only: a warning.
+    for name, limit in sequence.limits.items():
+        for char_id in unknown_characteristics(limit, parts) if limit is not None and parts else ():
+            error = unknown_characteristic_error(parts[0], char_id)
+            warning = StepWarning(
+                step="", problem=error.problem, fix=error.fix or "", field=f"limits.{name}"
+            )
+            previews.append(warning.line())
+            warned.append(warning)
     return previews
 
 

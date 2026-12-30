@@ -155,7 +155,7 @@ The [connections](../fixtures/connections.md) of the test, those of `context.con
 | Call | Returns |
 |---|---|
 | `connections["vout_measure"]` | that [connection](#connection), any one of the fixture, without making it active |
-| `connections.keys()`, `connections.values()` | the names, or the connections, that a loop visits |
+| `connections.keys()`, `connections.values()`, `len(connections)` | the names, the connections, or the number that a loop visits; where a loop is an error, so is each of these |
 | `connections.for_characteristic("rail_3v3")` | those of one [characteristic](../parts/characteristics.md), for a loop, whether or not the test's step or marker lists it |
 
 A loop with no connection to visit is an error. A step or marker that lists `connections` or `characteristics`, with a test that passes and uses none of their connections, gives a warning; the outcome is unchanged:

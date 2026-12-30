@@ -66,6 +66,9 @@ class Dmm:
     def __init__(self, resource_name=""):
         pass
 
+    def read(self):
+        return 1.0
+
     def disconnect(self):
         pass
 """
@@ -193,6 +196,32 @@ def test_a_run_opens_the_relays_a_dead_run_left_closed(
 
     assert (pytester.path / "mux.log").read_text().splitlines()[0] == "open ['101']"
     assert orphaned_keys(f"{resource}#ch#") == []
+
+
+def test_a_switch_connected_during_a_test_opens_every_relay_a_dead_run_left_closed(
+    pytester: pytest.Pytester, resource: str
+) -> None:
+    """Also a relay no route of this run uses: it would stay joined to the one that is closed."""
+    key = channel_key(resource, "102")
+    dead = _other_runs_route(resource).model_copy(update={"channel": "102"})
+    release_resource(key, acquire_resource(key, dead), keep_holder=True)
+    write_bench(
+        pytester,
+        resource,
+        """
+        from pathlib import Path
+
+        def test_x(context):
+            context.connections["vout"].instrument.read()
+            log = Path("mux.log").read_text().splitlines()
+            assert log == ["open ['102']", "close ['101']"], log
+        """,
+    )
+    try:
+        _run(pytester).assert_outcomes(passed=1)
+        assert orphaned_keys(f"{resource}#ch#") == []
+    finally:
+        clear_holder(key)
 
 
 class _Captured(Exception):

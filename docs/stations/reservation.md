@@ -50,7 +50,7 @@ A test reserves every instrument it takes, before its own setup starts, and give
 
 "Takes" means an argument such as `dmm`, directly or through another fixture. `pins` and `connections` take the instruments of all the site's connections. A test that takes `context` takes those of its step's connections. A skipped test reserves nothing.
 
-A test that takes `context` and looks up another connection, with `context.connections["load"]`, reserves that one instrument when it uses it. It doesn't wait: if another run or site has it, the test is errored. In a sequence, [`on_error`](../sequences/failures-and-errors.md) then decides whether the next steps run. An instrument that can't be connected at all stops the run, also when a connection looked it up.
+A test that takes `context` and looks up another connection, with `context.connections["load"]` or `context.connections.for_characteristic("rail_3v3")`, reserves that one instrument when it uses it. It doesn't wait: if another run or site has it, the test is errored, and the message says what to list on the step so that it is reserved before the test, which waits. In a sequence, [`on_error`](../sequences/failures-and-errors.md) then decides whether the next steps run. An instrument that can't be connected at all stops the run, also when a connection looked it up.
 
 **An instrument that a test gets with `instrument("dmm")` isn't reserved,** so another run can use it at the same time. Take it as an argument. `instrument` is a TesterKit fixture that connects a role by its name.
 

@@ -159,6 +159,13 @@ def unknown_characteristic_error(part: Any, char_id: str, field: str | None = No
     )
 
 
+def unknown_characteristics(cfg: MeasurementLimitConfig, parts: Iterable[Any]) -> list[str]:
+    """The characteristics that a limit entry or a band of it names and none of *parts* has."""
+    named = {row.characteristic for row in (cfg, *cfg.bands) if row.characteristic}
+    known = {char_id for part in parts for char_id in part.characteristics}
+    return sorted(named - known)
+
+
 def characteristics_read(
     name: str, cfg: MeasurementLimitConfig, params: Mapping[str, Any]
 ) -> set[str]:
