@@ -237,3 +237,10 @@ site's name is part of the code in them, and settle what a filter accepts.*
 **Y376 – The event of a site that ended says `message`, not `error_message` (2026-12-30).** The events of runs,
 steps and vectors have the reason in `message` already. *Why:* one word for one thing, and a reason isn't
 always an error. Older events stay readable. *Built with the one change of the saved format (Y357).*
+
+**Y378 – A step whose turn never came is `not_started`, "Not Started" on screen (2026-12-30).** In place of
+`never_ran`, "Never Ran" and the count "Not Run". The saved outcome stays empty. The reason below it no longer
+repeats "not started:". *Why:* the owner found `never_ran` and `not_run` "a little obtuse"; the step has no
+start time, whether the run was stopped, an earlier step ended it or `-k` left the test out. `skipped` stays
+the word for a step skipped on purpose. The filter "Didn't run" shows both kinds and keeps its name. *Part of
+#249.*
