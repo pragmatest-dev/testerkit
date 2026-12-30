@@ -439,7 +439,7 @@ def upgrade_channel_record(data: dict[str, Any]) -> dict[str, Any]:
 
     A record is a channel's descriptor, or a chunk of its samples with one list per column.
     A ``site`` that is a site's name is left as it is, as in :func:`upgrade_channel_table`.
-    Without the column's type, ``array:any`` stays.
+    Without the column's type, ``array:any`` is ``list``.
     """
     if data.get("value_type"):
         data["value_type"] = _channel_value_type(data["value_type"], None)
