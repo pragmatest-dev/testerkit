@@ -45,6 +45,34 @@ def expand_range(spec: str) -> list[str]:
     return [spec]
 
 
+# The same letters before both numbers: CH1-CH4, CH1..CH4, CH1:CH4. J1-4 and 1-4 are names.
+_BOTH_ENDS = re.compile(r"^(.*[A-Za-z])(\d+)\s*(?:-|\.\.|:)\s*\1(\d+)()$")
+# A colon between two numbers: CH1:4, Dev1/ai0:3. NI's Dev1/port0/line0:7 can be one name.
+_COLON = re.compile(r"^(.*?)(?<!\d)(\d+):(\d+)(?!\d)(.*)$")
+
+
+def names_like_a_range(name: str) -> list[str] | None:
+    """The names *name* may have been meant as, when it looks like a range but is read as one
+    name (Y385); ``None`` for any other name.
+
+    Examples:
+        >>> names_like_a_range("CH1-CH3")
+        ['CH1', 'CH2', 'CH3']
+        >>> names_like_a_range("Dev1/ai0:1")
+        ['Dev1/ai0', 'Dev1/ai1']
+        >>> names_like_a_range("J1-4") is None
+        True
+    """
+    found = _BOTH_ENDS.match(name) or _COLON.match(name)
+    if found is None:
+        return None
+    prefix, first, last, suffix = found.groups()
+    width = len(first) if first.startswith("0") else 0
+    start, end = int(first), int(last)
+    step = 1 if end >= start else -1
+    return [f"{prefix}{n:0{width}d}{suffix}" for n in range(start, end + step, step)]
+
+
 def _expand_int_range(spec: str) -> list[int]:
     """Expand comma-separated ranges of integers.
 

@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- `testerkit validate` warns when a name in `channels:` of a capability or `pins:` of a characteristic looks like a range, such as `CH1:4`, `Dev1/ai0:3` or `CH1-CH4`: it is read as one name, and the warning gives the list to write (Y385). `J1-4` and `1-4` give no warning.
 - **Breaking:** where a setting or a limit of a profile comes from is `sequence_default`, `profile_default`, `removed_by_profile` or `removed_by_step` in the HTTP API and MCP, with underscores in place of spaces (Y384). The Profiles page still shows them as words. `env-launch` is no longer a `source` in `run_config.json`: nothing ever wrote it.
 - **Breaking:** `testerkit metrics summary` is `testerkit metrics yield`, `GET /api/metrics/summary` is `GET /api/metrics/yield`, and `action="summary"` of the MCP tool `testerkit_metrics` is `action="yield"` (Y381). The old command and the old action are errors that give the new one. The address moved to `/api/metrics/yield`: the old one answers 404.
 - **Breaking:** `testerkit validate` says `passed` or `failed` for each file, in place of `OK` and `FAIL` (Y380): in the terminal, in `--json`, in `GET /api/validate` and in the MCP tool. A script that reads `status` must read the new words.

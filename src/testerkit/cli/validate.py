@@ -26,11 +26,13 @@ from testerkit.models.names_and_units import (
 )
 from testerkit.schema_export import FileType
 from testerkit.utils import pending
+from testerkit.utils.ranges import names_like_a_range
 
 if TYPE_CHECKING:
     from testerkit.cli.validate_kept import ProfilesRun
     from testerkit.execution.sequence import CallableCheck, CodeLayers
     from testerkit.models.asset import Asset
+    from testerkit.models.catalog import InstrumentDefinition
     from testerkit.models.part import PartDefinition
     from testerkit.models.project import ProfileConfig, ProjectConfig
     from testerkit.models.sequence import CodeStep, SequenceConfig
@@ -372,6 +374,8 @@ def _validate_project(
                 _check_part(root, f)
             except ConfigError as exc:
                 errors = [exc]
+        if not errors and kind in ("part", "instrument"):
+            previews = _range_name_lines(kind, f)
         if not errors and kind == "fixture":
             try:
                 _check_fixture_fits(root, f, stations)
@@ -739,6 +743,44 @@ def _check_fixture_fits(root: Path, file: Path, selectable) -> None:
 
     stations = [(station, chain) for _, station, chain in selectable]
     check_fixture_against(load_fixture(file), stations, project_root=root)
+
+
+def _range_names(definition: PartDefinition | InstrumentDefinition) -> list[str]:
+    """A warning for each channel or pin name of *definition* that looks like a range."""
+    from testerkit.models.part import PartDefinition
+
+    if isinstance(definition, PartDefinition):
+        written = [
+            (f"characteristics.{name}.pins", "pins", item.pins)
+            for name, item in definition.characteristics.items()
+        ]
+    else:
+        written = [
+            (f"capabilities.{c.function}.{c.direction}.channels", "channels", c.channels)
+            for c in definition.capabilities
+        ]
+    lines: list[str] = []
+    for where, key, value in written:
+        for name in [value] if isinstance(value, str) else value or []:
+            if several := names_like_a_range(name):
+                lines.append(
+                    f"warning: {where}: {name!r} is read as one name; if you mean several, "
+                    f"write the list: {key}: {json.dumps(several)}"
+                )
+    return lines
+
+
+def _range_name_lines(kind: Literal["part", "instrument"], file: Path) -> list[str]:
+    """:func:`_range_names` of the file, without those its base has: they are the base's."""
+    from testerkit.store import load_base_definition, load_catalog_entry, load_part
+
+    definition = load_part(file) if kind == "part" else load_catalog_entry(file)
+    lines = _range_names(definition)
+    if lines and definition.base:
+        base = load_base_definition(kind, file, definition.base)
+        of_base = set(_range_names(base)) if base else set()
+        lines = [line for line in lines if line not in of_base]
+    return list(dict.fromkeys(lines))
 
 
 def _test_loader(root, import_step_test, code_layers):

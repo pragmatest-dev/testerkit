@@ -645,3 +645,76 @@ def test_a_station_asset_that_leaves_out_an_address_fails_validate(tmp_path: Pat
     failed = {f.file: f.errors for f in report.files if f.status != "passed"}
     assert set(failed) == {"assets/two.yaml", "assets/zz.yaml"}
     assert "no address for `dmm`" in failed["assets/two.yaml"][0]
+
+
+# -- a channel or pin name that looks like a range (Y385) ------------------------------------
+
+_RANGE_LIKE = [
+    ("CH1:4", ["CH1", "CH2", "CH3", "CH4"]),
+    ("Dev1/ai0:3", ["Dev1/ai0", "Dev1/ai1", "Dev1/ai2", "Dev1/ai3"]),
+    ("Dev1/port0/line0:7", [f"Dev1/port0/line{n}" for n in range(8)]),
+    ("CH1-CH4", ["CH1", "CH2", "CH3", "CH4"]),
+    ("CH1..CH4", ["CH1", "CH2", "CH3", "CH4"]),
+]
+
+
+def _part_and_instrument(root: Path, name: str) -> None:
+    written = json.dumps(name)
+    _write(
+        root,
+        "parts/p.yaml",
+        "name: P\ncharacteristics:\n  rail:\n    function: dc_voltage\n"
+        f"    direction: output\n    pins: {written}\n",
+    )
+    _write(
+        root,
+        "instruments/i.yaml",
+        "manufacturer: A\nmodel: B\ntype: dmm\ncapabilities:\n  - function: dc_voltage\n"
+        f"    direction: input\n    channels: [{written}]\n",
+    )
+
+
+@pytest.mark.parametrize(("name", "several"), _RANGE_LIKE)
+def test_a_name_that_looks_like_a_range_is_warned_of(
+    tmp_path, monkeypatch, name: str, several: list[str]
+):
+    _part_and_instrument(tmp_path, name)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+    said = f"'{name}' is read as one name; if you mean several, write the list: "
+    assert f"warning: characteristics.rail.pins: {said}pins: {json.dumps(several)}" in output
+    where = "capabilities.dc_voltage.input.channels"
+    assert f"warning: {where}: {said}channels: {json.dumps(several)}" in output
+
+
+@pytest.mark.parametrize("name", ["J1-4", "1-4", "CH1", "D[0]", "CH1-AI4", "TCPIP0::1::2"])
+def test_a_name_that_is_no_range_is_not_warned_of(tmp_path, monkeypatch, name: str):
+    _part_and_instrument(tmp_path, name)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+    assert "warning:" not in output
+
+
+@pytest.mark.parametrize("name", ["CH[1:4]", "1:4", "CH1, CH2"])
+def test_a_range_is_still_an_error(tmp_path, monkeypatch, name: str):
+    _part_and_instrument(tmp_path, name)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1, output
+    assert "parts/p.yaml failed" in output and "instruments/i.yaml failed" in output
+
+
+def test_a_name_from_a_base_is_warned_of_once(tmp_path, monkeypatch):
+    _part_and_instrument(tmp_path, "CH1-CH4")
+    _write(tmp_path, "parts/child.yaml", "base: p\nname: C\n")
+    _write(tmp_path, "instruments/child.yaml", "base: i\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+    assert output.count("warning:") == 2, output
