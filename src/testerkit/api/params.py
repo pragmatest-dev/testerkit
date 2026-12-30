@@ -14,6 +14,8 @@ from uuid import UUID
 from pydantic import AfterValidator, Field
 from pydantic_core import PydanticCustomError
 
+from testerkit.analysis.measurement_facets import ReadingChoice
+
 # The forms the store can compare: Python also reads 20260131, 2026-W05 and 2026-01-31T14.
 _DATE_OR_TIME = re.compile(r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}.*)?")
 
@@ -106,6 +108,15 @@ MetricsPeriod = Annotated[
 TopN = Annotated[int, Field(description="How many of the most frequent failures are listed.")]
 MinSamples = Annotated[
     int, Field(description="How many readings a measurement must have to be listed.")
+]
+ReadingsOfUnit = Annotated[
+    ReadingChoice,
+    Field(
+        description=(
+            "Which readings count when a unit was measured more than once: its `first` ever, its "
+            "`last` or `all`."
+        )
+    ),
 ]
 DaySince = Annotated[
     IsoTime | None,

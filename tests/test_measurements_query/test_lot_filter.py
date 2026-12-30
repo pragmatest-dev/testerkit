@@ -83,7 +83,9 @@ def test_every_analytics_method_honours_lot(lot_part: str) -> None:
     with MeasurementsQuery() as q:
         assert sum(r.total_runs for r in q.yield_summary(part=lot_part, lot="LOT-A")) == 2
         assert sum(r.total for r in q.trend(part=lot_part, lot="LOT-A")) == 2
-        assert sum(r.n for r in q.ppk(part=lot_part, lot="LOT-A", min_samples=1)) == 2
+        # Every run of the fixture is one unit, so ask for all of its readings.
+        rows = q.ppk(part=lot_part, lot="LOT-A", min_samples=1, readings="all")
+        assert sum(r.n for r in rows) == 2
         assert sum(r.total_count for r in q.pareto(part=lot_part, lot="LOT-A")) == 2
         assert q.retest(part=lot_part, lot="LOT-A") != []
         assert q.time_loss(part=lot_part, lot="LOT-A") != []

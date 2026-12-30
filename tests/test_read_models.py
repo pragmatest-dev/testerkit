@@ -1205,6 +1205,7 @@ class _Meas:
     # False: the carrier's vector runs (VectorStarted/VectorEnded) but records no measurement,
     # like an attempt that errored before measuring.
     records: bool = True
+    at: datetime | None = None
 
 
 def _synthetic_run_table(tmp_path: Path, measurements: list[_Meas], **run: Any) -> pa.Table:
@@ -1327,6 +1328,7 @@ def _recorded(
         limit_low=m.low,
         limit_high=m.high,
         limit_comparator=m.comparator,
+        measurement_timestamp=m.at,
     )
 
 

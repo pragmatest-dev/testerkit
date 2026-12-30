@@ -44,7 +44,7 @@ Concept page: [Pareto](../analysis/pareto.md)
 |---|---|---|---|
 | `part` | `failed` and `errored` runs | runs that have ended, with or without readings | each part number |
 | `step` | `failed` and `errored` attempts | attempts of the step, in runs that have ended | each step path |
-| `measurement` | `failed` readings | readings | each part, station, step and measurement name |
+| `measurement` | `failed` readings | readings | each part, station, step path and measurement name |
 
 - **Rate:** failed / total. By step, skipped attempts are in the total.
 - **Without a value:** a run without a part number has no row by part, and a step without a path has none by step.
@@ -60,11 +60,11 @@ Concept page: [Process capability](../analysis/process-capability.md)
 | Ppk | the smaller of (high limit − mean) / 3σ and (mean − low limit) / 3σ | [Process performance index](https://en.wikipedia.org/wiki/Process_performance_index) |
 | Pp | (high limit − low limit) / 6σ | the same |
 
-- **σ:** the sample standard deviation of all readings in the row, divided by n − 1.
-- **Counts:** all readings except `NaN` and infinity, from all attempts and all runs.
+- **σ:** the sample standard deviation of the readings in the row, divided by n − 1.
+- **Counts:** of each unit that was measured more than once, its first reading ever for that row, phase and sequence; with `--readings last` its last, with `all` every one. Empty, `NaN` and infinite readings are left out before the first or last one is picked, and so are runs that haven't ended.
 - **One limit:** Ppk uses that limit, and Pp is empty.
 - **Empty:** without limits, or if σ is 0.
-- **One row for:** each part, station, measurement name, characteristic, pin, unit and pair of limits, with at least 10 readings, or `--min-samples`.
+- **One row for:** each part, station, step, set of conditions, measurement name, characteristic, pin, unit and pair of limits, with at least 10 readings, or `--min-samples`.
 - **Units:** readings and limits are converted to the unit of the latest reading. A unit that doesn't convert has a row of its own.
 - **Order:** lowest Ppk first.
 

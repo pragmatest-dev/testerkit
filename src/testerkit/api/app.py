@@ -83,6 +83,7 @@ from testerkit.api.params import (
     PartFilter,
     PhaseFilter,
     ProfileFilter,
+    ReadingsOfUnit,
     RunId,
     SequenceFilter,
     ServedProject,
@@ -1408,6 +1409,7 @@ def create_api_router() -> APIRouter:
         since: MetricsSince = None,
         until: MetricsUntil = None,
         min_samples: MinSamples = 10,
+        readings: ReadingsOfUnit = "first",
     ):
         """Process performance (DuckDB SQL)."""
         with _measurements_query() as q:
@@ -1424,6 +1426,7 @@ def create_api_router() -> APIRouter:
                         since=since,
                         until=until,
                         min_samples=min_samples,
+                        readings=readings,
                     )
                 ]
             }

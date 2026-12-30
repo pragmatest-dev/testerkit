@@ -10,7 +10,7 @@ The Metrics screen shows how a product or a line is doing over many runs. Open i
 |---|---|
 | **Yield** | First pass yield, final yield, rolled throughput yield (RTY), runs, failures, defects per million opportunities (DPMO), units without an attempt (when there are any), a table of yield by sequence, the total yield of each day and the test times. |
 | **Pareto** | The 15 parts, steps or measurements that fail most. |
-| **Ppk** | Process performance (Ppk) of each measurement with limits: how well the values fit in them, with their mean and spread. The 15 lowest are listed. |
+| **Ppk** | Process performance (Ppk) of each step, set of conditions and measurement with limits: how well the values fit in them, with their mean and spread. **Readings of each unit** chooses the first, last or all readings of a unit. The 15 lowest are listed. |
 | **Retest** | How many units were run more than once with the same sequence. |
 | **Time loss** | Time spent on passed, failed and errored runs, by day. |
 | **Assets** | How long each instrument was connected, to see which are in use. |

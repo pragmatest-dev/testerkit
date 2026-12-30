@@ -8,6 +8,7 @@ from typing import Any, Literal, TypedDict
 from fastapi import Request
 from nicegui import run, ui
 
+from testerkit.analysis.measurement_facets import ReadingChoice
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
@@ -15,6 +16,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
+from testerkit.data.measurement_text import statistic_text
 from testerkit.data.models import ensure_utc
 from testerkit.models.project import DEVELOPMENT
 from testerkit.ui.shared.components import (
@@ -61,6 +63,7 @@ async def metrics_page(
     until: str = "",
     tab: str = "",
     pareto_group: str = "",
+    readings: str = "",
 ):
     """Metrics dashboard — yield, pareto, ppk, retest, time-loss, assets.
 
@@ -124,6 +127,7 @@ async def metrics_page(
     # One state for the tabs that count runs, one for those that count only readings.
     development_view: dict[str, DevelopmentView] = {"runs": "none", "readings": "none"}
     pareto_group_select: Any = None
+    ppk_readings_select: Any = None
     tabs: Any = None
     summary_container: Any = None
     sequence_table_container: Any = None
@@ -137,6 +141,8 @@ async def metrics_page(
 
     valid_pareto_groups = {"part", "step", "measurement"}
     initial_pareto_group = pareto_group if pareto_group in valid_pareto_groups else "part"
+
+    initial_readings = readings if readings in _READINGS_LABELS else "first"
 
     loaded_tabs: set[str] = set()
     filters_sig: dict[str, Any] = {"value": None}
@@ -152,6 +158,7 @@ async def metrics_page(
             or since_filter is None
             or until_filter is None
             or pareto_group_select is None
+            or ppk_readings_select is None
             or tabs is None
         ):
             return
@@ -170,6 +177,9 @@ async def metrics_page(
                 "pareto_group": (
                     pareto_group_select.value if pareto_group_select.value != "part" else ""
                 ),
+                "readings": (
+                    ppk_readings_select.value if ppk_readings_select.value != "first" else ""
+                ),
             },
         )
 
@@ -184,6 +194,7 @@ async def metrics_page(
             since_filter.value or "",
             until_filter.value or "",
             pareto_group_select.value or "part",
+            ppk_readings_select.value or "first",
         )
 
     def _filter_args() -> tuple:
@@ -293,16 +304,18 @@ async def metrics_page(
             data["rty"],
             data["dpmo"],
             data["units_without_attempt"],
+            len(data["by_sequence"]),
         )
         _render_sequence_table(sequence_table_container, data["by_sequence"])
         _render_trend_chart(trend_chart_container, data["trend_data"], await _day_label())
         _render_time_stats(time_stats_container, data["time_stats"])
 
     async def _load_ppk() -> None:
-        if ppk_table_container is None:
+        if ppk_table_container is None or ppk_readings_select is None:
             return
         render_skeleton(ppk_table_container, "h-48")
         phase_, part_, station_, since_, until_, lot_, profile_, sequence_ = _filter_args()
+        which = ppk_readings_select.value or "first"
         data = await run.io_bound(
             _fetch_yield_data,
             data_dir,
@@ -314,6 +327,7 @@ async def metrics_page(
             lot_,
             profile_,
             sequence_,
+            which,
         )
         if data is None:
             ppk_table_container.clear()
@@ -324,7 +338,7 @@ async def metrics_page(
                 "``verify(name, value, limit=Limit(...))`` to populate.",
             )
             return
-        _render_ppk_table(ppk_table_container, data["ppk_data"])
+        _render_ppk_table(ppk_table_container, data["ppk_data"], which)
 
     async def _load_pareto() -> None:
         if pareto_chart_container is None or pareto_group_select is None:
@@ -415,6 +429,7 @@ async def metrics_page(
                 since_filter,
                 until_filter,
                 pareto_group_select,
+                ppk_readings_select,
                 tabs,
             )
         ):
@@ -662,6 +677,12 @@ async def metrics_page(
                 ).classes("w-96")
                 pareto_chart_container = ui.column().classes("w-full")
             with ui.tab_panel(ppk_tab).props('data-testid="metrics-ppk"'):
+                ppk_readings_select = ui.select(
+                    options=_READINGS_LABELS,
+                    value=initial_readings,
+                    label="Readings of each unit",
+                    on_change=_on_filter_change,
+                ).classes("w-64")
                 ppk_table_container = ui.column().classes("w-full")
             with ui.tab_panel(retest_tab).props('data-testid="metrics-retest"'):
                 retest_container = ui.column().classes("w-full")
@@ -756,7 +777,7 @@ def _fetch_development_view(
     lot: str | list[str] | None = None,
     profile: str | list[str] | None = None,
     sequence: str | list[str] | None = None,
-    readings: bool = False,
+    readings_only: bool = False,
 ) -> DevelopmentView:
     """What the development rule does for these filters (the chip's and the note's state)."""
     try:
@@ -771,9 +792,9 @@ def _fetch_development_view(
                 "profile": profile,
                 "sequence": sequence,
             }
-            if q.development_hidden(**filters, readings=readings):
+            if q.development_hidden(**filters, readings_only=readings_only):
                 return "hidden"
-            only = q.only_development_in_view(**filters, readings=readings)
+            only = q.only_development_in_view(**filters, readings_only=readings_only)
             return "only" if only else "none"
     except (OSError, ValueError, RuntimeError):
         return "none"
@@ -795,6 +816,7 @@ def _fetch_yield_data(
     lot: str | list[str] | None = None,
     profile: str | list[str] | None = None,
     sequence: str | list[str] | None = None,
+    readings: ReadingChoice = "first",
 ) -> MetricsDashboardData | None:
     """Compute all yield dashboard data. Returns None when filters match no data."""
     with MeasurementsQuery(_data_dir=data_dir) as store:
@@ -837,6 +859,7 @@ def _fetch_yield_data(
             lot=lot,
             profile=profile,
             sequence=sequence,
+            readings=readings,
         )
 
         trend_data = store.trend(
@@ -962,7 +985,7 @@ def _fetch_pareto_data(
         return (
             rows,
             "Failing steps",
-            "Top 15 ``step_path`` buckets with the most failed/errored steps.",
+            "Top 15 step_path buckets with the most failed/errored steps.",
             "step",
             nothing_to_rank,
         )
@@ -1024,7 +1047,7 @@ def _fetch_pareto_data(
         return (
             rows,
             "Failing parts",
-            "Top 15 ``uut_part_number`` buckets with the most failed/errored runs.",
+            "Top 15 uut_part_number buckets with the most failed/errored runs.",
             "part",
             nothing_to_rank,
         )
@@ -1189,6 +1212,7 @@ def _render_summary_cards(
     rty: float | None,
     dpmo: float | None,
     units_without_attempt: int,
+    sequences: int,
 ) -> None:
     """Render summary metric cards."""
     container.clear()
@@ -1210,13 +1234,31 @@ def _render_summary_cards(
                 "Units without an attempt", str(units_without_attempt), "device_unknown", "warn"
             )
     with container:
-        ui.label(_YIELD_COUNTS_NOTE).classes("w-full text-sm text-muted")
+        ui.label(_yield_note(sequences)).classes("w-full text-sm text-muted")
 
+
+_READINGS_LABELS = {"first": "First per unit", "last": "Last per unit", "all": "All"}
 
 _YIELD_COUNTS_NOTE = (
     "First pass and final yield count the units whose first test is in this view (dates, "
-    "station, lot, profile). Total yield and runs per unit count the runs in it."
+    "station, lot, profile). "
 )
+_PPK_SHOWN = 15
+
+
+def _yield_note(sequences: int) -> str:
+    """What the yields count; runs per unit is only in the table for two or more sequences."""
+    runs = "Total yield and runs per unit count" if sequences >= 2 else "Total yield counts"
+    return f"{_YIELD_COUNTS_NOTE}{runs} the runs in it."
+
+
+def _ppk_caption(rows: list[Any], readings: str) -> str:
+    """Which readings the Ppk table counts, and how many its rows leave out."""
+    left_out = sum(row.readings_left_out for row in rows[:_PPK_SHOWN])
+    return (
+        f"Readings of each unit: {_READINGS_LABELS[readings].lower()}. "
+        f"{left_out} left out of the rows shown."
+    )
 
 
 def _percent(fraction: float | None) -> str:
@@ -1364,23 +1406,36 @@ def _render_pareto_chart(
         ).classes("w-full h-96")
 
 
-def _render_ppk_table(container: Any, ppk_data: list[Any]) -> None:
+def _render_ppk_table(container: Any, ppk_data: list[Any], readings: str) -> None:
     """Render Ppk table with color coding."""
     container.clear()
 
     if not ppk_data:
-        render_empty_card(container, "Process Performance (Ppk)", "No Ppk data available")
+        render_empty_card(
+            container,
+            "Process Performance (Ppk)",
+            "No row has 10 readings. A row is one step at one set of conditions: run more "
+            "units, or choose All under Readings of each unit.",
+        )
         return
 
     with container:
         with ui.card().classes("w-full h-fit"):
-            ui.label("Process Performance (Ppk)").classes("text-lg font-semibold mb-4")
+            ui.label("Process Performance (Ppk)").classes("text-lg font-semibold")
+            ui.label(_ppk_caption(ppk_data, readings)).classes("text-sm text-muted mb-4")
 
             columns = [
                 {
                     "name": "measurement",
                     "label": "Measurement",
                     "field": "measurement",
+                    "align": "left",
+                },
+                {"name": "step", "label": "Step", "field": "step", "align": "left"},
+                {
+                    "name": "conditions",
+                    "label": "Conditions",
+                    "field": "conditions",
                     "align": "left",
                 },
                 {
@@ -1395,16 +1450,21 @@ def _render_ppk_table(container: Any, ppk_data: list[Any]) -> None:
                 {"name": "mean", "label": "Mean", "field": "mean", "align": "center"},
                 {"name": "sigma", "label": "σ", "field": "sigma", "align": "center"},
                 {"name": "n", "label": "n", "field": "n", "align": "center"},
+                {"name": "left_out", "label": "Left out", "field": "left_out", "align": "center"},
             ]
 
             rows = []
-            for item in ppk_data[:15]:
+            for item in ppk_data[:_PPK_SHOWN]:
                 ppk_val = item.ppk
                 # Composite key: rows can share a measurement name across
                 # characteristics / pins (the Ppk grain), so name alone is not unique.
                 key = "|".join(
                     str(part)
                     for part in (
+                        item.part,
+                        item.station,
+                        item.step_path,
+                        item.input_set_code,
                         item.measurement_name,
                         item.characteristic,
                         item.uut_pin,
@@ -1416,13 +1476,16 @@ def _render_ppk_table(container: Any, ppk_data: list[Any]) -> None:
                 row = {
                     "_key": key,
                     "measurement": item.measurement_name,
+                    "step": item.step_path or "—",
+                    "conditions": item.conditions,
                     "characteristic": item.characteristic or "—",
                     "pin": item.uut_pin or "—",
                     "unit": item.measurement_unit or "—",
                     "ppk": f"{ppk_val:.2f}" if ppk_val is not None else "N/A",
-                    "mean": f"{(item.mean or 0):.3f}",
-                    "sigma": f"{(item.sigma or 0):.3f}",
+                    "mean": statistic_text(item.mean, 3),
+                    "sigma": statistic_text(item.sigma, 3),
                     "n": str(item.n),
+                    "left_out": str(item.readings_left_out),
                 }
                 rows.append(row)
 

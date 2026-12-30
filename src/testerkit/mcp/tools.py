@@ -21,6 +21,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, RootModel, TypeAdapter, ValidationError
 
+from testerkit.analysis.measurement_facets import ReadingChoice
 from testerkit.api.config_lists import (
     asset_row,
     list_assets_response,
@@ -2470,6 +2471,7 @@ def metrics_tool(
     uut_lot_number: str | None = None,
     profile_id: str | None = None,
     sequence_id: str | None = None,
+    readings: ReadingChoice = "first",
 ) -> dict[str, Any]:
     """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
@@ -2493,6 +2495,8 @@ def metrics_tool(
         period: Time bucket — day, week, or month (default: day).
         top_n: Number of top failures for pareto (default: 10).
         min_samples: Minimum sample count for ppk (default: 10).
+        readings: For ppk, which readings count when a unit was measured more than once:
+            first (default), last or all.
         project: Project root path.
     """
     if new := METRICS_ACTIONS.get(action):
@@ -2524,7 +2528,7 @@ def metrics_tool(
                 rows = store.pareto(**kwargs, top_n=top_n)
                 return {"data": [r.model_dump() for r in rows]}
             case "ppk":
-                rows = store.ppk(**kwargs, min_samples=min_samples)
+                rows = store.ppk(**kwargs, min_samples=min_samples, readings=readings)
                 return {"data": [r.model_dump() for r in rows]}
             case "trend":
                 rows = store.trend(**kwargs, period=period)
