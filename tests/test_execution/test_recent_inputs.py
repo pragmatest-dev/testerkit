@@ -280,17 +280,17 @@ def test_a_config_file_is_committed_modified_or_untracked_in_its_project_dir(
     edited = committed_project / "stations" / "b.yaml"
     alone = committed_project / "p.yaml"
     untracked = committed_project / "stations" / "c.yaml"
-    # Read through the project dir, not the process's cwd.
+    # Read through the file's own folder, not the process's cwd.
     elsewhere = committed_project.parent / "not-a-repo-cwd"
     elsewhere.mkdir(exist_ok=True)
     with monkeypatch.context() as m:
         m.chdir(elsewhere)
-        assert file_source_kinds([alone], committed_project) == {alone: "committed"}
+        assert file_source_kinds([alone]) == {alone: "committed"}
     assert commit_problems(committed_project, [committed, alone]) == []
     try:
         edited.write_text("id: b\nname: changed\n")
         untracked.write_text("id: c\n")
-        kinds = file_source_kinds([committed, edited, untracked], committed_project)
+        kinds = file_source_kinds([committed, edited, untracked])
         assert kinds == {committed: "committed", edited: "modified", untracked: "modified"}
         # What makes the run's code "not committed": a changed tracked file, a loaded
         # untracked one. An untracked file nothing loaded (an export, a note) does not.
@@ -302,6 +302,29 @@ def test_a_config_file_is_committed_modified_or_untracked_in_its_project_dir(
     finally:
         edited.write_text("id: b\n")
         untracked.unlink(missing_ok=True)
+
+
+def test_a_file_in_a_submodule_is_compared_with_the_submodules_commit(
+    committed_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in [k for k in os.environ if k.startswith("GIT_")]:
+        monkeypatch.delenv(name)
+    project = tmp_path / "project"
+    project.mkdir()
+    _git(project, "init", "-q")
+    source = str(committed_project)
+    _git(project, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "shared")
+    _git(project, "commit", "-qm", "project")
+    committed = project / "shared" / "stations" / "a.yaml"
+    edited = project / "shared" / "stations" / "b.yaml"
+    untracked = project / "shared" / "stations" / "c.yaml"
+    assert commit_problems(project, [committed, edited]) == []
+
+    edited.write_text("id: b\nname: changed\n")
+    untracked.write_text("id: c\n")
+
+    kinds = file_source_kinds([committed, edited, untracked])
+    assert kinds == {committed: "committed", edited: "modified", untracked: "modified"}
 
 
 def test_a_hidden_change_and_a_link_out_of_the_repository_are_not_committed(

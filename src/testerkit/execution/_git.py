@@ -254,27 +254,20 @@ def is_git_clean(cwd: Path | str | None = None) -> bool:
     return not commit_problems(cwd)
 
 
-def file_source_kinds(files: Sequence[Path], project_dir: Path) -> dict[Path, str]:
+def file_source_kinds(files: Sequence[Path]) -> dict[Path, str]:
     """Whether each config file's content is the one committed at ``HEAD``.
 
     ``committed``: the file's git blob hash equals the blob at ``HEAD``. ``modified``: it
     differs, or the file is not in git (untracked, or no commit yet). ``unknown``: git is
-    unavailable or the file is not inside a repository. Read through *project_dir* (a file
-    outside it through its own folder), never the process working directory.
+    unavailable or the file is not inside a repository. Each file is looked up from its own
+    folder, so in the repository that holds it: a submodule's files are not in the project's.
     """
-    result: dict[Path, str] = {}
-    for file in files:
-        result[file] = _file_source_kind(file, project_dir)
-    return result
+    return {file: _file_source_kind(file) for file in files}
 
 
-def _file_source_kind(file: Path, project_dir: Path) -> str:
+def _file_source_kind(file: Path) -> str:
     resolved = file.resolve()
-    project = project_dir.resolve()
-    if resolved.is_relative_to(project):
-        cwd, spec = project, resolved.relative_to(project).as_posix()
-    else:
-        cwd, spec = resolved.parent, resolved.name
+    cwd, spec = resolved.parent, resolved.name
     try:
         if _run_git("rev-parse", "--git-dir", cwd=cwd).returncode != 0:
             return "unknown"
