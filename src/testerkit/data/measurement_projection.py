@@ -857,6 +857,12 @@ def measurements_projection_select(source_sql: str) -> str:
     mirroring local's ``measurements`` view joining ``steps_materialized``
     (whose ``.outcome`` is that same persisted collapse).
     """
+    return measurements_projection_carrying(source_sql, ())
+
+
+def measurements_projection_carrying(source_sql: str, carried: tuple[str, ...]) -> str:
+    """:func:`measurements_projection_select` with the further columns ``carried`` of
+    ``source_sql``, taken from each measurement's carrier row."""
     proj_vi = "CASE WHEN v.record_type = 'vector' THEN v.vector_index END"
     index_expr = _occurrence_index_expr(
         run_id="v.run_id",
@@ -865,6 +871,7 @@ def measurements_projection_select(source_sql: str) -> str:
         step_path="v.step_path",
         vector_index=proj_vi,
     )
+    carried_v = "".join(f", v.{c}" for c in carried)
     ctx_v = ",\n            ".join(f"v.{c}" for c in _RUN_CONTEXT_COLUMNS)
     return f"""
         WITH step_outcomes AS (
@@ -908,7 +915,7 @@ def measurements_projection_select(source_sql: str) -> str:
             m.characteristic, m.spec_ref, m.uut_pin, m.fixture_connection,
             m.instrument_role, m.instrument_channel,
             v.git_commit, v.git_branch, v.git_remote,
-            v.python_version, v.testerkit_version, v.env_fingerprint
+            v.python_version, v.testerkit_version, v.env_fingerprint{carried_v}
         FROM {source_sql} AS v
         CROSS JOIN UNNEST(v.measurements) WITH ORDINALITY AS t(m, ord)
         LEFT JOIN step_outcomes so

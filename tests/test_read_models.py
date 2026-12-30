@@ -32,11 +32,18 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from pydantic import JsonValue
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
 from testerkit.data import measurement_projection as mp
 from testerkit.data import read_models
+from testerkit.data._runs_duckdb_daemon import (
+    _create_inflight_tables,
+    _create_views,
+    _ensure_schema,
+    _ingest_one_file,
+)
 from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.backends.parquet import materialize_run_to_parquet
 from testerkit.data.data_dir import resolve_data_dir
@@ -45,6 +52,7 @@ from testerkit.data.events import (
     OutputRecorded,
     RunStarted,
     StepEnded,
+    StepsDiscovered,
     StepStarted,
     VectorEnded,
     VectorStarted,
@@ -574,7 +582,7 @@ def test_derive_run_measurements_slim_is_column_subset() -> None:
     # from `MEASUREMENTS_COLUMNS` — it comes from the separate
     # `inputs_projection_select` builder, aggregated per carrier, so the
     # strict-subset relationship holds for every OTHER slim column.
-    assert slim_names - {"inputs"} <= full_names
+    assert slim_names - {"inputs", "input_set_code"} <= full_names
     assert "inputs" in slim_names
     assert "org_id" not in slim_names  # a server-side concern, not in the library tuple
 
@@ -693,6 +701,41 @@ def test_derive_run_steps_slim_matches_steps_query(scenario: _Scenario) -> None:
         assert row["test_phase"] == "production"
 
 
+@pytest.mark.parametrize("sequence_id", [None, "burn-in"], ids=["no-sequence", "sequence"])
+def test_slim_rows_say_which_test_a_step_is(sequence_id: str | None, tmp_path: Path) -> None:
+    """Both slim shapes carry `step_target` as recorded and the run's `sequence_id`, so a
+    reader can tell two files' `test_voltage` apart, and keep a sequence's step as one (Y310)."""
+    acc = EventAccumulator()
+    run_id, session_id = uuid4(), uuid4()
+    acc.on_event(_run_started(run_id, session_id).model_copy(update={"sequence_id": sequence_id}))
+    targets = [f"tests/test_{board}.py::test_voltage" for board in ("aux", "main")]
+    collected: list[dict[str, JsonValue]] = [
+        {"step_path": "test_voltage", "step_target": target} for target in targets
+    ]
+    acc.on_event(StepsDiscovered(session_id=session_id, run_id=run_id, items=collected))
+    for index, target in enumerate(targets):
+        step: dict[str, Any] = {
+            "session_id": session_id,
+            "run_id": run_id,
+            "step_name": "voltage",
+            "step_index": index,
+            "step_path": "test_voltage",
+        }
+        acc.on_event(StepStarted(**step, step_target=target))
+        acc.on_event(
+            MeasurementRecorded(**step, measurement_name="v", value=5.0, unit="V", outcome="passed")
+        )
+        acc.on_event(StepEnded(**step, step_target=target, outcome="passed"))
+    path = materialize_run_to_parquet(acc, tmp_path, outcome="passed")
+    assert path is not None
+
+    derived = read_models.derive_run(path)
+
+    for rows in (derived.steps, derived.measurements):
+        found = sorted((row.step_path, row.step_target, row.sequence_id) for row in rows)
+        assert found == [("test_voltage", target, sequence_id) for target in targets]
+
+
 # --------------------------------------------------------------------------- #
 # Fingerprints                                                                #
 # --------------------------------------------------------------------------- #
@@ -751,9 +794,9 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
     "measurements": "e99407c58563f088bb26c4b57b316620311d41dd11f2110254d30734f6bf7201",
     "inputs": "8f909ff7e7eb780ae7e5c8ae6f2ed439421bd8dfaf6f0bd3b157b8bd10bec6f6",
     "outputs": "0aeed44a3f0af63cb9416f71d937aa44eb18bd3c5e4fb39cdced7bc273a03851",
-    "measurements_slim": "64b5a28d2a53d08be9f7fad2bd24b254636c35d1562a410bf2bb2f59c0fe3844",
-    "runs_slim": "95d78595b932f35f40354db15bee5384c183cf3a4f68c7a32c87966663206e05",
-    "steps_slim": "c384ef03fed7d7a7d200c8e8444d4fa19c7ff27c8221326657ce52ebc53dd686",
+    "measurements_slim": "5cd7557f863141f23ab2356afe1eadac8cf6c2163ea408ea3c8c2eea940a43de",
+    "runs_slim": "f3a4245e3b9bcccdeabe7bed87a3b68b0d59c0f4957441ab0104610a6220f73e",
+    "steps_slim": "887ea3f90430f9e7192c5b972ad40f0c4daecb5aa55a3de3414f113e9bf4ea87",
     "steps_catalog": "eba83a46eb151997253ae517521534c487bb3c8791ff6366a7d4cf114a4e15c8",
     "inputs_catalog": "983a0a3dfd649f2f9afd4a8f9c28a9ff2f2b37dcb162f916df09078bbd7985b8",
     "outputs_catalog": "59a0665b2c45e02f15bc44e3b8d261cc556a198fcc0569039bf226f682b101e0",
@@ -831,6 +874,15 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 # and summaries, so every model but `runs`, `runs_slim`, `runs_catalog` and `station_days_catalog`
 # moved on purpose. Each forks its server store (`X__{fp8}`).
 
+# The slim shapes say which test a step is (Y310): `steps_slim` gained `step_target` and
+# `sequence_id`, and `measurements_slim` gained `sequence_id`, so both moved on purpose (before:
+# steps_slim c384ef03..., measurements_slim 64b5a28d...). Each forks its server store.
+
+# The slim shapes carry what the server needs to count like TesterKit: `station_utc_offset_minutes`
+# on all three and `input_set_code` on `measurements_slim`. `measurements_slim` and
+# `inputs_measurements_catalog` also pair a measurement with the inputs of its own retry attempt
+# only. Each forks its server store.
+
 # D28 P1: these two catalogs' identity grew `characteristic` and `uut_pin` (the
 # four-field measurement identity: step + name + characteristic ID + pin), so their
 # fingerprints moved on purpose. Before: measurements_catalog
@@ -840,7 +892,7 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 _MOVED_FINGERPRINTS: dict[str, str] = {
     "measurements_catalog": "b2637e7e1a5417e2e54b6d881efa8d79bb4a021c26b8f13ca0aa5ae3de02e3e7",
     "inputs_measurements_catalog": (
-        "c07a69911cfd36ee6678ce7d75f9d42628530373541e472648b39635589d7e87"
+        "fcff11092477d27cfd751762d0cce64914ee25f0fe0b9a41fc39bcfafaa46ee6"
     ),
 }
 
@@ -1172,19 +1224,49 @@ def test_at_rest_measurements_carry_only_their_own_retry_attempts_inputs(
     assert [r.inputs[0].value_float for r in rows] == [3.3, 5.0]
 
 
-def test_slim_measurements_fan_out_retry_inputs_known_limitation(
+def test_slim_measurements_carry_only_their_own_retry_attempts_inputs(tmp_path: Path) -> None:
+    """A vector retried with another answer (`vin` 1.0, then 2.0): each attempt's row lists its
+    own input, not both."""
+    attempts = [_Meas(vector_retry=retry, inputs={"vin": 1.0 + retry}) for retry in (0, 1)]
+    path, _ = _synthetic_run(tmp_path, attempts)
+
+    rows = read_models.derive_run(path).measurements
+
+    assert {
+        row.vector_retry: [(entry.name, entry.value_float) for entry in row.inputs] for row in rows
+    } == {0: [("vin", 1.0)], 1: [("vin", 2.0)]}
+
+
+def test_an_input_pairs_only_with_the_measurements_of_its_own_retry_attempt(
+    tmp_path: Path,
+) -> None:
+    attempts = [
+        _Meas(name="first", vector_retry=0, inputs={"vin": 1.0}),
+        _Meas(name="second", vector_retry=1, inputs={"load": 2.0}),
+    ]
+    path, _ = _synthetic_run(tmp_path, attempts)
+
+    pairs = read_models.derive_run(path).catalog.inputs_measurements
+
+    assert {(p.input_name, p.measurement_name) for p in pairs} == {
+        ("vin", "first"),
+        ("load", "second"),
+    }
+
+
+def test_local_measurements_show_each_retry_attempts_own_inputs(
     vector_retry_scenario: _Scenario,
 ) -> None:
-    """Documents slim's known fan-out: `measurements_slim` joins inputs without
-    `vector_retry`, so an in-body retried vector's two attempts put BOTH
-    attempts' inputs on EACH measurement. `measurements_at_rest` fixes this
-    (see the test above); slim keeps it because its fingerprint names live
-    tables. If this fails, slim's join changed and its fingerprint moved."""
-    derived = read_models.derive_run(vector_retry_scenario.path)
-    rows = sorted(derived.measurements, key=lambda r: r.vector_retry or 0)
-    assert [r.vector_retry for r in rows] == [0, 1]
-    for row in rows:
-        assert sorted(e.value_float or 0.0 for e in row.inputs) == [3.3, 5.0]
+    store = RunStore()
+    try:
+        rows = store.get_measurements(vector_retry_scenario.run_id)
+    finally:
+        store.close()
+
+    assert {row["vector_retry"]: row["inputs"] for row in rows} == {
+        0: {"vin": 3.3},
+        1: {"vin": 5.0},
+    }
 
 
 # --------------------------------------------------------------------------- #
@@ -2175,3 +2257,89 @@ def test_station_day_label_for_view_equals_the_local_read(tmp_path: Path) -> Non
 def test_station_days_catalog_is_in_the_registry_and_the_delta() -> None:
     assert "station_days_catalog" in read_models.READ_MODELS
     assert "station_days" in read_models.CatalogDelta.model_fields
+
+
+# --------------------------------------------------------------------------- #
+# What the server needs to count like TesterKit: the input-set code and the    #
+# station's UTC offset on the slim shapes                                     #
+# --------------------------------------------------------------------------- #
+
+_CODE_KEY = (
+    "step_path",
+    "step_target",
+    "step_retry",
+    "vector_index",
+    "vector_outer_index",
+    "vector_retry",
+    "index",
+    "measurement_name",
+)
+
+
+def _index_codes(path: Path) -> dict[tuple[Any, ...], str]:
+    """The input-set code the local index gives each measurement of the run file at *path*."""
+    conn = duckdb.connect(":memory:")
+    try:
+        _ensure_schema(conn)
+        _create_inflight_tables(conn)
+        _create_views(conn)
+        _ingest_one_file(conn, path, path.stat())
+        columns = ", ".join(f'"{name}"' for name in _CODE_KEY)
+        rows = conn.execute(
+            f"SELECT {columns}, input_set_code FROM measurements_materialized"
+        ).fetchall()
+    finally:
+        conn.close()
+    return {tuple(row[:-1]): row[-1] for row in rows}
+
+
+def _slim_codes(path: Path) -> dict[tuple[Any, ...], str]:
+    return {
+        tuple(getattr(row, name) for name in _CODE_KEY): row.input_set_code
+        for row in read_models.derive_run(path).measurements
+    }
+
+
+def test_slim_input_set_code_is_the_index_code(tmp_path: Path) -> None:
+    measurements = [
+        _Meas(name="bare", vector_index=None, step_path="bare", step_index=1),
+        _Meas(name="none", vector_index=0),
+        _Meas(name="scalars", vector_index=1, inputs={"vin": 3.3, "n": 2, "on": True, "m": "a"}),
+        _Meas(name="list", vector_index=2, inputs={"steps": [1.0, 2.5]}),
+        _Meas(name="dict", vector_index=3, inputs={"cfg": {"gain": 2, "value_float": 1}}),
+        # Two attempts of one vector, under different inputs: each keeps its own code.
+        _Meas(name="retried", vector_index=4, vector_retry=0, inputs={"vin": 1.0}),
+        _Meas(name="retried", vector_index=4, vector_retry=1, inputs={"vin": 2.0}),
+    ]
+    path, _ = _synthetic_run(tmp_path, measurements)
+
+    codes = _slim_codes(path)
+
+    assert codes == _index_codes(path)
+    assert len(codes) == len(measurements)
+    # "bare" and "none" share the empty set; every other row has its own.
+    assert len(set(codes.values())) == len(measurements) - 1
+
+
+def test_slim_input_set_code_of_a_0_7_file_is_the_index_code() -> None:
+    runs = sorted(
+        (Path(__file__).parent / "fixtures" / "data_074" / "data").rglob("runs/**/*.parquet")
+    )
+    codes: set[str] = set()
+    for path in runs:
+        slim = _slim_codes(path)
+        assert slim == _index_codes(path), path.name
+        codes.update(slim.values())
+    empty = duckdb.execute("SELECT substr(md5('[]'), 1, 16)").fetchone()
+    assert empty is not None and codes - {empty[0]}, "no 0.7 file with inputs was compared"
+
+
+@pytest.mark.parametrize("offset", [None, -420], ids=["no-offset", "offset"])
+def test_slim_rows_carry_the_station_utc_offset(tmp_path: Path, offset: int | None) -> None:
+    path, _ = _synthetic_run(tmp_path, [_Meas()], offset=offset)
+
+    derived = read_models.derive_run(path)
+
+    for rows in (derived.runs, derived.measurements, derived.steps):
+        assert [row.station_utc_offset_minutes for row in rows] == [offset] * len(rows)
+        assert rows
