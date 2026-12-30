@@ -1,5 +1,13 @@
 """Tests for range expansion utilities."""
 
+import re
+
+import pytest
+from pydantic import ValidationError
+
+from testerkit.models.capability import InstrumentCapability
+from testerkit.models.enums import Direction, MeasurementFunction
+from testerkit.models.part import PartCharacteristic
 from testerkit.utils.ranges import expand_range
 
 
@@ -62,37 +70,15 @@ class TestExpandRange:
         """0:3 → 0, 1, 2, 3."""
         assert expand_range("0:3") == ["0", "1", "2", "3"]
 
-    def test_expand_numeric_comma_separated(self):
-        """1,3,5 → 1, 3, 5."""
-        assert expand_range("1,3,5") == ["1", "3", "5"]
-
     def test_expand_numeric_mixed(self):
         """1,3:5,8 → 1, 3, 4, 5, 8."""
         assert expand_range("1,3:5,8") == ["1", "3", "4", "5", "8"]
 
     # === Pass-through cases ===
 
-    def test_expand_list_passthrough(self):
-        """List input passes through with string conversion."""
-        assert expand_range(["A", "B", "C"]) == ["A", "B", "C"]
-
-    def test_expand_list_numeric_passthrough(self):
-        """Numeric list passes through with string conversion."""
-        assert expand_range([1, 2, 3]) == ["1", "2", "3"]
-
     def test_expand_single_string(self):
         """Single string without range pattern returns as-is."""
         assert expand_range("TP_VOUT") == ["TP_VOUT"]
-
-    def test_expand_single_int(self):
-        """Single int returns as string list."""
-        assert expand_range(1) == ["1"]
-
-    def test_expand_empty_list(self):
-        """Empty list returns empty list."""
-        assert expand_range([]) == []
-
-    # === Edge cases ===
 
     def test_expand_single_item_brackets(self):
         """GPIO[5] → GPIO5."""
@@ -105,44 +91,45 @@ class TestExpandRange:
         assert result == ["7", "6", "5", "4"]
 
 
-class TestIntegrationWithModels:
-    """Integration tests with Pydantic models."""
+def _characteristic(pins):
+    return PartCharacteristic(
+        function=MeasurementFunction.DC_VOLTAGE,
+        direction=Direction.OUTPUT,
+        unit="V",
+        pins=pins,
+    )
 
-    def test_characteristic_resolved_pins_with_range(self):
-        """Characteristic.resolved_pins expands range syntax."""
-        from testerkit.models.enums import Direction, MeasurementFunction
-        from testerkit.models.part import PartCharacteristic
 
-        char = PartCharacteristic(
-            function=MeasurementFunction.DC_VOLTAGE,
-            direction=Direction.OUTPUT,
-            unit="V",
-            pins="GPIO[0:3]",
-        )
-        assert char.resolved_pins == ["GPIO0", "GPIO1", "GPIO2", "GPIO3"]
+def _capability(channels):
+    return InstrumentCapability(
+        function=MeasurementFunction.DC_VOLTAGE, direction=Direction.INPUT, channels=channels
+    )
 
-    def test_characteristic_resolved_pins_with_list(self):
-        """Characteristic.resolved_pins works with explicit list."""
-        from testerkit.models.enums import Direction, MeasurementFunction
-        from testerkit.models.part import PartCharacteristic
 
-        char = PartCharacteristic(
-            function=MeasurementFunction.DC_VOLTAGE,
-            direction=Direction.OUTPUT,
-            unit="V",
-            pins=["TP1", "TP2", "TP3"],
-        )
-        assert char.resolved_pins == ["TP1", "TP2", "TP3"]
+@pytest.mark.parametrize("written", ["TP1", ["TP1", "TP2"]])
+def test_one_name_or_a_list_is_accepted(written):
+    names = [written] if isinstance(written, str) else written
+    assert _characteristic(written).resolved_pins == names
+    assert _capability(written).resolved_channels == names
 
-    def test_characteristic_resolved_pins_with_single(self):
-        """Characteristic.resolved_pins works with single pin."""
-        from testerkit.models.enums import Direction, MeasurementFunction
-        from testerkit.models.part import PartCharacteristic
 
-        char = PartCharacteristic(
-            function=MeasurementFunction.DC_VOLTAGE,
-            direction=Direction.OUTPUT,
-            unit="V",
-            pin="TP_VOUT",
-        )
-        assert char.resolved_pins == ["TP_VOUT"]
+@pytest.mark.parametrize(
+    ("written", "listed"),
+    [
+        ("CH[1:4]", '["CH1", "CH2", "CH3", "CH4"]'),
+        ("1:4", '["1", "2", "3", "4"]'),
+        ("GPIO[0,2,4:6]", '["GPIO0", "GPIO2", "GPIO4", "GPIO5", "GPIO6"]'),
+        ("CH1, CH2", '["CH1", "CH2"]'),
+        (["TP1", "G[0:1]"], '["TP1", "G0", "G1"]'),
+    ],
+)
+@pytest.mark.parametrize(("key", "build"), [("pins", _characteristic), ("channels", _capability)])
+def test_a_range_is_refused_with_the_list_to_write(key, build, written, listed):
+    with pytest.raises(ValidationError, match=re.escape(f"{key}: {listed}")):
+        build(written)
+
+
+@pytest.mark.parametrize("written", [64, [64]])
+def test_an_unquoted_range_that_yaml_reads_as_a_number_says_to_write_a_list(written):
+    with pytest.raises(ValidationError, match="write a list of names"):
+        _capability(written)

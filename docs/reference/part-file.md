@@ -95,7 +95,7 @@ An entry names at least one of `pin`, `pins`, `net` and `signal_group`.
 | <a id="function"></a>`function` | text | required | [functions](value-lists.md#functions) | What is measured or supplied, such as `dc_voltage`. |
 | <a id="characteristics-net"></a>`net` | text |  |  | Net where the characteristic is measured, in place of a pin. |
 | <a id="characteristics-pin"></a>`pin` | text |  |  | Pin where the characteristic is measured, by its name under `pins`. |
-| <a id="characteristics-pins"></a>`pins` | text or list of text | `[]` |  | Several pins with the same characteristic, as a list or a range such as `GPIO[0:7]`. |
+| <a id="characteristics-pins"></a>`pins` | text or list of text | `[]` |  | Several pins with the same characteristic: one name or a list of names. |
 | <a id="signal_group"></a>`signal_group` | text |  |  | Bus that the characteristic belongs to, by its name under `signal_groups`. |
 | <a id="characteristics-signals"></a>`signals` | map of name to [signal keys](instrument-file.md#signal-keys) | `{}` |  | Signals of the function, by name, with the range and accuracy that are compared to find a fitting instrument. |
 | <a id="unit"></a>`unit` | [unit symbol](units.md) |  |  | Unit of the values in `bands`. |

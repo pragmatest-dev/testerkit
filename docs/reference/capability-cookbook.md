@@ -243,7 +243,7 @@ A load takes current from the unit, so its direction is `input`.
 # instruments/scope.yaml (under capabilities:)
 - function: waveform
   direction: input
-  channels: CH[1:4]
+  channels: [CH1, CH2, CH3, CH4]
   signals:
     voltage:
       range: {low: -40, high: 40, unit: V}
@@ -263,7 +263,7 @@ A load takes current from the unit, so its direction is `input`.
           value: 1000000000
 ```
 
-`CH[1:4]` is short for `CH1` to `CH4`, which the file lists under `channels`.
+The file lists `CH1` to `CH4` under `channels`, and the capability names the ones that have it.
 
 ### Digitizer
 

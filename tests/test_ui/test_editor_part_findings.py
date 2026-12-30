@@ -359,11 +359,11 @@ def load_part_text(ws: Workspace) -> Any:
 # -- 7: pins in use --------------------------------------------------------------
 
 
-def test_a_pin_named_by_a_range_or_a_child_bus_is_in_use(tmp_path: Path) -> None:
+def test_a_pin_named_in_a_list_or_a_child_bus_is_in_use(tmp_path: Path) -> None:
     base = (
         "name: B\npins:\n  G0: {designator: J1}\n  G1: {designator: J2}\n"
         "  D: {designator: J3}\ncharacteristics:\n  io:\n    function: dc_voltage\n"
-        '    direction: output\n    unit: V\n    pins: "G[0:1]"\n    bands:\n      - nominal: 1\n'
+        "    direction: output\n    unit: V\n    pins: [G0, G1]\n    bands:\n      - nominal: 1\n"
     )
     child = (
         "name: C\nbase: board\nsignal_groups:\n  b:\n    protocol: i2c\n"

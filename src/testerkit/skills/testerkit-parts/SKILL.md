@@ -54,8 +54,8 @@ characteristics:
 ```
 
 `function` and `direction` are required on every characteristic. At least
-one physical interface is required — `pin` (single), `pins` (a list or a
-range string like `"GPIO[0:7]"`), `net`, or `signal_group`; `pin` wins if
+one physical interface is required — `pin` (single), `pins` (a list of
+names; a range in one text such as `"GPIO[0:7]"` is refused), `net`, or `signal_group`; `pin` wins if
 more than one is set. `bands:` is unordered: the band whose `when:` holds for
 the active vector params wins, and when several hold the innermost one (the
 one wholly inside the others) wins. Bands that overlap must be nested, so two

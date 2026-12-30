@@ -22,6 +22,8 @@ read-time-adapt seam, so its version lives here rather than in
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -856,6 +858,55 @@ FUNCTION_UNITS: dict[MeasurementFunction, tuple[str, str]] = {
 }
 
 
+def names_written_out(field: str, value: Any) -> Any:
+    """``channels:`` of a capability and ``pins:`` of a characteristic take one name or a list of
+    names (Y356). A range, or several names in one text, is refused with the list to write.
+
+    Raises:
+        ConfigError: naming the field.
+    """
+    if value is None:
+        return value
+    items = value if isinstance(value, list) else [value]
+    if any(isinstance(item, int | float) for item in items):
+        raise ConfigError(
+            field=field,
+            problem=f"a name in `{field}:` is missing its quotes or was meant as a range",
+            fix=f'write a list of names, such as {field}: ["1", "2"] '
+            "(YAML reads 1:4 without quotes as 64)",
+        )
+    names: list[str] = []
+    found = False
+    for item in items:
+        if not isinstance(item, str):
+            return value
+        written = _names_in(item)
+        found = found or written != [item]
+        names.extend(written)
+    if found:
+        raise ConfigError(
+            field=field,
+            problem=f"`{field}:` holds a range or several names in one text",
+            fix=f"write the list: {field}: {json.dumps(names)}",
+        )
+    return value
+
+
+def _names_in(text: str) -> list[str]:
+    """The names a text stands for: itself, unless it is a range or holds several."""
+    names: list[str] = []
+    # A comma inside the brackets of a range does not separate two names.
+    for part in re.split(r",(?![^\[\]]*\])", text):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            names.extend(expand_range(part) or [part])
+        except ValueError:  # brackets that hold no numbers belong to the name
+            names.append(part)
+    return names
+
+
 class InstrumentCapability(Capability):
     """Instrument capability + channels + operational metadata.
 
@@ -877,14 +928,19 @@ class InstrumentCapability(Capability):
     channels: str | list[str] = Field(
         default_factory=list,
         description=(
-            "Channels that can do this, as a list or a range such as `1:4`; left out, the "
-            "instrument as a whole."
+            "Channels that can do this: one name or a list of names; left out, the instrument "
+            "as a whole."
         ),
     )
     readback: bool = Field(
         default=False,
         description=("True for a meter that is built into a supply and reads back its own output."),
     )
+
+    @field_validator("channels", mode="before")
+    @classmethod
+    def _channels_by_name(cls, value: Any) -> Any:
+        return names_written_out("channels", value)
 
     @model_validator(mode="after")
     def _unit_of_the_function(self) -> Self:
@@ -923,17 +979,10 @@ class InstrumentCapability(Capability):
     @computed_field
     @property
     def resolved_channels(self) -> list[str]:
-        """Expand channels to list, handling range syntax.
-
-        Supports:
-        - Explicit list: ["1", "2", "3"] → ["1", "2", "3"]
-        - Range string: "CH[1:4]" → ["CH1", "CH2", "CH3", "CH4"]
-        - Numeric range: "1:4" → ["1", "2", "3", "4"]
-        - Single string: "1" → ["1"]
-        """
-        if isinstance(self.channels, list):
-            return [str(ch) for ch in self.channels]
-        return expand_range(self.channels)
+        """``channels`` as a list."""
+        if isinstance(self.channels, str):
+            return [self.channels]
+        return list(self.channels)
 
 
 # =============================================================================

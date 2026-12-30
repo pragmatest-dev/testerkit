@@ -74,7 +74,7 @@ See [Capabilities](../stations/capabilities.md).
 |---|---|---|---|---|
 | <a id="capability-keys-attributes"></a>`attributes` | map of name to [attribute keys](#attribute-keys) | `{}` |  | Fixed properties of the function, by name; nothing compares them. |
 | <a id="bands"></a>`bands` | list of [band keys](#band-keys) | `[]` |  | Values, ranges and accuracy, each for its conditions; a part's limits come from here. |
-| <a id="capability-keys-channels"></a>`channels` | text or list of text | `[]` |  | Channels that can do this, as a list or a range such as `1:4`; left out, the instrument as a whole. |
+| <a id="capability-keys-channels"></a>`channels` | text or list of text | `[]` |  | Channels that can do this: one name or a list of names; left out, the instrument as a whole. |
 | <a id="conditions"></a>`conditions` | map of name to [condition keys](#condition-keys) | `{}` |  | Conditions under which the values hold, by name, such as `temperature`. |
 | <a id="controls"></a>`controls` | map of name to [control keys](#control-keys) | `{}` |  | Settings that belong to the function, by name, such as `bandwidth`. |
 | <a id="direction"></a>`direction` | text | required | `input`, `output`, `bidir`, `transform` | Direction of the signal, seen from the part or instrument that the file describes. |

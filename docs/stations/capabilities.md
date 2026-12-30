@@ -89,7 +89,7 @@ A band can replace `range`, `accuracy` and `resolution`. What it leaves out come
 
 `channels` at the top of the file lists the instrument's connections. Each has a name and its `terminals`, such as `hi`, `lo` and `sense_hi`, which come from a [fixed list](../reference/instrument-file.md).
 
-`channels` in a capability says which of them have it. `"CH[1:4]"` is short for four names, `CH1` to `CH4`. Matching counts the capability once for each channel, or once if none is given. The names in a capability aren't checked against the list at the top.
+`channels` in a capability says which of them have it. Write one name or a list of names; a range in one text, such as `"CH[1:4]"`, is refused. Matching counts the capability once for each channel, or once if none is given. The names in a capability aren't checked against the list at the top.
 
 ## Related pages
 

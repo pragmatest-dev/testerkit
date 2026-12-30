@@ -41,8 +41,7 @@ error that gives the new one.
 take a single value or a list. `CH[1:4]`, `"1:4"` and several names in one text, such as `CH1, CH2`, are an
 error that prints the full list, ready to paste. *Why:* `1:4` without quotes is a time in YAML, `CH1, CH2` was
 one channel without a message, and sweeps and switch routes refuse such text already. Accepted: a long line
-for an instrument with many channels. A range form can come later, then the same in every file. *Part of #316,
-not built yet.*
+for an instrument with many channels. A range form can come later, then the same in every file.
 
 **Y357 – Every duration is in seconds and its name ends in `_seconds` (2026-12-29),** in settings, Python,
 answers and saved data; decimals are allowed. Settings: `delay` → `delay_seconds`, `push_max_wait` →
