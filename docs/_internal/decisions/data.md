@@ -192,3 +192,11 @@ It is empty when the test's own code recorded the sample, so `observe`, `stream`
 told apart. Runs keep `source_method`, which says who gave a value. Files saved before stay readable. *Why:*
 one name had two meanings, and which call was made is a fact, while whether it was a reading or a setting is
 judged by the method's name. *Part of #231. Built with the other saved names, in one change agreed with Cloud.*
+
+**Y368 – `value_type` holds the type as Python writes it (2026-12-29).** `float`, `int`, `str`, `bool`,
+`list[float]` and `dict`, the same in runs and in channels, in place of `scalar:float`, `list` or
+`array:float`, and `dict` or `struct`. By the same rule `scalar:datetime` becomes `datetime`, and a list of
+mixed values is `list`. Files saved before stay readable. *Why:* `scalar:float` mixed a concept (one value) with
+a type, and one kind of value had several names. Robot Framework and TofuPilot's client use Python's names too.
+The words of the channel filter `kind` are a question of their own. *Decides #245. Built with the other saved
+names, in one change agreed with Cloud.*
