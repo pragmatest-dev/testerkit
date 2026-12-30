@@ -137,3 +137,8 @@ counts. *Part of #249.*
 `require_unit_serial` (Y270): `require_` and the exact name of the saved field that must have a value. "Unit"
 also means V or A. `require_fixture_serial` becomes `require_fixture_serial_number` by the same rule and Y353.
 *Built with the policies (#285).*
+
+**Y383 – The policy for what a reading proves is `require_characteristic_or_pin` (2026-12-30),** in place of
+`require_spec_links` (Y270). *Why:* a reading passes it by naming either one, and both are words of the part
+file; "spec" also means an instrument's accuracy. *Considered:* `require_characteristics`, which would not say
+that a pin is enough. *Built with the policies (#285). Part of #240.*
