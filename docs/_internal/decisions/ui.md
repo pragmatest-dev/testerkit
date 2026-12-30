@@ -37,3 +37,11 @@ page when it waits for an answer. A launch with several sites is one entry. The 
 sidebar goes away. *Why:* it pushed the menu down with every test, and the entries of the menu are about the
 past. Rejected: a line in the sidebar that is always there, a list that opens out of the sidebar, and a count
 beside Results. *Built with #367.*
+
+**Y392 – The eight chart colours are one set, found by a search and measured by a test (2026-12-30).** They are
+vivid, keep their hue in light and dark, avoid red and green, and stay apart for a red-green colour-blind reader.
+Three of them are light on white, so no words are written in a chart colour. From the ninth line on a colour
+repeats and the line is dashed. *Why (owner):* asked for colours "already balanced" for white, dark and colour-blind
+readers that also "pop" on white; chose this set knowing the light ones, with "We can change later". Rejected: 13
+published palettes, IBM Carbon the closest, because none passed everything for eight lines; hues spread evenly,
+because the lines came closer together. Measurements: `docs/_internal/explorations/ui-theme.md`. *Built with #317.*

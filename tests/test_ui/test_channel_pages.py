@@ -392,6 +392,19 @@ class TestLiveTailRouting:
         assert by_tag["cccc"] == 2
         assert [p[1] for p in series[2]["data"]] == [5.0]
 
+    def test_a_ninth_stream_that_appears_is_dashed(self) -> None:
+        chart = _FakeChart({"series": []})
+        tags = [f"tag{n}" for n in range(9)]
+        _append_live_samples(
+            chart,  # type: ignore[arg-type]
+            [_live(tag, 1.0, 1) for tag in tags],
+            {},
+            {tag: tag for tag in tags},
+            multi=True,
+        )
+        types = [s["lineStyle"]["type"] for s in chart.options["series"]]
+        assert types == ["solid"] * 8 + ["dashed"]
+
     def test_a_page_narrowed_to_one_wiring_tails_only_that_wiring(self) -> None:
         chart = _FakeChart({"series": [{"type": "line", "data": []}], "xAxis": {"data": []}})
         _append_live_samples(
